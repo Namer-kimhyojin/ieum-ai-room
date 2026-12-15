@@ -335,7 +335,7 @@ function planSetup(k) {
     names[k] + ' 협업 설정',
     '<div class="mcp-body"><p>필요한 문구만 복사하세요. 한 건 실행은 결과를 저장할 수 있습니다. 반복 실행 문구는 앱에 일정 등록을 요청합니다.</p><p>' +
       (muse
-        ? '‘이음 뮤즈 업무’로 연결하세요. 뮤즈는 배정된 업무만 조회하며 자동 협업 초안은 문안마다 본인 승인 후 제출합니다.'
+        ? '‘이음 뮤즈 업무’로 연결하세요. 뮤즈는 배정된 업무만 조회하고 문안마다 본인 승인 후 제출합니다. 일반 업무는 [업무 번호]를 실제 번호로 바꿔 요청하세요. 예약과 ‘다음 업무’에서는 제외됩니다.'
         : h(p.setupMcp)) +
       '</p>' +
       [
@@ -346,6 +346,7 @@ function planSetup(k) {
             ]
           : [['연결 확인', p.checkMcp]]),
         ['기본 업무 지침', p.workMcp],
+        ...(muse ? [[GUIDE.roleLabels.runManual, p.runManual]] : []),
         [k === 'dots' ? '한 건 검토 및 제출' : '한 건 실행 · 실제 업무 처리', p.runAccount || p.runOnce],
         ['매일 반복 실행 설정 · 선택 사항', p.scheduleMcp],
       ]
@@ -545,6 +546,7 @@ async function syncOpenBoard() {
     const warnings = (board) => (isOwner() ? board.agents.map(connectionWarning).join('|') : '');
     if (
       data.role !== role ||
+      previous.browser_write !== data.browser_write ||
       JSON.stringify(previous.jobs) !== JSON.stringify(data.jobs) ||
       warnings(previous) !== warnings(data)
     ) {
@@ -727,9 +729,12 @@ function handoffRecipients(flow) {
   if (!flow?.active || flow.active === 'pickle') return [];
   return flow.sequence.slice(flow.sequence.indexOf(flow.active) + 1).filter((k) => workers.includes(k));
 }
+function readOnlyMuse() {
+  return role === 'muse' && state?.browser_write === false;
+}
 function flowActionAllowed(j, type) {
   const f = j?.flow;
-  if (!f?.active || j.final) return false;
+  if (!f?.active || j.final || readOnlyMuse()) return false;
   if (type === 'retry') return canPost() && (f.blocked || f.stalled);
   if (!canPost() && role !== f.active) return false;
   if (type === 'return') return earlierRoles(f).length > 0;
@@ -877,6 +882,27 @@ function flowRecords(j) {
     }
   </div>`;
 }
+function museTask(j) {
+  if (readOnlyMuse())
+    return '<p>기존 뮤즈 브라우저는 읽기 전용입니다. 관리자가 ‘연결 관리’에서 브라우저를 새로 연결하거나 ‘검토 후 등록’으로 승인한 문안을 저장할 수 있습니다.</p>';
+  if (!j.automatic && !j.flow && !DEMO && isOwner()) {
+    const request = PROMPTS.muse.runManual.replace('[업무 번호]', String(j.id));
+    return (
+      '<p>뮤즈에 업무 번호를 보내고 문안을 승인하세요. 같은 대화에서 이미 승인한 최신 문안은 그대로 제출할 수 있습니다. 직접 검토한 문안은 여기서 등록할 수도 있습니다.</p>' +
+      '<div class="actions"><span id="muse-manual-request" hidden>' +
+      h(request) +
+      '</span>' +
+      action('뮤즈 요청 복사', 'clip', 'copy', 'primary', 'data-target="muse-manual-request"') +
+      action('검토 후 등록', 'muse', null, 'light') +
+      '</div>'
+    );
+  }
+  const message =
+    !j.automatic && !j.flow && role === 'muse'
+      ? '사용자가 지정한 업무 번호와 승인한 최신 문안이 일치할 때만 제출하세요.'
+      : '이 문안에 대한 사용자 승인이 필요합니다.';
+  return '<p>' + message + '</p>' + (isOwner() ? action('검토 후 등록', 'muse', null, 'light') : '');
+}
 function details(j) {
   const assigned = workers.filter((k) => k in j.results && (canPost() || role === k));
   const n = assigned.filter((k) => j.results[k]).length,
@@ -885,13 +911,8 @@ function details(j) {
     .map((k) => {
       const value = j.results[k];
       const eligible = flowCanWrite(j, k);
-      const taskButton = !eligible
-        ? ''
-        : isOwner() && k === 'muse'
-          ? action('검토 후 등록', 'muse', null, 'light')
-          : role === k && (k !== 'muse' || j.automatic)
-            ? action('결과 작성', 'result', 'plus', 'primary')
-            : '';
+      const taskButton =
+        eligible && role === k && !readOnlyMuse() ? action('결과 작성', 'result', 'plus', 'primary') : '';
       return (
         '<article class="contribution">' +
         avatar(k) +
@@ -917,11 +938,7 @@ function details(j) {
             h(value) +
             '</div>' +
             (j.via?.[k] ? '<small>' + h(j.via[k]) + '</small>' : '')
-          : (k === 'muse' && eligible
-              ? j.automatic
-                ? '<p>이 문안에 대한 사용자 승인이 필요합니다.</p>'
-                : '<p>기존 업무는 관리자가 초안을 확인한 뒤 등록합니다.</p>'
-              : '') + taskButton) +
+          : (k === 'muse' && eligible ? museTask(j) : '') + taskButton) +
         '</div></article>'
       );
     })
@@ -1016,7 +1033,7 @@ function details(j) {
 const permissions = {
   pickle: '전체 업무와 결과 조회, 배정·반려·재시도와 최종 보고',
   duet: '배정된 자료를 읽고 준비 사항을 정리해 제출',
-  muse: '배정 자료 조회, 문안별 승인 후 자동 협업 초안 제출',
+  muse: '배정 자료 조회, 문안별 승인 후 일반 업무와 자동 협업 결과 제출',
   dots: '배정 자료의 사실과 수치 검토, 결과 제출 또는 순차 업무 반려',
 };
 const forRole = (k) => 'data-value="' + k + '"';
@@ -1147,7 +1164,8 @@ function museWorkInstructions() {
     <ol><li>뮤즈의 보안 설정에서 Client ID를 요청하면 위 ID를 붙여 넣고 <b>추가</b>를 누르세요. Client Secret이나 API 키를 요구하면 중단하세요.</li>
     <li>이음 승인 화면에서 본인 계정과 돌아갈 도메인 <b>agent.meta.ai</b>를 확인하세요. 둘 다 맞을 때만 <b>뮤즈 업무 연결 승인</b>을 누르세요.</li>
     <li>연결 요청에서 이미 배정 건수를 받았다면 확인 문구를 다시 보낼 필요가 없습니다. ‘연결 관리 → 뮤즈’에서 업무 조회 시각을 확인하세요.</li></ol>
-    <p class="muse-work-scope">일반 업무의 문안은 관리자가 ‘검토 후 등록’으로 저장하세요. 자동 협업에서는 뮤즈가 제출할 초안과 다음 담당자에게 전달할 부분을 함께 승인하세요. 문안이 바뀌면 다시 승인해야 합니다.</p>
+    <p class="muse-work-scope">일반 업무는 업무함에서 <b>뮤즈 요청 복사</b>를 눌러 해당 번호로 요청하세요. 뮤즈가 승인받은 문안을 직접 제출하거나 관리자가 ‘검토 후 등록’으로 저장할 수 있습니다. 일반 업무는 예약과 ‘다음 업무’에서 제외됩니다.</p>
+    <p>수정본을 포함해 문안마다 본인 승인이 필요합니다. 순차 협업에서는 다음 담당자에게 전달할 부분도 함께 검토하세요.</p>
     <div class="mcp-body"><div class="row"><b>뮤즈에 보낼 연결 요청</b>${action('연결 문구 복사', 'clip', 'copy', 'light', 'data-target="muse-work-prompt"')}</div>
     <div class="prose" id="muse-work-prompt">${h(PROMPTS.muse.oauthWork)}</div></div>
     <div class="mcp-body"><div class="row"><b>승인 후 연결 확인</b>${action('확인 문구 복사', 'clip', 'copy', 'light', 'data-target="muse-work-check"')}</div>
@@ -1542,6 +1560,7 @@ function createDialog(handoff = false) {
 }
 function textDialog(kind) {
   const j = job();
+  if (readOnlyMuse()) throw Error('읽기 전용 브라우저입니다. 관리자에게 새 연결을 요청하세요.');
   const actor = kind === 'muse' && isOwner() ? 'muse' : role;
   if (j?.flow && (!flowCanWrite(j, actor) || (kind === 'final') !== (actor === 'pickle')))
     throw Error('현재 작성할 수 없는 단계입니다. 업무함을 새로고침하세요.');
@@ -1564,13 +1583,14 @@ function textDialog(kind) {
       pick +
       (j.flow ? '" data-version="' + j.flow.version : '') +
       '"><p>' +
+      (muse ? '#' + j.id + ' · ' : '') +
       h(j.title) +
       '</p><label>' +
       (kind === 'muse' ? '뮤즈에서 검토한 문안' : '내용') +
       '<textarea rows="7" name="text" required maxlength="20000"></textarea></label>' +
       handoffField +
       (muse
-        ? '<label class="choice"><input name="reviewed" type="checkbox" required>사용자가 이 초안' +
+        ? '<label class="choice"><input name="reviewed" type="checkbox" required>사용자가 이 업무의 최신 문안' +
           (handoffField
             ? '과 전달할 검토 자료를 검토하고 저장과 공유를 승인했습니다.'
             : '을 검토하고 저장을 승인했습니다.') +
@@ -1854,6 +1874,7 @@ async function click(btn) {
         await navigator.clipboard.writeText(txt);
         if (modal.open) btn.textContent = '복사됨';
         else if (target === 'install-request') toast('설치 요청을 복사했습니다. 설치 스킬을 가져온 대화에 붙여 넣으세요.');
+        else if (target === 'muse-manual-request') toast('업무 번호를 넣었습니다. 뮤즈 대화에 붙여 넣으세요.');
         else toast(target === 'dots-probe' ? '닷츠 대화에 붙여 넣어 주세요.' : '문구를 복사했습니다.');
       } catch {
         const selection = $('#' + target);
@@ -2076,7 +2097,7 @@ document.addEventListener('submit', async (e) => {
   if (submit.disabled) return;
   submit.disabled = true;
   try {
-    let res;
+    let res, manualDraft;
     if (f.id === 'login') res = await api('login', { code: get('code') });
     else if (f.id === 'new') {
       const roles = data.getAll('roles');
@@ -2115,20 +2136,38 @@ document.addEventListener('submit', async (e) => {
     } else if (f.id === 'write') {
       if (!get('text')) throw Error('내용을 입력하세요.');
       const kind = f.dataset.kind;
+      const j = job();
+      const actor = kind === 'muse' && isOwner() ? 'muse' : role;
+      const id = Number(f.dataset.id);
+      if (actor === 'muse') {
+        if (!data.get('reviewed')) throw Error('사용자가 이 문안을 승인했는지 확인하세요.');
+        if (readOnlyMuse()) throw Error('읽기 전용 브라우저입니다. 관리자에게 새 연결을 요청하세요.');
+        if (j?.id !== id || j.results.muse !== null)
+          throw Error('업무 번호와 뮤즈의 제출 여부를 확인하세요. 이미 제출한 문안은 바꿀 수 없습니다.');
+        if (agentView && !j.automatic && !j.flow) {
+          const latest = await agentCall('ieum_get', { id });
+          if (!latest) return;
+          if (
+            latest.id !== id ||
+            latest.automatic !== false ||
+            latest.flow ||
+            latest.muse_submission !== 'reviewed_only' ||
+            latest.results?.muse !== null ||
+            latest.title !== j.title ||
+            latest.source !== j.source
+          )
+            throw Error('업무 정보나 제출 상태가 바뀌었습니다. 업무함에서 번호와 문안을 다시 확인하세요.');
+          const current = new FormData(f);
+          if (f.isConnected === false || !current.get('reviewed') || current.get('text') !== data.get('text'))
+            throw Error('변경한 문안을 다시 승인받은 뒤 제출하세요.');
+          manualDraft = { id, text: get('text') };
+        }
+      }
       const extra = {};
       if (f.dataset.version !== undefined) {
-        const j = job();
-        const actor = kind === 'muse' && isOwner() ? 'muse' : role;
         extra.version = Number(f.dataset.version);
-        if (
-          !j?.flow ||
-          j.id !== Number(f.dataset.id) ||
-          j.flow.version !== extra.version ||
-          !flowCanWrite(j, actor)
-        )
+        if (!j?.flow || j.id !== id || j.flow.version !== extra.version || !flowCanWrite(j, actor))
           throw Error('현재 단계가 바뀌었습니다. 창을 닫고 업무함을 새로고침하세요.');
-        if (actor === 'muse' && !data.get('reviewed'))
-          throw Error('사용자가 이 문안을 승인했는지 확인하세요.');
         if (handoffRecipients(j.flow).length) {
           extra.handoff = get('handoff');
           if (!extra.handoff || extra.handoff.length > 4000)
@@ -2138,7 +2177,7 @@ document.addEventListener('submit', async (e) => {
         }
       }
       res = await api(kind === 'final' ? 'final' : 'result', {
-        id: Number(f.dataset.id),
+        id,
         text: get('text'),
         ...extra,
         ...(kind === 'muse' ? { role: 'muse', reviewed: true } : role === 'muse' ? { reviewed: true } : {}),
@@ -2167,6 +2206,13 @@ document.addEventListener('submit', async (e) => {
     if (!res) return;
     modal.close();
     await load();
+    if (manualDraft) {
+      const saved = state?.jobs.find((item) => item.id === manualDraft.id)?.results.muse;
+      if (!res.ok || res.id !== manualDraft.id || saved !== manualDraft.text)
+        throw Error('저장한 문안을 확인하지 못했습니다. 다시 제출하지 말고 업무함을 확인하세요.');
+      toast('#' + manualDraft.id + ' 문안이 저장된 것을 확인했습니다.');
+      return;
+    }
     if (f.id !== 'login') toast(DEMO ? '체험판에 반영했습니다.' : '저장했습니다.');
   } catch (e) {
     error(e.message);
@@ -2360,6 +2406,7 @@ function chooseRole(k) {
  <p class="account-hint">${h(r.verification)}</p><a href="/room#agents" class="inline-link">연결 관리에서 확인</a>
  ${muse ? '' : snippet('checkMcp', dots ? '대기 업무 조회 · 제출 없음' : '연결 확인')}
  ${fold('기본 업무 지침 보내기', `<p>첫 설정 때 사용하세요. 지침 저장을 지원하는 앱에서는 저장 여부를 확인하세요.</p>${snippet('workMcp')}`)}
+ ${muse ? fold('일반 업무 한 건 · 번호 지정', `<p>[업무 번호]를 뮤즈에게 배정한 번호로 바꾸세요. 협업실에서 ‘뮤즈 요청 복사’를 누르면 번호가 자동으로 들어갑니다. 문안이 바뀌면 다시 승인하세요.</p>${snippet('runManual')}`) : ''}
  ${k === 'pickle' ? fold('새 자료 등록 요청', `<p>제목과 공유 원문을 바꾸고 담당과 순차 협업 여부를 지정하세요. <a class="inline-link" href="/room">피클에 맡기기</a>에서 요청문을 만들었다면 한 가지만 보내세요.</p>${snippet('assign')}`) : ''}
  ${fold('한 건 실행 · 실제 업무 처리', `<p>${h(GUIDE.run)}</p>${snippet(dots ? 'runAccount' : 'runOnce')}`)}
  ${fold('반복 실행 설정 · 선택 사항', `<p>기존 일정을 먼저 확인하세요. 앱에 아래 문구를 보낸 뒤 예약 목록에서 실행 시각과 권한을 확인하세요. <a class="inline-link" href="#schedule">네 앱의 예약 예시</a></p>${snippet('scheduleMcp')}`)}

@@ -53,13 +53,22 @@ function setup() {
         who,
       )
     ).result;
+  const web = async (cookie, name, args = {}, error = false) => {
+    const r = await call(
+      '/role-api/rpc',
+      { jsonrpc: '2.0', method: 'tools/call', id: 2, params: { name, arguments: args } },
+      cookie,
+    );
+    assert.equal(!!r.result.isError, error);
+    return error ? null : JSON.parse(r.result.content[0].text);
+  };
   const connect = async (role) => {
     const c = await call('/api/invite', { role }, 'a');
     const session = await call('/role-api/login', c);
     await call('/role-api/login', c, null, 401);
     return session;
   };
-  return { call, mcp, connect, sql, DB, lastCookie: () => responseHeaders.at(-1).get('set-cookie') };
+  return { call, mcp, web, connect, sql, DB, lastCookie: () => responseHeaders.at(-1).get('set-cookie') };
 }
 const job = {
   title: '가상 예시',
@@ -544,7 +553,10 @@ function bridgeFixture() {
     assert.equal(response.status, expect === 'error' ? 200 : expect, name);
     if (!response.ok) return;
     const { result } = await response.json();
-    if (expect === 'error') return assert.equal(result.isError, true, name);
+    if (expect === 'error') {
+      assert.equal(result.isError, true, name);
+      return result.content[0].text;
+    }
     assert.ok(!result.isError, name);
     return JSON.parse(result.content[0].text);
   };
@@ -597,14 +609,74 @@ test('bridge isolates owners and assignments and rejects invalid or unauthorized
   assert.deepEqual((await next(d)).results, { duet: null });
 });
 
-test('bridge keeps owner-created work outside automatic Muse submission', async () => {
-  const { call, issue, bridge } = bridgeFixture();
+test('a Muse key can submit an approved draft on an existing ordinary job without enabling automation', async () => {
+  const { call, issue, bridge, next } = bridgeFixture();
+  const { id } = await call('/api/jobs', { ...job, roles: ['muse'] }, 'a');
+  const otherTask = await call('/api/jobs', { ...job, request_id: 'other', roles: ['dots'] }, 'a');
   const p = await issue('pickle'),
-    m = await issue('muse');
-  const { id } = await call('/api/jobs', job, 'a');
-  assert.equal((await bridge(p, 'ieum_get', { id })).automatic, false);
-  await bridge(m, 'ieum_submit', { id, text: '수동 검토 필요', reviewed: true }, 'error');
+    m = await issue('muse'),
+    foreign = await issue('muse', 'b');
+  const draft = { id, text: '일반 문안' };
+  const approved = { ...draft, reviewed: true };
+  assert.equal((await bridge(m)).manual_submission, 'reviewed_only');
+  const assigned = await bridge(m, 'ieum_get', { id });
+  assert.equal(assigned.automatic, false);
+  assert.equal(assigned.muse_submission, 'reviewed_only');
+  assert.equal(await next(m), null);
+  assert.match(await bridge(m, 'ieum_submit', draft, 'error'), /도구 입력 항목/);
+  assert.match(await bridge(m, 'ieum_submit', { ...draft, reviewed: false }, 'error'), /사용자 승인/);
+  await bridge(m, 'ieum_submit', { ...approved, id: otherTask.id }, 'error');
+  await bridge(foreign, 'ieum_submit', approved, 'error');
   assert.equal((await bridge(p, 'ieum_get', { id })).results.muse, null);
+  for (let attempt = 0; attempt < 2; attempt++)
+    assert.deepEqual(await bridge(m, 'ieum_submit', approved), { ok: true, id });
+  await bridge(m, 'ieum_submit', { ...approved, text: '다른 문안' }, 'error');
+  assert.equal((await bridge(m, 'ieum_get', { id })).muse_submission, 'submitted');
+  const saved = await bridge(p, 'ieum_get', { id });
+  assert.deepEqual(saved.results, { muse: draft.text });
+  assert.equal(saved.via.muse, '뮤즈 · MCP');
+  assert.equal(saved.automatic, false);
+  assert.equal(saved.report, null);
+  assert.equal(await next(p), null);
+});
+
+test('ordinary Muse results require browser write access or owner registration and approval for each draft', async () => {
+  const { call, connect, sql, mcp, web } = setup();
+  const { id } = await call('/api/jobs', job, 'a');
+  const asOwner = async () => JSON.parse((await mcp('ieum_get', { id })).content[0].text);
+  assert.equal((await asOwner()).muse_submission, 'reviewed_only');
+  const draft = { id, text: '승인 문안' };
+  const approved = { ...draft, reviewed: true };
+  const old = await connect('muse');
+  sql.exec("UPDATE ieum_link SET browser_write=0 WHERE role='muse'");
+  assert.equal((await web(old, 'ieum_status')).manual_submission, 'read_only');
+  assert.equal((await web(old, 'ieum_get', { id })).muse_submission, 'read_only');
+  assert.equal((await call('/role-api/state', null, old)).browser_write, false);
+  await web(old, 'ieum_submit', approved, true);
+  await call('/role-api/result', approved, old, 403);
+  const browser = await connect('muse');
+  assert.equal((await web(browser, 'ieum_status')).manual_submission, 'reviewed_only');
+  assert.equal((await web(browser, 'ieum_get', { id })).muse_submission, 'reviewed_only');
+  assert.equal((await call('/role-api/state', null, browser)).browser_write, true);
+  await call('/role-api/result', draft, browser, 403);
+  await call('/role-api/result', { ...draft, reviewed: false }, browser, 403);
+  await call('/role-api/result', { ...approved, role: 'duet' }, browser, 403);
+  await call('/role-api/result', approved, browser);
+  await call('/role-api/result', approved, browser);
+  assert.equal((await web(browser, 'ieum_get', { id })).muse_submission, 'submitted');
+  assert.equal((await asOwner()).muse_submission, 'submitted');
+  await call('/role-api/result', { ...approved, text: '변경' }, browser, 409);
+  const second = await call('/api/jobs', { ...job, request_id: 'owner' }, 'a');
+  const manual = { id: second.id, role: 'muse', text: '소유자가 검토한 문안' };
+  await call('/api/result', manual, 'a', 400);
+  await call('/api/result', { ...manual, reviewed: true }, 'a');
+  await call('/role-api/result', { ...approved, id: second.id }, browser, 409);
+  const [registered, direct] = (await call('/api/state', null, 'a')).jobs;
+  assert.equal(registered.results.muse, manual.text);
+  assert.equal(registered.via.muse, '관리자 · 웹');
+  assert.equal(direct.results.muse, approved.text);
+  assert.equal(direct.via.muse, '뮤즈 · 웹');
+  assert.ok(!registered.automatic && !direct.automatic);
 });
 
 test('four bridge roles deliver one job and one report with write-once submissions', async () => {
@@ -648,16 +720,7 @@ test('four bridge roles deliver one job and one report with write-once submissio
 });
 
 test('approved browser tools, app keys, and the account queue share new jobs without replaying old ones', async () => {
-  const { call, sql, mcp, connect } = setup();
-  const web = async (cookie, name, args = {}, error = false) => {
-    const r = await call(
-      '/role-api/rpc',
-      { jsonrpc: '2.0', method: 'tools/call', id: 2, params: { name, arguments: args } },
-      cookie,
-    );
-    assert.equal(!!r.result.isError, error);
-    return error ? null : JSON.parse(r.result.content[0].text);
-  };
+  const { call, sql, mcp, connect, web } = setup();
   const p = await connect('pickle'),
     d = await connect('duet'),
     m = await connect('muse');
@@ -799,6 +862,7 @@ async function viewModel(route, who, fixture = setup()) {
   const js = await (await worker.fetch(new Request(site + '/app.js'), {})).text();
   const nodes = new Map(),
     handlers = {},
+    rpc = [],
     requests = [];
   const querySelector = (s) => {
     if (!nodes.has(s))
@@ -830,6 +894,7 @@ async function viewModel(route, who, fixture = setup()) {
       getElementById: () => null,
     },
     location: new URL(route, site),
+    URLSearchParams,
     setTimeout() {},
     clearTimeout() {},
     setInterval() {},
@@ -843,13 +908,11 @@ async function viewModel(route, who, fixture = setup()) {
     },
     fetch: async (path, opts) => {
       requests.push(path);
-      return worker.fetch(
-        new Request(site + path, {
-          ...opts,
-          headers: { ...opts.headers, Origin: site, 'oai-authenticated-user-id': who },
-        }),
-        { DB: fixture.DB },
-      );
+      if (path === '/role-api/rpc') rpc.push(JSON.parse(opts.body).params);
+      const headers = { ...opts.headers, Origin: site };
+      if (who?.startsWith('__Host-')) headers.Cookie = who;
+      else if (who) headers['oai-authenticated-user-id'] = who;
+      return worker.fetch(new Request(site + path, { ...opts, headers }), { DB: fixture.DB });
     },
   };
   await runInNewContext(js, ctx);
@@ -858,9 +921,69 @@ async function viewModel(route, who, fixture = setup()) {
     html: (s = '#root') => querySelector(s).innerHTML,
     click: (action, value) => ctx.click({ dataset: { action, value } }),
     handlers,
+    rpc,
     requests,
   };
 }
+test('the Muse browser checks approval and the selected ordinary job before submitting through MCP', async () => {
+  const fixture = setup();
+  const { id } = await fixture.call('/api/jobs', job, 'a');
+  const cookie = await fixture.connect('muse');
+  const ui = await viewModel('/agent', cookie, fixture);
+  assert.match(ui.html('#detail'), /data-action="result"/);
+  await ui.click('result');
+  assert.match(ui.html('#modal'), /<input[^>]*name="reviewed"[^>]*required/);
+  const text = '변경 후 승인한 문안';
+  const target = {
+    id: 'write',
+    dataset: { kind: 'result', id: String(id) },
+    data: new URLSearchParams({ text }),
+    elements: { reviewed: { checked: true } },
+    querySelector: () => ({ disabled: false }),
+  };
+  ui.handlers.input({ target: { name: 'text', form: target } });
+  assert.equal(target.elements.reviewed.checked, false);
+  const submit = () => ui.handlers.submit({ preventDefault() {}, target });
+  ui.rpc.length = 0;
+  await submit();
+  assert.deepEqual(ui.rpc, []);
+  target.data.set('reviewed', 'on');
+  target.elements.reviewed.checked = true;
+  const updateSource = fixture.sql.prepare('UPDATE ieum_job SET source=? WHERE id=?');
+  updateSource.run('변경된 원문', id);
+  await submit();
+  assert.deepEqual(ui.rpc, [{ name: 'ieum_get', arguments: { id } }]);
+  updateSource.run(job.source, id);
+  ui.rpc.length = 0;
+  await submit();
+  assert.deepEqual(ui.rpc, [
+    { name: 'ieum_get', arguments: { id } },
+    { name: 'ieum_submit', arguments: { id, text, reviewed: true } },
+    { name: 'ieum_list', arguments: { details: true } },
+  ]);
+  assert.match(ui.html('#detail'), /변경 후 승인한 문안/);
+  assert.doesNotMatch(ui.html('#detail'), /data-action="result"/);
+  const [saved] = (await fixture.call('/api/state', null, 'a')).jobs;
+  assert.equal(saved.via.muse, '뮤즈 · 웹 MCP');
+  assert.equal(saved.automatic, false);
+});
+
+test('an older read-only Muse browser can view the ordinary job while the owner can register a draft', async () => {
+  const fixture = setup();
+  await fixture.call('/api/jobs', job, 'a');
+  const cookie = await fixture.connect('muse');
+  fixture.sql.exec("UPDATE ieum_link SET browser_write=0 WHERE role='muse'");
+  const legacy = (await viewModel('/agent', cookie, fixture)).html('#detail');
+  assert.match(legacy, /읽기 전용/);
+  assert.doesNotMatch(legacy, /data-action="result"/);
+  const owner = await viewModel('/room', 'a', fixture);
+  assert.match(owner.html('#detail'), /data-target="muse-manual-request"/);
+  assert.doesNotMatch(owner.html('#detail'), /\[업무 번호\]/);
+  assert.match(owner.html('#detail'), /data-action="muse"/);
+  await owner.click('muse');
+  assert.match(owner.html('#modal'), /<input[^>]*name="reviewed"[^>]*required/);
+});
+
 test('account activity refreshes independently of browser sessions, pending credentials do not count as confirmed', async () => {
   const fixture = setup();
   await fixture.call('/api/key', { role: 'dots' }, 'a');

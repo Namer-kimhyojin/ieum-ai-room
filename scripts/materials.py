@@ -61,6 +61,8 @@ def manual():
         else:
             snippet(role, 'checkMcp')
         snippet(role, 'workMcp')
+        if role == 'muse':
+            snippet(role, 'runManual')
         if role == 'pickle':
             add('고유 제목과 검토할 자료를 바꾸고 담당과 순차 협업 여부를 지정하세요.')
             snippet(role, 'assign')

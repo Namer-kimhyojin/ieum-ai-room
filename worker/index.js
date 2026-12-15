@@ -276,7 +276,22 @@ async function record(db, user, id) {
   ensure(Number.isSafeInteger(id) && id > 0);
   const item = await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND id=?', user.owner, id);
   ensure(visibleJob(item, user.role), 404, '업무를 찾을 수 없습니다.');
-  return present(item, user.role);
+  const job = present(item, user.role);
+  // Old clients may still describe manual jobs as read-only. Return the effective
+  // policy with the requested job, without changing its assignment or queue.
+  if (!job.automatic && !job.flow && ['owner', 'muse'].includes(user.role) && Object.hasOwn(job.results, 'muse')) {
+    job.muse_submission = job.results.muse
+      ? 'submitted'
+      : user.role === 'owner' || canSubmitMuseDraft(user)
+        ? 'reviewed_only'
+        : 'read_only';
+  }
+  return job;
+}
+// A Muse work credential or a write-enabled browser may submit a reviewed draft.
+// Whether a job enters the automatic queue is independent of this permission.
+function canSubmitMuseDraft(user) {
+  return user.role === 'muse' && (user.channel === 'MCP' || user.browser_write === 1);
 }
 async function state(db, user) {
   const { owner, role } = user;
@@ -289,6 +304,7 @@ async function state(db, user) {
   );
   return {
     role,
+    ...(role === 'muse' && user.channel !== 'MCP' ? { browser_write: canSubmitMuseDraft(user) } : {}),
     agents: role === 'owner' ? await connections(db, owner) : [],
     jobs: rows.filter((row) => visibleJob(row, role)).map((row) => present(row, role)),
   };
@@ -396,17 +412,16 @@ async function save(db, user, data, final = false) {
     if (!['owner', 'pickle'].includes(user.role)) throw permission();
   } else if (
     !workers.includes(key) ||
-    (user.role === 'muse' && data.reviewed !== true) ||
     (user.role !== 'owner' && data.role && data.role !== user.role)
   )
     throw permission();
-  if (key === 'muse') ensure(data.reviewed === true, 400, '뮤즈 초안 검토를 확인하세요.');
+  if (key === 'muse')
+    ensure(data.reviewed === true, user.role === 'muse' ? 403 : 400, '이 문안에 대한 사용자 승인이 필요합니다.');
   const j = present(row, user.role),
     txt = valid(data.text);
   if (user.role === 'muse') {
-    if (!j.automatic) throw permission();
     ensure(
-      user.channel === 'MCP' || user.browser_write === 1,
+      canSubmitMuseDraft(user),
       403,
       '기존 뮤즈 브라우저는 읽기 전용입니다. 소유자가 연결 관리에서 새로 연결해야 합니다.',
     );
@@ -625,7 +640,7 @@ async function invoke(db, req, name, a) {
             )),
           }
         : {}),
-      info: '피클은 자료를 배정하고 최종 보고를 이음에 저장해 피클 대화에도 보여 줍니다. 듀엣은 Claude 맞춤 커넥터에서 OAuth를 승인하세요. 뮤즈는 ‘이음 뮤즈 업무’로 연결하고 문안마다 승인하세요. 시험 연결은 상태 조회 전용입니다. 닷츠는 ChatGPT의 ‘이음 · AI 협업실’에서 별도 키나 브라우저 연결 없이 ieum_next_dots로 조회합니다. 브라우저로 연결할 때는 15분 안에 역할과 확인 번호를 대조한 뒤 승인하세요. 반복 실행은 각 앱에서 따로 설정합니다.',
+      info: '피클은 자료를 배정하고 최종 보고를 이음에 저장해 피클 대화에도 보여 줍니다. 듀엣은 Claude 맞춤 커넥터에서 OAuth를 승인하세요. 뮤즈는 ‘이음 뮤즈 업무’로 연결하고 문안마다 승인하세요. 일반 업무는 뮤즈에게 번호를 지정하고 해당 문안을 승인하면 직접 제출할 수 있습니다. 시험 연결은 상태 조회 전용입니다. 닷츠는 ChatGPT의 ‘이음 · AI 협업실’에서 별도 키나 브라우저 연결 없이 ieum_next_dots로 조회합니다. 브라우저로 연결할 때는 15분 안에 역할과 확인 번호를 대조한 뒤 승인하세요. 반복 실행은 각 앱에서 따로 설정합니다.',
     };
   }
   if (name === 'ieum_list') {
