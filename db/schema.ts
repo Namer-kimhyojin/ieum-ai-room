@@ -206,3 +206,77 @@ export const googleDrive = sqliteTable('ieum_drive', {
   clientBox: text('client_box'),
   connected: integer('connected_at'),
 });
+
+// A project may be created before any agent has been connected. The current
+// revision is a single compare-and-swap aggregate including steps, capability
+// grants and scope. Snapshots are private business records, never event logs.
+export const projects = sqliteTable(
+  'ieum_project',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    owner: text('owner').notNull(),
+    request: text('request_id').notNull(),
+    version: integer('version').notNull(),
+    title: text('title').notNull(),
+    status: text('status').notNull(),
+    body: text('body').notNull(),
+    change: text('change_id').notNull().unique(),
+    updated: text('updated').notNull(),
+  },
+  (t) => [
+    uniqueIndex('ieum_project_request').on(t.owner, t.request),
+    index('ieum_project_list').on(t.owner, t.updated),
+  ],
+);
+const projectRef = () => ({
+  owner: text('owner').notNull(),
+  project: integer('project_id').notNull(),
+  version: integer('version').notNull(),
+});
+export const revisions = sqliteTable(
+  'ieum_revision',
+  {
+    ...projectRef(),
+    body: text('body').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.project, t.version] })],
+);
+export const projectEvents = sqliteTable(
+  'ieum_event',
+  {
+    ...projectRef(),
+    request: text('request_id').notNull(),
+    signature: text('signature').notNull(),
+    action: text('action').notNull(),
+    role: text('role').notNull(),
+    at: text('at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.owner, t.project, t.version] }),
+    uniqueIndex('ieum_event_replay').on(t.owner, t.role, t.request),
+  ],
+);
+export const projectApprovals = sqliteTable(
+  'ieum_approval',
+  {
+    ...projectRef(),
+    digest: text('digest').notNull(),
+    decision: text('decision').notNull(),
+    at: text('at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.project, t.version] })],
+);
+export const artifacts = sqliteTable(
+  'ieum_artifact',
+  {
+    ...projectRef(),
+    artifact: integer('artifact_id').notNull(),
+    input: integer('input_version').notNull(),
+    template: text('template').notNull(),
+    format: text('format').notNull(),
+    sha256: text('sha256').notNull(),
+    size: integer('size').notNull(),
+    key: text('object_key').notNull().unique(),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.project, t.artifact] })],
+);

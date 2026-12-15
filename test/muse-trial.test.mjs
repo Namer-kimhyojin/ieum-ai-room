@@ -308,6 +308,7 @@ test('Trial exposes only status, with no job access or credential crossover to t
   );
   for (const [name, args] of [
     ['ieum_skill', {}],
+    ['ieum_project', { action: 'list' }],
     ['ieum_files', { op: 'list', id }],
     ['ieum_files', { op: 'read', file_id: 1 }],
     ['ieum_list', { details: true }],
@@ -531,6 +532,7 @@ test('Muse work DCR reads assigned tasks only and permits reviewed automatic sub
     'ieum_get',
     'ieum_list',
     'ieum_next',
+    'ieum_project',
     'ieum_skill',
     'ieum_status',
     'ieum_submit',

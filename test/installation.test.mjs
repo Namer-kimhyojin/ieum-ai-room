@@ -165,3 +165,13 @@ for (const [prefix, scope] of profiles) {
     assert.ok(server.scopes_supported.includes(scope));
   });
 }
+
+test('The synthetic ZIP is produced by both runtimes and never reads an owner account', async () => {
+  const actual = await request('/examples/education.zip?ignored=untrusted');
+  assert.equal(actual.headers.get('content-type'), 'application/zip');
+  const program = ['compose', 'documents', 'notice'].map(k=>read('shared/'+k+'.js')).join('\n;\n');
+  const local = await Function(program+'\nreturn composeBundle(composeExample())')();
+  assert.deepEqual(local.map(x=>x.format),['docx','xlsx','pdf','zip']);
+  assert.deepEqual(new Uint8Array(await actual.arrayBuffer()),local.at(-1).data);
+  assert.equal((await worker.fetch(new Request(origin+'/examples/education.zip',{method:'POST'}),{})).status,404);
+});

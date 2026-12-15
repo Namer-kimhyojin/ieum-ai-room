@@ -114,6 +114,7 @@ test('public interfaces and separate account workspaces', async () => {
     'ieum_get',
     'ieum_list',
     'ieum_next_dots',
+    'ieum_project_dots',
     'ieum_request_report',
     'ieum_review',
     'ieum_setup',
@@ -808,7 +809,7 @@ test('external MCP discovery keeps keys out of job data, browser state, and the 
   assert.ok(initialized.instructions.trim());
   assert.deepEqual(
     (await invoke('tools/list')).tools.map((x) => x.name).sort(),
-    ['ieum_files', 'ieum_get', 'ieum_list', 'ieum_next', 'ieum_skill', 'ieum_status', 'ieum_submit'],
+    ['ieum_files', 'ieum_get', 'ieum_list', 'ieum_next', 'ieum_project', 'ieum_skill', 'ieum_status', 'ieum_submit'],
   );
   const text = JSON.stringify([
     await call('/api/connections', {}, 'a'),

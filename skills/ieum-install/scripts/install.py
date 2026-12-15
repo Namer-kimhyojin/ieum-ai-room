@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 KIND = 'ieum-personal/v1'
-VERSION = '1.2.0'
+VERSION = '1.3.0'
 ROLES = ('pickle', 'duet', 'muse', 'dots')
 SOURCE_SHA256 = '__SOURCE_SHA256__'
 HOME = Path(__file__).resolve().parents[1]
@@ -64,12 +64,15 @@ def source():
     check({'worker/index.js', 'scripts/build.mjs', 'worker/oauth.js', 'scripts/materials.py',
            'worker/coordination.js', 'test/coordination.test.mjs',
            'worker/files.js', 'worker/extract.js', 'worker/drive.js',
+           'worker/projects.js','worker/steps.js','shared/plan.js','shared/documents.js',
+           'ui/compose.js','ui/compose.css','shared/compose.js','shared/notice.js','test/projects.test.mjs',
            'test/files.test.mjs', 'test/extract.test.mjs', 'test/drive.test.mjs',
            *(f'skills/ieum-{role}/SKILL.md' for role in ROLES),
            'ui/prompts.json', 'shared/guide.json', 'skills/ieum/SKILL.md'}.issubset(tree),
           'Application template incomplete')
     check(json.loads(tree['package.json'])['version'] == VERSION, 'Unexpected installation package version')
-    check('drizzle/0010_shared_files.sql' in tree and len([x for x in tree if x.endswith('.sql')]) >= 11,
+    check({'drizzle/0010_shared_files.sql', 'drizzle/0011_project_revisions.sql'}.issubset(tree)
+          and len([x for x in tree if x.endswith('.sql')]) >= 12,
           'Missing schema migrations')
     return tree, hashlib.sha256(raw).hexdigest()
 

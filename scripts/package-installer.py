@@ -13,6 +13,10 @@ OUTPUT = ROOT / 'downloads/ieum-install.zip'
 FILES = (
     '.gitignore', 'package.json', 'package-lock.json', 'drizzle.config.ts', 'db/schema.ts',
     'scripts/build.mjs', 'scripts/materials.py', 'shared/classify.js', 'shared/guide.json',
+    'shared/plan.js','shared/compose.js','shared/documents.js','shared/notice.js',
+    'worker/projects.js','worker/steps.js','ui/compose.js','ui/compose.css',
+    'scripts/assess-pilot.mjs','test/pilot.test.mjs','test/compose-ui.test.mjs',
+    'test/notice.test.mjs','test/plan.test.mjs','test/documents.test.mjs','test/projects.test.mjs','test/steps.test.mjs',
     'ui/index.html', 'ui/style.css', 'ui/app.js', 'ui/prompts.json',
     'skills/ieum/SKILL.md', 'skills/ieum/agents/openai.yaml',
     'skills/ieum-pickle/SKILL.md', 'skills/ieum-duet/SKILL.md',

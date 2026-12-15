@@ -494,6 +494,11 @@ async function route(db, req, agent, path, data, env) {
   const { owner, role } = user;
   if (agent && path === 'rpc') return roleMcp(db, req, data, { ...user, channel: '웹 MCP' }, env);
   const reply = (body) => json(body, 200, agent ? rememberDevice(deviceCookie(req)) : {});
+  if (['projects','plan','assign','capability','render','finalize-set','artifact','projectcopy','step'].includes(path) ||
+      (path==='approve' && Object.hasOwn(data,'decision'))) {
+    const result=await projectAction(env,user,path,data);
+    return result instanceof Response?result:reply(result);
+  }
   if (path === 'state') return reply(await state(db, user));
   if (path === 'files') return reply(await libraryAction(env, user, data));
   if (path === 'jobs') return reply(await create(db, user, data));
@@ -581,6 +586,7 @@ const reviewFields = {
   target: { type: 'string', enum: workers, description: '반려할 이전 단계 담당자' },
 };
 const tools = [
+  projectTool(true),
   fileTool('owner'),
   fileTool('dots', true),
   tool(
@@ -688,6 +694,7 @@ const tools = [
 ];
 async function invoke(db, req, name, a, env) {
   const user = { ...viewer(req), channel: 'ChatGPT' };
+  if (name==='ieum_project_dots') return projectAction(env,{...user,role:'dots'},'step',a);
   if (name === 'ieum_files' || name === 'ieum_files_dots') {
     const actor = name === 'ieum_files' ? user : { ...user, role: 'dots' };
     const out = await libraryAction(env, actor, a);
@@ -699,6 +706,7 @@ async function invoke(db, req, name, a, env) {
     return {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
+      production: {version:'1.3.0',formats:Object.keys(composeTypes),manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
       library: await libraryStatusForSetup(env, user.owner),
       ...(a.role ? { skill: roleSkills[a.role] } : { skills: roleSkills }),
       ...(a.role === 'duet' ? { duet_oauth: await duetOAuthSummary(db, user.owner) } : {}),
@@ -844,6 +852,14 @@ export default {
     const u = new URL(req.url),
       path = u.pathname;
     try {
+      // Only the synthetic example is served here. No query, account,
+      // database, production input or storage object is read by this route.
+      if(req.method==='GET'&&path==='/examples/education.zip'){
+        const example=await composeBundle(composeExample());
+        const archive=example.find(x=>x.format==='zip');
+        return new Response(archive.data,{headers:{...head,'Content-Type':'application/zip',
+          'Content-Disposition':'attachment; filename="ieum-education-example.zip"'}});
+      }
       if (path.startsWith('/api/drive/')) return await driveEndpoint(req, env, u);
       if (museWorkOAuth.matches(path)) return await museWorkOAuth.endpoint(env.DB, req, u, env);
       if (museTrialOAuth.matches(path)) return await museTrialOAuth.endpoint(env.DB, req, u);
@@ -894,7 +910,12 @@ export default {
       )
         return bridgeChallenge(req);
       if (bridge && req.method !== 'POST') return json({ error: 'POST only' }, 405, { Allow: 'POST' });
-      const match = path.match(/^\/(api|role-api)\/([a-z]+)$/);
+      const production = path.match(/^\/api\/projects\/([1-9]\d*)$/);
+      if(production){
+        ensure(req.method==='GET',405);
+        return json(await projectAction(env,viewer(req),'projects',{op:'get',id:Number(production[1])}));
+      }
+      const match = path.match(/^\/(api|role-api)\/([a-z]+|finalize-set)$/);
       ensure(isMcp || match, 404, '경로를 확인하세요.');
       const read = match?.[2] === 'state';
       ensure(req.method === (read ? 'GET' : 'POST'), 405);

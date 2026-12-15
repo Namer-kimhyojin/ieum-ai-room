@@ -19,6 +19,7 @@ function createMuseOAuth(work) {
   const accessPattern = new RegExp('^Bearer (' + prefix + 'a_[0-9a-f]{80})$', 'i');
   const refreshPattern = new RegExp('^' + prefix + 'r_([a-f0-9]{80})[.][a-f0-9]{80}$');
   const workToolNames = [
+    'ieum_project',
     'ieum_files',
     'ieum_skill',
     'ieum_status',
@@ -501,7 +502,7 @@ function createMuseOAuth(work) {
           // Keep only operation times. Failure to record a timestamp must not
           // tell a client to repeat an already committed submission.
           const column =
-            name === 'ieum_submit' || (name === 'ieum_files' && args.op === 'submit')
+            name === 'ieum_submit' || (name==='ieum_project' && args.action==='submit') || (name === 'ieum_files' && args.op === 'submit')
               ? ['return', 'issue'].includes(args.action)
                 ? 'seen'
                 : 'last_submit'

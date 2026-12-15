@@ -85,7 +85,7 @@ function host({ site = null, split = false, addressUnknown = false } = {}) {
     read_database_overview: () => ({
       selected_binding_name: 'DB',
       tables: ['ieum_job', 'ieum_link', 'ieum_duet_oauth', 'ieum_muse_work',
-        'ieum_monitor', 'ieum_file', 'ieum_upload', 'ieum_drive'],
+        'ieum_monitor', 'ieum_file', 'ieum_upload', 'ieum_drive','ieum_project','ieum_revision','ieum_event','ieum_approval','ieum_artifact'],
     }),
   };
   if (split) delete api.save_version_and_deploy_private;
@@ -162,6 +162,15 @@ test('no second install or schema verification claim when file tables are missin
   assert.equal((await h.run()).mode, 'existing');
   assert.equal(h.argsFor('create_site').length, 1);
   assert.equal(h.argsFor('save_version_and_deploy_private').length, 1);
+});
+
+test('a previous installation missing project tables is reused but not certified as upgraded',async () => {
+  const h=host();
+  const overview=h.api.read_database_overview();
+  h.api.read_database_overview=()=>({...overview,tables:overview.tables.filter(t=>t!=='ieum_approval')});
+  assert.equal((await h.run()).schema_verified,false);
+  assert.equal((await h.run()).mode,'existing');
+  assert.equal(h.argsFor('create_site').length,1);
 });
 
 test('an explicit owner in both access lists keeps a custom Site private', async () => {

@@ -55,6 +55,7 @@ function roleTools(role, workOAuth = false) {
   const primary = role === 'pickle';
   const muse = role === 'muse';
   const defs = [
+    projectTool(),
     fileTool(role),
     tool('ieum_skill', '인증된 역할의 최신 지침과 개정 번호를 읽습니다.'),
     tool('ieum_status', '인증된 역할과 연결 방식을 확인합니다.'),
@@ -203,6 +204,7 @@ async function roleOperation(db, user, name, args, env) {
     400,
     '도구 입력 항목을 확인하세요.',
   );
+  if (name === 'ieum_project') return projectAction(env,user,'step',args);
   if (name === 'ieum_files') return libraryAction(env, user, args);
   if (name === 'ieum_skill') return { role };
   if (name === 'ieum_status')

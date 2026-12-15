@@ -4,7 +4,7 @@ const personalSite = typeof PERSONAL_INSTALL !== 'undefined' && PERSONAL_INSTALL
 const agentView = location.pathname === '/agent';
 const roomLogin =
   '/signin-with-chatgpt?return_to=' +
-  encodeURIComponent(location.hash === '#agents' ? '/room#agents' : '/room');
+  encodeURIComponent('/room' + (['#agents', '#compose'].includes(location.hash) ? location.hash : ''));
 
 const $ = (sel) => document.querySelector(sel);
 const root = $('#root'),
@@ -404,6 +404,7 @@ async function api(path, body) {
   return data;
 }
 function login() {
+  if (role) composer.reset();
   role = null;
   state = null;
   modal.close();
@@ -640,6 +641,7 @@ function render() {
     brand +
     '<nav>' +
     tab('jobs', '업무함', 'box') +
+    (DEMO ? '' : tab('compose', '문서 제작', 'paper')) +
     (isOwner()
       ? tab('agents', '연결 관리', 'link') + '<a href="/guide" class="nav guide-link">사용 안내</a>'
       : '') +
@@ -654,7 +656,9 @@ function render() {
       : action('', 'leave', 'leave', 'icon', 'aria-label="로그아웃" title="로그아웃"')) +
     '</div></div></header>' +
     '<main class="wrap">' +
-    (mode === 'agents'
+    (mode === 'compose'
+      ? composer.page()
+      : mode === 'agents'
       ? agents()
       : (agentView ? roleSkill(role, state.skill) : '') +
         checkNotice() + boardHeading() +
@@ -1634,12 +1638,15 @@ function switchBoard(next) {
   else if (!DEMO) syncOpenBoard();
 }
 function boardForUrl() {
-  return location.hash === '#agents' ? 'agents' : 'jobs';
+  if (location.hash === '#compose') return 'compose';
+  return !agentView && location.hash === '#agents' ? 'agents' : 'jobs';
+}
+if (location.pathname === '/room' || agentView) {
+  window.addEventListener('hashchange', () => {
+    if (role) switchBoard(boardForUrl());
+  });
 }
 if (location.pathname === '/room') {
-  window.addEventListener('hashchange', () => {
-    if (isOwner()) switchBoard(boardForUrl());
-  });
   setInterval(watchConnections, 4500);
   document.addEventListener('visibilitychange', watchConnections);
 }
@@ -2097,12 +2104,18 @@ async function click(btn) {
       }
       break;
     }
+    case 'compose-op':
+      if (!DEMO && role && mode === 'compose') await composer.click(btn);
+      break;
+    case 'compose':
     case 'jobs':
     case 'agents':
-      if (!DEMO && isOwner()) history.replaceState(null, '', a === 'agents' ? '/room#agents' : '/room');
+      if (DEMO && a === 'compose') break;
+      if (!DEMO) history.replaceState(null, '', location.pathname + (a === 'jobs' ? '' : '#' + a));
       switchBoard(a);
       break;
     case 'refresh':
+      if (mode === 'compose') return composer.refresh();
       await load();
       if (role) toast('새로고침했습니다.');
       break;
@@ -2289,6 +2302,7 @@ document.addEventListener('click', async (e) => {
   }
 });
 document.addEventListener('input', (e) => {
+  if (mode === 'compose') return composer.input(e.target);
   if (e.target.id === 'search') {
     term = e.target.value;
     draw();
@@ -2549,7 +2563,7 @@ document.addEventListener('submit', async (e) => {
 });
 root.removeAttribute('aria-busy');
 if (DEMO) role = 'owner';
-if (location.pathname === '/room') mode = boardForUrl();
+if (location.pathname === '/room' || agentView) mode = boardForUrl();
 const pageName = {
   '/guide': '사용 안내',
   '/room': '내 협업실',
@@ -2565,6 +2579,7 @@ else
   });
 function guideLinks(prefix = '') {
   const links = [
+    ['production', '문서 제작'],
     ['connect', '앱별 연결'],
     ['workflow', '업무 방식'],
     ['schedule', '예약 실행'],
@@ -2615,7 +2630,11 @@ function guidePage() {
   return `<main class="manual wrap">
  <div class="guide-head"><div><h1>이음 사용 안내</h1><p>앱을 연결하고, 첫 업무를 맡기고, 결과를 확인하는 방법</p></div><a href="/room#agents" class="secondary">연결 관리 열기</a></div>
  ${guideLinks()}
- <section class="start-guide"><h2>처음 시작하기</h2>${guideList(g.start)}<p>${h(g.intro)}</p></section>
+ <section class="start-guide" id="production"><h2>교육 자료를 한 번에 만들기</h2>
+ <p>외부 AI 없이 운영계획서, 예산표, 참가 안내문을 만들 수 있습니다. 예시를 열어 보고 내 자료로 바꿔 보세요. 저장할 때까지 입력 내용은 기기에만 남습니다.</p>
+ <div class="skill-actions"><a href="/room#compose" class="cta">문서 제작 열기</a>
+ <a class="inline-link" href="/examples/education.zip" download>시민 AI 교육 예시 ZIP 받기</a></div></section>
+ <section class="start-guide"><h2>앱으로 협업 시작하기</h2>${guideList(g.start)}<p>${h(g.intro)}</p></section>
  <section id="connect" class="guide-block"><h2>앱별 연결과 복사용 문구</h2>
  <p>앱을 선택하세요. 이미 연결했다면 확인 문구만 보내세요. 각 앱에서 사용할 연결 방식은 하나만 고르세요.</p>
  <div class="chooser" aria-label="비서 선택">${labels.map((k) => action(avatar(k) + names[k], 'prompts', null, 'light', forRole(k) + ' aria-controls="prompts"')).join('')}</div>
