@@ -55,6 +55,7 @@ function roleTools(role, workOAuth = false) {
   const primary = role === 'pickle';
   const muse = role === 'muse';
   const defs = [
+    fileTool(role),
     tool('ieum_skill', '인증된 역할의 최신 지침과 개정 번호를 읽습니다.'),
     tool('ieum_status', '인증된 역할과 연결 방식을 확인합니다.'),
     tool(
@@ -183,13 +184,13 @@ async function nextFor(db, user) {
   }
   return result;
 }
-async function invokeRole(db, user, name, args) {
-  const out = await roleOperation(db, user, name, args);
+async function invokeRole(db, user, name, args, env) {
+  const out = await roleOperation(db, user, name, args, env);
   return ['ieum_status', 'ieum_list', 'ieum_get', 'ieum_skill'].includes(name) && args.count_only !== true
     ? { ...out, skill: roleSkills[user.role] }
     : out;
 }
-async function roleOperation(db, user, name, args) {
+async function roleOperation(db, user, name, args, env) {
   const { role } = user;
   const def = roleTools(role, user.oauth === true).find((t) => t.name === name);
   if (!def) throw permission();
@@ -202,6 +203,7 @@ async function roleOperation(db, user, name, args) {
     400,
     '도구 입력 항목을 확인하세요.',
   );
+  if (name === 'ieum_files') return libraryAction(env, user, args);
   if (name === 'ieum_skill') return { role };
   if (name === 'ieum_status')
     return {
@@ -241,7 +243,7 @@ async function roleOperation(db, user, name, args) {
   }
   throw permission();
 }
-async function roleMcp(db, req, msg, browserUser = null) {
+async function roleMcp(db, req, msg, browserUser = null, env) {
   const user = browserUser || (await bridgeIdentity(db, req));
   if (!user) return bridgeChallenge(req);
   const headers = browserUser ? rememberDevice(deviceCookie(req)) : {};
@@ -276,7 +278,7 @@ async function roleMcp(db, req, msg, browserUser = null) {
       return respond({ tools: roleTools(user.role) });
     case 'tools/call':
       try {
-        const out = await invokeRole(db, user, msg.params?.name, msg.params?.arguments ?? {});
+        const out = await invokeRole(db, user, msg.params?.name, msg.params?.arguments ?? {}, env);
         if (!browserUser) {
           try {
             await touchBridge(db, req);
@@ -284,7 +286,7 @@ async function roleMcp(db, req, msg, browserUser = null) {
             console.warn('Could not record MCP activity time');
           }
         }
-        return respond({ content: [{ type: 'text', text: JSON.stringify(out) }] });
+        return respond({ content: mcpResultContent(out) });
       } catch (e) {
         return respond({
           isError: true,

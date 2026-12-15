@@ -25,6 +25,10 @@ export const jobs = sqliteTable(
     parentId: integer('parent_id'),
     feedback: text('feedback'),
     closedAt: integer('closed_at'),
+    duetFile: integer('duet_file'),
+    museFile: integer('muse_file'),
+    dotsFile: integer('dots_file'),
+    finalFile: integer('final_file'),
   },
   (t) => [
     uniqueIndex('unique_request').on(t.owner, t.request),
@@ -153,3 +157,52 @@ export const museWork = sqliteTable(
     index('ieum_muse_work_client_lookup').on(t.client),
   ],
 );
+
+// Bytes live in private R2. The ACL is per revision, scoped to a single owner's job.
+export const library = sqliteTable(
+  'ieum_file',
+  {
+    fileId: integer('file_id').primaryKey({ autoIncrement: true }),
+    owner: text('owner').notNull(),
+    job: integer('job_id').notNull(),
+    author: text('author').notNull(),
+    name: text('name').notNull(),
+    mime: text('mime').notNull(),
+    size: integer('size').notNull(),
+    kind: text('kind').notNull(),
+    version: integer('version').notNull(),
+    previousId: integer('previous_id'),
+    roles: text('roles').notNull(),
+    created: integer('created_at').notNull(),
+    sha256: text('sha256'),
+    objectKey: text('object_key'),
+    driveUrl: text('drive_url'),
+    uploadId: text('upload_id').notNull().unique(),
+    hasText: integer('has_text').notNull().default(0),
+    notice: text('notice'),
+  },
+  (t) => [
+    index('ieum_library_job').on(t.owner, t.job),
+    uniqueIndex('ieum_file_revision').on(t.owner, t.previousId),
+  ],
+);
+export const transfers = sqliteTable(
+  'ieum_upload',
+  {
+    uploadId: text('upload_id').primaryKey().notNull(),
+    owner: text('owner').notNull(),
+    author: text('author').notNull(),
+    details: text('details').notNull(),
+    expires: integer('expires').notNull(),
+  },
+  (t) => [index('ieum_transfer_expiry').on(t.expires), index('ieum_transfer_owner').on(t.owner, t.author)],
+);
+export const googleDrive = sqliteTable('ieum_drive', {
+  owner: text('owner').primaryKey().notNull(),
+  stateHash: text('state_hash'),
+  stateUntil: integer('state_until'),
+  verifier: text('verifier'),
+  tokenBox: text('token_box'),
+  clientBox: text('client_box'),
+  connected: integer('connected_at'),
+});

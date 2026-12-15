@@ -78,7 +78,7 @@ const job = {
 };
 function assertSkill(skill, role) {
   assert.equal(skill.role, role);
-  assert.equal(skill.version, '1.1.0');
+  assert.equal(skill.version, JSON.parse(fs.readFileSync('package.json', 'utf8')).version);
   assert.match(skill.revision, /^[a-f0-9]{12}$/);
   for (const key of ['name', 'summary', 'instructions']) assert.ok(skill[key].trim(), key);
 }
@@ -108,6 +108,8 @@ test('public interfaces and separate account workspaces', async () => {
   const list = await call('/mcp', { method: 'tools/list', id: 3 });
   assert.deepEqual(list.result.tools.map((tool) => tool.name).sort(), [
     'ieum_create',
+    'ieum_files',
+    'ieum_files_dots',
     'ieum_finalize',
     'ieum_get',
     'ieum_list',
@@ -366,6 +368,10 @@ test('the migration retains existing jobs, sessions and their owner', async () =
       closed_at: null,
       parent_id: null,
       feedback: null,
+      duet_file: null,
+      muse_file: null,
+      dots_file: null,
+      final_file: null,
     },
   );
   assert.deepEqual(
@@ -802,7 +808,7 @@ test('external MCP discovery keeps keys out of job data, browser state, and the 
   assert.ok(initialized.instructions.trim());
   assert.deepEqual(
     (await invoke('tools/list')).tools.map((x) => x.name).sort(),
-    ['ieum_get', 'ieum_list', 'ieum_next', 'ieum_skill', 'ieum_status', 'ieum_submit'],
+    ['ieum_files', 'ieum_get', 'ieum_list', 'ieum_next', 'ieum_skill', 'ieum_status', 'ieum_submit'],
   );
   const text = JSON.stringify([
     await call('/api/connections', {}, 'a'),
@@ -1527,4 +1533,92 @@ test('Primary guidance and alternative keys remain separate across the owner con
   assert.match(prompts.muse.runOnce, /reviewed:false/);
   assert.match(prompts.muse.runOnce, /reviewed:true/);
   assert.ok(!managed.requests.some((p) => /api\/(jobs|key|flow|result|final)/.test(p)));
+});
+
+test('the on-demand file dialog separates owner options, Muse approval and safe text or image previews', async () => {
+  const fixture = setup();
+  const { id } = await fixture.call('/api/jobs', job, 'a');
+  const cookie = await fixture.connect('muse');
+  const image = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const digest = await crypto.subtle.digest('SHA-256', image);
+  const items = [
+    {
+      file_id: 22,
+      id,
+      author: 'muse',
+      roles: ['pickle'],
+      kind: 'result',
+      version: 1,
+      created_at: 456,
+      name: '문안 & 검토.txt',
+      mime: 'text/plain',
+      size: 5,
+      has_text: true,
+    },
+    {
+      file_id: 23,
+      id,
+      author: 'owner',
+      roles: ['muse'],
+      kind: 'source',
+      version: 1,
+      created_at: 123,
+      name: '참고.png',
+      mime: 'image/png',
+      size: image.length,
+      sha256: Buffer.from(digest).toString('hex'),
+    },
+  ];
+  for (const isOwner of [true, false]) {
+    const ui = await viewModel(isOwner ? '/room' : '/agent', isOwner ? 'a' : cookie, fixture);
+    assert.match(ui.html('#detail'), /data-action="files"/);
+    assert.ok(!ui.requests.some((path) => path.endsWith('/files')));
+    const received = [];
+    const route = isOwner ? '/api/files' : '/role-api/files';
+    Object.assign(ui.ctx, { btoa, atob, URL });
+    ui.ctx.fetch = async (path, opts) => {
+      const args = JSON.parse(opts.body);
+      received.push([path, args.op]);
+      assert.equal(path, route);
+      if (args.op === 'list') {
+        assert.equal(args.id, id);
+        return Response.json({ files: items, roles: ['pickle', ...job.roles], can_upload: true });
+      }
+      if (args.op === 'text')
+        return Response.json({ text: '<b>복사할 내용</b>', truncated: false, notice: '' });
+      if (args.op === 'read')
+        return Response.json({ file: items[1], data: image.toString('base64'), next_offset: null });
+      throw Error('Unexpected file operation');
+    };
+    const modal = () => ui.html('#modal');
+    await ui.click('files', 'open', String(id));
+    assert.match(modal(), /문안 &amp; 검토/);
+    assert.match(modal(), /data-value="image"/);
+    for (const op of ['drive', 'export', 'share', 'link'])
+      assert.equal(modal().includes('data-value="' + op + '"'), isOwner, op);
+    assert.equal(modal().includes('data-value="submit"'), !isOwner);
+    await ui.click('files', 'text', '22');
+    assert.match(modal(), /&lt;b&gt;복사할 내용&lt;\/b&gt;/);
+    assert.doesNotMatch(modal(), /<b>복사할 내용<\/b>/);
+    await ui.click('files', 'image', '23');
+    assert.ok(modal().includes('src="data:image/png;base64,' + image.toString('base64') + '"'));
+    await ui.click('files', 'upload');
+    assert.match(modal(), /name="upload"/);
+    assert.match(modal(), /name="roles"/);
+    assert.doesNotMatch(modal(), /name="roles"[^>]+checked/);
+    assert.equal(modal().includes('name="reviewed"'), !isOwner);
+    if (!isOwner) {
+      await ui.click('files', 'submit', '22');
+      assert.match(modal(), /name="reviewed" required/);
+      assert.match(modal(), /name="confirm" required/);
+    }
+    assert.deepEqual(received, [
+      [route, 'list'],
+      [route, 'text'],
+      [route, 'read'],
+    ]);
+  }
 });

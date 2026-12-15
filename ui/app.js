@@ -32,6 +32,8 @@ const paths = {
   copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H3v13h2"/>',
   close: '<path d="M6 6l12 12M6 18 18 6"/>',
   paper: '<path d="M14 3H5v18h14V8Zm0 0v5h5M9 12h6m-6 4h6"/>',
+  folder: '<path d="M3 6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>',
   lock: '<rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
   pickle:
     '<path stroke-width="4" d="M6 14a8 8 0 0 0 12-8m-8 12a8 8 0 0 0 8-12"/><path d="M6 14a3 3 0 1 0 4 4M14 6a2 2 0 1 1 4 0"/>',
@@ -524,6 +526,8 @@ async function enterAgent() {
 async function load() {
   const data = await api('state');
   if (!data) return;
+  if (!state && data.role === 'owner' && location.pathname === '/room' && location.search?.includes('drive='))
+    driveCallbackNotice(data.jobs);
   // Select only on entry. Reading the board must not advance the queue.
   if (agentView && !state && data.next_id != null && data.jobs.some((j) => j.id === data.next_id)) {
     pick = data.next_id;
@@ -1061,6 +1065,7 @@ function details(j) {
           ? '<div class="prose">' +
             h(value) +
             '</div>' +
+            resultFileLink(j, k) +
             (j.via?.[k] ? '<small>' + h(j.via[k]) + '</small>' : '')
           : (k === 'muse' && eligible ? museTask(j) : '') + taskButton) +
         '</div></article>'
@@ -1078,7 +1083,7 @@ function details(j) {
           : '') +
       '</div>' +
       (j.final
-        ? '<div class="prose" id="summary">' + h(j.final) + '</div>' + reviewStatus(j)
+        ? '<div class="prose" id="summary">' + h(j.final) + '</div>' + resultFileLink(j, 'final') + reviewStatus(j)
         : '<p>' +
           (j.flow?.blocked
             ? '문제 해결 후 취합을 진행할 수 있습니다.'
@@ -1136,6 +1141,9 @@ function details(j) {
     '</div><div class="prose" id="source">' +
     h(j.source) +
     '</div></section>' +
+    (DEMO ? '' : `<section class="file-entry"><div>${icon('folder')}<b>공동 자료실</b></div>
+      ${action('자료실 열기', 'files', null, 'light', 'data-value="open" data-id="' + j.id + '"')}
+      <small>이 업무의 파일, 버전과 공유 대상을 확인하세요.</small></section>`) +
     flowInputs(j) +
     '<div class="row count"><h3>' +
     (canPost() ? '담당별 결과' : '내 결과') +
@@ -1725,8 +1733,9 @@ function createDialog(handoff = false) {
           : role === 'pickle'
             ? '선택한 담당이 원문을 각자 검토합니다. 담당자가 직접 실행하거나 앱에서 예약할 수 있습니다. 모두 제출하면 취합본이 만들어집니다.'
             : '일반 업무로 저장합니다. 담당자가 업무함에서 직접 열어야 합니다. ‘다음 업무’에 포함하려면 순차 협업을 선택하세요.') +
-      '</p><div class="actions">' +
-      sample +
+      '</p>' +
+      (DEMO ? '' : '<p class="file-advice">업무 번호가 생기면 해당 업무의 ‘공동 자료실’에서 파일을 추가하고 공유할 담당을 선택하세요.</p>') +
+      '<div class="actions">' + sample +
       '<button class="primary">' +
       (handoff ? '요청문 만들기' : '업무함에 등록') +
       '</button></div></form>',
@@ -1783,7 +1792,10 @@ function textDialog(kind) {
       '"><p>' +
       (muse ? '#' + j.id + ' · ' : '') +
       h(j.title) +
-      '</p><label>' +
+      '</p>' +
+      (DEMO ? '' : '<p class="file-advice">파일은 먼저 ‘공동 자료실’에 올리고 공유 대상을 확인하세요. 이곳에 파일 번호와 버전을 적어도 열람 권한은 바뀌지 않습니다.' +
+        (agentView ? ' 내 파일로 확정하려면 자료실에서 ‘이 파일로 제출’을 선택하세요.' : '') + '</p>') +
+      '<label>' +
       (kind === 'muse' ? '뮤즈에서 검토한 문안' : '내용') +
       '<textarea rows="7" name="text" required maxlength="20000"></textarea></label>' +
       handoffField +
@@ -1842,6 +1854,9 @@ async function switchTo(r) {
 async function click(btn) {
   const { action: a, value: v, id, target } = btn.dataset;
   switch (a) {
+    case 'files':
+      await handleFileAction(btn);
+      break;
     case 'locate': {
       const card = document.getElementById('agent-' + v);
       if (card) {
@@ -2289,10 +2304,13 @@ document.addEventListener('input', (e) => {
     const review = e.target.form.elements.reviewed;
     if (review) review.checked = false;
   }
+  if (e.target.form?.id === 'library-form' && ['text', 'handoff'].includes(e.target.name))
+    updateFileForm(e.target.form, e.target);
 });
 document.addEventListener('change', (e) => {
   if (DEMO && e.target.id === 'switch') switchTo(e.target.value);
   const form = e.target.form;
+  if (form?.id === 'library-form') updateFileForm(form, e.target);
   if (!DEMO && form?.id === 'new' && ['workflow', 'roles', 'auto_assign'].includes(e.target.name)) {
     if (e.target.name === 'auto_assign' && e.target.checked) return recommendAssignment(form, true);
     if (e.target.name !== 'workflow') {
@@ -2314,7 +2332,11 @@ document.addEventListener('change', (e) => {
     form.querySelector('.monitor-hint').hidden = !interval || interval === monitor.interval_minutes;
   }
 });
-modal.addEventListener('close', () => modal.replaceChildren());
+modal.addEventListener('close', () => {
+  if (modal.open) return;
+  fileRoom = null;
+  modal.replaceChildren();
+});
 function makeHandoff(title, source, roles, id, options = {}) {
   const people = roles.map((k) => names[k]).join('·');
   const selection = options.auto_assign
@@ -2339,6 +2361,7 @@ ${source}`;
 document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target;
+  if (f.id === 'drive-client') return await storeDriveClient(f);
   const data = new FormData(f),
     get = (k) => String(data.get(k) || '').trim(),
     submit = f.querySelector('button:not([type=button])');
@@ -2346,6 +2369,7 @@ document.addEventListener('submit', async (e) => {
   submit.disabled = true;
   try {
     let res, manualDraft;
+    if (f.id === 'library-form') return await submitFileForm(f, data);
     if (f.id === 'login') res = await api('login', { code: get('code') });
     else if (f.id.startsWith('monitor-')) {
       const k = f.dataset.role;

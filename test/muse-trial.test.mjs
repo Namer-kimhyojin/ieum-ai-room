@@ -33,7 +33,7 @@ async function json(response, expected = 200) {
   return response.json();
 }
 
-function setup(t) {
+function setup(t, BUCKET) {
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
   for (const file of readdirSync('drizzle')
@@ -60,6 +60,7 @@ function setup(t) {
     if (data || form)
       headers['Content-Type'] = form ? 'application/x-www-form-urlencoded' : 'application/json';
     const body = form ? new URLSearchParams(form).toString() : JSON.stringify(data);
+    if (body) headers['Content-Length'] = String(Buffer.byteLength(body));
     return worker.fetch(
       new Request(origin + path, {
         method: body ? 'POST' : 'GET',
@@ -67,7 +68,7 @@ function setup(t) {
         body,
         redirect: 'manual',
       }),
-      { DB },
+      { DB, BUCKET },
     );
   }
   const admin = (path, data = {}, who = owner) => send('/api/' + path, { who, data });
@@ -307,6 +308,8 @@ test('Trial exposes only status, with no job access or credential crossover to t
   );
   for (const [name, args] of [
     ['ieum_skill', {}],
+    ['ieum_files', { op: 'list', id }],
+    ['ieum_files', { op: 'read', file_id: 1 }],
     ['ieum_list', { details: true }],
     ['ieum_get', { id }],
     ['ieum_next', {}],
@@ -524,6 +527,7 @@ test('Muse work DCR reads assigned tasks only and permits reviewed automatic sub
   const { key } = await json(await admin('key', { role: 'pickle' }));
   const listing = await json(await active.rpc(access_token, null));
   assert.deepEqual(listing.result.tools.map((tool) => tool.name).sort(), [
+    'ieum_files',
     'ieum_get',
     'ieum_list',
     'ieum_next',
@@ -639,4 +643,80 @@ test('Work refresh, owner disconnect and client revocation preserve trial and le
   assert.equal((await active.rpc(second.access_token)).status, 401);
   await denied(await client.refresh(second.refresh_token));
   assert.equal((await fixture.rpc(key, 'ieum_status', {}, '/bridge')).status, 200);
+});
+
+test('work OAuth accepts a 20,000-character Korean draft plus handoff and a full file chunk, trial remains restricted', async (t) => {
+  const objects = new Map();
+  const bucket = {
+    async put(key, data) {
+      objects.set(key, Buffer.from(data));
+      return { key };
+    },
+    async get(key) {
+      const bytes = objects.get(key);
+      if (!bytes) return null;
+      return {
+        size: bytes.length,
+        arrayBuffer: async () => Uint8Array.from(bytes).buffer,
+        text: async () => bytes.toString(),
+      };
+    },
+    async delete(keys) {
+      for (const key of [keys].flat()) objects.delete(key);
+    },
+  };
+  const { admin, work: active, rpc, client } = setup(t, bucket);
+  const { access_token } = await (await active.client('client_secret_basic')).issue();
+  const trialPair = await (await client()).issue();
+  const { id } = await json(
+    await admin('jobs', {
+      title: '긴 원고',
+      source: '가'.repeat(20000),
+      roles: ['muse', 'dots'],
+      workflow: 'sequential',
+      request_id: 'long-copy',
+    }),
+  );
+  const call = async (name, args) => {
+    const { result } = await json(await active.rpc(access_token, name, args));
+    assert.ok(result && !result.isError, name + ' ' + (args.op || ''));
+    return result.structuredContent;
+  };
+  const file = (args) => call('ieum_files', args);
+  const bytes = Buffer.alloc(196608, 97);
+  const { upload_id, chunk_size } = await file({
+    op: 'begin',
+    id,
+    name: '원고.txt',
+    size: bytes.length,
+    kind: 'result',
+    roles: ['dots', 'pickle'],
+    reviewed: true,
+  });
+  assert.equal(chunk_size, bytes.length);
+  const data = bytes.toString('base64');
+  const chunk = { op: 'chunk', upload_id, index: 0, data };
+  await file(chunk);
+  const { file: result } = await file({ op: 'finish', upload_id });
+  assert.equal(result.author, 'muse');
+  assert.equal(result.size, bytes.length);
+  const read = { op: 'read', file_id: result.file_id };
+  const deniedRead = await json(await rpc(trialPair.access_token, 'ieum_files', read));
+  assert.equal(deniedRead.result.isError, true);
+  assert.ok(!JSON.stringify(deniedRead).includes(data));
+  const original = await call('ieum_get', { id });
+  assert.equal(original.source.length, 20000);
+  assert.equal(original.results.muse, null);
+  const text = '한'.repeat(20000);
+  await call('ieum_submit', {
+    id,
+    text,
+    handoff: text.slice(0, 4000),
+    version: original.flow.version,
+    reviewed: true,
+  });
+  assert.equal((await call('ieum_get', { id })).results.muse, text);
+  const overLimit = '가'.repeat(180000);
+  const tooLarge = await active.rpc(access_token, 'ieum_files', { ...chunk, data: overLimit });
+  assert.ok([400, 413].includes(tooLarge.status));
 });

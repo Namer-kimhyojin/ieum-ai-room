@@ -4,6 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 const personal = fs.existsSync('ieum-install.json');
 const hosting = JSON.parse(fs.readFileSync('.openai/hosting.json', 'utf8'));
+assert.equal(hosting.d1, 'DB');
+assert.equal(hosting.r2, 'BUCKET');
+assert.ok(hosting.capabilities.includes('mcp'));
 if (personal) {
   const config = JSON.parse(fs.readFileSync('ieum-install.json', 'utf8'));
   assert.equal(config.project_id,hosting.project_id);
@@ -60,7 +63,8 @@ const js =
   ';\nconst PROMPTS = ' +
   JSON.stringify(prompts) +
   ';\n' +
-  read('ui/app.js');
+  read('ui/app.js') +
+  (fs.existsSync('ui/files.js') ? '\n;\n' + read('ui/files.js') : '');
 const assets = {
   '/style.css': ['text/css', read('ui/style.css')],
   '/app.js': ['text/javascript', js],
@@ -87,6 +91,12 @@ const result =
   '\n' +
   read('worker/coordination.js') +
   '\n' +
+  read('worker/files.js') +
+  '\n' +
+  read('worker/extract.js') +
+  '\n' +
+  read('worker/drive.js') +
+  '\n' +
   read('worker/bridge.js') +
   '\nconst claudeDocument=' +
   JSON.stringify(claudeDocument) +
@@ -98,5 +108,4 @@ fs.writeFileSync(dir + '/index.js', result);
 fs.copyFileSync('.openai/hosting.json', 'dist/.openai/hosting.json');
 fs.cpSync('drizzle', 'dist/drizzle', { recursive: true });
 assert(typeof (await import('../dist/server/index.js')).default.fetch === 'function');
-assert(JSON.parse(read('.openai/hosting.json')).capabilities.includes('mcp'));
 console.log('Worker ' + Buffer.byteLength(result) + ' bytes');

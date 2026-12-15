@@ -18,7 +18,15 @@ function createMuseOAuth(work) {
   const codePattern = new RegExp('^' + prefix + 'k_[a-f0-9]{80}$');
   const accessPattern = new RegExp('^Bearer (' + prefix + 'a_[0-9a-f]{80})$', 'i');
   const refreshPattern = new RegExp('^' + prefix + 'r_([a-f0-9]{80})[.][a-f0-9]{80}$');
-  const workToolNames = ['ieum_skill', 'ieum_status', 'ieum_list', 'ieum_get', 'ieum_next', 'ieum_submit'];
+  const workToolNames = [
+    'ieum_files',
+    'ieum_skill',
+    'ieum_status',
+    'ieum_list',
+    'ieum_get',
+    'ieum_next',
+    'ieum_submit',
+  ];
   const workTools = work ? roleTools('muse', true).filter((t) => workToolNames.includes(t.name)) : [];
   const museMethods = ['none', 'client_secret_basic', 'client_secret_post'];
   const museProtectedPath = '/.well-known/oauth-protected-resource' + basePath + '/bridge';
@@ -420,7 +428,7 @@ function createMuseOAuth(work) {
       },
     );
   }
-  async function museMcp(db, req) {
+  async function museMcp(db, req, env) {
     if (req.headers.has('origin') && req.headers.get('origin') !== oauthIssuer)
       return oauthInvalid('access_denied', 403);
     const token = req.headers.get('authorization')?.match(accessPattern)?.[1];
@@ -435,7 +443,7 @@ function createMuseOAuth(work) {
     );
     if (!grant) return museChallenge(req);
     if (req.method !== 'POST') return json({ error: 'POST only' }, 405, { Allow: 'POST' });
-    const msg = await museBody(req, true);
+    const msg = await museBody(req, true, work ? 524288 : 16384);
     if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return oauthInvalid();
     const base = { jsonrpc: '2.0', id: msg.id ?? null };
     const reply = (result) => json({ ...base, result });
@@ -477,6 +485,7 @@ function createMuseOAuth(work) {
               { owner: grant.owner, role: 'muse', channel: 'MCP', oauth: true },
               name,
               args,
+              env,
             );
           } catch (e) {
             return deny(e instanceof Issue ? e.message : '처리 상태를 확인한 뒤 다시 시도하세요.');
@@ -492,7 +501,7 @@ function createMuseOAuth(work) {
           // Keep only operation times. Failure to record a timestamp must not
           // tell a client to repeat an already committed submission.
           const column =
-            name === 'ieum_submit'
+            name === 'ieum_submit' || (name === 'ieum_files' && args.op === 'submit')
               ? ['return', 'issue'].includes(args.action)
                 ? 'seen'
                 : 'last_submit'
@@ -512,8 +521,8 @@ function createMuseOAuth(work) {
             console.warn('Could not record Muse activity time');
           }
           return reply({
-            content: [{ type: 'text', text: JSON.stringify(result) }],
-            structuredContent: result,
+            content: mcpResultContent(result),
+            structuredContent: result.image ? { file: result.file } : result,
           });
         }
         if (
@@ -550,15 +559,15 @@ function createMuseOAuth(work) {
         return failure(-32601, 'Method not found');
     }
   }
-  async function museBody(req, asJson) {
+  async function museBody(req, asJson, maxBytes = 16384) {
     if (
       (req.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() !==
         (asJson ? 'application/json' : 'application/x-www-form-urlencoded') ||
-      Number(req.headers.get('content-length') || 0) > 16384
+      Number(req.headers.get('content-length') || 0) > maxBytes
     )
       return null;
     const raw = await req.text();
-    if (raw.length > 16384) return null;
+    if (raw.length > maxBytes || new TextEncoder().encode(raw).byteLength > maxBytes) return null;
     if (!asJson) {
       const p = new URLSearchParams(raw);
       return invalidFields(p) ? null : p;
@@ -569,7 +578,7 @@ function createMuseOAuth(work) {
       return null;
     }
   }
-  async function museEndpoint(db, req, url) {
+  async function museEndpoint(db, req, url, env) {
     const path = url.pathname;
     if (url.origin !== oauthIssuer) return oauthInvalid('invalid_target', 404);
     if (museDiscovery.has(path)) {
@@ -581,7 +590,7 @@ function createMuseOAuth(work) {
     if (route === '/authorize')
       return req.method === 'GET' ? beginMuse(db, req, url) : oauthInvalid('invalid_request', 405);
     if (url.search) return oauthInvalid();
-    if (route === '/bridge') return museMcp(db, req);
+    if (route === '/bridge') return museMcp(db, req, env);
     if (!['/register', '/consent', '/token', '/revoke'].includes(route))
       return oauthInvalid('invalid_request', 404);
     if (req.method !== 'POST') return oauthInvalid('invalid_request', 405);

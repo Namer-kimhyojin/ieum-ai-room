@@ -13,11 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 WWW = ROOT / 'website'
 OUT = ROOT / 'dist/pages'
 DOCS = {
-    'installation': ('개인 설치', '내 ChatGPT 계정에 협업실을 설치하고 결과를 확인하세요.'),
+    'installation': ('개인 설치', '내 ChatGPT 계정에 협업실과 파일 저장소를 설치하세요.'),
     'connections': ('AI별 연결', '앱별로 연결을 승인하고 설정 문구를 복사하세요.'),
     'user-guide': ('첫 업무 실습', '강연 안내문의 오류를 찾고 최종 보고까지 따라가 보세요.'),
     'troubleshooting': ('문제 해결', '로그인, 권한 승인, 업무 지연과 예약을 점검하세요.'),
-    'architecture': ('아키텍처', '담당자별 데이터 접근 범위와 업무 흐름을 살펴보세요.'),
+    'architecture': ('아키텍처', '자료별 권한과 버전 관리, 담당자 사이의 업무 흐름을 살펴보세요.'),
     'development': ('개발과 운영', '빌드, 테스트, 패키지 생성과 배포 절차를 확인하세요.'),
 }
 REPO = 'https://github.com/Namer-kimhyojin/ieum-ai-room'
@@ -60,7 +60,7 @@ def page(key, title, desc, body):
 '''.encode()
 
 cards = ''.join(f'<a href="{k}.html"><h3>{title}</h3><p>{desc}</p></a>' for k,(title,desc) in DOCS.items())
-page('index','사용 설명서','독립된 이음 협업실 설치, AI 연결, 첫 업무와 운영 방법을 안내합니다.',(WWW/'home.html').read_text().replace('{{cards}}',cards))
+page('index','사용 설명서','개인 협업실 설치부터 AI 연결, 공동 자료실의 파일 공유와 Google Drive 연동까지 안내합니다.',(WWW/'home.html').read_text().replace('{{cards}}',cards))
 assert {f.stem for f in (ROOT/'docs').glob('*.md')} == set(DOCS)
 for key,(title,desc) in DOCS.items():
     src = (ROOT/'docs'/f'{key}.md').read_text()

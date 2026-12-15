@@ -26,7 +26,7 @@ const head = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 };
 const json = (obj, status = 200, headers = {}) =>
   Response.json(obj, { status, headers: { ...head, ...headers } });
@@ -262,9 +262,13 @@ async function access(db, req, path, data) {
 function present(row, r) {
   const primary = ['owner', 'pickle'].includes(r),
     keys = JSON.parse(row.roles);
+  const resultFiles = Object.fromEntries(
+    (primary ? [...keys, 'final'] : [r]).filter((k) => row[k + '_file']).map((k) => [k, row[k + '_file']]),
+  );
   return {
     id: row.id,
     title: row.title,
+    ...(Object.keys(resultFiles).length ? { result_files: resultFiles } : {}),
     ...coordination(row, r, keys),
     source: row.source,
     created_at: row.created_at,
@@ -391,7 +395,7 @@ async function create(db, user, data) {
       : {}),
   };
 }
-async function save(db, user, data, final = false) {
+async function save(db, user, data, final = false, fileId = null) {
   ensure(Number.isSafeInteger(data.id) && data.id > 0);
   const row = await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND id=?', user.owner, data.id);
   ensure(visibleJob(row, user.role), 404, '업무를 찾을 수 없습니다.');
@@ -420,7 +424,7 @@ async function save(db, user, data, final = false) {
     const action = data.action ?? (final ? 'final' : 'submit');
     if (['return', 'issue', 'retry'].includes(action)) return changeStep(db, user, row, data, action);
     ensure(action === (final ? 'final' : 'submit'));
-    return changeStep(db, user, row, data, action);
+    return changeStep(db, user, row, data, action, false, fileId);
   }
   ensure(
     (!data.action || data.action === (final ? 'final' : 'submit')) &&
@@ -462,29 +466,36 @@ async function save(db, user, data, final = false) {
       key +
       '_via END,' +
       key +
-      '=? WHERE id=? AND owner=? AND (' +
+      '=?, ' +
+      key +
+      '_file=? WHERE id=? AND owner=? AND (' +
       key +
       ' IS NULL OR ' +
       key +
-      '=?) RETURNING id',
+      '=? AND ' +
+      key +
+      '_file IS ?) RETURNING id',
     user.channel === 'ChatGPT' && user.role === 'dots'
       ? originLabel({ ...user, role: 'owner' })
       : originLabel(user),
     txt,
+    fileId,
     j.id,
     user.owner,
     txt,
+    fileId,
   );
   ensure(saved, 409, '이미 제출한 결과는 덮어쓸 수 없습니다.');
   return { ok: true, id: j.id };
 }
-async function route(db, req, agent, path, data) {
+async function route(db, req, agent, path, data, env) {
   const user = agent ? await access(db, req, path, data) : viewer(req);
   if (user instanceof Response) return user;
   const { owner, role } = user;
-  if (agent && path === 'rpc') return roleMcp(db, req, data, { ...user, channel: '웹 MCP' });
+  if (agent && path === 'rpc') return roleMcp(db, req, data, { ...user, channel: '웹 MCP' }, env);
   const reply = (body) => json(body, 200, agent ? rememberDevice(deviceCookie(req)) : {});
   if (path === 'state') return reply(await state(db, user));
+  if (path === 'files') return reply(await libraryAction(env, user, data));
   if (path === 'jobs') return reply(await create(db, user, data));
   if (path === 'flow') return reply(await flowAction(db, user, data));
   if (path === 'result' || path === 'final') return reply(await save(db, user, data, path === 'final'));
@@ -570,6 +581,8 @@ const reviewFields = {
   target: { type: 'string', enum: workers, description: '반려할 이전 단계 담당자' },
 };
 const tools = [
+  fileTool('owner'),
+  fileTool('dots', true),
   tool(
     'ieum_setup',
     '이음 연결 방법과 앱별 설정 문구를 읽습니다. 듀엣 또는 뮤즈를 지정하면 업무를 열지 않고 OAuth 연결 상태도 확인합니다. 키와 토큰은 표시하지 않습니다.',
@@ -673,13 +686,20 @@ const tools = [
     false,
   ),
 ];
-async function invoke(db, req, name, a) {
+async function invoke(db, req, name, a, env) {
   const user = { ...viewer(req), channel: 'ChatGPT' };
+  if (name === 'ieum_files' || name === 'ieum_files_dots') {
+    const actor = name === 'ieum_files' ? user : { ...user, role: 'dots' };
+    const out = await libraryAction(env, actor, a);
+    if (name === 'ieum_files_dots' && a.op === 'submit') await recordDotsSubmit(db, user.owner);
+    return out;
+  }
   if (name === 'ieum_setup') {
     if (a.role) ensure(roles.includes(a.role));
     return {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
+      library: await libraryStatusForSetup(env, user.owner),
       ...(a.role ? { skill: roleSkills[a.role] } : { skills: roleSkills }),
       ...(a.role === 'duet' ? { duet_oauth: await duetOAuthSummary(db, user.owner) } : {}),
       // Allow connection checks without listing jobs or reading their titles.
@@ -757,23 +777,26 @@ async function invoke(db, req, name, a) {
   if (name === 'ieum_submit_dots') {
     const saved = await save(db, { ...user, role: 'dots' }, { ...a, role: 'dots' });
     if (saved.action && saved.action !== 'submit') return saved;
-    // Recording activity must not turn a committed, write-once submission into a reported failure.
-    try {
-      await run(
-        db,
-        'INSERT INTO ieum_dots_activity(owner,last_submit) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET last_submit=excluded.last_submit',
-        user.owner,
-        stamp(),
-      );
-    } catch {
-      console.warn('Could not record account submission time');
-    }
+    await recordDotsSubmit(db, user.owner);
     return saved;
   }
   if (name === 'ieum_finalize') return save(db, user, a, true);
   throw new Issue(400, '등록되지 않은 도구입니다.');
 }
-async function mcp(db, req, r) {
+async function recordDotsSubmit(db, owner) {
+  // Recording activity must not turn a committed, write-once submission into a reported failure.
+  try {
+    await run(
+      db,
+      'INSERT INTO ieum_dots_activity(owner,last_submit) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET last_submit=excluded.last_submit',
+      owner,
+      stamp(),
+    );
+  } catch {
+    console.warn('Could not record account submission time');
+  }
+}
+async function mcp(db, req, r, env) {
   const base = { jsonrpc: '2.0', id: r.id ?? null };
   const info = { name: 'ieum', version: '2.0.0' },
     capabilities = { tools: {} };
@@ -801,8 +824,8 @@ async function mcp(db, req, r) {
       break;
     case 'tools/call': {
       try {
-        const out = await invoke(db, req, r.params?.name, r.params?.arguments ?? {});
-        result = { content: [{ type: 'text', text: JSON.stringify(out) }] };
+        const out = await invoke(db, req, r.params?.name, r.params?.arguments ?? {}, env);
+        result = { content: mcpResultContent(out) };
       } catch (e) {
         result = {
           isError: true,
@@ -821,7 +844,8 @@ export default {
     const u = new URL(req.url),
       path = u.pathname;
     try {
-      if (museWorkOAuth.matches(path)) return await museWorkOAuth.endpoint(env.DB, req, u);
+      if (path.startsWith('/api/drive/')) return await driveEndpoint(req, env, u);
+      if (museWorkOAuth.matches(path)) return await museWorkOAuth.endpoint(env.DB, req, u, env);
       if (museTrialOAuth.matches(path)) return await museTrialOAuth.endpoint(env.DB, req, u);
       if (/^Bearer imw?[ar]_/i.test(req.headers.get('authorization') || ''))
         return oauthInvalid('invalid_token', 401);
@@ -889,10 +913,10 @@ export default {
         }
         ensure(data && typeof data === 'object' && !Array.isArray(data));
       }
-      if (bridge) return await roleMcp(env.DB, req, data);
+      if (bridge) return await roleMcp(env.DB, req, data, null, env);
       return isMcp
-        ? await mcp(env.DB, req, data)
-        : await route(env.DB, req, match[1] === 'role-api', match[2], data);
+        ? await mcp(env.DB, req, data, env)
+        : await route(env.DB, req, match[1] === 'role-api', match[2], data, env);
     } catch (e) {
       return e instanceof Issue
         ? json({ error: e.message }, e.code)

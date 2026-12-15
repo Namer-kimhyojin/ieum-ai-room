@@ -1,6 +1,6 @@
 interface:
   display_name: "이음 · 내 AI 협업실 설치"
-  short_description: "내 ChatGPT 계정에 비공개 협업실과 독립 DB를 설치하고 확인합니다"
+  short_description: "내 ChatGPT 계정에 비공개 협업실과 데이터베이스, 파일 저장소를 설치하고 확인합니다"
   default_prompt: "$ieum-install 내 ChatGPT 계정에 독립된 이음 AI 협업실을 설치해 줘."
 policy:
   allow_implicit_invocation: false

@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 KIND = 'ieum-personal/v1'
-VERSION = '1.1.0'
+VERSION = '1.2.0'
 ROLES = ('pickle', 'duet', 'muse', 'dots')
 SOURCE_SHA256 = '__SOURCE_SHA256__'
 HOME = Path(__file__).resolve().parents[1]
@@ -63,10 +63,14 @@ def source():
               'Invalid application source')
     check({'worker/index.js', 'scripts/build.mjs', 'worker/oauth.js', 'scripts/materials.py',
            'worker/coordination.js', 'test/coordination.test.mjs',
+           'worker/files.js', 'worker/extract.js', 'worker/drive.js',
+           'test/files.test.mjs', 'test/extract.test.mjs', 'test/drive.test.mjs',
            *(f'skills/ieum-{role}/SKILL.md' for role in ROLES),
            'ui/prompts.json', 'shared/guide.json', 'skills/ieum/SKILL.md'}.issubset(tree),
           'Application template incomplete')
-    check(len([x for x in tree if x.endswith('.sql')]) >= 10, 'Missing schema migrations')
+    check(json.loads(tree['package.json'])['version'] == VERSION, 'Unexpected installation package version')
+    check('drizzle/0010_shared_files.sql' in tree and len([x for x in tree if x.endswith('.sql')]) >= 11,
+          'Missing schema migrations')
     return tree, hashlib.sha256(raw).hexdigest()
 
 
@@ -93,6 +97,8 @@ def identity(project, origin):
 
 def initial_tree(project):
     check(ID.fullmatch(project), 'Invalid initial Site')
+    # Address discovery serves no application or user data. Preserve the exact
+    # first commit for resumable installs and provision both stores in the final release.
     return {
         '.openai/hosting.json': dump({'project_id': project, 'd1': None, 'r2': None}),
         'worker/index.js': """// ieum-personal/v1 — request the canonical origin before configuring OAuth
@@ -112,7 +118,8 @@ def personalize(project, origin):
             guide = json.loads(body)
             guide['privacy'] = ('이 계정에 설치한 독립 협업실입니다. 기본 공개 범위는 소유자 전용입니다. '
                                 '비공개 사이트에서는 외부 브라우저와 OAuth 연결이 제한될 수 있습니다. '
-                                '피클은 승인 후 이 협업실의 전체 업무를 볼 수 있습니다.')
+                                '피클은 승인 후 업무 원문과 담당별 결과를 봅니다. '
+                                '파일은 소유자·작성자와 지정한 수신자만 볼 수 있습니다.')
             guide['install'][1] = ('이 사이트의 소유자 계정으로 ‘이음 · 내 AI 협업실’ 플러그인을 확인하세요. '
                                    '도구를 사용할 때는 연결된 서버 주소가 ' + origin + '/mcp 인지 확인하세요.')
             body = dump(guide)
@@ -126,7 +133,7 @@ def personalize(project, origin):
             body = body.replace('display_name: "이음 AI 협업실"', 'display_name: "' + TITLE + '"')
         check(UPSTREAM not in body, 'Old service origin detected')
         tree[path] = body
-    tree['.openai/hosting.json'] = dump({'project_id': project, 'd1': 'DB', 'r2': None,
+    tree['.openai/hosting.json'] = dump({'project_id': project, 'd1': 'DB', 'r2': 'BUCKET',
                                         'capabilities': ['mcp']})
     tree['ieum-install.json'] = dump({'kind': KIND, 'version': VERSION, 'project_id': project,
                                        'origin': origin, 'template_sha256': sha})
@@ -168,6 +175,9 @@ def build(root, project, origin):
         run(['node','--check',str(dest)], root)
         return package(root, project, origin, ['.openai/hosting.json','dist/server/index.js'], dest.read_text(), '')
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+    # Optional Drive credentials belong only to a user's deployed Worker.
+    for key in ('GOOGLE_DRIVE_CLIENT_ID', 'GOOGLE_DRIVE_CLIENT_SECRET', 'GOOGLE_DRIVE_TOKEN_KEY'):
+        env.pop(key, None)
     # Build and test use only the Node/Python standard libraries. No dependency install or npm hooks.
     run(['node', 'scripts/build.mjs'], root, env, 'Worker build failed. Check node scripts/build.mjs.')
     tests = run(['node', '--test', *sorted(x for x in names if x.endswith('.test.mjs'))],

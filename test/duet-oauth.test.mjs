@@ -241,7 +241,22 @@ test('OAuth Duet sees assigned work only and submits once through the local brid
   const assigned = await tool(duet, 'ieum_get', { id });
   for (const response of [status, list, next, assigned]) assert.deepEqual(response.skill, skill);
   assert.deepEqual(assigned.brief.assignments.map((a) => a.role), ['duet']);
+  const source = await json(await send('/api/files', {
+    who: owner,
+    data: {
+      op: 'link',
+      id,
+      name: '일정',
+      drive_url: 'https://docs.google.com/spreadsheets/d/1LocalExampleProject123456789/edit',
+      roles: ['duet'],
+    },
+  }));
+  const files = await tool(duet, 'ieum_files', { op: 'list', id });
+  assert.deepEqual(files.files.map((file) => file.file_id), [source.file.file_id]);
+  assert.deepEqual((await tool(pickle, 'ieum_files', { op: 'list', id })).files, []);
+  await tool(duet, 'ieum_files', { op: 'share', file_id: source.file.file_id, roles: ['pickle'] }, true);
   for (const hidden of [second.id, foreign.id]) {
+    await tool(duet, 'ieum_files', { op: 'list', id: hidden }, true);
     await tool(duet, 'ieum_get', { id: hidden }, true);
     await tool(duet, 'ieum_submit', { id: hidden, text: '제출 불가' }, true);
   }

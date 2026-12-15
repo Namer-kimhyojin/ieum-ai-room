@@ -8,7 +8,7 @@
 
 ```sh
 work=$(mktemp -d)
-git clone --quiet --branch ieum-install-v1.1.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
+git clone --quiet --branch ieum-install-v1.2.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
 python3 -m zipfile -e "$work/ieum/downloads/ieum-install.zip" "$work/package"
 cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
 ```
@@ -50,7 +50,17 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
 1. `list_sites`로 현재 소유 목록의 모든 페이지를 확인합니다. 설명에 `[ieum-personal/v1]`이 있고 슬러그가 `ieum-personal-`과 12자리 소문자 16진수 조합인 설치를 찾습니다. 같은 이름, 비슷한 미완성 설치 또는 후보가 여러 개이면 새로 만들지 말고 소유자와 대상부터 확인합니다.
 2. 신규 설치인 경우 `python3 scripts/install.py preflight`의 결과를 확인합니다. `create_site`에는 그 title과 slug, `[ieum-personal/v1] 피클·듀엣·뮤즈·닷츠를 연결하는 독립된 개인 협업실` 설명과 `creation_intent=user_requested`를 사용합니다. ID를 즉시 기록합니다. `get_site`로 소유자, 비공개 상태와 개별 공유 없음, HTTPS 예상 주소, 대상 프로젝트를 확인합니다. 개인 협업실과 MCP가 이미 배포되어 있으면 다시 배포하지 않습니다. 게시 전에는 MCP 연결 정보 요청을 끄고 소유자 한 명만 허용된 상태인지 확인합니다. 중단된 버전은 `list_site_versions`와 `get_deployment_status`로 먼저 확인합니다.
 3. 예상 주소를 받지 못하면 `provision`은 동일 프로젝트에서 주소를 먼저 확보합니다. `--origin pending`과 별도 `-address` 작업 폴더로 준비 문구만 있는 첫 버전을 비공개 배포하고 성공 결과의 실제 주소를 사용합니다. 원격 첫 커밋이 이 스킬의 초기 파일과 일치할 때만 이어서 완성본을 올립니다. 기존 작업이나 초안을 덮어쓰지 마세요. 사이트가 하나인데 버전이 두 개 생길 수 있습니다.
-4. `python3 scripts/install.py prepare --directory "$SITE_DIR" --origin "$EXPECTED_URL" --project-id "$SITE_ID"`를 새 전용 디렉터리에 실행합니다. 생성한 소스, 테스트 통과, `DB`와 `mcp`가 포함된 매니페스트, 배포 tar를 확인합니다. 다른 디렉터리 또는 수정된 설치본을 덮어쓰지 마세요.
+4. `python3 scripts/install.py prepare --directory "$SITE_DIR" --origin "$EXPECTED_URL" --project-id "$SITE_ID"`를 새 전용 디렉터리에 실행합니다. 주소 확인용 임시 버전은 저장소를 연결하지 않습니다. 완성본에서 생성한 소스와 테스트 결과, D1 `DB`·R2 `BUCKET`·`mcp`가 포함된 매니페스트, 배포 tar를 확인합니다. 다른 디렉터리나 수정된 설치본을 덮어쓰지 마세요.
 5. Sites가 제공한 해당 프로젝트의 소스 자격 정보를 메모리로만 전달합니다. 공식 소스 도우미가 있으면 도우미의 비공개 stdin으로 전달합니다. 없으면 위 prepare 명령에서 `prepare`를 `push`로 바꾸고, 에코가 꺼졌다는 준비 신호가 나온 후에만 자격 정보 객체를 비공개 stdin으로 전달합니다. 안전한 입력을 지원하지 않으면 중단합니다. 반환된 커밋과 원격을 대조합니다.
 6. 소유권과 버전을 다시 확인합니다. 정확히 같은 ID, 커밋과 배포 tar로 `save_version_and_deploy_private`를 사용합니다. 분리된 도구만 제공되면 `save_site_version` 후 `deploy_private_site_version`을 사용합니다. `pending`, `building`, `publishing` 동안에만 상태를 조회합니다. 실패 원인을 확인하기 전에 중복 생성·저장하지 마세요.
-7. `succeeded`와 실제 URL을 확인하고 `get_site`의 `include_mcp_connection=true`로 해당 주소의 `/mcp`를 확인합니다. `read_database_overview`에서 DB와 업무·연결·OAuth 테이블을 검증하고 기존 업무 내용은 읽지 않습니다. 설치 실패와 권한 미확인을 구분해 보고하세요.
+7. `succeeded`와 실제 URL을 확인하고 `get_site`의 `include_mcp_connection=true`로 해당 주소의 `/mcp`를 확인합니다. `read_database_overview`에서 DB와 업무·연결·OAuth 테이블, `ieum_file`, `ieum_upload`, `ieum_drive`의 존재를 확인합니다. 기존 자료와 인증 정보는 읽지 마세요. DB 스키마 확인만으로 R2 파일 전송이나 Google 인증이 완료됐다고 안내하지 마세요.
+
+## Google Drive
+
+문서와 이미지를 이음에 직접 올리는 기능은 Google 계정 없이도 작동합니다. 관리자는 Drive 연결 없이도 공유 주소를 추가할 수 있습니다. 이음 안의 공유 대상과 Google의 원본 열람 권한은 따로 관리하세요. Google Drive는 설치를 마친 뒤 사용자가 별도로 요청하면 연결하세요.
+
+- Google Cloud에서 Drive API를 사용 설정하고 웹 애플리케이션용 OAuth 클라이언트를 만듭니다. 설치된 협업실의 실제 HTTPS 주소 뒤에 `/api/drive/callback`을 붙여 승인된 리디렉션 URI로 등록하세요.
+- 해당 사이트의 Worker 비밀 설정에 `GOOGLE_DRIVE_TOKEN_KEY`를 등록합니다. 설치본마다 안전하게 생성한 무작위 32바이트를 16진수 64자로 저장하세요. 키를 바꾸면 기존 연결의 인증 정보를 읽을 수 없어 다시 설정하고 승인해야 합니다.
+- 공통 OAuth 클라이언트를 쓰려면 같은 비밀 설정에 `GOOGLE_DRIVE_CLIENT_ID`와 `GOOGLE_DRIVE_CLIENT_SECRET`을 함께 등록합니다. 공통 설정이 없으면 관리자가 공동 자료실의 **Google Drive → Google OAuth 최초 설정**에서 자신의 클라이언트 ID와 보안 비밀번호를 직접 입력할 수 있습니다.
+- 비밀값을 스킬, 설치 ZIP, 소스, 배포 매니페스트, 채팅이나 로그에 넣지 마세요. 비밀 설정 기능이 없으면 Drive를 미연결로 두고 직접 업로드를 안내하세요.
+- 소유자가 `drive.file` 범위를 승인한 뒤 이 앱이 만들었거나 접근을 허용받은 파일을 선택합니다. 가져온 파일의 수신자는 별도로 지정하세요. 내보내기는 내 Drive에 새 사본을 만듭니다. 양쪽에서 자동으로 변경 사항을 동기화하지 않습니다.

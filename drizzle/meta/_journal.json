@@ -71,6 +71,13 @@
       "when": 1797350613592,
       "tag": "0009_role_coordination",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797352510349,
+      "tag": "0010_shared_files",
+      "breakpoints": true
     }
   ]
 }

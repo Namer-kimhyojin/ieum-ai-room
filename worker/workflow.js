@@ -130,7 +130,20 @@ async function commitStep(db, row, f, changes, event, receipt) {
     values = [JSON.stringify(f)];
   for (const [key, value] of Object.entries(changes)) {
     ensure(
-      ['duet', 'muse', 'dots', 'final', 'duet_via', 'muse_via', 'dots_via', 'final_via'].includes(key),
+      [
+        'duet',
+        'muse',
+        'dots',
+        'final',
+        'duet_via',
+        'muse_via',
+        'dots_via',
+        'final_via',
+        'duet_file',
+        'muse_file',
+        'dots_file',
+        'final_file',
+      ].includes(key),
       400,
     );
     fields.push(key + '=?');
@@ -159,7 +172,7 @@ async function commitStep(db, row, f, changes, event, receipt) {
 }
 // A timed retry makes the same step eligible on its next authenticated poll.
 // No process here starts an external AI or marks an unanswered task complete.
-async function changeStep(db, user, row, data, action, systemRetry = false) {
+async function changeStep(db, user, row, data, action, systemRetry = false, fileId = null) {
   ensure(visibleJob(row, user.role), 404, '업무를 찾을 수 없습니다.');
   ensure(row.flow, 409, '순차 협업에서만 사용할 수 있습니다.');
   const f = JSON.parse(row.flow),
@@ -184,6 +197,7 @@ async function changeStep(db, user, row, data, action, systemRetry = false) {
       data.reviewed,
       data.role,
       systemRetry,
+      ...(fileId ? [fileId] : []),
     ]),
   );
   if (f.last_receipt === receipt)
@@ -226,6 +240,7 @@ async function changeStep(db, user, row, data, action, systemRetry = false) {
           f.archive.push({ role: key, text: row[key], at: t, version: f.version, via: row[key + '_via'] });
         changes[key] = null;
         changes[key + '_via'] = null;
+        changes[key + '_file'] = null;
         delete f.packets[key];
       }
       f.archive = f.archive.slice(-12);
@@ -245,6 +260,7 @@ async function changeStep(db, user, row, data, action, systemRetry = false) {
         '담당별 검토가 먼저 필요합니다.',
       );
       changes.final = value;
+      changes.final_file = fileId;
       changes.final_via = originLabel(user);
       f.active = null;
     } else {
@@ -272,6 +288,7 @@ async function changeStep(db, user, row, data, action, systemRetry = false) {
       }
       event.role = key;
       changes[key] = value;
+      changes[key + '_file'] = fileId;
       changes[key + '_via'] = originLabel(user);
       f.active = next;
     }

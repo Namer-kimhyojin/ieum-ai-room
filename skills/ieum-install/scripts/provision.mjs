@@ -89,7 +89,7 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
     need(s.id===project_id && marked(s) && s.slug===site.slug,'Site identity mismatch');
     need(!s.current_user_role||s.current_user_role==='owner','Use an owner account');
     need(!['suspended','deleting'].includes(s.status),'Site unavailable');
-    need(!s.hosting_provider||s.hosting_provider==='cloudflare','This template requires the D1-capable Worker host');
+    need(!s.hosting_provider||s.hosting_provider==='cloudflare','This template requires a Worker host with D1 and R2');
     const policy=s.access_policy,mode=s.access_mode??policy?.access_mode;
     const users=policy?.allowed_users||[], ids=policy?.allowed_account_user_ids||[];
     const soleOwner=users.length===1&&users[0].role==='owner'&&s.current_user_role==='owner'&&
@@ -114,7 +114,9 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
     if(method('read_database_overview')){
       try{
         const db=await call('read_database_overview',{project_id,binding_name:'DB'});
-        schema=db.selected_binding_name==='DB'&&['ieum_job','ieum_link','ieum_duet_oauth','ieum_muse_work'].every(t=>db.tables.includes(t));
+        const expected=['ieum_job','ieum_link','ieum_duet_oauth','ieum_muse_work',
+          'ieum_monitor','ieum_file','ieum_upload','ieum_drive'];
+        schema=db.selected_binding_name==='DB'&&expected.every(t=>db.tables.includes(t));
       }catch{/* Some accounts restrict database inspection. Report this separately. */}
     }
     return {mode,project_id,url,room:url+'/room',guide:url+'/guide',agents:url+'/room#agents',

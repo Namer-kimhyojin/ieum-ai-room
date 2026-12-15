@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { provision } from '../skills/ieum-install/scripts/provision.mjs';
 
@@ -9,6 +10,23 @@ const directory = '/sites/' + profile.slug;
 const archive = directory + '/release.tgz';
 const commit_sha = 'b'.repeat(40);
 const addressRelease = { project_id, commit_sha: 'c'.repeat(40), archive: directory + '-address/release.tgz' };
+
+test('only the complete personal deployment provisions the database and file bucket', () => {
+  const inspect = `
+import json, runpy, sys
+installer = runpy.run_path('skills/ieum-install/scripts/install.py')
+for url in ('pending', sys.argv[2]):
+    tree = installer['personalize'](sys.argv[1], url)
+    print(json.dumps(json.loads(tree['.openai/hosting.json'])))
+`;
+  const output = execFileSync('python3', ['-I', '-B', '-c', inspect, project_id, origin], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH },
+  });
+  const [pending, installed] = output.trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(pending, { project_id, d1: null, r2: null });
+  assert.deepEqual(installed, { project_id, d1: 'DB', r2: 'BUCKET', capabilities: ['mcp'] });
+});
 const credential = { remote_url: 'https://source.example.invalid/repository', token: 'fixture-private-input' };
 const owner = { account_user_id: 'fixture-owner', role: 'owner' };
 const ownerPolicy = { allowed_account_user_ids: [owner.account_user_id], allowed_users: [owner] };
@@ -66,7 +84,8 @@ function host({ site = null, split = false, addressUnknown = false } = {}) {
     },
     read_database_overview: () => ({
       selected_binding_name: 'DB',
-      tables: ['ieum_job', 'ieum_link', 'ieum_duet_oauth', 'ieum_muse_work'],
+      tables: ['ieum_job', 'ieum_link', 'ieum_duet_oauth', 'ieum_muse_work',
+        'ieum_monitor', 'ieum_file', 'ieum_upload', 'ieum_drive'],
     }),
   };
   if (split) delete api.save_version_and_deploy_private;
@@ -133,6 +152,16 @@ test('first install creates one owner Site and rerunning only reads the live ins
   assert.equal((await h.run()).mode, 'existing');
   assert.equal(h.commands.length, 0);
   assert.ok(h.calls.every(([op]) => ['list_sites', 'get_site', 'list_site_versions', 'read_database_overview'].includes(op)));
+});
+
+test('no second install or schema verification claim when file tables are missing', async () => {
+  const h = host();
+  const overview = h.api.read_database_overview();
+  h.api.read_database_overview = () => ({ ...overview, tables: overview.tables.filter((t) => t !== 'ieum_file') });
+  assert.equal((await h.run()).schema_verified, false);
+  assert.equal((await h.run()).mode, 'existing');
+  assert.equal(h.argsFor('create_site').length, 1);
+  assert.equal(h.argsFor('save_version_and_deploy_private').length, 1);
 });
 
 test('an explicit owner in both access lists keeps a custom Site private', async () => {

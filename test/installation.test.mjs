@@ -48,12 +48,31 @@ test('hosting settings and the bundled worker match the installation', () => {
   for (const path of ['.openai/hosting.json', 'dist/.openai/hosting.json']) {
     const settings = JSON.parse(read(path));
     assert.equal(settings.d1, 'DB', path);
+    assert.equal(settings.r2, 'BUCKET', path);
+    assert.ok(!JSON.stringify(settings).includes('GOOGLE_DRIVE_'), 'Drive must remain optional');
     assert.ok(settings.capabilities.includes('mcp'), path);
     if (personal) assert.ok(settings.project_id === installation.project_id, path + ' project_id mismatch');
   }
   const bundle = read('dist/server/index.js');
   assert.ok(bundle.includes(origin));
+  for (const file of ['worker/files.js', 'worker/extract.js', 'worker/drive.js'])
+    assert.ok(bundle.includes(read(file)), 'missing worker module ' + file);
   if (personal) assert.ok(!bundle.includes(publicHost), 'public host left in the personal worker');
+});
+
+test('a fresh install can serve the UI and all role instructions without Drive secrets', async () => {
+  await request('/room');
+  const app = await (await request('/app.js')).text();
+  if (existsSync('ui/files.js')) {
+    assert.ok(app.includes(read('ui/files.js')));
+    assert.ok(app.indexOf(read('ui/files.js')) > app.indexOf(read('ui/app.js')));
+  }
+  for (const role of ['pickle', 'duet', 'muse', 'dots']) {
+    const path = 'ieum-' + role + '/SKILL.md';
+    const skill = await archive('/skills/ieum-' + role + '.zip', [path]);
+    assert.deepEqual(Object.keys(skill), [path]);
+    assert.ok(skill[path] === read('skills/' + path), 'stale role skill ' + role);
+  }
 });
 
 // Read the served ZIP in memory with the same Python standard library used at build time.
@@ -70,6 +89,7 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as archive:
   return JSON.parse(
     execFileSync('python3', ['-I', '-B', '-c', script, ...textFiles], {
       input: Buffer.from(await response.arrayBuffer()),
+      maxBuffer: 16 * 1024 * 1024,
     }),
   );
 }
@@ -96,8 +116,20 @@ test('only the public site distributes the installation skill', async () => {
   if (personal) {
     await request('/ieum-install.zip', 404);
   } else {
-    const installer = await archive('/ieum-install.zip');
-    assert.ok(Object.keys(installer).some((name) => /(^|\/)SKILL\.md$/.test(name)));
+    const source = 'ieum-install/assets/source.json';
+    const installer = await archive('/ieum-install.zip', [source]);
+    assert.ok('ieum-install/SKILL.md' in installer);
+    const tree = JSON.parse(installer[source]);
+    for (const file of ['drizzle/0010_shared_files.sql', 'worker/files.js', 'worker/extract.js', 'worker/drive.js',
+                        'test/files.test.mjs', 'test/extract.test.mjs', 'test/drive.test.mjs'])
+      assert.ok(tree[file]?.length, file);
+    assert.equal('ui/files.js' in tree, existsSync('ui/files.js'));
+    assert.equal(JSON.parse(tree['package.json']).version, JSON.parse(read('package.json')).version);
+    for (const file of Object.keys(tree))
+      assert.ok(!/(^|\/)(?:\.openai|\.git|\.env[^/]*|\.dev\.vars[^/]*|ieum-install\.json|installer-host\.test\.mjs|backups?|downloads)(?:\/|$)|\.(?:bak|zip|sqlite3?|pem|key)$/i.test(file),
+        'unexpected path in portable source');
+    assert.ok(!/https:\/\/[a-z\d.-]+\.chatgpt(?:-team)?\.site|appgprj_[a-z\d_-]{16,}/i.test(installer[source]),
+      'portable source contains a configured site');
   }
 });
 

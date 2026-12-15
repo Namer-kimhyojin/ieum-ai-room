@@ -18,19 +18,34 @@ FILES = (
     'skills/ieum-pickle/SKILL.md', 'skills/ieum-duet/SKILL.md',
     'skills/ieum-muse/SKILL.md', 'skills/ieum-dots/SKILL.md',
     'worker/index.js', 'worker/bridge.js', 'worker/muse.js', 'worker/workflow.js', 'worker/coordination.js',
+    'worker/files.js', 'worker/extract.js', 'worker/drive.js',
     'worker/oauth.js', 'worker/claude-client.json',
     'test/duet-oauth.test.mjs', 'test/muse-trial.test.mjs', 'test/ieum.test.mjs',
     'test/workflow.test.mjs', 'test/coordination.test.mjs', 'test/installation.test.mjs',
+    'test/files.test.mjs', 'test/extract.test.mjs', 'test/drive.test.mjs',
 )
 SKILL_FILES = ('SKILL.md', 'agents/openai.yaml', 'scripts/install.py', 'scripts/provision.mjs',
                'references/native.md')
+PRIVATE = re.compile(
+    rb'https://[a-z0-9.-]+\.chatgpt(?:-team)?\.site|appgprj_[a-z0-9_-]{12,}|'
+    rb'(?:ghp_|sk-|ieum_|ia_|imwa_)[a-z0-9]{36,}|BEGIN [^\n]*?PRIVATE KEY-----|'
+    rb'(?:GOCSPX-|ya29\.|1//)[a-zA-Z0-9._-]{16,}|\d{8,}-[a-z0-9_-]+\.apps\.googleusercontent\.com',
+    re.I,
+)
 
 
 def template():
     paths = set(FILES)
-    for pattern in ('drizzle/[0-9][0-9][0-9][0-9]_*.sql', 'drizzle/meta/[0-9][0-9][0-9][0-9]_snapshot.json',
-                    'drizzle/meta/_journal.json'):
-        paths.update(p.relative_to(ROOT).as_posix() for p in ROOT.glob(pattern))
+    if (ROOT / 'ui/files.js').is_file():
+        paths.add('ui/files.js')
+    # Never pick up a local backup or a database export via a wildcard.
+    journal = 'drizzle/meta/_journal.json'
+    paths.add(journal)
+    for index, item in enumerate(json.loads((ROOT / journal).read_text(encoding='utf-8'))['entries']):
+        tag = item['tag']
+        if item['idx'] != index or not re.fullmatch(f'{index:04d}_[a-zA-Z0-9_]+', tag):
+            raise ValueError('Unexpected migration in journal')
+        paths.update((f'drizzle/{tag}.sql', f'drizzle/meta/{index:04d}_snapshot.json'))
     # Both a configured distribution Site and a portable checkout must ship the same neutral template.
     issuer = re.search(r"^const oauthIssuer = '(https://[a-z0-9.-]+)';", (ROOT / 'worker/oauth.js').read_text(), re.M)
     if not issuer:
@@ -42,7 +57,7 @@ def template():
             raise ValueError('Unexpected link in source')
         tree[name] = p.read_text(encoding='utf-8').replace(issuer.group(1), 'https://ieum.example.invalid')
     result = json.dumps(tree, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-    if re.search(rb'(?i)https://[a-z0-9.-]+\.chatgpt(?:-team)?\.site|appgprj_[a-z0-9]{12,}|(?:ghp_|sk-|ieum_|ia_|imwa_)[a-z0-9]{36,}|BEGIN .*?PRIVATE KEY-----',result):
+    if PRIVATE.search(result):
         raise ValueError('Remove live Site identifiers or credentials before packaging')
     return result
 
@@ -50,7 +65,14 @@ def template():
 def pack():
     src = template()
     digest = hashlib.sha256(src).hexdigest()
-    data = {name: (HERE / name).read_bytes() for name in SKILL_FILES}
+    data = {}
+    for name in SKILL_FILES:
+        path = HERE / name
+        if path.resolve() != path:
+            raise ValueError('Unexpected link in installation skill')
+        data[name] = path.read_bytes()
+        if PRIVATE.search(data[name]):
+            raise ValueError('Remove live Site identifiers or credentials from installation skill')
     data['scripts/install.py'] = data['scripts/install.py'].replace(b'__SOURCE_SHA256__', digest.encode())
     data['assets/source.json'] = src
     data['assets/SHA256SUMS'] = ''.join(
