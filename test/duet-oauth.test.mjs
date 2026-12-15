@@ -1,14 +1,9 @@
 // Isolated in-process regression tests. No HTTP client, real account or persistent DB.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
+import { fixture as projectFixture, owner, other, worker } from './project-fixture.mjs';
 import { createHash, randomBytes } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
 
-globalThis.fetch = async () => {
-  throw Error('Network calls are disabled in this fixture');
-};
-const { default: worker } = await import('../dist/server/index.js');
 const origin = 'https://ieum.example.invalid';
 const resource = origin + '/bridge';
 const client_id = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
@@ -16,8 +11,6 @@ const redirect_uri = 'https://claude.ai/api/mcp/auth_callback';
 const scope = 'ieum.duet';
 const secret = () => randomBytes(32).toString('base64url');
 const digest = (s) => createHash('sha256').update(s).digest('base64url');
-const owner = 'local-account-A',
-  other = 'local-account-B';
 const json = async (response) => {
   try {
     return await response.json();
@@ -26,26 +19,9 @@ const json = async (response) => {
   }
 };
 
-function setup(t) {
-  const sql = new DatabaseSync(':memory:');
-  t.after(() => sql.close());
-  const dir = 'drizzle/';
-  for (const name of readdirSync(dir)
-    .filter((s) => s.endsWith('.sql'))
-    .sort())
-    sql.exec(readFileSync(dir + name, 'utf8'));
-  const DB = {
-    prepare(query) {
-      const st = sql.prepare(query);
-      return {
-        bind: (...values) => ({
-          first: () => st.get(...values),
-          all: () => ({ results: st.all(...values) }),
-          run: () => st.run(...values),
-        }),
-      };
-    },
-  };
+function setup(t, beforeUpgrade) {
+  const project = projectFixture(t, beforeUpgrade);
+  const { DB } = project.env;
   const send = (path, { who, form, data, bearer } = {}) => {
     const headers = {};
     if (who) headers['oai-authenticated-user-id'] = who;
@@ -154,7 +130,7 @@ function setup(t) {
       throw Error('Invalid tool response for ' + name);
     }
   };
-  return { sql, send, authorize, consentPage, consent, issueCode, token, refresh, issued, tool };
+  return { project, sql: project.sql, send, authorize, consentPage, consent, issueCode, token, refresh, issued, tool };
 }
 
 async function noGrant(response) {
@@ -367,4 +343,124 @@ test('Owner, client and role revocation boundaries remain independent of existin
   );
   assert.equal((await current(owner)).oauth, null);
   await invalidGrant(await refresh(again.refresh_token));
+});
+
+test('T30 · Duet expiry, lost refresh reply and reconnection never switch to a key or reassign a stage', async (t) => {
+  const { project: f, send, tool, refresh, issued } = setup(t);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const role = 'duet';
+  const agent = async () => (await f.api('/api/connections', {})).agents.find((a) => a.role === role);
+  const backup = await f.role(role);
+  const original = await issued();
+  const prepared = await f.authorize(await f.save(), role);
+  const spec = prepared.plan.steps.find((s) => s.id === 'docx');
+  const p = await f.assign(prepared, [spec]);
+  const get = { action: 'get', id: p.id, step_id: spec.id };
+  const submit = f.act(p, spec.id, 'submit', { text: '14시 실습 안내' });
+  const read = (pair) => tool(pair.access_token, 'ieum_project', get);
+  const checkBlocked = async (pair) => {
+    for (const args of [get, submit]) {
+      const response = await send('/bridge', {
+        bearer: pair.access_token,
+        data: { ...rpcStatus, params: { name: 'ieum_project', arguments: args } },
+      });
+      assert.equal(response.status, 401);
+      assert.match(response.headers.get('www-authenticate'), /invalid_token/);
+      assert.doesNotMatch(await response.text(), /시민회관|14시 실습 안내/);
+    }
+  };
+  now += (original.expires_in - 1) * 1000;
+  assert.equal((await read(original)).fields.place, p.input.place);
+  now += 1000;
+  await checkBlocked(original);
+  const expired = await agent();
+  assert.equal(expired.oauth.access_expired, true);
+  assert.equal(expired.oauth.last_refresh, null);
+  assert.equal(expired.oauth.refresh_available, true);
+  assert.equal(expired.mcp_seen, null);
+
+  // A valid rotation changes only the short-lived credentials. A client
+  // that lost a later rotation response may present the old refresh token.
+  const wrongTarget = await refresh(original.refresh_token, { resource: origin + '/mcp' });
+  assert.equal(wrongTarget.status, 400);
+  assert.equal((await agent()).oauth.last_refresh, null);
+  const current = await json(await refresh(original.refresh_token));
+  assert.equal((await agent()).oauth.last_refresh, Math.floor(now / 1000));
+  assert.equal((await agent()).oauth.access_expired, false);
+  assert.equal((await read(current)).generation, p.steps[0].generation);
+  now += current.expires_in * 1000;
+  await checkBlocked(current);
+  const rotated = await json(await refresh(current.refresh_token));
+  const failed = await refresh(current.refresh_token);
+  assert.equal(failed.status, 400);
+  const error = await json(failed);
+  assert.equal(error.error, 'invalid_grant');
+  assert.equal(error.reauthorization_required, true);
+  assert.equal(error.retryable, false);
+  assert.ok(!error.access_token && !error.refresh_token);
+  await checkBlocked(rotated);
+  const held = await f.get(p);
+  assert.equal(held.capabilities.duet.allowed, false);
+  assert.equal(held.version, p.version);
+  assert.deepEqual(held.steps, p.steps);
+  assert.equal((await agent()).oauth, null);
+  assert.equal((await agent()).mcp_seen, null);
+  // Explicitly using the surviving key cannot inherit the earlier consent.
+  await backup(get, true);
+  await backup(submit, true);
+
+  const replacement = await issued();
+  assert.equal((await agent()).oauth.last_refresh, null);
+  await tool(replacement.access_token, 'ieum_project', get, true);
+  const rebound = await f.assign(await f.authorize(held, role), [spec]);
+  assert.ok((await read(replacement)).generation > p.steps[0].generation);
+  await tool(replacement.access_token, 'ieum_project', submit, true);
+  await tool(
+    replacement.access_token,
+    'ieum_project',
+    f.act(rebound, spec.id, 'submit', { text: submit.text }),
+  );
+  const saved = await f.get(p);
+  assert.equal(saved.steps[0].result, submit.text);
+  assert.equal(saved.steps[0].status, 'submitted');
+  assert.equal(saved.events.filter((e) => e.action === 'submit').length, 1);
+});
+
+test('T30 · upgrading a legacy Duet grant retains its authorization and records only a later successful rotation', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const prior = setup(t);
+  const old = await prior.issued();
+  await prior.tool(old.access_token, 'ieum_status');
+  // Restore a synthetic, already-authorized row into the old schema before
+  // applying the remaining SQL migrations in sequence.
+  const migrated = setup(t, (sql) => {
+    const columns = sql
+      .prepare('PRAGMA table_info(ieum_duet_oauth)')
+      .all()
+      .map((c) => c.name);
+    assert.ok(!columns.includes('refreshed'));
+    const stored = prior.sql.prepare('SELECT * FROM ieum_duet_oauth').get();
+    sql
+      .prepare('INSERT INTO ieum_duet_oauth VALUES (' + columns.map(() => '?').join(',') + ')')
+      .run(...columns.map((key) => stored[key]));
+  });
+  const summary = async (who = owner) => {
+    const response = await migrated.send('/api/connections', { who, data: {} });
+    return (await json(response)).agents.find((a) => a.role === 'duet').oauth;
+  };
+  const before = await summary();
+  assert.equal(before.connections, 1);
+  assert.ok(before.last_tool_call);
+  assert.equal(before.last_refresh, null);
+  now += old.expires_in * 1000;
+  assert.equal((await summary()).access_expired, true);
+  const rotated = await json(await migrated.refresh(old.refresh_token));
+  const restored = await summary();
+  assert.equal(restored.last_refresh, Math.floor(now / 1000));
+  assert.equal(restored.last_tool_call, before.last_tool_call);
+  assert.equal(restored.authorized_at, before.authorized_at);
+  assert.equal(await summary(other), null);
+  assert.equal((await migrated.tool(rotated.access_token, 'ieum_status')).role, 'duet');
 });

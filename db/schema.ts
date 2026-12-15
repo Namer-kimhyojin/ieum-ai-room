@@ -99,6 +99,7 @@ export const duetGrants = sqliteTable(
     familyHash: text('family_hash').unique(),
     refreshHash: text('refresh_hash').unique(),
     issued: integer('issued'),
+    refreshed: integer('refreshed'),
     seen: integer('seen'),
   },
   (t) => [index('ieum_duet_owner').on(t.owner), index('ieum_duet_expiry').on(t.pendingUntil)],
@@ -293,4 +294,20 @@ export const projectChecks = sqliteTable(
     calls: integer('calls').notNull(),
   },
   (t) => [primaryKey({ columns: [t.owner, t.role, t.project] })],
+);
+
+// Only the most recent successful read of a step is needed for a submission.
+// A guessed step ID or an older generation must never count as a current read.
+export const stepReads = sqliteTable(
+  'ieum_step_read',
+  {
+    owner: text('owner').notNull(),
+    project: integer('project_id').notNull(),
+    step: text('step_id').notNull(),
+    binding: text('binding').notNull(),
+    generation: integer('generation').notNull(),
+    version: integer('version').notNull(),
+    at: text('at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.project, t.step] })],
 );

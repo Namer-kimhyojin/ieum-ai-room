@@ -181,3 +181,35 @@ test('multi-page HWPX budgets retain the full 30 rows, large amounts and a repea
   assert.deepEqual(rows[31], ['합계', '999,999,999,998']);
   assert.match(await extract(bytes), /예산 잔액\s+1원/);
 });
+
+test('a heavily multiline address and registration keep every line with breakable cells', () => {
+  const input = {
+    ...composeExample(),
+    place: '장\n'.repeat(58) + '끝장소',
+    registration: '접\r'.repeat(84) + '끝접수',
+  };
+  const bytes = makeHangul(input);
+  const facts = inspect(bytes)[1];
+  const end = facts.findIndex((row) => row[0] === '정원');
+  assert.equal(
+    facts
+      .slice(0, end)
+      .map((row) => row.at(-1))
+      .join(''),
+    input.place.replaceAll('\n', ''),
+  );
+  assert.equal(
+    facts
+      .slice(end + 1)
+      .map((row) => row.at(-1))
+      .join(''),
+    input.registration.replaceAll('\r', ''),
+  );
+  const table = Buffer.from(bytes)
+    .toString('utf8')
+    .match(/<hp:tbl .*?<\/hp:tbl>/gs)[1];
+  assert.match(table, /pageBreak="CELL"/);
+  assert.match(table, /treatAsChar="0"/);
+  for (const [, height] of table.matchAll(/<hp:cellSz width="\d+" height="(\d+)"/g))
+    assert.ok(+height < 54000);
+});

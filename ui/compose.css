@@ -370,6 +370,18 @@ header .bar:has(.nav[data-action='compose']) {
   height: 14px;
   vertical-align: -2px;
 }
+#cp-diagnostic-report {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+  padding: 12px;
+  background: #f1f4fa;
+  color: #30435f;
+  border-radius: 10px;
+}
 .cp .cp-bullets {
   padding-left: 18px;
   margin: 7px 0;

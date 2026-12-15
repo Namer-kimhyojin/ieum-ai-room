@@ -46,6 +46,7 @@ function checkStructure(data) {
   const pages = Number(/\/Type \/Pages \/Count (\d+)/.exec(raw)[1]);
   assert.equal([...raw.matchAll(/\/MediaBox \[0 0 595\.28 841\.89\]/g)].length, pages);
   assert.ok(raw.includes('/Subtype /Type3') && raw.includes('/CharProcs'));
+  assert.match(raw, /\/ViewerPreferences << \/PrintScaling \/None >>/);
   assert.equal([...raw.matchAll(/\/Type \/Font /g)].length, [...raw.matchAll(/\/ToUnicode /g)].length);
   for (const [, x, y] of raw.matchAll(/BT 1 0 0 1 ([\d.]+) ([\d.]+) Tm/g)) {
     assert.ok(+x >= 48 && +x <= 515 && +y >= 34 && +y < 826, 'A4 text origin out of bounds');

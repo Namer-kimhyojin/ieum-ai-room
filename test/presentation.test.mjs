@@ -171,3 +171,13 @@ test('missing required fields and invalid money fail before creating a partial p
   const { slides } = deck(makePresentation({ ...composeExample(), notice: '' }));
   assert.ok(content(slides.at(-1)).includes('현장접수'));
 });
+
+test('Hangul from a decomposed clipboard stays whole at slide and paragraph breaks', () => {
+  const title = '한글날'.repeat(10);
+  const ready = deck(makePresentation({ ...composeExample(), title: title.normalize('NFD') }));
+  assert.ok(content(ready.slides[0]).includes(title));
+  assert.equal(
+    ready.parts.get('ppt/theme/theme1.xml').match(/<a:font script="Hang" typeface="맑은 고딕"\/>/g).length,
+    2,
+  );
+});

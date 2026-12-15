@@ -14,6 +14,8 @@ FILES = (
     '.gitignore', 'package.json', 'package-lock.json', 'drizzle.config.ts', 'db/schema.ts',
     'scripts/build.mjs', 'scripts/materials.py', 'shared/classify.js', 'shared/guide.json',
     'shared/plan.js','shared/compose.js','shared/documents.js','shared/notice.js',
+    'shared/assignment.mjs','ui/assignment-check.js','test/assignment-check.test.mjs',
+    'scripts/check-roundtrip.py','test/roundtrip.test.mjs',
     'shared/pilot.mjs','ui/pilot.js','test/production-pilot.test.mjs',
     'test/hangul.test.mjs','test/poster.test.mjs','test/presentation.test.mjs',
     'shared/hangul.js','shared/presentation.js','shared/poster.js',

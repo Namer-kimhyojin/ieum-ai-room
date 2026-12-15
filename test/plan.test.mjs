@@ -251,3 +251,118 @@ test('cycles, malformed edges and cross-project dependencies are rejected before
   assert.deepEqual(dependentIds(graph, 'other'), []);
   assert.throws(() => dependentIds(graph, 'unknown'));
 });
+
+test('combined actions preserve each verb and keep drafting separate from checking a supplied source', () => {
+  const cases = [
+    ['부품 내역을 비교하고 입고 동선을 설계해 줘.', ['duet', 'dots']],
+    ['이벤트 경로를 구상하고 알림 이메일을 쓰고 남은 수량을 계산해 줘.', ['duet', 'muse', 'dots']],
+    ['기존 안내문에 적힌 가격과 말미 날짜가 맞는지 확인해 줘.', ['dots']],
+    ['장비 목록 중 빠진 항목을 찾아 줘.', ['dots']],
+    ['지난번 기획안의 비용 산출 근거를 검토해 줘.', ['dots']],
+    ['발송 일정은 이미 확정됐어. 사과문을 작성해 줘.', ['muse']],
+    ['회의 참가자에게 보낼 우천 시 변경 안내 메일을 부탁해.', ['muse']],
+    ['전시장 운영시간을 적은 입구 안내문을 써 주세요.', ['muse']],
+    ['좌석 92개 중 86개가 찼어. 몇 명이 더 앉을 수 있어?', ['dots']],
+    ['모임 역할을 나눠 주고, 참여자에게 보낼 문자도 작성해 줘.', ['duet', 'muse']],
+    ['산출물 목차를 작성해 줘.', ['duet']],
+    ['지출 내역 비교는 생략하고 강좌 시간표를 짜 줘.', ['duet']],
+  ];
+  for (const [text, expected] of cases) assert.deepEqual(ieumRoleAnalysis('', text).roles, expected, text);
+});
+
+test('owner reservations, named exclusions and exclusive lists have distinct scopes', () => {
+  for (const [text, expected] of [
+    ['내가 직접 할게.', []],
+    ['이건 직접 처리', []],
+    ['아무에게도 배정하지 마.', []],
+    ['누구한테도 넘기지 말아 줘.', []],
+    ['닷츠와 듀엣 중 누가 맡을지 고민이야.', []],
+    ['검증은 제가 직접 할게요. 운영 계획을 짜 주세요.', ['duet']],
+    ['홍보와 문구는 내가 할 테니 인원 배정과 예산 검산을 부탁해.', ['duet', 'dots']],
+    ['기획은 이번에 안 해. 초청장 써 줘.', ['muse']],
+    ['듀엣, 뮤즈는 빼야 해. 청구 내역을 검토해 줘.', ['dots']],
+    ['예산은 제외하고 안내문과 일정만 만들자.', ['duet', 'muse']],
+    ['자료 공유 없이 출장 계획을 써 줘.', []],
+  ])
+    assert.deepEqual(suggestRoles('', text), expected, text);
+  const result = ieumRoleAnalysis('외부 발표', '검산은 내가 직접 할게요.', ['dots']);
+  assert.equal(result.uncertain, true);
+  assert.ok(result.conflicts.length);
+  assert.deepEqual(result.roles, []);
+});
+
+test('workflow labels and lesson topics do not request an audit on their own', () => {
+  const cases = [
+    ['입장권 확인부터 좌석 안내까지 역할을 나눠 주세요.', ['duet']],
+    ['본인 확인 절차와 명찰 배부 순서를 잡아 주세요.', ['duet']],
+    ['예약 확인 여부를 출입 기록과 대조해 주세요.', ['dots']],
+    ['예약을 확인해 주세요.', ['dots']],
+    ['차표 확인 후 승객 인원과 빈자리 합계를 검산해 줘.', ['dots']],
+    ['가정 예산 편성 강좌의 홍보 문구를 작성해 주세요.', ['muse']],
+    ['과일 가격을 계산해 보는 실습의 소개글을 써 줘.', ['muse']],
+    ['참가비와 교육비 총액을 검토하고 초대장을 써 주세요.', ['muse', 'dots']],
+    ['숫자 교실의 포스터를 만들고 장소 대관료를 검산해 줘.', ['muse', 'dots']],
+  ];
+  for (const [text, expected] of cases) assert.deepEqual(ieumRoleAnalysis('', text).roles, expected, text);
+});
+
+test('spoken drafts, past speech and tone edits are scoped to the requested action', () => {
+  const cases = [
+    ['개회사 대신 뭐라고 말하면 좋을까요?', ['muse']],
+    ['회장님에게 뭐라고 답장하면 좋을지 알려 줘.', ['muse']],
+    ['어르신들께 어떤 말로 인사드려야 할지 알려 줘.', ['muse']],
+    ['입구에서 뭐라고 안내할까?', ['muse']],
+    ['뭐라고 쓰면 좋을까요?', ['muse']],
+    ['안내원이 뭐라고 말했는지 녹음과 대조해 줘.', ['dots']],
+    ['메신저에 보낼 말을 덜 사무적으로 손봐 줘.', ['muse']],
+    ['학습 순서를 짜고 마칠 때 어떤 말로 인사드리면 좋을지 적어 줘.', ['duet', 'muse']],
+    ['손잡이가 딱딱해. 좀 덜 딱딱하게 바꿔 줘.', []],
+    ['말할 내용을 간결하게 고쳐 주세요.', ['muse']],
+  ];
+  for (const [text, expected] of cases) {
+    const result = ieumRoleAnalysis('', text);
+    assert.deepEqual(result.roles, expected, text);
+    assert.deepEqual(result.conflicts, [], text);
+  }
+  assert.ok(ieumRoleAnalysis('', '누가 맡을지 고민 중이야. 첫마디는 뭐라고 쓰면 좋을까?').conflicts.length);
+});
+
+test('form design is independent of checking filled-in figures and repetition counts', () => {
+  for (const [text, roles, excluded] of [
+    ['정산서 서식을 새로 만들지 마세요. 세 차례 지급한 수당의 합계를 검산해 주세요.', ['dots'], ['duet']],
+    ['정산서 서식을 설계하고 영수증을 검토해 줘.', ['duet', 'dots'], []],
+    ['예산 서식은 설계하지 말고 이번 달 비용을 계산해 줘.', ['dots'], ['duet']],
+    ['신청서 입력란을 정해 주고 안내 메일을 작성해 줘.', ['duet', 'muse'], []],
+    ['신청서 항목과 영수증 기재 내용을 대조해 주세요.', ['dots'], []],
+    ['두 차례 발송할 초대장을 써 줘.', ['muse'], []],
+    ['두 차례 수업의 진행 순서를 짜 줘.', ['duet'], []],
+  ]) {
+    const result = ieumRoleAnalysis('', text);
+    assert.deepEqual(result.roles, roles, text);
+    assert.deepEqual(result.forbiddenRoles, excluded, text);
+  }
+});
+
+test('distinguish an editing sample, a notice, and an instruction to locate an error', () => {
+  for (const [text, roles] of [
+    ['청소와 정리 정돈 순서를 짜 주세요.', ['duet']],
+    ['“재료비를 계산해 주세요”를 자연스럽게 다듬어 주세요.', ['muse']],
+    ['“준비물은 각자”라는 표현을 다정하게 고쳐 주세요. 시간표도 짜 줘.', ['duet', 'muse']],
+    ['마감일을 알릴 두세 문장도 부탁해요.', ['muse']],
+    ['아이들이 설 두 줄을 배치해 줘.', ['duet']],
+    ['안내판에서 잘못 적힌 부분을 알려 주세요.', ['dots']],
+    ['잘못된 습관에 대한 문자 초안을 써 주세요.', ['muse']],
+    ['초대장에 잘못된 부분을 짚어 줘.', ['dots']],
+    ['잘못 적힌 연락처를 찾아 줘. 정정 메일을 써 줘.', ['muse', 'dots']],
+  ])
+    assert.deepEqual(ieumRoleAnalysis('', text).roles, roles, text);
+});
+
+test('time allocation and a separate writing request retain both roles', () => {
+  for (const [text, roles] of [
+    ['45분을 어떻게 나눠 쓸지 짜 줘. 끝인사 문구도 써 줘.', ['duet', 'muse']],
+    ['한 시간을 어떻게 나눠 쓸지 알려 줘.', ['duet']],
+    ['45분 강연의 환영 인사말을 써 줘.', ['muse']],
+  ])
+    assert.deepEqual(ieumRoleAnalysis('', text).roles, roles, text);
+});

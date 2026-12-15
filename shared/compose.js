@@ -186,7 +186,7 @@ async function composeBundle(d, version = 1) {
   const manifest = new TextEncoder().encode(
     JSON.stringify(
       {
-        template: '1.4.0',
+        template: '1.4.1',
         version,
         files: files.map(({ data, ...meta }) => meta),
       },

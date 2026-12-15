@@ -225,3 +225,19 @@ test('both templates reject invalid counts, fractional won, unsafe amounts and t
     assert.ok(make({ ...input, budget: 0, items: [{ ...item, price: 0 }] }).length);
   }
 });
+
+test('Word schedules accept pasted CR line endings and tall cells can flow over a page', () => {
+  const xml = xmlParts(
+    makeDocx({
+      ...input,
+      schedule: '입장\r교육\r정리',
+      place: '가\n'.repeat(55) + '마지막',
+    }),
+  )['word/document.xml'];
+  const [facts, schedule] = xml.match(/<w:tbl>.*?<\/w:tbl>/gs);
+  assert.equal(schedule.match(/<w:tr>/g).length, 4);
+  const tall = facts.match(/<w:tr>.*?<\/w:tr>/gs).find((r) => r.includes('마지막'));
+  assert.equal(tall.match(/<w:br\/>/g).length, 55);
+  assert.doesNotMatch(tall, /w:cantSplit/);
+  assert.match(schedule, /w:tblHeader/);
+});

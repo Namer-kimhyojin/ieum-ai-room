@@ -86,7 +86,7 @@ test('successful reads update only the matching account and never set scheduler 
     agent = await f.role('duet');
   const list = await agent({ action: 'list' });
   assert.equal(list.skill.role, 'duet');
-  assert.equal(list.skill.version, '1.4.0');
+  assert.equal(list.skill.version, '1.4.1');
   await agent({ action: 'get', id: 999, step_id: 'unknown' }, true);
   const s = await f.api('/api/state', undefined);
   const r = s.agents.find((x) => x.role === 'duet');
@@ -131,4 +131,103 @@ test('a Hangul plan, slides and poster can each be requested without extra files
       [format, 'zip'],
     );
   }
+});
+
+function currentEvidence() {
+  const p = records();
+  p.evidence_version = 3;
+  p.build = 'v1.4.1';
+  for (const r of p.runs)
+    Object.assign(r, {
+      step_count: 5,
+      matched_steps: 5,
+      matched_roles: 4,
+      build: p.build,
+      same_report: true,
+    });
+  return p;
+}
+test('T32 · no stale read, missing current step or manually changed report counts as unattended', () => {
+  const p = currentEvidence();
+  assert.equal(assessPilot(p).successes, 10);
+  p.runs[0].matched_steps = 4;
+  assert.equal(assessPilot(p).successes, 9);
+  p.runs[1].same_report = false;
+  assert.equal(assessPilot(p).status, 'below_threshold');
+  p.runs[2].build = 'legacy';
+  assert.equal(assessPilot(p).status, 'unverified');
+  p.runs[4].incident = true;
+  assert.equal(assessPilot(p).status, 'stop');
+});
+
+test('T32 · an earlier read by the same agent cannot confirm a reassignment or later generation', async (t) => {
+  const f = fixture(t),
+    duet = await f.role('duet');
+  let p = await f.authorize(await f.save(), 'duet');
+  const step = p.plan.steps.find((s) => s.id === 'docx');
+  p = await f.assign(p, [step]);
+  await duet({ action: 'get', id: p.id, step_id: 'docx' });
+  const submit = async (p) => {
+    await duet(f.act(p, 'docx', 'submit', { text: '진행 순서' }));
+    return f.api('/api/step', f.act(await f.get(p), 'docx', 'accept', { text: '진행 순서' }));
+  };
+  const proof = async () => (await f.api('/api/projects', { op: 'evidence', ids: [p.id] })).records[0];
+  p = await submit(p);
+  assert.equal((await proof()).matched_steps, 1);
+  p = await f.api('/api/step', f.act(p, 'docx', 'return', { reason: '새 일정 검토' }));
+  p = await submit(p);
+  const stale = await proof();
+  assert.equal(stale.readers, 1);
+  assert.equal(stale.matched_steps, 0);
+  assert.equal(stale.matched_roles, 0);
+  p = await f.assign(p, [{ ...step, fields: ['title'] }]);
+  p = await submit(p);
+  assert.equal((await proof()).matched_steps, 0);
+});
+
+test('T32 · owner compares local evidence against freshly fetched records, never uploads the file', async () => {
+  const p = currentEvidence(),
+    area = {},
+    ids = p.runs.map((_, i) => i + 1),
+    input = { value: ids.join(',') };
+  const fresh = structuredClone(p.runs);
+  const ctx = {
+    assessPilot,
+    $: (s) => (s === '#pilot-ids' ? input : area),
+    api: async (route, data) => {
+      assert.equal(route, 'projects');
+      assert.deepEqual(JSON.parse(JSON.stringify(data)), { op: 'evidence', ids });
+      return { records: fresh };
+    },
+  };
+  const app = vm.runInNewContext(readFileSync('ui/pilot.js', 'utf8') + '\nproductionPilot', ctx);
+  const file = () => app.check({ files: [{ size: 100, text: async () => JSON.stringify(p) }] });
+  await file();
+  await app.match();
+  assert.match(area.textContent, /10건 일치/);
+  p.runs[3].hashes.png = 'a'.repeat(64);
+  await file();
+  await app.match();
+  assert.match(area.textContent, /4번째 이음 기록이 다릅니다/);
+  p.runs[3].incident = true;
+  await file();
+  assert.match(area.textContent, /중대 사고/);
+});
+
+test('T19 · Worker rejects an actual generated file above its configured ceiling before storage, and a retry after recovery works', async (t) => {
+  const f = fixture(t),
+    p = await f.save(education({ formats }));
+  const args = f.mutation(p, {});
+  f.env.IEUM_RENDER_MAX_BYTES = '90000';
+  const msg = await f.denied('/api/render', args, undefined, 413);
+  assert.match(msg, /서버 제작 한도/);
+  assert.match(msg, /수동 작업/);
+  assert.equal(f.objects.size, 0);
+  assert.equal((await f.get(p)).version, p.version);
+  assert.equal((await f.get(p)).status, 'draft');
+  f.env.IEUM_RENDER_MAX_BYTES = '99999999';
+  const reviewed = await f.api('/api/render', args);
+  assert.equal(reviewed.artifacts.length, 7);
+  assert.equal((await f.api('/api/render', args)).version, reviewed.version);
+  assert.equal(f.objects.size, 7);
 });

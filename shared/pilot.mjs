@@ -26,7 +26,8 @@ export const assessPilot = (() => {
   };
   function assess(p) {
     const runs = p?.runs;
-    const detailed = p?.evidence_version === 2;
+    const current = p?.evidence_version === 3;
+    const detailed = current || p?.evidence_version === 2;
     if (!Array.isArray(runs)) return incomplete('기록 형식을 확인하세요.');
     // Safety events always take precedence, including in partial or duplicate data.
     const incident = runs.findIndex((r) => r?.incident === true);
@@ -50,6 +51,7 @@ export const assessPilot = (() => {
       (Object.hasOwn(p, 'reviewer') && !ref(p.reviewer))
     )
       return incomplete('빌드와 앱 구성, 검토자 식별 번호를 확인하세요.');
+    if (current && p.build !== 'v1.4.1') return incomplete('제작이 시작된 이음 버전과 검증표를 확인하세요.');
     if (runs.length !== 10)
       return incomplete('같은 구성의 업무 10건이 필요합니다. 재시도는 원래 업무에 합치세요.');
     const actors = ['pickle', 'duet', 'muse', 'dots'];
@@ -63,6 +65,7 @@ export const assessPilot = (() => {
       const invalid = (reason) => incomplete(reason, i + 1);
       if (
         !exact(r, [
+          ...(current ? ['step_count', 'matched_steps', 'matched_roles', 'same_report'] : []),
           ...(detailed ? ['formats', 'readers', 'submitters', 'adopted'] : []),
           'job',
           'request',
@@ -131,6 +134,23 @@ export const assessPilot = (() => {
           ![r.readers, r.submitters].every((n) => Number.isInteger(n) && n >= 0 && n <= 4))
       )
         return invalid('제작 단계의 열람·제출·채택 기록을 확인하세요.');
+      if (
+        current &&
+        (r.build !== p.build ||
+          typeof r.same_report !== 'boolean' ||
+          !Number.isInteger(r.step_count) ||
+          r.step_count < 0 ||
+          r.step_count > 20 ||
+          !Number.isInteger(r.matched_steps) ||
+          r.matched_steps < 0 ||
+          r.matched_steps > r.step_count ||
+          !Number.isInteger(r.matched_roles) ||
+          r.matched_roles < 0 ||
+          r.matched_roles > Math.min(r.matched_steps, r.readers, r.submitters) ||
+          (r.submitters > 0 && !Number.isFinite(submit)) ||
+          (r.readers > 0 && !Number.isFinite(read)))
+      )
+        return invalid('현재 배정의 단계 열람과 제출 증거를 확인하세요.');
       const formats = [...requested, 'zip'];
       if (
         !exact(r.hashes, formats) ||
@@ -142,6 +162,7 @@ export const assessPilot = (() => {
         r.checked &&
         r.reported &&
         (!detailed || (r.adopted && r.readers === 4 && r.submitters === 4)) &&
+        (!current || (r.step_count === r.matched_steps && r.matched_roles === 4 && r.same_report)) &&
         end - start <= day &&
         r.actions.every((a) => a === 'approve' || a === 'confirm')
       )

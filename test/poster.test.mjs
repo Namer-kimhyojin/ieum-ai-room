@@ -147,7 +147,7 @@ test('Korean punctuation and the full printable ASCII range render without platf
   decode(makePoster(d));
 });
 
-test('sharing the Hangul paths keeps the 1.3 reference PDF byte-for-byte unchanged', () => {
+test('the only change in the reference PDF is the print-size preference and derived offsets', () => {
   const fixture = {
     title: '시민 AI 교육',
     date: '2027-03-20',
@@ -158,8 +158,16 @@ test('sharing the Hangul paths keeps the 1.3 reference PDF byte-for-byte unchang
     notice:
       '교육 시작 10분 전까지 접수대에서 이름을 확인하고 교재를 받아 주세요. 실습에는 개인 정보를 사용하지 않습니다.',
   };
-  assert.equal(
-    digest(makeNoticePdf(fixture)),
-    '4d56cb9d38c5e57452d672c6dbe40d4185d49a4d2b941775088dec6baeb8d8cc',
-  );
+  const pref = ' /ViewerPreferences << /PrintScaling /None >>';
+  const pdf = Buffer.from(makeNoticePdf(fixture)).toString('ascii');
+  assert.ok(pdf.includes(pref));
+  const normalized = pdf
+    .replace(pref, '')
+    .replace(/^(\d{10}) 00000 n /gm, (line, offset) =>
+      Number(offset) < pdf.indexOf(pref)
+        ? line
+        : String(Number(offset) - pref.length).padStart(10, '0') + ' 00000 n ',
+    )
+    .replace(/startxref\n(\d+)\n/, (_, offset) => 'startxref\n' + (Number(offset) - pref.length) + '\n');
+  assert.equal(digest(normalized), '4d56cb9d38c5e57452d672c6dbe40d4185d49a4d2b941775088dec6baeb8d8cc');
 });

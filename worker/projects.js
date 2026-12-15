@@ -268,7 +268,7 @@ async function projectCommit(db, owner, role, p, request, signature, action, obj
       '?,?,?,?,?,?,?',
       file.artifact_id,
       p.input_version,
-      '1.4.0',
+      '1.4.1',
       file.format,
       file.sha256,
       file.size,
@@ -293,6 +293,10 @@ async function projectReadFile(env, owner, p, a) {
   const data = new Uint8Array(await file.arrayBuffer());
   ensure(data.length === a.size && (await libraryDigest(data)) === a.sha256, 409, message);
   return data;
+}
+function projectRenderLimit(env) {
+  const bytes = Number(env.IEUM_RENDER_MAX_BYTES);
+  return Number.isSafeInteger(bytes) && bytes > 0 && bytes < fileSizeLimit ? bytes : fileSizeLimit;
 }
 async function projectRender(env, owner, p, objects, useAccepted) {
   const fields = {};
@@ -337,6 +341,18 @@ async function projectRender(env, owner, p, objects, useAccepted) {
         ' 입력을 조정하거나 기기에서 초안을 확인하세요.',
     );
   }
+  // A deployment can set a smaller per-object allowance than the hard
+  // 8 MiB ceiling. Validate the entire set before the first object write.
+  const limit = projectRenderLimit(env);
+  const over = generated.find((f) => f.size > limit);
+  ensure(
+    !over,
+    413,
+    (over?.format || '').toUpperCase() +
+      ' 파일이 서버 제작 한도 ' +
+      limit.toLocaleString('ko-KR') +
+      '바이트를 초과했습니다. 선택 형식 또는 내용을 줄여 다시 제작하세요. 기기에서 만든 초안은 수동 작업으로 분류되며 자동 실증에 포함되지 않습니다.',
+  );
   discardProjectSet(p);
   if (useAccepted) {
     p.rendered_fields = fields;
@@ -496,7 +512,27 @@ async function projectAction(env, user, path, a) {
     const step = !p.applied && (await projectRoleSteps(p, role)).find((s) => s.step_id === a.step_id);
     ensure(step, 403, '공유되었거나 진행 가능한 작업을 확인하세요.');
     projectExtensionGuard(env, p.input);
-    if (env.IEUM_COMPOSE_DISABLED !== '1') await projectRecordRead(db, owner, role, p.id);
+    if (env.IEUM_COMPOSE_DISABLED !== '1') {
+      await projectRecordRead(db, owner, role, p.id);
+      // A retry-state view contains no step data; never use it as proof.
+      if (step.status === 'ready') {
+        const source = p.steps.find((s) => s.id === step.step_id);
+        await run(
+          db,
+          `INSERT INTO ieum_step_read(owner,project_id,step_id,binding,generation,version,at)
+          VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner,project_id,step_id) DO UPDATE SET
+          binding=excluded.binding,generation=excluded.generation,version=excluded.version,at=excluded.at
+          WHERE excluded.version>=ieum_step_read.version`,
+          owner,
+          p.id,
+          source.id,
+          source.binding,
+          source.generation,
+          p.version,
+          new Date().toISOString(),
+        );
+      }
+    }
     return { ...step, skill: roleSkills[role] };
   }
   ensure(
@@ -594,6 +630,8 @@ async function projectAction(env, user, path, a) {
       ['submit', 'next', 'accept'].includes(action))
   )
     projectExtensionGuard(env, p.input);
+  if (creating) p.run_build = 'v1.4.1';
+  else if (p.run_build !== 'v1.4.1') p.run_build = 'legacy';
   const objects = [];
   let decision = p.approval ? { digest: p.approval.digest, type: 'invalidate' } : null;
   if (path === 'projects') {
@@ -641,6 +679,21 @@ async function projectAction(env, user, path, a) {
       }
     }
     await projectTransition(p, role, action, a);
+    if (action === 'submit') {
+      const s = p.steps.find((t) => t.id === a.step_id);
+      const read = await first(
+        db,
+        `SELECT at FROM ieum_step_read
+        WHERE owner=? AND project_id=? AND step_id=? AND binding=? AND generation=? AND version=?`,
+        owner,
+        p.id,
+        s.id,
+        s.binding,
+        s.generation,
+        p.version,
+      );
+      s.read_before_submit = read?.at || null;
+    }
     discardProjectSet(p);
     if (action === 'accept')
       decision = {
@@ -720,7 +773,16 @@ async function projectEvidence(db, owner, ids) {
     db,
     `SELECT id,version,status,updated,
     json_extract(body,'$.artifacts') AS files, json_extract(body,'$.input.formats') AS formats,
-    json_type(body,'$.rendered_fields') AS adopted
+    json_type(body,'$.rendered_fields') AS adopted,
+    json_extract(body,'$.run_build') AS build,
+    (json_extract(body,'$.report')<>'' AND json_extract(body,'$.accepted_report')=json_extract(body,'$.report')) AS same_report,
+    json_array_length(body,'$.steps') AS step_count,
+    (SELECT count(*) FROM json_each(body,'$.steps') st
+      WHERE json_extract(st.value,'$.status')='done' AND json_type(st.value,'$.read_before_submit')='text'
+      AND json_extract(st.value,'$.read_before_submit')<=json_extract(st.value,'$.approval.at')) AS matched_steps,
+    (SELECT count(DISTINCT json_extract(st.value,'$.role')) FROM json_each(body,'$.steps') st
+      WHERE json_extract(st.value,'$.status')='done' AND json_type(st.value,'$.read_before_submit')='text'
+      AND json_extract(st.value,'$.read_before_submit')<=json_extract(st.value,'$.approval.at')) AS matched_roles
     FROM ieum_project WHERE owner=? AND id IN (${marks})`,
     owner,
     ...ids,
@@ -768,6 +830,11 @@ async function projectEvidence(db, owner, ids) {
       readers: r?.readers || 0,
       submitters: e?.submitted || 0,
       adopted: !!p.adopted,
+      build: p.build || 'legacy',
+      step_count: p.step_count,
+      matched_steps: p.matched_steps,
+      matched_roles: p.matched_roles,
+      same_report: !!p.same_report,
     });
   }
   return { records: results };

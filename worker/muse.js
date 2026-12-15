@@ -371,7 +371,7 @@ function createMuseOAuth(work) {
     } else {
       const old = p.get('refresh_token'),
         family = old?.match(refreshPattern)?.[1];
-      if (!family || !client.can_refresh) return oauthInvalid('invalid_grant');
+      if (!family || !client.can_refresh) return oauthReconnect();
       refresh = prefix + 'r_' + family + '.' + random() + random();
       const match = [id, await hash(family), await hash(old)];
       grant = await first(
@@ -393,7 +393,7 @@ function createMuseOAuth(work) {
           `DELETE FROM ${grantTable} WHERE client_id=? AND family_hash=? AND refresh_hash<>?`,
           ...match,
         );
-        return oauthInvalid('invalid_grant');
+        return oauthReconnect();
       }
     }
     return json(

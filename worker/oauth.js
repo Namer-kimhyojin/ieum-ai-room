@@ -36,6 +36,21 @@ const issuerMetadata = {
 };
 const oauthInvalid = (error = 'invalid_request', status = 400) =>
   json({ error }, status, { Pragma: 'no-cache' });
+// A rejected refresh is terminal for this credential. Keep the same wire
+// response for expired, revoked and replayed grants, without identifying an
+// account or disclosing whether the grant ever existed.
+function oauthReconnect() {
+  return json(
+    {
+      error: 'invalid_grant',
+      error_description: 'Reconnect through OAuth. Do not retry this token or switch credentials.',
+      reauthorization_required: true,
+      retryable: false,
+    },
+    400,
+    { Pragma: 'no-cache' },
+  );
+}
 function bridgeChallenge(req) {
   const current = new URL(req.url).origin === oauthIssuer;
   const invalid = req.headers.has('authorization') ? ', error="invalid_token"' : '';
@@ -244,16 +259,17 @@ async function duetExchange(db, p) {
   } else {
     const token = p.get('refresh_token');
     const family = token?.match(/^ir_([a-f0-9]{80})\.[a-f0-9]{80}$/)?.[1];
-    if (!family) return oauthInvalid('invalid_grant');
+    if (!family) return oauthReconnect();
     const old = await hash(token);
     pair = await makeDuetTokens(family);
     grant = await first(
       db,
-      `UPDATE ieum_duet_oauth SET access_hash=?,family_hash=?,refresh_hash=?,access_until=?
+      `UPDATE ieum_duet_oauth SET access_hash=?,family_hash=?,refresh_hash=?,access_until=?,refreshed=?
      WHERE refresh_hash=? AND family_hash=? AND client_id=? AND resource=? AND issued IS NOT NULL
      AND (? IS NULL OR scope=?) RETURNING scope`,
       ...pair.values,
       t + accessLifetime,
+      t,
       old,
       pair.values[1],
       duetClient,
@@ -274,7 +290,7 @@ async function duetExchange(db, p) {
         (await first(db, 'SELECT issued FROM ieum_duet_oauth WHERE refresh_hash=?', old))
       )
         return oauthInvalid('invalid_scope');
-      return oauthInvalid('invalid_grant');
+      return oauthReconnect();
     }
   }
   return json(
@@ -357,7 +373,7 @@ async function duetOAuthIdentity(db, req, token) {
 async function duetOAuthSummary(db, owner) {
   const row = await first(
     db,
-    `SELECT count(*) OVER () AS connections,issued AS authorized_at,seen AS last_tool_call,access_until,refresh_hash IS NOT NULL AS renewable FROM ieum_duet_oauth WHERE owner=? AND issued IS NOT NULL ORDER BY issued DESC,rowid DESC LIMIT 1`,
+    `SELECT count(*) OVER () AS connections,issued AS authorized_at,seen AS last_tool_call,refreshed AS last_refresh,access_until,refresh_hash IS NOT NULL AS renewable FROM ieum_duet_oauth WHERE owner=? AND issued IS NOT NULL ORDER BY issued DESC,rowid DESC LIMIT 1`,
     owner,
   );
   return oauthHealth(row);

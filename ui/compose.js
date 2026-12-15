@@ -155,11 +155,12 @@ const composer = (() => {
     );
   let u;
   function reset() {
+    u?.diagnostic?.controller?.abort();
     releasePoster();
     u = null;
   }
   function start() {
-    releasePoster();
+    reset();
     u = {
       role,
       page: isOwner() ? 'edit' : 'tasks',
@@ -369,7 +370,152 @@ const composer = (() => {
         ${p ? note('다시 저장하면 파일 생성과 승인이 다시 필요합니다. 모든 작업을 채택하기 전에 저장하면 배정이 초기화됩니다.') : ''}`,
       )}
       <div id="cp-local">${localFiles()}</div>
+      <div id="cp-diagnostic" aria-live="polite">${diagnosticPanel()}</div>
     </div></div>`;
+  }
+  // Use a deterministic example only. The sample and all observed metrics are
+  // independent of the user's draft, file selection, projects and account.
+  const diagnosticLimit = 8 * 1024 * 1024;
+  function diagnosticFormats() {
+    return (u.p?.extensions ?? state?.extensions) === false ? basicFormats : formats;
+  }
+  function diagnosticPanel() {
+    const kinds = diagnosticFormats();
+    const result = u.diagnostic;
+    const active = !!result?.controller;
+    const controls = active
+      ? button('점검 중단', 'diagnostic-stop')
+      : button(result ? '다시 점검' : '점검 시작', 'diagnostic');
+    const report =
+      !active && result?.lines.length
+        ? `<details><summary>점검 기록과 파일 크기</summary>
+        <pre id="cp-diagnostic-report">${h(result.lines.join('\n'))}</pre>
+        ${action('점검 기록 복사', 'copy', 'copy', 'light', 'data-target="cp-diagnostic-report"')}</details>`
+        : '';
+    return group(
+      '제작 환경 점검',
+      (result ? note(result.message, result.tone) + report : '') +
+        `<div class="cp-stack">${controls}</div>
+        <p class="cp-foot">파일당 8 MiB 한도 안에서 예시를 비교합니다. 기기 사양이나 점검 기록을 수집하지 않습니다.</p>`,
+      (kinds === basicFormats ? '추가 형식이 중지되어 기본 3종' : '6종') +
+        ' 예시를 이 기기에서 만들고 서버 예시 ZIP을 받아 비교합니다. 작성 중인 내용은 보내지 않습니다.',
+    );
+  }
+  class DiagnosticIssue extends Error {}
+  async function exampleArchive(response) {
+    if (response.status === 503) {
+      throw new DiagnosticIssue(
+        '서버가 예시 제작을 중지했습니다. 형식을 바꾸지 않았습니다. 복구 후 다시 점검하세요.',
+      );
+    }
+    if (response.status !== 200 || !/^application\/zip(?:;|$)/i.test(response.headers.get('Content-Type')))
+      throw Error();
+    const overflow = () => {
+      throw new DiagnosticIssue(
+        '서버 예시가 8 MiB를 초과해 수신을 중단했습니다. 파일 크기를 확인한 뒤 다시 점검하세요.',
+      );
+    };
+    if (Number(response.headers.get('Content-Length')) > diagnosticLimit) overflow();
+    // Limit the decoded bytes even when the server omits Content-Length.
+    const reader = response.body.getReader();
+    const parts = [];
+    let bytes = 0;
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > diagnosticLimit) overflow();
+        parts.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (!bytes) throw Error();
+    return new Blob(parts);
+  }
+  async function diagnose() {
+    if (u.page !== 'edit' || u.diagnostic?.controller) return;
+    const session = u;
+    const kinds = diagnosticFormats();
+    const lines = [`시민 AI 교육 예시 ${kinds.length}종 · ${new Date().toISOString()}`];
+    const result = (u.diagnostic = { lines, message: '이 기기에서 예시를 만드는 중입니다.' });
+    const current = () => u === session && role === session.role && isOwner() && mode === 'compose';
+    const show = () => {
+      if (!current() || u.page !== 'edit') return;
+      const panel = $('#cp-diagnostic');
+      if (panel) panel.innerHTML = diagnosticPanel();
+    };
+    const now = () => globalThis.performance?.now?.() ?? Date.now();
+    const since = (t) => Math.max(0, Math.round(now() - t)) + ' ms';
+    let timer, remoteStart;
+    try {
+      result.controller = new AbortController();
+      show();
+      const start = now();
+      const sample = { ...composeExample(), formats: [...kinds] };
+      const files = await composeBundle(sample);
+      if (!current() || result.controller.signal.aborted) throw Error();
+      const zip = files.find((f) => f.format === 'zip');
+      if (
+        !zip ||
+        setIssue(sample, files) ||
+        files.some((f) => !f.size || f.size > diagnosticLimit || f.size !== f.data.byteLength)
+      )
+        throw new DiagnosticIssue(
+          '기기 예시 파일의 구성이나 8 MiB 한도를 확인할 수 없습니다. 다른 브라우저에서 다시 점검하세요.',
+        );
+      const localTime = since(start);
+      lines.push('기기 제작 · ' + localTime);
+      for (const file of files) lines.push(`${file.format.toUpperCase()} · ${amount(file.size)}바이트`);
+      lines.push('기기 ZIP SHA-256 · ' + zip.sha256);
+      result.message = '서버 예시를 받아 대조하는 중입니다.';
+      show();
+      timer = setTimeout(() => {
+        result.timedOut = true;
+        result.controller.abort();
+      }, 20000);
+      remoteStart = now();
+      const path = kinds === basicFormats ? '/examples/education.zip' : '/examples/education-all.zip';
+      const response = await fetch(path, {
+        method: 'GET',
+        cache: 'no-store',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+        signal: result.controller.signal,
+      });
+      const archive = await exampleArchive(response);
+      clearTimeout(timer);
+      const roundTrip = since(remoteStart);
+      lines.push('서버 왕복 · ' + roundTrip, '서버 ZIP · ' + amount(archive.size) + '바이트');
+      const digest = await crypto.subtle.digest('SHA-256', await archive.arrayBuffer());
+      if (result.controller.signal.aborted) throw Error();
+      const hash = [...new Uint8Array(digest)].map((v) => v.toString(16).padStart(2, '0')).join('');
+      lines.push('서버 ZIP SHA-256 · ' + hash);
+      const match = zip.size === archive.size && zip.sha256 === hash;
+      result.tone = match ? 'ok' : 'warn';
+      result.message = match
+        ? `예시 ${kinds.length}종의 ZIP이 일치합니다. 기기 제작 ${localTime} · 서버 왕복 ${roundTrip}`
+        : 'ZIP이 일치하지 않습니다. 원래 입력을 보관하고 앱과 서버 버전을 확인한 뒤 다시 점검하세요.';
+    } catch (e) {
+      result.tone = 'warn';
+      if (result.timedOut)
+        result.message = '20초 안에 서버 응답을 받지 못했습니다. 연결을 확인한 뒤 다시 점검하세요.';
+      else if (result.controller?.signal.aborted)
+        result.message = '점검을 중단했습니다. 작성 중인 자료는 그대로입니다.';
+      else if (e instanceof DiagnosticIssue) result.message = e.message;
+      else if (remoteStart === undefined)
+        result.message = '기기에서 예시를 만들지 못했습니다. 최신 브라우저에서 다시 점검하세요.';
+      else
+        result.message =
+          '서버 예시를 확인하지 못했습니다. 계정 연결과 인터넷 상태를 확인한 뒤 다시 점검하세요.';
+      result.controller?.abort();
+    } finally {
+      clearTimeout(timer);
+      delete result.controller;
+      lines.push(result.message);
+      show();
+    }
   }
   const completeSteps = (p) => p.steps.every((s) => s.status === 'done');
   const canUseAnswers = (p) =>
@@ -1099,7 +1245,22 @@ const composer = (() => {
     return read(path, { ...payload, request_id: u.request.id });
   }
   async function mutate(path, args, tab, message) {
-    const p = await change(path, args);
+    let p;
+    try {
+      p = await change(path, args);
+    } catch (e) {
+      if (path !== 'render') throw e;
+      // A hosting error may arrive as HTML or after the write has succeeded.
+      // Do not retry, silently replace a format or submit a local preview.
+      const reason =
+        e.name === 'SyntaxError' || e.name === 'TypeError'
+          ? '서버의 제작 결과를 확인하지 못했습니다.'
+          : e.message;
+      throw Error(
+        reason +
+          ' 다시 요청하기 전에 저장한 제작 건의 상태를 확인하세요. 자료 입력 → 이 기기에서 미리보기로 원래 입력의 수동 검토용 초안을 만들 수 있습니다. 초안은 확정에 사용할 수 없습니다.',
+      );
+    }
     if (p) loadProject(p, tab, message);
   }
   async function open(id, tab) {
@@ -1663,6 +1824,8 @@ const composer = (() => {
     const op = btn.dataset.value,
       k = btn.dataset.id;
     const session = u;
+    if (isOwner() && op === 'diagnostic') return diagnose();
+    if (isOwner() && op === 'diagnostic-stop') return u.diagnostic?.controller?.abort();
     const busy = $('#cp-busy'),
       surface = $('#cp-surface');
     try {

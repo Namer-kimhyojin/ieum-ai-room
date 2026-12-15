@@ -167,7 +167,17 @@ function stepReady(p) {
 function stepReset(s) {
   if (s.result !== undefined)
     s.previous = { generation: s.generation, role: s.role, result: s.result, approval: s.approval ?? null };
-  for (const key of ['result', 'share', 'receivers', 'approval', 'reason', 'code', 'retry_at', 'attempts'])
+  for (const key of [
+    'result',
+    'share',
+    'receivers',
+    'approval',
+    'reason',
+    'code',
+    'retry_at',
+    'attempts',
+    'read_before_submit',
+  ])
     delete s[key];
   s.generation++;
   s.status = 'waiting';

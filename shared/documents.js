@@ -223,7 +223,11 @@ function makeDocx(d) {
       const first = header && !i;
       return (
         '<w:tr><w:trPr>' +
-        (row.every((c) => String(c.value).length < 150) ? '<w:cantSplit/>' : '') +
+        // A short pasted value can still contain an entire page of hard
+        // breaks. Let Word split tall rows instead of clipping the last line.
+        (row.every(({ value }) => String(value).length < 150 && String(value).split(/\r\n?|\n/).length <= 18)
+          ? '<w:cantSplit/>'
+          : '') +
         (first ? '<w:tblHeader/>' : '') +
         '</w:trPr>' +
         row
@@ -274,7 +278,7 @@ function makeDocx(d) {
   const full = (key, value) => [label(key), { value, span: 3 }];
   const lines = (value) =>
     String(value || '')
-      .split(/\r?\n/)
+      .split(/\r\n?|\n/)
       .map((s) => s.trim())
       .filter(Boolean);
   const schedule = lines(d.schedule).map((line) => {
@@ -505,7 +509,7 @@ function makeXlsx(d) {
   }
   function lines(text, width) {
     return String(text)
-      .split(/\r?\n/)
+      .split(/\r\n?|\n/)
       .reduce((n, line) => n + Math.max(1, Math.ceil(Array.from(line).length / width)), 0);
   }
   row(1, 27, group('A', 'E', 1, tag, '세부 예산표    /    버전 ' + (d.version || 1)));

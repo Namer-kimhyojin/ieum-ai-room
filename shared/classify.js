@@ -11,9 +11,9 @@ function ieumRoleAnalysis(title, source = '', requestedRoles = [], excludedRoles
     pickle: /피클|\bpickle\b/,
   };
   const tasks = {
-    duet: /기획|계획|준비|분석|일정|절차|할\s*일|체크리스트|실행|운영|프로젝트|회의(?!실)|목차|개요|진행안|배정안|배정표|시간\s*배분|큰\s*틀|정리|요약|비교|전략|안배|추진|진행\s*순서|순서|차례|역할\s*분담|배치|안건|우선순위|담당\s*분배|누가\s*무엇을|docx|\b(?:plans?|planning|agenda|checklist|summar\w*)\b/,
-    muse: /홍보|문안|(?:안내|공지|초대|환영|소개|모집|감사|짧은|독려하는|알림)\s*(?:메시지|글|편지|문자|메일)|안내문|공지문|뉴스레터|게시물|캡션|카피|글쓰기|초대장|포스터|보도자료|초안|콘텐츠|소셜|sns|블로그|광고|카드뉴스|문구|한\s*줄|인사말|감사\s*인사|환영사|개회사|폐회사|축하사|격려사|전단|알리기|슬로건|pdf|\b(?:copywriting|draft|promotion|caption|invitation)\b/,
-    dots: /검토|점검|검증|확인|팩트|사실|대조|검수|교정|오탈자|오타|오류|불일치|정확|수치|숫자|계산|검산|(?:비용|가격|금액|요금|단가)\s*차이|차액|예산|비용|금액|장부|정산|영수증|합계|총액|더해|맞는지|맞나|일치|(?:회계|재무|내부|외부|세무|행정|정기|국정|업무|특별)\s*감사|감사\s*(?:의견|결과|보고서|대상|증빙|실시|기준|대비)|감사를\s*(?:진행|실시)|xlsx|\b(?:review|audit|check|verify|validat\w*)\b/,
+    duet: /기획|계획|준비|분석|일정|절차|할\s*일|체크\s*리스트|단계별|로드맵|업무\s*분장|분담표|진행표|순서도|시간표|차례표|구성안|업무\s*분담|실행안|실행|운영(?!\s*(?:시간|일자|기간|요일|비|자|팀|진))|프로젝트|회의(?!실|\s*(?:참석자|참가자|안내|공지|초대|장소|링크|비|수당))|목차|개요|진행안|배정안|배정표|시간\s*배분|큰\s*틀|정리|요약|비교|전략|안배|추진|진행\s*순서|순서|차례|역할\s*분담|배치|안건|우선순위|담당\s*분배|누가\s*무엇을|docx|\b(?:plans?|planning|agenda|checklist|summar\w*)\b/,
+    muse: /홍보|문안|(?:안내|공지|초대|환영|소개|모집|감사|짧은|독려하는|알림)\s*(?:메시지|글|편지|문자|메일)|안내\s*문(?!의)|공지\s*문(?!의)|공고문|사과문|해명문|축사|축하\s*인사|홍보물|초청장|뉴스레터|게시물|캡션|카피|글쓰기|초대장|포스터|보도자료|초안|콘텐츠|소셜|sns|블로그|광고|카드뉴스|문구|한\s*줄|인사말|감사\s*인사|환영사|개회사|폐회사|축하사|격려사|전단|알리기|슬로건|pdf|\b(?:copywriting|draft|promotion|caption|invitation)\b/,
+    dots: /검토|점검|검증|확인|팩트|사실|대조|검수|교정|오탈자|오타|맞춤법|띄어쓰기|오류|산출(?!물)|재계산|과다\s*청구|잔액|잔돈|평균값|할인액|누락|모순|엇갈리|상충|틀린\s*(?:점|곳|부분|대목|수|내용|표기)|불일치|정확|수치|숫자|계산|검산|(?:비용|가격|금액|요금|단가)\s*차이|차액|예산|비용|금액|장부|정산|영수증|합계|총액|더해|맞는지|맞을까|맞을지|틀렸는지|맞나|일치|(?:회계|재무|내부|외부|세무|행정|정기|국정|업무|특별)\s*감사|감사\s*(?:의견|결과|보고서|대상|증빙|실시|기준|대비)|감사를\s*(?:진행|실시)|xlsx|\b(?:review|audit|check|verify|validat\w*)\b/,
   };
   // A comparison of prices is a calculation. Other comparisons can still
   // be planning work, even when requested alongside a financial comparison.
@@ -21,14 +21,105 @@ function ieumRoleAnalysis(title, source = '', requestedRoles = [], excludedRoles
     /(?:비용|가격|단가|원가|금액|견적|요금|운임|수수료|이용료|재료비|인건비|교통비|배송비|제작비|임대료|대관료|금리|세율|연회비|총액)(?:을|를|끼리|의|도|만)?\s*(?:서로\s*)?비교/g;
   const context = [title, source].join(' ').normalize('NFKC');
   const moneyContext = /(?:\d|천|만|억)\s*원|가격|요금|비용|견적|단가|지출|원가/.test(context);
-  const writingContext =
-    /글|문장|표현|문체|말투|말씀|말을|읽기|읽는|라고\s*(?:붙|적|쓰)|딱딱해|[“‘"]|메시지|메일|편지|대본|대사|원고|낭독|읽을|붙일|적을|전하고|전할|문구|인사말/.test(
+  const quantitativeContext = /\d/.test(context);
+  const recordContext =
+    /(?:명단|내역|목록|항목|기록|자료|문서|표|일시|날짜|시간|이름|내용|문장|숫자|청구|거래|주문|기재|원본|원문|데이터|서류|대장|사람|인원)/.test(
       context,
     );
+  const writingContext =
+    /글|문장|표현|문체|말투|말씀|말을|말할\s*내용|전할\s*말|읽기|읽는|라고\s*(?:붙|적|쓰)|단톡방|메신저|채팅방|카톡|한마디|공지|안내문|어조|인삿말|[“‘"]|메시지|메일|편지|대본|대사|원고|낭독|읽을|붙일|적을|전하고|전할|문구|인사말/.test(
+      context,
+    );
+  // A request to suggest words differs from a check of what was said.
+  const speechRequest =
+    /(?:뭐라(?:고)?|무어라(?:고)?|무슨\s*말을?|어떤\s*말(?:로|을)?|어떻게)\s*(?:(?:말씀|말|인사|소개|답변?|답장|안내|설명|공지|표현)(?:을|를)?\s*(?:드리면|드릴|드려야|드리는\s*게|전할|전하면|하면|할까|할지|해야|하는\s*게|건네면|꺼내면)|쓰면|써야|쓸지|쓸까|적으면|적을지|적을까)/;
+  // A procedural label or lesson topic may include words used for
+  // verification. Remove just the label, not an adjacent check request.
+  function verificationEvidence(text) {
+    return text
+      .replace(
+        /(?:출석|출결|신분증?|본인|신원|인적\s*사항|접수|신청|참석|예약|입장권|승차권|이용권|차표|티켓|좌석|수강증|참가증|신청자|명찰|초대장)\s*(?:확인|점검)(?=\s*(?:부터|까지|에서|후|뒤|다음|절차|단계|과정|업무|창구|데스크|담당|순서|및|[와과]|\s*에\s*이어))/g,
+        ' ',
+      )
+      .replace(
+        /(?:예산|금액|비용|가격|수치|숫자|합계|영수증|장부|정산|계산|검산)(?:안|표|서)?(?:을|를|의|에\s*대한|에\s*관한)?\s*(?:(?:직접\s*)?(?:정해|세워|다뤄|작성해|편성해|계산해|짜|관리해|살펴|비교해)\s*보는|(?:계산|비교|검산|편성|선택|관리|산정|작성|정리|결정|연습)(?:을|를)?(?:\s*하는)?|짜기|세우기|알아보기|배우기|다루는|배우는|정하는|짜는)?\s*(?:(?:법|방법)(?:을\s*배우는)?\s*)?(?:무료\s*|체험\s*|입문\s*|기초\s*)?(?=수업|교실|강의|교육(?!비)|특강|강좌|워크숍|실습|세미나|강연|연수)/g,
+        ' ',
+      );
+  }
   // Pair a task with its context. A number, a writing sample or the word
   // "twice" in the supplied facts is not, by itself, a request to do work.
   // Emit fixed descriptions, never the span of source material between cues.
+  const formDesign =
+    /(?:양식|서식|템플릿|항목|입력란|신청서|신청\s*폼)(?:을|를|은|는|도|만)?\s*(?:새로\s*|다시\s*)?(?:구성|설계|정해|짜|만들|만드|작성|배치|고안)/;
   function intent(role, text) {
+    if (role === 'duet' && formDesign.test(text)) return '서식과 항목 구성';
+    if (
+      role === 'muse' &&
+      /(?:알릴|보낼|전할|들려줄|띄울|올릴|붙일|실을|게재할|안내할|알려\s*줄)\s*(?:짧은\s*)?(?:한두|두세|서너|한|두|세|네|몇|\d+)\s*(?:줄|문장|마디|단락)/.test(
+        text,
+      )
+    )
+      return '짧은 알림 문장 작성';
+    if (
+      role === 'dots' &&
+      /(?:잘못된|잘못\s*(?:쓴|적은|적힌|기재된|입력된|표기된)|틀린|다른)\s*(?:곳|부분|점|항목|대목|표기|문장|내용|기록|연락처|이름|일자|날짜|시각|주소|장소)(?:을|를|이|만|도)?\s*(?:짚|찾|검|골라|비교|알려|밝혀)/.test(
+        text,
+      )
+    )
+      return '오류와 차이 확인';
+    if (
+      role === 'duet' &&
+      /(?:거쳐야|먼저\s*해야|시작하면|뭐부터|무엇부터|어디서부터|어떻게\s*(?:꾸리|진행|준비|시작|나누|배분|구성))|(?:언제|누구|무엇|뭘|어디|어떤\s*일)(?:을|를|가|서|부터)?\s*(?:먼저|시작|맡|배치|진행|해야|하면|손대)|(?:역할|업무|일감|작업|담당|시간|조|\d+\s*분)(?:은|는|도|을|를|별로)?\s*(?:어떻게\s*)?(?:나눠|나누|분배|짜|정해|배분)|(?:단계|구성|진행|경로|절차|방안|동선|순서)(?:을|를|도|만)?\s*(?:설계|구상|제안|짜|잡아|알려|세워|나눠|정해)|(?:순서|흐름|단계|우선순위)(?:를|대로|별로)?\s*(?:잡|세|얘기|나열|적|설명|목록)/.test(
+        text,
+      )
+    )
+      return '진행 계획과 역할 분담';
+    if (
+      role === 'muse' &&
+      (speechRequest.test(text) ||
+        /(?:말문|첫마디|첫\s*인사|인사말|환영의\s*말|인사\s*한마디)(?:을|를|는|도|만)?\s*(?:어떻게|써|적어|지어|다듬|뽑아|준비해|부탁|추천)/.test(
+          text,
+        ))
+    )
+      return '전할 말과 답변 작성';
+    if (
+      role === 'muse' &&
+      /(?:공고|공지|알림|초대|안내|축하|감사|홍보|모집)(?:를|을|도|는|만|용)?\s*(?:글|문장|메시지|메일|문자|멘트|이메일|카톡|게시글|포스터|방송|카드|배너)|(?:메시지|문자|이메일|메일|편지|환영|축하|사과|인사|안내|공지|모집|용|홍보|소개)\s*(?:한|두|세|네|다섯|[1-9])\s*(?:마디|줄|문장|통|자|개|단락)|(?:문장|문구|말투|글|문자|메시지|언어|초대|홍보|호소|소개|게시판|첫인사|마지막\s*인사|권유|알림|안내|공지)(?:를|을|도|는|만|용|에)?\s*(?:한|두|세)?\s*(?:줄|문장)?(?:로|으로)?\s*(?:정중하게|친근하게|짧게|간단히|눈에\s*띄게|따뜻하게|부드럽게|쉽게)\s*(?:써|보이|적|작성|바꿔|변경|다듬|손봐|고쳐|줄여|부탁|알려)/.test(
+        text,
+      )
+    )
+      return '안내와 홍보용 표현 작성';
+    if (
+      role === 'muse' &&
+      /(?:안내|공지|공고|축하|안부|독려|초대|모집|인사|첫인사|끝인사|소식|멘트|제목|문장|알림|문자|메시지|이?메일|편지|글|글귀|원고|표현|말투|한마디|두세\s*줄|카톡|단톡방)(?:를|을|는|은|만|도|로|으로|에|용|처럼|처럼만|에다|씩|한\s*통|두\s*개)?\s*(?:짧게\s*|새로\s*|다시\s*)?(?:써|쓰|작성|적어|지어|지으|만들|바꿔|다듬|고쳐|고치|풀어|올려|제안|부탁|추천|붙일|싣|보낼|올릴|줄여|뽑아|한\s*줄|두\s*문장)/.test(
+        text,
+      )
+    )
+      return '독자에게 전할 글 작성';
+    if (
+      role === 'muse' &&
+      writingContext &&
+      /(?:윤문|말투로|문체로|톤으로|어조로|읽기\s*(?:좋|편)|쉽게\s*풀|부담\s*없게\s*(?:다듬|바꿔)|눈길을?\s*끌|(?:딱딱하게|어색하게|사무적으로|무뚝뚝하게|건조하게|매끄럽게|다정하게|자연스럽게|부드럽게|친근하게|공손하게|정중하게|예의\s*있게|편안하게)(?:\s*(?:좀|다시|고쳐서|풀어서|말을))?\s*(?:손(?:봐|질)|고쳐|다듬|순화|바꿔|바꾸|풀어|표현|적어|만들|고치|써|부탁))/.test(
+        text,
+      )
+    )
+      return '문장과 표현 다듬기';
+    if (
+      role === 'dots' &&
+      recordContext &&
+      /(?:겹치|겹친|빠진|빠졌|누락|중복|틀린|틀렸|잘못(?:된|\s*적|\s*들어)|다른\s*(?:부분|점|곳)|다른지|같은지|차이가\s*나|차이점|어긋|앞뒤가|맞지\s*않)/.test(
+        text,
+      )
+    )
+      return '자료 간 차이와 누락 대조';
+    if (
+      role === 'dots' &&
+      quantitativeContext &&
+      /(?:몇\s*(?:명|번|회|대|개|석|팀|장|박스|상자|퍼센트|프로|분|시간|일|원|조)|얼마(?:나|인지|씩|가|를|야|죠|예요|까요|일까|일지|가량)?\s*(?:남|모자|들(?!어가|어오)|되|부족|필요|씩|일|예|야|$)|(?:남은|부족한|모자란|합친|남는|더한)\s*(?:자리|인원|금액|양|수량)|(?:더하|나누|곱하|빼|합치)면\s*(?:총|모두|전부|몇|얼마)|(?:전부|모두|다)\s*(?:탈|앉을|들어갈|받을|처리할)\s*수\s*있)/.test(
+        text,
+      )
+    )
+      return '수량 및 금액 산정';
     if (
       role === 'duet' &&
       /(?:인원|인력|차량|좌석|담당자|직원|장비|구역|시간대|개인별|사람별|팀별|부서별)(?:을|를|도|별로|별|로)?\s*배정/.test(
@@ -130,7 +221,10 @@ function ieumRoleAnalysis(title, source = '', requestedRoles = [], excludedRoles
   // Split on a denial, not just punctuation. “홍보 제외 예산 검토” contains
   // a negative and a positive instruction in the same short title.
   const denial =
-    /제외(?:하고|해|한|하되)?|생략(?:하고|해)?|건너\s*뛰(?:고|어|세요)?|빼\s*(?:고|줘|주|줄|자|도|세요|십시오|요|$)|말고|아니라|없이|불필요|필요(?:가|는)?\s*(?:없|하지\s*않)|(?:하지|하지는|하지도|하지를|지)\s*(?:말|마|않)|금지|거부|비공개|차단|불허|안\s*(?:해도|할래|돼|함|한다|됩니다)|(?:안|못)\s*(?:맡|보내|넘기|공유|전달|허용)/g;
+    /제외(?:하고|해|한|하되)?|생략(?:하고|해)?|건너\s*뛰(?:고|어|세요)?|빼\s*(?:고|줘|주|줄|자|도|세요|십시오|요|야|기로|놓|면|$)|말고|아니라|없이|불필요|필요(?:가|는)?\s*(?:없|하지\s*않)|(?:하지|하지는|하지도|하지를|지)\s*(?:말|마|않)|금지|거부|비공개|차단|불허|(?<![가-힣])안\s*(?:해도|할래|돼|함|한다|됩니다|해(?:요|도|$)|할게|할\s*거|할\s*필요|하겠|맡겨|시켜|시킬|하는\s*걸로)|제작\s*중지|패스|(?:는|은)\s*(?:됐고|됐어|됐습니다|나중에)|보류|(?:안|못)\s*(?:맡|보내|넘기|공유|전달|허용)/g;
+  // Owner-only work must not silently fall through to ordinary Duet routing.
+  const self =
+    /(?:(?:내가|제가|나\s*혼자|저\s*혼자|본인이|소유자가)(?:\s*직접|\s*따로|\s*혼자)?\s*(?:처리|담당|작성|준비|기획|진행|만들|검토|검산|확인|정리|검증|계산|수정|할|하|맡|쓸|쓰|알아서)|직접\s*처리\s*$|직접\s*(?:[가-힣]{1,6})?(?:할게|할래|하겠|합니다|하니|할\s*테니|할\s*거|맡을게|쓸게|볼게))/;
   const privateFields = new Set();
   const fieldRules = {
     title: /제목|행사명/,
@@ -158,7 +252,7 @@ function ieumRoleAnalysis(title, source = '', requestedRoles = [], excludedRoles
     const share = sharing.test(text) || /비공개|공유/.test(denialWord);
     // Distribution and drafting are separate duties. Only a ban on sharing
     // constrains read access, not “외부 게시와 발송은 하지 마”.
-    if (negative && publish.test(text) && !share) {
+    if (negative && publish.test(text) && !share && !named.length) {
       reasons.add('외부 게시·발송 등 요청에서 금지한 작업은 실행하지 않습니다.');
       return;
     }
@@ -202,7 +296,22 @@ function ieumRoleAnalysis(title, source = '', requestedRoles = [], excludedRoles
       }
     }
     if (!text) return;
-    if (negative && /(?:외부|다른|전체|모든)\s*(?:ai|앱|비서|담당)|자동\s*배정|외부\s*연결/.test(text)) {
+    if (
+      negative &&
+      /(?:누구|아무|어느|어떤)(?:에게도|한테도|도|\s*(?:앱|비서|담당|인공지능|에이전트|ai)(?:도|에게도|한테도)?)/.test(
+        text,
+      )
+    ) {
+      allRoles.forEach((r) => blocked.add(r));
+      reasons.add('다른 담당에게 배정하지 않도록 요청했습니다.');
+      return;
+    }
+    if (
+      negative &&
+      /(?:외부|다른|전체|모든)\s*(?:ai|앱|비서|담당|에이전트|사람)|자동\s*배정|외부\s*연결|(?:^|\s)(?:다|모두|전부)\s*(?:배정|제외|빼)/.test(
+        text,
+      )
+    ) {
       allRoles.forEach((role) => blocked.add(role));
       reasons.add('외부 담당자 배정 제외');
       return;
@@ -227,15 +336,57 @@ function ieumRoleAnalysis(title, source = '', requestedRoles = [], excludedRoles
     const fact =
       location === '본문' &&
       !/검토|점검|검증|확인|대조|맞는지|계산|오류|합계|정산|표|추가|작성|제작|만들|부탁|검산/.test(text);
+    const compareRecords =
+      /비교/.test(text) &&
+      /명단|수치|금액|내역|차이점|누락|기록|두\s*표|수량|원본|날짜|기재|수입|지출|단가|인원|견적|기준표|원문|실제/.test(
+        text,
+      );
     for (const role of workers) {
-      let evidence = text;
-      if (role === 'duet') evidence = evidence.replace(priceComparison, ' ');
+      let evidence = role === 'dots' && !negative ? verificationEvidence(text) : text;
+      // In a rewrite, quoted text supplies wording, not new tasks. Apply
+      // this only to hints, after explicit permissions and exclusions.
+      if (!negative && /다듬|윤문|순화|고쳐|바꿔|바꾸|손봐|풀어\s*써/.test(text))
+        evidence = evidence.replace(/“[^”\n]*”|‘[^’\n]*’|"[^"\n]*"/g, '문장');
+      // Designing a form and checking its filled-in figures are distinct.
+      if (role !== 'duet' && formDesign.test(evidence))
+        evidence = evidence.replace(
+          /(?:예산|정산|청구|지출|결산|거래|계산|영수증|홍보|광고)(?:서|표|내역서)?\s*(?=양식|서식|템플릿|신청서)/g,
+          ' ',
+        );
+      // Quoted or existing documents are often sources for a check, not
+      // an additional request to create the same document from scratch.
+      if (
+        !negative &&
+        role !== 'dots' &&
+        /검토|검증|검산|확인|맞는지|교정|오탈자|대조|오류|정확|불일치|누락|잘못(?:된|\s*적힌)\s*(?:부분|항목|점|곳|내용|표기|연락처|날짜)/.test(
+          text,
+        )
+      ) {
+        evidence = evidence.replace(
+          /(?:안내문|공지문|포스터|초대장|홍보물|시간표|일정표|운영계획서|계획서|기획안|발표자료|보고서|회의록|문구|원고|초안|정리한\s*자료|정리된\s*자료)(?:에서|속|상의|에|의|에\s*적힌|을|를)?(?=\s*(?:검토|대조|검증|확인|검산|검수|교정|일시|날짜|금액|비용|사실|수치|오탈자|오류|오타|적힌|쓰인|있는|기재된|표기된|맞춤법|잘못|명시된))/g,
+          ' ',
+        );
+      }
+      if (role === 'duet' && !negative) {
+        evidence = evidence.replace(
+          /(?:일정|계획|시간표|회의|운영|배정|준비)(?:은|는|이|가|을|를)?\s*(?:이미\s*)?(?:기존|그대로|변경\s*없이|유지|확정|끝났|마쳤|완료|정해졌|정했|정해진|잡혔|잡아\s*뒀)/g,
+          ' ',
+        );
+      }
+      if (role === 'duet' && compareRecords) evidence = evidence.replace(/비교/g, ' ');
+      if (role === 'duet')
+        evidence = evidence
+          .replace(priceComparison, ' ')
+          .replace(
+            /(?:\d+|(?:^|[^가-힣])(?:한두|두세|서너|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|여러|몇))\s*차례(?!표)|뒷정리|정리\s*정돈/g,
+            ' ',
+          );
       // In “광고 일정” the object of a request or exclusion is the schedule.
       // Keep both roles for an explicit list such as “광고와 일정”.
       if (role === 'muse')
         evidence = evidence.replace(/(?:홍보|광고|게시물|포스터|초대장)\s*(?=일정|계획|절차)/g, ' ');
       if (role === 'dots' && !negative)
-        evidence = text.replace(
+        evidence = evidence.replace(
           /(?:예산|금액|비용)(?:에\s*(?:관한|대한))?\s*(?:얘기|이야기|논의|주제|안건)/g,
           '',
         );
@@ -245,6 +396,7 @@ function ieumRoleAnalysis(title, source = '', requestedRoles = [], excludedRoles
           '',
         );
       if (role === 'dots') evidence = evidence.replace(priceComparison, '금액 대조');
+      if (role === 'dots' && compareRecords) evidence = evidence.replace(/비교/g, '대조');
       const term = tasks[role].exec(evidence);
       const keyword = term ? term[0].replace(/\s+/g, ' ').slice(0, 32) : intent(role, evidence);
       if (!keyword) continue;
@@ -256,7 +408,14 @@ function ieumRoleAnalysis(title, source = '', requestedRoles = [], excludedRoles
         for (const match of evidence.matchAll(allTerms)) {
           // “예산 검토만” limits the second keyword, not the first.
           const tail = evidence.slice(match.index + match[0].length, match.index + match[0].length + 12);
-          if (onlyWord.test(tail.split(/[\s·]/)[0])) exclusive.add(role);
+          if (onlyWord.test(tail.split(/[\s·]/)[0])) {
+            exclusive.add(role);
+            // '계획과 홍보만' limits both members of the list.
+            const joined = evidence
+              .slice(0, match.index)
+              .match(/([가-힣a-z]+)(?:와|과|및|하고|이랑|랑|·)\s*$/);
+            if (joined) for (const k of workers) if (tasks[k].test(joined[1])) exclusive.add(k);
+          }
         }
         if (!hints.has(role)) hints.set(role, location + '의 ‘' + keyword + '’');
       }
@@ -270,18 +429,55 @@ function ieumRoleAnalysis(title, source = '', requestedRoles = [], excludedRoles
     [title, '제목'],
     [source, '본문'],
   ]) {
-    const raw = normalize(value).replace(/(기분|마음)\s*상하지\s*않게/g, '$1 안 상하게');
-    const normalized = sharing.test(raw) || /비공개/.test(raw) ? raw.replace(shareList, '$1·') : raw;
+    const raw = normalize(value)
+      .replace(/(기분|마음)\s*상하지\s*않게/g, '$1 안 상하게')
+      .replace(
+        /(?:딱딱하지|무뚝뚝하지|어색하지|거칠지|불쾌하지|부담스럽지|퉁명스럽지|차갑지|사무적이지|건조하지)\s*않게/g,
+        '부드럽게',
+      )
+      .replace(
+        /(?:혼동|실수|오해|혼선|착오|차질|누락|부담|오류|오타|빠짐|문제|무리|불편|비용\s*부담)\s*없이/g,
+        ' ',
+      )
+      .replace(
+        /(?:틀린|빠진|잘못된|겹친)\s*(?:게|곳|부분|항목|내용|사람|점|것)(?:은|이)?\s*없(?:나|는지)/g,
+        '오류 확인',
+      )
+      .replace(/(?:맞지|일치하지)\s*않(?:는|은)\s*(?:항목|것|곳|내용|부분|점)/g, '불일치');
+    const normalized =
+      sharing.test(raw) || /비공개/.test(raw)
+        ? raw.replace(shareList, '$1·')
+        : raw.replace(
+            /(듀엣|뮤즈|닷츠|피클|\bduet\b|\bmuse\b|\bdots\b|\bpickle\b)\s*[,，]\s*(?=듀엣|뮤즈|닷츠|피클|duet|muse|dots|pickle)/g,
+            '$1·',
+          );
     if (
-      /제외하지|생략하지|빼지\s*(?:마|말)|금지하지|할지\s*(?:미정|고민)|(?:누가|어느\s*(?:앱|담당))\s*맡|할까[?？]/.test(
-        normalized,
+      /제외하지|생략하지|빼지\s*(?:마|말)|금지하지|(?:듀엣|뮤즈|닷츠|피클)(?:와|과|이랑|랑)?\s*(?:듀엣|뮤즈|닷츠|피클)\s*중|(?:듀엣|뮤즈|닷츠|피클)\s*(?:혹은|아니면|또는)|(?:맡길지|할지|정할지|제외할지)\s*(?:미정|고민)|(?:누가|어느\s*(?:앱|담당))\s*맡|할까[?？]/.test(
+        normalized.replace(speechRequest, ' '),
       )
     ) {
       conflicts.add('요청이 모호합니다. 담당과 제외 범위를 직접 확인하세요.');
     }
-    for (const clause of normalized.split(
-      /[\n;!?。]+|[.](?!\d)|[,，](?!\d)|(?:하되|작성하고|만들고|쓰고|검토하고|기획하고|요청하고|해\s*주고|맡기고|정리하고|하고\s+대신)\s+/,
-    )) {
+    // Keep the verb with its object. Dropping “계산하고” or “작성하고”
+    // would lose the first request in a compound instruction.
+    const clauses = normalized.replace(
+      /((?:작성|검토|기획|요청|설계|배정|정리|계산|구성|수정|검증|확인|비교|검산|준비|점검|검수|대조|제작|분담|배분|진행|산출|분석)(?:하고|하되)|만들고|쓰고|짜고|정하고|해\s*주고|맡기고|할\s*테니|할게요?|하겠습니다|할\s*거니까)\s+/g,
+      '$1\n',
+    );
+    for (const clause of clauses.split(/[\n;!?。]+|[.](?!\d)|[,，](?!\d)|(?:하되|하고\s+대신)\s+/)) {
+      if (
+        self.test(clause) &&
+        !sharing.test(clause) &&
+        !/(?:내가|제가)\s*(?:할|해야\s*할|하고\s*싶은)\s*말/.test(clause)
+      ) {
+        const namedTask = workers.some((k) => tasks[k].test(clause) || names[k].test(clause));
+        if (namedTask) inspect(clause, location, true);
+        else {
+          allRoles.forEach((r) => blocked.add(r));
+          reasons.add('소유자가 직접 처리합니다.');
+        }
+        continue;
+      }
       let start = 0;
       for (const match of clause.matchAll(denial)) {
         inspect(clause.slice(start, match.index), location, true, match[0]);
@@ -306,7 +502,7 @@ function ieumRoleAnalysis(title, source = '', requestedRoles = [], excludedRoles
   const allowed = (role) => !blocked.has(role) && (!requested.size || requested.has(role));
   const roles = allRoles.filter((role) => allowed(role) && (requested.has(role) || hints.has(role)));
   if (!requested.size) for (const role of roles) reasons.add(labels[role] + ' · ' + hints.get(role));
-  if (!roles.length && !hints.size && !requested.size)
+  if (!roles.length && !hints.size && !requested.size && !blocked.size)
     reasons.add('분류 단서가 부족합니다. 필요한 담당을 직접 확인하세요.');
   return {
     roles,

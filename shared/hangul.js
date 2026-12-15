@@ -197,15 +197,28 @@ function makeHangul(d) {
         );
       })
       .join('');
+    // An inline table cannot flow across pages in Hangul. Allow tall
+    // overview tables to split at cell boundaries like the budget table.
+    const flowing = head || height > 54000;
     const control =
       `<hp:tbl id="${id}" zOrder="${id - 1}" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" pageBreak="${sign ? 'NONE' : 'CELL'}" repeatHeader="${head ? 1 : 0}" rowCnt="${rows.length}" colCnt="${widths.length}" cellSpacing="0" borderFillIDRef="2" noAdjust="0">` +
       `<hp:sz width="${width}" widthRelTo="ABSOLUTE" height="${height}" heightRelTo="ABSOLUTE" protect="0"/>` +
-      `<hp:pos treatAsChar="${head ? 0 : 1}" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>` +
+      `<hp:pos treatAsChar="${flowing ? 0 : 1}" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>` +
       '<hp:outMargin left="0" right="0" top="0" bottom="0"/>' +
       `<hp:inMargin ${padding}/>${body}</hp:tbl>`;
     return paragraph(sign ? 5 : 3, run(3, control + '<hp:t/>'));
   }
 
+  // Preserve every authored line, but never put more than 18 forced
+  // breaks in one cell. A full page is about 71k HWP units with our margins.
+  function continuation(value) {
+    const content = lines(value);
+    const parts = [];
+    for (let i = 0; i < content.length; i += 18) parts.push(content.slice(i, i + 18).join('\n'));
+    return parts;
+  }
+  const [where, ...more] = continuation(d.place);
+  const registration = continuation(d.registration);
   const totals = d.items.map((item) => item.quantity * item.price);
   const total = sum(totals);
   const section =
@@ -220,9 +233,10 @@ function makeHangul(d) {
     table(
       [6600, 17400, 6600, 17400],
       [
-        [label('일시'), cell(d.date + ' ' + d.time), label('장소'), cell(d.place)],
+        [label('일시'), cell(d.date + ' ' + d.time), label('장소'), cell(where)],
+        ...more.map((piece) => [label('장소 계속'), cell(piece, 3, 2, 3)]),
         [label('정원'), cell(d.capacity + '명'), label('예산 한도'), cell(amount(d.budget) + '원')],
-        [label('신청 방법'), cell(d.registration, 3, 2, 3)],
+        ...registration.map((piece, i) => [label(i ? '신청 방법 계속' : '신청 방법'), cell(piece, 3, 2, 3)]),
       ],
     ) +
     prose('2. 운영 순서', 2) +
@@ -269,7 +283,7 @@ function makeHangul(d) {
     `<rdf:Description rdf:about="Contents/header.xml"><rdf:type rdf:resource="${pkg}HeaderFile"/></rdf:Description>` +
     `<rdf:Description rdf:about="Contents/section0.xml"><rdf:type rdf:resource="${pkg}SectionFile"/></rdf:Description></rdf:RDF>`;
   // 'tagetApplication' is the spelling used in Hancom's version.xml.
-  const version = `<hv:HCFVersion xmlns:hv="${base}version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="1" buildNumber="0" os="1" xmlVersion="1.5" application="이음" appVersion="1.4.0"/>`;
+  const version = `<hv:HCFVersion xmlns:hv="${base}version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="1" buildNumber="0" os="1" xmlVersion="1.5" application="이음" appVersion="1.4.1"/>`;
   const settings = `<ha:HWPApplicationSetting xmlns:ha="${base}app"><ha:CaretPosition listIDRef="0" paraIDRef="0" pos="0"/></ha:HWPApplicationSetting>`;
   const entry = (name, value) => ({ name, data: encoder.encode(value) });
   const xml = (name, value) => entry(name, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + value);

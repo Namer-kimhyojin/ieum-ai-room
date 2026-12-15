@@ -2106,6 +2106,12 @@ async function click(btn) {
       }
       break;
     }
+    case 'assignment-check':
+      if(!DEMO&&isOwner()&&mode==='agents')await assignmentCheck.click(btn);
+      break;
+    case 'pilot-match':
+      if(!DEMO&&isOwner()&&mode==='agents')await productionPilot.match();
+      break;
     case 'pilot-export':
       if(!DEMO&&isOwner()&&mode==='agents')await productionPilot.download();
       break;
@@ -2308,6 +2314,7 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('input', (e) => {
   if (mode === 'compose') return composer.input(e.target);
+  if(!DEMO&&isOwner()&&mode==='agents'&&e.target.id==='assignment-file')return assignmentCheck.load(e.target);
   if(mode==='agents'&&e.target.id==='pilot-ids') productionPilot.remember(e.target);
   if(!DEMO&&mode==='agents'&&isOwner()&&e.target.id==='pilot-file') return productionPilot.check(e.target);
   if (e.target.id === 'search') {

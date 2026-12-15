@@ -749,7 +749,9 @@ function makeNoticePdf(d) {
         ' >>',
     ),
   );
-  objects[0] = '<< /Type /Catalog /Pages 2 0 R /Lang (ko-KR) >>';
+  // A4 and the safe margin are authored in points. Readers that honor
+  // PrintScaling can print them at actual size without a second fit-to-page.
+  objects[0] = '<< /Type /Catalog /Pages 2 0 R /Lang (ko-KR) /ViewerPreferences << /PrintScaling /None >> >>';
   objects[1] = '<< /Type /Pages /Count ' + ids.length + ' /Kids [' + ids.join(' ') + '] >>';
   // All bytes up to and including the trailer are ASCII. User-supplied text
   // can only enter a hexadecimal string or a generated glyph outline.

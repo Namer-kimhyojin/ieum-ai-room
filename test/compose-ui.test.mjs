@@ -71,6 +71,8 @@ async function workspace(actor = 'owner', options = {}) {
   let project, generated;
   const ctx = {
     crypto,
+    AbortController,
+    performance,
     URLSearchParams,
     Uint8Array,
     TextEncoder,
@@ -96,13 +98,24 @@ async function workspace(actor = 'owner', options = {}) {
     },
     window: { addEventListener() {}, scrollTo() {} },
     history: { replaceState() {} },
-    setTimeout() {},
+    setTimeout(fn, ms) {
+      if (ms === 20000) options.serverTimeout = fn;
+    },
     clearTimeout() {},
     setInterval() {},
     fetch: async (path, opts) => {
       const body = opts.body ? JSON.parse(opts.body) : {};
       calls.push({ path, ...body });
       if (path === '/api/state') return Response.json(state);
+      if (path.startsWith('/examples/')) {
+        if (options.exampleResponse) return options.exampleResponse(opts);
+        const example = ctx.composeExample();
+        if (path === '/examples/education-all.zip') example.formats = six.slice();
+        const files = await ctx.composeBundle(example);
+        return new Response(files.find((a) => a.format === 'zip').data, {
+          headers: { 'Content-Type': 'application/zip' },
+        });
+      }
       if (path === '/role-api/check') return Response.json({ status: 'approved' });
       if (path === '/role-api/rpc')
         return Response.json({ result: { content: [{ text: JSON.stringify(state) }] } });
@@ -150,6 +163,8 @@ async function workspace(actor = 'owner', options = {}) {
         return Response.json({ ...project, extensions: options.extensions !== false });
       if (!project || project.version !== body.version)
         return Response.json({ error: '최신 버전을 확인하세요.' }, { status: 409 });
+      if (path === '/api/render' && options.hostLimit)
+        return new Response('<html>hosting limit</html>', { status: 503 });
       if (path === '/api/render' && options.renderError)
         return Response.json({ error: options.renderError }, { status: 422 });
       project.version++;
@@ -332,6 +347,132 @@ test('role submits a private draft only after confirmation with the assigned ver
 });
 const six = ['docx', 'xlsx', 'pdf', 'hwpx', 'pptx', 'png'];
 const checkedFormats = (html) => [...html.matchAll(/data-cp="formats\.(\w+)" checked/g)].map((m) => m[1]);
+
+test('T02 · owner-only diagnostic compares a fixed sample and never sends or replaces draft data', async () => {
+  const ui = await workspace();
+  assert.match(ui.html(), /제작 환경 점검/);
+  await ui.click('sample');
+  ui.input('d.notice', '저장 전 개인 문구');
+  await ui.click('preview');
+  assert.equal(ui.calls.length, 1);
+  await ui.click('diagnostic');
+  assert.deepEqual(ui.calls, [{ path: '/api/state' }, { path: '/examples/education-all.zip' }]);
+  const panel = ui.html('#cp-diagnostic');
+  assert.match(panel, /예시 6종의 ZIP이 일치합니다/);
+  assert.match(panel, /기기 제작 \d+ ms · 서버 왕복 \d+ ms/);
+  for (const ext of six) assert.ok(panel.includes(ext.toUpperCase() + ' · '));
+  const hashes = panel.match(/[a-f0-9]{64}/g);
+  assert.equal(hashes.length, 2);
+  assert.equal(hashes[0], hashes[1]);
+  assert.doesNotMatch(panel, /저장 전 개인 문구/);
+  await ui.click('download-local', 0);
+  assert.match(ui.downloads[0], /\.docx$/);
+  await ui.click('save');
+  assert.equal(ui.calls.at(-1).input.notice, '저장 전 개인 문구');
+  assert.deepEqual(ui.calls.at(-1).input.formats, six.slice(0, 3));
+  const basic = await workspace('owner', { extensions: false });
+  assert.match(basic.html(), /중지되어 기본 3종/);
+  await basic.click('diagnostic');
+  assert.match(basic.html('#cp-diagnostic'), /예시 3종의 ZIP이 일치합니다/);
+  assert.equal(basic.calls.at(-1).path, '/examples/education.zip');
+  const agent = await workspace('duet');
+  assert.doesNotMatch(agent.html(), /제작 환경 점검/);
+  await agent.click('diagnostic');
+  assert.equal(
+    agent.calls.some((c) => c.path.startsWith('/examples/')),
+    false,
+  );
+});
+
+test('T19 · mismatch, oversized ZIP and unavailable server fail closed without switching formats', async () => {
+  const opts = {};
+  const ui = await workspace('owner', opts);
+  await ui.click('sample');
+  await ui.click('formats', 'all');
+  const headers = { 'Content-Type': 'application/zip' };
+  const responses = [
+    [new Response('altered', { headers }), /ZIP이 일치하지 않습니다/],
+    [new Response('private details', { status: 503 }), /서버가 예시 제작을 중지했습니다/],
+    [
+      new Response('private details', {
+        headers: { ...headers, 'Content-Length': String(8 * 1024 * 1024 + 1) },
+      }),
+      /8 MiB를 초과/,
+    ],
+    [new Response(new Uint8Array(8 * 1024 * 1024 + 1), { headers }), /8 MiB를 초과/],
+    [
+      new Response('private details', { headers: { 'Content-Type': 'text/html' } }),
+      /서버 예시를 확인하지 못했습니다/,
+    ],
+  ];
+  for (const [response, issue] of responses) {
+    let request;
+    opts.exampleResponse = (options) => {
+      request = options;
+      return response;
+    };
+    await ui.click('diagnostic');
+    assert.equal(request.method, 'GET');
+    assert.equal(request.referrerPolicy, 'no-referrer');
+    assert.equal(request.body, undefined);
+    assert.equal(request.redirect, 'error');
+    const html = ui.html('#cp-diagnostic');
+    assert.match(html, issue);
+    assert.doesNotMatch(html, /private details|ZIP이 일치합니다/);
+    assert.match(html, /다시 점검/);
+  }
+  assert.deepEqual(
+    ui.calls.slice(1),
+    responses.map(() => ({ path: '/examples/education-all.zip' })),
+  );
+  await ui.click('save');
+  assert.deepEqual(ui.calls.at(-1).input.formats, six);
+});
+
+test('T19 · cancellation and timeout recover, suppress duplicate checks and keep edits during a check', async () => {
+  const opts = { extensions: false };
+  const ui = await workspace('owner', opts);
+  await ui.click('sample');
+  for (const timeout of [false, true]) {
+    const started = Promise.withResolvers();
+    opts.exampleResponse = ({ signal }) =>
+      new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('user aborted')));
+        started.resolve();
+      });
+    const checking = ui.click('diagnostic');
+    await started.promise;
+    ui.input('d.notice', '실행 도중 변경한 문안');
+    await ui.click('diagnostic');
+    if (timeout) opts.serverTimeout();
+    else await ui.click('diagnostic-stop');
+    await checking;
+    assert.match(ui.html('#cp-diagnostic'), timeout ? /20초 안에/ : /점검을 중단/);
+  }
+  delete opts.exampleResponse;
+  await ui.click('diagnostic');
+  assert.match(ui.html('#cp-diagnostic'), /예시 3종의 ZIP이 일치합니다/);
+  assert.equal(ui.calls.length, 4);
+  await ui.click('save');
+  assert.equal(ui.calls.at(-1).input.notice, '실행 도중 변경한 문안');
+});
+
+test('T19 · hosting errors offer manual preview without automatically retrying', async () => {
+  const ui = await workspace('owner', { hostLimit: true });
+  await ui.click('sample');
+  await ui.click('save');
+  await ui.click('render');
+  const message = ui.node('#composer .error').textContent;
+  assert.match(message, /상태를 확인/);
+  assert.match(message, /수동 검토용 초안/);
+  assert.doesNotMatch(message, /html|hosting limit/);
+  const requests = ui.calls.length;
+  assert.equal(ui.calls.filter((c) => c.path === '/api/render').length, 1);
+  await ui.click('page', 'edit');
+  await ui.click('preview');
+  assert.match(ui.html(), /기기에서 만든 초안/);
+  assert.equal(ui.calls.length, requests);
+});
 
 test('T47 · direct six-format preview uses the actual generated PNG and releases both image URLs', async () => {
   const { click, input, html, calls, node, downloads, blobs } = await workspace();

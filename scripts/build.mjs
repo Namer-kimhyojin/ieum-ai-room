@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { cases } from '../test/assignment-audit.test.mjs';
+import { blindInput, replyTemplate, initialAssessment } from './assess-assignments.mjs';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -64,6 +66,9 @@ const js =
   JSON.stringify(prompts) +
   ';\n' +
   read('shared/pilot.mjs').replace('export const assessPilot', 'const assessPilot') + '\n;\n' +
+  'const assignmentSamples='+JSON.stringify({cases,question:blindInput(),template:replyTemplate(),baseline:initialAssessment()})+';\n'+
+  read('shared/assignment.mjs').replace('export const assignmentScore','const assignmentScore')+'\n;\n'+
+  read('ui/assignment-check.js')+'\n;\n'+
   read('ui/pilot.js') + '\n;\n'+read('ui/app.js') + '\n;\n' + read('ui/compose.js') +
   (fs.existsSync('ui/files.js') ? '\n;\n' + read('ui/files.js') : '');
 const assets = {

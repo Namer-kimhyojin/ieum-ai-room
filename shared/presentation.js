@@ -46,7 +46,10 @@ function makePresentation(d) {
   // combining marks, variation selectors and joined emoji on the same line.
   function wrapped(text, width, size) {
     const lines = [];
+    // Decomposed Korean from clipboard/file names must never be split
+    // between the initial consonant, vowel and final consonant.
     for (const paragraph of String(text ?? '')
+      .normalize('NFC')
       .replaceAll('\t', '  ')
       .split(/\r\n?|\n/)) {
       const glyphs = [];
@@ -477,6 +480,7 @@ function ieumPresentationPackage(slides, ink, teal, mint, gold, fonts) {
   const palette = Object.entries(colors)
     .map(([key, val]) => `<a:${key}><a:srgbClr val="${val}"/></a:${key}>`)
     .join('');
+  const themeFonts = fonts + '<a:font script="Hang" typeface="맑은 고딕"/>';
   const solid = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>';
   const stroke = [6350, 12700, 19050]
     .map((n) => `<a:ln w="${n}">${solid}<a:prstDash val="solid"/></a:ln>`)
@@ -484,8 +488,8 @@ function ieumPresentationPackage(slides, ink, teal, mint, gold, fonts) {
   part(
     'ppt/theme/theme1.xml',
     `<a:theme xmlns:a="${ns}drawingml/2006/main" name="이음"><a:themeElements>` +
-      `<a:clrScheme name="이음">${palette}</a:clrScheme><a:fontScheme name="이음"><a:majorFont>${fonts}</a:majorFont>` +
-      `<a:minorFont>${fonts}</a:minorFont></a:fontScheme><a:fmtScheme name="이음"><a:fillStyleLst>${solid.repeat(3)}</a:fillStyleLst>` +
+      `<a:clrScheme name="이음">${palette}</a:clrScheme><a:fontScheme name="이음"><a:majorFont>${themeFonts}</a:majorFont>` +
+      `<a:minorFont>${themeFonts}</a:minorFont></a:fontScheme><a:fmtScheme name="이음"><a:fillStyleLst>${solid.repeat(3)}</a:fillStyleLst>` +
       `<a:lnStyleLst>${stroke}</a:lnStyleLst><a:effectStyleLst>${'<a:effectStyle><a:effectLst/></a:effectStyle>'.repeat(3)}</a:effectStyleLst>` +
       `<a:bgFillStyleLst>${solid.repeat(3)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>`,
     'theme',

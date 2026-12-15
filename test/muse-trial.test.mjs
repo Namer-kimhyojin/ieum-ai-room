@@ -1,14 +1,9 @@
 // In-process Worker, synthetic clients and a fresh in-memory D1 fixture for every test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
+import { fixture as projectFixture, owner, other, worker } from './project-fixture.mjs';
 import { createHash, randomBytes } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
 
-globalThis.fetch = async () => {
-  throw Error('Network disabled in the Muse fixture');
-};
-const { default: worker } = await import('../dist/server/index.js');
 const origin = 'https://ieum.example.invalid';
 const trial = {
   path: '/muse',
@@ -23,8 +18,6 @@ const work = {
   field: 'muse_oauth_work',
 };
 const redirect_uri = 'https://agent.meta.ai/api/hatch/oauth/callback';
-const owner = 'local-account-A',
-  other = 'local-account-B';
 const random = () => randomBytes(32).toString('base64url');
 const methods = ['none', 'client_secret_basic', 'client_secret_post'];
 
@@ -34,24 +27,8 @@ async function json(response, expected = 200) {
 }
 
 function setup(t, BUCKET) {
-  const sql = new DatabaseSync(':memory:');
-  t.after(() => sql.close());
-  for (const file of readdirSync('drizzle')
-    .filter((n) => n.endsWith('.sql'))
-    .sort())
-    sql.exec(readFileSync('drizzle/' + file, 'utf8'));
-  const DB = {
-    prepare(query) {
-      const stmt = sql.prepare(query);
-      return {
-        bind: (...args) => ({
-          first: () => stmt.get(...args),
-          all: () => ({ results: stmt.all(...args) }),
-          run: () => stmt.run(...args),
-        }),
-      };
-    },
-  };
+  const project = projectFixture(t);
+  const { DB } = project.env;
   function send(path, { who, data, form, auth } = {}) {
     const headers = {};
     if (who) headers['oai-authenticated-user-id'] = who;
@@ -87,7 +64,7 @@ function setup(t, BUCKET) {
     return JSON.parse(response.result.content[0].text);
   };
   const surface = (profile) => oauthFixture(send, admin, profile);
-  return { send, admin, setupStatus, ...surface(trial), work: surface(work) };
+  return { project, send, admin, setupStatus, ...surface(trial), work: surface(work) };
 }
 
 function oauthFixture(send, admin, { path, scope, publicId, field }) {
@@ -721,4 +698,95 @@ test('work OAuth accepts a 20,000-character Korean draft plus handoff and a full
   const overLimit = '가'.repeat(180000);
   const tooLarge = await active.rpc(access_token, 'ieum_files', { ...chunk, data: overLimit });
   assert.ok([400, 413].includes(tooLarge.status));
+});
+
+test('T30 · Muse work must reconnect after expiration and refresh rejection without touching trial, key or existing work', async (t) => {
+  const { project: f, work: active, admin, client, summary } = setup(t);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const role = 'muse';
+  const backup = await f.role(role);
+  const status = await client('none', true);
+  const trialPair = await status.issue();
+  const workClient = await active.client('none', true);
+  const pair = await workClient.issue();
+  const ordinary = await json(
+    await admin('jobs', {
+      title: '가상 접수',
+      source: '문안 검토용 원본',
+      request_id: 'renewal-fixture',
+      roles: [role],
+    }),
+  );
+  const prepared = await f.authorize(await f.save(), role);
+  const spec = { ...prepared.plan.steps.find((s) => s.id === 'pdf'), needs: [] };
+  const p = await f.assign(prepared, [spec]);
+  const get = { action: 'get', id: p.id, step_id: spec.id };
+  const submit = f.act(p, spec.id, 'submit', { text: '접수대에서 확인하세요.' });
+  const read = async (access) => (await json(await active.rpc(access, 'ieum_project', get))).result;
+  const checkBlocked = async (access) => {
+    for (const [name, payload] of [
+      ['ieum_get', { id: ordinary.id }],
+      ['ieum_submit', { id: ordinary.id, text: '승인된 가상 문안', reviewed: true }],
+      ['ieum_project', get],
+      ['ieum_project', submit],
+    ]) {
+      const response = await active.rpc(access, name, payload);
+      assert.equal(response.status, 401);
+      assert.match(response.headers.get('www-authenticate'), /invalid_token/);
+      assert.doesNotMatch(await response.text(), /시민회관|문안 검토용 원본/);
+    }
+  };
+  assert.equal((await read(pair.access_token)).structuredContent.fields.place, p.input.place);
+  now += pair.expires_in * 1000;
+  await checkBlocked(pair.access_token);
+  assert.equal((await active.summary()).access_expired, true);
+  const rotated = await json(await workClient.refresh(pair.refresh_token));
+  assert.equal((await active.summary()).last_refresh, Math.floor(now / 1000));
+  assert.equal((await read(rotated.access_token)).structuredContent.generation, p.steps[0].generation);
+  assert.equal((await active.summary()).last_submit, null);
+  // Model a connector still holding an older refresh after the next expiry.
+  now += rotated.expires_in * 1000;
+  await checkBlocked(rotated.access_token);
+  const failed = await json(await workClient.refresh(pair.refresh_token), 400);
+  assert.equal(failed.error, 'invalid_grant');
+  assert.equal(failed.reauthorization_required, true);
+  assert.equal(failed.retryable, false);
+  assert.ok(!failed.access_token && !failed.refresh_token);
+  assert.equal(await active.summary(), null);
+  assert.equal((await summary()).last_tool_call, null);
+  assert.equal((await summary()).last_refresh, null);
+  const trialStillUsable = await json(await status.refresh(trialPair.refresh_token));
+  assert.equal(trialStillUsable.scope, trial.scope);
+  assert.equal((await active.rpc(trialStillUsable.access_token, 'ieum_project', get)).status, 401);
+  const state = await f.api('/api/state');
+  assert.equal(state.agents.find((a) => a.role === role).mcp_seen, null);
+  assert.equal(state.jobs.find((j) => j.id === ordinary.id).results.muse, null);
+  const held = await f.get(p);
+  assert.deepEqual(held.steps, p.steps);
+  assert.equal(held.version, p.version);
+  assert.equal(held.capabilities.muse.allowed, false);
+  await backup(get, true);
+  await backup(submit, true);
+
+  const fresh = await workClient.issue();
+  assert.equal((await read(fresh.access_token)).isError, true);
+  const rebound = await f.assign(await f.authorize(held, role), [spec]);
+  const current = (await read(fresh.access_token)).structuredContent;
+  assert.ok(current.generation > p.steps[0].generation);
+  const submitStep = async (args) =>
+    (await json(await active.rpc(fresh.access_token, 'ieum_project', args))).result;
+  assert.equal((await submitStep(submit)).isError, true);
+  const ok = await submitStep(f.act(rebound, spec.id, 'submit', { text: submit.text }));
+  assert.equal(ok.structuredContent.ok, true);
+  assert.equal((await f.get(p)).steps[0].status, 'submitted');
+  const unapproved = await json(
+    await active.rpc(fresh.access_token, 'ieum_submit', {
+      id: ordinary.id,
+      text: '검토 전 초안',
+      reviewed: false,
+    }),
+  );
+  assert.equal(unapproved.result.isError, true);
+  assert.equal((await f.api('/api/state')).jobs[0].results.muse, null);
 });
