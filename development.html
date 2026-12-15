@@ -12,7 +12,7 @@
 <main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="공개-범위와-버전" href="#공개-범위와-버전">공개 범위와 버전</a><a data-section="계정별-설치와-복구" href="#계정별-설치와-복구">계정별 설치와 복구</a><a data-section="로컬에서-검증하기" href="#로컬에서-검증하기">로컬에서 검증하기</a><a data-section="변경-위치" href="#변경-위치">변경 위치</a><a data-section="직접-배포할-때-확인할-사항" href="#직접-배포할-때-확인할-사항">직접 배포할 때 확인할 사항</a><a data-section="운영-점검" href="#운영-점검">운영 점검</a><a data-section="github-pages-설명서-관리" href="#github-pages-설명서-관리">GitHub Pages 설명서 관리</a></aside><article><h1 id="개발-및-운영-가이드">개발 및 운영 가이드</h1>
 <p><a href="installation.html">개인 설치</a> · <a href="connections.html">AI별 연결</a> · <a href="user-guide.html">첫 업무 실습</a> · <a href="architecture.html">아키텍처</a></p>
 <h2 id="공개-범위와-버전">공개 범위와 버전</h2>
-<p>현재 설치 스킬 릴리스는 <strong>1.0.0</strong>입니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
+<p>현재 설치 스킬 릴리스는 <strong>1.0.1</strong>입니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
 <p>공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. <code>.openai/hosting.json</code>의 <code>YOUR_SITES_PROJECT_ID</code>는 새 환경에서 채울 예시값입니다.</p>
 <h2 id="계정별-설치와-복구">계정별 설치와 복구</h2>
 <p><a download href="downloads/ieum-install.zip">설치 스킬 ZIP</a>을 가져와 <code>$ieum-install</code>을 호출하면 현재 ChatGPT 계정의 Sites에서 설치를 진행합니다. 스킬 가져오기, 사이트 생성·배포 권한, Git과 아래 빌드 도구를 실행할 환경이 필요합니다. 본인 사이트를 설치하려는 사용자는 <a href="installation.html">설치 안내</a>를 따르세요.</p>
@@ -44,7 +44,7 @@
 </table></div>
 <p>개인 설치에는 공개 전환이나 다른 계정의 업무·연결·예약 이관이 포함되지 않습니다. 본인이 새 사이트에 로그인하고 앱별 권한을 부여해야 합니다. 사이트가 비공개일 때 외부 브라우저와 OAuth 클라이언트의 접근이 제한될 수 있습니다. 접근 실패를 이유로 사이트를 공개하거나 인증 검사를 해제하지 마세요.</p>
 <h2 id="로컬에서-검증하기">로컬에서 검증하기</h2>
-<p>기존 사이트 버전 12의 검증 환경은 Node.js 24, npm 11, Python 3.12입니다. 해당 버전에서 66개 테스트가 통과했습니다. 아래 명령은 현재 공개 저장소 루트에서 실행하세요. 테스트는 Node.js의 <code>node:sqlite</code>를 사용합니다.</p>
+<p>기존 사이트 버전 12의 검증 환경은 Node.js 24, npm 11, Python 3.12입니다. 아래 명령은 현재 공개 저장소 루트에서 실행하세요. 테스트는 Node.js의 <code>node:sqlite</code>를 사용합니다.</p>
 <pre class="sh"><code>git --version
 node --version
 npm --version
@@ -90,6 +90,13 @@ python3 scripts/package-installer.py --check</code></pre>
 </tbody>
 </table></div>
 <p><code>npm run build</code>는 배포 파일을 만듭니다. 저장소에 상시 실행용 <code>npm start</code> 명령은 없습니다. 협업 예제의 입력과 결과는 <a href="user-guide.html">첫 업무 실습</a>에서 확인할 수 있습니다.</p>
+<h3 id="뮤즈-일반-업무의-제출-동작-확인">뮤즈 일반 업무의 제출 동작 확인</h3>
+<p>가상 자료로 뮤즈에게 배정한 기존 일반 업무와 새 일반 업무를 각각 확인하세요. <code>automatic=false</code>인 업무는 <code>ieum_next</code>가 반환하지 않아야 합니다. 사용자가 지정한 번호로 <code>ieum_get({id})</code>을 호출해 미제출 상태를 확인한 뒤 해당 초안을 승인받습니다.</p>
+<ul>
+<li>뮤즈 역할로 미배정 업무에 접근하거나 <code>reviewed:true</code> 없이 문안을 제출하면 거부돼야 합니다.</li>
+<li><code>ieum_submit({id,text,reviewed:true})</code>로 승인 문안을 제출하고 다시 조회해 <code>results.muse</code>와 문안을 비교합니다. 같은 내용의 재요청은 결과를 중복 저장하지 않고, 다른 내용으로 덮어쓰면 충돌해야 합니다.</li>
+<li>이음은 앱이 전달한 <code>reviewed</code> 값을 검증합니다. 뮤즈 대화를 조회하지 않으므로 실제 승인과 수정 후 재승인 절차는 뮤즈 대화에서도 별도로 확인하세요. 소유자의 <strong>검토 후 등록</strong> 경로도 확인합니다.</li>
+</ul>
 <h2 id="변경-위치">변경 위치</h2>
 <div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
 <thead>

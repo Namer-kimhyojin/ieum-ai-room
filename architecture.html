@@ -137,7 +137,13 @@
 </ul>
 <p>예를 들어 듀엣이 행사 준비 목록을 작성하고 닷츠에 날짜 확인만 맡긴다면, 듀엣은 검토할 날짜 문구를 <code>handoff</code>에 담습니다. 닷츠는 원문과 그 문구를 대조합니다. 이후 피클은 준비 목록 전체와 닷츠의 확인 결과를 함께 검토합니다.</p>
 <h3 id="3-결과-제출과-완료">3. 결과 제출과 완료</h3>
-<p>역할별 MCP는 <code>ieum_submit</code>, 계정의 닷츠 도구는 <code>ieum_submit_dots</code>를 사용합니다. 뮤즈는 일반 업무를 읽기만 할 수 있습니다. 자동 협업의 문안은 사용자가 해당 초안을 승인한 뒤에만 제출합니다. 서버는 <code>reviewed</code>가 참인지 확인하며, 승인 확인은 호출 앱이 담당합니다. 뮤즈의 전달 자료는 승인 문안 전체 또는 연속된 일부여야 합니다.</p>
+<p>역할별 MCP는 <code>ieum_submit</code>, 계정의 닷츠 도구는 <code>ieum_submit_dots</code>를 사용합니다. 뮤즈는 일반 업무와 자동 협업 모두에서 사용자가 해당 문안을 직접 승인한 뒤에만 제출합니다. 문안을 고치거나 반려 후 다시 작성하면 새 승인이 필요합니다.</p>
+<ul>
+<li><strong>일반 업무</strong>는 기존 건과 새 건 모두 사용자가 지정한 번호로 <code>ieum_get({id})</code>을 호출합니다. <code>automatic=false</code>이고 <code>results.muse</code>가 존재하며 비어 있는지 확인합니다. 승인 후 같은 번호와 미제출 상태를 재확인하고 <code>ieum_submit({id,text,reviewed:true})</code>로 제출합니다. 다시 조회해 저장 결과를 승인 문안과 대조합니다. 일반 업무는 <code>ieum_next</code> 및 반복 실행 대상에서 계속 제외됩니다.</li>
+<li><strong>제출 가능 여부</strong>는 뮤즈 업무 연결의 <code>ieum_status</code>에서 <code>manual_submission</code>으로 확인합니다. 기존의 읽기 전용 브라우저에는 <code>read_only</code>가 표시됩니다. 소유자와 뮤즈가 배정된 일반 업무를 <code>ieum_get</code>으로 열면 <code>muse_submission</code> 값으로 해당 건의 상태를 확인합니다. <code>reviewed_only</code>는 승인한 문안 제출이 가능하다는 뜻이며, 실제 승인을 받았다는 기록은 아닙니다. <code>submitted</code>는 제출 완료, <code>read_only</code>는 읽기 전용입니다.</li>
+<li><strong>순차 협업</strong>에서 뮤즈가 전달하는 자료는 승인 문안 전체 또는 연속된 일부여야 합니다. 수정 요청과 문제 보고에는 <code>reviewed:false</code>를 보냅니다.</li>
+<li><strong>승인 확인</strong>은 뮤즈가 사용자에게 문안을 보여 주고 동의를 받는 절차입니다. 이음은 제출 시 앱이 보낸 <code>reviewed</code> 값을 검사합니다. 이음이 뮤즈의 대화 내용을 조회해 사용자 동의를 별도로 검증하지는 않습니다. 소유자가 직접 <strong>검토 후 등록</strong>할 수도 있습니다.</li>
+</ul>
 <p>병렬 업무에서는 같은 입력을 다시 보내도 결과가 중복되지 않고, 다른 내용으로 덮어쓰면 충돌합니다. 순차 업무에서는 <code>flow.active</code>가 가리키는 역할의 결과를 저장한 뒤 다음 단계로 이동합니다. 모든 담당의 결과가 있고 순차 업무라면 피클 차례가 되었을 때 <code>ieum_finalize</code>로 최종 보고를 저장할 수 있습니다. 완료된 순차 업무의 <code>active</code>는 <code>null</code>입니다.</p>
 <h2 id="동시-제출과-복구">동시 제출과 복구</h2>
 <p>순차 상태는 버전 1에서 시작합니다. 클라이언트는 방금 읽은 <code>flow.version</code>을 제출·반려·중단·재시도 요청의 <code>version</code>으로 보냅니다. <code>commitStep</code>은 소유자, 업무 번호, 미완료 여부, 이전 버전이 일치하는 행에서만 결과와 상태를 한 번의 <code>UPDATE</code>로 바꿉니다. 서로 다른 두 제출이 경합하면 한 요청만 반영됩니다. 직전 요청의 해시인 <code>last_receipt</code>가 일치하면 이력을 다시 쌓지 않고 성공을 반환합니다. 충돌 시 최신 상태를 다시 읽고 현재 담당과 결과를 확인하세요.</p>
