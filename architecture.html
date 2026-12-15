@@ -9,7 +9,7 @@
 <header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음 <span>AI 협업실</span></a>
 <button class="menu" aria-controls="nav" aria-expanded="false">메뉴</button><nav id="nav" aria-label="설명서"><a href="installation.html">개인 설치</a><a href="connections.html">AI별 연결</a><a href="user-guide.html">첫 업무 실습</a><a href="troubleshooting.html">문제 해결</a><a href="architecture.html" aria-current="page">아키텍처</a><a href="development.html">개발과 운영</a></nav>
 <a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room" aria-label="GitHub 저장소">GitHub</a></div></header>
-<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="요청이-처리되는-경로" href="#요청이-처리되는-경로">요청이 처리되는 경로</a><a data-section="데이터-모델" href="#데이터-모델">데이터 모델</a><a data-section="등록부터-최종-보고까지" href="#등록부터-최종-보고까지">등록부터 최종 보고까지</a><a data-section="동시-제출과-복구" href="#동시-제출과-복구">동시 제출과 복구</a><a data-section="변경-지점과-회귀-테스트" href="#변경-지점과-회귀-테스트">변경 지점과 회귀 테스트</a></aside><article><h1 id="이음-ai-협업실-아키텍처">이음 AI 협업실 아키텍처</h1>
+<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="요청이-처리되는-경로" href="#요청이-처리되는-경로">요청이 처리되는 경로</a><a data-section="역할-지침과-업무별-안내" href="#역할-지침과-업무별-안내">역할 지침과 업무별 안내</a><a data-section="역할별-정기-점검" href="#역할별-정기-점검">역할별 정기 점검</a><a data-section="데이터-모델" href="#데이터-모델">데이터 모델</a><a data-section="등록부터-최종-보고까지" href="#등록부터-최종-보고까지">등록부터 최종 보고까지</a><a data-section="동시-제출과-복구" href="#동시-제출과-복구">동시 제출과 복구</a><a data-section="변경-지점과-회귀-테스트" href="#변경-지점과-회귀-테스트">변경 지점과 회귀 테스트</a></aside><article><h1 id="이음-ai-협업실-아키텍처">이음 AI 협업실 아키텍처</h1>
 <p>이음은 한 업무의 원문, 담당자, 검토 결과와 진행 상태를 저장합니다. 각 앱은 사용자가 실행하거나 앱에서 예약한 시각에 이음에 접속합니다. <strong>이음이 다음 담당을 정하고, 해당 앱이 자기 차례에 업무를 가져옵니다.</strong> 작업을 등록하거나 재시도 시각이 되어도 서버가 외부 AI 앱을 직접 실행하지 않습니다.</p>
 <h2 id="요청이-처리되는-경로">요청이 처리되는 경로</h2>
 <pre class="diagram"><code>소유자 웹 화면 · 계정 MCP ─┐
@@ -61,6 +61,46 @@
 </tbody>
 </table></div>
 <p><code>worker/bridge.js</code>의 <code>roleTools</code>가 도구 목록을 만들고 <code>invokeRole</code>이 입력과 권한을 검사합니다. <code>worker/oauth.js</code>는 등록된 클라이언트 정보와 콜백을 검증합니다. <code>worker/muse.js</code>는 시험과 업무의 발급자, 클라이언트 등록, 승인 및 토큰을 분리합니다. 시험 연결을 승인해도 업무에 접근할 수 없습니다.</p>
+<h2 id="역할-지침과-업무별-안내">역할 지침과 업무별 안내</h2>
+<p>각 역할의 지침은 <code>skills/ieum-{role}/SKILL.md</code>에 있습니다. 역할은 <code>pickle</code>, <code>duet</code>, <code>muse</code>, <code>dots</code> 네 가지입니다. 서버는 인증한 역할에 맞는 지침을 제공합니다. 앱에 수동으로 가져오는 <code>/skills/ieum-{role}.zip</code>은 선택 사항입니다.</p>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr class="header">
+<th>경로</th>
+<th>전달되는 항목</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>소유자의 <code>/room#agents</code></td>
+<td>네 역할의 지침 확인</td>
+</tr>
+<tr class="even">
+<td>승인한 브라우저의 <code>/agent</code></td>
+<td>접속하거나 화면 상태를 갱신할 때 <code>state.skill</code> 표시</td>
+</tr>
+<tr class="odd">
+<td>역할별 MCP 초기화</td>
+<td><code>initialize</code> 결과의 <code>instructions</code></td>
+</tr>
+<tr class="even">
+<td>역할별 MCP 조회</td>
+<td><code>ieum_status</code>, <code>ieum_next</code>, <code>ieum_get</code>, <code>ieum_list</code> 응답의 <code>skill</code></td>
+</tr>
+<tr class="odd">
+<td>역할별 MCP 지침만 조회</td>
+<td><code>ieum_skill()</code>이 현재 연결의 역할에 고정된 지침을 반환</td>
+</tr>
+<tr class="even">
+<td>소유자 계정 MCP</td>
+<td><code>ieum_setup({role})</code>의 역할 지침과 <code>ieum_next_dots</code>의 닷츠 지침</td>
+</tr>
+</tbody>
+</table></div>
+<p>뮤즈 시험 연결은 지침 조회 대상에서 제외됩니다. <code>job.brief</code>는 이번 업무의 안내이고 <code>job.feedback</code>은 소유자가 후속 업무에 남긴 수정 의견입니다. 순차 업무의 반려 사유는 <code>job.flow.feedback</code>에 별도로 있습니다. 역할 지침과 업무 안내를 참고하되 사용자 요청과 배정 범위를 우선합니다. 서버가 지침을 전달해도 앱이 지침을 영구 저장하거나 준수한다고 보장할 수 없습니다.</p>
+<h2 id="역할별-정기-점검">역할별 정기 점검</h2>
+<p>소유자는 <code>/api/monitor</code>에 <code>role</code>, <code>interval_minutes</code>, <code>external_confirmed</code>를 보냅니다. 목표 주기는 분 단위로 <code>0</code>(미설정), <code>15</code>, <code>30</code>, <code>60</code>, <code>120</code>, <code>240</code>, <code>1440</code> 중 하나입니다. <code>external_confirmed</code>는 사용자가 외부 앱의 예약 목록을 직접 확인했다는 표시입니다.</p>
+<p>연결 관리의 <code>monitor</code>는 최근 ‘다음 업무’ 조회 시각 <code>last_check</code>, 다음 점검 목표 <code>next_check</code>, 조회 지연 여부 <code>overdue</code>와 역할별 반복 지침 <code>prompt</code>를 제공합니다. 이 기록은 실제 조회가 있었는지 보여 줍니다. 조회를 시작한 앱의 예약 성공이나 결과 제출까지 보장하지 않습니다. 순차 업무의 <code>delay_minutes</code>는 별도의 단계 지연 기준입니다.</p>
 <h2 id="데이터-모델">데이터 모델</h2>
 <p>테이블과 인덱스는 <code>db/schema.ts</code>에 정의합니다. <code>drizzle/</code>의 SQL 파일을 번호순으로 적용해 스키마를 변경합니다. Worker는 바인딩한 SQL 매개변수로 조회하고 저장합니다.</p>
 <div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
@@ -97,10 +137,10 @@
 </tr>
 </tbody>
 </table></div>
-<p><code>ieum_job.roles</code>는 담당 목록을 담은 JSON입니다. <code>flow</code>는 순차 업무에만 저장하는 JSON이며, 기존 업무와 병렬 업무에서는 <code>NULL</code>입니다. <code>report</code>는 모든 담당이 제출한 자동 협업 건을 읽을 때 <code>makeDigest</code>가 현재 결과로 구성하는 취합본입니다. 피클이나 소유자가 검토를 마치고 저장한 최종 보고는 <code>final</code> 열에 남습니다.</p>
+<p><code>ieum_job.roles</code>는 담당 목록을 담은 JSON입니다. <code>flow</code>는 순차 업무에만 저장하는 JSON이며, 일반 업무와 병렬 협업에서는 <code>NULL</code>입니다. 모든 담당이 제출한 건을 소유자나 피클이 조회하면 <code>makeDigest</code>가 현재 결과로 취합본 <code>report</code>를 구성합니다. 과거 일반 업무도 포함됩니다. 기존에 저장한 최종 보고 <code>final</code>은 유지합니다.</p>
 <h2 id="등록부터-최종-보고까지">등록부터 최종 보고까지</h2>
 <h3 id="1-등록과-배정">1. 등록과 배정</h3>
-<p>소유자나 피클이 <code>ieum_create</code> 또는 웹의 업무 등록 경로로 제목·원문·요청 번호를 보냅니다. 담당은 <code>roles</code>로 지정하거나 <code>auto_assign</code>을 켜서 정합니다. <code>shared/classify.js</code>는 제목에서 먼저 단서를 찾고, 단서가 없을 때만 원문을 검사합니다. 둘 다 일치하지 않으면 듀엣을 배정합니다.</p>
+<p>소유자나 피클이 <code>ieum_create</code> 또는 웹의 업무 등록 경로로 제목·원문·요청 번호를 보냅니다. 피클은 사용자가 지정한 <code>roles</code>를 보존하고, 지정이 없으면 추천 규칙으로 자동 배정합니다. <code>auto_assign:true</code>로 추천 배정을 명시할 수도 있습니다. 기본 처리는 병렬이고 순차는 새 업무에서 요청한 경우만 선택합니다. <code>shared/classify.js</code>는 제목에서 먼저 단서를 찾고, 단서가 없을 때만 원문을 검사합니다. 둘 다 일치하지 않으면 듀엣을 배정합니다. 등록 결과 <code>receipt</code>에서 업무 번호, 실제 담당과 처리 순서를 확인해 피클 대화에서 접수를 알립니다.</p>
 <p><code>create</code>는 같은 소유자가 같은 요청 번호로 등록을 재시도하면 기존 행을 조회합니다. 제목, 원문, 배정 역할, 순차 여부와 순차 지연 기준이 일치하면 기존 번호를 돌려줍니다. 조건이 다르면 충돌로 처리하므로 새 업무에 이전 요청 번호를 재사용하지 마세요.</p>
 <div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
 <thead>
@@ -113,8 +153,8 @@
 <tbody>
 <tr class="odd">
 <td>소유자가 기본 방식으로 등록</td>
-<td>배정된 담당이 독립적으로 검토</td>
-<td>제외</td>
+<td>배정된 담당이 업무 번호로 열어 검토</td>
+<td>소유자가 취합을 요청한 건만 피클 조회에 포함</td>
 </tr>
 <tr class="even">
 <td>피클이 기본 방식으로 등록</td>
@@ -129,22 +169,47 @@
 </tbody>
 </table></div>
 <h3 id="2-조회와-전달-범위">2. 조회와 전달 범위</h3>
-<p><code>worker/workflow.js</code>의 <code>findNext</code>는 아직 완료되지 않은 자동 협업 중 현재 역할이 처리할 수 있는 가장 오래된 한 건을 고릅니다. 처리할 건이 없으면 <code>job</code>은 <code>null</code>입니다. 피클은 이때 <code>waiting</code>에서 중단·지연된 업무를 우선 확인할 수 있습니다.</p>
+<p><code>worker/workflow.js</code>의 <code>findNext</code>는 현재 역할이 처리할 수 있는 가장 오래된 한 건을 고릅니다. 담당자는 자동 협업만 조회합니다. 피클은 모든 결과가 모이고 최종 보고가 없는 자동 협업과 소유자가 취합을 요청한 일반 업무를 조회할 수 있습니다. 소유자는 <strong>피클에 취합 요청</strong>을 취소할 수 있습니다. 일반 업무의 <code>automatic=false</code>는 유지됩니다. 처리할 건이 없으면 <code>job</code>은 <code>null</code>입니다. 피클은 이때 <code>waiting</code>에서 중단·지연된 업무를 우선 확인할 수 있습니다.</p>
 <ul>
 <li><strong>소유자와 피클</strong>은 해당 협업실의 원문, 모든 담당 결과, 취합본과 최종 보고를 볼 수 있습니다. 연결 관리는 소유자에게만 허용됩니다.</li>
 <li><strong>듀엣·뮤즈·닷츠</strong>는 배정된 업무만 봅니다. 순차 업무는 자기 차례이거나 본인이 제출한 결과가 유효할 때만 보입니다. <code>visibleJob</code>이 행 접근을 판정하고 <code>present</code>와 <code>flowView</code>가 응답에 포함할 필드를 고릅니다.</li>
 <li><strong>후속 검토자</strong>는 원문과 앞선 담당들이 공유한 <code>flow.inputs</code>를 읽습니다. 다른 담당의 결과 전문과 반려 전 결과는 보이지 않습니다. 피클 전에 검토자가 더 남으면 제출 시 공유할 <code>handoff</code>를 4,000자 이내로 지정해야 합니다.</li>
 </ul>
 <p>예를 들어 듀엣이 행사 준비 목록을 작성하고 닷츠에 날짜 확인만 맡긴다면, 듀엣은 검토할 날짜 문구를 <code>handoff</code>에 담습니다. 닷츠는 원문과 그 문구를 대조합니다. 이후 피클은 준비 목록 전체와 닷츠의 확인 결과를 함께 검토합니다.</p>
-<h3 id="3-결과-제출과-완료">3. 결과 제출과 완료</h3>
+<h3 id="3-담당자-결과-제출">3. 담당자 결과 제출</h3>
 <p>역할별 MCP는 <code>ieum_submit</code>, 계정의 닷츠 도구는 <code>ieum_submit_dots</code>를 사용합니다. 뮤즈는 일반 업무와 자동 협업 모두에서 사용자가 해당 문안을 직접 승인한 뒤에만 제출합니다. 문안을 고치거나 반려 후 다시 작성하면 새 승인이 필요합니다.</p>
 <ul>
-<li><strong>일반 업무</strong>는 기존 건과 새 건 모두 사용자가 지정한 번호로 <code>ieum_get({id})</code>을 호출합니다. <code>automatic=false</code>이고 <code>results.muse</code>가 존재하며 비어 있는지 확인합니다. 승인 후 같은 번호와 미제출 상태를 재확인하고 <code>ieum_submit({id,text,reviewed:true})</code>로 제출합니다. 다시 조회해 저장 결과를 승인 문안과 대조합니다. 일반 업무는 <code>ieum_next</code> 및 반복 실행 대상에서 계속 제외됩니다.</li>
+<li><strong>일반 업무</strong>는 기존 건과 새 건 모두 사용자가 지정한 번호로 <code>ieum_get({id})</code>을 호출합니다. <code>automatic=false</code>이고 <code>results.muse</code>가 존재하며 비어 있는지 확인합니다. 승인 후 같은 번호와 미제출 상태를 재확인하고 <code>ieum_submit({id,text,reviewed:true})</code>로 제출합니다. 다시 조회해 저장 결과를 승인 문안과 대조합니다. 뮤즈의 <code>ieum_next</code>와 반복 실행에는 일반 업무가 포함되지 않습니다.</li>
 <li><strong>제출 가능 여부</strong>는 뮤즈 업무 연결의 <code>ieum_status</code>에서 <code>manual_submission</code>으로 확인합니다. 기존의 읽기 전용 브라우저에는 <code>read_only</code>가 표시됩니다. 소유자와 뮤즈가 배정된 일반 업무를 <code>ieum_get</code>으로 열면 <code>muse_submission</code> 값으로 해당 건의 상태를 확인합니다. <code>reviewed_only</code>는 승인한 문안 제출이 가능하다는 뜻이며, 실제 승인을 받았다는 기록은 아닙니다. <code>submitted</code>는 제출 완료, <code>read_only</code>는 읽기 전용입니다.</li>
-<li><strong>순차 협업</strong>에서 뮤즈가 전달하는 자료는 승인 문안 전체 또는 연속된 일부여야 합니다. 수정 요청과 문제 보고에는 <code>reviewed:false</code>를 보냅니다.</li>
+<li><strong>순차 협업</strong>에서 뮤즈가 전달하는 자료는 승인 문안 전체 또는 연속된 일부여야 합니다. 보고 전 단계 반려와 문제 보고에는 <code>reviewed:false</code>를 보냅니다.</li>
 <li><strong>승인 확인</strong>은 뮤즈가 사용자에게 문안을 보여 주고 동의를 받는 절차입니다. 이음은 제출 시 앱이 보낸 <code>reviewed</code> 값을 검사합니다. 이음이 뮤즈의 대화 내용을 조회해 사용자 동의를 별도로 검증하지는 않습니다. 소유자가 직접 <strong>검토 후 등록</strong>할 수도 있습니다.</li>
 </ul>
-<p>병렬 업무에서는 같은 입력을 다시 보내도 결과가 중복되지 않고, 다른 내용으로 덮어쓰면 충돌합니다. 순차 업무에서는 <code>flow.active</code>가 가리키는 역할의 결과를 저장한 뒤 다음 단계로 이동합니다. 모든 담당의 결과가 있고 순차 업무라면 피클 차례가 되었을 때 <code>ieum_finalize</code>로 최종 보고를 저장할 수 있습니다. 완료된 순차 업무의 <code>active</code>는 <code>null</code>입니다.</p>
+<p>병렬 업무에서는 같은 입력을 다시 보내도 결과가 중복되지 않고, 다른 내용으로 덮어쓰면 충돌합니다. 순차 업무에서는 <code>flow.active</code>가 가리키는 역할의 결과를 저장한 뒤 다음 단계로 이동합니다.</p>
+<h3 id="4-피클의-보고와-소유자-확인">4. 피클의 보고와 소유자 확인</h3>
+<p>피클은 취합본 <code>report</code>를 원문, 이번 수정 의견, 개별 결과와 대조합니다. <code>final</code>이 비어 있는지 확인합니다. 순차 업무에서는 피클 차례이고 중단 상태가 아닐 때만 진행합니다. <code>ieum_finalize({id,text})</code>로 최종 보고를 한 번 저장하고 순차 업무에는 최신 <code>version</code>도 넣습니다. 저장 후 같은 업무를 재조회해 <code>final</code>을 확인하며 보고는 이음과 피클 대화에만 남깁니다. 순차 업무의 <code>active</code>는 보고 후 <code>null</code>입니다. 사용자 확인을 기다리는 동안 피클은 같은 건을 다시 보고하지 않습니다.</p>
+<p>소유자만 웹의 <code>/api/review</code> 또는 계정 도구 <code>ieum_review</code>로 보고 한 건당 한 번 결정합니다.</p>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr class="header">
+<th>사용자 선택</th>
+<th>계정 도구 입력</th>
+<th>처리 결과</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>완료 확정</td>
+<td><code>ieum_review({id,action:'confirm'})</code></td>
+<td>해당 업무 종료</td>
+</tr>
+<tr class="even">
+<td>수정 요청</td>
+<td><code>ieum_review({id,action:'followup',feedback,roles,workflow})</code></td>
+<td>기존 기록을 보존하고 새 번호의 자동 협업 한 건을 연결</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>feedback</code>은 공유할 의견 1~4,000자입니다. <code>roles</code>는 소유자가 직접 선택하며 <code>workflow</code>는 <code>parallel</code> 또는 <code>sequential</code>입니다. 선택한 담당에게는 원문과 이번 의견만 제공합니다. 이전 보고와 비공개 결과는 자동 전달하지 않습니다. 후속 업무에서 보고가 나오면 소유자가 다시 결정할 수 있습니다.</p>
 <h2 id="동시-제출과-복구">동시 제출과 복구</h2>
 <p>순차 상태는 버전 1에서 시작합니다. 클라이언트는 방금 읽은 <code>flow.version</code>을 제출·반려·중단·재시도 요청의 <code>version</code>으로 보냅니다. <code>commitStep</code>은 소유자, 업무 번호, 미완료 여부, 이전 버전이 일치하는 행에서만 결과와 상태를 한 번의 <code>UPDATE</code>로 바꿉니다. 서로 다른 두 제출이 경합하면 한 요청만 반영됩니다. 직전 요청의 해시인 <code>last_receipt</code>가 일치하면 이력을 다시 쌓지 않고 성공을 반환합니다. 충돌 시 최신 상태를 다시 읽고 현재 담당과 결과를 확인하세요.</p>
 <div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
@@ -175,9 +240,10 @@
 </table></div>
 <p>따라서 <code>ieum_next</code>와 <code>ieum_next_dots</code>를 호출하면 재시도 조건을 충족한 단계의 버전이 바뀔 수 있습니다. 진행 상황만 표시할 때는 업무 목록이나 상세 조회를 사용하세요.</p>
 <h2 id="변경-지점과-회귀-테스트">변경 지점과 회귀 테스트</h2>
-<p><code>scripts/build.mjs</code>는 웹 화면과 Worker를 묶습니다. 웹 안내와 앱별 문구는 <code>shared/guide.json</code>과 <code>ui/prompts.json</code>에서 관리합니다. 빌드 중 두 종류의 스킬을 서로 다른 경로로 생성합니다.</p>
+<p><code>scripts/build.mjs</code>는 웹 화면과 Worker를 묶습니다. 웹 안내와 앱별 문구는 <code>shared/guide.json</code>과 <code>ui/prompts.json</code>에서 관리합니다. 설치용, 공동 사용 안내용, 역할별 스킬의 배포 경로를 구분합니다.</p>
 <ul>
 <li><code>scripts/materials.py</code>가 사용 안내서와 사용 스킬 <code>ui/skill.zip</code>을 생성합니다. <code>python3 scripts/materials.py --check</code>로 원본과 일치하는지 확인합니다.</li>
+<li><code>downloads/ieum-{role}.zip</code>과 이음의 <code>/skills/ieum-{role}.zip</code>은 같은 역할의 업무 지침을 제공합니다.</li>
 <li><code>scripts/package-installer.py</code>가 설치 지침과 소스를 담은 <code>downloads/ieum-install.zip</code>을 생성합니다. 개인 설치본에서는 이 단계를 건너뜁니다. 저장소에서 <code>python3 scripts/package-installer.py --check</code>로 확인합니다.</li>
 </ul>
 <p>테스트는 빌드된 Worker를 불러와 메모리 SQLite에 마이그레이션을 적용합니다. 소스 변경 뒤에는 <code>npm run build</code>를 먼저 실행하고 <code>npm test</code>로 전체 동작을 확인하세요. 순차 처리만 확인할 때는 <code>node --test test/workflow.test.mjs</code>를 사용합니다.</p>
