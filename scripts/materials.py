@@ -3,10 +3,11 @@ from io import BytesIO
 from pathlib import Path
 import argparse
 import json
+import re
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-BASE = 'https://ieum-ai-room.kimhj.chatgpt.site'
+BASE = 'https://ieum.example.invalid'
 GUIDE = json.loads((ROOT / 'shared/guide.json').read_text())
 PROMPTS = json.loads((ROOT / 'ui/prompts.json').read_text())
 SKILL = ROOT / 'skills/ieum'
@@ -80,7 +81,12 @@ def manual():
         snippet(role, 'trial')
         snippet(role, 'report')
         snippet(role, 'routine')
-    return ('\n\n'.join(parts) + '\n').encode()
+    body = '\n\n'.join(parts) + '\n'
+    if BASE.endswith('.invalid'):
+        body = re.sub(r'\[([^]]+)\]\(https://[^)]+\)', r'\1', body)
+        body = body.replace(BASE, '{내 협업실 주소}')
+        body = '> 저장소의 예시 문서입니다. [설치 안내](../../../docs/installation.md)를 따라 설치하면 내 주소가 적용된 문서와 사용 스킬을 받을 수 있습니다.\n\n' + body
+    return body.encode()
 
 
 def contents():
@@ -103,5 +109,6 @@ if __name__ == '__main__':
         if not path.exists() or path.read_bytes() != data:
             if args.check:
                 raise SystemExit(f"Refresh {path.name} with python3 scripts/materials.py")
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
             print('Updated', path.name)

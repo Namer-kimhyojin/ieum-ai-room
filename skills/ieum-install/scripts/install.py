@@ -1,0 +1,291 @@
+"""Materialize a new owner-scoped Sites project. No account token is needed for the build."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
+
+KIND = 'ieum-personal/v1'
+VERSION = '1.0.0'
+SOURCE_SHA256 = '__SOURCE_SHA256__'
+HOME = Path(__file__).resolve().parents[1]
+UPSTREAM = 'https://ieum.example.invalid'
+TITLE = '이음 · 내 AI 협업실'
+SLUG = re.compile(r'ieum-personal-[a-f0-9]{12}')
+ID = re.compile(r'appgprj_[a-zA-Z0-9_-]{12,100}')
+SAFE_NAME = re.compile(r'^[a-zA-Z0-9_./-]+$')
+
+
+def check(value, message):
+    if not value:
+        raise ValueError(message)
+
+
+def dump(data):
+    return json.dumps(data, ensure_ascii=False, indent=2) + '\n'
+
+
+def run(argv, root=None, env=None, label=None):
+    result = subprocess.run(argv, cwd=root, env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, timeout=180)
+    check(result.returncode == 0, label or 'Command failed: ' + argv[0])
+    return result.stdout.strip()
+
+
+def source():
+    file = HOME / 'assets/source.json'
+    if file.exists():
+        raw = file.read_bytes()
+        check(hashlib.sha256(raw).hexdigest() == SOURCE_SHA256, 'Installer source integrity check failed')
+    else:
+        # Source checkout convenience. The release ZIP includes its own template.
+        check(SOURCE_SHA256.startswith('__'), 'Missing bundled assets/source.json')
+        archive = HOME.parents[1] / 'downloads/ieum-install.zip'
+        with zipfile.ZipFile(archive) as z:
+            raw = z.read('ieum-install/assets/source.json')
+            script = z.read('ieum-install/scripts/install.py')
+        check(hashlib.sha256(raw).hexdigest().encode() in script, 'Rebuild the installation ZIP')
+    tree = json.loads(raw)
+    for name, body in tree.items():
+        path = PurePosixPath(name)
+        check(SAFE_NAME.fullmatch(name) and not path.is_absolute() and '..' not in path.parts
+              and '.git' not in path.parts and path.as_posix() == name and isinstance(body, str),
+              'Invalid application source')
+    check({'worker/index.js', 'scripts/build.mjs', 'worker/oauth.js', 'scripts/materials.py',
+           'ui/prompts.json', 'shared/guide.json', 'skills/ieum/SKILL.md'}.issubset(tree),
+          'Application template incomplete')
+    check(len([x for x in tree if x.endswith('.sql')]) >= 9, 'Missing schema migrations')
+    return tree, hashlib.sha256(raw).hexdigest()
+
+
+def preflight():
+    _, sha = source()
+    for tool in ['git', 'node', 'npm']:
+        check(shutil.which(tool), 'Required tool missing: ' + tool)
+    node = run(['node', '-p', 'process.versions.node'])
+    check(int(node.split('.')[0]) >= 24, 'Node.js 24 or newer is required')
+    check(sys.version_info >= (3, 9), 'Python 3.9 or newer is required')
+    return {'kind': KIND, 'version': VERSION, 'template_sha256': sha, 'node': node,
+            'slug': 'ieum-personal-' + secrets.token_hex(6), 'title': TITLE}
+
+
+def identity(project, origin):
+    check(ID.fullmatch(project), 'Use the exact Sites project ID')
+    url = urlsplit(origin)
+    check(url.scheme == 'https' and origin == 'https://' + (url.hostname or '')
+          and url.hostname.endswith(('.chatgpt.site', '.chatgpt-team.site'))
+          and all(re.fullmatch(r'[a-z0-9][a-z0-9-]{0,62}', part) for part in url.hostname.split('.'))
+          and SLUG.fullmatch(url.hostname.split('.')[0]) and origin != UPSTREAM,
+          'Use the HTTPS expected_url returned for this personal Site, without path or query')
+
+
+def initial_tree(project):
+    check(ID.fullmatch(project), 'Invalid initial Site')
+    return {
+        '.openai/hosting.json': dump({'project_id': project, 'd1': None, 'r2': None}),
+        'worker/index.js': """// ieum-personal/v1 — request the canonical origin before configuring OAuth
+export default {fetch(){return new Response("이음 개인 협업실을 준비하고 있습니다.", {headers: {"Content-Type":"text/plain; charset=utf-8", "Cache-Control":"no-store"}})}};
+""",
+    }
+
+
+def personalize(project, origin):
+    if origin == "pending":
+        return initial_tree(project)
+    identity(project, origin)
+    tree, sha = source()
+    for path, body in tree.items():
+        body = body.replace(UPSTREAM, origin).replace('이음 · AI 협업실', TITLE)
+        if path == 'shared/guide.json':
+            guide = json.loads(body)
+            guide['privacy'] = ('이 계정에 설치한 독립 협업실입니다. 기본 공개 범위는 소유자 전용입니다. '
+                                '비공개 사이트에서는 외부 브라우저와 OAuth 연결이 제한될 수 있습니다. '
+                                '피클은 승인 후 이 협업실의 전체 업무를 볼 수 있습니다.')
+            guide['install'][1] = ('이 사이트의 소유자 계정으로 ‘이음 · 내 AI 협업실’ 플러그인을 확인하세요. '
+                                   '도구를 사용할 때는 연결된 서버 주소가 ' + origin + '/mcp 인지 확인하세요.')
+            body = dump(guide)
+        if path == 'skills/ieum/SKILL.md':
+            body = body.replace('은 공개되어 있고 협업실은 소유자의 ChatGPT 계정별로 분리됩니다.',
+                                '은 내 계정의 독립 설치본입니다. 외부 연결은 사이트 접근 권한에 따라 제한됩니다.')
+            body = body.replace('## 로그인과 연결 확인', '## 로그인과 연결 확인\n\n' +
+                                '이 설치본에서는 ' + origin + '/mcp 의 계정 플러그인만 사용하세요. '
+                                '서버를 확인할 수 없으면 다른 협업실의 도구로 대체하지 마세요.')
+        if path == 'skills/ieum/agents/openai.yaml':
+            body = body.replace('display_name: "이음 AI 협업실"', 'display_name: "' + TITLE + '"')
+        check(UPSTREAM not in body, 'Old service origin detected')
+        tree[path] = body
+    tree['.openai/hosting.json'] = dump({'project_id': project, 'd1': 'DB', 'r2': None,
+                                        'capabilities': ['mcp']})
+    tree['ieum-install.json'] = dump({'kind': KIND, 'version': VERSION, 'project_id': project,
+                                       'origin': origin, 'template_sha256': sha})
+    return tree
+
+
+def materialize(root, project, origin):
+    tree = personalize(project, origin)
+    check(not root.is_symlink(), 'Choose a fresh site directory')
+    root.mkdir(exist_ok=True, parents=True)
+    # Do not adopt or update another checkout, even if the name happens to match.
+    if any(root.iterdir()):
+        receipt = root / ('worker/index.js' if origin=='pending' else 'ieum-install.json')
+        check(receipt.is_file() and receipt.read_text() == tree[receipt.relative_to(root).as_posix()],
+              'Another installation or a nonempty checkout exists here')
+    for name, body in tree.items():
+        dest = root / name
+        check(not dest.is_symlink() and dest.resolve().is_relative_to(root.resolve()),
+              'Unexpected source link')
+        if dest.exists():
+            check(dest.read_text(encoding='utf-8') == body, 'Local modifications detected: ' + name)
+    for name in sorted(tree, key=lambda n: n not in ('ieum-install.json', 'worker/index.js')):
+        dest = root / name
+        if not dest.exists():
+            dest.parent.mkdir(exist_ok=True, parents=True)
+            with dest.open('x', encoding='utf-8') as handle:
+                handle.write(tree[name])
+    return tree
+
+
+def build(root, project, origin):
+    names = list(materialize(root, project, origin))
+    if origin == 'pending':
+        # Some accounts return no expected_url. Obtain it via an owner-only, data-free first version.
+        dest = root/'dist/server/index.js'
+        check(not dest.is_symlink() and dest.resolve().is_relative_to(root.resolve()), 'Invalid target')
+        dest.parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(root/'worker/index.js', dest)
+        run(['node','--check',str(dest)], root)
+        return package(root, project, origin, ['.openai/hosting.json','dist/server/index.js'], dest.read_text(), '')
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+    # Build and test use only the Node/Python standard libraries. No dependency install or npm hooks.
+    run(['node', 'scripts/build.mjs'], root, env, 'Worker build failed. Check node scripts/build.mjs.')
+    tests = run(['node', '--test', *sorted(x for x in names if x.endswith('.test.mjs'))],
+                root, env, 'Local tests failed. Check npm test in the generated project.')
+    run(['python3', 'scripts/materials.py', '--check'], root, env, 'Guide or skill is out of date')
+    files = ['.openai/hosting.json', 'dist/server/index.js'] + sorted(n for n in names if n.startswith('drizzle/'))
+    worker = (root/'dist/server/index.js').read_text()
+    check(UPSTREAM not in worker and origin in worker and TITLE in worker, 'Invalid Worker origin')
+    with zipfile.ZipFile(root/'ui/skill.zip') as z:
+        check(all(UPSTREAM.encode() not in z.read(item) for item in z.namelist()),
+              'Bundled skill still contains the public origin')
+    return package(root, project, origin, files, worker, tests)
+
+
+def package(root, project, origin, files, worker, tests):
+    fd, path = tempfile.mkstemp(prefix='ieum-publish-', suffix='.tar', dir=root.parent)
+    os.close(fd)
+    with tarfile.open(path, 'w', format=tarfile.USTAR_FORMAT) as tar:
+        for name in files:
+            target = root / name
+            check(target.is_file() and not target.is_symlink(), 'Invalid deployment file')
+            tar.add(target, arcname=name, recursive=False)
+    count = re.search(r'\bpass (\d+)', tests)
+    return {'project_id': project, 'origin': origin, 'archive': path, 'directory': str(root),
+            'worker_sha256': hashlib.sha256(worker.encode()).hexdigest(),
+            'passed': int(count.group(1)) if count else None}
+
+
+def receive():
+    check(sys.stdin.isatty(), 'Use a hidden-input terminal for the Site credential')
+    import termios
+    attr = termios.tcgetattr(0)
+    attr[3] &= ~termios.ECHO
+    termios.tcsetattr(0, termios.TCSANOW, attr)
+    print('Ready for private Site input', flush=True)
+    return json.loads(sys.stdin.readline())
+
+
+def push(root, project, origin):
+    """Fallback only for Sites hosts without the native source workflow helper."""
+    tree = personalize(project, origin)
+    check(all((root / name).read_text(encoding='utf-8') == body for name,body in tree.items()),
+          'Installation source has changed since preparation')
+    generated = []
+    if origin != 'pending':
+        generated = ['ui/skill.zip', 'skills/ieum/references/setup.md']
+        run(['python3', 'scripts/materials.py', '--check'], root)
+    files = sorted([*tree, *generated])
+    credential = receive()
+    remote = credential['remote_url']
+    host = urlsplit(remote)
+    check(host.scheme == 'https' and host.hostname in ('git.chatgpt-team.site', 'git.chatgpt.site')
+          and host.netloc == host.hostname and host.path.split('/')[-1] in (project, project+'.git')
+          and not host.query and not host.fragment, 'Unexpected Sites Git repository')
+    branch = credential['branch']
+    check(re.fullmatch('[a-zA-Z0-9_-]+', branch) and not credential.get('publish_on_push_accepted'),
+          'Check the target branch or outstanding publication first')
+    base = {**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'GIT_CONFIG_NOSYSTEM': '1',
+            'GIT_CONFIG_GLOBAL': os.devnull}
+    for name in list(base):
+        if name.startswith(('GIT_TRACE','GIT_CONFIG_KEY_','GIT_CONFIG_VALUE_')) or name in ('GIT_CURL_VERBOSE','GIT_CONFIG_COUNT'):
+            del base[name]
+    auth = dict(base)
+    if credential.get('auth_mode') != 'work_proxy':
+        token = credential.get('token')
+        check(token and not any(c.isspace() for c in token), 'Missing Site credential')
+        auth.update(GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='http.'+remote+'.extraHeader',
+                    GIT_CONFIG_VALUE_0='Authorization: Bearer '+token)
+    # A fresh Git directory prevents local hooks or extra files from entering the initial push.
+    with tempfile.TemporaryDirectory(prefix='ieum-source-') as tmp:
+        for name in files:
+            dest = Path(tmp)/name
+            dest.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(root/name,dest)
+        def git(*args, network=False):
+            return run(['git', '-c', 'core.hooksPath='+os.devnull, '-c', 'http.followRedirects=false',
+                        *args], tmp, auth if network else base, 'Sites Git ' + args[0] + ' failed')
+        git('init', '-q', '--initial-branch='+branch)
+        git('add', '--', *files)
+        git('-c','user.name=Ieum Installer','-c','user.email=installer@example.invalid',
+            'commit','-qm','Install Ieum personal workspace ' + VERSION)
+        ref = 'refs/heads/'+branch
+        heads = git('ls-remote','--heads',remote,network=True)
+        if heads:
+            check(any(line.endswith('\t'+ref) for line in heads.splitlines()), 'Different Site branch found')
+            git('fetch','--quiet',remote,ref,network=True)
+            sha = git('rev-parse','FETCH_HEAD')
+            if git('rev-parse','HEAD^{tree}') != git('rev-parse','FETCH_HEAD^{tree}'):
+                # Only the exact, empty address-registration commit may be advanced, never a user checkout.
+                initial = initial_tree(project)
+                check(origin != 'pending' and set(git('ls-tree','--name-only','-r',sha).splitlines()) == set(initial)
+                      and all(git('show',sha+':'+name) == content.strip() for name,content in initial.items())
+                      and len(git('rev-list','--parents','-n','1',sha).split()) == 1,
+                      'Existing Site source differs. No changes pushed.')
+                sha = git('-c','user.name=Ieum Installer','-c','user.email=installer@example.invalid',
+                          'commit-tree',git('rev-parse','HEAD^{tree}'),'-p',sha,'-m','Configure the private Ieum workspace')
+                git('push','--quiet',remote,sha+':'+ref,network=True)
+        else:
+            sha = git('rev-parse','HEAD')
+            git('push','--quiet',remote,'HEAD:'+ref,network=True)
+        check(git('ls-remote',remote,ref,network=True).split()[0] == sha, 'Remote verification failed')
+    return {'project_id': project, 'commit_sha': sha}
+
+
+if __name__ == '__main__':
+    cli = argparse.ArgumentParser()
+    subs = cli.add_subparsers(dest='op',required=True)
+    subs.add_parser('preflight')
+    for cmd in ('prepare','push'):
+        p = subs.add_parser(cmd)
+        for key in ('directory','project-id','origin'):
+            p.add_argument('--'+key,required=True)
+    args = cli.parse_args()
+    try:
+        if args.op == 'preflight':
+            output = preflight()
+        else:
+            fn = build if args.op == 'prepare' else push
+            output = fn(Path(args.directory).absolute(), args.project_id, args.origin)
+        print(json.dumps(output,ensure_ascii=False))
+    except (ValueError, KeyError, OSError, subprocess.SubprocessError, IndexError) as exc:
+        reason = str(exc) if type(exc) is ValueError else type(exc).__name__
+        print('Ieum installer stopped: ' + reason, file=sys.stderr)
+        sys.exit(1)

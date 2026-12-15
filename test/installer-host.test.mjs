@@ -1,0 +1,307 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { provision } from '../skills/ieum-install/scripts/provision.mjs';
+
+const project_id = 'appgprj_' + 'a'.repeat(32);
+const profile = { kind: 'ieum-personal/v1', title: '이음 · 내 AI 협업실', slug: 'ieum-personal-abcdef012345' };
+const origin = 'https://' + profile.slug + '.example.chatgpt.site';
+const directory = '/sites/' + profile.slug;
+const archive = directory + '/release.tgz';
+const commit_sha = 'b'.repeat(40);
+const addressRelease = { project_id, commit_sha: 'c'.repeat(40), archive: directory + '-address/release.tgz' };
+const credential = { remote_url: 'https://source.example.invalid/repository', token: 'fixture-private-input' };
+const owner = { account_user_id: 'fixture-owner', role: 'owner' };
+const ownerPolicy = { allowed_account_user_ids: [owner.account_user_id], allowed_users: [owner] };
+const ownerSite = {
+  id: project_id,
+  ...profile,
+  description: '[' + profile.kind + ']',
+  current_user_role: 'owner',
+  access_mode: 'private',
+  hosting_provider: 'cloudflare',
+  expected_url: origin + '/',
+  latest_version_number: 0,
+};
+
+// State survives a second provision() call. No shell, clock or network is involved.
+function host({ site = null, split = false, addressUnknown = false } = {}) {
+  const calls = [], commands = [], inputs = [], progress = [];
+  const state = { site, version: null, deployment: null };
+  const save = (payload) => {
+    const number = ++state.site.latest_version_number;
+    const file_count = payload.archive === addressRelease.archive ? 2 : 8;
+    state.previous=state.version;
+    state.version = { project_id, id: 'v' + number, archive_storage: { file_count } };
+    return state.version;
+  };
+  const deploy = () => {
+    const id = 'd' + state.site.latest_version_number;
+    state.version.deployment_id = id;
+    state.deployment = { project_id, id, status: 'pending' };
+    return state.deployment;
+  };
+  const api = {
+    list_sites: () => ({ items: state.site ? [state.site] : [] }),
+    create_site: (args) => {
+      state.site = { ...ownerSite, ...args };
+      if (addressUnknown) delete state.site.expected_url;
+      return { ...state.site, source_repository_credential: credential };
+    },
+    get_site: ({ include_mcp_connection }) => {
+      const info = { ...state.site };
+      if (!include_mcp_connection) delete info.mcp_connection;
+      return info;
+    },
+    create_source_repository_write_credential: () => credential,
+    save_site_version: save,
+    deploy_private_site_version: deploy,
+    save_version_and_deploy_private: (payload) => { save(payload); return deploy(); },
+    list_site_versions: () => ({ items: [state.version,state.previous].filter(Boolean) }),
+    get_deployment_status: () => {
+      state.site.current_live_url = origin;
+      if (state.version.archive_storage.file_count !== 2)
+        state.site.mcp_connection = { mcp_url: origin + '/mcp', plugin_id: 'fixture-plugin' };
+      state.deployment = { ...state.deployment, status: 'succeeded', url: origin };
+      return state.deployment;
+    },
+    read_database_overview: () => ({
+      selected_binding_name: 'DB',
+      tables: ['ieum_job', 'ieum_link', 'ieum_duet_oauth', 'ieum_muse_work'],
+    }),
+  };
+  if (split) delete api.save_version_and_deploy_private;
+  const success = (data) => ({ exit_code: 0, output: JSON.stringify(data) + '\n' });
+  const tools = {
+    exec_command: async (args) => {
+      commands.push(args);
+      if (args.cmd.includes("'preflight'")) return success(profile);
+      if (args.cmd.includes("'prepare'")) {
+        state.pendingAddress = args.cmd.includes("'--origin' 'pending'");
+        const target = state.pendingAddress ? 'pending' : origin;
+        const dir = directory + (state.pendingAddress ? '-address' : '');
+        assert.ok(args.cmd.includes("'--origin' '" + target + "'"));
+        assert.ok(args.cmd.includes("'--directory' '" + dir + "'"));
+        return success({ project_id, origin: target, archive: dir + '/release.tgz', passed: 1 });
+      }
+      assert.equal(args.tty, true);
+      assert.equal(args.workdir, directory + (state.pendingAddress ? '-address' : ''));
+      const helper = args.cmd.startsWith("'node'");
+      const output = helper ? 'Ready for Site workflow JSON on stdin' : 'Ready for private Site input';
+      return { session_id: 17, output };
+    },
+    write_stdin: async ({ session_id, chars }) => {
+      assert.equal(session_id, 17);
+      inputs.push(JSON.parse(chars));
+      return success({ project_id, commit_sha: state.pendingAddress ? addressRelease.commit_sha : commit_sha });
+    },
+  };
+  for (const op of Object.keys(api)) {
+    tools['mcp__codex_apps__sites_' + op] = async (args) => {
+      calls.push([op, args]);
+      const result = api[op](args);
+      return op === 'list_sites'
+        ? { content: [{ type: 'text', text: JSON.stringify(result) }] }
+        : { structuredContent: result };
+    };
+  }
+  const run = (extra = {}) => provision({
+    tools, skillDir: '/skills/ieum-install', sitesDir: '/sites',
+    pause: async () => {}, progress: (event) => progress.push(event), ...extra,
+  });
+  const argsFor = (name) => calls.filter(([op]) => op === name).map(([, args]) => args);
+  return { run, argsFor, api, tools, state, calls, commands, inputs, progress };
+}
+
+test('first install creates one owner Site and rerunning only reads the live installation', async () => {
+  const h = host();
+  const result = await h.run({ workflowPath: '/helpers/workflow.mjs' });
+  assert.equal(result.mode, 'installed');
+  assert.equal(result.room, origin + '/room');
+  assert.equal(result.mcp, origin + '/mcp');
+  assert.equal(result.schema_verified, true);
+  assert.deepEqual(h.argsFor('list_sites'), [{ role: 'owner', limit: 50 }]);
+  const [created] = h.argsFor('create_site');
+  assert.equal(created.creation_intent, 'user_requested');
+  assert.equal(created.slug, profile.slug);
+  assert.ok(created.description.includes('[' + profile.kind + ']'));
+  assert.deepEqual(h.argsFor('save_version_and_deploy_private'), [{ project_id, commit_sha, archive }]);
+  assert.deepEqual(h.argsFor('get_deployment_status'), [{ project_id, deployment_id: 'd1' }]);
+  assert.deepEqual(h.inputs, [{ credential, commands: [], archivePath: archive }]);
+  assert.ok(!JSON.stringify([h.commands, h.calls, h.progress, result]).includes(credential.token));
+
+  h.calls.length = h.commands.length = 0;
+  assert.equal((await h.run()).mode, 'existing');
+  assert.equal(h.commands.length, 0);
+  assert.ok(h.calls.every(([op]) => ['list_sites', 'get_site', 'list_site_versions', 'read_database_overview'].includes(op)));
+});
+
+test('an explicit owner in both access lists keeps a custom Site private', async () => {
+  const h = host({ site: { ...ownerSite, access_mode: 'custom', access_policy: ownerPolicy } });
+  assert.equal((await h.run()).mode, 'resumed');
+  assert.deepEqual(h.argsFor('get_site').map((args) => args.include_mcp_connection), [false, false, true]);
+  assert.equal(h.argsFor('create_site').length, 0);
+});
+
+for (const restart of [false, true]) {
+  test('address discovery and final release use one Site ' + (restart ? 'across a restart' : 'in one run'), async () => {
+    const h = host({ addressUnknown: true });
+    if (restart) {
+      const execute = h.tools.exec_command;
+      h.tools.exec_command = (args) => args.cmd.includes("'prepare'") && h.state.site?.current_live_url
+        ? { exit_code: 1 } : execute(args);
+      await assert.rejects(h.run(), /prepare failed/);
+      assert.equal(h.state.site.current_live_url, origin);
+      assert.equal(h.state.site.latest_version_number, 1);
+      assert.deepEqual(h.argsFor('save_version_and_deploy_private'), [addressRelease]);
+      assert.ok(h.argsFor('get_site').every((args) => args.include_mcp_connection === false));
+      h.tools.exec_command = execute;
+    }
+    const result = await h.run();
+    assert.equal(result.mode, restart ? 'resumed' : 'installed');
+    assert.equal(result.version, 2);
+    assert.equal(result.deployment_id, 'd2');
+    assert.equal(result.mcp, origin + '/mcp');
+    const lookups = h.argsFor('get_site');
+    assert.equal(lookups.at(-1).include_mcp_connection, true);
+    assert.ok(lookups.slice(0, -1).every((args) => args.include_mcp_connection === false));
+    assert.equal((await h.run()).mode, 'existing');
+    assert.equal(h.argsFor('create_site').length, 1);
+    assert.deepEqual(h.argsFor('save_version_and_deploy_private'), [
+      addressRelease, { project_id, commit_sha, archive },
+    ]);
+  });
+}
+
+const viewer = { account_user_id: 'fixture-viewer', role: 'viewer' };
+for (const [name, extra] of [
+  ['another account', { allowed_account_user_ids: [owner.account_user_id, viewer.account_user_id], allowed_users: [owner, viewer] }],
+  ['mismatched owner ID', { allowed_account_user_ids: [viewer.account_user_id] }],
+  ['group', { allowed_groups: ['fixture-group'] }],
+  ['workspace group', { allowed_workspace_group_ids: ['fixture-workspace-group'] }],
+  ['tenant group', { allowed_tenant_group_ids: ['fixture-tenant-group'] }],
+]) {
+  test('a listed owner does not override access for ' + name, async () => {
+    const site = { ...ownerSite, access_mode: 'custom', access_policy: { ...ownerPolicy, ...extra } };
+    const h = host({ site });
+    await assert.rejects(h.run(), /Owner-only/);
+    assert.deepEqual(h.argsFor('get_site'), [{ project_id, include_mcp_connection: false }]);
+    assert.equal(h.commands.length, 0);
+    assert.equal(h.inputs.length, 0);
+  });
+}
+
+test('interrupted preparation reuses the registered Site and obtains a fresh write credential', async () => {
+  const h = host();
+  const execute = h.tools.exec_command;
+  h.tools.exec_command = (args) => args.cmd.includes("'prepare'") ? { exit_code: 1 } : execute(args);
+  await assert.rejects(h.run(), /prepare failed/);
+  h.tools.exec_command = execute;
+  assert.equal((await h.run({ resumeId: project_id })).mode, 'resumed');
+  assert.equal(h.argsFor('create_site').length, 1);
+  assert.deepEqual(h.argsFor('create_source_repository_write_credential'), [{ project_id }]);
+  assert.deepEqual(h.inputs, [credential]);
+});
+
+test('split save and deploy resumes a saved version, then follows the pending deployment', async () => {
+  const h = host({ split: true });
+  const { deploy_private_site_version: deploy, get_deployment_status: poll } = h.api;
+  h.api.deploy_private_site_version = () => { throw Error('interrupted before deployment'); };
+  await assert.rejects(h.run(), /deploy_private_site_version/);
+  h.api.deploy_private_site_version = deploy;
+  h.api.get_deployment_status = () => { throw Error('poll interrupted'); };
+  await assert.rejects(h.run(), /get_deployment_status/);
+  h.api.get_deployment_status = poll;
+  assert.equal((await h.run()).mode, 'resumed');
+  assert.equal(h.argsFor('create_site').length, 1);
+  assert.equal(h.inputs.length, 1);
+  assert.deepEqual(h.argsFor('save_site_version'), [{ project_id, commit_sha, archive }]);
+  assert.deepEqual(h.argsFor('deploy_private_site_version'), Array(2).fill({ project_id, version_id: 'v1' }));
+});
+
+test('owner lookup follows pagination and never substitutes a different requested project', async () => {
+  const h = host({ site: { ...ownerSite, latest_version_number:3, current_live_url: origin, mcp_connection:{mcp_url:origin+'/mcp'} } });
+  h.api.list_sites = ({ cursor }) => cursor ? { items: [h.state.site] } : { items: [], cursor: 'next' };
+  assert.equal((await h.run()).mode, 'existing');
+  assert.deepEqual(h.argsFor('list_sites')[1], { role: 'owner', limit: 50, cursor: 'next' });
+  await assert.rejects(h.run({ resumeId: 'other' }), /not found/);
+  assert.equal(h.argsFor('create_site').length, 0);
+  assert.equal(h.commands.length, 0);
+});
+
+for (const [change, error] of [
+  [{ current_user_role: 'editor' }, /owner account/],
+  [{ access_mode: 'public' }, /Owner-only/],
+  [{ access_policy: { allowed_users: ['another'] } }, /Owner-only/],
+  [{ id: 'different' }, /identity mismatch/],
+  [{ expected_url: 'https://other.example.chatgpt.site' }, /HTTPS Site address/],
+]) {
+  test('refuses unsafe Site before preparation: ' + Object.keys(change)[0], async () => {
+    const h = host({ site: ownerSite });
+    h.api.get_site = () => ({ ...ownerSite, ...change });
+    await assert.rejects(h.run(), error);
+    assert.deepEqual(h.calls.map(([op]) => op), ['list_sites', 'get_site']);
+    assert.equal(h.commands.length, 0);
+  });
+}
+
+test('missing private input prompt prevents transmission of the source credential', async () => {
+  const h = host();
+  const execute = h.tools.exec_command;
+  h.tools.exec_command = (args) => args.tty ? { exit_code: 0, output: 'closed' } : execute(args);
+  await assert.rejects(h.run(), /Credential was not sent/);
+  assert.equal(h.inputs.length, 0);
+  assert.equal(h.argsFor('save_version_and_deploy_private').length, 0);
+});
+
+test('a sharing change during preparation blocks the private release', async () => {
+  const h = host();
+  const input = h.tools.write_stdin;
+  h.tools.write_stdin = (args) => {
+    h.state.site.access_mode = 'public';
+    return input(args);
+  };
+  await assert.rejects(h.run(), /Owner-only/);
+  assert.equal(h.argsFor('save_version_and_deploy_private').length, 0);
+});
+
+test('an earlier failed deployment is reported without publishing or building again', async () => {
+  const h = host({ site: { ...ownerSite, latest_version_number: 1 } });
+  h.state.version = { project_id, id: 'v1', deployment_id: 'd1' };
+  h.api.get_deployment_status = () => ({ project_id, id: 'd1', status: 'failed' });
+  await assert.rejects(h.run(), /prior deployment failed/);
+  assert.deepEqual(h.calls.map(([op]) => op), [
+    'list_sites', 'get_site', 'list_site_versions', 'get_deployment_status',
+  ]);
+  assert.equal(h.commands.length, 0);
+});
+
+test('a status response for a different deployment cannot finish installation', async () => {
+  const h = host();
+  h.api.get_deployment_status = () => ({ project_id, id: 'different', status: 'succeeded', url: origin });
+  await assert.rejects(h.run(), /Deployment identity mismatch/);
+  assert.equal(h.argsFor('read_database_overview').length, 0);
+});
+
+test('resuming a pending second version waits for the complete workspace and verifies MCP', async () => {
+  const h = host({addressUnknown: true});
+  const poll = h.api.get_deployment_status;
+  h.api.get_deployment_status = () => {
+    if (h.state.site.latest_version_number === 2) throw Error('network interrupted');
+    return poll();
+  };
+  await assert.rejects(h.run(), /get_deployment_status/);
+  assert.ok(h.state.site.current_live_url);
+  assert.equal(h.state.site.mcp_connection, undefined);
+  let pending = true;
+  h.api.get_deployment_status = () => {
+    if (!pending) return poll();
+    pending = false;
+    return h.state.deployment;
+  };
+  const result = await h.run();
+  assert.equal(result.mcp, origin+'/mcp');
+  assert.equal(result.mode, 'resumed');
+  assert.equal((await h.run()).mode,'existing');
+  assert.equal(h.argsFor('create_site').length, 1);
+  assert.equal(h.argsFor('save_version_and_deploy_private').length, 2);
+});

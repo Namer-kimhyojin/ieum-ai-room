@@ -745,14 +745,14 @@ export default {
         return oauthInvalid('invalid_token', 401);
       if (path.startsWith('/oauth/') || path.startsWith('/.well-known/oauth-'))
         return await oauthEndpoint(env.DB, req, u);
-      if (req.method === 'GET' && path === '/skill.zip')
+      if (req.method === 'GET' && (path === '/skill.zip' || (path==='/ieum-install.zip' && installerZip)))
         return new Response(
-          Uint8Array.from(atob(skillZip), (c) => c.charCodeAt(0)),
+          Uint8Array.from(atob(path==='/ieum-install.zip' ? installerZip : skillZip), (c) => c.charCodeAt(0)),
           {
             headers: {
               ...head,
               'Content-Type': 'application/zip',
-              'Content-Disposition': 'attachment; filename="ieum-skill.zip"',
+              'Content-Disposition': path==='/ieum-install.zip' ? 'attachment; filename="ieum-install.zip"' : 'attachment; filename="ieum-skill.zip"',
             },
           },
         );

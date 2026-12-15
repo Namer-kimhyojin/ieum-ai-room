@@ -9,7 +9,7 @@ globalThis.fetch = async () => {
   throw Error('Network calls are disabled in this fixture');
 };
 const { default: worker } = await import('../dist/server/index.js');
-const origin = 'https://ieum-ai-room.kimhj.chatgpt.site';
+const origin = 'https://ieum.example.invalid';
 const resource = origin + '/bridge';
 const client_id = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 const redirect_uri = 'https://claude.ai/api/mcp/auth_callback';

@@ -1,0 +1,56 @@
+# ChatGPT Sites에서 개인 설치 실행하기
+
+## 준비
+
+현재 계정으로 Sites를 만들고 비공개 배포할 수 있는 환경이 필요합니다. Node.js 24 이상, npm, Git, Python 3.9 이상이 필요합니다. 일반 웹 채팅만 지원하는 환경에서는 실행되지 않습니다.
+
+설치 ZIP의 `ieum-install` 디렉터리 또는 이 저장소 전체의 `skills/ieum-install` 디렉터리를 사용합니다. 원본 저장소에서는 `downloads/ieum-install.zip`도 필요합니다. 스킬이 읽기 전용 자료로만 보이면 호스트가 제공하는 해당 리소스를 파일로 복원하세요. 동봉 리소스에 접근할 수 없는 경우 이 프로젝트의 고정 버전을 임시 디렉터리에 받아도 됩니다.
+
+```sh
+work=$(mktemp -d)
+git clone --quiet --branch ieum-install-v1.0.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
+python3 -m zipfile -e "$work/ieum/downloads/ieum-install.zip" "$work/package"
+cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
+```
+
+신뢰할 수 있는 배포본의 스크립트를 검토한 뒤에만 실행하세요. ZIP을 직접 가져온 경우에도 압축을 푼 스킬 디렉터리에서 `sha256sum -c assets/SHA256SUMS`를 확인하세요. 파일 경로는 절대경로로 지정하세요. 비밀값은 로그, 파일, 셸 명령, 대화로 출력하지 마세요.
+
+## 호스트 실행
+
+Sites 네이티브 도구와 `exec_command`, `write_stdin`이 함께 제공되는 도구 실행 셀에서 실행합니다. 서버나 브라우저에 설치하는 자바스크립트가 아닙니다. 호스트가 모듈을 직접 읽을 수 있으면 `import {provision} from './scripts/provision.mjs'`로 불러옵니다. 코드 셀에서만 도구를 묶을 수 있는 경우 다음 예시를 사용하세요. `skillDir`은 위에서 확인한 경로로, `sitesDir`은 실행 환경의 Sites 전용 작업 영역으로 지정하세요. 공식 `site-workflow.mjs`가 설치된 환경에서는 `workflowPath`에 그 절대경로를 전달하세요. 제공되지 않으면 내장 Git 방식이 사용됩니다.
+
+```js
+const skillDir = '/absolute/path/to/ieum-install';
+const sitesDir = '/workspace/sites';
+const workflowPath = null;
+const quote = s => "'" + s.replaceAll("'", "'\\''") + "'";
+const src = await tools.exec_command({
+  cmd: "cat " + quote(skillDir + "/scripts/provision.mjs"), max_output_tokens: 12000
+});
+if (src.exit_code !== 0) throw Error("설치 스크립트 확인 필요");
+const provision = eval("(\n" + src.output.replace(/^export /m, "") + "\n)");
+const result = await provision({
+  tools, skillDir, sitesDir, workflowPath,
+  progress: e => {
+    if (e.stage === "registered") store("ieumInstallProject", e.project_id);
+    if (e.stage === "deploying") store("ieumInstallDeployment", e.deployment_id);
+  }
+});
+store("ieumInstallResult", result);
+text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
+  skill:result.skill,mcp:result.mcp,schema:result.schema_verified});
+```
+
+한 번에 하나의 설치만 실행하세요. 중단된 설치는 같은 계정의 소유 목록을 확인하고 위 호출에 `resumeId`로 확인한 프로젝트 ID를 지정해 이어갑니다. 호스트가 `store`를 제공하지 않으면 해당 호스트의 비공개 작업 상태를 사용하세요. 도구의 실제 이름이 다르면 호스트가 주는 동일 기능을 연결하세요. 신규 설치를 위해 유료 모델 API나 별도 OAuth 키를 만들 필요가 없습니다.
+
+## 단계별 실행과 복구
+
+도구 셀을 사용할 수 없으면 같은 흐름을 개별 네이티브 도구로 수행하세요. 입력 및 검증 조건은 `scripts/provision.mjs`를 따릅니다.
+
+1. `list_sites`로 현재 소유 목록의 모든 페이지를 확인합니다. 설명에 `[ieum-personal/v1]`이 있고 슬러그가 `ieum-personal-`과 12자리 소문자 16진수 조합인 설치를 찾습니다. 같은 이름, 비슷한 미완성 설치 또는 후보가 여러 개이면 새로 만들지 말고 소유자와 대상부터 확인합니다.
+2. 신규 설치인 경우 `python3 scripts/install.py preflight`의 결과를 확인합니다. `create_site`에는 그 title과 slug, `[ieum-personal/v1] 피클·듀엣·뮤즈·닷츠를 연결하는 독립된 개인 협업실` 설명과 `creation_intent=user_requested`를 사용합니다. ID를 즉시 기록합니다. `get_site`로 소유자, 비공개 상태와 개별 공유 없음, HTTPS 예상 주소, 대상 프로젝트를 확인합니다. 개인 협업실과 MCP가 이미 배포되어 있으면 다시 배포하지 않습니다. 게시 전에는 MCP 연결 정보 요청을 끄고 소유자 한 명만 허용된 상태인지 확인합니다. 중단된 버전은 `list_site_versions`와 `get_deployment_status`로 먼저 확인합니다.
+3. 예상 주소를 받지 못하면 `provision`은 동일 프로젝트에서 주소를 먼저 확보합니다. `--origin pending`과 별도 `-address` 작업 폴더로 준비 문구만 있는 첫 버전을 비공개 배포하고 성공 결과의 실제 주소를 사용합니다. 원격 첫 커밋이 이 스킬의 초기 파일과 일치할 때만 이어서 완성본을 올립니다. 기존 작업이나 초안을 덮어쓰지 마세요. 사이트가 하나인데 버전이 두 개 생길 수 있습니다.
+4. `python3 scripts/install.py prepare --directory "$SITE_DIR" --origin "$EXPECTED_URL" --project-id "$SITE_ID"`를 새 전용 디렉터리에 실행합니다. 생성한 소스, 테스트 통과, `DB`와 `mcp`가 포함된 매니페스트, 배포 tar를 확인합니다. 다른 디렉터리 또는 수정된 설치본을 덮어쓰지 마세요.
+5. Sites가 제공한 해당 프로젝트의 소스 자격 정보를 메모리로만 전달합니다. 공식 소스 도우미가 있으면 도우미의 비공개 stdin으로 전달합니다. 없으면 위 prepare 명령에서 `prepare`를 `push`로 바꾸고, 에코가 꺼졌다는 준비 신호가 나온 후에만 자격 정보 객체를 비공개 stdin으로 전달합니다. 안전한 입력을 지원하지 않으면 중단합니다. 반환된 커밋과 원격을 대조합니다.
+6. 소유권과 버전을 다시 확인합니다. 정확히 같은 ID, 커밋과 배포 tar로 `save_version_and_deploy_private`를 사용합니다. 분리된 도구만 제공되면 `save_site_version` 후 `deploy_private_site_version`을 사용합니다. `pending`, `building`, `publishing` 동안에만 상태를 조회합니다. 실패 원인을 확인하기 전에 중복 생성·저장하지 마세요.
+7. `succeeded`와 실제 URL을 확인하고 `get_site`의 `include_mcp_connection=true`로 해당 주소의 `/mcp`를 확인합니다. `read_database_overview`에서 DB와 업무·연결·OAuth 테이블을 검증하고 기존 업무 내용은 읽지 않습니다. 설치 실패와 권한 미확인을 구분해 보고하세요.

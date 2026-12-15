@@ -4,24 +4,16 @@
 
 ## 요청이 처리되는 경로
 
-```mermaid
-flowchart TD
-    A["협업실 소유자"] --> B["웹 API · 계정 MCP"]
-    C["비서 전용 브라우저"] --> D["승인된 역할 세션"]
-    E["원격 MCP 클라이언트"] --> F["역할별 키 또는 OAuth"]
-    B --> G["소유자와 작업 권한 확인"]
-    D --> G
-    F --> G
-    F --> T["뮤즈 시험 연결은 상태만 확인"]
-    G --> H["업무 등록 · 조회 · 제출"]
-    H --> P["병렬 처리"]
-    H --> S["순차 처리와 버전 검사"]
-    P --> J[("SQLite 업무 저장소")]
-    S --> J
-    J --> V["역할별로 허용된 결과만 응답"]
+```text
+소유자 웹 화면 · 계정 MCP ─┐
+승인된 역할별 브라우저 ────┼─ 소유자와 권한 확인 → 업무 조회·등록·제출
+역할별 키 또는 OAuth ──────┘                        ↓
+                                       병렬 처리 또는 순차 버전 확인
+                                                    ↓
+                                       D1 저장 → 허용된 결과만 응답
 ```
 
-[Worker 진입점](../worker/index.js)의 `fetch`가 정적 파일, 인증 요청, 웹 API, MCP 요청을 구분합니다. 아래 경로는 같은 업무 저장소를 사용하지만, 요청자의 역할을 결정하는 방법과 호출할 수 있는 기능이 다릅니다.
+`worker/index.js`의 `fetch`가 정적 파일, 인증 요청, 웹 API, MCP 요청을 구분합니다. 아래 경로는 같은 업무 저장소를 사용하지만, 요청자의 역할을 결정하는 방법과 호출할 수 있는 기능이 다릅니다.
 
 | 진입 경로 | 요청자 확인 | 허용 범위 |
 |---|---|---|
@@ -32,11 +24,11 @@ flowchart TD
 | `/muse/bridge` | 뮤즈 시험 OAuth | `ieum_status`만 허용 |
 | `/muse-work/bridge` | 별도로 승인한 뮤즈 업무 OAuth | 상태, 현재 볼 수 있는 업무의 목록·상세·다음 건 조회와 제출 |
 
-[역할별 MCP 처리](../worker/bridge.js)의 `roleTools`가 도구 목록을 만들고 `invokeRole`이 입력과 권한을 검사합니다. [듀엣 인증](../worker/oauth.js)은 등록된 클라이언트 정보와 콜백을 검증합니다. [뮤즈 인증](../worker/muse.js)은 시험과 업무의 발급자, 클라이언트 등록, 승인 및 토큰을 분리합니다. 시험 연결을 승인해도 업무에 접근할 수 없습니다.
+`worker/bridge.js`의 `roleTools`가 도구 목록을 만들고 `invokeRole`이 입력과 권한을 검사합니다. `worker/oauth.js`는 등록된 클라이언트 정보와 콜백을 검증합니다. `worker/muse.js`는 시험과 업무의 발급자, 클라이언트 등록, 승인 및 토큰을 분리합니다. 시험 연결을 승인해도 업무에 접근할 수 없습니다.
 
 ## 데이터 모델
 
-[Drizzle 스키마](../db/schema.ts)가 테이블과 인덱스를 정의하고 [번호순 SQL 마이그레이션](../drizzle/)이 변경 사항을 적용합니다. Worker는 바인딩한 SQL 매개변수로 조회하고 저장합니다.
+테이블과 인덱스는 `db/schema.ts`에 정의합니다. `drizzle/`의 SQL 파일을 번호순으로 적용해 스키마를 변경합니다. Worker는 바인딩한 SQL 매개변수로 조회하고 저장합니다.
 
 | 테이블 | 저장하는 정보와 제약 |
 |---|---|
@@ -53,7 +45,7 @@ flowchart TD
 
 ### 1. 등록과 배정
 
-소유자나 피클이 `ieum_create` 또는 웹의 업무 등록 경로로 제목·원문·요청 번호를 보냅니다. 담당은 `roles`로 지정하거나 `auto_assign`을 켜서 정합니다. [공통 추천 규칙](../shared/classify.js)은 제목에서 먼저 단서를 찾고, 단서가 없을 때만 원문을 검사합니다. 둘 다 일치하지 않으면 듀엣을 배정합니다.
+소유자나 피클이 `ieum_create` 또는 웹의 업무 등록 경로로 제목·원문·요청 번호를 보냅니다. 담당은 `roles`로 지정하거나 `auto_assign`을 켜서 정합니다. `shared/classify.js`는 제목에서 먼저 단서를 찾고, 단서가 없을 때만 원문을 검사합니다. 둘 다 일치하지 않으면 듀엣을 배정합니다.
 
 `create`는 같은 소유자가 같은 요청 번호로 등록을 재시도하면 기존 행을 조회합니다. 제목, 원문, 배정 역할, 순차 여부와 순차 지연 기준이 일치하면 기존 번호를 돌려줍니다. 조건이 다르면 충돌로 처리하므로 새 업무에 이전 요청 번호를 재사용하지 마세요.
 
@@ -65,7 +57,7 @@ flowchart TD
 
 ### 2. 조회와 전달 범위
 
-[워크플로 처리](../worker/workflow.js)의 `findNext`는 아직 완료되지 않은 자동 협업 중 현재 역할이 처리할 수 있는 가장 오래된 한 건을 고릅니다. 처리할 건이 없으면 `job`은 `null`입니다. 피클은 이때 `waiting`에서 중단·지연된 업무를 우선 확인할 수 있습니다.
+`worker/workflow.js`의 `findNext`는 아직 완료되지 않은 자동 협업 중 현재 역할이 처리할 수 있는 가장 오래된 한 건을 고릅니다. 처리할 건이 없으면 `job`은 `null`입니다. 피클은 이때 `waiting`에서 중단·지연된 업무를 우선 확인할 수 있습니다.
 
 - **소유자와 피클**은 해당 협업실의 원문, 모든 담당 결과, 취합본과 최종 보고를 볼 수 있습니다. 연결 관리는 소유자에게만 허용됩니다.
 - **듀엣·뮤즈·닷츠**는 배정된 업무만 봅니다. 순차 업무는 자기 차례이거나 본인이 제출한 결과가 유효할 때만 보입니다. `visibleJob`이 행 접근을 판정하고 `present`와 `flowView`가 응답에 포함할 필드를 고릅니다.
@@ -94,15 +86,20 @@ flowchart TD
 
 ## 변경 지점과 회귀 테스트
 
-[빌드 스크립트](../scripts/build.mjs)는 [자료 생성기](../scripts/materials.py)를 실행한 뒤 웹 화면과 Worker를 묶습니다. 웹 안내와 설치 자료의 공통 문구는 [안내 데이터](../shared/guide.json)와 [역할별 문구](../ui/prompts.json)에서 관리합니다. 자료 생성기는 같은 입력으로 설치 안내서와 스킬 ZIP을 만들며, `python3 scripts/materials.py --check`로 두 산출물의 일치 여부를 확인할 수 있습니다.
+`scripts/build.mjs`는 웹 화면과 Worker를 묶습니다. 웹 안내와 앱별 문구는 `shared/guide.json`과 `ui/prompts.json`에서 관리합니다. 빌드 중 두 종류의 스킬을 서로 다른 경로로 생성합니다.
+
+- `scripts/materials.py`가 사용 안내서와 사용 스킬 `ui/skill.zip`을 생성합니다. `python3 scripts/materials.py --check`로 원본과 일치하는지 확인합니다.
+- `scripts/package-installer.py`가 설치 지침과 소스를 담은 `downloads/ieum-install.zip`을 생성합니다. 개인 설치본에서는 이 단계를 건너뜁니다. 저장소에서 `python3 scripts/package-installer.py --check`로 확인합니다.
 
 테스트는 빌드된 Worker를 불러와 메모리 SQLite에 마이그레이션을 적용합니다. 소스 변경 뒤에는 `npm run build`를 먼저 실행하고 `npm test`로 전체 동작을 확인하세요. 순차 처리만 확인할 때는 `node --test test/workflow.test.mjs`를 사용합니다.
 
 | 변경한 영역 | 먼저 살펴볼 테스트 |
 |---|---|
-| 웹 화면, 세션, 기본 업무, 역할별 도구 | [ieum.test.mjs](../test/ieum.test.mjs)에서 계정 분리, 브라우저 승인, 키 교체, 병렬 취합, 안내 자료 일치를 검사합니다. |
-| 단계 전환과 전달 자료 | [workflow.test.mjs](../test/workflow.test.mjs)에서 순서, 역할별 공개 범위, 반려, 재시도 시각과 동시 제출을 검사합니다. |
-| 듀엣 인증 | [duet-oauth.test.mjs](../test/duet-oauth.test.mjs)에서 승인 주체, PKCE, 토큰 갱신·재사용 차단과 연결 해제를 검사합니다. |
-| 뮤즈 시험·업무 권한 | [muse-trial.test.mjs](../test/muse-trial.test.mjs)에서 등록과 콜백, 두 연결의 분리, 초안 승인 조건과 해제 범위를 검사합니다. |
+| 웹 화면, 세션, 기본 업무, 역할별 도구 | `test/ieum.test.mjs`에서 계정 분리, 브라우저 승인, 키 교체, 병렬 취합, 안내 자료 일치를 검사합니다. |
+| 단계 전환과 전달 자료 | `test/workflow.test.mjs`에서 순서, 역할별 공개 범위, 반려, 재시도 시각과 동시 제출을 검사합니다. |
+| 듀엣 인증 | `test/duet-oauth.test.mjs`에서 승인 주체, PKCE, 토큰 갱신·재사용 차단과 연결 해제를 검사합니다. |
+| 뮤즈 시험·업무 권한 | `test/muse-trial.test.mjs`에서 등록과 콜백, 두 연결의 분리, 초안 승인 조건과 해제 범위를 검사합니다. |
 
 이 테스트는 서버의 요청 처리와 저장 결과를 검증합니다. 외부 앱에서 예약이 실제로 실행됐는지는 해당 앱의 실행 기록과 이음의 단계 이력을 함께 대조해야 합니다.
+
+[첫 업무 실습](user-guide.md) · [문제 해결](troubleshooting.md) · [개발과 운영](development.md)

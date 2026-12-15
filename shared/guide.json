@@ -25,7 +25,7 @@
       "purpose": "기획과 준비 사항 정리",
       "method": "Claude OAuth 2.1",
       "steps": [
-        "Claude의 맞춤 커넥터에서 이음을 추가하고 서버 주소로 https://ieum-ai-room.kimhj.chatgpt.site/bridge 를 입력하세요.",
+        "Claude의 맞춤 커넥터에서 이음을 추가하고 서버 주소로 https://ieum.example.invalid/bridge 를 입력하세요.",
         "인증은 OAuth, 클라이언트는 ‘Claude의 OAuth 클라이언트(CIMD)’를 선택하세요. 직접 키를 입력할 필요가 없습니다.",
         "이음에서 본인 계정과 ‘Claude · 듀엣’을 확인하고 ‘듀엣 연결 승인’을 누르세요. 이미 승인했다면 연결 확인 문구만 보내세요."
       ],
@@ -36,7 +36,7 @@
       "purpose": "문안 작성과 사용자 승인",
       "method": "업무용 OAuth 2.1",
       "steps": [
-        "‘이음 뮤즈 업무’ 커넥터에 https://ieum-ai-room.kimhj.chatgpt.site/muse-work/bridge 를 등록하세요. 클라이언트 ID를 물으면 ieum-muse-work 를 입력하세요.",
+        "‘이음 뮤즈 업무’ 커넥터에 https://ieum.example.invalid/muse-work/bridge 를 등록하세요. 클라이언트 ID를 물으면 ieum-muse-work 를 입력하세요.",
         "본인 계정과 돌아갈 도메인 agent.meta.ai 를 확인하고 ‘뮤즈 업무 연결 승인’을 누르세요. 공개 ID 방식에서 비밀값이나 API 키를 요구하면 중단하세요.",
         "뮤즈는 배정받은 업무를 조회합니다. 자동 협업에서는 제출할 초안과 전달할 부분을 직접 검토하세요. 수정본을 포함해 문안마다 본인 승인이 필요합니다. 일반 업무는 뮤즈가 읽고 관리자가 검토 후 등록합니다."
       ],
@@ -176,7 +176,7 @@
   "key": "원격 MCP와 보안 헤더를 지원하는 앱에서 전용 키를 사용할 때만 설정하세요. ‘연결 관리 → 해당 역할 → MCP 설정’에서 발급하고 Streamable HTTP 주소에 /bridge를 사용하세요. 앱 보안 설정의 Bearer 또는 X-Ieum-Key 중 한 곳에만 입력하세요. 교체하면 이전 키는 무효가 됩니다.",
   "exercise": "‘연습 01 · 시민 강연’은 전용 브라우저로 피클이 등록하고 듀엣과 닷츠가 각자 제출한 뒤 피클이 보고하는 기본 협업 예시입니다. ‘연습 02 · 홍보 문안’은 관리자가 그 제목으로 원문을 직접 등록하고 뮤즈만 배정하는 일반 업무 예시입니다. 순차 협업은 두 경우 모두 끄세요. 연습 문구를 앱에 보내면 실제 업무함을 사용합니다.",
   "run": "‘한 건 실행’은 현재 처리할 수 있는 자동 협업 중 가장 오래된 한 건을 불러옵니다. 실제 결과를 저장하거나 업무를 반려·중단할 수 있습니다. 다른 건이 먼저 대기 중이라면 해당 앱에 원하는 번호를 명시하고, 번호가 다르면 중단하도록 요청하세요.",
-  "trial": "선택 사항입니다. https://ieum-ai-room.kimhj.chatgpt.site/muse/bridge 에서 공개 ID ieum-muse-status 를 사용합니다. 돌아갈 곳 agent.meta.ai 와 본인 계정을 확인하고 ‘뮤즈 상태 조회 승인’을 누르세요. ieum_status만 사용할 수 있습니다.",
+  "trial": "선택 사항입니다. https://ieum.example.invalid/muse/bridge 에서 공개 ID ieum-muse-status 를 사용합니다. 돌아갈 곳 agent.meta.ai 와 본인 계정을 확인하고 ‘뮤즈 상태 조회 승인’을 누르세요. ieum_status만 사용할 수 있습니다.",
   "roleLabels": {
     "checkMcp": "연결 확인",
     "oauthWork": "업무 연결 요청",

@@ -9,7 +9,7 @@ globalThis.fetch = async () => {
   throw Error('Network disabled in the Muse fixture');
 };
 const { default: worker } = await import('../dist/server/index.js');
-const origin = 'https://ieum-ai-room.kimhj.chatgpt.site';
+const origin = 'https://ieum.example.invalid';
 const trial = {
   path: '/muse',
   scope: 'ieum.muse.status',

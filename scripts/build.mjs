@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+const personal = fs.existsSync('ieum-install.json');
+const hosting = JSON.parse(fs.readFileSync('.openai/hosting.json', 'utf8'));
+if (personal) {
+  const config = JSON.parse(fs.readFileSync('ieum-install.json', 'utf8'));
+  assert.equal(config.project_id,hosting.project_id);
+  assert.equal(config.kind,'ieum-personal/v1');
+  assert.equal(new URL(config.origin).origin,config.origin);
+  assert.ok(fs.readFileSync('worker/oauth.js','utf8').includes("'"+config.origin+"'"));
+} else {
+  execFileSync('python3',['scripts/package-installer.py'],{stdio:'inherit'});
+}
 execFileSync('python3', ['scripts/materials.py'], { stdio: 'inherit' });
 const read = (p) => fs.readFileSync(p, 'utf8');
 const dir = 'dist/server';
@@ -27,7 +38,7 @@ assert(
 );
 const classifier = read('shared/classify.js') + '\n';
 const js =
-  classifier +
+  'const PERSONAL_INSTALL = '+JSON.stringify(personal)+';\n'+classifier +
   'const GUIDE = ' +
   JSON.stringify(guide) +
   ';\nconst PROMPTS = ' +
@@ -41,6 +52,7 @@ const assets = {
 };
 for (const url of ['/', '/room', '/guide', '/agent', '/demo']) assets[url] = ['text/html', page];
 const result =
+  'const installerZip=' + JSON.stringify(personal ? null : fs.readFileSync('downloads/ieum-install.zip').toString('base64')) + ';\n' +
   'const assets=' +
   JSON.stringify(assets) +
   ';\nconst prompts=' +

@@ -967,7 +967,7 @@ test('Muse trial guide and controls distinguish consent, success and renewal fro
   await ui.click('museoauthsetup', 'muse');
   const guide = await viewModel('/guide#muse');
   for (const html of [ui.html('#modal'), guide.html('#prompts')]) {
-    assert.match(html, /ieum-ai-room\.kimhj\.chatgpt\.site\/muse\/bridge/);
+    assert.ok(html.includes('https://ieum.example.invalid/muse/bridge'));
     assert.match(html, /기존 custom\.ieum과 API 키는 변경하지 마/);
     assert.match(html, /PKCE S256/);
     assert.match(html, /id="muse-trial-client-id">ieum-muse-status</);
@@ -1151,7 +1151,7 @@ test('Public navigation, role copy targets and the downloaded manual stay in syn
     ]) {
       if (!p[key]) continue;
       assert.ok(current.includes(esc(p[key])), role + '/' + key);
-      assert.ok(doc.includes(p[key]), 'Manual ' + role + '/' + key);
+      assert.ok(doc.replaceAll('{내 협업실 주소}', 'https://ieum.example.invalid').includes(p[key]), 'Manual ' + role + '/' + key);
     }
     assert.ok(p.scheduleMcp.includes('매일 ' + guide.schedule.find((row) => row[0] === role)[1]));
     assert.equal((p.entry.match(/\[요청 링크\]/g) || []).length, 1);

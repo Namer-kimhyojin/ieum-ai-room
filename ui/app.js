@@ -1,5 +1,6 @@
 'use strict';
 const DEMO = location.pathname === '/demo';
+const personalSite = typeof PERSONAL_INSTALL !== 'undefined' && PERSONAL_INSTALL;
 const agentView = location.pathname === '/agent';
 const roomLogin =
   '/signin-with-chatgpt?return_to=' +
@@ -1090,7 +1091,7 @@ function connectRow(title, desc, actions, style = '') {
 function dotsLink() {
   return '<a href="https://chatgpt.com/dots" target="_blank" rel="noopener noreferrer" class="dots-link">닷츠 열기</a>';
 }
-const duetBridge = 'https://ieum-ai-room.kimhj.chatgpt.site/bridge';
+const duetBridge = 'https://ieum.example.invalid/bridge';
 function claudeSettings() {
   return '<a class="dots-link" href="https://claude.ai/customize/connectors" target="_blank" rel="noopener noreferrer">Claude 커넥터 열기</a>';
 }
@@ -1134,7 +1135,7 @@ function duetOAuthDialog() {
       `<div class="mcp-body"><div class="row"><b>연결 확인</b>${action('문구 복사', 'clip', 'copy', 'light', 'data-target="duet-check"')}</div><div class="prose" id="duet-check">${h(PROMPTS.duet.checkMcp)}</div></div>`,
   );
 }
-const museWorkBridge = 'https://ieum-ai-room.kimhj.chatgpt.site/muse-work/bridge';
+const museWorkBridge = 'https://ieum.example.invalid/muse-work/bridge';
 const museWorkClientId = 'ieum-muse-work';
 function museWorkInstructions() {
   return `<div class="muse-work-start">
@@ -1194,7 +1195,7 @@ function museWorkLabel(a) {
   if (work?.authorized_at && !hasPath(a)) return '업무 OAuth 호출 대기';
   return '';
 }
-const museTrialBridge = 'https://ieum-ai-room.kimhj.chatgpt.site/muse/bridge';
+const museTrialBridge = 'https://ieum.example.invalid/muse/bridge';
 const museTrialClientId = 'ieum-muse-status';
 function museTrialInstructions() {
   return `<div class="muse-trial-start">
@@ -1852,6 +1853,7 @@ async function click(btn) {
       try {
         await navigator.clipboard.writeText(txt);
         if (modal.open) btn.textContent = '복사됨';
+        else if (target === 'install-request') toast('설치 요청을 복사했습니다. 설치 스킬을 가져온 대화에 붙여 넣으세요.');
         else toast(target === 'dots-probe' ? '닷츠 대화에 붙여 넣어 주세요.' : '문구를 복사했습니다.');
       } catch {
         const selection = $('#' + target);
@@ -2194,7 +2196,7 @@ function guideLinks(prefix = '') {
     ['workflow', '업무 방식'],
     ['schedule', '예약 실행'],
     ['help', '문제 해결'],
-    ['download', '스킬·안내서'],
+    ['download', personalSite ? '사용 스킬·안내서' : '설치·사용 스킬'],
   ];
   return (
     '<div class="guide-links" aria-label="사용 안내 바로가기">' +
@@ -2204,6 +2206,33 @@ function guideLinks(prefix = '') {
 }
 function guideList(lines) {
   return '<ol>' + lines.map((s) => '<li>' + h(s) + '</li>').join('') + '</ol>';
+}
+function skillDownloads(home = false) {
+  const request = '$ieum-install 내 ChatGPT 계정에 독립된 이음 AI 협업실을 설치해 줘.';
+  const install = personalSite
+    ? `<div class="skill-intro">
+        <h2>${icon('check')} 내 계정에 독립된 이음이 설치되었습니다</h2>
+        <p>이 협업실에는 전용 업무함과 D1 데이터베이스가 있습니다. 이 사이트의 ChatGPT 계정용 MCP 경로는 <code>/mcp</code>, 외부 앱의 역할별 키 연결 경로는 <code>/bridge</code>입니다.</p>
+        <div class="skill-actions"><a class="cta" href="/room">내 협업실 열기</a><a class="inline-link" href="/guide#connect">앱별 연결 안내 →</a></div>
+      </div>`
+    : `<div class="skill-intro">
+        <h2>내 계정에 독립된 이음 설치하기</h2>
+        <p>설치 스킬은 내 ChatGPT 계정에 새 사이트와 전용 D1 데이터베이스, MCP 도구를 만듭니다. 새 사이트는 기본 비공개입니다.</p>
+        <p>Sites 생성 권한이 필요합니다. 스킬 가져오기와 코드 실행을 지원하는 환경에서 설치 스킬 ZIP을 가져온 뒤 아래 요청을 보내세요.</p>
+        <div class="skill-actions"><a class="cta" href="/ieum-install.zip" download>설치 스킬 받기 · ZIP</a><a class="inline-link" href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/installation.md" target="_blank" rel="noopener noreferrer">GitHub 설치 가이드 ↗</a></div>
+        <div class="install-command"><code id="install-request">${h(request)}</code>${action('설치 요청 문구 복사', 'clip', 'copy', 'light', 'data-target="install-request"')}</div>
+      </div>`;
+  return `<section class="skill-downloads panel${home ? ' home-skills' : ' guide-block'}" id="download">
+    ${install}
+    <div class="skill-usage">
+      <h2>이 협업실에서 사용할 스킬</h2>
+      <p>사용 스킬은 이 사이트에서 업무를 등록하고 결과를 확인하는 방법을 안내합니다. 웹에서는 스킬 없이도 이용할 수 있습니다.</p>
+      <div class="skill-actions"><a class="secondary" href="/skill.zip" download>사용 스킬 받기 · ZIP</a>
+      ${home ? '<a class="inline-link" href="/guide#download">스킬 사용 안내 →</a>' : '<a class="inline-link" href="/setup.md" download>전체 안내서 받기 · MD</a>'}</div>
+      ${home ? '' : '<details class="skill-help"><summary>사용 스킬과 ChatGPT 도구 연결 방법</summary>' + guideList(GUIDE.install) + '</details>'}
+    </div>
+    <div class="skill-limits">${icon('lock')}<span>비공개 사이트에서는 외부 앱의 접속이 제한될 수 있습니다. 앱별 연결 승인과 예약은 각 앱에서 따로 설정하세요.</span></div>
+  </section>`;
 }
 function guidePage() {
   const g = GUIDE;
@@ -2237,15 +2266,14 @@ function guidePage() {
  <div id="bridge-url" class="token">${h(location.origin)}/bridge</div>${action('주소 복사', 'copy', 'copy', 'light', 'data-target="bridge-url"')}</details>
  <details class="guide-more panel"><summary>전용 브라우저 연결과 연습 예시</summary><p>${h(g.browser)}</p><p>${h(g.exercise)}</p>
  <a class="inline-link" href="/room#agents">연결 관리 열기</a></details></section>
- <section class="panel steps guide-block" id="download"><h2>스킬과 전체 안내서</h2>
- ${guideList(g.install)}
- <div class="buttons"><a class="cta" href="/skill.zip" download>이음 스킬 받기 · ZIP</a><a class="secondary" href="/setup.md" download>전체 안내서 받기 · MD</a></div>
- <small>스킬에는 설치 지침과 전체 안내서가 포함됩니다. 안내서만 받으면 텍스트 편집기에서도 앱별 문구를 복사할 수 있습니다.</small></section>
+ ${skillDownloads()}
  <a href="#connect" class="inline-link">앱별 연결로 돌아가기 ↑</a>
  ${publicPrivacy()}
  </main>`;
 }
 function publicPrivacy() {
+  if (personalSite)
+    return `<div class="note">${icon('lock')}<p>사이트의 공유 설정과 각 비서의 권한을 확인하세요. 피클은 협업실의 전체 업무를 볼 수 있습니다. 다른 비서에게는 필요한 자료만 공유하세요.</p></div>`;
   return `<div class="note">${icon('lock')}<p>${h(GUIDE.privacy)}</p></div>`;
 }
 function publicPage() {
@@ -2271,10 +2299,10 @@ function publicPage() {
   root.innerHTML =
     top +
     `<main class="wrap public-home"><section class="front">
- <div class="intro"><div class="eyebrow">${icon('logo')} 이음 AI 협업실</div><h1>피클에게 맡기고<br><span>이음에서 확인하세요.</span></h1>
+ <div class="intro"><div class="eyebrow">${icon('logo')} 이음 AI 협업실${personalSite ? ' · 독립 설치 완료' : ''}</div><h1>피클에게 맡기고<br><span>이음에서 확인하세요.</span></h1>
  <p>듀엣이 기획하고 뮤즈가 초안을 쓰면 닷츠가 사실을 검토합니다. 함께 검토할 비서를 고르고, 피클의 최종 보고까지 한곳에서 확인하세요.</p>
  <div class="buttons"><a href="/room" class="cta">내 협업실 열기</a><a href="/demo" class="secondary">예시로 체험하기</a></div>
- <a href="/guide#workflow" class="crumb">순차 협업과 반려 방법 보기 →</a></div>
+ <div class="home-shortcuts"><a href="#download" class="crumb">${personalSite ? '내 사용 스킬 받기' : '독립 설치 스킬 받기'} ↓</a><a href="/guide#workflow" class="crumb">순차 협업과 반려 방법 보기 →</a></div></div>
  <div class="paper-stack"><div class="sheet"><div class="row"><div class="meta">${avatar('pickle')}<b>피클 · 최종 보고</b></div><span class="tag">순차 협업 예시</span></div>
  <h2>시민 강연 안내문 검토</h2><div class="row progress"><progress aria-label="결과 제출 수" max="3" value="3"></progress><b>3 / 3</b></div>
  ${[
@@ -2288,6 +2316,7 @@ function publicPage() {
    )
    .join('')}
  <details class="sample-report"><summary>피클 최종 보고 예시</summary><p>1월 14일 오후 2시 가온홀 2층에서 무료 강연을 엽니다. 전단의 시작 시각을 오후 3시에서 2시로, 정원을 50명에서 40명으로 수정하세요. 접수 링크는 확정 후 추가합니다.</p></details></div></div></section>
+ ${skillDownloads(true)}
  <section class="ways"><h2>앱별 연결과 설정 문구</h2><p>앱을 선택해 연결 방법과 사용할 문구를 확인하세요. 뮤즈의 문안은 제출할 때마다 직접 승인합니다.</p>
  <div class="cards">${labels.map((k) => `<a href="/guide#${k}">${avatar(k)}<span><b>${names[k]}</b><small>${h(GUIDE.roles[k].method)}</small></span></a>`).join('')}</div>
  <p>${h(GUIDE.intro)}</p>${guideLinks('/guide')}</section>${publicPrivacy()}</main>` +

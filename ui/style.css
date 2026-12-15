@@ -2959,3 +2959,112 @@ dialog .actions {
     text-align: center;
   }
 }
+
+/* Independent installation and the skill for this room */
+.home-shortcuts,
+.skill-actions,
+.install-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+.skill-downloads {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  overflow: hidden;
+  scroll-margin-top: 24px;
+}
+.home-skills {
+  margin-bottom: 32px;
+}
+.skill-intro,
+.skill-usage {
+  min-width: 0;
+  padding: 24px;
+}
+.skill-intro {
+  background: #f2f3ff;
+  border-right: 1px solid var(--line);
+}
+.skill-downloads h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.26rem;
+  line-height: 1.4;
+  margin: 0 0 12px;
+}
+.skill-downloads p {
+  margin: 8px 0;
+  color: #46546b;
+  line-height: 1.7;
+}
+.skill-actions {
+  margin-top: 18px;
+  font-size: 0.93rem;
+}
+.skill-actions :is(.cta, .secondary) {
+  padding: 10px 16px;
+  font-size: 0.95rem;
+}
+.install-command {
+  margin-top: 16px;
+  padding: 12px;
+  gap: 10px;
+  background: white;
+  border-radius: 10px;
+  border: 1px solid #daddf5;
+}
+.install-command code {
+  flex: 1 1 255px;
+  user-select: all;
+  font: inherit;
+  font-size: 0.94rem;
+}
+.skill-help {
+  margin-top: 18px;
+  font-size: 0.95rem;
+}
+.skill-help summary {
+  font-weight: 650;
+  color: var(--primary);
+}
+.skill-help ol {
+  padding-left: 22px;
+  margin-bottom: 0;
+}
+.skill-help li + li {
+  margin-top: 10px;
+}
+.skill-limits {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 14px 24px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.91rem;
+}
+.skill-limits svg,
+.skill-downloads h2 svg {
+  flex-shrink: 0;
+  color: var(--primary);
+}
+@media (max-width: 820px) {
+  .skill-downloads {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .skill-intro,
+  .skill-usage {
+    padding: 20px 16px;
+  }
+  .skill-intro {
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .skill-limits {
+    padding-inline: 16px;
+  }
+}

@@ -2,7 +2,7 @@
 // provider. Sign-in and the site-scoped owner ID are always provided by Sites.
 // Pin one reviewed client document and its callback. Never resolve an arbitrary
 // client_id URL or reflect a supplied redirect target.
-const oauthIssuer = 'https://ieum-ai-room.kimhj.chatgpt.site';
+const oauthIssuer = 'https://ieum.example.invalid';
 const duetResource = oauthIssuer + '/bridge';
 const duetClient = claudeDocument.client_id;
 const duetCallback = claudeDocument.redirect_uris[0];

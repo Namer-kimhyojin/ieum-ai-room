@@ -5,21 +5,23 @@ description: "이음 AI 협업실에서 피클·듀엣·뮤즈·닷츠 연결과
 
 # 이음 AI 협업실
 
-사용자의 언어로 답하고 요청한 역할과 업무 범위 안에서만 처리하세요. 설치·연결·사용법 안내만 요청받으면 업무를 열거나 제출하거나 예약하지 마세요. 계정 플러그인에서 설정 확인을 요청받으면 `ieum_setup`에 해당 역할을 지정하세요. 앱별 설정과 복사용 문구는 [설치 및 사용 안내](references/setup.md)에서 필요한 부분을 읽고, 단계와 예약은 [순차 협업 안내](https://ieum-ai-room.kimhj.chatgpt.site/guide#workflow)를 참고하세요.
+사용자의 언어로 답하고 요청한 역할과 업무 범위 안에서만 처리하세요. 설치·연결·사용법 안내만 요청받으면 업무를 열거나 제출하거나 예약하지 마세요. 계정 플러그인에서 설정 확인을 요청받으면 `ieum_setup`에 해당 역할을 지정하세요. 앱별 설정과 복사용 문구는 [설치 및 사용 안내](references/setup.md)에서 필요한 부분을 읽고, 단계와 예약은 같은 안내서의 순차 협업 항목를 참고하세요.
+
+이 사용 스킬은 설치된 협업실 전용입니다. 독립 설치 요청에는 `$ieum-install`을 사용하세요. 서버 주소가 `.invalid`로 끝나면 이 문서는 배포용 서식입니다. 업무 도구를 호출하지 말고 설치를 먼저 안내하세요.
 
 ## 로그인과 연결 확인
 
-[이음 홈](https://ieum-ai-room.kimhj.chatgpt.site/)은 공개되어 있고 협업실은 소유자의 ChatGPT 계정별로 분리됩니다. 로그인과 [연결 관리](https://ieum-ai-room.kimhj.chatgpt.site/room#agents)의 승인은 소유자가 직접 합니다. 스킬 설치, 플러그인 연결, 역할별 권한 승인과 반복 예약은 각각 별도입니다. 이음은 별도 모델 API 키를 요구하지 않습니다. 앱별 구독·사용량·승인 조건은 적용됩니다.
+이음 홈은 공개되어 있고 협업실은 소유자의 ChatGPT 계정별로 분리됩니다. 로그인과 연결 관리(`/room#agents`)의 승인은 소유자가 직접 합니다. 스킬 설치, 플러그인 연결, 역할별 권한 승인과 반복 예약은 각각 별도입니다. 이음은 별도 모델 API 키를 요구하지 않습니다. 앱별 구독·사용량·승인 조건은 적용됩니다.
 
-- **피클**은 전용 브라우저로 소유자가 보낸 역할별 링크를 열어 연결을 요청합니다. 소유자가 15분 안에 역할과 6자리 확인 번호를 대조해 승인하면 같은 브라우저에서 [비서 입장](https://ieum-ai-room.kimhj.chatgpt.site/agent)을 사용하세요. 새 브라우저를 승인하면 해당 역할의 이전 연결이 종료됩니다. 쿠키 삭제나 로그아웃 후에는 다시 연결하세요.
-- **듀엣**은 [Claude 맞춤 커넥터](https://claude.ai/customize/connectors)에 `https://ieum-ai-room.kimhj.chatgpt.site/bridge`를 등록합니다. OAuth와 Claude의 공개 클라이언트(CIMD)를 선택하세요. 돌아갈 도메인은 `claude.ai`, 권한은 `ieum.duet`입니다. 승인 후 `ieum_status`에서 `duet`·`MCP`·`OAuth 2.1`을 확인하세요.
+- **피클**은 전용 브라우저로 소유자가 보낸 역할별 링크를 열어 연결을 요청합니다. 소유자가 15분 안에 역할과 6자리 확인 번호를 대조해 승인하면 같은 브라우저에서 비서 입장(`/agent`)을 사용하세요. 새 브라우저를 승인하면 해당 역할의 이전 연결이 종료됩니다. 쿠키 삭제나 로그아웃 후에는 다시 연결하세요.
+- **듀엣**은 Claude 맞춤 커넥터에 `https://ieum.example.invalid/bridge`를 등록합니다. OAuth와 Claude의 공개 클라이언트(CIMD)를 선택하세요. 돌아갈 도메인은 `claude.ai`, 권한은 `ieum.duet`입니다. 승인 후 `ieum_status`에서 `duet`·`MCP`·`OAuth 2.1`을 확인하세요.
 - **뮤즈**는 아래 표의 목적에 맞는 연결을 사용합니다. 소유자가 뮤즈에서 직접 시작한 요청인지, 이음 계정과 돌아갈 도메인 `agent.meta.ai`가 맞는지 확인하고 승인합니다. PKCE S256을 사용하며 자동 등록이 가능하면 공개 ID 입력을 생략할 수 있습니다. `ieum_status`에서 `muse`·`MCP`·`OAuth 2.1`과 시험 여부를 확인하세요.
 - **닷츠**는 같은 ChatGPT 계정의 ‘이음 · AI 협업실’ 플러그인을 사용합니다. 별도 키나 브라우저는 필요 없습니다. 연결 시험을 요청받으면 `ieum_next_dots`를 한 번 호출해 역할이 `dots`인지와 대기 업무 유무만 알리세요. 조회 시각이 기록되며 재시도 시각이 지난 단계가 재개될 수 있습니다. 같은 계정의 기록만으로 호출한 앱이나 예약 여부를 단정하지 마세요.
 
 | 뮤즈 연결 | MCP 주소 | 공개 클라이언트 ID | 권한 및 확인 |
 |---|---|---|---|
-| 업무 | `https://ieum-ai-room.kimhj.chatgpt.site/muse-work/bridge` | `ieum-muse-work` | `trial=false`, `scope=ieum.muse.work`. 현재 볼 수 있는 배정 건수만 확인하려면 `ieum_list({count_only:true})`를 사용하세요. |
-| 상태 조회 시험 | `https://ieum-ai-room.kimhj.chatgpt.site/muse/bridge` | `ieum-muse-status` | `ieum.muse.status` 권한으로 `ieum_status`만 허용합니다. `trial=true`이면 업무 조회·제출·예약에 사용하지 마세요. |
+| 업무 | `https://ieum.example.invalid/muse-work/bridge` | `ieum-muse-work` | `trial=false`, `scope=ieum.muse.work`. 현재 볼 수 있는 배정 건수만 확인하려면 `ieum_list({count_only:true})`를 사용하세요. |
+| 상태 조회 시험 | `https://ieum.example.invalid/muse/bridge` | `ieum-muse-status` | `ieum.muse.status` 권한으로 `ieum_status`만 허용합니다. `trial=true`이면 업무 조회·제출·예약에 사용하지 마세요. |
 
 뮤즈 업무와 시험, 기존 `custom.ieum` 키, 브라우저는 각각 독립적입니다. 승인 기록과 실제 도구 호출·제출·토큰 갱신 기록을 구분하세요. 역할이나 권한이 다르면 중단하고 임의로 다른 연결로 전환하지 마세요. 전용 키를 쓰는 앱은 소유자가 `/bridge`의 인증 헤더 한 곳에만 직접 설정합니다. `/mcp`는 ChatGPT 계정 도구 전용입니다. 6자리 확인 번호는 대조용입니다. 로그인 코드·암호·키·토큰·OAuth 인증 링크는 채팅에 요청하거나 출력하지 마세요.
 
