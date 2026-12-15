@@ -225,12 +225,22 @@ test('OAuth Duet sees assigned work only and submits once through the local brid
   assert.equal(unrelated.status, 200);
   const foreign = await json(unrelated);
   assert.ok(Number.isInteger(id) && Number.isInteger(foreign.id) && id !== foreign.id);
-  assert.equal((await tool(duet, 'ieum_status')).role, 'duet');
-  assert.deepEqual(
-    (await tool(duet, 'ieum_list')).jobs.map((j) => j.id),
-    [id],
-  );
-  assert.equal((await tool(duet, 'ieum_next')).job.id, id);
+  const { skill } = await tool(duet, 'ieum_skill');
+  assert.equal(skill.role, 'duet');
+  const initialized = await json(await send('/bridge', {
+    bearer: duet,
+    data: { jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
+  }));
+  assert.ok(initialized.result.instructions.includes(skill.instructions));
+  const status = await tool(duet, 'ieum_status');
+  assert.equal(status.role, 'duet');
+  const list = await tool(duet, 'ieum_list');
+  assert.deepEqual(list.jobs.map((j) => j.id), [id]);
+  const next = await tool(duet, 'ieum_next');
+  assert.equal(next.job.id, id);
+  const assigned = await tool(duet, 'ieum_get', { id });
+  for (const response of [status, list, next, assigned]) assert.deepEqual(response.skill, skill);
+  assert.deepEqual(assigned.brief.assignments.map((a) => a.role), ['duet']);
   for (const hidden of [second.id, foreign.id]) {
     await tool(duet, 'ieum_get', { id: hidden }, true);
     await tool(duet, 'ieum_submit', { id: hidden, text: '제출 불가' }, true);

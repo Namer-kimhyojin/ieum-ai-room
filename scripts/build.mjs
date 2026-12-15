@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 const personal = fs.existsSync('ieum-install.json');
 const hosting = JSON.parse(fs.readFileSync('.openai/hosting.json', 'utf8'));
 if (personal) {
@@ -19,6 +20,21 @@ fs.mkdirSync(dir, { recursive: true });
 fs.mkdirSync('dist/.openai', { recursive: true });
 const prompts = JSON.parse(read('ui/prompts.json'));
 const guide = JSON.parse(read('shared/guide.json'));
+const { version } = JSON.parse(read('package.json'));
+const roleSkills = {};
+const skillZips = {};
+for (const role of ['pickle', 'duet', 'muse', 'dots']) {
+  const name = 'ieum-' + role;
+  const source = read('skills/' + name + '/SKILL.md');
+  const parts = /^---\nname: ([\w-]+)\ndescription: (".*")\n---\n([\s\S]+)$/.exec(source.replaceAll('\r\n', '\n'));
+  assert.ok(parts && parts[1] === name, 'Invalid skill header for ' + name);
+  const summary = JSON.parse(parts[2]);
+  const instructions = parts[3].trim().replace(/^#{1,6} +/gm, '');
+  assert.ok(summary.trim() && summary.length <= 90 && instructions, 'Invalid skill content for ' + name);
+  const revision = createHash('sha256').update(source).update(version).digest('hex').slice(0, 12);
+  roleSkills[role] = { role, name, version, revision, summary, instructions };
+  skillZips['/skills/' + name + '.zip'] = fs.readFileSync('downloads/' + name + '.zip').toString('base64');
+}
 const page = read('ui/index.html').replace(
   '<!-- page-description -->',
   '<meta name="description" content="' +
@@ -59,11 +75,17 @@ const result =
   JSON.stringify(prompts) +
   ';\nconst skillZip=' +
   JSON.stringify(fs.readFileSync('ui/skill.zip').toString('base64')) +
+  ';\nconst roleSkills=' +
+  JSON.stringify(roleSkills) +
+  ';\nconst skillZips=' +
+  JSON.stringify(skillZips) +
   ';\n' +
   classifier +
   read('worker/index.js') +
   '\n' +
   read('worker/workflow.js') +
+  '\n' +
+  read('worker/coordination.js') +
   '\n' +
   read('worker/bridge.js') +
   '\nconst claudeDocument=' +

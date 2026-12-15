@@ -18,7 +18,7 @@ function createMuseOAuth(work) {
   const codePattern = new RegExp('^' + prefix + 'k_[a-f0-9]{80}$');
   const accessPattern = new RegExp('^Bearer (' + prefix + 'a_[0-9a-f]{80})$', 'i');
   const refreshPattern = new RegExp('^' + prefix + 'r_([a-f0-9]{80})[.][a-f0-9]{80}$');
-  const workToolNames = ['ieum_status', 'ieum_list', 'ieum_get', 'ieum_next', 'ieum_submit'];
+  const workToolNames = ['ieum_skill', 'ieum_status', 'ieum_list', 'ieum_get', 'ieum_next', 'ieum_submit'];
   const workTools = work ? roleTools('muse', true).filter((t) => workToolNames.includes(t.name)) : [];
   const museMethods = ['none', 'client_secret_basic', 'client_secret_post'];
   const museProtectedPath = '/.well-known/oauth-protected-resource' + basePath + '/bridge';
@@ -443,13 +443,20 @@ function createMuseOAuth(work) {
     if (msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return failure(-32600, 'Invalid Request');
     if (msg.method.startsWith('notifications/')) return new Response(null, { status: 202, headers: head });
     if (!Object.hasOwn(msg, 'id')) return failure(-32600, 'Request id required');
-    const info = { capabilities: { tools: {} }, serverInfo: { name: musePublicClient, version: work ? '1.0.1' : '1.0.0' } };
+    const info = {
+      capabilities: { tools: {} },
+      serverInfo: { name: musePublicClient, version: work ? '1.0.1' : '1.0.0' },
+    };
     switch (msg.method) {
       case 'server/discover':
         return reply({ ...info, supportedVersions: ['2026-07-28', ...bridgeVersions] });
       case 'initialize': {
         const v = msg.params?.protocolVersion;
-        return reply({ ...info, protocolVersion: bridgeVersions.includes(v) ? v : bridgeVersions[0] });
+        return reply({
+          ...info,
+          ...(work ? { instructions: roleSkills.muse.instructions } : {}),
+          protocolVersion: bridgeVersions.includes(v) ? v : bridgeVersions[0],
+        });
       }
       case 'ping':
         return reply({});

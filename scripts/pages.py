@@ -31,6 +31,15 @@ with zipfile.ZipFile(io.BytesIO(files['downloads/ieum-install.zip'])) as archive
         body = archive.read('ieum-install/'+path)
         assert hashlib.sha256(body).hexdigest()==value
         assert not re.search(rb'https://[a-z0-9.-]+\.chatgpt(?:-team)?\.site', body)
+for role in ('pickle', 'duet', 'muse', 'dots'):
+    path = f'downloads/ieum-{role}.zip'
+    entry = f'ieum-{role}/SKILL.md'
+    files[path] = (ROOT / path).read_bytes()
+    with zipfile.ZipFile(io.BytesIO(files[path])) as archive:
+        assert archive.namelist() == [entry], path
+        body = archive.read(entry)
+        assert body == (ROOT / 'skills' / entry).read_bytes(), path
+        assert not re.search(rb'https?://|appgprj_', body, re.I), path
 
 def page(key, title, desc, body):
     links = ''.join('<a href="'+k+'.html"'+(' aria-current="page"' if k==key else '')+'>'+v[0]+'</a>' for k,v in DOCS.items())
@@ -100,4 +109,4 @@ for name,data in files.items():
     dest.parent.mkdir(parents=True,exist_ok=True)
     dest.write_bytes(data)
 assert {p.relative_to(OUT).as_posix() for p in OUT.rglob('*') if p.is_file()}==set(files)
-print(len(pages),'pages,',sum(len(i.links) for i in pages.values()),'links and assets checked, ZIP verified.')
+print(len(pages),'pages,',sum(len(i.links) for i in pages.values()),'links and assets checked, installer and role ZIPs verified.')

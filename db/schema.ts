@@ -21,8 +21,29 @@ export const jobs = sqliteTable(
     finalVia: text('final_via'),
     // Null keeps pre-existing jobs, parallel work and their access rules unchanged.
     flow: text('flow'),
+    reportRequested: integer('report_requested').notNull().default(0),
+    parentId: integer('parent_id'),
+    feedback: text('feedback'),
+    closedAt: integer('closed_at'),
   },
-  (t) => [uniqueIndex('unique_request').on(t.owner, t.request)],
+  (t) => [
+    uniqueIndex('unique_request').on(t.owner, t.request),
+    uniqueIndex('ieum_followup').on(t.owner, t.parentId),
+  ],
+);
+// A target is owner-configured. Only successful queue reads update last_check.
+export const monitor = sqliteTable(
+  'ieum_monitor',
+  {
+    owner: text('owner').notNull(),
+    role: text('role').notNull(),
+    interval: integer('interval_minutes').notNull().default(0),
+    confirmed: integer('external_confirmed').notNull().default(0),
+    configured: integer('configured_at'),
+    checked: integer('last_check'),
+    revision: text('skill_revision'),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.role] })],
 );
 export const connections = sqliteTable(
   'ieum_link',

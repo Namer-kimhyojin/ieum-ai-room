@@ -15,10 +15,12 @@ FILES = (
     'scripts/build.mjs', 'scripts/materials.py', 'shared/classify.js', 'shared/guide.json',
     'ui/index.html', 'ui/style.css', 'ui/app.js', 'ui/prompts.json',
     'skills/ieum/SKILL.md', 'skills/ieum/agents/openai.yaml',
-    'worker/index.js', 'worker/bridge.js', 'worker/muse.js', 'worker/workflow.js',
+    'skills/ieum-pickle/SKILL.md', 'skills/ieum-duet/SKILL.md',
+    'skills/ieum-muse/SKILL.md', 'skills/ieum-dots/SKILL.md',
+    'worker/index.js', 'worker/bridge.js', 'worker/muse.js', 'worker/workflow.js', 'worker/coordination.js',
     'worker/oauth.js', 'worker/claude-client.json',
     'test/duet-oauth.test.mjs', 'test/muse-trial.test.mjs', 'test/ieum.test.mjs',
-    'test/workflow.test.mjs', 'test/installation.test.mjs',
+    'test/workflow.test.mjs', 'test/coordination.test.mjs', 'test/installation.test.mjs',
 )
 SKILL_FILES = ('SKILL.md', 'agents/openai.yaml', 'scripts/install.py', 'scripts/provision.mjs',
                'references/native.md')

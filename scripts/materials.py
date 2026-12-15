@@ -11,6 +11,7 @@ BASE = 'https://ieum.example.invalid'
 GUIDE = json.loads((ROOT / 'shared/guide.json').read_text())
 PROMPTS = json.loads((ROOT / 'ui/prompts.json').read_text())
 SKILL = ROOT / 'skills/ieum'
+ROLES = ('pickle', 'duet', 'muse', 'dots')
 
 
 def manual():
@@ -39,14 +40,17 @@ def manual():
         '## 업무 등록 방식',
         '| 방식 | 등록 주체 | 진행 방법 | 다음 업무 |\n|---|---|---|---|\n' +
         '\n'.join('| ' + ' | '.join(row) + ' |' for row in g['modes']))
-    section('순차 협업과 최종 보고', g['workflow'])
+    section('업무 배정과 최종 보고', g['workflow'])
     add('### 순차 협업 예시', '피클 대화에 보내면 실제 업무함에 등록될 수 있습니다. 체험만 하려면 웹 체험판을 이용하세요.',
         '```text\n' + g['example'] + '\n```', g['run'],
         '## 백그라운드 실행', g['timing'],
         '\n'.join(f"- **{time} · {g['roles'][role]['name']}**  {description} [{name}]({url})"
                   for role, time, name, url, description in g['schedule']), g['check'], g['limits'],
         '## ChatGPT와 Codex에 설치하기', numbered(g['install']),
-        f'[스킬 ZIP]({BASE}/skill.zip) · [최신 안내서]({BASE}/setup.md)',
+        f'[사용 스킬 ZIP]({BASE}/skill.zip) · [최신 안내서]({BASE}/setup.md)',
+        '### 역할별 스킬 ZIP',
+        '이음이 접속한 비서에게 최신 지침을 제공합니다. 스킬을 따로 가져올 수 있는 앱에서만 필요한 파일을 선택하세요.',
+        ' · '.join(f"[{g['roles'][role]['name']} 스킬 ZIP]({BASE}/skills/ieum-{role}.zip)" for role in ROLES),
         '## 앱별 연결과 복사용 문구',
         '필요한 문구만 해당 앱에 한 번씩 보내세요. 이미 설정한 연결이나 예약은 중복 등록하지 마세요.')
     for role, r in g['roles'].items():
@@ -64,7 +68,7 @@ def manual():
         if role == 'muse':
             snippet(role, 'runManual')
         if role == 'pickle':
-            add('고유 제목과 검토할 자료를 바꾸고 담당과 순차 협업 여부를 지정하세요.')
+            add('제목과 원문을 바꾸세요. 담당을 생략하면 자동 배정되고 기본은 병렬 처리입니다. 순차 검토가 필요할 때만 요청하세요.')
             snippet(role, 'assign')
         snippet(role, 'runAccount' if role == 'dots' else 'runOnce')
         snippet(role, 'scheduleMcp')
@@ -85,22 +89,35 @@ def manual():
         snippet(role, 'routine')
     body = '\n\n'.join(parts) + '\n'
     if BASE.endswith('.invalid'):
+        body = body.replace(BASE + '/skills/ieum-', '../../../downloads/ieum-')
         body = re.sub(r'\[([^]]+)\]\(https://[^)]+\)', r'\1', body)
         body = body.replace(BASE, '{내 협업실 주소}')
         body = '> 저장소의 예시 문서입니다. [설치 안내](../../../docs/installation.md)를 따라 설치하면 내 주소가 적용된 문서와 사용 스킬을 받을 수 있습니다.\n\n' + body
     return body.encode()
 
 
-def contents():
-    doc = manual()
+def skill_archive(name, files):
     buf = BytesIO()
     with zipfile.ZipFile(buf, 'w') as archive:
-        for name in ('SKILL.md', 'agents/openai.yaml', 'references/setup.md'):
-            item = zipfile.ZipInfo('ieum/' + name)
+        for path, data in files.items():
+            item = zipfile.ZipInfo(name + '/' + path)
+            item.create_system = 3
             item.compress_type = zipfile.ZIP_DEFLATED
             item.external_attr = 0o100644 << 16
-            archive.writestr(item, doc if name.endswith('setup.md') else (SKILL / name).read_bytes())
-    return {SKILL / 'references/setup.md': doc, ROOT / 'ui/skill.zip': buf.getvalue()}
+            archive.writestr(item, data)
+    return buf.getvalue()
+
+
+def contents():
+    doc = manual()
+    files = {name: (SKILL / name).read_bytes() for name in ('SKILL.md', 'agents/openai.yaml')}
+    files['references/setup.md'] = doc
+    result = {SKILL / 'references/setup.md': doc, ROOT / 'ui/skill.zip': skill_archive('ieum', files)}
+    for role in ROLES:
+        name = 'ieum-' + role
+        source = (ROOT / 'skills' / name / 'SKILL.md').read_bytes()
+        result[ROOT / 'downloads' / (name + '.zip')] = skill_archive(name, {'SKILL.md': source})
+    return result
 
 
 if __name__ == '__main__':

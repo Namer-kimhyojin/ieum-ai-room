@@ -4,7 +4,7 @@
 
 ## 공개 범위와 버전
 
-현재 설치 스킬 릴리스는 **1.0.1**입니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
+현재 설치 스킬 릴리스는 **1.1.0**입니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
 
 공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. `.openai/hosting.json`의 `YOUR_SITES_PROJECT_ID`는 새 환경에서 채울 예시값입니다.
 
@@ -52,11 +52,19 @@ python3 scripts/package-installer.py --check
 
 ### 뮤즈 일반 업무의 제출 동작 확인
 
-가상 자료로 뮤즈에게 배정한 기존 일반 업무와 새 일반 업무를 각각 확인하세요. `automatic=false`인 업무는 `ieum_next`가 반환하지 않아야 합니다. 사용자가 지정한 번호로 `ieum_get({id})`을 호출해 미제출 상태를 확인한 뒤 해당 초안을 승인받습니다.
+가상 자료로 뮤즈에게 배정한 기존 일반 업무와 새 일반 업무를 각각 확인하세요. `automatic=false`인 업무는 뮤즈의 `ieum_next`가 반환하지 않아야 합니다. 사용자가 지정한 번호로 `ieum_get({id})`을 호출해 미제출 상태를 확인한 뒤 해당 초안을 승인받습니다.
 
 - 뮤즈 역할로 미배정 업무에 접근하거나 `reviewed:true` 없이 문안을 제출하면 거부돼야 합니다.
 - `ieum_submit({id,text,reviewed:true})`로 승인 문안을 제출하고 다시 조회해 `results.muse`와 문안을 비교합니다. 같은 내용의 재요청은 결과를 중복 저장하지 않고, 다른 내용으로 덮어쓰면 충돌해야 합니다.
 - 이음은 앱이 전달한 `reviewed` 값을 검증합니다. 뮤즈 대화를 조회하지 않으므로 실제 승인과 수정 후 재승인 절차는 뮤즈 대화에서도 별도로 확인하세요. 소유자의 **검토 후 등록** 경로도 확인합니다.
+
+### 역할별 지침과 보고 절차 확인
+
+1. `/room#agents`에서 네 역할을 확인하세요. 승인한 `/agent` 화면을 갱신해 `state.skill`을 확인하고, 역할별 원본·ZIP·MCP로 전달되는 지침이 같은지 대조하세요. 다른 역할로 바꿔 호출할 수 없는지, 뮤즈 시험용 연결은 상태 조회만 허용하는지 확인하세요.
+2. 피클에게 가상 자료를 맡겨 담당 자동 추천과 명시 지정, 기본 병렬과 선택한 순차 방식을 구분하세요. `receipt`에 업무 번호·담당·순서가 맞는지 확인합니다. 역할별로 `job.brief`와 공유 가능한 자료만 보이는지 검사합니다.
+3. 기존 일반 업무와 새 업무에 담당자 결과를 모두 제출하세요. 소유자와 피클의 `report`, 저장된 `final`이 유지되는지 확인하세요. 취합 요청과 취소가 해당 건의 피클 조회에만 영향을 주고 일반 업무의 `automatic` 값이 유지돼야 합니다.
+4. 피클이 `ieum_finalize`로 저장한 뒤 재조회한 `final`을 대조하세요. 이미 보고한 업무가 다음 조회에 다시 나오지 않아야 합니다. 소유자 외에는 `/api/review`나 `ieum_review`로 완료 또는 수정을 결정할 수 없어야 합니다.
+5. 별개의 보고에서 완료 확정과 수정 요청을 각각 시험하세요. 수정 요청을 반복하거나 동시에 보내도 한 보고에 새 번호가 하나만 연결돼야 합니다. 새 담당이 받는 원문과 `job.feedback`에 이전 보고와 비공개 결과가 섞이지 않는지, 새 보고에서 다시 수정을 요청할 수 있는지 확인하세요.
 
 ## 변경 위치
 
@@ -72,20 +80,22 @@ python3 scripts/package-installer.py --check
 | 설치 스킬 지침과 설치 처리 | `skills/ieum-install/SKILL.md`, `skills/ieum-install/scripts/install.py`, `skills/ieum-install/scripts/provision.mjs` |
 | 설치 스킬 배포 파일 생성 | `scripts/package-installer.py` |
 | 기존 협업실 사용 스킬과 표시 정보 | `skills/ieum/SKILL.md`, `skills/ieum/agents/openai.yaml` |
+| 앱별 지침 원본 | `skills/ieum-pickle/SKILL.md`, `skills/ieum-duet/SKILL.md`, `skills/ieum-muse/SKILL.md`, `skills/ieum-dots/SKILL.md` |
 
-### 설치 스킬과 사용 스킬 배포
+### 설치·사용·역할별 스킬 배포
 
-두 ZIP의 목적과 배포 경로를 구분하세요.
+스킬마다 목적과 배포 경로가 다릅니다.
 
 | 파일 | 원본과 용도 |
 |---|---|
 | `downloads/ieum-install.zip` | 설치 지침·실행 파일과 배포용 소스 묶음 `assets/source.json`, 검증용 `assets/SHA256SUMS`를 담습니다. 저장소와 GitHub Pages에서 같은 릴리스 파일을 제공합니다. |
+| `downloads/ieum-{role}.zip` | 역할마다 하나의 ZIP으로 배포합니다. `{role}`은 `pickle`, `duet`, `muse`, `dots`입니다. 이음에서도 `/skills/ieum-{role}.zip` 경로로 받을 수 있습니다. |
 | `ui/skill.zip` | `skills/ieum/`의 업무 지침과 안내서를 묶습니다. 개인 배포본의 `/skill.zip`과 `/setup.md`가 해당 개인 주소를 가리키는지 확인하세요. |
 
 `scripts/build.mjs`는 공개 저장소에서 설치 ZIP을 생성합니다. 개인 설치본에서는 `ieum-install.json`의 프로젝트 ID, 설치 표식, 사이트 주소를 확인하고 설치 ZIP 생성은 건너뜁니다. 두 환경 모두 `scripts/materials.py`가 안내 원본과 앱별 문구를 읽어 `skills/ieum/references/setup.md`를 만들고, 이 파일과 스킬 지침·표시 설정을 `ui/skill.zip`에 묶습니다.
 
 1. 먼저 원본 문구나 스킬 파일을 수정합니다.
-2. 공개 저장소에서 위 검증 명령으로 빌드, 테스트, 두 종류의 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 `python3 scripts/package-installer.py`를 사용합니다.
+2. 공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 `python3 scripts/package-installer.py`를 사용합니다.
 3. `git status --short`에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.
 
 ### DB 스키마 수정
@@ -120,6 +130,6 @@ npm run build
 python3 scripts/pages.py
 ```
 
-생성기는 여섯 문서를 HTML로 변환하고 문서 내부 링크, 그림 파일, 설치 ZIP의 해시와 서버 주소를 검사합니다. `dist/pages/`의 내용만 `gh-pages` 브랜치 루트에 배포합니다. 설치 ZIP은 이 저장소의 `downloads/ieum-install.zip`과 동일합니다. Pages에는 DB나 로그인 기능이 없고, 설정 문구를 복사할 때 다른 서비스로 전송하지 않습니다.
+생성기는 여섯 문서를 HTML로 변환하고 문서 내부 링크, 그림 파일, 설치 ZIP의 해시와 서버 주소를 검사합니다. `dist/pages/`의 내용만 `gh-pages` 브랜치 루트에 배포합니다. 설치 ZIP과 네 역할의 ZIP은 저장소 `downloads/`의 배포 파일과 동일해야 합니다. Pages에는 DB나 로그인 기능이 없고, 설정 문구를 복사할 때 다른 서비스로 전송하지 않습니다.
 
 Sites가 예상 주소를 곧바로 제공하지 않는 환경에서는 설치 스킬이 같은 비공개 프로젝트에서 준비 화면을 먼저 배포해 주소를 확보합니다. 그 주소로 OAuth 설정과 사용자용 스킬을 생성해 완성본을 배포합니다. 배포 버전은 두 개여도 사이트와 업무 DB는 한 개씩입니다. 재시도 때 준비 화면만 보이면 기존 사이트에서 설치 상태를 확인하세요.

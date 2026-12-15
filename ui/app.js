@@ -93,6 +93,10 @@ function flowAlert(j) {
   return j.flow.blocked ? '문제 발생' : j.flow.stalled ? '지연' : '';
 }
 function stage(j) {
+  if (canPost() && j.final) {
+    if (j.lifecycle === 'awaiting_review') return '확인 대기';
+    if (j.lifecycle === 'followup') return '수정 요청';
+  }
   if (flowAlert(j)) return flowAlert(j);
   if (j.flow && !canPost() && !complete(j) && j.flow.active !== role) return '순서 대기';
   return complete(j)
@@ -104,11 +108,12 @@ function stage(j) {
         : '진행 중';
 }
 function tag(j) {
+  const label = stage(j);
   return (
     '<span class="tag ' +
-    (flowAlert(j) ? 'attention' : complete(j) ? 'done' : canPost() && ready(j) ? 'waiting' : '') +
+    (flowAlert(j) ? 'attention' : label === '완료' ? 'done' : canPost() && ready(j) ? 'waiting' : '') +
     '">' +
-    stage(j) +
+    label +
     '</span>'
   );
 }
@@ -221,10 +226,12 @@ async function agentCall(name, args = {}) {
 async function openNext() {
   const data = await agentCall('ieum_next');
   if (!data) return;
+  state = { ...state, ...(data.skill ? { skill: data.skill } : {}), overdue: data.overdue || [] };
   if (!data.job) {
+    render();
     dialog(
       '다음 업무',
-      '<p>' +
+      checkNotice() + '<p>' +
         (data.waiting?.active
           ? '순차 협업 #' +
             data.waiting.id +
@@ -240,7 +247,7 @@ async function openNext() {
               data.waiting.pending.map((k) => names[k]).join(', ') +
               ' 결과 대기 중입니다.'
             : role === 'pickle'
-              ? '결과가 모두 도착한 자동 협업 업무가 없습니다.'
+              ? '지금 취합할 자동 협업이나 일반 업무 요청이 없습니다.'
               : '새로 제출할 자동 협업 업무가 없습니다.') +
         '</p>' +
         action('확인', 'close', null, 'light'),
@@ -252,7 +259,7 @@ async function openNext() {
   term = '';
   mobileDetail = true;
   await load();
-  toast('자동 협업 #' + pick + ' 업무를 열었습니다.');
+  toast((data.job.automatic === false ? '취합 요청 #' : '자동 협업 #') + pick + ' 업무를 열었습니다.');
 }
 async function checkIssuedKey(key, role, field) {
   // Probe handshake only. Never display the key in diagnostics or mark the app connected.
@@ -517,6 +524,11 @@ async function enterAgent() {
 async function load() {
   const data = await api('state');
   if (!data) return;
+  // Select only on entry. Reading the board must not advance the queue.
+  if (agentView && !state && data.next_id != null && data.jobs.some((j) => j.id === data.next_id)) {
+    pick = data.next_id;
+    mobileDetail = true;
+  }
   state = data;
   role = data.role;
   render();
@@ -543,10 +555,16 @@ async function syncOpenBoard() {
       document.activeElement?.id === 'search'
     )
       return;
-    const warnings = (board) => (isOwner() ? board.agents.map(connectionWarning).join('|') : '');
+    const warnings = (board) => isOwner()
+      ? board.agents.map(a => connectionWarning(a) + ':' + !!a.monitor?.overdue).join('|')
+      : JSON.stringify(board.overdue);
     if (
       data.role !== role ||
       previous.browser_write !== data.browser_write ||
+      previous.skill?.revision !== data.skill?.revision ||
+      previous.skill?.version !== data.skill?.version ||
+      previous.next_id !== data.next_id ||
+      changedSkills(previous.skills, data.skills) ||
       JSON.stringify(previous.jobs) !== JSON.stringify(data.jobs) ||
       warnings(previous) !== warnings(data)
     ) {
@@ -559,6 +577,39 @@ async function syncOpenBoard() {
   }
 }
 if (!DEMO) setInterval(syncOpenBoard, 60000);
+function changedSkills(before, after) {
+  return labels.some((k) =>
+    before?.[k]?.revision !== after?.[k]?.revision || before?.[k]?.version !== after?.[k]?.version,
+  );
+}
+function roleSkill(k, skill) {
+  if (DEMO || !skill || skill.role !== k || !labels.includes(k)) return '';
+  const panel = 'skill-' + k;
+  return `<details class="role-skill" data-panel="${panel}" id="${panel}" ${expandedPanels.has(panel) ? 'open' : ''}>
+    <summary>
+      <span class="skill-caption"><b>${names[k]} · ${h(skill.name)}</b><span>버전 ${h(skill.version)}</span></span>
+      <span class="skill-description">${h(skill.summary)}</span>
+      <span class="skill-disclosure">지침 전문</span>
+    </summary>
+    <div class="skill-full">
+      <div class="row"><small>개정 ${h(skill.revision)}</small>
+        ${action('지침 복사', 'copy', 'copy', 'light', 'data-target="instructions-' + k + '"')}
+      </div>
+      <div class="prose" tabindex="0" id="instructions-${k}">${h(skill.instructions)}</div>
+      <div class="skill-download"><a class="inline-link" href="/skills/ieum-${k}.zip" download>${names[k]} 스킬 받기 · ZIP</a>
+        <small>이음에서는 별도 설치 없이 불러옵니다.</small></div>
+    </div>
+  </details>`;
+}
+function checkNotice() {
+  if (DEMO || !canPost()) return '';
+  const delayed = (isOwner() ? state.agents.filter(a => a.monitor?.overdue) : state.overdue || [])
+    .map(a => names[a.role]).filter(Boolean);
+  return delayed.length
+    ? '<p class="check-notice" role="status"><b>조회 지연 · ' + h(delayed.join(', ')) +
+      '</b> 목표 주기 안에 ‘다음 업무’ 조회가 없었습니다. 앱의 예약과 연결 상태를 확인하세요.</p>'
+    : '';
+}
 function boardHeading() {
   if (!canPost()) return '';
   return `<div class="board-top ${mobileDetail ? 'hide-small' : ''}"><div class="row"><h1>${isOwner() ? '내 협업실' : '피클 업무함'}</h1>
@@ -601,7 +652,8 @@ function render() {
     '<main class="wrap">' +
     (mode === 'agents'
       ? agents()
-      : boardHeading() +
+      : (agentView ? roleSkill(role, state.skill) : '') +
+        checkNotice() + boardHeading() +
         '<div class="columns ' +
         (canPost() ? 'with-counts ' : '') +
         (mobileDetail ? 'detailView' : '') +
@@ -625,6 +677,7 @@ function draw() {
     (j) => j.title.toLowerCase().includes(q) || (/^#?\d+$/.test(q) && Number(q.replace('#', '')) === j.id),
   );
   const stages = canPost() ? ['전체', '진행 중', '취합 대기', '완료'] : ['전체', '진행 중', '완료'];
+  if (canPost() && state.jobs.some((j) => j.lifecycle)) stages.push('확인 대기', '수정 요청');
   if (state.jobs.some((j) => j.flow)) stages.push('문제 발생', '지연');
   if (!stages.includes(filter)) filter = '전체';
   const candidates = (f) =>
@@ -635,11 +688,15 @@ function draw() {
     });
   const shown = candidates(filter);
   if (!shown.some((j) => j.id === pick)) pick = shown[0]?.id;
+  const symbols = {
+    전체: 'box', '진행 중': 'time', '취합 대기': 'paper', 완료: 'check',
+    '확인 대기': 'time', '수정 요청': 'paper', '문제 발생': 'lock', 지연: 'time',
+  };
   $('#tabs').innerHTML = stages
-    .map((f, i) => {
+    .map((f) => {
       const count = candidates(f).length;
       const contents = canPost()
-        ? `<span>${icon(['box', 'time', 'paper', 'check', 'lock', 'time'][i])}${f}</span><b>${count}</b>`
+        ? `<span>${icon(symbols[f])}${f}</span><b>${count}</b>`
         : f + ' <span>' + count + '</span>';
       return action(
         contents,
@@ -670,6 +727,7 @@ function draw() {
           '</time></div><strong>' +
           h(j.title) +
           '</strong><div class="list-cue">' +
+          (agentView && state.next_id === j.id ? '<b class="next-label">다음 업무</b>' : '') +
           h(jobCue(j)) +
           '</div><div class="row"><span class="faces">' +
           Object.keys(j.results).map(avatar).join('') +
@@ -716,7 +774,14 @@ function jobCue(j) {
   }
   if (!canPost())
     return complete(j) ? '내 결과 제출 완료' : role === 'muse' ? '초안 검토 필요' : '내 결과 작성 대기';
-  if (j.final) return '피클 최종 보고 도착';
+  if (j.final) {
+    if (j.lifecycle === 'closed') return '사용자 완료 확정';
+    if (j.lifecycle === 'followup') return '수정 요청 · 새 업무 #' + j.followup_id;
+    if (j.lifecycle === 'awaiting_review') return '최종 보고 · 사용자 확인 대기';
+    return '피클 최종 보고 도착';
+  }
+  if (j.report_requested) return '피클 취합 요청 대기';
+  if (!j.automatic && j.report) return '취합본 준비됨';
   const missing = workers.filter((k) => Object.hasOwn(j.results, k) && !j.results[k]);
   if (!missing.length) return '피클의 최종 보고 대기';
   return missing.map((k) => names[k]).join(' · ') + ' 결과 대기';
@@ -903,6 +968,65 @@ function museTask(j) {
       : '이 문안에 대한 사용자 승인이 필요합니다.';
   return '<p>' + message + '</p>' + (isOwner() ? action('검토 후 등록', 'muse', null, 'light') : '');
 }
+function jobBrief(j) {
+  const b = j.brief;
+  if (!b?.task || (!canPost() && b.role !== role)) return '';
+  const tasks = canPost()
+    ? (b.assignments || []).filter((a) => workers.includes(a.role) && Object.hasOwn(j.results, a.role))
+    : [];
+  return `<section class="job-brief"><h3>${canPost() ? '피클 지침과 담당별 업무' : names[role] + ' 담당 업무'}</h3>
+    <p>${h(b.task)}</p>
+    ${tasks.length ? '<dl>' + tasks.map((a) => '<dt>' + names[a.role] + '</dt><dd>' + h(a.task) + '</dd>').join('') + '</dl>' : ''}
+  </section>`;
+}
+function canRequestReport(j) {
+  return !DEMO && isOwner() && j?.automatic === false && !j.flow && !j.final && !!j.report && ready(j);
+}
+function reportRequest(j) {
+  if (!canRequestReport(j)) return '';
+  const requested = !!j.report_requested;
+  return `<div class="report-request">
+    <small>${requested
+      ? '피클이 ‘다음 업무’를 조회할 때 취합 요청을 볼 수 있습니다. 취소해도 결과는 유지됩니다.'
+      : '요청하면 이 건을 피클의 ‘다음 업무’에 넣습니다. 피클을 직접 실행하거나 설정한 예약을 확인하세요.'}</small>
+    ${action(requested ? '취합 요청 취소' : '피클에 취합 요청', 'reportrequest', requested ? null : 'pickle', requested ? 'light' : 'primary', `data-id="${j.id}" data-value="${requested ? 'no' : 'yes'}"`)}
+  </div>`;
+}
+function relatedJob(id, label) {
+  if (!canPost() || !state.jobs.some((entry) => entry.id === id)) return '';
+  return action(label + ' #' + id + ' 열기', 'related', 'link', 'light', 'data-value="' + id + '"');
+}
+function feedbackNote(j) {
+  if (!j.parent_id && !j.feedback) return '';
+  return `<section class="followup-note">
+    <div class="row"><h3>수정 요청${j.parent_id ? ' · 이전 업무 #' + h(j.parent_id) : ''}</h3>
+    ${relatedJob(j.parent_id, '이전 업무')}</div>
+    <div class="prose">${h(j.feedback)}</div>
+  </section>`;
+}
+function canReview(j) {
+  return !DEMO && isOwner() && j?.final && j.lifecycle === 'awaiting_review' && !j.closed_at && !j.followup_id;
+}
+function reviewStatus(j) {
+  if (!canPost() || !j.final || !j.lifecycle) return '';
+  let text;
+  let controls = '';
+  if (j.lifecycle === 'closed') {
+    text = '완료 확정' + (j.closed_at ? ' · ' + time(j.closed_at) : '');
+  } else if (j.lifecycle === 'followup') {
+    text = '수정 요청 · 새 업무 #' + h(j.followup_id);
+    controls = relatedJob(j.followup_id, '새 업무');
+  } else if (j.lifecycle === 'awaiting_review') {
+    text = '사용자 확인 대기';
+    if (canReview(j)) {
+      const props = 'data-id="' + j.id + '" data-value=';
+      controls =
+        action('수정 요청', 'reportreview', null, 'light', props + '"followup"') +
+        action('완료 확정', 'reportreview', 'check', 'primary', props + '"confirm"');
+    }
+  } else return '';
+  return `<div class="review-status"><b>${text}</b>${controls ? '<div class="actions">' + controls + '</div>' : ''}</div>`;
+}
 function details(j) {
   const assigned = workers.filter((k) => k in j.results && (canPost() || role === k));
   const n = assigned.filter((k) => j.results[k]).length,
@@ -954,15 +1078,17 @@ function details(j) {
           : '') +
       '</div>' +
       (j.final
-        ? '<div class="prose" id="summary">' + h(j.final) + '</div>'
+        ? '<div class="prose" id="summary">' + h(j.final) + '</div>' + reviewStatus(j)
         : '<p>' +
           (j.flow?.blocked
             ? '문제 해결 후 취합을 진행할 수 있습니다.'
             : due
               ? '아직 ' + due + '건의 결과를 기다리고 있습니다.'
               : role === 'pickle'
-                ? '모든 결과가 도착했습니다. 내용을 확인한 뒤 최종 보고를 작성할 수 있습니다.'
-                : '결과가 모두 도착했습니다. 피클 계정에서 취합할 수 있습니다.') +
+                ? '모든 결과가 도착했습니다. 원문과 취합본을 대조하고 최종 보고를 작성하세요.'
+                : j.report_requested
+                  ? '취합을 요청했습니다. 피클의 최종 보고를 기다리고 있습니다.'
+                  : '결과가 모두 도착했습니다. 피클이 내용을 확인한 뒤 최종 보고를 작성할 수 있습니다.') +
           '</p>') +
       '</section>'
     : '';
@@ -983,6 +1109,8 @@ function details(j) {
     '<h2 class="title">' +
     h(j.title) +
     '</h2>' +
+    (j.receipt ? '<p class="job-receipt">' + icon('paper') + '<span>' + h(j.receipt) + '</span></p>' : '') +
+    feedbackNote(j) +
     (j.flow
       ? flowTracker(j)
       : canPost() && !j.final
@@ -996,9 +1124,11 @@ function details(j) {
             : !j.automatic && !DEMO && due
               ? '<small>일반 업무는 담당 비서가 업무함에서 직접 엽니다.</small>'
               : '') +
+          reportRequest(j) +
           '</div></div>'
         : '') +
     (j.final ? report + (j.via?.final ? '<small>' + h(j.via.final) + ' 저장</small>' : '') : '') +
+    jobBrief(j) +
     '<section class="source"><div class="row"><h3>' +
     icon('paper') +
     '공유 자료</h3>' +
@@ -1252,6 +1382,43 @@ function museTrialConnection(trial) {
     'account-method muse-trial-method',
   );
 }
+const monitorIntervals = new Map([
+  [0, '끔'], [15, '15분'], [30, '30분'], [60, '1시간'], [120, '2시간'], [240, '4시간'], [1440, '하루'],
+]);
+const monitorEdits = new Map();
+function monitorPanel(k, monitor) {
+  if (!isOwner() || !monitor) return '';
+  const panel = 'monitor-' + k;
+  const minutes = monitor.interval_minutes;
+  const draft = monitorEdits.get(k) || monitor;
+  const status = minutes
+    ? monitorIntervals.get(minutes) + '마다 · ' + (monitor.external_confirmed ? '앱 예약 직접 확인함' : '앱 예약 미확인')
+    : '꺼짐';
+  const prompt = 'monitor-prompt-' + k;
+  return `<details class="monitor-panel" data-panel="${panel}" ${expandedPanels.has(panel) ? 'open' : ''}>
+    <summary>정기 점검 <span>${status}</span>${monitor.overdue ? '<strong>조회 지연</strong>' : ''}</summary>
+    <dl>
+      <dt>최근 ‘다음 업무’ 조회</dt><dd>${monitor.last_check ? time(monitor.last_check) : '기록 없음'}</dd>
+      ${minutes ? '<dt>다음 점검 목표</dt><dd>' + (monitor.next_check ? time(monitor.next_check) : '첫 조회 대기') + '</dd>' : ''}
+      ${monitor.skill_revision ? '<dt>조회 시 지침 개정 번호</dt><dd>' + h(monitor.skill_revision) + '</dd>' : ''}
+    </dl>
+    <form id="${panel}" data-role="${k}">
+      <label>목표 주기<select name="interval_minutes">
+        ${[...monitorIntervals].map(([n, label]) => '<option value="' + n + '"' + (n === draft.interval_minutes ? ' selected' : '') + '>' + label + '</option>').join('')}
+      </select></label>
+      <label class="choice"><input type="checkbox" name="external_confirmed"${draft.external_confirmed ? ' checked' : ''}${draft.interval_minutes ? '' : ' disabled'}>앱 예약 목록에서 직접 확인함</label>
+      <p>이음의 점검 목표만 저장합니다. 앱 예약의 등록·변경·취소는 해당 앱에서 진행하세요. ‘끔’으로 바꿔도 기존 예약은 유지됩니다.</p>
+      <div class="actions">
+        <span class="monitor-command"${minutes && monitor.prompt && minutes === draft.interval_minutes ? '' : ' hidden'}>
+          <span id="${prompt}" hidden>${h(monitor.prompt)}</span>
+          ${action('반복 지침 복사', 'clip', 'copy', 'light', 'data-target="' + prompt + '"')}
+        </span>
+        <button class="primary">점검 설정 저장</button>
+      </div>
+      <small class="monitor-hint"${draft.interval_minutes !== minutes && draft.interval_minutes ? '' : ' hidden'}>주기를 저장한 뒤 해당 앱에 보낼 반복 지침을 복사하세요.</small>
+    </form>
+  </details>`;
+}
 function agentCard(k) {
   const a = state.agents.find((v) => v.role === k);
   const pair = a?.pair;
@@ -1345,7 +1512,7 @@ function agentCard(k) {
             `<details data-panel="extra-muse" ${expandedPanels.has('extra-muse') || pair ? 'open' : ''}><summary>기존 custom.ieum 키 및 브라우저 관리</summary>${key}${browser}${allOff}</details>
             <details data-panel="trial-muse" ${expandedPanels.has('trial-muse') ? 'open' : ''}><summary>뮤즈 OAuth 시험 · 상태 조회 전용${a?.muse_oauth_trial?.last_tool_call ? ' · 호출 확인' : a?.muse_oauth_trial?.authorized_at ? ' · 승인됨' : ''}</summary>${museTrialConnection(a?.muse_oauth_trial)}</details>`
           : browser + key + allOff;
-  return `<article class="pair-card panel" id="agent-${k}">${heading}${account}${more}${pairBox(k, pair)}</article>`;
+  return `<article class="pair-card panel" id="agent-${k}">${heading}${roleSkill(k, state.skills?.[k])}${account}${more}${pairBox(k, pair)}${monitorPanel(k, a?.monitor)}</article>`;
 }
 const expandedPanels = new Set();
 document.addEventListener(
@@ -1366,6 +1533,7 @@ function agents() {
   return `<section class="manage">
     <div class="row manage-title"><h1>연결 관리</h1><span class="pair-count">${verified} / 4 ${state.agents.every((a) => a.connected) ? '연결됨' : '연결 확인'}</span></div>
     <p class="manage-intro">피클은 전용 브라우저, 듀엣은 Claude OAuth, 뮤즈는 업무용 OAuth, 닷츠는 ChatGPT 계정으로 연결하세요. <b>협업 설정</b>에서 앱별 문구를 복사할 수 있습니다. 연결 기록은 예약 실행 여부를 보여 주지 않습니다. <a class="inline-link" href="/guide#schedule">예약 실행 안내</a></p>
+    ${state.skills ? '<p class="manage-skills">이음은 각 비서의 업무함에 최신 지침을 자동으로 표시합니다. 아래에서 지침과 버전을 확인하세요. 앱이 지침을 읽고 실행했는지는 해당 앱의 기록에서 확인하세요.</p>' : ''}
     <nav class="role-overview" aria-label="비서별 연결 상태">${order
       .map((k) => {
         const a = state.agents.find((row) => row.role === k);
@@ -1423,16 +1591,17 @@ async function watchConnections() {
           a.oauth,
           a.muse_oauth_work,
           a.muse_oauth_trial,
+          a.monitor,
           Math.floor((a.last_seen || 0) / 60),
         ]),
       );
-    if (snapshot(data.agents) !== snapshot(state.agents)) {
+    if (snapshot(data.agents) !== snapshot(state.agents) || (data.skills && changedSkills(state.skills, data.skills))) {
       const opened = data.agents.find(
         (a) =>
           a.pair?.mark &&
           a.pair.ticket !== state.agents.find((v) => v.role === a.role && v.pair?.mark)?.pair?.ticket,
       );
-      state = { ...state, agents: data.agents };
+      state = { ...state, agents: data.agents, skills: data.skills || state.skills };
       const focus = document.activeElement?.closest?.('[data-action]');
       render();
       if (focus && focus.dataset.value && labels.includes(focus.dataset.value)) {
@@ -1472,8 +1641,7 @@ if (agentView) {
     if (!document.hidden) pollDecision();
   });
 }
-function refreshAssignment() {
-  const form = $('#new');
+function refreshAssignment(form = $('#new')) {
   if (!form || DEMO) return;
   const sequential = form.elements.workflow.checked;
   const selected = [...form.querySelectorAll('[name="roles"]:checked')].map((el) => el.value);
@@ -1483,22 +1651,26 @@ function refreshAssignment() {
   $('#flow-preview').textContent = selected.length
     ? [...selected, 'pickle'].map((k) => names[k]).join(' → ')
     : '담당 비서를 한 명 이상 선택하세요.';
-  $('#recommend-note').textContent =
-    form.dataset.suggested === 'yes' ? '추천을 적용했습니다. 원하는 담당으로 바꿀 수 있습니다.' : '';
+  $('#recommend-note').textContent = form.elements.auto_assign?.checked
+    ? selected.length
+      ? '추천 담당은 ' + selected.map((k) => names[k]).join(' · ') + '입니다. 직접 선택하면 자동 추천이 꺼집니다.'
+      : '제목과 원문을 입력하면 담당을 추천합니다. 직접 선택해도 됩니다.'
+    : form.dataset.suggested === 'yes'
+      ? '추천을 적용했습니다. 원하는 담당으로 바꿀 수 있습니다.'
+      : '';
 }
-function recommendAssignment() {
-  const f = $('#new');
+function recommendAssignment(f = $('#new'), live = false) {
   const title = f.elements.title.value.trim();
   const source = f.elements.source.value.trim();
-  if (!title || !source) throw Error('제목과 공유 원문을 입력한 뒤 담당 추천을 눌러 주세요.');
-  const suggested = suggestRoles(title, source);
-  if (!workers.some((k) => suggested.includes(k))) throw Error('추천할 담당이 없습니다. 직접 선택하세요.');
+  if (!live && (!title || !source)) throw Error('제목과 공유 원문을 입력한 뒤 담당 추천을 눌러 주세요.');
+  const suggested = title || source ? suggestRoles(title, source) : [];
+  if (!live && !workers.some((k) => suggested.includes(k))) throw Error('추천할 담당이 없습니다. 직접 선택하세요.');
   f.querySelectorAll('input[name="roles"]').forEach((input) => {
     input.checked = suggested.includes(input.value);
   });
   f.dataset.suggested = 'yes';
-  error('');
-  refreshAssignment();
+  if (!live) error('');
+  refreshAssignment(f);
 }
 function flowSetup(handoff) {
   const modeNote = handoff
@@ -1516,6 +1688,7 @@ function flowSetup(handoff) {
 }
 function createDialog(handoff = false) {
   const sample = DEMO || handoff ? action('예시 채우기', 'example', null, 'flat') : '';
+  const auto = !DEMO && (handoff || role === 'pickle');
   dialog(
     handoff ? '피클에 맡기기' : '자료 등록',
     '<form id="new" data-handoff="' +
@@ -1525,13 +1698,14 @@ function createDialog(handoff = false) {
       '"><label>제목<input name="title" placeholder="예) 강연 참가 안내문" required maxlength="160"></label><label>공유 원문<textarea required name="source" rows="5" maxlength="20000" placeholder="검토할 사실과 원문만 적어 주세요."></textarea></label><fieldset><legend>담당 비서' +
       (DEMO ? '' : action('담당 추천', 'suggest', null, 'light')) +
       '</legend>' +
+      (auto ? '<label class="choice auto-choice"><input type="checkbox" name="auto_assign" checked>제목과 원문으로 담당 자동 추천</label>' : '') +
       workers
         .map(
           (k) =>
             '<label class="choice"><input type="checkbox" name="roles" value="' +
             k +
             '" ' +
-            (handoff || role === 'pickle' || k !== 'muse' ? 'checked' : '') +
+            (!auto && (handoff || role === 'pickle' || k !== 'muse') ? 'checked' : '') +
             '>' +
             avatar(k) +
             names[k] +
@@ -1542,7 +1716,7 @@ function createDialog(handoff = false) {
         )
         .join('') +
       '</fieldset>' +
-      (DEMO ? '' : '<small id="recommend-note" role="status"></small>' + flowSetup(handoff)) +
+      (DEMO ? '' : '<small id="recommend-note" role="status">' + (auto ? '입력하면 추천한 담당이 선택됩니다. 직접 선택해도 됩니다.' : '') + '</small>' + flowSetup(handoff)) +
       '<p id="ordinary-note">' +
       (DEMO
         ? '체험용 자료입니다. 실제 협업실에 등록되지 않습니다.'
@@ -1558,9 +1732,33 @@ function createDialog(handoff = false) {
       '</button></div></form>',
   );
 }
+function reportReviewDialog(operation) {
+  const j = job();
+  if (!canReview(j) || !['confirm', 'followup'].includes(operation))
+    throw Error('이 보고의 처리 상태를 다시 확인하세요.');
+  const confirm = operation === 'confirm';
+  dialog(
+    confirm ? '최종 보고 확인' : '수정 요청',
+    `<form id="review" data-id="${j.id}" data-operation="${operation}">
+      <p><b>#${j.id} · ${h(j.title)}</b></p>
+      ${confirm
+        ? '<p>이 보고로 업무를 완료하시겠어요? 확정하면 이 보고에 수정 요청을 추가할 수 없습니다.</p>'
+        : `<p>기존 보고를 보존하고 새 번호로 등록합니다. 선택한 담당에게 원문과 아래 의견만 공유합니다. 이전 보고와 비공개 결과는 전달하지 않습니다.</p>
+           <fieldset><legend>원문과 의견을 받을 담당</legend>
+            ${workers.map((k) => '<label class="choice"><input type="checkbox" name="roles" value="' + k + '">' + avatar(k) + names[k] + ' <small>' + duties[k] + '</small></label>').join('')}
+           </fieldset>
+           <label>공유할 수정 의견<textarea name="feedback" rows="4" required maxlength="4000" placeholder="구체적으로 바꿀 내용을 4,000자 이내로 적어 주세요."></textarea></label>
+           <label class="choice"><input type="checkbox" name="workflow" value="sequential">순차 협업</label>
+           <small>선택하면 차례로, 선택하지 않으면 각자 검토합니다. 새 업무는 ‘다음 업무’에 포함됩니다. 추가 수정은 새 보고를 받은 뒤 요청하세요.</small>`}
+      <div class="actions">${action('취소', 'close', null, 'light')}<button class="primary">${confirm ? '완료 확정' : '수정 업무 등록'}</button></div>
+    </form>`,
+  );
+}
 function textDialog(kind) {
   const j = job();
   if (readOnlyMuse()) throw Error('읽기 전용 브라우저입니다. 관리자에게 새 연결을 요청하세요.');
+  if (kind === 'final' && (role !== 'pickle' || !j || j.final || !ready(j)))
+    throw Error('모든 담당자가 제출한 뒤 피클이 최종 보고를 한 번만 작성할 수 있습니다.');
   const actor = kind === 'muse' && isOwner() ? 'muse' : role;
   if (j?.flow && (!flowCanWrite(j, actor) || (kind === 'final') !== (actor === 'pickle')))
     throw Error('현재 작성할 수 없는 단계입니다. 업무함을 새로고침하세요.');
@@ -1920,6 +2118,32 @@ async function click(btn) {
       await api('logout', {});
       login();
       break;
+    case 'reportrequest': {
+      const j = job();
+      const requested = v === 'yes';
+      if (!canRequestReport(j) || (id && Number(id) !== j.id) || !['yes', 'no'].includes(v) || !!j.report_requested === requested)
+        throw Error('취합 요청 상태를 다시 확인하세요.');
+      if (await api('reportrequest', { id: j.id, requested })) {
+        await load();
+        toast(requested ? '피클의 다음 업무에 취합 요청을 추가했습니다.' : '취합 요청을 취소했습니다.');
+      }
+      break;
+    }
+    case 'reportreview':
+      if (id && job()?.id !== Number(id)) throw Error('선택한 업무 번호를 확인하세요.');
+      reportReviewDialog(v);
+      break;
+    case 'related': {
+      const j = job();
+      if (!canPost() || ![j?.parent_id, j?.followup_id].includes(Number(v))) break;
+      pick = Number(v);
+      term = '';
+      filter = '전체';
+      mobileDetail = true;
+      render();
+      window.scrollTo(0, 0);
+      break;
+    }
     case 'select':
       pick = Number(id);
       mobileDetail = true;
@@ -1975,7 +2199,8 @@ async function click(btn) {
       $('#new [name=title]').value = '시민 강연 기획 · 안내문 검토';
       $('#new [name=source]').value =
         '1월 14일 오후 2시, 가온홀 2층. 정원 40명, 참가비 무료. 접수 링크는 미정입니다. 기존 전단에는 오후 3시, 50명으로 표기되어 있습니다.';
-      if (!DEMO) {
+      if (!DEMO && $('#new').elements.auto_assign?.checked) recommendAssignment($('#new'), true);
+      else if (!DEMO) {
         $('#new').dataset.suggested = 'no';
         refreshAssignment();
       }
@@ -2054,8 +2279,11 @@ document.addEventListener('input', (e) => {
     draw();
   }
   if (!DEMO && e.target.form?.id === 'new' && ['title', 'source'].includes(e.target.name)) {
-    e.target.form.dataset.suggested = 'no';
-    $('#recommend-note').textContent = '';
+    if (e.target.form.elements.auto_assign?.checked) recommendAssignment(e.target.form, true);
+    else {
+      e.target.form.dataset.suggested = 'no';
+      $('#recommend-note').textContent = '';
+    }
   }
   if (e.target.form?.id === 'write' && ['text', 'handoff'].includes(e.target.name)) {
     const review = e.target.form.elements.reviewed;
@@ -2064,21 +2292,41 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', (e) => {
   if (DEMO && e.target.id === 'switch') switchTo(e.target.value);
-  if (!DEMO && e.target.form?.id === 'new' && ['workflow', 'roles'].includes(e.target.name)) {
-    if (e.target.name === 'roles') e.target.form.dataset.suggested = 'no';
-    refreshAssignment();
+  const form = e.target.form;
+  if (!DEMO && form?.id === 'new' && ['workflow', 'roles', 'auto_assign'].includes(e.target.name)) {
+    if (e.target.name === 'auto_assign' && e.target.checked) return recommendAssignment(form, true);
+    if (e.target.name !== 'workflow') {
+      form.dataset.suggested = 'no';
+      if (form.elements.auto_assign) form.elements.auto_assign.checked = false;
+    }
+    refreshAssignment(form);
+  }
+  if (!DEMO && isOwner() && form?.id?.startsWith('monitor-')) {
+    const k = form.dataset.role;
+    const monitor = state.agents.find((a) => a.role === k)?.monitor;
+    if (!monitor) return;
+    const interval = Number(form.elements.interval_minutes.value);
+    const confirmation = form.elements.external_confirmed;
+    if (e.target.name === 'interval_minutes') confirmation.checked = false;
+    confirmation.disabled = !interval;
+    monitorEdits.set(k, { interval_minutes: interval, external_confirmed: confirmation.checked });
+    form.querySelector('.monitor-command').hidden = !interval || interval !== monitor.interval_minutes || !monitor.prompt;
+    form.querySelector('.monitor-hint').hidden = !interval || interval === monitor.interval_minutes;
   }
 });
 modal.addEventListener('close', () => modal.replaceChildren());
 function makeHandoff(title, source, roles, id, options = {}) {
   const people = roles.map((k) => names[k]).join('·');
+  const selection = options.auto_assign
+    ? '제목과 원문에 따라 추천된 ' + people + '에게 맡겨 줘. 추천이 달라지면 등록 전에 알려 줘.'
+    : '담당은 ' + people + '로 지정해 줘.';
   const sequence =
     options.workflow === 'sequential'
       ? `\n순차 협업 설정  ${JSON.stringify(options)}
 진행 순서  ${[...roles, 'pickle'].map((k) => names[k]).join(' → ')}
 ‘자료 등록’에서 ‘순차 협업’을 켜고 위 담당과 지연 기준을 그대로 적용해 줘. 순차 협업을 지원하지 않으면 멈추고 알려 줘. 담당자끼리는 원문과 공유용 검토 자료만 전달하고, 반려되면 현재 버전을 다시 확인해 줘.`
       : '';
-  return `이음에 아래 업무를 한 번만 자동 협업으로 등록해 줘. 담당은 ${people}로 지정해 줘. 같은 요청을 다시 보낼 때는 동일한 요청 번호를 사용해 줘.
+  return `이음에 아래 업무를 한 번만 자동 협업으로 등록해 줘. ${selection} 같은 요청을 다시 보낼 때는 동일한 요청 번호를 사용해 줘.
 요청 번호(request_id)  ${id}
 담당 코드(roles)  ${JSON.stringify(roles)}${sequence}
 제목  ${title}
@@ -2099,18 +2347,62 @@ document.addEventListener('submit', async (e) => {
   try {
     let res, manualDraft;
     if (f.id === 'login') res = await api('login', { code: get('code') });
-    else if (f.id === 'new') {
-      const roles = data.getAll('roles');
+    else if (f.id.startsWith('monitor-')) {
+      const k = f.dataset.role;
+      const minutes = Number(get('interval_minutes'));
+      if (!isOwner() || DEMO || !labels.includes(k) || !get('interval_minutes') || !monitorIntervals.has(minutes))
+        throw Error('담당과 목표 주기를 확인하세요.');
+      const saved = await api('monitor', {
+        role: k,
+        interval_minutes: minutes,
+        external_confirmed: !!minutes && !!data.get('external_confirmed'),
+      });
+      if (!saved) return;
+      monitorEdits.delete(k);
+      const updated = await api('connections', {});
+      if (!updated) return;
+      state = { ...state, agents: updated.agents, skills: updated.skills || state.skills };
+      expandedPanels.add('monitor-' + k);
+      render();
+      toast(minutes ? '이음에 점검 목표를 저장했습니다. 예약은 해당 앱에서 확인하세요.' : '이음의 점검 목표를 껐습니다. 앱 예약은 유지됩니다.');
+      return;
+    } else if (f.id === 'review') {
+      const j = job();
+      const operation = f.dataset.operation;
+      if (!canReview(j) || j.id !== Number(f.dataset.id) || !['confirm', 'followup'].includes(operation))
+        throw Error('보고 상태가 바뀌었습니다. 새로고침한 뒤 다시 확인하세요.');
+      const body = { id: j.id, action: operation };
+      if (operation === 'followup') {
+        body.feedback = get('feedback');
+        body.roles = data.getAll('roles');
+        body.workflow = get('workflow') === 'sequential' ? 'sequential' : 'parallel';
+        if (!body.roles.length || body.roles.some((k) => !workers.includes(k)))
+          throw Error('원문과 수정 의견을 받을 담당을 선택하세요.');
+        if (!body.feedback || body.feedback.length > 4000)
+          throw Error('공유할 수정 의견을 1자부터 4,000자까지 입력하세요.');
+      }
+      res = await api('review', body);
+      if (!res) return;
+      pick = res.followup_id || j.id;
+      filter = '전체';
+      term = '';
+      mobileDetail = true;
+    } else if (f.id === 'new') {
+      const selected = data.getAll('roles');
+      const suggest = !DEMO && (role === 'pickle' || f.dataset.handoff === 'yes') && !!get('auto_assign');
+      const recommended = suggest ? suggestRoles(get('title'), get('source')) : [];
+      const roles = selected.length ? selected : recommended;
+      const automatic = suggest && roles.length === recommended.length && roles.every((k) => recommended.includes(k));
       if (!roles.length || !get('source') || !get('title'))
         throw Error('제목과 원문을 입력하고 담당 비서를 선택하세요.');
-      const options = {};
+      const options = automatic ? { auto_assign: true } : {};
       if (!DEMO && get('workflow') === 'sequential') {
         const delay = Number(get('delay_minutes') || 120);
         if (!Number.isInteger(delay) || delay < 5 || delay > 10080)
           throw Error('지연 기준을 5분부터 10,080분 사이의 정수로 입력하세요.');
         options.workflow = 'sequential';
         options.delay_minutes = delay;
-        if (f.dataset.suggested === 'yes') options.auto_assign = true;
+        if (!suggest && f.dataset.suggested === 'yes') options.auto_assign = true;
       }
       if (f.dataset.handoff === 'yes' && isOwner() && !DEMO) {
         const text = makeHandoff(get('title'), get('source'), roles, f.dataset.req, options);
@@ -2206,6 +2498,17 @@ document.addEventListener('submit', async (e) => {
     if (!res) return;
     modal.close();
     await load();
+    if (f.id === 'review' || f.id === 'new') {
+      const message = res.followup_id
+        ? '수정 업무를 등록했습니다. #' + res.followup_id
+        : f.id === 'review'
+          ? '업무 완료를 확정했습니다.'
+          : DEMO
+            ? '체험판에 반영했습니다.'
+            : '업무를 등록했습니다.';
+      toast(res.receipt || message);
+      return;
+    }
     if (manualDraft) {
       const saved = state?.jobs.find((item) => item.id === manualDraft.id)?.results.muse;
       if (!res.ok || res.id !== manualDraft.id || saved !== manualDraft.text)
@@ -2277,6 +2580,9 @@ function skillDownloads(home = false) {
       ${home ? '<a class="inline-link" href="/guide#download">스킬 사용 안내 →</a>' : '<a class="inline-link" href="/setup.md" download>전체 안내서 받기 · MD</a>'}</div>
       ${home ? '' : '<details class="skill-help"><summary>사용 스킬과 ChatGPT 도구 연결 방법</summary>' + guideList(GUIDE.install) + '</details>'}
     </div>
+    ${home ? '' : `<section class="role-downloads"><h2>역할별 스킬 받기 · 선택 사항</h2>
+      <p>이음은 비서가 업무함을 열면 해당 역할의 지침을 불러옵니다. 앱에 따로 설치하려면 해당 역할의 ZIP을 받으세요.</p>
+      <div class="skill-actions">${labels.map((k) => '<a class="secondary" href="/skills/ieum-' + k + '.zip" download>' + names[k] + ' · ZIP</a>').join('')}</div></section>`}
     <div class="skill-limits">${icon('lock')}<span>비공개 사이트에서는 외부 앱의 접속이 제한될 수 있습니다. 앱별 연결 승인과 예약은 각 앱에서 따로 설정하세요.</span></div>
   </section>`;
 }

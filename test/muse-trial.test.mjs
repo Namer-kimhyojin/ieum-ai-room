@@ -306,6 +306,7 @@ test('Trial exposes only status, with no job access or credential crossover to t
     ['ieum_status'],
   );
   for (const [name, args] of [
+    ['ieum_skill', {}],
     ['ieum_list', { details: true }],
     ['ieum_get', { id }],
     ['ieum_next', {}],
@@ -323,6 +324,7 @@ test('Trial exposes only status, with no job access or credential crossover to t
   const status = await json(await rpc(access_token));
   assert.equal(JSON.parse(status.result.content[0].text).role, 'muse');
   assert.equal(JSON.parse(status.result.content[0].text).manual_submission, undefined);
+  assert.equal(JSON.parse(status.result.content[0].text).skill, undefined);
   assert.doesNotMatch(JSON.stringify(status), /local-only-/);
   assert.ok((await summary()).last_tool_call);
   const { jobs } = await json(await send('/api/state', { who: owner }));
@@ -517,7 +519,7 @@ test('Muse work OAuth can submit a reviewed draft to an existing ordinary assign
 });
 
 test('Muse work DCR reads assigned tasks only and permits reviewed automatic submissions once', async (t) => {
-  const { work: active, admin, setupStatus } = setup(t);
+  const { work: active, admin, setupStatus, send } = setup(t);
   const { access_token } = await (await active.client('client_secret_basic')).issue();
   const { key } = await json(await admin('key', { role: 'pickle' }));
   const listing = await json(await active.rpc(access_token, null));
@@ -525,6 +527,7 @@ test('Muse work DCR reads assigned tasks only and permits reviewed automatic sub
     'ieum_get',
     'ieum_list',
     'ieum_next',
+    'ieum_skill',
     'ieum_status',
     'ieum_submit',
   ]);
@@ -538,6 +541,15 @@ test('Muse work DCR reads assigned tasks only and permits reviewed automatic sub
   }
   const lead = actor(key, '/bridge'),
     call = actor(access_token);
+  const { skill } = await call('ieum_skill');
+  assert.equal(skill.role, 'muse');
+  const initialized = await json(await send(work.path + '/bridge', {
+    auth: 'Bearer ' + access_token,
+    data: { jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
+  }));
+  assert.ok(initialized.result.instructions.includes(skill.instructions));
+  assert.deepEqual((await call('ieum_status')).skill, skill);
+  assert.deepEqual((await setupStatus()).skill, skill);
   const job = {
     request_id: 'approved',
     title: 'Local job',
@@ -553,11 +565,16 @@ test('Muse work DCR reads assigned tasks only and permits reviewed automatic sub
   assert.deepEqual(await call('ieum_list', { count_only: true }), { role: 'muse', count: 2 });
   assert.deepEqual(await call('ieum_list', { count_only: true, details: true }), { role: 'muse', count: 2 });
   await call('ieum_list', { count_only: 'true' }, true);
-  const { jobs } = await call('ieum_list', { details: true });
+  const { jobs, skill: listSkill } = await call('ieum_list', { details: true });
+  assert.deepEqual(listSkill, skill);
   assert.deepEqual(jobs.map((row) => row.id).sort(), [id, ordinary.id].sort());
   assert.doesNotMatch(JSON.stringify(jobs), /private-duet-text/);
-  assert.equal((await call('ieum_get', { id: ordinary.id })).automatic, false);
-  const next = (await call('ieum_next')).job;
+  const opened = await call('ieum_get', { id: ordinary.id });
+  assert.equal(opened.automatic, false);
+  assert.deepEqual(opened.skill, skill);
+  assert.deepEqual(opened.brief.assignments.map((a) => a.role), ['muse']);
+  const { job: next, skill: nextSkill } = await call('ieum_next');
+  assert.deepEqual(nextSkill, skill);
   assert.equal(next.id, id);
   assert.equal((await call('ieum_get', { id })).muse_submission, undefined);
   assert.deepEqual(next.results, { muse: null });

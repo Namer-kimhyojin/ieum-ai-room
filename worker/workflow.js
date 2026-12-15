@@ -89,6 +89,7 @@ function flowSummary(j) {
 function makeDigest(row, keys) {
   const flow = row.flow ? JSON.parse(row.flow) : null;
   const sections = ['#' + row.id + ' ' + row.title];
+  if (row.feedback) sections.push('수정 요청 · 이전 업무 #' + row.parent_id + '\n' + row.feedback);
   if (flow) {
     sections.push(
       '순차 검토 완료 · ' +
@@ -292,7 +293,7 @@ async function findNext(db, user) {
   const legacy = lead
     ? workers.map((k) => " (instr(roles,'" + k + "')=0 OR " + k + ' IS NOT NULL)').join(' AND ')
     : "instr(roles,'" + role + "')>0 AND " + role + ' IS NULL';
-  const query = `SELECT * FROM ieum_job WHERE owner=? AND automatic=1 AND final IS NULL
+  const query = `SELECT * FROM ieum_job WHERE owner=? AND ${lead ? '(automatic=1 OR report_requested=1)' : 'automatic=1'} AND final IS NULL
    AND ((flow IS NULL AND (${legacy})) OR
    (flow IS NOT NULL AND json_extract(flow,'$.active')=? AND
    (json_extract(flow,'$.blocked')=0 OR json_extract(flow,'$.retry_at')<=?)))

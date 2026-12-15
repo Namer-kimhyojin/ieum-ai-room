@@ -76,6 +76,13 @@ const job = {
   request_id: 'test',
   roles: ['duet', 'muse', 'dots'],
 };
+function assertSkill(skill, role) {
+  assert.equal(skill.role, role);
+  assert.equal(skill.version, '1.1.0');
+  assert.match(skill.revision, /^[a-f0-9]{12}$/);
+  for (const key of ['name', 'summary', 'instructions']) assert.ok(skill[key].trim(), key);
+}
+
 test('public interfaces and separate account workspaces', async () => {
   for (const path of [
     '/',
@@ -99,7 +106,17 @@ test('public interfaces and separate account workspaces', async () => {
   const discover = await call('/mcp', { method: 'server/discover', id: 2 });
   assert.ok(discover.result.capabilities.tools);
   const list = await call('/mcp', { method: 'tools/list', id: 3 });
-  assert.equal(list.result.tools.length, 7);
+  assert.deepEqual(list.result.tools.map((tool) => tool.name).sort(), [
+    'ieum_create',
+    'ieum_finalize',
+    'ieum_get',
+    'ieum_list',
+    'ieum_next_dots',
+    'ieum_request_report',
+    'ieum_review',
+    'ieum_setup',
+    'ieum_submit_dots',
+  ]);
   assert.ok((await mcp('ieum_setup', { role: 'pickle' })).content[0].text.includes('연습 01'));
   await call('/api/jobs', job, 'a');
   assert.equal((await call('/api/state', null, 'b')).jobs.length, 0);
@@ -345,6 +362,10 @@ test('the migration retains existing jobs, sessions and their owner', async () =
       dots_via: null,
       final_via: null,
       flow: null,
+      report_requested: 0,
+      closed_at: null,
+      parent_id: null,
+      feedback: null,
     },
   );
   assert.deepEqual(
@@ -636,7 +657,8 @@ test('a Muse key can submit an approved draft on an existing ordinary job withou
   assert.deepEqual(saved.results, { muse: draft.text });
   assert.equal(saved.via.muse, '뮤즈 · MCP');
   assert.equal(saved.automatic, false);
-  assert.equal(saved.report, null);
+  assert.ok(saved.report.includes(draft.text));
+  assert.equal((await bridge(m, 'ieum_get', { id })).report, null);
   assert.equal(await next(p), null);
 });
 
@@ -775,10 +797,12 @@ test('external MCP discovery keeps keys out of job data, browser state, and the 
     assert.equal(res.status, 200);
     return (await res.json()).result;
   };
-  assert.equal((await invoke('initialize', { protocolVersion: '2025-06-18' })).protocolVersion, '2025-06-18');
+  const initialized = await invoke('initialize', { protocolVersion: '2025-06-18' });
+  assert.equal(initialized.protocolVersion, '2025-06-18');
+  assert.ok(initialized.instructions.trim());
   assert.deepEqual(
-    (await invoke('tools/list')).tools.map((x) => x.name),
-    ['ieum_status', 'ieum_list', 'ieum_get', 'ieum_next', 'ieum_submit'],
+    (await invoke('tools/list')).tools.map((x) => x.name).sort(),
+    ['ieum_get', 'ieum_list', 'ieum_next', 'ieum_skill', 'ieum_status', 'ieum_submit'],
   );
   const text = JSON.stringify([
     await call('/api/connections', {}, 'a'),
@@ -795,6 +819,38 @@ test('external MCP discovery keeps keys out of job data, browser state, and the 
   assert(bad.isError);
 });
 
+test('each role receives the same current instructions through setup, discovery and job tools', async () => {
+  const { call, connect, mcp, web } = setup();
+  const created = await call('/api/jobs', job, 'a');
+  assert.ok(created.receipt.trim());
+  for (const role of ['pickle', 'duet', 'muse', 'dots']) {
+    const cookie = await connect(role);
+    const { skill } = JSON.parse((await mcp('ieum_setup', { role })).content[0].text);
+    assertSkill(skill, role);
+    const { result } = await call('/role-api/rpc', { jsonrpc: '2.0', id: 1, method: 'initialize' }, cookie);
+    assert.ok(result.instructions.includes(skill.instructions));
+    assert.deepEqual(await web(cookie, 'ieum_skill'), { role, skill });
+    await web(cookie, 'ieum_skill', { role: 'owner' }, true);
+    for (const [name, args] of [
+      ['ieum_status'],
+      ['ieum_list'],
+      ['ieum_list', { details: true }],
+      ['ieum_next'],
+      ['ieum_get', { id: created.id }],
+    ]) {
+      const response = await web(cookie, name, args);
+      assert.deepEqual(response.skill, skill, role + ' ' + name);
+      if (name === 'ieum_next') assert.equal(response.job, null);
+      if (name === 'ieum_get') {
+        assert.equal(response.brief.role, role);
+        assert.ok(response.brief.action.trim() && response.brief.task.trim());
+        assert.deepEqual(response.brief.assignments.map((a) => a.role), role === 'pickle' ? job.roles : [role]);
+        assert.ok(response.brief.assignments.every((a) => a.task.trim()));
+      }
+    }
+  }
+});
+
 test('account Dots calls report successful reads and submissions by owner independently of all other connections', async () => {
   const { call, mcp, connect, sql } = setup();
   const account = async (who = 'a') =>
@@ -805,7 +861,9 @@ test('account Dots calls report successful reads and submissions by owner indepe
   assert.ok((await mcp('ieum_next_dots', {}, null)).isError);
   assert.equal(await account(), null);
   const empty = await mcp('ieum_next_dots');
-  assert.deepEqual(JSON.parse(empty.content[0].text), { role: 'dots', job: null });
+  const { skill, ...queue } = JSON.parse(empty.content[0].text);
+  assertSkill(skill, 'dots');
+  assert.deepEqual(queue, { role: 'dots', job: null });
   const read = await account();
   assert.ok(read.last_read && read.had_job === false && read.last_submit === null);
   assert.equal(sql.prepare('SELECT count(*) AS n FROM ieum_link').get().n, 0);
@@ -813,7 +871,9 @@ test('account Dots calls report successful reads and submissions by owner indepe
   assert.equal(await account('b'), null);
   const pickle = await connect('pickle');
   const { id } = await call('/role-api/jobs', { ...job, roles: ['dots'] }, pickle);
-  assert.equal(JSON.parse((await mcp('ieum_next_dots')).content[0].text).job.id, id);
+  const next = JSON.parse((await mcp('ieum_next_dots')).content[0].text);
+  assert.equal(next.job.id, id);
+  assert.deepEqual(next.skill, skill);
   assert.equal((await account()).had_job, true);
   assert.ok((await mcp('ieum_submit_dots', { id: 9999, text: '없는 건' })).isError);
   assert.equal((await account()).last_submit, null);
@@ -919,12 +979,171 @@ async function viewModel(route, who, fixture = setup()) {
   return {
     ctx,
     html: (s = '#root') => querySelector(s).innerHTML,
-    click: (action, value) => ctx.click({ dataset: { action, value } }),
+    click: (action, value, id) => ctx.click({ dataset: { action, value, id } }),
+    submit: (id, dataset, fields) =>
+      handlers.submit({
+        preventDefault() {},
+        target: {
+          id,
+          dataset,
+          data: new URLSearchParams(fields),
+          querySelector: () => ({ disabled: false }),
+        },
+      }),
     handlers,
     rpc,
     requests,
   };
 }
+
+test('owner connection cards and each role browser display matching instructions without running the queue', async () => {
+  const fixture = setup();
+  const owner = await viewModel('/room#agents', 'a', fixture);
+  for (const role of ['pickle', 'duet', 'muse', 'dots']) {
+    const cookie = await fixture.connect(role);
+    const { skill } = await fixture.web(cookie, 'ieum_skill');
+    const agent = await viewModel('/agent', cookie, fixture);
+    for (const html of [owner.html(), agent.html()]) {
+      assert.ok(html.includes('data-panel="skill-' + role + '"'));
+      assert.ok(html.includes('id="instructions-' + role + '"'));
+      assert.ok(html.includes('href="/skills/ieum-' + role + '.zip"'));
+      assert.ok(html.includes(skill.version) && html.includes(skill.revision));
+    }
+    assert.equal((agent.html().match(/class="role-skill"/g) || []).length, 1);
+    assert.ok(!agent.rpc.some((p) => p.name === 'ieum_next'));
+  }
+});
+
+test('monitor settings reload the saved target without claiming that an external schedule exists', async () => {
+  const fixture = setup();
+  const ui = await viewModel('/room#agents', 'a', fixture);
+  assert.match(ui.html(), /data-panel="monitor-pickle"/);
+  const save = async (fields) => {
+    await ui.submit('monitor-pickle', { role: 'pickle' }, fields);
+    assert.deepEqual(ui.requests.slice(-2), ['/api/monitor', '/api/connections']);
+    const { agents } = await fixture.call('/api/connections', {}, 'a');
+    return agents.find((a) => a.role === 'pickle').monitor;
+  };
+  const target = await save({ interval_minutes: '60' });
+  assert.equal(target.interval_minutes, 60);
+  assert.equal(target.external_confirmed, false);
+  assert.match(ui.html(), /앱 예약 미확인/);
+  assert.match(ui.html(), /data-target="monitor-prompt-pickle"/);
+  const confirmed = await save({ interval_minutes: '60', external_confirmed: 'on' });
+  assert.equal(confirmed.external_confirmed, true);
+  assert.match(ui.html(), /앱 예약 직접 확인함/);
+  const off = await save({ interval_minutes: '0' });
+  assert.equal(off.interval_minutes, 0);
+  assert.equal(off.external_confirmed, false);
+  assert.ok(ui.requests.every((path) => ['/api/state', '/api/monitor', '/api/connections'].includes(path)));
+});
+
+test('entering a role board selects its next assignment once and refresh preserves a manual selection', async () => {
+  const fixture = setup();
+  const pickle = await fixture.connect('pickle');
+  await fixture.web(pickle, 'ieum_create', { ...job, title: '지금 처리할 건' });
+  const manual = await fixture.call('/api/jobs', { ...job, title: '일반 업무 선택', request_id: 'later' }, 'a');
+  const role = await viewModel('/agent', await fixture.connect('duet'), fixture);
+  assert.match(role.html('#detail'), /지금 처리할 건/);
+  assert.match(role.html('#detail'), /class="job-brief"/);
+  await role.click('select', undefined, String(manual.id));
+  await role.click('refresh');
+  assert.match(role.html('#detail'), /일반 업무 선택/);
+  assert.ok(!role.rpc.some((p) => p.name === 'ieum_next'));
+});
+
+test('Pickle registration and owner handoff default to classification while ordinary entry keeps manual roles', async () => {
+  const fixture = setup();
+  const owner = await viewModel('/room', 'a', fixture);
+  const auto = /<input(?=[^>]*name="auto_assign")(?=[^>]*\bchecked\b)[^>]*>/;
+  await owner.click('new');
+  assert.doesNotMatch(owner.html('#modal'), auto);
+  await owner.click('close');
+  await owner.click('handoff');
+  assert.match(owner.html('#modal'), auto);
+  const pickle = await viewModel('/agent', await fixture.connect('pickle'), fixture);
+  await pickle.click('new');
+  assert.match(pickle.html('#modal'), auto);
+  await pickle.submit('new', { req: 'pick-default', handoff: 'no' }, {
+    title: '행사 준비 계획과 사실 검증',
+    source: '가상 강연',
+    auto_assign: 'on',
+  });
+  assert.equal(pickle.rpc.find((p) => p.name === 'ieum_create')?.arguments.auto_assign, true);
+  const [saved] = (await fixture.call('/api/state', null, 'a')).jobs;
+  assert.equal(saved.automatic, true);
+  assert.deepEqual(Object.keys(saved.results), ['duet', 'dots']);
+  assert.match(pickle.html('#detail'), /class="job-brief"/);
+});
+
+test('an owner can request or cancel a Pickle summary for a ready ordinary job', async () => {
+  const fixture = setup();
+  const { id } = await fixture.call('/api/jobs', { ...job, roles: ['dots'] }, 'a');
+  const owner = await viewModel('/room', 'a', fixture);
+  assert.doesNotMatch(owner.html('#detail'), /data-action="reportrequest"/);
+  await fixture.call('/api/result', { id, role: 'dots', text: '대조 결과' }, 'a');
+  await owner.click('refresh');
+  assert.match(owner.html('#detail'), /피클에 취합 요청/);
+  const pickle = await fixture.connect('pickle');
+  const next = async () => (await fixture.web(pickle, 'ieum_next')).job;
+  assert.equal(await next(), null);
+  await owner.click('reportrequest', 'yes', String(id));
+  assert.match(owner.html('#detail'), /취합 요청 취소/);
+  const ready = await next();
+  assert.equal(ready.id, id);
+  assert.equal(ready.automatic, false);
+  assert.match(ready.report, /대조 결과/);
+  await owner.click('reportrequest', 'no', String(id));
+  assert.equal(await next(), null);
+  const [saved] = (await fixture.call('/api/state', null, 'a')).jobs;
+  assert.equal(saved.results.dots, '대조 결과');
+  assert.equal(saved.report, ready.report);
+});
+
+for (const operation of ['confirm', 'followup']) {
+  test('only the owner can review a delivered report via ' + operation, async () => {
+    const fixture = setup();
+    const pickle = await fixture.connect('pickle');
+    const { id } = await fixture.web(pickle, 'ieum_create', { ...job, roles: ['dots'] });
+    await fixture.call('/api/result', { id, role: 'dots', text: '날짜 대조' }, 'a');
+    await fixture.web(pickle, 'ieum_finalize', { id, text: '최종 보고 원문' });
+    const lead = await viewModel('/agent', pickle, fixture);
+    assert.match(lead.html('#detail'), /확인 대기/);
+    assert.doesNotMatch(lead.html('#detail'), /data-action="reportreview"/);
+    const owner = await viewModel('/room', 'a', fixture);
+    await owner.click('filter', '확인 대기');
+    assert.match(owner.html('#detail'), /최종 보고 원문/);
+    assert.match(owner.html('#detail'), /data-action="reportreview"/);
+    await owner.click('reportreview', operation, String(id));
+    assert.match(owner.html('#modal'), /id="review"/);
+    const dataset = { id: String(id), operation };
+    const jobs = async () => (await fixture.call('/api/state', null, 'a')).jobs;
+    assert.equal((await jobs())[0].lifecycle, 'awaiting_review');
+    if (operation === 'confirm') {
+      await owner.submit('review', dataset, {});
+      assert.equal((await jobs())[0].lifecycle, 'closed');
+      await owner.click('filter', '완료');
+      assert.match(owner.html('#detail'), /최종 보고 원문/);
+      assert.doesNotMatch(owner.html('#detail'), /data-action="reportreview"/);
+      return;
+    }
+    assert.match(owner.html('#modal'), /name="feedback"/);
+    assert.doesNotMatch(owner.html('#modal'), /<input[^>]*name="roles"[^>]*checked/);
+    const feedback = '다시 확인 <script>금지</script>';
+    await owner.submit('review', dataset, { feedback, roles: 'duet', workflow: 'sequential' });
+    const [child, parent] = await jobs();
+    assert.equal(parent.lifecycle, 'followup');
+    assert.equal(parent.final, '최종 보고 원문');
+    assert.equal(child.parent_id, id);
+    assert.deepEqual(child.flow.sequence, ['duet', 'pickle']);
+    await owner.click('filter', '수정 요청');
+    assert.match(owner.html('#detail'), /data-action="related"/);
+    await owner.click('related', String(child.id));
+    assert.match(owner.html('#detail'), /&lt;script&gt;금지&lt;\/script&gt;/);
+    assert.doesNotMatch(owner.html('#detail'), /<script>/);
+  });
+}
+
 test('the Muse browser checks approval and the selected ordinary job before submitting through MCP', async () => {
   const fixture = setup();
   const { id } = await fixture.call('/api/jobs', job, 'a');

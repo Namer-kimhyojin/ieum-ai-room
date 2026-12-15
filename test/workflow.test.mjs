@@ -113,11 +113,14 @@ async function setup(t) {
 
 test('Only the current worker receives the task and private answers stay separate from handoffs', async (t) => {
   const { start, pickle, duet, muse, dots, native, read } = await setup(t);
-  const { id } = await start();
+  const { id, receipt } = await start();
+  assert.ok(receipt.trim());
   assert.equal((await start()).id, id);
   const first = await next(duet);
   assert.equal(first.id, id);
   assert.deepEqual(first.flow.sequence, ['duet', 'muse', 'dots', 'pickle']);
+  assert.equal(first.brief.role, 'duet');
+  assert.deepEqual(first.brief.assignments.map((a) => a.role), ['duet']);
   assert.equal(first.flow.active, 'duet');
   assert.ok(Number.isInteger(first.flow.version));
   assert.deepEqual(first.flow.inputs, []);
@@ -134,6 +137,7 @@ test('Only the current worker receives the task and private answers stay separat
   await duet('submit', { ...ref(first), text: 'duet-private', handoff: 'duet-shared' });
 
   const draft = await next(muse);
+  assert.equal(draft.brief.role, 'muse');
   assert.equal(draft.flow.active, 'muse');
   assert.ok(draft.flow.version > first.flow.version);
   assert.deepEqual(draft.flow.inputs, [{ role: 'duet', text: 'duet-shared' }]);
@@ -143,12 +147,15 @@ test('Only the current worker receives the task and private answers stay separat
   await muse('submit', { ...answer, reviewed: true, handoff: 'unapproved' }, true);
   await muse('submit', { ...answer, reviewed: true });
   assert.doesNotMatch(JSON.stringify(await duet('list', { details: true })), /muse-(?:private|shared)/);
-  const check = (await native('next_dots')).job;
+  const { job: check, skill } = await native('next_dots');
+  assert.equal(skill.role, 'dots');
+  assert.equal(check.brief.role, 'dots');
   assert.equal(check.flow.active, 'dots');
   assert.ok(check.flow.inputs.some((x) => x.role === 'muse' && x.text === 'muse-shared'));
   assert.doesNotMatch(JSON.stringify(check), /duet-private|muse-private/);
   await native('submit_dots', { ...ref(check), text: 'verified' });
   const ready = await next(pickle);
+  assert.deepEqual(ready.brief.assignments.map((a) => a.role), ['duet', 'muse', 'dots']);
   assert.equal(ready.flow.active, 'pickle');
   assert.deepEqual(ready.results, {
     duet: 'duet-private',
@@ -159,6 +166,7 @@ test('Only the current worker receives the task and private answers stay separat
   await pickle('finalize', { ...ref(ready), text: 'approved report' });
   const done = await read(id);
   assert.equal(done.final, 'approved report');
+  assert.equal(done.lifecycle, 'awaiting_review');
   assert.equal(done.flow.active, null);
   assert.equal(await next(pickle), null);
   await pickle('finalize', { ...ref(done), text: 'rewrite' }, true);

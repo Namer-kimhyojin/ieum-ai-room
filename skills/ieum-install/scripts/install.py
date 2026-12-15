@@ -15,7 +15,8 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 KIND = 'ieum-personal/v1'
-VERSION = '1.0.1'
+VERSION = '1.1.0'
+ROLES = ('pickle', 'duet', 'muse', 'dots')
 SOURCE_SHA256 = '__SOURCE_SHA256__'
 HOME = Path(__file__).resolve().parents[1]
 UPSTREAM = 'https://ieum.example.invalid'
@@ -61,9 +62,11 @@ def source():
               and '.git' not in path.parts and path.as_posix() == name and isinstance(body, str),
               'Invalid application source')
     check({'worker/index.js', 'scripts/build.mjs', 'worker/oauth.js', 'scripts/materials.py',
+           'worker/coordination.js', 'test/coordination.test.mjs',
+           *(f'skills/ieum-{role}/SKILL.md' for role in ROLES),
            'ui/prompts.json', 'shared/guide.json', 'skills/ieum/SKILL.md'}.issubset(tree),
           'Application template incomplete')
-    check(len([x for x in tree if x.endswith('.sql')]) >= 9, 'Missing schema migrations')
+    check(len([x for x in tree if x.endswith('.sql')]) >= 10, 'Missing schema migrations')
     return tree, hashlib.sha256(raw).hexdigest()
 
 
@@ -211,6 +214,7 @@ def push(root, project, origin):
     generated = []
     if origin != 'pending':
         generated = ['ui/skill.zip', 'skills/ieum/references/setup.md']
+        generated.extend(f'downloads/ieum-{role}.zip' for role in ROLES)
         run(['python3', 'scripts/materials.py', '--check'], root)
     files = sorted([*tree, *generated])
     credential = receive()

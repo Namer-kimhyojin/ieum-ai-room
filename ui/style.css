@@ -3068,3 +3068,261 @@ dialog .actions {
     padding-inline: 16px;
   }
 }
+
+/* Role instructions and scheduling records */
+.role-downloads {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--line);
+  padding: 18px clamp(16px, 3vw, 24px);
+}
+.role-downloads .skill-actions {
+  margin-top: 12px;
+  gap: 9px;
+}
+.manage-skills {
+  margin: 8px 0 18px;
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+main > .role-skill,
+.agent-grid details.role-skill {
+  border: 1px solid #dce3f7;
+  border-radius: 13px;
+  background: #f8faff;
+  margin: 20px 0 0;
+}
+.agent-grid details.role-skill {
+  margin: 0 0 14px;
+}
+.role-skill > summary,
+.agent-grid .role-skill > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 14px;
+  padding: 14px 16px;
+  color: var(--text);
+  font-size: 0.98rem;
+  list-style: none;
+}
+.role-skill > summary::-webkit-details-marker {
+  display: none;
+}
+.skill-caption,
+.skill-download,
+.review-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+}
+.skill-caption > span,
+.next-label {
+  font-size: 0.85rem;
+  font-weight: 650;
+  border-radius: 6px;
+  padding: 2px 7px;
+  color: #353ba1;
+  background: #e9edff;
+}
+.skill-description {
+  grid-column: 1;
+  font-size: 0.91rem;
+  font-weight: 450;
+  color: #4d5f78;
+}
+.skill-disclosure {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  color: var(--primary);
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+.skill-disclosure::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 3px 9px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.role-skill[open] .skill-disclosure::after {
+  transform: rotate(225deg);
+  margin-bottom: 0;
+}
+.skill-full {
+  margin: 0 16px;
+  padding: 12px 0 16px;
+  border-top: 1px solid #dce3f7;
+}
+.skill-full .row {
+  flex-wrap: wrap;
+}
+.skill-full .prose {
+  max-height: min(45vh, 420px);
+  overflow: auto;
+  padding: 12px 14px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.skill-download {
+  margin-top: 12px;
+  font-size: 0.93rem;
+}
+.monitor-panel summary span {
+  margin-left: 6px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.monitor-panel summary strong {
+  margin-left: 7px;
+  color: #9d4410;
+}
+.monitor-panel dl,
+.job-brief dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px 14px;
+  margin: 10px 0 0;
+  font-size: 0.91rem;
+  line-height: 1.6;
+}
+.monitor-panel dl {
+  background: #f5f7fb;
+  padding: 12px;
+  color: var(--muted);
+  border-radius: 10px;
+  grid-template-columns: 1fr 1fr;
+  margin: 0;
+}
+.monitor-panel dd,
+.job-brief dd {
+  margin: 0;
+}
+.monitor-panel dd {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--text);
+}
+.monitor-panel select {
+  margin-left: 12px;
+  border: 1px solid #cdd6e6;
+  border-radius: 8px;
+  padding: 8px 14px;
+  background: white;
+}
+.monitor-panel form p,
+.monitor-hint,
+#review p,
+#review small {
+  font-size: 0.91rem;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.monitor-panel .actions,
+.review-status .actions {
+  flex-wrap: wrap;
+}
+.monitor-hint {
+  display: block;
+  margin-top: 8px;
+}
+
+/* Job receipt, brief and report review */
+#tabs.stage-switch:has(.stage-btn:nth-child(8)) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.next-label {
+  display: inline-block;
+  margin-right: 6px;
+}
+.job-receipt {
+  display: flex;
+  gap: 7px;
+  margin: -8px 0 16px;
+  font-size: 0.91rem;
+  color: var(--muted);
+}
+.job-receipt svg {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.job-brief,
+.followup-note {
+  margin: 14px 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #dce4ee;
+}
+.job-brief p {
+  margin: 6px 0 0;
+  line-height: 1.65;
+  color: #435571;
+}
+.job-brief dt {
+  color: var(--primary);
+  font-weight: 650;
+}
+.followup-note {
+  background: #fff9eb;
+  border-color: #f1dfbc;
+}
+.followup-note h3 {
+  color: #824d0d;
+}
+.report-request button {
+  margin-top: 11px;
+}
+.review-status {
+  justify-content: space-between;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #cce6df;
+  color: #165c4f;
+  font-size: 0.94rem;
+}
+#review .actions {
+  margin-top: 18px;
+}
+#new .auto-choice {
+  margin: 6px 0 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #f1f3ff;
+  color: #383891;
+}
+@media (max-width: 740px) {
+  #tabs.stage-switch:has(.stage-btn:nth-child(8)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .role-skill > summary,
+  .agent-grid .role-skill > summary {
+    padding: 12px;
+  }
+  .skill-description {
+    grid-column: 1 / -1;
+  }
+  .skill-disclosure {
+    grid-row: 1;
+  }
+  .skill-full {
+    margin-inline: 12px;
+  }
+  .review-status {
+    gap: 12px;
+  }
+}
+
+.check-notice {
+  color: #794309;
+  background: #fffaeb;
+  border: 1px solid #ead7ad;
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-size: .9rem;
+  line-height: 1.6;
+}
+.check-notice b { margin-right: .45em; }
