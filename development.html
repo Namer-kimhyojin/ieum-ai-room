@@ -9,10 +9,10 @@
 <header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음 <span>AI 협업실</span></a>
 <button class="menu" aria-controls="nav" aria-expanded="false">메뉴</button><nav id="nav" aria-label="설명서"><a href="installation.html">개인 설치</a><a href="connections.html">AI별 연결</a><a href="user-guide.html">첫 업무 실습</a><a href="troubleshooting.html">문제 해결</a><a href="architecture.html">아키텍처</a><a href="development.html" aria-current="page">개발과 운영</a></nav>
 <a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room" aria-label="GitHub 저장소">GitHub</a></div></header>
-<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="공개-범위와-버전" href="#공개-범위와-버전">공개 범위와 버전</a><a data-section="계정별-설치와-복구" href="#계정별-설치와-복구">계정별 설치와 복구</a><a data-section="로컬에서-검증하기" href="#로컬에서-검증하기">로컬에서 검증하기</a><a data-section="변경-위치" href="#변경-위치">변경 위치</a><a data-section="직접-배포할-때-확인할-사항" href="#직접-배포할-때-확인할-사항">직접 배포할 때 확인할 사항</a><a data-section="운영-점검" href="#운영-점검">운영 점검</a><a data-section="github-pages-설명서-관리" href="#github-pages-설명서-관리">GitHub Pages 설명서 관리</a></aside><article><h1 id="개발-및-운영-가이드">개발 및 운영 가이드</h1>
+<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="공개-범위와-버전" href="#공개-범위와-버전">공개 범위와 버전</a><a data-section="계정별-설치와-복구" href="#계정별-설치와-복구">계정별 설치와 복구</a><a data-section="로컬에서-검증하기" href="#로컬에서-검증하기">로컬에서 검증하기</a><a data-section="변경-위치" href="#변경-위치">변경 위치</a><a data-section="120의-저장소와-전송-한도" href="#120의-저장소와-전송-한도">1.2.0의 저장소와 전송 한도</a><a data-section="google-drive-직접-연결-설정" href="#google-drive-직접-연결-설정">Google Drive 직접 연결 설정</a><a data-section="직접-배포할-때-확인할-사항" href="#직접-배포할-때-확인할-사항">직접 배포할 때 확인할 사항</a><a data-section="운영-점검" href="#운영-점검">운영 점검</a><a data-section="github-pages-설명서-관리" href="#github-pages-설명서-관리">GitHub Pages 설명서 관리</a></aside><article><h1 id="개발-및-운영-가이드">개발 및 운영 가이드</h1>
 <p><a href="installation.html">개인 설치</a> · <a href="connections.html">AI별 연결</a> · <a href="user-guide.html">첫 업무 실습</a> · <a href="architecture.html">아키텍처</a></p>
 <h2 id="공개-범위와-버전">공개 범위와 버전</h2>
-<p>현재 설치 스킬 릴리스는 <strong>1.1.0</strong>입니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
+<p>현재 설치 스킬 릴리스는 <strong>1.2.0</strong>입니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
 <p>공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. <code>.openai/hosting.json</code>의 <code>YOUR_SITES_PROJECT_ID</code>는 새 환경에서 채울 예시값입니다.</p>
 <h2 id="계정별-설치와-복구">계정별 설치와 복구</h2>
 <p><a download href="downloads/ieum-install.zip">설치 스킬 ZIP</a>을 가져와 <code>$ieum-install</code>을 호출하면 현재 ChatGPT 계정의 Sites에서 설치를 진행합니다. 스킬 가져오기, 사이트 생성·배포 권한, Git과 아래 빌드 도구를 실행할 환경이 필요합니다. 본인 사이트를 설치하려는 사용자는 <a href="installation.html">설치 안내</a>를 따르세요.</p>
@@ -30,7 +30,7 @@
 </tr>
 <tr class="even">
 <td>첫 설치</td>
-<td>‘이음 · 내 AI 협업실’이라는 비공개 사이트를 생성합니다. 주소에는 <code>ieum-personal-</code> 뒤에 임의의 문자열을 붙입니다. 전용 D1을 <code>DB</code>에 연결하고 계정용 MCP 도구를 구성합니다.</td>
+<td>‘이음 · 내 AI 협업실’이라는 비공개 사이트를 생성합니다. 주소에는 <code>ieum-personal-</code> 뒤에 임의의 문자열을 붙입니다. 전용 D1을 <code>DB</code>에, 비공개 R2를 <code>BUCKET</code>에 연결하고 계정용 MCP 도구를 구성합니다.</td>
 </tr>
 <tr class="odd">
 <td>완료한 설치 재실행</td>
@@ -72,18 +72,30 @@ python3 scripts/package-installer.py --check</code></pre>
 <td><code>node --test test/duet-oauth.test.mjs</code></td>
 </tr>
 <tr class="odd">
+<td>공동 자료실, 전송과 버전 권한</td>
+<td><code>node --test test/files.test.mjs</code></td>
+</tr>
+<tr class="even">
+<td>문서 내용 추출</td>
+<td><code>node --test test/extract.test.mjs</code></td>
+</tr>
+<tr class="odd">
+<td>Google Drive 연동</td>
+<td><code>node --test test/drive.test.mjs</code></td>
+</tr>
+<tr class="even">
 <td>뮤즈 시험·업무 연결 및 승인 범위</td>
 <td><code>node --test test/muse-trial.test.mjs</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>순차 처리, 반려, 중복 제출과 재시도</td>
 <td><code>node --test test/workflow.test.mjs</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>배포용 템플릿과 개인 설치본의 구분</td>
 <td><code>node --test test/installation.test.mjs</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>개인 설치 생성·중단 복구와 중복 방지</td>
 <td><code>node --test test/installer-host.test.mjs</code></td>
 </tr>
@@ -117,6 +129,14 @@ python3 scripts/package-installer.py --check</code></pre>
 <tr class="odd">
 <td>웹 화면, 입력 폼과 연결 관리</td>
 <td><code>ui/app.js</code>, <code>ui/style.css</code>, <code>ui/index.html</code></td>
+</tr>
+<tr class="even">
+<td>공동 자료실 화면과 파일 처리</td>
+<td><code>ui/files.js</code>, <code>worker/files.js</code></td>
+</tr>
+<tr class="odd">
+<td>문서 내용 추출과 Google Drive 연동</td>
+<td><code>worker/extract.js</code>, <code>worker/drive.js</code></td>
 </tr>
 <tr class="even">
 <td>담당자 추천 규칙</td>
@@ -192,10 +212,41 @@ python3 scripts/package-installer.py --check</code></pre>
 </ol>
 <h3 id="db-스키마-수정">DB 스키마 수정</h3>
 <p><code>drizzle.config.ts</code>는 SQLite 방언을 사용합니다. 스키마를 바꿀 때만 <code>npm run db:generate</code>를 실행하고 새 SQL과 <code>drizzle/meta</code>의 차이를 검토하세요. 이미 적용한 마이그레이션 파일은 보존하세요. 새 환경에서는 빈 데이터베이스에 번호순으로 적용해 테스트합니다. 운영 환경에서는 백업과 복구 방법을 확인한 뒤 아직 적용하지 않은 변경만 반영하세요.</p>
+<h2 id="120의-저장소와-전송-한도">1.2.0의 저장소와 전송 한도</h2>
+<p><code>drizzle/0010_shared_files.sql</code>의 변경 사항과 D1 <code>DB</code>, 비공개 R2 <code>BUCKET</code> 바인딩을 함께 확인하세요. 기존 설치를 직접 갱신한다면 종전 DB를 유지하고 누락된 마이그레이션만 적용합니다. 버킷을 공개하지 마세요. 소유자와 역할별로 파일 목록·읽기·새 버전·수신 범위 변경과 최종 보고 후 추가 제한을 점검하세요.</p>
+<p>뮤즈 업무 OAuth의 MCP 요청 본문 한도가 16 KiB에서 512 KiB로 늘었습니다. 이는 전송 요청 한 건의 한도입니다. 파일당 한도는 8 MiB입니다. <code>begin</code>이 반환하는 <code>chunk_size</code>에 맞춰 조각을 보내고 <code>finish</code> 후 <code>submit</code> 또는 본문 제출을 한 번만 요청하세요. 승인과 파일별 접근 권한은 그대로 적용됩니다.</p>
+<h2 id="google-drive-직접-연결-설정">Google Drive 직접 연결 설정</h2>
+<p>주소만 등록하거나 파일을 직접 업로드할 때는 Google OAuth가 필요 없습니다. <strong>소유자가 Drive에서 가져오거나 Drive로 복사하려는 경우에만</strong> 다음 항목을 설정하세요.</p>
+<ol type="1">
+<li>Google Cloud 프로젝트에서 Drive API를 사용 설정합니다. OAuth 동의 화면과 앱 사용자를 설정하고 필요한 경우 테스트 사용자를 등록합니다.</li>
+<li><strong>웹 애플리케이션</strong> 유형으로 OAuth 클라이언트를 만듭니다. 승인된 리디렉션 URI는 <code>{내 협업실 주소}/api/drive/callback</code>입니다. 기본 주소에 경로를 한 번만 붙여 정확히 일치시키세요.</li>
+<li>배포 환경의 서버 비밀값 저장소에 <code>GOOGLE_DRIVE_TOKEN_KEY</code>를 설정합니다. 암호학적으로 안전한 난수 32바이트를 16진수 64자리로 표현한 값입니다. 기존 암호화 데이터를 다시 읽으려면 같은 키가 필요합니다.</li>
+<li>아래 한 가지 방식으로 OAuth 앱을 설정합니다. 서버 비밀값 설정이 지원되지 않는 환경에서는 링크 등록 또는 수동 업로드·다운로드를 사용하세요.</li>
+<li>소유자 계정으로 자료실에서 <strong>Google Drive</strong>를 열고 <code>drive.file</code> 범위를 확인해 승인합니다. 가상 자료로 가져오기, 수신자 지정, 내 드라이브로 사본 전송과 연결 해제를 확인하세요.</li>
+</ol>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr class="header">
+<th>방식</th>
+<th>필요한 설정</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>공용 OAuth 앱</td>
+<td>서버 비밀값에 <code>GOOGLE_DRIVE_CLIENT_ID</code>와 <code>GOOGLE_DRIVE_CLIENT_SECRET</code>을 함께 설정합니다. 사용자별 Google 권한은 각 소유자가 별도로 승인합니다.</td>
+</tr>
+<tr class="even">
+<td>개인 OAuth 앱</td>
+<td>서버에 <code>GOOGLE_DRIVE_TOKEN_KEY</code>만 설정한 환경에서는 각 소유자가 이음의 개인 앱 설정에 본인의 웹 클라이언트 ID와 비밀값을 직접 입력합니다. 개인 비밀값은 암호화해 저장하고 다시 표시하지 않습니다.</td>
+</tr>
+</tbody>
+</table></div>
+<p>비밀값과 토큰을 대화, 업무 원문, 클라이언트 코드, ZIP, 저장소, 화면 캡처나 로그에 남기지 마세요. 인증 대기 중이거나 연결된 개인 앱의 설정을 바꾸려면 먼저 연결을 해제해야 합니다. 이미 전송한 사본은 해제 뒤에도 남습니다. Google 쪽 철회가 실패했다면 계정에서도 접근 권한을 제거하세요.</p>
 <h2 id="직접-배포할-때-확인할-사항">직접 배포할 때 확인할 사항</h2>
 <p>아래 항목은 설치 스킬을 개발하거나 다른 호스팅 환경에 직접 배포할 때 확인합니다. 이음은 ChatGPT Sites가 제공하는 로그인 정보와 Worker의 DB 바인딩을 사용합니다.</p>
 <ol type="1">
-<li><strong>호스팅과 DB</strong>　새 프로젝트에서 발급한 프로젝트 ID를 사용하고 <code>DB</code> 바인딩을 독립된 D1 호환 DB에 연결합니다. <code>mcp</code> 기능을 지원하는지 확인합니다.</li>
+<li><strong>호스팅과 DB</strong>　새 프로젝트에서 발급한 프로젝트 ID를 사용하고 <code>DB</code>를 독립된 D1 호환 DB에, <code>BUCKET</code>을 비공개 R2 저장소에 연결합니다. <code>mcp</code> 기능을 지원하는지 확인합니다.</li>
 <li><strong>로그인 신뢰 경계</strong>　소유자 확인은 호스팅 계층에서 인증 후 전달한 <code>oai-authenticated-user-id</code>에 의존합니다. 다른 환경에서는 외부 요청의 사용자 식별 헤더를 제거하고 서버가 검증한 사용자 정보로 설정해야 합니다. 신뢰할 수 있는 인증 계층을 마련하기 전에는 소유자 API를 공개하지 마세요.</li>
 <li><strong>서비스 주소</strong>　개인화된 프로젝트에서 <code>ieum-install.json</code>의 <code>origin</code>, Worker의 발급자, 웹 주소, 안내 문구와 사용 스킬을 대조하세요. 예를 들어 듀엣의 주소는 <code>{내 협업실 주소}/bridge</code>가 되어야 합니다. 배포 대상 주소를 반영한 뒤 자료를 다시 생성하세요.</li>
 <li><strong>OAuth 연결</strong>　듀엣과 뮤즈의 리소스 주소, 인증 메타데이터와 콜백을 검토합니다. 클라이언트가 공식적으로 지정한 콜백만 사용하세요. 뮤즈의 시험 권한과 업무 권한은 별도로 승인합니다. 새 서비스에는 해당 환경 전용 연결을 설정하세요.</li>

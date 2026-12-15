@@ -9,7 +9,7 @@
 <header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음 <span>AI 협업실</span></a>
 <button class="menu" aria-controls="nav" aria-expanded="false">메뉴</button><nav id="nav" aria-label="설명서"><a href="installation.html">개인 설치</a><a href="connections.html">AI별 연결</a><a href="user-guide.html">첫 업무 실습</a><a href="troubleshooting.html" aria-current="page">문제 해결</a><a href="architecture.html">아키텍처</a><a href="development.html">개발과 운영</a></nav>
 <a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room" aria-label="GitHub 저장소">GitHub</a></div></header>
-<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="설치와-접근" href="#설치와-접근">설치와 접근</a><a data-section="앱별-연결" href="#앱별-연결">앱별 연결</a><a data-section="업무와-승인" href="#업무와-승인">업무와 승인</a><a data-section="예약과-해제" href="#예약과-해제">예약과 해제</a></aside><article><h1 id="문제-해결">문제 해결</h1>
+<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="설치와-접근" href="#설치와-접근">설치와 접근</a><a data-section="앱별-연결" href="#앱별-연결">앱별 연결</a><a data-section="공동-자료실과-google-drive" href="#공동-자료실과-google-drive">공동 자료실과 Google Drive</a><a data-section="업무와-승인" href="#업무와-승인">업무와 승인</a><a data-section="예약과-해제" href="#예약과-해제">예약과 해제</a></aside><article><h1 id="문제-해결">문제 해결</h1>
 <p>본인 계정과 개인 사이트 주소, 업무 번호, 현재 담당을 먼저 확인하세요. 저장 여부가 불분명하면 같은 업무를 다시 등록하거나 제출하기 전에 업무함을 새로고침하세요.</p>
 <h2 id="설치와-접근">설치와 접근</h2>
 <h3 id="설치-스킬이-보이지-않아요">설치 스킬이 보이지 않아요</h3>
@@ -39,6 +39,25 @@
 <p>시험용 주소 <code>{내 협업실 주소}/muse/bridge</code>와 공개 ID <code>ieum-muse-status</code>는 상태만 조회합니다. 업무에는 <code>{내 협업실 주소}/muse-work/bridge</code>와 <code>ieum-muse-work</code>를 사용해 별도로 승인하세요. 기존 <code>custom.ieum</code> 연결은 그대로 둘 수 있습니다.</p>
 <h3 id="닷츠에-플러그인이나-제출-항목이-없어요">닷츠에 플러그인이나 제출 항목이 없어요</h3>
 <p>협업실 소유 계정과 닷츠 계정이 같은지 확인하고 해당 개인 사이트의 플러그인 연결을 확인하세요. 새 대화에서 <code>ieum_next_dots</code>와 <code>ieum_submit_dots</code>를 다시 확인하세요. 도구가 계속 보이지 않으면 계정의 플러그인 사용 권한을 확인하세요. 조회 기록에 같은 계정의 다른 ChatGPT 호출도 포함되므로 닷츠 실행 기록과 대조하세요.</p>
+<h2 id="공동-자료실과-google-drive">공동 자료실과 Google Drive</h2>
+<h3 id="파일-이름이나-번호를-아는데-열리지-않아요">파일 이름이나 번호를 아는데 열리지 않아요</h3>
+<p>업무 번호와 현재 담당, 파일 번호와 버전을 확인하세요. 파일은 해당 업무에 접근할 수 있는 소유자·작성자·수신자만 열 수 있습니다. 소유자가 <strong>공유 변경</strong>에서 해당 버전의 수신자를 확인하세요. 피클도 필요한 파일의 수신자로 지정해야 합니다. 파일 번호나 링크를 본문에 붙여도 열람 권한이 생기지 않습니다.</p>
+<h3 id="전송이-중단되거나-새-버전을-올릴-수-없어요">전송이 중단되거나 새 버전을 올릴 수 없어요</h3>
+<p>파일이 비어 있지 않고 8 MiB 이하인지, 이름과 확장자가 지원되는지 확인하세요. 담당자는 자기 차례에 결과 제출 전에 올려야 합니다. 새 버전은 소유자나 작성자가 마지막 버전에서 시작하세요. 최종 보고 후에는 <strong>수정 요청</strong>을 통해 새 업무를 열 수 있습니다. 저장 여부가 불확실하면 현재 자료실의 번호와 버전을 먼저 확인하세요.</p>
+<p>뮤즈 업무용 OAuth의 MCP 요청 본문 한도는 16 KiB에서 512 KiB로 늘었습니다. 큰 파일을 한 요청으로 보내지 말고 <code>begin</code>의 <code>chunk_size</code>에 맞춰 전송하세요. 파일 전송과 제출 시에는 같은 문안과 수신 범위에 대한 사용자 승인을 확인하세요.</p>
+<h3 id="앱에서-파일을-전송하기-어려워요">앱에서 파일을 전송하기 어려워요</h3>
+<p>아직 원본 파일이 없는 계획표나 문안은 <code>write</code>로 이음에 직접 작성할 수 있습니다. UTF-8 텍스트 6만 자까지입니다. 이미지와 문서 원본을 전송해야 한다면 자료실의 <strong>파일 올리기</strong>를 사용하세요. 파일 권한이나 도구가 없다면 외부 공유 주소로 임의 전송하지 마세요.</p>
+<h3 id="글이-없거나-숫자가-잘못-추출됐어요">글이 없거나 숫자가 잘못 추출됐어요</h3>
+<p><strong>추출 텍스트</strong>는 최대 6만 자입니다. 표, PDF 글꼴과 레이아웃 때문에 내용이 일부 누락될 수 있습니다. 스캔 PDF나 사진은 OCR을 지원하지 않습니다. 원본을 확인하고 필요한 문구를 직접 공유하거나 텍스트가 들어 있는 사본을 올리세요.</p>
+<h3 id="파일을-올렸는데-업무가-미제출로-표시돼요">파일을 올렸는데 업무가 미제출로 표시돼요</h3>
+<p><strong>파일 올리기</strong>는 보관 단계입니다. 본인이 올린 결과물이나 피클 최종본을 <strong>이 파일로 제출</strong>로 확정하거나 결과 본문을 따로 작성해 한 번 제출하세요. 파일로 이미 제출한 경우에는 다시 제출하지 마세요. 뮤즈가 다음 담당에게 전달할 부분이 있으면 승인 문안 전체와 그 문안에서 발췌한 검토 자료를 함께 보내세요.</p>
+<h3 id="drive-목록이-비었거나-연결할-수-없어요">Drive 목록이 비었거나 연결할 수 없어요</h3>
+<ul>
+<li>주소만 저장하면 파일이 이음으로 복사되지 않습니다. Google의 파일 열람 권한을 별도로 확인하세요.</li>
+<li>직접 연결하려면 <a href="development.html">서버의 암호화 키와 Google OAuth 앱</a>이 필요합니다. Google Drive API 사용 설정과 승인된 리디렉션 URI, 연결한 계정을 확인하세요.</li>
+<li><code>drive.file</code>은 이음이 만들었거나 앱에 접근이 허용된 파일만 보여 줍니다. 파일 ID를 붙여 넣어도 접근 범위는 넓어지지 않습니다. 직접 내려받아 자료실에 올리는 방법도 있습니다.</li>
+<li>연결을 해제해도 사본은 남습니다. Google에 권한이 남아 있다면 Google 계정에서도 철회하세요. 클라이언트 비밀값이나 토큰을 대화에 보내지 마세요.</li>
+</ul>
 <h2 id="업무와-승인">업무와 승인</h2>
 <h3 id="연결했는데-업무가-보이지-않아요">연결했는데 업무가 보이지 않아요</h3>
 <p>업무 번호, 등록 방식과 현재 담당을 확인하세요. 일반 업무는 배정된 담당이 번호로 엽니다. 피클은 소유자가 취합을 요청한 일반 건을 ‘다음 업무’에서 받을 수 있습니다. 순차 업무는 내 차례가 와야 처음 보입니다. 제출한 결과가 반려되면 다시 차례가 올 때까지 보이지 않을 수 있습니다.</p>
