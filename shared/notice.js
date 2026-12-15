@@ -1,7 +1,6 @@
-// Deterministic A4 output, shared by the browser and Worker. Each used Hangul
-// syllable is a single searchable Type 3 glyph. These are original vector
-// strokes, not a system font or a raster image of a page.
-function makeNoticePdf(d) {
+// Both the A4 PDF and PNG poster use the same original, self-contained
+// Hangul outlines. In a PDF each syllable is one searchable Type 3 glyph.
+function noticeTypeface(format = '참가 안내문 PDF') {
   const initials = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
   const vowels = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
   const finals = ' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ';
@@ -478,7 +477,8 @@ function makeNoticePdf(d) {
           break;
         default:
           throw new Error(
-            '참가 안내문 PDF에서 지원하지 않는 문자입니다. ' +
+            format +
+              '에서 지원하지 않는 문자입니다. ' +
               char +
               ' (U+' +
               char.codePointAt(0).toString(16).toUpperCase() +
@@ -502,6 +502,11 @@ function makeNoticePdf(d) {
     if ('–《》「」『』【】'.includes(c)) return 665;
     return 1000;
   }
+  return { glyph, advance };
+}
+
+function makeNoticePdf(d) {
+  const { glyph, advance } = noticeTypeface();
   const objects = ['', '']; // catalog and page tree
   const object = (data) => objects.push(data) + ' 0 R';
   const stream = (data) => object('<< /Length ' + data.length + ' >>\nstream\n' + data + '\nendstream');

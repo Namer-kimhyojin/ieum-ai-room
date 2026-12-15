@@ -13,10 +13,20 @@ function composePlan(d = {}) {
     ['docx', /운영\s*계획|계획서|docx|일정표|기획안/],
     ['xlsx', /예산표|정산표|xlsx|항목별\s*예산/],
     ['pdf', /안내문|공지문|pdf|초대장/],
+    ['hwpx', /hwpx|한글\s*(?:문서|파일|양식)|결재용\s*계획서/],
+    ['pptx', /pptx|파워포인트|발표\s*자료|슬라이드/],
+    ['png', /png|포스터|홍보\s*이미지/],
   ];
   const rejected = /^\s*(?:은|는|을|를|도)?\s*(?:제외|빼|불필요|필요\s*없|생략|없이|말고|작성하지|만들지)/;
   for (const [format, pattern] of kinds) {
-    const term = pattern.exec(request);
+    // An explicit format controls how to interpret a generic document name.
+    // A Hangul plan does not imply that a second Word copy is wanted.
+    const alternate = { docx: ['hwpx', 'pptx'], pdf: ['png'], xlsx: ['pptx'] }[format];
+    const preferOther = alternate?.some(
+      (k) => selected.has(k) || kinds.find(([f]) => f === k)[1].test(request),
+    );
+    const term =
+      preferOther && !selected.has(format) ? new RegExp(format).exec(request) : pattern.exec(request);
     if (!term) continue;
     const excluded = rejected.test(
       request.slice(term.index + term[0].length, term.index + term[0].length + 16),
@@ -52,44 +62,46 @@ function composePlan(d = {}) {
       check,
     });
   }
-  if (selected.has('docx')) {
+  if (selected.has('docx') || selected.has('hwpx') || selected.has('pptx')) {
     propose(
       'docx',
       'duet',
       '운영계획서 기획',
       [],
       [...common, 'purpose', 'audience', 'schedule', 'preparation'],
-      '운영계획서(DOCX)에 넣을 진행 순서와 준비 사항',
+      '운영계획 또는 발표자료에 바로 넣을 진행 순서만 800자 이내로 작성',
       '확정 일시와 장소, 정원, 누락된 준비 사항을 구분합니다.',
     );
   }
-  if (selected.has('xlsx')) {
+  if (selected.has('xlsx') || selected.has('pptx')) {
     propose(
       'xlsx',
       'duet',
       '예산 항목 구성',
       [],
       ['title', 'capacity', 'budget', 'items'],
-      '예산표(XLSX)에 넣을 항목과 수량 제안',
+      '예산 검토 의견과 수량 제안',
       '상한액·단가·수량과 미정값을 구분합니다.',
     );
     reasons.add('예산표 계산과 파일 제작은 이음에서 수행합니다.');
   }
-  if (selected.has('pdf')) {
+  if (selected.has('pdf') || selected.has('png')) {
     propose(
       'pdf',
       'muse',
       '참가 안내문 작성',
       ['docx'],
       [...common, 'audience', 'registration', 'notice'],
-      '참가 안내문(PDF)에 넣을 문안',
+      selected.has('png')
+        ? '포스터에 바로 넣을 안내 문안만 180자 이내로 작성'
+        : '안내문에 바로 넣을 문안만 800자 이내로 작성',
       '신청 방법과 정원을 대조하고 공유 전 문안별 승인을 받습니다.',
     );
   }
   if (selected.size || analysis.roles.includes('dots')) {
     const checks = [...common];
-    if (selected.has('xlsx')) checks.push('budget', 'items');
-    if (selected.has('pdf')) checks.push('registration');
+    if (selected.has('xlsx') || selected.has('pptx')) checks.push('budget', 'items');
+    if (selected.has('pdf') || selected.has('png')) checks.push('registration');
     propose(
       'review',
       'dots',

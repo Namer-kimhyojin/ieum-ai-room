@@ -7,17 +7,30 @@ import { runInNewContext } from 'node:vm';
 // Network, DOM and server state are simulated. No script is fetched from a site.
 const read = (path) => readFileSync(path, 'utf8');
 const src = [
-  ...['classify', 'plan', 'compose', 'documents', 'notice'].map((k) => read(`shared/${k}.js`)),
+  ...['classify', 'plan', 'compose', 'documents', 'notice', 'hangul', 'presentation', 'poster'].map((k) =>
+    read(`shared/${k}.js`),
+  ),
   `const GUIDE=${read('shared/guide.json')},PROMPTS={};`,
   read('ui/app.js'),
   read('ui/compose.js'),
   read('ui/files.js'),
 ].join('\n;\n');
-async function workspace(actor = 'owner') {
+async function workspace(actor = 'owner', options = {}) {
   const nodes = new Map(),
+    blobs = new Map(),
     handlers = {},
     calls = [],
     downloads = [];
+  class PreviewURL extends URL {
+    static createObjectURL(blob) {
+      const key = 'blob:' + crypto.randomUUID();
+      blobs.set(key, blob);
+      return key;
+    }
+    static revokeObjectURL(key) {
+      blobs.delete(key);
+    }
+  }
   function node(id) {
     if (!nodes.has(id))
       nodes.set(id, {
@@ -25,13 +38,20 @@ async function workspace(actor = 'owner') {
         textContent: '',
         open: false,
         removeAttribute() {},
-        addEventListener() {},
+        listeners: [],
+        addEventListener(name, fn) {
+          if (name === 'close') this.listeners.push(fn);
+        },
+        replaceChildren() {
+          this.innerHTML = '';
+        },
         focus() {},
         showModal() {
           this.open = true;
         },
         close() {
           this.open = false;
+          this.listeners.forEach((fn) => fn());
         },
       });
     return nodes.get(id);
@@ -39,6 +59,7 @@ async function workspace(actor = 'owner') {
   const owner = actor === 'owner',
     state = {
       role: actor,
+      extensions: options.extensions !== false,
       agents: [],
       jobs: owner
         ? [
@@ -54,8 +75,10 @@ async function workspace(actor = 'owner') {
     Uint8Array,
     TextEncoder,
     TextDecoder,
+    CompressionStream,
+    Response,
     Blob,
-    URL,
+    URL: PreviewURL,
     location: new URL((owner ? '/room' : '/agent') + '#compose', 'https://compose.example'),
     document: {
       querySelector: node,
@@ -100,29 +123,48 @@ async function workspace(actor = 'owner') {
       if (path === '/api/projects' && body.op === 'save') {
         project = {
           id: 5,
-          version: 1,
-          input_version: 1,
+          version: (project?.version || 0) + 1,
+          input_version: (project?.input_version || 0) + 1,
+          previous: project?.input,
           input: body.input,
           plan: ctx.composePlan(body.input),
           status: 'draft',
           title: body.input.title,
-          steps: [],
+          steps: options.steps || [],
           artifacts: [],
           capabilities: {},
           connected: { muse: true },
           events: [],
           warnings: [],
+          extensions: options.extensions !== false,
         };
         return Response.json(project);
       }
-      if (path === '/api/artifact') return new Response(generated[body.artifact_id - 1].data);
+      if (path === '/api/artifact') {
+        const bytes = generated[body.artifact_id - 1].data.slice();
+        if (options.corrupt) bytes[bytes.length - 1] ^= 1;
+        return new Response(bytes);
+      }
       if (path === '/api/projectcopy') return Response.json({ file: { file_id: 700 } });
-      if (path === '/api/projects' && body.op === 'get') return Response.json(project);
+      if (path === '/api/projects' && body.op === 'get')
+        return Response.json({ ...project, extensions: options.extensions !== false });
       if (!project || project.version !== body.version)
         return Response.json({ error: '최신 버전을 확인하세요.' }, { status: 409 });
+      if (path === '/api/render' && options.renderError)
+        return Response.json({ error: options.renderError }, { status: 422 });
       project.version++;
       if (path === '/api/render') {
-        generated = await ctx.composeBundle(project.input, 1);
+        const answer = (id) => project.steps.find((s) => s.id === id)?.result;
+        project.rendered_fields = {};
+        if (body.use_accepted && answer('docx')) project.rendered_fields.schedule = answer('docx');
+        if (body.use_accepted && answer('pdf')) project.rendered_fields.notice = answer('pdf');
+        project.report = (body.use_accepted && answer('report')) || options.staleReport || '';
+        project.accepted_report = body.use_accepted ? project.report : '';
+        generated = await ctx.composeBundle(
+          { ...project.input, ...project.rendered_fields },
+          project.input_version,
+        );
+        if (options.omit) generated = generated.filter((f) => f.format !== options.omit);
         project.artifacts = generated.map(({ data, ...a }, i) => ({ ...a, artifact_id: i + 1 }));
         project.status = 'review';
         project.digest = 'review-' + project.version;
@@ -155,7 +197,7 @@ async function workspace(actor = 'owner') {
     handlers.input({ target: { dataset: { cp }, value: String(val), checked: val === true } });
   const html = (id = '#root') => node(id).innerHTML;
   assert.match(html(), /문서 제작/);
-  return { click, input, html, calls, downloads, node };
+  return { click, input, html, calls, downloads, node, blobs };
 }
 
 test('local editing, budget validation and preview keep drafts on the device until explicit save', async () => {
@@ -287,4 +329,177 @@ test('role submits a private draft only after confirmation with the assigned ver
   assert.equal(sent.step_id, 'pdf');
   assert.equal(sent.text, '문의사항은 현장에서 알려 주세요.');
   assert.equal(calls.at(-1).action, 'list');
+});
+const six = ['docx', 'xlsx', 'pdf', 'hwpx', 'pptx', 'png'];
+const checkedFormats = (html) => [...html.matchAll(/data-cp="formats\.(\w+)" checked/g)].map((m) => m[1]);
+
+test('T47 · direct six-format preview uses the actual generated PNG and releases both image URLs', async () => {
+  const { click, input, html, calls, node, downloads, blobs } = await workspace();
+  await click('sample');
+  assert.deepEqual(checkedFormats(html()), six.slice(0, 3));
+  await click('formats', 'all');
+  assert.deepEqual(checkedFormats(html()), six);
+  assert.match(html(), /한컴오피스 한글과 Microsoft PowerPoint/);
+  await click('preview');
+  assert.match(html(), /포스터 크게 보기/, node('#composer .error').textContent);
+  assert.equal((html().match(/data-value="download-local"/g) || []).length, 6);
+  const preview = html().match(/<img alt="안내 포스터 초안" src="([^"]+)"/)[1];
+  assert.equal(blobs.get(preview).type, 'image/png');
+  const bytes = new Uint8Array(await blobs.get(preview).arrayBuffer());
+  assert.deepEqual([...bytes.slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  await click('poster-local', 5);
+  const viewer = html('#modal').match(/src="(blob:[^"]+)"/)[1];
+  assert.deepEqual(new Uint8Array(await blobs.get(viewer).arrayBuffer()), bytes);
+  assert.match(html('#modal'), /PNG 다운로드/);
+  node('#modal').close();
+  assert.equal(blobs.has(viewer), false);
+  await click('download-local', 5);
+  assert.match(downloads.at(-1), /^미승인_초안_.*\.png$/);
+  input('d.notice', '정원 120명');
+  assert.equal(blobs.has(preview), false);
+  assert.equal(html('#cp-local'), '');
+  assert.match(html('#cp-validation'), /100명/);
+  await click('formats', 'basic');
+  assert.deepEqual(checkedFormats(html()), six.slice(0, 3));
+  assert.deepEqual(
+    calls.map((c) => c.path),
+    ['/api/state'],
+  );
+});
+
+test('T43, T45 · missing formats block approval and changed input requires a fresh review of all six originals and ZIP', async () => {
+  const options = { omit: 'pptx' };
+  const { click, input, html, node, calls, downloads } = await workspace('owner', options);
+  await click('sample');
+  await click('formats', 'all');
+  await click('save');
+  assert.deepEqual(calls.at(-1).input.formats, six);
+  await click('render');
+  assert.match(html(), /PPTX 파일이 없습니다/, node('#composer .error').textContent);
+  await click('approve');
+  assert.equal(node('#modal').open, false);
+  assert.equal(calls.at(-1).path, '/api/render');
+  delete options.omit;
+  await click('render');
+  await click('poster', 5);
+  assert.match(html('#modal'), /안내 포스터 미리보기/);
+  node('#modal').close();
+  options.corrupt = true;
+  await click('poster', 5);
+  assert.equal(node('#modal').open, false);
+  assert.match(node('#composer .error').textContent, /검증 값/);
+  delete options.corrupt;
+  await click('approve');
+  assert.match(html('#modal'), /\.pptx/);
+  await click('confirm');
+  const first = calls.at(-1).digest;
+  input('inspected.5', true);
+  await click('page', 'edit');
+  input('d.notice', '오전에는 입장할 수 없습니다.');
+  await click('save');
+  await click('confirm');
+  assert.equal(calls.at(-1).op, 'save');
+  assert.doesNotMatch(html(), /ZIP 다운로드/);
+  await click('render');
+  await click('approve');
+  await click('confirm');
+  assert.notEqual(calls.at(-1).digest, first);
+  assert.match(html(), /0 \/ 7개 확인/);
+  for (const i of [0, 1, 2, 3, 4, 6]) input('inspected.' + i, true);
+  input('report', '파일 검수 완료');
+  await click('finalize');
+  assert.equal(calls.at(-1).path, '/api/approve');
+  input('inspected.5', true);
+  await click('finalize');
+  await click('confirm');
+  assert.equal(calls.at(-1).verified.length, 7);
+  assert.equal((html().match(/자료실에 복사/g) || []).length, 6);
+  for (const i of [3, 4, 5]) {
+    await click('download', i);
+    assert.ok(downloads.at(-1).endsWith('.' + six[i]));
+    await click('copy-file', i);
+    input('job', 'job-44');
+    await click('confirm');
+    assert.equal(calls.at(-1).artifact_id, i + 1);
+  }
+});
+
+test('T46, T48 · an unavailable extension is never substituted and a failed render retains the selected inputs', async () => {
+  const disabled = await workspace('owner', { extensions: false });
+  await disabled.click('sample');
+  assert.match(disabled.html(), /data-cp="formats\.hwpx" disabled/);
+  await disabled.click('formats', 'all');
+  assert.deepEqual(checkedFormats(disabled.html()), six.slice(0, 3));
+  await disabled.click('preview');
+  assert.equal((disabled.html().match(/data-value="download-local"/g) || []).length, 3);
+  assert.equal(disabled.calls.length, 1);
+  const opts = { renderError: 'PNG 포스터의 제목을 줄여 주세요.' };
+  const ui = await workspace('owner', opts);
+  await ui.click('sample');
+  await ui.click('formats', 'all');
+  await ui.click('save');
+  await ui.click('render');
+  assert.match(ui.node('#composer .error').textContent, /제목을 줄여/);
+  assert.equal(ui.calls.filter((c) => c.path === '/api/render').length, 1);
+  assert.doesNotMatch(ui.html(), /ZIP 다운로드/);
+  await ui.click('page', 'edit');
+  assert.deepEqual(checkedFormats(ui.html()), six);
+  await ui.click('page', 'proof');
+  delete opts.renderError;
+  await ui.click('render');
+  opts.extensions = false;
+  await ui.click('refresh');
+  await ui.click('download', 3);
+  assert.match(ui.downloads.at(-1), /\.hwpx$/);
+  await ui.click('page', 'edit');
+  assert.deepEqual(checkedFormats(ui.html()), six);
+  await ui.click('preview');
+  assert.match(ui.html('#modal'), /자동 대체하지 않습니다/);
+});
+
+test('accepted work is shown before rendering, checked against actual output and kept separate from the original', async () => {
+  const steps = [
+    ['docx', 'duet', '실습 후 질의응답'],
+    ['pdf', 'muse', '신분증을 지참해 주세요.'],
+    ['report', 'pickle', '모든 검토 완료'],
+  ].map(([id, role, result]) => ({
+    id,
+    label: id,
+    role,
+    status: 'done',
+    fields: ['title'],
+    result,
+    needs: [],
+  }));
+  const { click, input, calls, html } = await workspace('owner', { steps });
+  await click('sample');
+  await click('save');
+  assert.match(html(), /채택한 결과로 바로 제작/);
+  await click('render-accepted');
+  assert.match(html('#modal'), /운영 순서 교체/);
+  assert.match(html('#modal'), /안내 문안 교체/);
+  assert.match(html('#modal'), /모든 검토 완료/);
+  assert.equal(calls.at(-1).path, '/api/projects');
+  await click('confirm');
+  assert.equal(calls.at(-1).use_accepted, true);
+  assert.match(html(), /신분증을 지참/);
+  await click('page', 'edit');
+  assert.match(html(), /data-cp="d.notice"[^>]*>교육 시작 10분/);
+  await click('page', 'proof');
+  await click('approve');
+  assert.match(html('#modal'), /실습 후 질의응답/);
+  await click('confirm');
+  assert.match(html(), /data-cp="report"[^>]*>모든 검토 완료/);
+  input('report', '직접 수정한 보고');
+  for (let i = 0; i < 4; i++) input('inspected.' + i, true);
+  await click('finalize');
+  await click('confirm');
+  assert.equal(calls.at(-1).report, '직접 수정한 보고');
+  const direct = await workspace('owner', { staleReport: '과거 보고 문안' });
+  await direct.click('sample');
+  await direct.click('save');
+  await direct.click('render');
+  await direct.click('approve');
+  await direct.click('confirm');
+  assert.doesNotMatch(direct.html(), /과거 보고 문안/);
 });

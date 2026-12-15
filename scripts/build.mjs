@@ -55,7 +55,7 @@ assert(
   claudeDocument.response_types.includes('code') &&
     ['authorization_code', 'refresh_token'].every((k) => claudeDocument.grant_types.includes(k)),
 );
-const classifier = ['classify','plan','compose','documents','notice'].map(name=>read('shared/'+name+'.js')).join('\n;\n') + '\n';
+const classifier = ['classify','plan','compose','documents','notice','hangul','presentation','poster'].map(name=>read('shared/'+name+'.js')).join('\n;\n') + '\n';
 const js =
   'const PERSONAL_INSTALL = '+JSON.stringify(personal)+';\n'+classifier +
   'const GUIDE = ' +
@@ -63,7 +63,8 @@ const js =
   ';\nconst PROMPTS = ' +
   JSON.stringify(prompts) +
   ';\n' +
-  read('ui/app.js') + '\n;\n' + read('ui/compose.js') +
+  read('shared/pilot.mjs').replace('export const assessPilot', 'const assessPilot') + '\n;\n' +
+  read('ui/pilot.js') + '\n;\n'+read('ui/app.js') + '\n;\n' + read('ui/compose.js') +
   (fs.existsSync('ui/files.js') ? '\n;\n' + read('ui/files.js') : '');
 const assets = {
   '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')],

@@ -176,11 +176,12 @@ async function connections(db, owner) {
     'SELECT last_read,had_job,last_submit FROM ieum_dots_activity WHERE owner=?',
     owner,
   );
-  const [oauth, trial, museWork, checks] = await Promise.all([
+  const [oauth, trial, museWork, checks, production] = await Promise.all([
     duetOAuthSummary(db, owner),
     museTrialOAuth.summary(db, owner),
     museWorkOAuth.summary(db, owner),
     all(db, 'SELECT * FROM ieum_monitor WHERE owner=?', owner),
+    projectActivity(db,owner),
   ]);
   return roles.map((role) => {
     const p = peers.find((row) => row.role === role);
@@ -191,6 +192,7 @@ async function connections(db, owner) {
         : null;
     return {
       role,
+      production: production[role],
       monitor: monitorFor(
         role,
         checks.find((row) => row.role === role),
@@ -499,7 +501,7 @@ async function route(db, req, agent, path, data, env) {
     const result=await projectAction(env,user,path,data);
     return result instanceof Response?result:reply(result);
   }
-  if (path === 'state') return reply(await state(db, user));
+  if (path === 'state') return reply({...await state(db, user),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1'});
   if (path === 'files') return reply(await libraryAction(env, user, data));
   if (path === 'jobs') return reply(await create(db, user, data));
   if (path === 'flow') return reply(await flowAction(db, user, data));
@@ -706,7 +708,8 @@ async function invoke(db, req, name, a, env) {
     return {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
-      production: {version:'1.3.0',formats:Object.keys(composeTypes),manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
+      production: {version:'1.4.0',formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
+      project_activity: await projectActivity(db,user.owner),
       library: await libraryStatusForSetup(env, user.owner),
       ...(a.role ? { skill: roleSkills[a.role] } : { skills: roleSkills }),
       ...(a.role === 'duet' ? { duet_oauth: await duetOAuthSummary(db, user.owner) } : {}),
@@ -854,8 +857,13 @@ export default {
     try {
       // Only the synthetic example is served here. No query, account,
       // database, production input or storage object is read by this route.
-      if(req.method==='GET'&&path==='/examples/education.zip'){
-        const example=await composeBundle(composeExample());
+      if(req.method==='GET'&&['/examples/education.zip','/examples/education-all.zip'].includes(path)){
+        const input=composeExample();
+        if(path==='/examples/education-all.zip'){
+          ensure(env.IEUM_EXTENSIONS_DISABLED!=='1',503,'추가 형식 제작이 중지되어 있습니다.');
+          input.formats=Object.keys(composeTypes);
+        }
+        const example=await composeBundle(input);
         const archive=example.find(x=>x.format==='zip');
         return new Response(archive.data,{headers:{...head,'Content-Type':'application/zip',
           'Content-Disposition':'attachment; filename="ieum-education-example.zip"'}});

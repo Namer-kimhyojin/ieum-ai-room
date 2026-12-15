@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 KIND = 'ieum-personal/v1'
-VERSION = '1.3.0'
+VERSION = '1.4.0'
 ROLES = ('pickle', 'duet', 'muse', 'dots')
 SOURCE_SHA256 = '__SOURCE_SHA256__'
 HOME = Path(__file__).resolve().parents[1]
@@ -65,7 +65,7 @@ def source():
            'worker/coordination.js', 'test/coordination.test.mjs',
            'worker/files.js', 'worker/extract.js', 'worker/drive.js',
            'worker/projects.js','worker/steps.js','shared/plan.js','shared/documents.js',
-           'ui/compose.js','ui/compose.css','shared/compose.js','shared/notice.js','test/projects.test.mjs',
+           'ui/compose.js','ui/compose.css','shared/compose.js','shared/notice.js','shared/hangul.js','shared/presentation.js','shared/poster.js','shared/pilot.mjs','ui/pilot.js','test/projects.test.mjs',
            'test/files.test.mjs', 'test/extract.test.mjs', 'test/drive.test.mjs',
            *(f'skills/ieum-{role}/SKILL.md' for role in ROLES),
            'ui/prompts.json', 'shared/guide.json', 'skills/ieum/SKILL.md'}.issubset(tree),

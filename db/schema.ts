@@ -280,3 +280,17 @@ export const artifacts = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.owner, t.project, t.artifact] })],
 );
+// One counter per role for list, and one per role and project for successful get.
+// No document, title, user prompt, token, step text or network address.
+export const projectChecks = sqliteTable(
+  'ieum_project_check',
+  {
+    owner: text('owner').notNull(),
+    role: text('role').notNull(),
+    project: integer('project_id').notNull(),
+    first: text('first_read').notNull(),
+    last: text('last_read').notNull(),
+    calls: integer('calls').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.role, t.project] })],
+);

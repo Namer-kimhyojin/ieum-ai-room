@@ -3633,3 +3633,13 @@ dialog .file-advice {
     min-height: 42px;
   }
 }
+.manual-entry.pilot {margin:16px 0; padding:16px 20px; border:1px solid #cdded7; border-radius:16px; background:#fff}
+.pilot p {line-height:1.65; font-size:14px; color:#3c5451; margin:10px 0; overflow-wrap:anywhere}
+.pilot .pilot-rows {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,198px),1fr));gap:10px}
+.pilot-rows article {border-radius:12px;background:#f1f7f6;padding:14px}
+.pilot label {display:block;margin:16px 0 6px;font-weight:650;font-size:14px}
+.pilot-save {display:flex;gap:8px;flex-wrap:wrap}
+.pilot input {min-width:0;max-width:100%;padding:10px;border:1px solid #c3d5d0;border-radius:10px}
+.pilot-save input {flex:1 1 180px}
+.pilot details {padding:8px 0}
+.pilot summary {cursor:pointer}

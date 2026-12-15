@@ -22,7 +22,14 @@ const composeLimits = {
   notice: 800,
   request: 2000,
 };
-const composeTypes = { docx: '운영계획서', xlsx: '세부예산표', pdf: '참가안내문' };
+const composeTypes = {
+  docx: '운영계획서',
+  xlsx: '세부예산표',
+  pdf: '참가안내문',
+  hwpx: '결재용운영계획서',
+  pptx: '교육보고자료',
+  png: '참가안내포스터',
+};
 function composeExample() {
   const facts = Object.keys(composeFacts);
   return {
@@ -48,7 +55,7 @@ function composeExample() {
       ['교재비', 100, 8000, '부'],
       ['운영비', 1, 400000, '식'],
     ].map(([name, quantity, price, unit]) => ({ name, quantity, price, unit })),
-    formats: Object.keys(composeTypes),
+    formats: ['docx', 'xlsx', 'pdf'],
     confirmed: Object.fromEntries(facts.map((k) => [k, true])),
     sources: Object.fromEntries(facts.map((k) => [k, '가상 교육 예시'])),
     requestedRoles: [],
@@ -84,11 +91,13 @@ function checkCompose(d) {
   )
     errors.push('지원하는 결과물 형식을 하나 이상 선택하세요.');
   if (
-    d.formats?.includes('docx') &&
+    ['docx', 'hwpx', 'pptx'].some((f) => d.formats?.includes(f)) &&
     [d.purpose, d.audience, d.schedule, d.preparation, d.manager].some((v) => !filled(v))
   )
     errors.push('운영계획서의 목적, 대상, 진행 순서, 준비 사항과 담당을 채워 주세요.');
-  if (d.formats?.includes('pdf') && !filled(d.notice)) errors.push('안내문에 넣을 문안을 작성하세요.');
+  if (d.formats?.includes('png') && typeof posterIssues === 'function') errors.push(...posterIssues(d));
+  if ((d.formats?.includes('pdf') || d.formats?.includes('png')) && !filled(d.notice))
+    errors.push('안내문에 넣을 문안을 작성하세요.');
   let total = 0;
   if (!Array.isArray(d.items) || !d.items.length || d.items.length > 30)
     errors.push('예산 항목을 1~30개 입력하세요.');
@@ -151,9 +160,23 @@ async function composeBundle(d, version = 1) {
   async function add(format, name, data) {
     if (!(data instanceof Uint8Array) || !data.length || data.byteLength > limit)
       throw new Error(name + '이 비어 있거나 8 MiB 한도를 넘었습니다. 내용을 줄인 뒤 다시 제작하세요.');
-    files.push({ format, name, data, sha256: await digest(data), size: data.byteLength, version });
+    files.push({
+      format,
+      name,
+      data,
+      sha256: await digest(data),
+      size: data.byteLength,
+      version,
+    });
   }
-  const makers = { docx: makeDocx, xlsx: makeXlsx, pdf: makeNoticePdf };
+  const makers = {
+    docx: makeDocx,
+    xlsx: makeXlsx,
+    pdf: makeNoticePdf,
+    hwpx: (input) => makeHangul(input),
+    pptx: (input) => makePresentation(input),
+    png: (input) => makePoster(input),
+  };
   for (const format of d.formats)
     await add(
       format,
@@ -161,7 +184,15 @@ async function composeBundle(d, version = 1) {
       await makers[format]({ ...d, version }),
     );
   const manifest = new TextEncoder().encode(
-    JSON.stringify({ template: '1.3.0', version, files: files.map(({ data, ...meta }) => meta) }, null, 2),
+    JSON.stringify(
+      {
+        template: '1.4.0',
+        version,
+        files: files.map(({ data, ...meta }) => meta),
+      },
+      null,
+      2,
+    ),
   );
   const zip = await makeZip([
     ...files.map(({ name, data }) => ({ name, data })),

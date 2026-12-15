@@ -8,7 +8,7 @@
 
 ```sh
 work=$(mktemp -d)
-git clone --quiet --branch ieum-install-v1.3.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
+git clone --quiet --branch ieum-install-v1.4.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
 python3 -m zipfile -e "$work/ieum/downloads/ieum-install.zip" "$work/package"
 cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
 ```
@@ -53,7 +53,7 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
 4. `python3 scripts/install.py prepare --directory "$SITE_DIR" --origin "$EXPECTED_URL" --project-id "$SITE_ID"`를 새 전용 디렉터리에 실행합니다. 주소 확인용 임시 버전은 저장소를 연결하지 않습니다. 완성본에서 생성한 소스와 테스트 결과, D1 `DB`·R2 `BUCKET`·`mcp`가 포함된 매니페스트, 배포 tar를 확인합니다. 다른 디렉터리나 수정된 설치본을 덮어쓰지 마세요.
 5. Sites가 제공한 해당 프로젝트의 소스 자격 정보를 메모리로만 전달합니다. 공식 소스 도우미가 있으면 도우미의 비공개 stdin으로 전달합니다. 없으면 위 prepare 명령에서 `prepare`를 `push`로 바꾸고, 에코가 꺼졌다는 준비 신호가 나온 후에만 자격 정보 객체를 비공개 stdin으로 전달합니다. 안전한 입력을 지원하지 않으면 중단합니다. 반환된 커밋과 원격을 대조합니다.
 6. 소유권과 버전을 다시 확인합니다. 정확히 같은 ID, 커밋과 배포 tar로 `save_version_and_deploy_private`를 사용합니다. 분리된 도구만 제공되면 `save_site_version` 후 `deploy_private_site_version`을 사용합니다. `pending`, `building`, `publishing` 동안에만 상태를 조회합니다. 실패 원인을 확인하기 전에 중복 생성·저장하지 마세요.
-7. `succeeded`와 실제 URL을 확인하고 `get_site`의 `include_mcp_connection=true`로 해당 주소의 `/mcp`를 확인합니다. `read_database_overview`에서 DB와 업무·연결·OAuth 테이블, `ieum_file`, `ieum_upload`, `ieum_drive`, `ieum_project`, `ieum_revision`, `ieum_event`, `ieum_approval`, `ieum_artifact`의 존재를 확인합니다. 기존 자료와 인증 정보는 읽지 마세요. DB 스키마 확인만으로 R2 파일 전송이나 Google 인증이 완료됐다고 안내하지 마세요.
+7. `succeeded`와 실제 URL을 확인하고 `get_site`의 `include_mcp_connection=true`로 해당 주소의 `/mcp`를 확인합니다. `read_database_overview`에서 DB와 업무·연결·OAuth 테이블, `ieum_file`, `ieum_upload`, `ieum_drive`, `ieum_project`, `ieum_revision`, `ieum_event`, `ieum_approval`, `ieum_artifact`, `ieum_project_check`의 존재를 확인합니다. 기존 자료와 인증 정보는 읽지 마세요. DB 스키마 확인만으로 R2 파일 전송이나 Google 인증이 완료됐다고 안내하지 마세요.
 
 ## Google Drive
 

@@ -25,9 +25,41 @@ const composer = (() => {
     docx: '운영계획서',
     xlsx: '세부 예산표',
     pdf: '참가 안내문',
+    hwpx: '결재용 계획서',
+    pptx: '보고용 발표자료',
+    png: '안내 포스터',
     zip: '원본과 파일 명세',
   };
-  const formats = ['docx', 'xlsx', 'pdf'];
+  const basicFormats = ['docx', 'xlsx', 'pdf'];
+  const formats = [...basicFormats, 'hwpx', 'pptx', 'png'];
+  function available(k) {
+    if (!formats.includes(k) || !Object.hasOwn(composeTypes, k)) return false;
+    if (basicFormats.includes(k)) return true;
+    if ((u?.p?.extensions ?? state?.extensions) === false) return false;
+    return {
+      hwpx: typeof makeHangul === 'function',
+      pptx: typeof makePresentation === 'function',
+      png: typeof makePoster === 'function',
+    }[k];
+  }
+  function unsupported(d) {
+    const unavailable = d.formats.filter((k) => !available(k));
+    if (!unavailable.length) return '';
+    return (
+      unavailable.map((k) => k.toUpperCase()).join(' · ') +
+      ' 형식을 현재 만들 수 없습니다. 다른 형식으로 자동 대체하지 않습니다. 선택을 직접 변경하세요.'
+    );
+  }
+  function verificationNote(kinds) {
+    return (
+      (kinds.some((k) => ['hwpx', 'pptx'].includes(k))
+        ? '<p class="cp-compat">한컴오피스 한글과 Microsoft PowerPoint 본제품에서의 호환성은 아직 검증하지 못했습니다. 사용 전 문단과 표를 직접 확인하세요.</p>'
+        : '') +
+      (kinds.includes('png')
+        ? '<p class="cp-compat">PNG는 행사명 40자, 장소 48자, 신청 방법 72자, 안내 문안 180자까지입니다. 글자가 많으면 문장을 더 줄여 주세요.</p>'
+        : '')
+    );
+  }
   const statusName = {
     draft: '초안',
     review: '검토본 생성',
@@ -79,7 +111,7 @@ const composer = (() => {
     notice: '',
     request: '',
     items: [row()],
-    formats: [...formats],
+    formats: [...basicFormats],
     requestedRoles: [],
     excludedRoles: [],
     confirmed: Object.fromEntries(facts.map((k) => [k, false])),
@@ -123,9 +155,11 @@ const composer = (() => {
     );
   let u;
   function reset() {
+    releasePoster();
     u = null;
   }
   function start() {
+    releasePoster();
     u = {
       role,
       page: isOwner() ? 'edit' : 'tasks',
@@ -140,9 +174,16 @@ const composer = (() => {
       qualifications: {},
     };
   }
-  function details(d) {
+  function details(d, existing = false) {
     const result = checkCompose(d);
-    return { ...result, errors: [...new Set([...result.errors, ...composePlan(d).conflicts])] };
+    return {
+      ...result,
+      errors: [
+        ...new Set(
+          [...result.errors, ...composePlan(d).conflicts, !existing && unsupported(d)].filter(Boolean),
+        ),
+      ],
+    };
   }
   function pretty(value, key) {
     if (value == null || value === '') return '미정';
@@ -209,15 +250,25 @@ const composer = (() => {
       .join('');
   }
   function resultMark(format) {
-    return `<span class="cp-format cp-${format}">${h(format.toUpperCase())}</span>`;
+    return `<span class="cp-format cp-${h(format)}">${h(format.toUpperCase())}</span>`;
   }
   function outputOptions() {
-    return `<div class="cp-types">${formats
-      .map(
-        (k) =>
-          `<label>${resultMark(k)}<b>${formatNames[k]}</b><input type="checkbox" data-cp="formats.${k}"${u.d.formats.includes(k) ? ' checked' : ''}></label>`,
-      )
-      .join('')}</div>`;
+    const all = formats.every(available);
+    const selected = u.d.formats;
+    return `<div class="cp-sets">
+      ${button('기본 3종', 'formats', 'basic', 'light')}
+      ${button('6종 모두 선택', 'formats', 'all', 'light', 'check', !all)}
+    </div>
+    <div class="cp-types">${formats
+      .map((k) => {
+        const checked = selected.includes(k),
+          enabled = available(k);
+        return `<label>${resultMark(k)}<b>${formatNames[k]}${enabled ? '' : '<small>신규 제작 불가</small>'}</b>
+        <input type="checkbox" data-cp="formats.${k}"${checked ? ' checked' : !enabled ? ' disabled' : ''}></label>`;
+      })
+      .join('')}</div>
+    <div id="cp-compat">${verificationNote(selected)}</div>
+    ${!all ? note('제작이 중지된 형식은 자동으로 대체하지 않습니다. 이미 저장한 파일은 계속 열 수 있습니다.') : ''}`;
   }
   function validation(c) {
     if (!u.dirty && !u.p)
@@ -264,7 +315,7 @@ const composer = (() => {
       ${group(
         '공통 정보',
         `<div class="cp-facts">${facts.map(fact).join('')}</div>`,
-        '세 서식에 함께 쓸 정보입니다. 출처를 적고 확인한 값에만 ‘확정’을 표시하세요. 빈칸은 미정으로 남습니다.',
+        '선택한 서식에 함께 쓸 정보입니다. 출처를 적고 확인한 값에만 ‘확정’을 표시하세요. 빈칸은 미정으로 남습니다.',
         button('입력한 값 모두 확정', 'confirm-facts', '', 'light', 'check'),
       )}
       ${group(
@@ -321,6 +372,78 @@ const composer = (() => {
     </div></div>`;
   }
   const completeSteps = (p) => p.steps.every((s) => s.status === 'done');
+  const canUseAnswers = (p) =>
+    !p.applied &&
+    completeSteps(p) &&
+    p.status !== 'final' &&
+    !!(accepted(p, 'docx', 'duet') || accepted(p, 'pdf', 'muse') || accepted(p, 'report', 'pickle'));
+  function accepted(p, id, role) {
+    return p.steps.find((s) => s.id === id && s.role === role && s.status === 'done')?.result || '';
+  }
+  function renderedInput(p) {
+    const data = { ...p.input };
+    for (const key of ['schedule', 'notice']) {
+      const value = p.rendered_fields?.[key];
+      if (typeof value === 'string') data[key] = value;
+    }
+    return data;
+  }
+  // A previous report, a returned step or a changed draft must never prefill a new decision.
+  function reportDraft(p) {
+    return p.report && p.report === p.accepted_report && p.report === accepted(p, 'report', 'pickle').trim()
+      ? p.report
+      : '';
+  }
+  function sourceReview(p) {
+    const data = renderedInput(p),
+      changed = p.rendered_fields;
+    return (
+      (changed?.schedule || changed?.notice
+        ? note('채택한 답변을 반영한 검토본입니다. 자료 입력에는 원문이 남아 있습니다.')
+        : '') +
+      noticeCompare(data, changed?.notice ? p.input : p.previous) +
+      (changed?.schedule ? '<h3>운영 순서 대조</h3>' + diffNotice(p.input.schedule, data.schedule) : '') +
+      (reportDraft(p) ? `<h3>피클 보고 초안</h3><div class="cp-paper">${h(p.report)}</div>` : '')
+    );
+  }
+  function acceptedButton(p) {
+    return canUseAnswers(p)
+      ? button('채택한 결과로 바로 제작', 'render-accepted', '', 'primary', 'paper', !!unsupported(p.input))
+      : '';
+  }
+  function renderAccepted(p) {
+    if (!canUseAnswers(p) || u.dirty)
+      throw Error('입력을 저장하고 모든 단계의 초안을 채택한 뒤 다시 시도하세요.');
+    if (unsupported(p.input)) throw Error(unsupported(p.input));
+    const schedule = accepted(p, 'docx', 'duet'),
+      notice = accepted(p, 'pdf', 'muse'),
+      report = accepted(p, 'report', 'pickle');
+    const data = { ...p.input, schedule: schedule || p.input.schedule, notice: notice || p.input.notice };
+    const issues = details(data).errors;
+    if (issues.length)
+      throw Error(
+        '채택한 문구를 그대로 반영할 수 없습니다. ' + issues.join(' ') + ' 자료 입력에서 직접 다듬어 주세요.',
+      );
+    prompt(
+      '채택한 결과로 바로 제작',
+      note(
+        '아래 항목만 반영해 검토 파일을 만듭니다. 원래 입력과 예산 내역은 그대로 보관하며 파일 승인과 최종 확정은 별도로 진행합니다.',
+      ) +
+        (schedule
+          ? '<h3>듀엣 · 운영 순서 교체</h3>' + diffNotice(p.input.schedule, schedule)
+          : '<p>운영 순서는 입력한 내용을 유지합니다.</p>') +
+        (notice
+          ? '<h3>뮤즈 · 안내 문안 교체</h3>' + diffNotice(p.input.notice, notice)
+          : '<p>안내 문안은 입력한 내용을 유지합니다.</p>') +
+        (report
+          ? `<h3>피클 · 확정 보고 초안</h3><div class="cp-paper">${h(report)}</div>`
+          : '<p>확정 보고는 검수 후 직접 작성하세요.</p>') +
+        (p.artifacts.length ? note('이전 검토본과 승인은 다시 사용할 수 없습니다.', 'warn') : ''),
+      '위 내용으로 검토 파일 생성',
+      () =>
+        mutate('render', { use_accepted: true }, 'proof', '채택한 결과를 반영했습니다. 원문과 대조하세요.'),
+    );
+  }
   function diffNotice(before, after) {
     if (before === after) return `<div class="cp-paper">${h(after || '추가 문안 없음')}</div>`;
     const a = [...(before || '')],
@@ -346,10 +469,26 @@ const composer = (() => {
       <h3>안내 문안</h3>${diffNotice(before ? before.notice : d.notice, d.notice)}
       ${
         includeAll
-          ? `<details><summary>계획서·예산표 입력과 출처 모두 보기</summary>
+          ? `<details><summary>계획서·예산표·발표자료 입력과 출처 모두 보기</summary>
         ${values(d, ['purpose', 'audience', 'schedule', 'preparation', 'manager', 'items', 'sources', 'confirmed'])}</details>`
           : ''
       }`;
+  }
+  function setIssue(input, files) {
+    const kinds = files.map((a) => a.format);
+    const missing = input.formats.filter((k) => !kinds.includes(k));
+    if (missing.length)
+      return (
+        missing.map((k) => k.toUpperCase()).join(' · ') +
+        ' 파일이 없습니다. 선택한 형식을 모두 다시 제작한 뒤 승인하세요.'
+      );
+    if (
+      !input.formats.length ||
+      new Set(kinds).size !== kinds.length ||
+      kinds.some((k) => k !== 'zip' && !input.formats.includes(k))
+    )
+      return '선택한 형식과 파일 구성이 다릅니다. 자료와 제작 형식을 다시 확인하세요.';
+    return '';
   }
   function fileRows(files, kind) {
     return `<div class="cp-files">${files
@@ -357,7 +496,9 @@ const composer = (() => {
         (a, i) => `<div class="cp-file">
       <div class="cp-line"><div class="cp-file-name">${resultMark(a.format)}<div><b>${h(a.name)}</b>
         <small>${kind === 'local' ? '기기 초안' : `파일 #${Number(a.artifact_id)} · 버전 ${Number(a.version)}`} · ${h(fileSize(a.size))}</small></div></div>
-        ${button(a.format === 'zip' ? 'ZIP 다운로드' : '다운로드', kind === 'local' ? 'download-local' : 'download', i, 'light', 'download')}</div>
+        <div class="cp-actions">
+        ${a.format === 'png' ? button('PNG 미리보기', kind === 'local' ? 'poster-local' : 'poster', i, 'light') : ''}
+        ${button(a.format === 'zip' ? 'ZIP 다운로드' : '다운로드', kind === 'local' ? 'download-local' : 'download', i, 'light', 'download')}</div></div>
       <details><summary>SHA-256 확인</summary><code>${h(a.sha256)}</code></details>
       ${kind === 'final' && formats.includes(a.format) ? button('자료실에 복사', 'copy-file', i, 'light', 'folder') : ''}
       ${
@@ -370,6 +511,9 @@ const composer = (() => {
                     docx: '표와 운영 순서, 날짜를 확인했습니다.',
                     xlsx: '수량과 단가, 합계와 잔액을 확인했습니다.',
                     pdf: '한글과 공통 정보, 승인 문안을 확인했습니다.',
+                    hwpx: '한글 문단과 결재란, 표와 쪽 나눔을 확인했습니다.',
+                    pptx: '슬라이드 제목과 표, 글자 잘림 여부를 확인했습니다.',
+                    png: '포스터에서 제목, 날짜, 정원과 신청 방법을 확인했습니다.',
                   }[a.format],
               u.inspected.includes(a.sha256),
             )
@@ -382,7 +526,7 @@ const composer = (() => {
     if (!u.previews.length) return '';
     return group(
       '기기에서 만든 초안',
-      fileRows(u.previews, 'local'),
+      posterThumbnail(u.previews) + fileRows(u.previews, 'local'),
       '직접 검토용 초안입니다. 이음에 저장하거나 승인한 파일 목록에는 포함되지 않습니다.',
     );
   }
@@ -414,23 +558,30 @@ const composer = (() => {
     );
   }
   function proof(p) {
-    const c = details(p.input),
+    const c = details(renderedInput(p), !!p.artifacts.length),
       files = p.artifacts,
       done = p.status === 'final';
-    const blocked = c.errors.length > 0 || !completeSteps(p);
+    const issue = files.length ? setIssue(p.input, files) : '';
+    const blocked = !!issue || c.errors.length > 0 || !completeSteps(p);
     return `<div class="cp-layout"><div class="cp-main">
       ${group(
         '원문 대조',
-        noticeCompare(p.input, p.previous),
+        sourceReview(p),
         `입력 버전 ${p.input_version} · 변경된 문안이 있으면 이전 내용과 함께 표시합니다.`,
       )}
       ${group('공유 범위', recipientSummary(p))}
       ${group(
         '검토 파일',
-        files.length
-          ? fileRows(files, 'review')
-          : `${blocked ? '' : `<p>선택한 파일과 명세가 담긴 ZIP을 이음의 비공개 공간에 만듭니다.</p>`}
-          ${button('검토 파일 생성', 'render', '', 'primary', 'paper', blocked)}`,
+        verificationNote(p.input.formats) +
+          (files.length
+            ? (issue
+                ? note(issue, 'warn') +
+                  (!done && !unsupported(p.input)
+                    ? button('다시 제작', 'render', '', 'light', 'refresh')
+                    : '')
+                : '') + fileRows(files, 'review')
+            : `${blocked ? '' : `<p>선택한 파일과 명세가 담긴 ZIP을 이음의 비공개 공간에 만듭니다.</p>`}
+          <div class="cp-actions">${button(canUseAnswers(p) ? '입력한 자료로 제작' : '검토 파일 생성', 'render', '', canUseAnswers(p) ? 'light' : 'primary', 'paper', blocked)}${acceptedButton(p)}</div>`),
         p.input.formats.map((k) => formatNames[k]).join(' · '),
       )}
     </div><div class="cp-rail">
@@ -438,7 +589,7 @@ const composer = (() => {
         '승인 상태',
         `${statuses(p.status)}
         ${p.approval ? `<p>${h(dateLabel(p.approval.at))} · 입력 버전 ${p.input_version}</p>` : ''}
-        ${c.errors.length ? validation(c) + button('자료 수정', 'page', 'edit') : ''}
+        ${!done && c.errors.length ? validation(c) + button('자료 수정', 'page', 'edit') : ''}
         ${!completeSteps(p) ? note('담당 초안을 검토해 채택하거나 직접 제작으로 전환하세요.', 'warn') + button('협업 보기', 'page', 'assign') : ''}
         ${p.reason && !files.length ? note(p.reason, 'warn') : ''}
         ${bullets((p.warnings || []).filter((w) => !c.errors.includes(w)))}
@@ -466,16 +617,14 @@ const composer = (() => {
     const done = p.status === 'final',
       files = p.artifacts,
       zip = files.some((a) => a.format === 'zip');
-    const valid =
-      approved(p) &&
-      zip &&
-      completeSteps(p) &&
-      p.input.formats.every((k) => files.some((a) => a.format === k));
-    const report = p.report || u.report || '';
+    const valid = approved(p) && zip && completeSteps(p) && !setIssue(p.input, files);
+    const report = done ? p.report : (u.report ?? reportDraft(p));
     return `<div class="cp-layout"><div class="cp-main">
       ${group(
         done ? '확정 파일' : '파일별 검수',
         `${u.copied ? note(u.copied, 'ok') : ''}
+        ${verificationNote(p.input.formats)}
+        ${files.length && setIssue(p.input, files) ? note(setIssue(p.input, files), 'warn') : ''}
         ${files.length ? fileRows(files, done ? 'final' : valid ? 'inspect' : 'review') : note('아직 제작한 파일이 없습니다.')}
         ${files.length && !zip ? note('압축본을 만들 수 없습니다. 원본은 개별로 받고, 자료를 나누거나 용량을 줄인 뒤 다시 제작하세요.', 'warn') : ''}`,
         done
@@ -492,7 +641,8 @@ const composer = (() => {
             ? note('확정한 파일과 보고는 바꿀 수 없습니다. 수정하려면 새 제작으로 복사하세요.', 'ok') +
               button('새 제작으로 복사', 'clone', '', 'light', 'copy')
             : valid
-              ? `${area('report', '확정 보고', report, 2000, 5, '검수 결과와 남은 결정 사항을 적으세요.')}
+              ? `${reportDraft(p) ? note('피클이 제출한 초안을 검토하고 확정할 보고를 직접 다듬어 주세요.') : ''}
+            ${area('report', '확정 보고', report, 20000, 5, '검수 결과와 남은 결정 사항을 적으세요.')}
             <p id="cp-count" role="status">${u.inspected.length} / ${files.length}개 확인</p>
             ${button('최종 확정', 'finalize', '', 'primary', 'check')}`
               : note('검토 파일과 승인을 먼저 확인하세요.', 'warn') +
@@ -663,9 +813,9 @@ const composer = (() => {
           ? group(
               '배정한 작업',
               p.steps.map((s, i) => stepReview(p, s, i)).join('') +
-                `<div class="cp-actions">${completeSteps(p) ? button('자료에 반영하기', 'page', 'edit', 'primary') : ''}
+                `<div class="cp-actions">${acceptedButton(p)}${completeSteps(p) ? button('자료에 반영하기', 'page', 'edit') : ''}
         ${button('직접 제작으로 전환', 'direct')}</div>`,
-              '채택한 답변은 자료 입력에서 직접 반영해 저장하세요. 전달 대상을 지정하지 않은 답변은 후속 담당에게 공유되지 않습니다.',
+              '모든 초안을 채택하면 반영할 문구를 확인해 바로 제작하거나 자료 입력에서 직접 다듬을 수 있습니다.',
               button('상태 조회', 'refresh', '', 'light', 'refresh'),
             )
           : ''
@@ -767,7 +917,7 @@ const composer = (() => {
       <p>${
         p
           ? `#${Number(p.id)} · ${h(p.title || '제목 미정')} · 버전 ${Number(p.version)}`
-          : '공통 정보를 한 번 입력해 운영계획서, 예산표, 참가 안내문을 만드세요.'
+          : '공통 정보를 한 번 입력해 계획서와 예산표, 안내문부터 발표자료와 포스터까지 만드세요.'
       }</p></div>
       <div class="cp-actions">
         ${!p && tab === 'edit' ? button('예시 채우기', 'sample', '', 'light', 'paper') : ''}
@@ -788,6 +938,7 @@ const composer = (() => {
   }
   function page() {
     if (u?.role !== role) start();
+    releasePoster('thumbnail');
     return `<div id="composer" class="cp">
       <div class="error" role="alert" tabindex="-1"></div>
       <div id="cp-busy" role="status" aria-live="polite"></div>
@@ -803,8 +954,10 @@ const composer = (() => {
     paint(true);
   }
   function markEdit() {
+    releasePoster();
     u.dirty = true;
     u.previews = [];
+    u.inspected = [];
     const c = details(u.d);
     const set = (sel, html) => {
       const el = $(sel);
@@ -812,6 +965,7 @@ const composer = (() => {
     };
     set('#cp-totals', totals(c));
     set('#cp-validation', validation(c));
+    set('#cp-compat', verificationNote(u.d.formats));
     set('#cp-plan', localPlan());
     set('#cp-saved', saveStatus());
     set('#cp-local', '');
@@ -848,7 +1002,14 @@ const composer = (() => {
       item[n] = ['quantity', 'price'].includes(n) ? (val === '' ? null : Number(val)) : val;
       const sum = $('#cp-sum-' + k);
       if (sum) sum.textContent = money(item.quantity * item.price);
-    } else if (['formats', 'requestedRoles', 'excludedRoles'].includes(type)) {
+    } else if (type === 'formats') {
+      if (on && !available(k)) {
+        target.checked = false;
+        return toast('이 형식은 현재 만들 수 없습니다. 선택은 변경되지 않았습니다.');
+      }
+      u.d.formats = selected(u.d.formats, k, on);
+      if (!on && !available(k)) target.disabled = true;
+    } else if (['requestedRoles', 'excludedRoles'].includes(type)) {
       u.d[type] = selected(u.d[type], k, on);
     } else if (type === 'choose') {
       const s = proposals(u.p)[k];
@@ -981,7 +1142,7 @@ const composer = (() => {
     );
     await readTasks();
   }
-  async function download(a, local) {
+  async function artifactBytes(a, local) {
     const session = u;
     let bytes = a.data;
     if (!local) {
@@ -1010,7 +1171,67 @@ const composer = (() => {
     const digest = await crypto.subtle.digest('SHA-256', bytes);
     const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
     if (hash !== a.sha256) throw Error('파일의 검증 값이 일치하지 않습니다. 다시 조회하세요.');
-    if (u !== session || mode !== 'compose') return;
+    if (u !== session || mode !== 'compose') return null;
+    return bytes;
+  }
+  // Never render arbitrary attachment types or externally supplied URLs as a poster.
+  const posterURLs = new Map();
+  function releasePoster(which) {
+    for (const [key, url] of posterURLs) {
+      if (which && key !== which) continue;
+      URL.revokeObjectURL(url);
+      posterURLs.delete(key);
+    }
+  }
+  function posterURL(bytes, key) {
+    if (
+      !bytes ||
+      bytes.length < 33 ||
+      ![137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82].every((b, i) => bytes[i] === b)
+    )
+      throw Error('PNG 포스터의 파일 형식을 확인하지 못했습니다.');
+    releasePoster(key);
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+    posterURLs.set(key, url);
+    return h(url);
+  }
+  function posterThumbnail(files) {
+    const index = files.findIndex((a) => a.format === 'png');
+    if (index < 0 || typeof globalThis.URL?.createObjectURL !== 'function') return '';
+    const src = posterURL(files[index].data, 'thumbnail');
+    return `<button type="button" class="cp-thumb" data-action="compose-op" data-value="poster-local" data-id="${index}">
+      <img alt="안내 포스터 초안" src="${src}"><span>포스터 크게 보기</span></button>`;
+  }
+  async function showPoster(a, local, index) {
+    if (a?.format !== 'png') throw Error('PNG 포스터를 선택하세요.');
+    const bytes = await artifactBytes(a, local);
+    if (!bytes) return;
+    const src = posterURL(bytes, 'large');
+    dialog(
+      '안내 포스터 미리보기',
+      `<div class="cp cp-preview">
+      <div class="cp-line"><b>${h(a.name)}</b>
+        ${button('PNG 다운로드', local ? 'download-local' : 'download', index, 'light', 'download')}</div>
+      <p>${local ? '미승인 기기 초안' : '버전 ' + Number(a.version)} · 이미지를 누르면 원본 크기와 화면 맞춤이 전환됩니다.</p>
+      <div class="cp-image-frame"><button type="button" data-action="compose-op" data-value="zoom"
+          aria-label="포스터 원본 크기로 보기" aria-pressed="false"><img alt="${h(a.name)} 포스터" src="${src}"></button></div>
+    </div>`,
+    );
+  }
+  modal.addEventListener('close', () => {
+    if (!modal.open) releasePoster('large');
+  });
+  window.addEventListener('pagehide', () => releasePoster());
+  window.addEventListener(
+    'load',
+    (event) => {
+      if (event.target?.src && event.target.src === posterURLs.get('thumbnail')) releasePoster('thumbnail');
+    },
+    true,
+  );
+  async function download(a, local) {
+    const bytes = await artifactBytes(a, local);
+    if (!bytes) return;
     const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
     const el = document.createElement('a');
     el.href = url;
@@ -1177,6 +1398,7 @@ const composer = (() => {
     const p = u.p,
       input = copy(u.d);
     if (!u.dirty && p) return visit('proof');
+    if (unsupported(input)) throw Error(unsupported(input));
 
     const keep = p?.steps.length && completeSteps(p);
     const submit = () =>
@@ -1196,12 +1418,25 @@ const composer = (() => {
   }
   function approve(p, decision) {
     const title = { approve: '문안과 파일 승인', revoke: '승인 철회', reject: '검토본 반려' }[decision];
+    if (decision === 'approve') {
+      const issue = setIssue(p.input, p.artifacts);
+      if (issue) throw Error(issue);
+      if (
+        u.dirty ||
+        p.status !== 'review' ||
+        !p.digest ||
+        !completeSteps(p) ||
+        details(renderedInput(p), true).errors.length
+      )
+        throw Error('변경한 내용을 저장하고 검토 파일을 다시 생성하세요.');
+    }
     if (decision === 'reject' && !u.reason?.trim()) throw Error('검토본을 반려할 사유를 입력하세요.');
     const args = { decision, digest: p.digest };
     if (decision !== 'approve' && u.reason?.trim()) args.reason = u.reason.trim();
     const review =
       decision === 'approve'
-        ? noticeCompare(p.input, p.previous) +
+        ? verificationNote(p.input.formats) +
+          sourceReview(p) +
           recipientSummary(p) +
           bullets(p.artifacts.map((a) => a.name + ' · 버전 ' + a.version)) +
           digest(p)
@@ -1215,13 +1450,16 @@ const composer = (() => {
   }
   function finalRequest(p) {
     if (
+      u.dirty ||
+      setIssue(p.input, p.artifacts) ||
       !approved(p) ||
       !p.artifacts.some((a) => a.format === 'zip') ||
       !p.artifacts.every((a) => u.inspected.includes(a.sha256))
     )
       throw Error('각 원본과 압축본을 검수하고 모든 확인란을 선택하세요.');
-    if (!u.report?.trim()) throw Error('검수 결과를 확정 보고에 작성하세요.');
-    const args = { digest: p.digest, verified: p.artifacts.map((a) => a.sha256), report: u.report.trim() };
+    const report = (u.report ?? reportDraft(p)).trim();
+    if (!report) throw Error('검수 결과를 확정 보고에 작성하세요.');
+    const args = { digest: p.digest, verified: p.artifacts.map((a) => a.sha256), report };
     return prompt(
       '제작 최종 확정',
       note('확정하면 이 버전의 파일과 보고를 수정할 수 없습니다. 외부 게시나 발송은 하지 않습니다.', 'warn') +
@@ -1235,10 +1473,30 @@ const composer = (() => {
     const p = u.p;
     if (
       p?.status === 'final' &&
-      !['new', 'list', 'open', 'back', 'download', 'refresh', 'clone', 'page', 'copy-file'].includes(op)
+      ![
+        'new',
+        'list',
+        'open',
+        'back',
+        'download',
+        'poster',
+        'refresh',
+        'clone',
+        'page',
+        'copy-file',
+      ].includes(op)
     )
       throw Error('완료한 제작 건입니다. 새 제작으로 복사하세요.');
     switch (op) {
+      case 'formats': {
+        const chosen = k === 'all' ? formats : basicFormats;
+        if (!chosen.every(available))
+          throw Error('현재 만들 수 없는 형식이 포함되어 있습니다. 선택은 그대로 유지했습니다.');
+        if (chosen.length === u.d.formats.length && chosen.every((f) => u.d.formats.includes(f))) return;
+        u.d.formats = [...chosen];
+        markEdit();
+        return paint();
+      }
       case 'new':
       case 'sample':
       case 'clone':
@@ -1286,13 +1544,23 @@ const composer = (() => {
             () => {},
           );
         }
+        releasePoster();
+        u.previews = [];
+        const local = $('#cp-local');
+        if (local) local.innerHTML = '';
         const generated = await composeBundle(copy(u.d), (p?.input_version || 0) + (u.dirty || !p ? 1 : 0));
         if (u !== session) return;
+        const issue = setIssue(u.d, generated);
+        if (issue) throw Error(issue);
         u.previews = generated.filter((a) => a.format !== 'zip');
         paint();
         $('#cp-local')?.scrollIntoView?.({ block: 'nearest' });
         return;
       }
+      case 'poster-local':
+        return showPoster(u.previews[k], true, k);
+      case 'poster':
+        return showPoster(p.artifacts[k], false, k);
       case 'download-local':
         return download(u.previews[k], true);
       case 'download':
@@ -1319,7 +1587,10 @@ const composer = (() => {
         if (u.page === 'list') return listProjects();
         if (!p) return toast('이 기기에서 작성 중인 초안입니다.');
         return replace(() => open(p.id, u.page));
+      case 'render-accepted':
+        return renderAccepted(p);
       case 'render':
+        if (unsupported(p.input)) throw Error(unsupported(p.input));
         if (details(p.input).errors.length || !completeSteps(p))
           throw Error('자료와 담당 작업을 먼저 확인하세요.');
         return mutate('render', {}, 'proof', '검토 파일을 만들었습니다. 원문과 대조하세요.');
@@ -1396,6 +1667,11 @@ const composer = (() => {
       surface = $('#cp-surface');
     try {
       let run;
+      if (op === 'zoom' && modal.open) {
+        const zoomed = btn.getAttribute('aria-pressed') === 'true';
+        btn.setAttribute('aria-pressed', String(!zoomed));
+        return;
+      }
       if (op === 'confirm') {
         if (!modal.open || !u.pending) return;
         if (u.selectJob && !u.job) return error('복사할 업무를 선택하세요.');
@@ -1411,6 +1687,7 @@ const composer = (() => {
       await run();
     } catch (e) {
       if (session === u && role && mode === 'compose') {
+        if (modal.open) return error(e.message);
         const el = $('#composer .error');
         if (el) {
           el.textContent = e.message;

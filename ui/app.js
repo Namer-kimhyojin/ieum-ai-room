@@ -1578,6 +1578,7 @@ function agents() {
       })
       .join('')}</nav>
     <div class="manage-meta"><span role="status">${approvals ? '승인 요청 ' + approvals + '건 · 역할과 확인 번호를 대조하세요.' : '승인된 연결과 최근 도구 사용 기록을 표시합니다.'}</span><span>한국 시간 · 자동 새로고침</span></div>
+    ${productionPilot.panel()}
     <div class="agent-grid">${order.map(agentCard).join('')}</div>
     <div class="note">${icon('lock')}<p>브라우저 승인 요청은 15분, 듀엣과 뮤즈의 OAuth 승인 요청은 10분간 유효합니다. 이미 연결된 방식은 개별 해제할 수 있습니다. 예약도 중지하려면 해당 앱에서 직접 해제하세요. <a class="inline-link" href="/guide#help">연결 문제 해결</a></p></div>
     <details class="manual-entry" data-panel="manual" ${expandedPanels.has('manual') ? 'open' : ''}><summary>브라우저에 직접 로그인 코드 입력하기</summary><p>비서의 브라우저를 직접 조작할 때만 사용하세요. 코드 발급 시 해당 역할의 대기 요청은 취소됩니다. 코드는 채팅에 보내지 마세요.</p><div class="actions">${labels.map((k) => action(names[k] + ' 코드 발급', 'invite', null, 'light', forRole(k))).join('')}</div></details>
@@ -1604,6 +1605,7 @@ async function watchConnections() {
           a.muse_oauth_work,
           a.muse_oauth_trial,
           a.monitor,
+          a.production,
           Math.floor((a.last_seen || 0) / 60),
         ]),
       );
@@ -2104,6 +2106,9 @@ async function click(btn) {
       }
       break;
     }
+    case 'pilot-export':
+      if(!DEMO&&isOwner()&&mode==='agents')await productionPilot.download();
+      break;
     case 'compose-op':
       if (!DEMO && role && mode === 'compose') await composer.click(btn);
       break;
@@ -2303,6 +2308,8 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('input', (e) => {
   if (mode === 'compose') return composer.input(e.target);
+  if(mode==='agents'&&e.target.id==='pilot-ids') productionPilot.remember(e.target);
+  if(!DEMO&&mode==='agents'&&isOwner()&&e.target.id==='pilot-file') return productionPilot.check(e.target);
   if (e.target.id === 'search') {
     term = e.target.value;
     draw();
@@ -2631,9 +2638,9 @@ function guidePage() {
  <div class="guide-head"><div><h1>이음 사용 안내</h1><p>앱을 연결하고, 첫 업무를 맡기고, 결과를 확인하는 방법</p></div><a href="/room#agents" class="secondary">연결 관리 열기</a></div>
  ${guideLinks()}
  <section class="start-guide" id="production"><h2>교육 자료를 한 번에 만들기</h2>
- <p>외부 AI 없이 운영계획서, 예산표, 참가 안내문을 만들 수 있습니다. 예시를 열어 보고 내 자료로 바꿔 보세요. 저장할 때까지 입력 내용은 기기에만 남습니다.</p>
+ <p>외부 AI 없이 운영계획서, 예산표, 참가 안내문을 만드세요. ‘6종 모두 선택’으로 결재용 HWPX, 편집 가능한 발표자료 PPTX, 안내 포스터 PNG를 추가할 수 있습니다. 저장할 때까지 입력 내용은 기기에만 남습니다.</p>
  <div class="skill-actions"><a href="/room#compose" class="cta">문서 제작 열기</a>
- <a class="inline-link" href="/examples/education.zip" download>시민 AI 교육 예시 ZIP 받기</a></div></section>
+ <a class="inline-link" href="/examples/education.zip" download>기본 3종 ZIP</a> <a class="inline-link" href="/examples/education-all.zip" download>교육 자료 6종 ZIP</a></div></section>
  <section class="start-guide"><h2>앱으로 협업 시작하기</h2>${guideList(g.start)}<p>${h(g.intro)}</p></section>
  <section id="connect" class="guide-block"><h2>앱별 연결과 복사용 문구</h2>
  <p>앱을 선택하세요. 이미 연결했다면 확인 문구만 보내세요. 각 앱에서 사용할 연결 방식은 하나만 고르세요.</p>

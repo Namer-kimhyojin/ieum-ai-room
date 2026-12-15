@@ -5,7 +5,10 @@ function projectTool(dots = false) {
     dots ? 'ieum_project_dots' : 'ieum_project',
     '문서 제작에서 이 역할에 허용된 단계만 처리합니다. list와 get으로 확인하세요. submit은 소유자 검토용 초안이며 전달·승인이 아닙니다. 변경에는 현재 version, step_id, generation, 새 request_id가 필요합니다. 일시 중단 단계만 재시도 시각 이후 next를 사용합니다.',
     {
-      action: { type: 'string', enum: ['list', 'get', 'submit', 'issue', 'next'] },
+      action: {
+        type: 'string',
+        enum: ['list', 'get', 'submit', 'issue', 'next'],
+      },
       id: num,
       step_id: str,
       version: num,
@@ -16,6 +19,15 @@ function projectTool(dots = false) {
     },
     ['action'],
     false,
+  );
+}
+const projectExtension = (format) => ['hwpx', 'pptx', 'png'].includes(format);
+const projectRendered = (p) => ({ ...p.input, ...p.rendered_fields });
+function projectExtensionGuard(env, input) {
+  ensure(
+    env.IEUM_EXTENSIONS_DISABLED !== '1' || !input.formats.some(projectExtension),
+    503,
+    '추가 형식 제작이 중지되어 있습니다. 기존 파일은 계속 받을 수 있습니다. 직접 형식을 바꿔 새로 저장하거나 복구를 기다려 주세요.',
   );
 }
 const projectStale = '제작 요청이 변경되었습니다. 최신 버전과 승인 범위를 다시 확인하세요.';
@@ -69,7 +81,7 @@ function projectInput(raw) {
     ensure(
       Array.isArray(arr) && arr.every((v) => allowed.includes(v)) && arr.length === new Set(arr).size,
       400,
-      '제작 형식과 담당을 확인하세요. 지원하는 형식은 DOCX, XLSX, PDF입니다.',
+      '제작 형식과 담당을 확인하세요. 지원하는 형식은 DOCX, XLSX, PDF, HWPX, PPTX, PNG입니다.',
     );
     d[key] = arr;
   }
@@ -119,7 +131,13 @@ async function projectConnections(db, owner) {
 }
 function projectState(row, live) {
   ensure(row, 404, '이 계정의 제작 요청을 찾을 수 없습니다.');
-  const p = { ...JSON.parse(row.body), id: row.id, version: row.version, updated: row.updated, ...live };
+  const p = {
+    ...JSON.parse(row.body),
+    id: row.id,
+    version: row.version,
+    updated: row.updated,
+    ...live,
+  };
   p.plan = composePlan(p.input);
   return p;
 }
@@ -146,7 +164,7 @@ async function projectView(db, owner, p) {
     owner,
     p.id,
   );
-  visible.warnings = [...checkCompose(p.input).errors, ...p.plan.conflicts];
+  visible.warnings = [...checkCompose(projectRendered(p)).errors, ...p.plan.conflicts];
   if (p.artifacts.length && !p.artifacts.some((a) => a.format === 'zip'))
     visible.warnings.push('묶음이 8 MiB를 넘습니다. 개별 파일을 받거나 자료를 나누어 제작하세요.');
   if (p.steps.some((s) => s.status !== 'done'))
@@ -155,10 +173,21 @@ async function projectView(db, owner, p) {
 }
 function projectDigest(owner, p) {
   return hash(
-    JSON.stringify([owner, p.id, p.input_version, p.input, p.steps, p.artifacts, p.render_version]),
+    JSON.stringify([
+      owner,
+      p.id,
+      p.input_version,
+      p.input,
+      p.steps,
+      p.artifacts,
+      p.render_version,
+      ...(p.rendered_fields ? [p.rendered_fields, p.accepted_report] : []),
+    ]),
   );
 }
 function discardProjectSet(p) {
+  delete p.rendered_fields;
+  delete p.accepted_report;
   p.artifacts = [];
   p.approval = null;
   p.digest = '';
@@ -167,7 +196,18 @@ function discardProjectSet(p) {
   p.render_version = null;
 }
 function projectStored(p) {
-  const { id, version, plan, connected, connection_versions, updated, events, warnings, ...business } = p;
+  const {
+    id,
+    version,
+    plan,
+    connected,
+    connection_versions,
+    extensions,
+    updated,
+    events,
+    warnings,
+    ...business
+  } = p;
   const raw = JSON.stringify(business);
   ensure(
     new TextEncoder().encode(raw).length < 750000,
@@ -228,7 +268,7 @@ async function projectCommit(db, owner, role, p, request, signature, action, obj
       '?,?,?,?,?,?,?',
       file.artifact_id,
       p.input_version,
-      '1.3.0',
+      '1.4.0',
       file.format,
       file.sha256,
       file.size,
@@ -254,8 +294,30 @@ async function projectReadFile(env, owner, p, a) {
   ensure(data.length === a.size && (await libraryDigest(data)) === a.sha256, 409, message);
   return data;
 }
-async function projectRender(env, owner, p, objects) {
-  const { errors } = checkCompose(p.input);
+async function projectRender(env, owner, p, objects, useAccepted) {
+  const fields = {};
+  let report = '';
+  if (useAccepted) {
+    ensure(!p.applied && p.steps.length, 409, projectStale);
+    for (const step of p.steps) {
+      ensure(
+        step.status === 'done' &&
+          step.approval &&
+          (await stepInputsCurrent(p, step)) &&
+          step.approval.digest === (await stepApprovalDigest(p, step, step.approval)),
+        409,
+        projectStale,
+      );
+      if (step.id === 'docx' || step.id === 'pdf' || step.id === 'report') {
+        ensure(step.role === { docx: 'duet', pdf: 'muse', report: 'pickle' }[step.id], 409, projectStale);
+        if (step.id === 'report') report = valid(step.result);
+        else fields[step.id === 'docx' ? 'schedule' : 'notice'] = step.result;
+      }
+    }
+    ensure(Object.keys(fields).length || report, 409, '자동으로 반영할 채택 결과가 없습니다.');
+  }
+  const input = useAccepted ? projectInput({ ...p.input, ...fields }) : p.input;
+  const { errors } = checkCompose(input);
   ensure(!errors.length, 422, errors.join(' '));
   ensure(!p.plan.conflicts.length, 409, p.plan.conflicts.join(' '));
   ensure(
@@ -266,7 +328,7 @@ async function projectRender(env, owner, p, objects) {
   const bucket = libraryStorage(env);
   let generated;
   try {
-    generated = await composeBundle(p.input, p.input_version);
+    generated = await composeBundle(input, p.input_version);
   } catch (e) {
     throw new Issue(
       422,
@@ -276,12 +338,22 @@ async function projectRender(env, owner, p, objects) {
     );
   }
   discardProjectSet(p);
+  if (useAccepted) {
+    p.rendered_fields = fields;
+    p.report = report;
+    p.accepted_report = report;
+  }
   p.render_version = p.version + 1;
   for (const { data, ...meta } of generated) {
     const key = 'production/' + random() + '/' + meta.format;
-    const put = await bucket.put(key, data, { onlyIf: { etagDoesNotMatch: '*' } });
+    const put = await bucket.put(key, data, {
+      onlyIf: { etagDoesNotMatch: '*' },
+    });
     ensure(put, 503, '파일 저장을 확인할 수 없습니다. 같은 요청 번호로 다시 확인하세요.');
-    const entry = { ...meta, artifact_id: p.render_version * 10 + p.artifacts.length + 1 };
+    const entry = {
+      ...meta,
+      artifact_id: p.render_version * 10 + p.artifacts.length + 1,
+    };
     objects.push({ ...entry, key });
     p.artifacts.push(entry);
   }
@@ -298,11 +370,7 @@ async function projectDecision(env, owner, p, a, decision) {
   if (decision === 'reject' || decision === 'revoke') {
     ensure(decision === 'revoke' ? !!p.approval : p.status === 'review', 409, projectStale);
     p.reason = a.reason ? valid(a.reason, 1000) : '';
-    p.status = 'draft';
-    p.approval = null;
-    p.digest = '';
-    p.artifacts = [];
-    p.render_version = null;
+    discardProjectSet(p);
     return;
   }
   const final = decision === 'finalize-set';
@@ -312,7 +380,7 @@ async function projectDecision(env, owner, p, a, decision) {
     projectStale,
   );
   ensure(
-    !checkCompose(p.input).errors.length && p.steps.every((s) => s.status === 'done'),
+    !checkCompose(projectRendered(p)).errors.length && p.steps.every((s) => s.status === 'done'),
     409,
     projectStale,
   );
@@ -331,13 +399,17 @@ async function projectDecision(env, owner, p, a, decision) {
       409,
       '모든 파일의 최신 해시를 확인하세요.',
     );
-    p.report = valid(a.report);
+    p.report = valid(a.report === undefined ? p.report : a.report);
   }
   for (const file of p.artifacts) await projectReadFile(env, owner, p, file);
   if (final) p.status = 'final';
   else {
     p.status = 'approved';
-    p.approval = { at: new Date().toISOString(), digest: p.digest, version: p.version };
+    p.approval = {
+      at: new Date().toISOString(),
+      digest: p.digest,
+      version: p.version,
+    };
   }
 }
 function projectCanonical(v) {
@@ -359,7 +431,11 @@ async function projectAction(env, user, path, a) {
     403,
     '제작 권한을 확인하세요.',
   );
-  const live = await projectConnections(db, owner);
+  const live = {
+    ...(await projectConnections(db, owner)),
+    extensions: env.IEUM_EXTENSIONS_DISABLED !== '1',
+  };
+  if (path === 'projects' && a.op === 'evidence') return projectEvidence(db, owner, a.ids);
   if (path === 'projects' && a.op === 'list') {
     return {
       projects: await all(
@@ -397,20 +473,31 @@ async function projectAction(env, user, path, a) {
       const steps = [];
       for (const row of rows) {
         const p = projectState(row, live);
-        if (p.applied) continue;
+        if (p.applied || (!live.extensions && p.input.formats.some(projectExtension))) continue;
         for (const { id, version, step_id, generation, label, status, retry_at } of await projectRoleSteps(
           p,
           role,
         )) {
-          steps.push({ id, version, step_id, generation, label, status, retry_at });
+          steps.push({
+            id,
+            version,
+            step_id,
+            generation,
+            label,
+            status,
+            retry_at,
+          });
         }
       }
-      return { steps };
+      if (env.IEUM_COMPOSE_DISABLED !== `1`) await projectRecordRead(db, owner, role, 0);
+      return { steps, skill: roleSkills[role] };
     }
     const p = await projectLoad(db, owner, a.id, live);
     const step = !p.applied && (await projectRoleSteps(p, role)).find((s) => s.step_id === a.step_id);
     ensure(step, 403, '공유되었거나 진행 가능한 작업을 확인하세요.');
-    return step;
+    projectExtensionGuard(env, p.input);
+    if (env.IEUM_COMPOSE_DISABLED !== '1') await projectRecordRead(db, owner, role, p.id);
+    return { ...step, skill: roleSkills[role] };
   }
   ensure(
     env.IEUM_COMPOSE_DISABLED !== '1',
@@ -500,10 +587,18 @@ async function projectAction(env, user, path, a) {
     if (retry) return retry;
     throw new Issue(409, projectStale + ' 현재 버전 ' + p.version);
   }
+  if (
+    !creating &&
+    (['render', 'approve', 'finalize-set'].includes(action) ||
+      (path === 'assign' && a.steps?.length) ||
+      ['submit', 'next', 'accept'].includes(action))
+  )
+    projectExtensionGuard(env, p.input);
   const objects = [];
   let decision = p.approval ? { digest: p.approval.digest, type: 'invalidate' } : null;
   if (path === 'projects') {
     const input = projectInput(a.input);
+    projectExtensionGuard(env, input);
     if (action === 'apply') {
       ensure(
         p.steps.length && p.steps.every((s) => s.status === 'done'),
@@ -523,7 +618,7 @@ async function projectAction(env, user, path, a) {
     discardProjectSet(p);
   } else if (path === 'render') {
     try {
-      await projectRender(env, owner, p, objects);
+      await projectRender(env, owner, p, objects, a.use_accepted === true);
     } catch (e) {
       // No D1 statements have been attempted at this point.
       await libraryCleanup(
@@ -548,7 +643,10 @@ async function projectAction(env, user, path, a) {
     await projectTransition(p, role, action, a);
     discardProjectSet(p);
     if (action === 'accept')
-      decision = { type: 'accept', digest: p.steps.find((s) => s.id === a.step_id).approval.digest };
+      decision = {
+        type: 'accept',
+        digest: p.steps.find((s) => s.id === a.step_id).approval.digest,
+      };
   } else throw permission();
   let row;
   try {
@@ -570,4 +668,107 @@ async function projectAction(env, user, path, a) {
   }
   if (!admin) return { ok: true, id: row.id, version: row.version };
   return projectView(db, owner, projectState({ ...row, body: projectStored(p) }, live));
+}
+
+// Keep authenticated reads separate from general job monitoring. A read can
+// come from a person, so it never sets the external scheduler confirmation.
+async function projectRecordRead(db, owner, role, id) {
+  const now = new Date().toISOString();
+  await run(
+    db,
+    `INSERT INTO ieum_project_check(owner,role,project_id,first_read,last_read,calls)
+    VALUES(?,?,?,?,?,1) ON CONFLICT(owner,role,project_id) DO UPDATE SET
+    first_read=min(first_read,excluded.first_read),last_read=max(last_read,excluded.last_read),calls=calls+1`,
+    owner,
+    role,
+    id,
+    now,
+    now,
+  );
+}
+async function projectActivity(db, owner) {
+  const checks = await all(
+    db,
+    `SELECT role,MAX(CASE WHEN project_id=0 THEN last_read END) AS last_list,
+    MAX(CASE WHEN project_id<>0 THEN last_read END) AS last_get,
+    SUM(CASE WHEN project_id=0 THEN calls ELSE 0 END) AS lists,
+    SUM(CASE WHEN project_id<>0 THEN calls ELSE 0 END) AS gets
+    FROM ieum_project_check WHERE owner=? GROUP BY role`,
+    owner,
+  );
+  return Object.fromEntries(
+    roles.map((r) => [
+      r,
+      checks.find((c) => c.role === r) || { role: r, last_list: null, last_get: null, lists: 0, gets: 0 },
+    ]),
+  );
+}
+// Export timestamps, pseudonymous references and file hashes only. The
+// external execution, incidents and human-intervention record stay blank.
+async function projectEvidence(db, owner, ids) {
+  ensure(
+    Array.isArray(ids) &&
+      ids.length > 0 &&
+      ids.length <= 10 &&
+      new Set(ids).size === ids.length &&
+      ids.every((n) => Number.isSafeInteger(n) && n > 0),
+    400,
+    '서로 다른 제작 번호를 1~10개 입력하세요.',
+  );
+  const marks = ids.map(() => '?').join(',');
+  const rows = await all(
+    db,
+    `SELECT id,version,status,updated,
+    json_extract(body,'$.artifacts') AS files, json_extract(body,'$.input.formats') AS formats,
+    json_type(body,'$.rendered_fields') AS adopted
+    FROM ieum_project WHERE owner=? AND id IN (${marks})`,
+    owner,
+    ...ids,
+  );
+  ensure(rows.length === ids.length, 404, '이 협업실의 제작 번호를 확인하세요.');
+  const events = await all(
+    db,
+    `SELECT project_id,MIN(at) as start,
+    MAX(CASE WHEN action='submit' THEN at END) as submit,
+    COUNT(DISTINCT CASE WHEN action='submit' THEN role END) as submitted
+    FROM ieum_event WHERE owner=? AND project_id IN (${marks}) GROUP BY project_id`,
+    owner,
+    ...ids,
+  );
+  const reads = await all(
+    db,
+    `SELECT project_id,MIN(first_read) AS first_read,COUNT(*) AS readers
+    FROM ieum_project_check WHERE owner=? AND project_id IN (${marks}) GROUP BY project_id`,
+    owner,
+    ...ids,
+  );
+  const results = [];
+  for (const id of ids) {
+    const p = rows.find((x) => x.id === id),
+      e = events.find((x) => x.project_id === id),
+      r = reads.find((x) => x.project_id === id);
+    const files = JSON.parse(p.files || '[]'),
+      formats = JSON.parse(p.formats || '[]');
+    const ref = (await hash(JSON.stringify([owner, id, e?.start]))).slice(0, 24);
+    results.push({
+      job: 'case-' + id,
+      request: 'req-' + ref,
+      execution: '',
+      event: 'ev-' + ref + '-' + p.version,
+      start: e?.start || null,
+      read: r?.first_read || null,
+      submit: e?.submit || null,
+      end: p.updated,
+      checked: p.status === 'final',
+      reported: null,
+      actions: p.adopted ? null : ['other'],
+      incident: null,
+      hashes: Object.fromEntries(files.map((f) => [f.format, f.sha256])),
+      formats,
+      readers: r?.readers || 0,
+      submitters: e?.submitted || 0,
+      adopted: !!p.adopted,
+    });
+  }
+  return { records: results };
 }
