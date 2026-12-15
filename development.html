@@ -9,10 +9,10 @@
 <header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음 <span>AI 협업실</span></a>
 <button class="menu" aria-controls="nav" aria-expanded="false">메뉴</button><nav id="nav" aria-label="설명서"><a href="installation.html">개인 설치</a><a href="connections.html">AI별 연결</a><a href="user-guide.html">첫 업무 실습</a><a href="troubleshooting.html">문제 해결</a><a href="architecture.html">아키텍처</a><a href="development.html" aria-current="page">개발과 운영</a></nav>
 <a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room" aria-label="GitHub 저장소">GitHub</a></div></header>
-<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="공개-범위와-버전" href="#공개-범위와-버전">공개 범위와 버전</a><a data-section="계정별-설치와-복구" href="#계정별-설치와-복구">계정별 설치와 복구</a><a data-section="로컬에서-검증하기" href="#로컬에서-검증하기">로컬에서 검증하기</a><a data-section="변경-위치" href="#변경-위치">변경 위치</a><a data-section="130의-저장소와-전송-한도" href="#130의-저장소와-전송-한도">1.3.0의 저장소와 전송 한도</a><a data-section="google-drive-직접-연결-설정" href="#google-drive-직접-연결-설정">Google Drive 직접 연결 설정</a><a data-section="직접-배포할-때-확인할-사항" href="#직접-배포할-때-확인할-사항">직접 배포할 때 확인할 사항</a><a data-section="운영-점검" href="#운영-점검">운영 점검</a><a data-section="github-pages-설명서-관리" href="#github-pages-설명서-관리">GitHub Pages 설명서 관리</a><a data-section="문서-제작-130의-검증과-운영" href="#문서-제작-130의-검증과-운영">문서 제작 1.3.0의 검증과 운영</a></aside><article><h1 id="개발-및-운영-가이드">개발 및 운영 가이드</h1>
+<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="공개-범위와-버전" href="#공개-범위와-버전">공개 범위와 버전</a><a data-section="계정별-설치와-복구" href="#계정별-설치와-복구">계정별 설치와 복구</a><a data-section="로컬에서-검증하기" href="#로컬에서-검증하기">로컬에서 검증하기</a><a data-section="변경-위치" href="#변경-위치">변경 위치</a><a data-section="140의-저장소와-전송-한도" href="#140의-저장소와-전송-한도">1.4.0의 저장소와 전송 한도</a><a data-section="google-drive-직접-연결-설정" href="#google-drive-직접-연결-설정">Google Drive 직접 연결 설정</a><a data-section="직접-배포할-때-확인할-사항" href="#직접-배포할-때-확인할-사항">직접 배포할 때 확인할 사항</a><a data-section="운영-점검" href="#운영-점검">운영 점검</a><a data-section="github-pages-설명서-관리" href="#github-pages-설명서-관리">GitHub Pages 설명서 관리</a><a data-section="문서-제작-140의-검증과-운영" href="#문서-제작-140의-검증과-운영">문서 제작 1.4.0의 검증과 운영</a></aside><article><h1 id="개발-및-운영-가이드">개발 및 운영 가이드</h1>
 <p><a href="installation.html">개인 설치</a> · <a href="connections.html">AI별 연결</a> · <a href="user-guide.html">첫 업무 실습</a> · <a href="architecture.html">아키텍처</a></p>
 <h2 id="공개-범위와-버전">공개 범위와 버전</h2>
-<p>현재 설치 스킬 릴리스는 <strong>1.3.0</strong>입니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
+<p>현재 설치 스킬 릴리스는 <strong>1.4.0</strong>입니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
 <p>공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. <code>.openai/hosting.json</code>의 <code>YOUR_SITES_PROJECT_ID</code>는 새 환경에서 채울 예시값입니다.</p>
 <h2 id="계정별-설치와-복구">계정별 설치와 복구</h2>
 <p><a download href="downloads/ieum-install.zip">설치 스킬 ZIP</a>을 가져와 <code>$ieum-install</code>을 호출하면 현재 ChatGPT 계정의 Sites에서 설치를 진행합니다. 스킬 가져오기, 사이트 생성·배포 권한, Git과 아래 빌드 도구를 실행할 환경이 필요합니다. 본인 사이트를 설치하려는 사용자는 <a href="installation.html">설치 안내</a>를 따르세요.</p>
@@ -212,7 +212,7 @@ python3 scripts/package-installer.py --check</code></pre>
 </ol>
 <h3 id="db-스키마-수정">DB 스키마 수정</h3>
 <p><code>drizzle.config.ts</code>는 SQLite 방언을 사용합니다. 스키마를 바꿀 때만 <code>npm run db:generate</code>를 실행하고 새 SQL과 <code>drizzle/meta</code>의 차이를 검토하세요. 이미 적용한 마이그레이션 파일은 보존하세요. 새 환경에서는 빈 데이터베이스에 번호순으로 적용해 테스트합니다. 운영 환경에서는 백업과 복구 방법을 확인한 뒤 아직 적용하지 않은 변경만 반영하세요.</p>
-<h2 id="130의-저장소와-전송-한도">1.3.0의 저장소와 전송 한도</h2>
+<h2 id="140의-저장소와-전송-한도">1.4.0의 저장소와 전송 한도</h2>
 <p><code>drizzle/0010_shared_files.sql</code>의 변경 사항과 D1 <code>DB</code>, 비공개 R2 <code>BUCKET</code> 바인딩을 함께 확인하세요. 기존 설치를 직접 갱신한다면 종전 DB를 유지하고 누락된 마이그레이션만 적용합니다. 버킷을 공개하지 마세요. 소유자와 역할별로 파일 목록·읽기·새 버전·수신 범위 변경과 최종 보고 후 추가 제한을 점검하세요.</p>
 <p>뮤즈 업무 OAuth의 MCP 요청 본문 한도가 16 KiB에서 512 KiB로 늘었습니다. 이는 전송 요청 한 건의 한도입니다. 파일당 한도는 8 MiB입니다. <code>begin</code>이 반환하는 <code>chunk_size</code>에 맞춰 조각을 보내고 <code>finish</code> 후 <code>submit</code> 또는 본문 제출을 한 번만 요청하세요. 승인과 파일별 접근 권한은 그대로 적용됩니다.</p>
 <h2 id="google-drive-직접-연결-설정">Google Drive 직접 연결 설정</h2>
@@ -267,50 +267,78 @@ python3 scripts/package-installer.py --check</code></pre>
 python3 scripts/pages.py</code></pre>
 <p>생성기는 여섯 문서를 HTML로 변환하고 문서 내부 링크, 그림 파일, 설치 ZIP의 해시와 서버 주소를 검사합니다. <code>dist/pages/</code>의 내용만 <code>gh-pages</code> 브랜치 루트에 배포합니다. 설치 ZIP과 네 역할의 ZIP은 저장소 <code>downloads/</code>의 배포 파일과 동일해야 합니다. Pages에는 DB나 로그인 기능이 없고, 설정 문구를 복사할 때 다른 서비스로 전송하지 않습니다.</p>
 <p>Sites가 예상 주소를 곧바로 제공하지 않는 환경에서는 설치 스킬이 같은 비공개 프로젝트에서 준비 화면을 먼저 배포해 주소를 확보합니다. 그 주소로 OAuth 설정과 사용자용 스킬을 생성해 완성본을 배포합니다. 배포 버전은 두 개여도 사이트와 업무 DB는 한 개씩입니다. 재시도 때 준비 화면만 보이면 기존 사이트에서 설치 상태를 확인하세요.</p>
-<h2 id="문서-제작-130의-검증과-운영">문서 제작 1.3.0의 검증과 운영</h2>
-<p>기준 커밋 <code>db4155e</code>를 별도 경로에 풀어 의존성을 다시 설치했습니다. 기존 시험 145개와 패키지 검사를 먼저 확인했습니다. 회수 가능한 별도 제작 시제품이 없어 이번 구현은 공통 작성 모듈을 새로 만들었습니다. 기기와 서버 모두 같은 JS로 파일을 생성하며 추가 모델 API나 유료 변환을 호출하지 않습니다. 저장·전송 비용은 호스팅 플랜에 따라 달라집니다.</p>
+<h2 id="문서-제작-140의-검증과-운영">문서 제작 1.4.0의 검증과 운영</h2>
+<p>1.3.0 배포 커밋 <code>4c025be</code>의 직접 제작과 승인 흐름을 유지하면서 확장 형식, 채택 결과 반영과 예약 검증을 추가했습니다. 기기와 서버가 공통 JavaScript로 파일을 생성합니다. 별도 모델 API나 외부 파일 변환 서비스에 원문을 보내지 않습니다. 호스팅 저장·전송 한도 및 외부 앱의 요금제는 별도로 확인하세요.</p>
+<h3 id="제작과-편집-호환성">제작과 편집 호환성</h3>
+<p>여섯 형식의 생성과 묶음 검수는 이음에서 지원합니다. 아래 표의 결과는 기재된 프로그램에서 확인한 범위입니다. 실제 배포 전 사용할 기기에서 검토본을 열어 확인하세요.</p>
 <div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
 <thead>
 <tr class="header">
-<th>시험 범위</th>
-<th>확인 방법과 한계</th>
+<th>형식</th>
+<th>열람·검사한 환경</th>
+<th>검증 결과와 남은 확인</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>T01~T06, T19~T21</td>
-<td><code>installation.test.mjs</code>, <code>compose-ui.test.mjs</code>와 <code>projects.test.mjs</code>에서 기기 작성과 서버의 가상 요청을 비교합니다. 기기 경로는 모의 DOM과 JavaScript 실행 환경에서 확인했습니다. 브라우저별 실기기 호환성은 별도 점검 대상입니다.</td>
+<td>DOCX</td>
+<td>LibreOffice Writer</td>
+<td>문단·표 수정과 다시 열기를 확인했습니다. Microsoft Word의 쪽 나눔은 미확인입니다.</td>
 </tr>
 <tr class="even">
-<td>T07~T09, T33</td>
-<td><code>plan.test.mjs</code>로 제목과 원문, 제외 조건을 검사합니다. 별도 고정한 20건에서 기존 규칙은 10건, 개선 초판은 19건이 일치했습니다. 필수 담당 누락은 0건, 제외 지시를 놓친 경우가 1건이었습니다. 띄어쓰기를 수정한 뒤 같은 사례의 회귀 시험에서 20건이 일치했습니다. 새 독립 평가와 실계정 피클 비교가 남아 있습니다.</td>
+<td>XLSX</td>
+<td>LibreOffice Calc</td>
+<td>수량 100 → 101 → 100 변경 시 8,000원 초과와 원상 복귀를 확인했습니다. Microsoft Excel은 미확인입니다.</td>
 </tr>
 <tr class="odd">
-<td>T10~T18, T28~T31, T37, T39, T40, T42</td>
-<td><code>steps.test.mjs</code>, <code>projects.test.mjs</code>에서 역할과 입력 범위, 버전 충돌과 철회, 선행 합류, 반려 범위, 5분·15분 재시도와 보류를 가상 계정으로 확인합니다.</td>
+<td>PDF</td>
+<td>PDFium, Poppler, PyMuPDF</td>
+<td>한글과 인쇄용 페이지를 확인했습니다. 실물 출력은 미확인입니다.</td>
 </tr>
 <tr class="even">
-<td>T20, T22~T27</td>
-<td><code>documents.test.mjs</code>, <code>notice.test.mjs</code> 및 <code>projects.test.mjs</code>로 문서와 압축본, 권한과 한도를 검사합니다. LibreOffice에서 실제 수정·재열람과 교재 100부 → 101부 → 100부 재계산을 확인했습니다. PDF는 현대 한글 11,172자의 추출, 긴 문안과 기호, 화면 인쇄본을 확인했습니다. Word·Excel 본제품과 종이 출력 검증은 남아 있습니다.</td>
+<td>HWPX</td>
+<td>python-hwpx 7.3.2</td>
+<td>기안·검토·결재와 예산 셀 편집, 저장과 재열기를 검사했습니다. 한컴오피스의 쪽 나눔과 복구 경고는 미확인입니다. 전자결재 연동은 없습니다.</td>
 </tr>
 <tr class="odd">
-<td>T32, T34~T36</td>
-<td>설치 스킬의 앱별 권한과 주소 분리, 이전 설치 보존을 시험합니다. 실제 앱을 닫은 채 완료한 10건의 증거는 없습니다. 제작 담당은 직접 배정하며 예약 실행은 열지 않습니다.</td>
+<td>PPTX</td>
+<td>python-pptx, LibreOffice Impress</td>
+<td>제목과 표 셀 편집, 재저장과 렌더링을 확인했습니다. 기본 5장과 긴 입력 40장을 검사했습니다. Microsoft PowerPoint는 미확인입니다.</td>
 </tr>
 <tr class="even">
-<td>T38, T41, T43~T48</td>
-<td>선택 확장인 HWPX·PPTX·PNG의 신규 제작은 제공하지 않습니다. 기존 파일 업로드와 열람은 유지하며 지원하는 제작 형식만 선택할 수 있습니다.</td>
+<td>PNG</td>
+<td>독립 zlib·CRC 검사, Pillow</td>
+<td>1080×1350 해상도와 장문·기호 사례를 검사했습니다. 기기별 앱 미리보기는 미확인입니다.</td>
 </tr>
 </tbody>
 </table></div>
+<p>HWPX와 PPTX의 표에는 제작 시점의 값이 들어갑니다. 수식을 다시 계산하려면 XLSX를 사용하세요. 새 양식은 입력이나 파일을 조용히 잘라내거나 다른 형식으로 바꾸지 않습니다. 포스터는 행사명 40자·3줄, 장소 48자·3줄, 신청 방법 72자·4줄, 문안 180자·7줄과 실제 글자 폭을 함께 검사합니다.</p>
+<h3 id="회귀-시험">회귀 시험</h3>
+<ul>
+<li><code>npm run build</code> 후 <code>npm test</code>로 예산·문안 대조, 원본별 검수와 접근 범위, 버전 충돌과 반려, 연결 교체, 인증·한도 중단, 재시도 및 복구를 검사합니다. 웹 화면은 모의 DOM으로 시험합니다.</li>
+<li><code>node --test test/rehearsal.test.mjs</code>는 가상 계정과 가상 시계로 빌드한 Worker의 HTTP·MCP 경로를 호출합니다. 순차 3건, 병렬 3건, 혼합 4건에서 50단계가 제출됐고 원본 60개와 ZIP 10개의 검수, 승인과 보고 확정까지 통과했습니다. 실제 외부 앱은 실행하지 않았습니다.</li>
+<li>10건 모두 사용자 설정과 단계별 채택, 제작 동의, 승인 및 최종 확인을 포함합니다. 에이전트별 발췌 승인과 새 수신자에 대한 재승인이 필요합니다. 외부 앱 예약과 인증 갱신의 무인 동작은 미검증입니다.</li>
+</ul>
+<h3 id="담당-추천-비교">담당 추천 비교</h3>
+<p>가상 업무 20건씩을 사전에 정해 이음 추천 결과와 비교했습니다. 첫 표본의 초기 버전은 16건, 두 번째 표본에서 중간 버전은 13건, 세 번째 표본에서 다음 버전은 9건이 정확히 일치했습니다. 세 번째 표본에서는 필수 역할 누락 8건과 제외 위반 1건이 있었습니다. 표현을 보완한 뒤 같은 사례를 다시 시험한 점수는 독립 평가에 넣지 않습니다. 추천은 확인용입니다. 이음과 실제 피클이 별도로 20건 중 18건 이상 정확히 일치하고 필수 누락과 금지 역할 위반이 각각 없어야 합니다. 이 기준을 확인하지 못해 제작 자동 배정은 꺼져 있습니다.</p>
+<p>다음 명령으로 새로운 사례를 평가할 수 있습니다. 정답표와 결과는 저장소 밖에 두세요. 첫 명령으로 만든 표에 요청과 정답을 채우고 지문을 고정하세요. 피클에는 입력과 빈 답안 두 개만 전달하세요.</p>
+<pre class="sh"><code>node scripts/assess-assignments.mjs --blank &gt; ../key.json
+node scripts/assess-assignments.mjs --fingerprint ../key.json
+node scripts/assess-assignments.mjs --input ../key.json &gt; ../input.json
+node scripts/assess-assignments.mjs --template ../key.json &gt; ../answers.json
+node scripts/assess-assignments.mjs --local ../key.json
+node scripts/assess-assignments.mjs --score ../reply.json ../key.json</code></pre>
 <h3 id="장애-대응">장애 대응</h3>
+<p><code>0012_project_checks.sql</code>은 역할별 제작 조회 횟수와 최초·최근 시각을 저장하는 별도 테이블을 만듭니다. 기존 업무와 제작 기록은 유지됩니다.</p>
+<p>확장 형식만 중지하려면 <code>IEUM_EXTENSIONS_DISABLED</code>를 <code>1</code>로 설정하세요. HWPX·PPTX·PNG를 포함한 신규 저장, 단계 배정·제출, 제작, 승인과 최종 확정이 중단됩니다. 기존 파일 조회·다운로드와 기본 3종 제작은 유지합니다. 재개할 때 설정을 해제한 뒤 가상 자료로 6종 검수와 확정을 다시 확인하세요.</p>
 <p><code>0011_project_revisions.sql</code>은 이전 업무 테이블을 건드리지 않고 제작용 테이블 다섯 개와 인덱스를 추가합니다. 이전 마이그레이션을 바꾸지 마세요. D1에 자료가 있는 환경에서는 변경 전에 운영자의 백업·복원 정책을 확인하세요.</p>
 <p>제작 쓰기만 중단해야 하는 경우 사이트 환경 변수 <code>IEUM_COMPOSE_DISABLED</code>를 <code>1</code>로 지정하세요. 기존 업무와 자료실을 이용할 수 있고 저장한 제작 건과 파일을 조회할 수 있습니다. 제한 중에는 기기에서 만든 초안을 확정한 자료로 안내하지 마세요. 장애가 해결된 뒤 가상 계정에서 저장·철회·검수·복구를 확인하고 제한을 해제하세요. 이전 서버를 복구할 때도 새 테이블이나 저장한 파일을 삭제하지 마세요.</p>
 <p>저장에 실패하면 같은 요청 번호로 상태를 확인합니다. 이미 확정한 파일을 자동으로 덮어쓰지 않습니다. 임시 객체는 D1 변경을 시작하기 전 실패하거나 버전 경쟁에서 밀린 것이 분명할 때만 정리합니다. D1 성공 여부가 불명확할 때는 파일을 유지하고 참조 목록과 대조합니다.</p>
 <h3 id="실계정-예약-시범-기록-검토">실계정 예약 시범 기록 검토</h3>
 <p>같은 빌드와 앱 구성에서 가상 업무를 한 번에 한 건씩 실행합니다. 검토자는 외부 앱 실행 기록, 이음의 이벤트·파일 해시, 실제 인증 만료 전후 기록을 대조한 뒤 식별 번호와 판정값만 사본에 옮깁니다. 원문, 실명, 계정 주소, 인증 링크, 비밀번호, 토큰을 넣지 마세요. 사본은 저장소와 배포 파일 밖에 보관하세요.</p>
 <pre class="sh"><code>node scripts/assess-pilot.mjs /path/to/private/pilot.json</code></pre>
-<p>아래는 형식 설명용 가상 기록 한 건입니다. 실제 판정에는 서로 다른 업무 10건을 시작 순서대로 <code>runs</code>에 넣으세요. 예시 그대로 실행하면 미검증으로 표시됩니다.</p>
+<p><strong>1.4.0 검증표</strong>는 연결 관리 → 자동 협업 검증 → 검증표 받기에서 내려받습니다. 시작 순서대로 본인 제작 번호를 입력하세요. <code>evidence_version</code>은 2입니다. 네 앱 모두의 실행 번호를 <code>execution</code>의 <code>pickle</code>, <code>duet</code>, <code>muse</code>, <code>dots</code>에 기록하세요. 검토자 별칭과 앱 구성 번호도 필수입니다. <code>formats</code>의 모든 원본과 ZIP 해시, 열람한 역할 수 <code>readers</code>와 제출한 역할 수 <code>submitters</code>, 채택본 제작 여부 <code>adopted</code>를 검사합니다. 네 역할이 참여하지 않은 회차나 수동 복사한 회차는 성공에서 제외합니다. <code>end</code>는 이음의 최근 변경 시각이므로 실제 보고나 실패 확인이 늦으면 그 시각을 쓰세요. 다른 앱에서 보낸 알림이나 이음 기록 하나만으로 무인 실행을 확정하지 마세요.</p>
+<p>웹 검토기는 기기에서만 동작하며 2판 검증표만 판정합니다. CLI는 기존 양식도 읽습니다. 아래는 CLI용 이전 양식의 가상 기록 한 건입니다. 실제 판정에는 서로 다른 업무 10건을 시작 순서대로 <code>runs</code>에 넣으세요. 예시 그대로 실행하면 미검증으로 표시됩니다.</p>
 <pre class="json"><code>{
   &quot;build&quot;: &quot;v1.3.0-build01&quot;,
   &quot;apps&quot;: &quot;config-01&quot;,
