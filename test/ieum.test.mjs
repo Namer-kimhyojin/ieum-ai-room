@@ -1,0 +1,1188 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import worker from '../dist/server/index.js';
+const site = 'https://room.example';
+function setup() {
+  const sql = new DatabaseSync(':memory:');
+  for (const f of fs.readdirSync('drizzle').filter((n) => n.endsWith('.sql')))
+    sql.exec(fs.readFileSync('drizzle/' + f, 'utf8'));
+  const DB = {
+    prepare(s) {
+      const st = sql.prepare(s);
+      return {
+        bind(...args) {
+          return {
+            first: () => st.get(...args),
+            all: () => ({ results: st.all(...args) }),
+            run: () => st.run(...args),
+          };
+        },
+      };
+    },
+  };
+  const responseHeaders = [];
+  const call = async (path, body, who, code = 200, origin = site) => {
+    const headers = body ? { 'Content-Type': 'application/json', Origin: origin } : {};
+    if (who?.startsWith('__Host-')) headers.Cookie = who;
+    else if (who) headers['oai-authenticated-user-id'] = who;
+    const r = await worker.fetch(
+      new Request(site + path, {
+        headers,
+        method: body ? 'POST' : 'GET',
+        body: body ? JSON.stringify(body) : undefined,
+      }),
+      { DB },
+    );
+    responseHeaders.push(r.headers);
+    const data = await r.json();
+    assert.equal(r.status, code, JSON.stringify(data));
+    if (['/role-api/login', '/role-api/request'].includes(path) && code === 200) {
+      const c = r.headers.get('set-cookie');
+      assert.match(c, /HttpOnly; Secure; SameSite=Strict/);
+      return path === '/role-api/login' ? c.split(';')[0] : { ...data, cookie: c.split(';')[0] };
+    }
+    return data;
+  };
+  const mcp = async (name, args = {}, who = 'a') =>
+    (
+      await call(
+        '/mcp',
+        { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+        who,
+      )
+    ).result;
+  const connect = async (role) => {
+    const c = await call('/api/invite', { role }, 'a');
+    const session = await call('/role-api/login', c);
+    await call('/role-api/login', c, null, 401);
+    return session;
+  };
+  return { call, mcp, connect, sql, DB, lastCookie: () => responseHeaders.at(-1).get('set-cookie') };
+}
+const job = {
+  title: '가상 예시',
+  source: '확정 시각 14시, 구 전단 15시',
+  request_id: 'test',
+  roles: ['duet', 'muse', 'dots'],
+};
+test('public interfaces and separate account workspaces', async () => {
+  for (const path of [
+    '/',
+    '/guide',
+    '/demo',
+    '/agent',
+    '/room',
+    '/style.css',
+    '/app.js',
+    '/setup.md',
+    '/skill.zip',
+  ]) {
+    const response = await worker.fetch(new Request(site + path), {});
+    assert.equal(response.status, 200);
+    assert.ok((await response.arrayBuffer()).byteLength > 250);
+  }
+  const { call, mcp } = setup();
+  await call('/api/state', null, null, 401);
+  await call('/api/invite', { role: 'duet' }, 'a', 403, 'https://foreign.example');
+  assert.equal((await mcp('ieum_list', {}, null)).isError, true);
+  const discover = await call('/mcp', { method: 'server/discover', id: 2 });
+  assert.ok(discover.result.capabilities.tools);
+  const list = await call('/mcp', { method: 'tools/list', id: 3 });
+  assert.equal(list.result.tools.length, 7);
+  assert.ok((await mcp('ieum_setup', { role: 'pickle' })).content[0].text.includes('연습 01'));
+  await call('/api/jobs', job, 'a');
+  assert.equal((await call('/api/state', null, 'b')).jobs.length, 0);
+  assert.equal((await mcp('ieum_get', { id: 1 }, 'b')).isError, true);
+  await call('/api/invite', { role: 'owner' }, 'a', 400);
+});
+test('four assistants submit and assemble once, delegate cannot see other roles', async () => {
+  const { call, mcp, connect } = setup();
+  const p = await connect('pickle'),
+    d = await connect('duet'),
+    m = await connect('muse'),
+    t = await connect('dots');
+  const { id } = await call('/role-api/jobs', job, p);
+  assert.equal((await call('/role-api/jobs', job, p)).id, id);
+  await call('/role-api/jobs', { ...job, title: '다른 건' }, p, 409);
+  await call('/role-api/jobs', { ...job, roles: ['dots'], request_id: '2' }, p);
+  await call('/api/state', null, p, 401);
+  await call('/role-api/state', null, 'a', 401);
+  const before = await call('/role-api/state', null, d);
+  assert.equal(before.jobs.length, 1);
+  assert.deepEqual(before.jobs[0].results, { duet: null });
+  await call('/role-api/result', { id, text: '준비' }, d);
+  await call('/role-api/result', { id, text: '준비' }, d);
+  await call('/role-api/result', { id, text: '수정' }, d, 409);
+  await call('/role-api/result', { id, role: 'duet', text: '위임' }, t, 403);
+  await call('/role-api/result', { id, text: '확인' }, t);
+  await call('/role-api/result', { id, text: '문안' }, m, 403);
+  await call('/role-api/invite', { role: 'duet' }, p, 403);
+  await call('/api/result', { id, text: '문안', role: 'muse' }, 'a', 400);
+  await call('/role-api/final', { id, text: '완료' }, p, 409);
+  await call('/api/result', { id, text: '문안', role: 'muse', reviewed: true }, 'a');
+  await call('/role-api/final', { id, text: '완료' }, p);
+  assert.equal((await call('/role-api/state', null, t)).jobs.at(-1).final, null);
+  const done = JSON.parse((await mcp('ieum_get', { id })).content[0].text);
+  assert.equal(done.final, '완료');
+  assert.deepEqual(done.results, { duet: '준비', dots: '확인', muse: '문안' });
+  await call('/api/revoke', { role: 'duet' }, 'a');
+  await call('/role-api/state', null, d, 401);
+});
+test('ChatGPT tools work on owner data and reject repeats with changes', async () => {
+  const { mcp } = setup();
+  const read = async (k, x) => JSON.parse((await mcp(k, x)).content[0].text);
+  const { id } = await read('ieum_create', { ...job, roles: ['dots'] });
+  assert.deepEqual((await read('ieum_list')).jobs[0].pending, ['dots']);
+  await read('ieum_submit_dots', { id, text: '검토' });
+  assert.equal((await read('ieum_list')).jobs[0].status, '취합 대기');
+  await read('ieum_finalize', { id, text: '보고' });
+  assert.equal((await read('ieum_get', { id })).final, '보고');
+  assert.equal((await mcp('ieum_finalize', { id, text: '변경' })).isError, true);
+});
+test('expired invitations and previously expired sessions stay invalid', async () => {
+  const { call, connect, sql } = setup();
+  const c = await call('/api/invite', { role: 'duet' }, 'a');
+  sql.exec('UPDATE ieum_link SET until_at=0');
+  await call('/role-api/login', c, null, 401);
+  const d = await connect('dots');
+  sql.exec('UPDATE ieum_link SET expires=0');
+  await call('/role-api/state', null, d, 401);
+});
+
+function pairing() {
+  const { call } = setup();
+  const agent = async (role, owner = 'a') =>
+    (await call('/api/state', null, owner)).agents.find((a) => a.role === role);
+  const start = (role) => call('/api/start', { role }, 'a');
+  const request = async (role) => {
+    const { ticket, until } = await start(role);
+    const { cookie, mark, role: requested } = await call('/role-api/request', { ticket });
+    assert.equal(requested, role);
+    assert.ok(mark != null && cookie.startsWith('__Host-'));
+    return { cookie, approval: { role, ticket, mark }, until };
+  };
+  const blocked = async (cookie) => {
+    await call('/role-api/state', null, cookie, 401);
+    await call('/role-api/check', {}, cookie, 401);
+  };
+  return { call, agent, start, request, blocked };
+}
+
+test('owner approval activates exactly the requesting browser for each role', async () => {
+  const { call, agent, request } = pairing();
+  const { id } = await call('/api/jobs', job, 'a');
+  await call('/api/jobs', job, 'b');
+  for (const role of ['pickle', 'duet', 'muse', 'dots']) {
+    const { cookie, approval, until } = await request(role);
+    const { ticket, mark } = approval;
+    const before = await agent(role);
+    assert.equal(before.connected, false);
+    assert.deepEqual(before.pair, { ticket, mark, until });
+    assert.equal((await agent(role, 'b')).pair, null);
+    await call('/role-api/state', null, cookie, 401);
+    assert.deepEqual(await call('/role-api/check', {}, cookie), { status: 'pending', role, mark, until });
+    await call('/role-api/request', { ticket }, null, 409);
+    assert.equal((await call('/api/approve', approval, 'a')).ok, true);
+    await call('/api/approve', approval, 'a', 409);
+    assert.deepEqual(await call('/role-api/check', {}, cookie), { status: 'approved', role });
+    const state = await call('/role-api/state', null, cookie);
+    assert.equal(state.role, role);
+    assert.deepEqual(
+      state.jobs.map((j) => j.id),
+      [id],
+    );
+    if (role !== 'pickle') assert.deepEqual(state.jobs[0].results, { [role]: null });
+    const after = await agent(role);
+    assert.equal(after.connected, true);
+    assert.equal(after.pair, null);
+  }
+});
+
+test('pending approval is scoped to the owner, role, ticket and mark', async () => {
+  const { call, agent, start, request } = pairing();
+  await call('/api/start', { role: 'dots' }, null, 401);
+  await call('/api/start', { role: 'dots' }, 'a', 403, 'https://foreign.example');
+  const first = await start('duet');
+  assert.deepEqual((await agent('duet')).pair, { ticket: first.ticket, mark: null, until: first.until });
+  const { approval, cookie } = await request('duet');
+  await call('/role-api/request', { ticket: first.ticket }, null, 409);
+  await call('/api/approve', approval, 'b', 409);
+  await call('/api/approve', { ...approval, role: 'dots' }, 'a', 409);
+  const mark =
+    typeof approval.mark === 'number'
+      ? approval.mark ^ 1
+      : approval.mark.replace(/^./, (c) => (c === '1' ? '2' : '1'));
+  await call('/api/approve', { ...approval, mark }, 'a', 409);
+  await call('/api/approve', approval, cookie, 401);
+  await call('/role-api/state', null, cookie, 401);
+  assert.equal((await call('/role-api/check', {}, cookie)).status, 'pending');
+  await call('/api/approve', approval, 'a');
+  assert.equal((await call('/role-api/state', null, cookie)).role, 'duet');
+});
+
+test('denial and revocation invalidate waiting and approved sessions', async () => {
+  const { call, agent, request, blocked } = pairing();
+  const role = 'muse';
+  const denied = await request(role);
+  assert.equal((await call('/api/deny', { role, ticket: denied.approval.ticket }, 'a')).ok, true);
+  assert.equal((await agent(role)).pair, null);
+  await blocked(denied.cookie);
+  await call('/api/approve', denied.approval, 'a', 409);
+  const active = await request(role);
+  await call('/api/approve', active.approval, 'a');
+  const waiting = await request(role);
+  await call('/api/revoke', { role }, 'a');
+  await blocked(active.cookie);
+  await blocked(waiting.cookie);
+  await call('/api/approve', waiting.approval, 'a', 409);
+});
+
+test('a new request replaces only the pending request until approved', async () => {
+  const { call, agent, request, blocked } = pairing();
+  const role = 'pickle';
+  const old = await request(role);
+  await call('/api/approve', old.approval, 'a');
+  const stale = await request(role);
+  const fresh = await request(role);
+  await blocked(stale.cookie);
+  await call('/api/approve', stale.approval, 'a', 409);
+  assert.equal((await agent(role)).connected, true);
+  assert.equal((await call('/role-api/state', null, old.cookie)).role, role);
+  await call('/role-api/state', null, fresh.cookie, 401);
+  await call('/api/approve', fresh.approval, 'a');
+  await blocked(old.cookie);
+  assert.equal((await call('/role-api/state', null, fresh.cookie)).role, role);
+});
+
+test('expired tickets cannot be claimed or approved after 15 minutes', async () => {
+  const { call, start, request, blocked } = pairing();
+  const unused = await start('duet');
+  const { approval, cookie } = await request('dots');
+  const original = Date.now;
+  const later = original() + 901000;
+  try {
+    Date.now = () => later;
+    await call('/role-api/request', { ticket: unused.ticket }, null, 409);
+    await call('/api/approve', approval, 'a', 409);
+    await blocked(cookie);
+  } finally {
+    Date.now = original;
+  }
+});
+
+test('preview does not claim an invitation and cannot disclose approval or owner data', async () => {
+  const { call, mcp } = setup();
+  const role = 'pickle';
+  const { ticket, until } = await call('/api/start', { role }, 'a');
+  assert.deepEqual(await call('/role-api/preview', { ticket }), { role, until });
+  await call('/role-api/request', { ticket }, null, 403, 'https://foreign.example');
+  const { cookie, mark } = await call('/role-api/request', { ticket });
+  assert.match(mark, /^[1-9][0-9]{5}$/);
+  await call('/role-api/preview', { ticket }, null, 409);
+  await call('/role-api/check', { ticket }, null, 401);
+  const report = JSON.parse((await mcp('ieum_list', {})).content[0].text);
+  assert.deepEqual(report.agents[0], { role, connected: false, last_seen: null });
+  const pending = (await call('/api/connections', {}, 'a')).agents[0].pair;
+  assert.deepEqual(pending, { ticket, until, mark });
+  await call('/api/approve', { role, ticket, mark }, 'a');
+  await call('/role-api/connections', {}, cookie, 403);
+  await call('/role-api/approve', { role, ticket, mark }, cookie, 403);
+  await call('/role-api/start', { role: 'dots' }, cookie, 403);
+  const other = await call('/api/start', { role: 'dots' }, 'a');
+  await call('/role-api/request', { ticket: other.ticket }, cookie, 409);
+  await call('/role-api/request', { ticket: other.ticket });
+});
+
+test('previous login option and pending approvals cannot both activate', async () => {
+  const { call } = setup();
+  const role = 'duet';
+  const code = await call('/api/invite', { role }, 'a');
+  const { ticket } = await call('/api/start', { role }, 'a');
+  await call('/role-api/login', code, null, 401);
+  const { cookie, mark } = await call('/role-api/request', { ticket });
+  const next = await call('/api/invite', { role }, 'a');
+  await call('/api/approve', { role, ticket, mark }, 'a', 409);
+  await call('/role-api/check', {}, cookie, 401);
+  const alt = await call('/role-api/login', next);
+  assert.equal((await call('/role-api/state', null, alt)).role, role);
+});
+
+test('the migration retains existing jobs, sessions and their owner', async () => {
+  const sql = new DatabaseSync(':memory:');
+  const migrations = fs
+    .readdirSync('drizzle')
+    .filter((f) => f.endsWith('.sql'))
+    .sort();
+  sql.exec(fs.readFileSync('drizzle/' + migrations[0], 'utf8'));
+  sql
+    .prepare('INSERT INTO ieum_link(owner,role,session,expires,seen) VALUES(?,?,?,?,?)')
+    .run('a', 'pickle', 'old', 9999999999, 100);
+  sql
+    .prepare('INSERT INTO ieum_job(owner,request_id,title,source,roles,created_at) VALUES(?,?,?,?,?,?)')
+    .run('a', 'retained', '협업 시험', '가상 강연', '["duet","muse","dots"]', 100);
+  const before = sql.prepare('SELECT * FROM ieum_job').get();
+  for (const f of migrations.slice(1)) sql.exec(fs.readFileSync('drizzle/' + f, 'utf8'));
+  const after = sql.prepare('SELECT * FROM ieum_job').get();
+  assert.deepEqual(
+    { ...after },
+    {
+      ...before,
+      automatic: 0,
+      created_via: null,
+      duet_via: null,
+      muse_via: null,
+      dots_via: null,
+      final_via: null,
+      flow: null,
+    },
+  );
+  assert.deepEqual(
+    { ...sql.prepare('SELECT owner,role,session,pair_hash FROM ieum_link').get() },
+    { owner: 'a', role: 'pickle', session: 'old', pair_hash: null },
+  );
+  sql.close();
+});
+
+// Run the delivered controller against the in-memory Worker, with minimal view stubs.
+test('manager and role views agree on request label and switch to assigned work after approval', async () => {
+  const { DB, call } = setup();
+  await call('/api/jobs', job, 'a');
+  const { runInNewContext } = await import('node:vm');
+  const js = await (await worker.fetch(new Request(site + '/app.js'), {})).text();
+  function view(url, who) {
+    let cookie;
+    const location = new URL(url, site);
+    const nodes = new Map();
+    const querySelector = (key) => {
+      if (!nodes.has(key))
+        nodes.set(key, {
+          innerHTML: '',
+          open: false,
+          close() {
+            this.open = false;
+          },
+          showModal() {
+            this.open = true;
+          },
+          addEventListener() {},
+          removeAttribute() {},
+          querySelector,
+        });
+      return nodes.get(key);
+    };
+    const context = {
+      document: {
+        querySelector,
+        addEventListener() {},
+        getElementById() {
+          return null;
+        },
+      },
+      window: { addEventListener() {} },
+      history: { replaceState() {} },
+      location,
+      setTimeout() {},
+      clearTimeout() {},
+      setInterval() {},
+      URLSearchParams,
+      fetch: async (path, opts) => {
+        const headers = { ...opts.headers, origin: site };
+        if (who) headers['oai-authenticated-user-id'] = who;
+        if (cookie) headers.cookie = cookie;
+        const result = await worker.fetch(new Request(site + path, { ...opts, headers }), { DB });
+        if (result.headers.has('set-cookie')) cookie = result.headers.get('set-cookie').split(';')[0];
+        return result;
+      },
+    };
+    const ready = runInNewContext(js, context);
+    return {
+      ready,
+      querySelector,
+      html: () => querySelector('#root').innerHTML,
+      click: (dataset) => context.click({ dataset }),
+      refresh: context.watchConnections,
+      poll: context.pollDecision,
+    };
+  }
+  const owner = view('/room#agents', 'a');
+  await owner.ready;
+  assert.match(owner.html(), /연결 시작/);
+  for (const [value, name] of Object.entries({ pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠' })) {
+    await owner.click({ action: 'start', value });
+    const ticket = owner.html().match(/agent\?join=([a-f0-9]{40})/)[1];
+    assert.doesNotMatch(owner.html(), /\[요청 링크\]/);
+    const agent = view('/agent?join=' + ticket);
+    await agent.ready;
+    assert.ok(agent.html().includes(name + ' 연결'));
+    assert.match(agent.html(), /연결 요청/);
+    await agent.click({ action: 'request', value: ticket });
+    const mark = agent.html().match(/dir="ltr">(\d{6})</)[1];
+    assert.doesNotMatch(agent.html(), /가상 예시/);
+    await owner.refresh();
+    assert.ok(owner.html().includes(mark));
+    await owner.click({ action: 'review', value, ticket });
+    const dialog = owner.querySelector('#modal');
+    assert.ok(dialog.open && dialog.innerHTML.includes(mark));
+    await owner.click({ action: 'approve', value, ticket, mark });
+    await agent.poll();
+    assert.match(agent.querySelector('#list').innerHTML, /가상 예시/);
+    await owner.refresh();
+  }
+  assert.match(owner.html(), /4 \/ 4 연결됨/);
+  assert.match(owner.html(), /자동 만료 없음/);
+});
+
+test('approved grants and one-time logins have no server deadline and refresh client cookies on use', async () => {
+  const { call, sql, lastCookie } = setup();
+  const role = 'pickle';
+  const { ticket } = await call('/api/start', { role }, 'a');
+  const { cookie, mark } = await call('/role-api/request', { ticket });
+  await call('/role-api/check', {}, cookie);
+  assert.equal(lastCookie(), null);
+  await call('/api/approve', { role, ticket, mark }, 'a');
+  assert.equal(lastCookie(), null);
+  const code = await call('/api/invite', { role: 'duet' }, 'a');
+  const direct = await call('/role-api/login', code);
+  const verifyRenewal = (expected) => {
+    assert.equal(lastCookie().split(';')[0], expected);
+    assert.match(lastCookie(), /Path=\/; Max-Age=34560000; HttpOnly; Secure; SameSite=Strict/);
+  };
+  verifyRenewal(direct);
+  assert.equal(
+    sql.prepare('SELECT COUNT(*) AS n FROM ieum_link WHERE session IS NOT NULL AND expires IS NULL').get().n,
+    2,
+  );
+  const original = Date.now;
+  const start = original();
+  try {
+    for (const days of [31, 365, 730, 1095, 1460]) {
+      Date.now = () => start + days * 86400000;
+      for (const key of [cookie, direct]) {
+        assert.equal((await call('/role-api/check', {}, key)).status, 'approved');
+        verifyRenewal(key);
+        await call('/role-api/state', null, key);
+        verifyRenewal(key);
+      }
+      const listing = await call('/api/state', null, 'a');
+      assert.equal(lastCookie(), null);
+      assert.deepEqual(
+        listing.agents.filter((a) => a.connected).map((a) => a.role),
+        ['pickle', 'duet'],
+      );
+    }
+    await call('/api/revoke', { role }, 'a');
+    await call('/role-api/state', null, cookie, 401);
+    assert.equal(lastCookie(), null);
+    await call('/role-api/check', {}, cookie, 401);
+    await call('/role-api/logout', {}, direct);
+    assert.match(lastCookie(), /Max-Age=0;/);
+    await call('/role-api/state', null, direct, 401);
+    assert.equal(
+      (await call('/api/state', null, 'a')).agents.some((x) => x.connected),
+      false,
+    );
+  } finally {
+    Date.now = original;
+  }
+});
+
+test('v2 connections carry forward only when active at the transition', async () => {
+  const { call, connect, sql, lastCookie } = setup();
+  const keep = await connect('dots');
+  const expired = await connect('pickle');
+  const cutover = Date.parse('2026-12-15T11:55:23Z') / 1000;
+  const old = sql.prepare('UPDATE ieum_link SET expires=? WHERE role=?');
+  old.run(cutover + 3600, 'dots');
+  old.run(cutover, 'pickle');
+  sql.prepare("INSERT INTO ieum_link(owner,role,expires) VALUES('a','duet',?)").run(cutover + 3600);
+  const original = Date.now;
+  try {
+    Date.now = () => (cutover + 7 * 86400) * 1000;
+    const visible = (await call('/api/connections', {}, 'a')).agents;
+    assert.deepEqual(
+      visible.filter((a) => a.connected).map((x) => x.role),
+      ['dots'],
+    );
+    await call('/role-api/check', {}, expired, 401);
+    await call('/role-api/state', null, expired, 401);
+    assert.equal(lastCookie(), null);
+    assert.equal((await call('/role-api/check', {}, keep)).status, 'approved');
+    assert.equal((await call('/role-api/state', null, keep)).role, 'dots');
+    assert.match(lastCookie(), /Max-Age=34560000/);
+    assert.equal(sql.prepare("SELECT expires FROM ieum_link WHERE role='dots'").get().expires, null);
+    await call('/api/revoke', { role: 'dots' }, 'a');
+    await call('/role-api/check', {}, keep, 401);
+  } finally {
+    Date.now = original;
+  }
+});
+
+function bridgeFixture() {
+  const { DB, call, connect } = setup();
+  const issue = async (role, owner = 'a') => {
+    const granted = await call('/api/key', { role }, owner);
+    assert.equal(granted.role, role);
+    assert.ok(granted.key);
+    return granted.key;
+  };
+  const bridge = async (key, name = 'ieum_status', args = {}, expect = 200, extra = {}) => {
+    const headers = { 'Content-Type': 'application/json', ...extra };
+    if (key) headers.Authorization = 'Bearer ' + key;
+    const req = new Request(site + '/bridge', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      }),
+    });
+    const response = await worker.fetch(req, { DB });
+    assert.equal(response.status, expect === 'error' ? 200 : expect, name);
+    if (!response.ok) return;
+    const { result } = await response.json();
+    if (expect === 'error') return assert.equal(result.isError, true, name);
+    assert.ok(!result.isError, name);
+    return JSON.parse(result.content[0].text);
+  };
+  const next = async (key) => (await bridge(key, 'ieum_next')).job;
+  return { call, connect, issue, bridge, next };
+}
+
+test('bridge accepts either key header, rotates keys and distinguishes keyoff from full revoke', async () => {
+  const { call, connect, issue, bridge } = bridgeFixture();
+  const role = 'duet';
+  await call('/api/key', { role }, null, 401);
+  await bridge(null, 'ieum_status', {}, 401);
+  await bridge('invalid', 'ieum_status', {}, 401);
+  const browser = await connect(role);
+  const old = await issue(role);
+  assert.equal((await bridge(old)).role, role);
+  assert.equal((await bridge(null, 'ieum_status', {}, 200, { 'X-Ieum-Key': old })).role, role);
+  await bridge(old, 'ieum_status', {}, 403, { Origin: 'https://foreign.example' });
+  const fresh = await issue(role);
+  await bridge(old, 'ieum_status', {}, 401);
+  assert.equal((await bridge(fresh)).role, role);
+  await call('/api/keyoff', { role }, 'a');
+  await bridge(fresh, 'ieum_status', {}, 401);
+  assert.equal((await call('/role-api/state', null, browser)).role, role);
+  const last = await issue(role);
+  await call('/api/revoke', { role }, 'a');
+  await bridge(last, 'ieum_status', {}, 401);
+  await call('/role-api/state', null, browser, 401);
+});
+
+test('bridge isolates owners and assignments and rejects invalid or unauthorized calls', async () => {
+  const { issue, bridge, next } = bridgeFixture();
+  const p = await issue('pickle'),
+    d = await issue('duet'),
+    t = await issue('dots');
+  const other = await issue('duet', 'b');
+  const { id } = await bridge(p, 'ieum_create', { ...job, roles: ['duet'] });
+  for (const key of [t, other]) {
+    assert.deepEqual((await bridge(key, 'ieum_list')).jobs, []);
+    assert.equal(await next(key), null);
+    await bridge(key, 'ieum_get', { id }, 'error');
+    await bridge(key, 'ieum_submit', { id, text: '접근 불가' }, 'error');
+  }
+  await bridge(d, 'ieum_create', job, 'error');
+  await bridge(d, 'ieum_finalize', { id, text: '권한 없음' }, 'error');
+  await bridge(p, 'ieum_submit', { id, text: '대리 제출' }, 'error');
+  await bridge(d, 'ieum_unknown', {}, 'error');
+  await bridge(d, 'ieum_get', { id: -1 }, 'error');
+  await bridge(d, 'ieum_submit', { id, text: '' }, 'error');
+  assert.deepEqual((await next(d)).results, { duet: null });
+});
+
+test('bridge keeps owner-created work outside automatic Muse submission', async () => {
+  const { call, issue, bridge } = bridgeFixture();
+  const p = await issue('pickle'),
+    m = await issue('muse');
+  const { id } = await call('/api/jobs', job, 'a');
+  assert.equal((await bridge(p, 'ieum_get', { id })).automatic, false);
+  await bridge(m, 'ieum_submit', { id, text: '수동 검토 필요', reviewed: true }, 'error');
+  assert.equal((await bridge(p, 'ieum_get', { id })).results.muse, null);
+});
+
+test('four bridge roles deliver one job and one report with write-once submissions', async () => {
+  const { issue, bridge, next } = bridgeFixture();
+  const p = await issue('pickle'),
+    d = await issue('duet'),
+    m = await issue('muse'),
+    t = await issue('dots');
+  const { ok, id } = await bridge(p, 'ieum_create', job);
+  assert.equal(ok, true);
+  assert.equal((await bridge(p, 'ieum_create', job)).id, id);
+  await bridge(p, 'ieum_create', { ...job, source: '변경' }, 'error');
+  const list = await bridge(p, 'ieum_list');
+  assert.equal(list.role, 'pickle');
+  assert.deepEqual(
+    list.jobs.map((j) => j.id),
+    [id],
+  );
+  const read = () => bridge(p, 'ieum_get', { id });
+  assert.equal((await read()).automatic, true);
+  for (const key of [d, m, t]) assert.equal((await next(key)).id, id);
+  await bridge(d, 'ieum_submit', { id, text: '준비' });
+  await bridge(d, 'ieum_submit', { id, text: '준비' });
+  await bridge(d, 'ieum_submit', { id, text: '덮어쓰기' }, 'error');
+  assert.equal(await next(d), null);
+  assert.deepEqual((await next(t)).results, { dots: null });
+  await bridge(t, 'ieum_submit', { id, text: '검증' });
+  await bridge(m, 'ieum_submit', { id, text: '문안' }, 'error');
+  assert.equal((await read()).report, null);
+  await bridge(p, 'ieum_finalize', { id, text: '조기 취합' }, 'error');
+  await bridge(m, 'ieum_submit', { id, text: '문안', reviewed: true });
+  const ready = await next(p);
+  assert.equal(ready.id, id);
+  assert.deepEqual(ready.results, { duet: '준비', muse: '문안', dots: '검증' });
+  assert.ok(typeof ready.report === 'string' && ready.report.trim());
+  await bridge(p, 'ieum_finalize', { id, text: '최종 보고' });
+  assert.equal((await read()).final, '최종 보고');
+  assert.equal(await next(p), null);
+  assert.equal((await bridge(d, 'ieum_get', { id })).final, null);
+  await bridge(p, 'ieum_finalize', { id, text: '변경 시도' }, 'error');
+});
+
+test('approved browser tools, app keys, and the account queue share new jobs without replaying old ones', async () => {
+  const { call, sql, mcp, connect } = setup();
+  const web = async (cookie, name, args = {}, error = false) => {
+    const r = await call(
+      '/role-api/rpc',
+      { jsonrpc: '2.0', method: 'tools/call', id: 2, params: { name, arguments: args } },
+      cookie,
+    );
+    assert.equal(!!r.result.isError, error);
+    return error ? null : JSON.parse(r.result.content[0].text);
+  };
+  const p = await connect('pickle'),
+    d = await connect('duet'),
+    m = await connect('muse');
+  await call('/api/jobs', { ...job, request_id: 'old' }, 'a');
+  const dotsNext = async () => JSON.parse((await mcp('ieum_next_dots', {})).content[0].text).job;
+  assert.equal(await dotsNext(), null);
+  const { id } = await web(p, 'ieum_create', job);
+  const waiting = await web(p, 'ieum_next');
+  assert.equal(waiting.job, null);
+  assert.deepEqual(waiting.waiting.pending, ['duet', 'muse', 'dots']);
+  assert.deepEqual((await web(d, 'ieum_next')).job.results, { duet: null });
+  await web(d, 'ieum_submit', { id, text: '준비' });
+  await web(d, 'ieum_submit', { id, text: '위임', role: 'muse' }, true);
+  assert.equal((await dotsNext()).id, id);
+  await mcp('ieum_submit_dots', { id, text: '대조' });
+  assert.equal(await dotsNext(), null);
+  sql.exec("UPDATE ieum_link SET browser_write=0 WHERE role='muse'");
+  await web(m, 'ieum_submit', { id, text: '문안', reviewed: true }, true);
+  const fresh = await connect('muse');
+  await web(fresh, 'ieum_submit', { id, text: '문안' }, true);
+  await web(fresh, 'ieum_submit', { id, text: '문안', reviewed: true });
+  const draft = (await web(p, 'ieum_next')).job;
+  assert.equal(draft.id, id);
+  assert.match(draft.report, /대조/);
+  assert.equal(draft.via.dots, '관리자 · ChatGPT');
+  assert.equal(draft.via.duet, '듀엣 · 웹 MCP');
+  assert.equal(draft.final, null);
+  await web(p, 'ieum_finalize', { id, text: '가상 최종 문안' });
+  const done = await web(p, 'ieum_get', { id });
+  assert.equal(done.final, '가상 최종 문안');
+  assert.equal(done.via.final, '피클 · 웹 MCP');
+  assert.equal((await web(p, 'ieum_next')).job, null);
+  const dView = await web(d, 'ieum_get', { id });
+  assert.equal(dView.report, null);
+  assert.deepEqual(Object.keys(dView.via), ['duet']);
+  await call('/role-api/key', { role: 'muse' }, p, 403);
+});
+
+test('external MCP discovery keeps keys out of job data, browser state, and the account plugin', async () => {
+  const { call, DB, mcp, sql } = setup();
+  const role = 'dots';
+  const { key } = await call('/api/key', { role }, 'a');
+  const invoke = async (method, params = {}) => {
+    const res = await worker.fetch(
+      new Request(site + '/bridge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 4, method, params }),
+      }),
+      { DB },
+    );
+    assert.equal(res.status, 200);
+    return (await res.json()).result;
+  };
+  assert.equal((await invoke('initialize', { protocolVersion: '2025-06-18' })).protocolVersion, '2025-06-18');
+  assert.deepEqual(
+    (await invoke('tools/list')).tools.map((x) => x.name),
+    ['ieum_status', 'ieum_list', 'ieum_get', 'ieum_next', 'ieum_submit'],
+  );
+  const text = JSON.stringify([
+    await call('/api/connections', {}, 'a'),
+    await mcp('ieum_list', {}),
+    sql.prepare('SELECT * FROM ieum_link').get(),
+  ]);
+  assert(!text.includes(key));
+  assert.equal((await call('/api/connections', {}, 'a')).agents.find((x) => x.role === role).mcp_seen, null);
+  await invoke('tools/call', { name: 'ieum_status', arguments: {} });
+  const a = (await call('/api/connections', {}, 'a')).agents.find((x) => x.role === role);
+  assert.ok(a.mcp_seen);
+  assert.equal(a.connected, false);
+  const bad = await mcp('ieum_submit', { id: 1, text: 'x' });
+  assert(bad.isError);
+});
+
+test('account Dots calls report successful reads and submissions by owner independently of all other connections', async () => {
+  const { call, mcp, connect, sql } = setup();
+  const account = async (who = 'a') =>
+    (await call('/api/connections', {}, who)).agents.find((x) => x.role === 'dots').account;
+  const list = async (who = 'a') => JSON.parse((await mcp('ieum_list', {}, who)).content[0].text);
+  assert.equal(await account(), null);
+  assert.equal((await list()).dots_account, null);
+  assert.ok((await mcp('ieum_next_dots', {}, null)).isError);
+  assert.equal(await account(), null);
+  const empty = await mcp('ieum_next_dots');
+  assert.deepEqual(JSON.parse(empty.content[0].text), { role: 'dots', job: null });
+  const read = await account();
+  assert.ok(read.last_read && read.had_job === false && read.last_submit === null);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM ieum_link').get().n, 0);
+  assert.equal((await list('b')).dots_account, null);
+  assert.equal(await account('b'), null);
+  const pickle = await connect('pickle');
+  const { id } = await call('/role-api/jobs', { ...job, roles: ['dots'] }, pickle);
+  assert.equal(JSON.parse((await mcp('ieum_next_dots')).content[0].text).job.id, id);
+  assert.equal((await account()).had_job, true);
+  assert.ok((await mcp('ieum_submit_dots', { id: 9999, text: '없는 건' })).isError);
+  assert.equal((await account()).last_submit, null);
+  assert.equal((await mcp('ieum_submit_dots', { id, text: '대조 완료' })).isError, undefined);
+  const submitted = (await list()).dots_account;
+  assert.ok(submitted.last_submit && submitted.last_read && submitted.had_job);
+  assert.deepEqual(Object.keys(submitted).sort(), ['had_job', 'last_read', 'last_submit']);
+  assert.deepEqual((await call('/role-api/state', null, pickle)).agents, []);
+  await call('/api/revoke', { role: 'dots' }, 'a');
+  assert.deepEqual(await account(), submitted);
+  assert.equal(await account('b'), null);
+});
+test('browser-only disconnect keeps role key working, cancels pending access and cannot affect another account', async () => {
+  const { call, connect, issue, bridge } = bridgeFixture();
+  const role = 'dots';
+  const browser = await connect(role),
+    key = await issue(role);
+  const other = await issue(role, 'b');
+  await bridge(key, 'ieum_create', job, 'error');
+  const get = async () => (await call('/api/connections', {}, 'a')).agents.find((x) => x.role === role);
+  assert.equal((await get()).mcp_seen, null);
+  const { ticket } = await call('/api/start', { role }, 'a');
+  const { cookie, mark } = await call('/role-api/request', { ticket });
+  await call('/role-api/browseroff', { role }, browser, 403);
+  await call('/api/browseroff', { role }, null, 401);
+  await call('/api/browseroff', { role: 'owner' }, 'a', 400);
+  await call('/api/browseroff', { role }, 'b');
+  assert.equal((await get()).connected, true);
+  await call('/api/browseroff', { role }, 'a');
+  const revoked = await get();
+  assert.ok(!revoked.connected && revoked.mcp_issued && !revoked.pair);
+  await call('/role-api/state', null, browser, 401);
+  await call('/role-api/check', {}, cookie, 401);
+  await call('/api/approve', { role, ticket, mark }, 'a', 409);
+  assert.equal((await bridge(key)).role, 'dots');
+  assert.equal((await bridge(other)).role, 'dots');
+  const invite = await call('/api/invite', { role }, 'a');
+  await call('/api/browseroff', { role }, 'a');
+  await call('/role-api/login', invite, null, 401);
+  assert.ok((await get()).mcp_seen);
+});
+
+// Execute the shipped script with a minimal DOM adapter, without any browser or network.
+async function viewModel(route, who, fixture = setup()) {
+  const { runInNewContext } = await import('node:vm');
+  const js = await (await worker.fetch(new Request(site + '/app.js'), {})).text();
+  const nodes = new Map(),
+    handlers = {},
+    requests = [];
+  const querySelector = (s) => {
+    if (!nodes.has(s))
+      nodes.set(s, {
+        innerHTML: '',
+        open: false,
+        disabled: false,
+        showModal() {
+          this.open = true;
+        },
+        close() {
+          this.open = false;
+        },
+        setAttribute() {},
+        removeAttribute() {},
+        addEventListener() {},
+        focus() {},
+        querySelector,
+      });
+    return nodes.get(s);
+  };
+  const ctx = {
+    document: {
+      querySelector,
+      querySelectorAll: () => [],
+      addEventListener(k, fn) {
+        handlers[k] = fn;
+      },
+      getElementById: () => null,
+    },
+    location: new URL(route, site),
+    setTimeout() {},
+    clearTimeout() {},
+    setInterval() {},
+    window: { addEventListener() {}, scrollTo() {} },
+    crypto,
+    history: { replaceState() {} },
+    FormData: class {
+      constructor(form) {
+        return form.data;
+      }
+    },
+    fetch: async (path, opts) => {
+      requests.push(path);
+      return worker.fetch(
+        new Request(site + path, {
+          ...opts,
+          headers: { ...opts.headers, Origin: site, 'oai-authenticated-user-id': who },
+        }),
+        { DB: fixture.DB },
+      );
+    },
+  };
+  await runInNewContext(js, ctx);
+  return {
+    ctx,
+    html: (s = '#root') => querySelector(s).innerHTML,
+    click: (action, value) => ctx.click({ dataset: { action, value } }),
+    handlers,
+    requests,
+  };
+}
+test('account activity refreshes independently of browser sessions, pending credentials do not count as confirmed', async () => {
+  const fixture = setup();
+  await fixture.call('/api/key', { role: 'dots' }, 'a');
+  const ui = await viewModel('/room#agents', 'a', fixture);
+  assert.match(ui.html(), /0 \/ 4 연결 확인/);
+  assert.match(ui.html(), /발급됨 · 첫 호출 대기/);
+  assert.match(ui.html(), /조회 문구 복사/);
+  assert.doesNotMatch(ui.html(), /계정 조회 성공/);
+  await fixture.mcp('ieum_next_dots');
+  await ui.ctx.watchConnections();
+  assert.match(ui.html(), /계정 조회 성공/);
+  assert.match(ui.html(), /조회 당시 대기 없음/);
+  assert.match(ui.html(), /1 \/ 4 연결 확인/);
+  await fixture.connect('dots');
+  await ui.ctx.watchConnections();
+  assert.match(ui.html(), /1 \/ 4 연결 확인/);
+  assert.match(ui.html(), /브라우저만 해제/);
+  assert.match(ui.html(), /브라우저와 키 함께 해제/);
+  await ui.click('askbrowseroff', 'dots');
+  assert.match(ui.html('#modal'), /MCP 키와 ChatGPT 계정 연결/);
+  assert.doesNotMatch((await viewModel('/room#agents', 'b', fixture)).html(), /계정 조회 성공/);
+});
+test('job filters, actionable status and title or number search reflect the selected role', async () => {
+  const { html, ctx, handlers, click } = await viewModel('/demo');
+  assert.match(html('#tabs'), /취합 대기/);
+  assert.match(html('#list'), /닷츠 결과 대기/);
+  await click('filter', '취합 대기');
+  assert.match(html('#list'), /시민 강연/);
+  assert.doesNotMatch(html('#list'), /교류회|워크숍/);
+  await click('filter', '완료');
+  const complete = html('#detail');
+  assert.ok(
+    complete.indexOf('피클의 최종 보고') > 0 &&
+      complete.indexOf('피클의 최종 보고') < complete.indexOf('공유 자료'),
+  );
+  await click('filter', '전체');
+  handlers.input({ target: { id: 'search', value: '#002' } });
+  assert.match(html('#list'), /교류회/);
+  assert.doesNotMatch(html('#list'), /워크숍|시민 강연/);
+  await ctx.switchTo('dots');
+  assert.doesNotMatch(html('#tabs'), /취합 대기/);
+  assert.doesNotMatch(html(), /피클에 맡기기/);
+});
+test('handoff preview does not register jobs, escapes the source and includes only the selected roles', async () => {
+  const { html, click, requests, handlers } = await viewModel('/room', 'a');
+  await click('handoff');
+  assert.match(html('#modal'), /요청문 만들기/);
+  const before = requests.slice();
+  const data = new URLSearchParams({ title: '행사', source: '<script>test</script>', roles: 'dots' });
+  const btn = { disabled: false };
+  let preview = '';
+  const target = {
+    data,
+    id: 'new',
+    dataset: { req: 'idem1', handoff: 'yes' },
+    querySelector: () => btn,
+    insertAdjacentHTML: (where, text) => {
+      preview = text;
+    },
+  };
+  await handlers.submit({ preventDefault() {}, target });
+  assert.match(preview, /idem1/);
+  assert.match(preview, /&lt;script&gt;test/);
+  assert.match(preview, /닷츠/);
+  assert.doesNotMatch(preview, /<script>|뮤즈|듀엣/);
+  assert.deepEqual(requests, before);
+});
+test('public guide deep links choose the correct workflow with independent copy targets', async () => {
+  const guide = await viewModel('/guide#dots');
+  const p = guide.html('#prompts');
+  assert.ok(p.indexOf('ieum_next_dots') >= 0 && p.indexOf('ieum_next_dots') < p.indexOf('ieum_status'));
+  assert.match(p, /한 건 검토 및 제출/);
+  for (const role of ['duet', 'muse', 'pickle', 'dots']) {
+    await guide.click('prompts', role);
+    const html = guide.html('#prompts');
+    const ids = [...html.matchAll(/id="(clip\d+)"/g)].map((m) => m[1]);
+    assert.ok(ids.length >= 5);
+    assert.equal(ids.length, new Set(ids).size);
+    for (const id of ids) assert.ok(html.includes('data-target="' + id + '"'));
+  }
+  const home = await viewModel('/');
+  assert.match(home.html(), /피클 최종 보고 예시/);
+  assert.deepEqual(home.requests, []);
+});
+test('Duet setup provides the hosted OAuth link and a status-only test without obtaining an API key', async () => {
+  const fixture = setup();
+  const ui = await viewModel('/room#agents', 'a', fixture);
+  assert.match(ui.html(), /OAuth 연결 안내/);
+  await ui.click('oauthsetup');
+  assert.match(ui.html('#modal'), /https:\/\/claude.ai\/customize\/connectors/);
+  assert.match(ui.html('#modal'), /CIMD/);
+  assert.match(ui.html('#modal'), /ieum_status/);
+  assert.ok(!ui.requests.includes('/api/key'));
+  const guide = await viewModel('/guide#duet');
+  assert.match(guide.html('#prompts'), /Claude 커넥터 열기/);
+  assert.match(guide.html('#prompts'), /OAuth 2.1/);
+});
+
+test('Muse trial guide and controls distinguish consent, success and renewal from work access', async () => {
+  const fixture = setup();
+  const ui = await viewModel('/room#agents', 'a', fixture);
+  assert.match(ui.html(), /뮤즈 OAuth 시험/);
+  assert.doesNotMatch(ui.html(), /시험만 해제/);
+  await ui.click('museoauthsetup', 'muse');
+  const guide = await viewModel('/guide#muse');
+  for (const html of [ui.html('#modal'), guide.html('#prompts')]) {
+    assert.match(html, /ieum-ai-room\.kimhj\.chatgpt\.site\/muse\/bridge/);
+    assert.match(html, /기존 custom\.ieum과 API 키는 변경하지 마/);
+    assert.match(html, /PKCE S256/);
+    assert.match(html, /id="muse-trial-client-id">ieum-muse-status</);
+    assert.match(html, /data-target="muse-trial-client-id"/);
+    assert.match(html, /data-target="muse-trial-check"/);
+  }
+  await ui.click('close');
+  fixture.sql.exec(
+    "INSERT INTO ieum_muse_trial(request_hash,owner,client_id,redirect_uri,scope,challenge,pending_until,issued,access_until) VALUES('test','a','local','local','ieum.muse.status','local',0,100,4102444800)",
+  );
+  await ui.ctx.watchConnections();
+  assert.match(ui.html(), /승인 완료 · ieum_status 호출 대기/);
+  assert.doesNotMatch(ui.html(), /ieum_status 성공/);
+  fixture.sql.exec('UPDATE ieum_muse_trial SET seen=200, refreshed=300');
+  await ui.ctx.watchConnections();
+  assert.match(ui.html(), /ieum_status 성공/);
+  assert.match(ui.html(), /토큰 갱신/);
+  assert.match(ui.html(), /0 \/ 4 연결 확인/);
+  await ui.click('askmuseoauthoff');
+  assert.match(ui.html('#modal'), /시험만 해제/);
+  await ui.click('museoauthoff');
+  assert.ok(ui.requests.includes('/api/museoauthoff'));
+  assert.doesNotMatch(ui.html(), /시험만 해제/);
+  for (const endpoint of ['key', 'keyoff', 'revoke', 'oauthoff', 'browseroff'])
+    assert.ok(!ui.requests.includes('/api/' + endpoint));
+});
+
+test('Muse work OAuth UI offers separate approval, read-only verification and independent disconnection', async () => {
+  const fixture = setup();
+  const ui = await viewModel('/room#agents', 'a', fixture);
+  await ui.click('museworksetup', 'muse');
+  const guide = await viewModel('/guide#muse');
+  for (const html of [ui.html('#modal'), guide.html('#prompts')]) {
+    assert.match(html, /id="muse-work-client-id">ieum-muse-work</);
+    assert.match(html, /muse-work\/bridge/);
+    assert.match(html, /count_only:true/);
+    assert.match(html, /뮤즈 업무 연결 승인/);
+    for (const name of ['url', 'client-id', 'prompt', 'check']) {
+      assert.ok(html.includes('data-target="muse-work-' + name + '"'));
+      assert.ok(html.includes('id="muse-work-' + name + '"'));
+    }
+  }
+  await ui.click('close');
+  fixture.sql.exec(
+    "INSERT INTO ieum_muse_work(request_hash,owner,client_id,redirect_uri,scope,challenge,pending_until,issued,access_until) VALUES('test','a','ieum-muse-work','local','ieum.muse.work','local',0,100,4102444800)",
+  );
+  await ui.ctx.watchConnections();
+  assert.match(ui.html(), /업무 승인 완료 · 첫 호출 대기/);
+  assert.match(ui.html(), /0 \/ 4 연결 확인/);
+  fixture.sql.exec('UPDATE ieum_muse_work SET seen=120, last_status=120');
+  await ui.ctx.watchConnections();
+  assert.match(ui.html(), /업무 OAuth 호출 확인/);
+  assert.match(ui.html(), /1 \/ 4 연결 확인/);
+  fixture.sql.exec('UPDATE ieum_muse_work SET seen=300, last_read=140,last_submit=250,refreshed=280');
+  await ui.ctx.watchConnections();
+  assert.match(ui.html(), /업무 OAuth 제출 확인/);
+  assert.match(ui.html(), /업무 조회 /);
+  assert.match(ui.html(), /토큰 갱신 /);
+  await ui.click('askmuseworkoff');
+  assert.match(ui.html('#modal'), /기존 custom\.ieum 키/);
+  await ui.click('museworkoff');
+  assert.ok(ui.requests.includes('/api/museworkoff'));
+  assert.doesNotMatch(ui.html(), /업무 OAuth 제출 확인/);
+  assert.match(ui.html(), /0 \/ 4 연결 확인/);
+  for (const op of ['key', 'keyoff', 'revoke', 'museoauthoff', 'oauthoff', 'browseroff'])
+    assert.ok(!ui.requests.includes('/api/' + op));
+});
+
+test('Sequential board shows the active role, scoped corrections, delayed steps and escaped previous versions', async () => {
+  const fixture = setup();
+  const { id } = await fixture.call('/api/jobs', { ...job, workflow: 'sequential', delay_minutes: 90 }, 'a');
+  const board = async () => viewModel('/room', 'a', fixture);
+  const start = await board();
+  assert.match(start.html('#detail'), /순차 협업/);
+  assert.match(start.html('#detail'), /듀엣 차례/);
+  assert.match(start.html('#detail'), /업무 연결을 아직 확인하지 못했습니다/);
+  assert.doesNotMatch(start.html('#detail'), /이전 단계로 반려/);
+  await start.click('handoff');
+  assert.match(start.html('#modal'), /담당 추천/);
+  assert.match(start.html('#modal'), /name="workflow" value="sequential"/);
+  assert.match(start.html('#modal'), /name="delay_minutes"/);
+  await fixture.call(
+    '/api/result',
+    { id, version: 1, role: 'duet', text: '<img src=x>', handoff: '<b>검토</b>' },
+    'a',
+  );
+  const review = await board();
+  assert.match(review.html('#detail'), /뮤즈 차례/);
+  assert.match(review.html('#detail'), /이전 단계로 반려/);
+  await review.click('return');
+  assert.match(review.html('#modal'), /<option value="duet"/);
+  assert.doesNotMatch(review.html('#modal'), /<option value="dots"/);
+  await fixture.call(
+    '/api/flow',
+    { id, version: 2, action: 'return', target: 'duet', reason: '<script>fix</script>' },
+    'a',
+  );
+  const redo = (await board()).html('#detail');
+  assert.match(redo, /&lt;script&gt;fix/);
+  assert.doesNotMatch(redo, /<img src=x>|<script>fix/);
+  await fixture.call('/api/flow', { id, version: 3, action: 'issue', reason: 'problem' }, 'a');
+  const issue = await board();
+  assert.match(issue.html('#detail'), /다시 시도/);
+  assert.match(issue.html('#tabs'), /문제 발생/);
+  await issue.click('retry');
+  assert.match(issue.html('#modal'), /data-operation="retry"/);
+});
+test('An expired access token with a refresh credential is distinguished from a disconnected agent', async () => {
+  const fixture = setup();
+  fixture.sql.exec(
+    "INSERT INTO ieum_duet_oauth(request_hash,owner,client_id,resource,scope,challenge,pending_until,issued,access_until,refresh_hash,seen) VALUES('x','a','x','local','scope','abc',0,100,150,'never-expose-token',120)",
+  );
+  const ui = await viewModel('/room#agents', 'a', fixture);
+  assert.match(ui.html(), /접근 토큰 만료 · 다음 호출에서 갱신/);
+  const summary = await fixture.call('/api/connections', {}, 'a');
+  assert.doesNotMatch(JSON.stringify(summary), /never-expose-token/);
+  const token = summary.agents.find((a) => a.role === 'duet').oauth;
+  assert.equal(token.access_expired, true);
+  assert.equal(token.refresh_available, true);
+  fixture.sql.exec('UPDATE ieum_duet_oauth SET access_until=4102444800');
+  await ui.ctx.watchConnections();
+  assert.doesNotMatch(ui.html(), /접근 토큰 만료/);
+});
+test('Scheduling guide separates background support from live connector verification', async () => {
+  const ui = await viewModel('/guide#workflow');
+  assert.match(ui.html(), /id="workflow"/);
+  for (const host of [
+    'pickle.com/help/tasks/scheduled',
+    'support.claude.com',
+    'ai.meta.com/muse/',
+    'learn.chatgpt.com/docs/dots',
+  ])
+    assert.ok(ui.html().includes(host));
+  assert.match(ui.html(), /문안마다 본인 승인/);
+});
+
+test('Public navigation, role copy targets and the downloaded manual stay in sync', async () => {
+  const prompts = JSON.parse(fs.readFileSync('ui/prompts.json', 'utf8'));
+  const guide = JSON.parse(fs.readFileSync('shared/guide.json', 'utf8'));
+  const doc = await (await worker.fetch(new Request(site + '/setup.md'), {})).text();
+  const page = await (await worker.fetch(new Request(site + '/guide'), {})).text();
+  assert.ok(page.includes(guide.description));
+  assert.doesNotMatch(page, /\\n\s*<title>|page-description/);
+  const main = await viewModel('/');
+  const ui = await viewModel('/guide');
+  const esc = (s) =>
+    s
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+  for (const target of ['connect', 'workflow', 'schedule', 'help', 'download']) {
+    assert.ok(main.html().includes('/guide#' + target));
+    assert.ok(ui.html().includes('id="' + target + '"'));
+  }
+  for (const [role, p] of Object.entries(prompts)) {
+    await ui.click('prompts', role);
+    const current = ui.html('#prompts');
+    const text = ui.html() + current;
+    assert.ok(current.includes(guide.roles[role].method));
+    const ids = [...text.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const ref of text.matchAll(/data-target="([^"]+)"/g)) assert.ok(ids.includes(ref[1]), ref[1]);
+    for (const key of [
+      'workMcp',
+      'scheduleMcp',
+      'checkMcp',
+      'runOnce',
+      'runAccount',
+      'trial',
+      'report',
+      'routine',
+      'checkExternal',
+      'workExternal',
+      'scheduleExternal',
+      'assign',
+      'oauthWork',
+      'oauthTrial',
+      'oauthCheck',
+    ]) {
+      if (!p[key]) continue;
+      assert.ok(current.includes(esc(p[key])), role + '/' + key);
+      assert.ok(doc.includes(p[key]), 'Manual ' + role + '/' + key);
+    }
+    assert.ok(p.scheduleMcp.includes('매일 ' + guide.schedule.find((row) => row[0] === role)[1]));
+    assert.equal((p.entry.match(/\[요청 링크\]/g) || []).length, 1);
+    assert.ok(!doc.includes('[요청 링크]'));
+  }
+  for (const row of guide.faq)
+    for (const line of row) assert.ok(ui.html().includes(esc(line)) && doc.includes(line));
+  assert.deepEqual(ui.requests, []);
+});
+test('Primary guidance and alternative keys remain separate across the owner connection panel and MCP setup', async () => {
+  const fixture = setup();
+  const room = await viewModel('/room', 'a', fixture);
+  assert.match(room.html(), /등록 방식 비교/);
+  const managed = await viewModel('/room#agents', 'a', fixture);
+  const prompts = JSON.parse(fs.readFileSync('ui/prompts.json', 'utf8'));
+  for (const role of ['pickle', 'duet', 'muse', 'dots']) {
+    const config = JSON.parse((await fixture.mcp('ieum_setup', { role })).content[0].text);
+    assert.deepEqual(config.agents, prompts[role]);
+    await managed.click('plan', role);
+    const panel = managed.html('#modal');
+    assert.match(panel, /기본 업무 지침/);
+    assert.match(panel, /매일 반복 실행 설정/);
+    assert.match(panel, /한 건/);
+    assert.doesNotMatch(panel, /키 발급 확인/);
+    await managed.click('close');
+  }
+  assert.match(prompts.muse.setupMcp, /muse-work\/bridge/);
+  assert.match(prompts.muse.checkMcp, /trial=false/);
+  assert.match(prompts.muse.oauthTrial, /trial=true/);
+  assert.match(prompts.muse.setupExternal, /X-Ieum-Key/);
+  assert.match(prompts.muse.runOnce, /reviewed:false/);
+  assert.match(prompts.muse.runOnce, /reviewed:true/);
+  assert.ok(!managed.requests.some((p) => /api\/(jobs|key|flow|result|final)/.test(p)));
+});

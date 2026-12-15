@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.sites-runtime/
+.dev.vars*
+.env*
+
+# Local credentials, databases and development artifacts
+.wrangler/
+*.pem
+*.key
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.db
+*.db-*
+*.log
+__pycache__/
+.DS_Store

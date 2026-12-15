@@ -1,0 +1,1 @@
+ALTER TABLE `ieum_job` ADD `flow` text;

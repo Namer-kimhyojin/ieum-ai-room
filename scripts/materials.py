@@ -1,0 +1,107 @@
+"""Render the same setup content and prompts as the site and build a reproducible skill download."""
+from io import BytesIO
+from pathlib import Path
+import argparse
+import json
+import zipfile
+
+ROOT = Path(__file__).resolve().parent.parent
+BASE = 'https://ieum-ai-room.kimhj.chatgpt.site'
+GUIDE = json.loads((ROOT / 'shared/guide.json').read_text())
+PROMPTS = json.loads((ROOT / 'ui/prompts.json').read_text())
+SKILL = ROOT / 'skills/ieum'
+
+
+def manual():
+    g, p = GUIDE, PROMPTS
+    parts = []
+
+    def add(*items):
+        parts.extend(items)
+
+    def numbered(items):
+        return '\n'.join(f'{i}. {s}' for i, s in enumerate(items, 1))
+
+    def section(title, lines):
+        add('## ' + title)
+        for name, body in lines:
+            add('### ' + name, body)
+
+    def snippet(role, key, title=None):
+        text = p[role].get(key)
+        if text:
+            add('**' + (title or g['roleLabels'][key]) + '**', '```text\n' + text + '\n```')
+
+    add('# 이음 AI 협업실 사용 안내', g['intro'],
+        f'[내 협업실]({BASE}/room) · [연결 관리]({BASE}/room#agents) · [앱별 안내]({BASE}/guide) · [비서 입장]({BASE}/agent) · [체험판]({BASE}/demo)',
+        g['privacy'], '## 처음 시작하기', numbered(g['start']),
+        '## 업무 등록 방식',
+        '| 방식 | 등록 주체 | 진행 방법 | 다음 업무 |\n|---|---|---|---|\n' +
+        '\n'.join('| ' + ' | '.join(row) + ' |' for row in g['modes']))
+    section('순차 협업과 최종 보고', g['workflow'])
+    add('### 순차 협업 예시', '피클 대화에 보내면 실제 업무함에 등록될 수 있습니다. 체험만 하려면 웹 체험판을 이용하세요.',
+        '```text\n' + g['example'] + '\n```', g['run'],
+        '## 백그라운드 실행', g['timing'],
+        '\n'.join(f"- **{time} · {g['roles'][role]['name']}**  {description} [{name}]({url})"
+                  for role, time, name, url, description in g['schedule']), g['check'], g['limits'],
+        '## ChatGPT와 Codex에 설치하기', numbered(g['install']),
+        f'[스킬 ZIP]({BASE}/skill.zip) · [최신 안내서]({BASE}/setup.md)',
+        '## 앱별 연결과 복사용 문구',
+        '필요한 문구만 해당 앱에 한 번씩 보내세요. 이미 설정한 연결이나 예약은 중복 등록하지 마세요.')
+    for role, r in g['roles'].items():
+        add(f"### [{r['name']} · {r['method']}]({BASE}/guide#{role})", numbered(r['steps']), r['verification'])
+        if role == 'duet':
+            add('[Claude 맞춤 커넥터](https://claude.ai/customize/connectors)')
+        if role == 'dots':
+            add('[닷츠 열기](https://chatgpt.com/dots)')
+        if role == 'muse':
+            snippet(role, 'oauthWork')
+            snippet(role, 'oauthCheck')
+        else:
+            snippet(role, 'checkMcp')
+        snippet(role, 'workMcp')
+        if role == 'pickle':
+            add('고유 제목과 검토할 자료를 바꾸고 담당과 순차 협업 여부를 지정하세요.')
+            snippet(role, 'assign')
+        snippet(role, 'runAccount' if role == 'dots' else 'runOnce')
+        snippet(role, 'scheduleMcp')
+    section('문제 해결과 연결 해제', g['faq'])
+    add('## 다른 연결 방법', '### 뮤즈 상태 조회 시험', g['trial'])
+    snippet('muse', 'oauthTrial')
+    add('### 외부 MCP 키', g['key'], BASE + '/bridge')
+    for role in ('duet', 'muse', 'dots'):
+        add('#### ' + g['roles'][role]['name'], p[role]['setupExternal'])
+        snippet(role, 'checkExternal', '전용 키 연결 확인')
+        snippet(role, 'workExternal')
+        snippet(role, 'scheduleExternal')
+    add('### 전용 브라우저', g['browser'], g['exercise'])
+    for role, r in g['roles'].items():
+        add('#### ' + r['name'], p[role]['setup'])
+        snippet(role, 'trial')
+        snippet(role, 'report')
+        snippet(role, 'routine')
+    return ('\n\n'.join(parts) + '\n').encode()
+
+
+def contents():
+    doc = manual()
+    buf = BytesIO()
+    with zipfile.ZipFile(buf, 'w') as archive:
+        for name in ('SKILL.md', 'agents/openai.yaml', 'references/setup.md'):
+            item = zipfile.ZipInfo('ieum/' + name)
+            item.compress_type = zipfile.ZIP_DEFLATED
+            item.external_attr = 0o100644 << 16
+            archive.writestr(item, doc if name.endswith('setup.md') else (SKILL / name).read_bytes())
+    return {SKILL / 'references/setup.md': doc, ROOT / 'ui/skill.zip': buf.getvalue()}
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--check', action='store_true')
+    args = parser.parse_args()
+    for path, data in contents().items():
+        if not path.exists() or path.read_bytes() != data:
+            if args.check:
+                raise SystemExit(f"Refresh {path.name} with python3 scripts/materials.py")
+            path.write_bytes(data)
+            print('Updated', path.name)

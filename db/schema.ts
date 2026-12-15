@@ -1,0 +1,134 @@
+import { sqliteTable, integer, text, primaryKey, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+export const jobs = sqliteTable(
+  'ieum_job',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    owner: text('owner').notNull(),
+    title: text('title').notNull(),
+    source: text('source').notNull(),
+    request: text('request_id').notNull(),
+    created: integer('created_at').notNull(),
+    original: text('roles').notNull(),
+    duet: text('duet'),
+    muse: text('muse'),
+    dots: text('dots'),
+    final: text('final'),
+    automatic: integer('automatic').notNull().default(0),
+    createdVia: text('created_via'),
+    duetVia: text('duet_via'),
+    museVia: text('muse_via'),
+    dotsVia: text('dots_via'),
+    finalVia: text('final_via'),
+    // Null keeps pre-existing jobs, parallel work and their access rules unchanged.
+    flow: text('flow'),
+  },
+  (t) => [uniqueIndex('unique_request').on(t.owner, t.request)],
+);
+export const connections = sqliteTable(
+  'ieum_link',
+  {
+    owner: text('owner').notNull(),
+    role: text('role').notNull(),
+    invite: text('invite').unique(),
+    until: integer('until_at'),
+    session: text('session').unique(),
+    expires: integer('expires'),
+    seen: integer('seen'),
+    pairTicket: text('pair_ticket').unique(),
+    pairUntil: integer('pair_until'),
+    pairHash: text('pair_hash').unique(),
+    pairMark: text('pair_mark'),
+    mcpHash: text('mcp_hash').unique(),
+    mcpIssued: integer('mcp_issued'),
+    mcpSeen: integer('mcp_seen'),
+    browserWrite: integer('browser_write').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.role] })],
+);
+
+// Account MCP calls have no browser session or per-role key. Store only the
+// most recent successful operation of each type, not job IDs or contents.
+export const dotsActivity = sqliteTable('ieum_dots_activity', {
+  owner: text('owner').primaryKey().notNull(),
+  lastRead: integer('last_read'),
+  hadJob: integer('had_job'),
+  lastSubmit: integer('last_submit'),
+});
+
+// A pending consent becomes a one-time code, then a revocable delegation.
+// This table is used only by the hosted Claude client on behalf of Duet.
+export const duetGrants = sqliteTable(
+  'ieum_duet_oauth',
+  {
+    requestHash: text('request_hash').primaryKey().notNull(),
+    owner: text('owner').notNull(),
+    client: text('client_id').notNull(),
+    resource: text('resource').notNull(),
+    scope: text('scope').notNull(),
+    state: text('state'),
+    challenge: text('challenge').notNull(),
+    pendingUntil: integer('pending_until').notNull(),
+    codeHash: text('code_hash').unique(),
+    accessHash: text('access_hash').unique(),
+    accessUntil: integer('access_until'),
+    familyHash: text('family_hash').unique(),
+    refreshHash: text('refresh_hash').unique(),
+    issued: integer('issued'),
+    seen: integer('seen'),
+  },
+  (t) => [index('ieum_duet_owner').on(t.owner), index('ieum_duet_expiry').on(t.pendingUntil)],
+);
+
+// Each issuer stores its own DCR records and authorizations. In particular
+// the work issuer can never upgrade a status-only grant or rotate its tokens.
+const museClientColumns = () => ({
+  client: text('client_id').primaryKey().notNull(),
+  redirects: text('redirects').notNull(),
+  method: text('method').notNull(),
+  secretHash: text('secret_hash'),
+  canRefresh: integer('can_refresh').notNull(),
+  created: integer('created').notNull(),
+});
+const museGrantColumns = () => ({
+  requestHash: text('request_hash').primaryKey().notNull(),
+  owner: text('owner').notNull(),
+  client: text('client_id').notNull(),
+  redirect: text('redirect_uri').notNull(),
+  scope: text('scope').notNull(),
+  state: text('state'),
+  challenge: text('challenge').notNull(),
+  pendingUntil: integer('pending_until').notNull(),
+  codeHash: text('code_hash').unique(),
+  accessHash: text('access_hash').unique(),
+  accessUntil: integer('access_until'),
+  familyHash: text('family_hash').unique(),
+  refreshHash: text('refresh_hash').unique(),
+  issued: integer('issued'),
+  refreshed: integer('refreshed'),
+  seen: integer('seen'),
+});
+export const museClients = sqliteTable('ieum_muse_client', museClientColumns(), (t) => [
+  index('ieum_muse_created').on(t.created),
+]);
+export const museWorkClients = sqliteTable('ieum_muse_work_client', museClientColumns(), (t) => [
+  index('ieum_muse_work_created').on(t.created),
+]);
+export const museTrials = sqliteTable('ieum_muse_trial', museGrantColumns(), (t) => [
+  index('ieum_trial_owner').on(t.owner),
+  index('ieum_trial_expiry').on(t.pendingUntil),
+  index('ieum_trial_client').on(t.client),
+]);
+export const museWork = sqliteTable(
+  'ieum_muse_work',
+  {
+    ...museGrantColumns(),
+    lastStatus: integer('last_status'),
+    lastRead: integer('last_read'),
+    lastSubmit: integer('last_submit'),
+  },
+  (t) => [
+    index('ieum_muse_work_owner').on(t.owner),
+    index('ieum_muse_work_expiry').on(t.pendingUntil),
+    index('ieum_muse_work_client_lookup').on(t.client),
+  ],
+);

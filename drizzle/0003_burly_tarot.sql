@@ -1,0 +1,1 @@
+ALTER TABLE `ieum_link` ADD `browser_write` integer DEFAULT 0 NOT NULL;

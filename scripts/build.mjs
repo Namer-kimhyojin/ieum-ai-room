@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+execFileSync('python3', ['scripts/materials.py'], { stdio: 'inherit' });
+const read = (p) => fs.readFileSync(p, 'utf8');
+const dir = 'dist/server';
+fs.mkdirSync(dir, { recursive: true });
+fs.mkdirSync('dist/.openai', { recursive: true });
+const prompts = JSON.parse(read('ui/prompts.json'));
+const guide = JSON.parse(read('shared/guide.json'));
+const page = read('ui/index.html').replace(
+  '<!-- page-description -->',
+  '<meta name="description" content="' +
+    guide.description.replaceAll('&', '&amp;').replaceAll('"', '&quot;') +
+    '">',
+);
+// Public, pre-reviewed hosted Claude client metadata, retrieved from
+// https://claude.ai/oauth/mcp-oauth-client-metadata . Do not trust arbitrary client URLs.
+const claudeDocument = JSON.parse(read('worker/claude-client.json'));
+assert.equal(claudeDocument.client_id, 'https://claude.ai/oauth/mcp-oauth-client-metadata');
+assert.deepEqual(claudeDocument.redirect_uris, ['https://claude.ai/api/mcp/auth_callback']);
+assert.equal(claudeDocument.client_name, 'Claude');
+assert.equal(claudeDocument.token_endpoint_auth_method, 'none');
+assert(
+  claudeDocument.response_types.includes('code') &&
+    ['authorization_code', 'refresh_token'].every((k) => claudeDocument.grant_types.includes(k)),
+);
+const classifier = read('shared/classify.js') + '\n';
+const js =
+  classifier +
+  'const GUIDE = ' +
+  JSON.stringify(guide) +
+  ';\nconst PROMPTS = ' +
+  JSON.stringify(prompts) +
+  ';\n' +
+  read('ui/app.js');
+const assets = {
+  '/style.css': ['text/css', read('ui/style.css')],
+  '/app.js': ['text/javascript', js],
+  '/setup.md': ['text/markdown', read('skills/ieum/references/setup.md')],
+};
+for (const url of ['/', '/room', '/guide', '/agent', '/demo']) assets[url] = ['text/html', page];
+const result =
+  'const assets=' +
+  JSON.stringify(assets) +
+  ';\nconst prompts=' +
+  JSON.stringify(prompts) +
+  ';\nconst skillZip=' +
+  JSON.stringify(fs.readFileSync('ui/skill.zip').toString('base64')) +
+  ';\n' +
+  classifier +
+  read('worker/index.js') +
+  '\n' +
+  read('worker/workflow.js') +
+  '\n' +
+  read('worker/bridge.js') +
+  '\nconst claudeDocument=' +
+  JSON.stringify(claudeDocument) +
+  ';\n' +
+  read('worker/oauth.js') +
+  '\n' +
+  read('worker/muse.js');
+fs.writeFileSync(dir + '/index.js', result);
+fs.copyFileSync('.openai/hosting.json', 'dist/.openai/hosting.json');
+fs.cpSync('drizzle', 'dist/drizzle', { recursive: true });
+assert(typeof (await import('../dist/server/index.js')).default.fetch === 'function');
+assert(JSON.parse(read('.openai/hosting.json')).capabilities.includes('mcp'));
+console.log('Worker ' + Buffer.byteLength(result) + ' bytes');
