@@ -2,7 +2,7 @@
 
 피클에 일을 한 번 맡기고 듀엣의 준비 목록, 뮤즈의 문안, 닷츠의 검토 결과를 한 업무 번호로 확인하세요. 피클이 원문과 결과를 대조해 최종 보고를 남깁니다. 필요한 앱만 골라 역할을 나눌 수도 있습니다.
 
-**[GitHub Pages에서 전체 설명서 읽기](https://namer-kimhyojin.github.io/ieum-ai-room/)** · [설치 스킬 1.6.0 받기](downloads/ieum-install.zip)
+**[GitHub Pages에서 전체 설명서 읽기](https://namer-kimhyojin.github.io/ieum-ai-room/)** · [설치 스킬 1.6.1 받기](downloads/ieum-install.zip)
 
 설치 방법과 앱별 설정 문구, 가상 예제는 모두 이 저장소에 있습니다. GitHub Pages에서는 로그인 없이 설명서를 읽을 수 있습니다. 실제 업무는 본인의 ChatGPT 계정에 설치한 비공개 협업실에 저장됩니다.
 
@@ -17,6 +17,10 @@ $ieum-install 내 ChatGPT 계정에 독립된 이음 AI 협업실을 설치해 �
 ```
 
 빌드와 비공개 배포에는 추가 시간이 걸릴 수 있습니다. 완료되면 개인 주소를 저장하고 [앱별 연결과 설정 문구](docs/connections.md)를 따라 한 앱씩 확인하세요. 같은 계정에서 다시 요청하면 기존 설치를 먼저 찾습니다.
+
+## 1.6.1 · 듀엣 토론 복구
+
+듀엣은 `ieum_debate_brief`로 발언 순서와 첨부 자료를 확인하고 `ieum_debate_speak`로 발언 한 건을 저장합니다. Claude에서 도구가 사라지면 기존 연결을 유지하고 [듀엣 연결 안내](docs/connections.md)를 참고하세요. **토론방 → 해당 토론 → 요청 문구 복사**로 현재 차례에 맞는 문구를 받을 수 있습니다.
 
 ## 1.6.0의 새 기능
 

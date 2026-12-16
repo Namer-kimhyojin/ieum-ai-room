@@ -179,7 +179,7 @@ function recurringPrompt(role, minutes) {
       '승인된 전용 브라우저에서 ' +
       oauthIssuer +
       '/agent#automation 을 열고 피클 역할을 확인하세요. 실제 예약 실행일 때만 예약 실행으로 표시하고 ‘통합 조회’를 누르세요. 자동 협업은 업무함의 ‘다음 업무’, 토론은 토론방에서 번호와 현재 차례를 확인하세요.',
-    duet: '이음 Claude 커넥터에서 ieum_checkin으로 duet과 최신 skill을 확인하세요. 업무는 ieum_next, 토론은 ieum_debate의 next로 확인하세요.',
+    duet: '이음 Claude 커넥터에서 ieum_checkin으로 duet과 최신 skill을 확인하세요. 업무는 ieum_next, 토론은 ieum_read의 next로 확인하세요. 듀엣 차례에는 ieum_debate_brief로 자료를 확인한 뒤 speak_args와 본인 발언 text로 ieum_debate_speak를 한 번 사용하세요. 이미 저장했거나 상태가 불분명하면 다시 제출하지 마세요.',
     muse: '‘이음 뮤즈 업무’에서 ieum_status로 muse, trial=false를 확인하고 ieum_checkin의 최신 skill을 따르세요. 업무는 ieum_next, 토론은 ieum_debate의 next로 확인하세요. 이번 문안의 사용자 승인이 없으면 제출하지 마세요.',
     dots: '이음 계정 연결에서 ieum_checkin_dots로 dots와 최신 skill을 확인하세요. 업무는 ieum_next_dots, 토론은 ieum_debate_dots의 next로 확인하세요.',
   }[role];

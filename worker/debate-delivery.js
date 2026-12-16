@@ -18,7 +18,11 @@ async function debateVisibleFiles(env, user, id) {
 async function debateDelivery(env, user, room, a) {
   if (a.action === 'file_list') return { files: await debateVisibleFiles(env, user, room.id) };
   const result = await debateFileAction(env, user, room, a);
-  if (!roles.includes(user.role)) return result;
+  await recordDebateDelivery(env, user, room, a, result);
+  return result;
+}
+async function recordDebateDelivery(env, user, room, a, result) {
+  if (!roles.includes(user.role)) return;
   const kind =
     a.action === 'file_image' && result.image?.data
       ? 'image'
@@ -27,7 +31,7 @@ async function debateDelivery(env, user, room, a) {
         : a.action === 'file_read' && result.data
           ? 'file'
           : '';
-  if (!kind) return result;
+  if (!kind) return;
   const record = {
     at: stamp(),
     via: checkVia(user),
@@ -48,7 +52,6 @@ async function debateDelivery(env, user, room, a) {
   } catch {
     console.warn('Could not record the debate file response');
   }
-  return result;
 }
 
 // A dedicated MCP surface lets clients treat retrieval as read-only. Enforce

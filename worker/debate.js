@@ -65,7 +65,7 @@ function debateTool(role, account = false) {
   );
 }
 
-async function debateAction(env, user, a) {
+async function debateAction(env, user, a, duetSpeech = false) {
   const db = env.DB,
     { owner, role } = user,
     admin = role === 'owner';
@@ -74,6 +74,7 @@ async function debateAction(env, user, a) {
   ensure(!['owner', 'role', 'actor'].some((k) => Object.hasOwn(a, k)));
   const { action, id } = a,
     positive = (x) => Number.isSafeInteger(x) && x > 0;
+  if (duetSpeech && (role !== 'duet' || action !== 'speak')) throw permission();
   const scope = 'owner=?' + (admin ? '' : ' AND instr(participants,?)>0');
   const params = admin ? [owner] : [owner, JSON.stringify(role)];
   const conflict = '토론이 갱신되었습니다. 최신 내용을 확인하고 다시 시도하세요.';
@@ -97,6 +98,12 @@ async function debateAction(env, user, a) {
       updated: row.updated,
       job_id: room.job_id ?? null,
       guide: debateRules.guide(room, role) + instruction,
+      ...(role === 'duet' && ['get', 'next'].includes(action)
+        ? {
+            duet_tools: { brief: 'ieum_debate_brief', speak: 'ieum_debate_speak', read: 'ieum_read' },
+            speak_args: await duetSpeakArgs(owner, { ...room, id: row.id, version: row.version, files }),
+          }
+        : {}),
       conclusion: debateRules.conclusion(room),
       tally: debateRules.tally(room),
       files,
@@ -117,14 +124,12 @@ async function debateAction(env, user, a) {
     );
     const next = rooms.length > 40 ? rooms[39].id : null;
     return {
-      rooms: rooms
-        .slice(0, 40)
-        .map((r) => ({
-          ...r,
-          moderated: !!r.moderated,
-          chair_pending: !!r.chair_pending,
-          participants: JSON.parse(r.participants),
-        })),
+      rooms: rooms.slice(0, 40).map((r) => ({
+        ...r,
+        moderated: !!r.moderated,
+        chair_pending: !!r.chair_pending,
+        participants: JSON.parse(r.participants),
+      })),
       next,
     };
   }
@@ -153,10 +158,29 @@ async function debateAction(env, user, a) {
   const key = await hash(JSON.stringify([role, valid(a.request_id, 128)]));
   const signature = await hash(JSON.stringify(projectCanonical(a)));
   const now = stamp();
+  function response(latest) {
+    if (!duetSpeech) return view(latest);
+    const data = unpack(latest);
+    const message_id = data.speech_ids?.[key];
+    ensure(
+      message_id && data.room.messages.some((m) => m.id === message_id && m.role === role),
+      409,
+      conflict,
+    );
+    return {
+      saved: true,
+      id,
+      role,
+      message_id,
+      version: latest.version,
+      turn: latest.turn,
+      status: latest.status,
+    };
+  }
   function replay(latest) {
     const entry = unpack(latest).receipts[key];
     ensure(entry === signature, 409, entry ? '이미 사용한 요청 번호입니다.' : conflict);
-    return view(latest);
+    return response(latest);
   }
   function transition() {
     try {
@@ -186,6 +210,16 @@ async function debateAction(env, user, a) {
   }
   if (state.receipts[key]) return replay(row);
   ensure(a.version === row.version, 409, conflict);
+  let expectedFiles;
+  if (duetSpeech) {
+    const files = await debateFileList(env, owner, id);
+    ensure(
+      a.request_id === (await duetTurnKey(owner, id, a.version, files)),
+      409,
+      '자료가 바뀌었거나 요청 번호가 다릅니다. ieum_debate_brief로 다시 확인하세요.',
+    );
+    expectedFiles = files.map((f) => f.file_id).join(',');
+  }
   if (action === 'followup') {
     if (!admin) throw permission();
     ensure(
@@ -209,10 +243,20 @@ async function debateAction(env, user, a) {
     state.room.job_id = job.id;
   } else state.room = transition();
   state.receipts[key] = signature;
+  if (action === 'speak' && role === 'duet') {
+    (state.speech_ids ||= {})[key] = state.room.messages.at(-1).id;
+  }
+  // Guard the file snapshot and turn in the same statement. Uploads mutate
+  // the file table independently of the debate's optimistic version.
+  const fileGuard = duetSpeech
+    ? ` AND COALESCE((SELECT group_concat(file_id,',') FROM
+    (SELECT file_id FROM ieum_debate_file WHERE owner=? AND debate_id=? AND ${debatePublished}
+     ORDER BY file_id DESC)),'')=?`
+    : '';
   const saved = await first(
     db,
     `UPDATE ieum_debate SET body=?,status=?,turn=?,version=version+1,updated=?
-      WHERE owner=? AND id=? AND version=? RETURNING *`,
+      WHERE owner=? AND id=? AND version=?${fileGuard} RETURNING *`,
     JSON.stringify(state),
     state.room.status,
     state.room.turn,
@@ -220,6 +264,7 @@ async function debateAction(env, user, a) {
     owner,
     id,
     row.version,
+    ...(duetSpeech ? [owner, id, expectedFiles] : []),
   );
-  return saved ? view(saved) : replay(await fetchRow());
+  return saved ? response(saved) : replay(await fetchRow());
 }

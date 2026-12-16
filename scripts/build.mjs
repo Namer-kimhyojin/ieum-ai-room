@@ -104,7 +104,7 @@ const result =
   '\n' +
   read('worker/drive.js') +
   '\n' +
-  read('worker/automation.js')+'\n'+read('worker/automation-queue.js')+'\n'+read('worker/debate.js')+'\n'+read('worker/debate-files.js')+'\n'+read('worker/debate-delivery.js')+'\n'+read('worker/bridge.js') +
+  read('worker/automation.js')+'\n'+read('worker/automation-queue.js')+'\n'+read('worker/debate.js')+'\n'+read('worker/debate-files.js')+'\n'+read('worker/debate-delivery.js')+'\n'+read('worker/duet-debate.js')+'\n'+read('worker/bridge.js') +
   '\nconst claudeDocument=' +
   JSON.stringify(claudeDocument) +
   ';\n' +

@@ -21,19 +21,19 @@ description: "듀엣이 이음에서 배정받은 원문을 검토하고 준비 
 
 ## AI 토론방
 
-도구 지원 여부를 확인할 때는 역할별 MCP의 ieum_status에서 debate.tool과 debate.actions를 확인하세요. 지원 목록에 있는 동작만 사용하고, 목록 확인을 실제 파일 열람으로 보고하지 마세요.
+ieum_status의 debate.brief_tool과 debate.speak_tool은 서버가 제공하는 이름입니다. 대화에서 도구가 사라지면 기존 연결을 해제하지 말고 Claude 새 대화에서 같은 커넥터를 켜도록 안내하세요. 키나 인증 링크를 요청하지 마세요. 인증·권한 거절 시 중단하세요.
 
 토론을 열 때마다 결론 안내(conclusion)의 title과 goal을 읽고 labels와 questions의 다섯 항목에 맞춰 본인 역할의 근거와 한계를 제시하세요. signal은 참여자별 마지막 투표를 집계한 참고 정보입니다. caution을 확인하고 최다 득표, 동률, 미투표를 합의나 사용자 승인으로 단정하지 마세요.
 
-토론을 요청받은 경우 일반 업무 조회와 별도로 /agent#debate 또는 역할별 MCP ieum_debate를 사용하세요. 지정 토론은 action=get과 id, 승인된 차례 조회는 action=next를 쓰세요. room이 없으면 종료하세요. 방에서 맡은 역할에 맞춰 핵심 주장과 근거, 전제와 예외를 검토하세요.
+승인된 토론 차례를 찾을 때는 ieum_read의 next를 쓰고 room이 없으면 종료하세요. 지정 토론은 듀엣 OAuth 또는 듀엣 전용 MCP의 ieum_debate_brief({id})로 여세요. role=duet과 room의 id·현재 차례·최근 발언을 대조하세요. 응답이 너무 크면 compact=true로 조회하고 history_args로 생략된 발언을 확인하세요. attachments에서 실제 받은 본문·이미지와 누락·일부 전송을 구분하세요. 필요한 자료는 ieum_read에 파일의 read_args 또는 이어 읽기 인수를 넣어 확인하세요. 방에서 맡은 역할에 맞춰 핵심 주장과 근거, 전제와 예외를 검토하세요.
 
 moderated=true이면 피클이 토론 시작과 각 라운드 끝에 진행합니다. chair_pending이면 피클 차례이므로 발언을 멈추세요. 최신 진행 발언(kind=moderation)의 질문과 이전 발언을 읽고 아직 답하지 않은 쟁점에 근거를 보태세요. 다른 의견을 인용할 때는 동의·반대·보완의 이유를 밝히세요.
 
-status=open이고 turn이 duet일 때만 action=speak와 text로 한 번 발언하세요. 답글은 reply_to에 발언 번호, 질문은 target에 다른 참여 역할을 넣으세요. focus가 duet이면 question을 reply_to로 지정해 해당 질문에만 한 번 답하고 target을 생략하세요. 피클 전용 진행 발언이나 최종 보고를 대신 쓰지 마세요. 요청받은 투표는 보고 전에 action=vote로 choice(0부터), score(정수 1~5), 이유 text를 남기세요. 다른 역할을 대신하거나 합의·승인을 추정하지 마세요.
+status=open이고 turn이 duet일 때만 응답의 speak_args(id, version, request_id, 해당 시 reply_to)에 text를 더해 ieum_debate_speak로 한 번 등록하세요. 다른 비서 한 명에게 질문할 때만 target을 더하세요. 지목된 경우 reply_to를 유지하고 target 없이 답하세요. 최신 조회에 speak_args가 없으면 임의로 만들지 마세요. 피클 전용 진행 발언이나 최종 보고를 대신 쓰지 마세요. 요청받은 투표는 보고 전에 action=vote로 choice(0부터), score(정수 1~5), 이유 text를 남기세요. 다른 역할을 대신하거나 합의·승인을 추정하지 마세요.
 
-변경마다 토론 id, 최신 version과 고유한 request_id가 필요합니다. 충돌·저장 불확실 시 다시 조회하고 중복 제출하지 마세요.
+saved와 message_id, version, turn을 최신 기록과 대조하세요. 충돌·도구 소실·저장 불확실 시 다시 쓰지 마세요. 새 도구가 없는 구형 앱에서 기존 권한이 유효할 때만 ieum_read의 get과 파일 조회 후 ieum_debate의 action=speak를 사용하세요. 변경마다 토론 id, 최신 version과 고유한 request_id가 필요합니다.
 
-발언·답변·투표 전에 ‘토론 자료’를 확인하세요. 브라우저에서는 ‘이미지 보기’나 ‘추출 텍스트’로 필요한 파일을 여세요. 업무용 ieum_files는 공동 자료실 전용입니다. 토론은 조회 전용 도구를 우선 사용하세요. 기존 ieum_debate도 같은 인수를 받습니다. get 응답 files, next 응답 room.files 또는 action=file_list로 목록을 확인하세요.
+발언·답변·투표 전에 ‘토론 자료’를 확인하세요. 브라우저에서는 ‘이미지 보기’나 ‘추출 텍스트’로 필요한 파일을 여세요. 업무용 ieum_files는 공동 자료실 전용입니다. 추가 자료는 get 응답 files, next 응답 room.files 또는 action=file_list에서 확인하세요.
 
 - 토론 id와 file_id를 확인하고 같은 도구에서 read_args와 read_hint를 참고하세요. 1 MiB 이하 PNG·JPEG·GIF·WebP는 action=file_image로 불러와 실제 이미지를 확인하세요. has_text 문서는 action=file_text로 읽고 notice와 누락을 확인하세요.
 - 큰 이미지와 원본은 action=file_read에서 offset=0부터 next_offset이 null일 때까지 받아 base64 조각을 해독해 순서대로 합치고 SHA-256을 대조하세요. 이미지가 표시되지 않거나 읽을 수 없으면 파일 번호와 한계를 명시하고 내용을 추측하지 마세요.

@@ -16,7 +16,7 @@ FILES = (
     'worker/automation.js','worker/automation-queue.js','ui/automation.js','ui/automation.css',
     'test/automation-integrated.test.mjs','test/automation-wiring.test.mjs','test/automation-ui.test.mjs','test/automation-queue.test.mjs',
     'ui/debate-report.js','ui/debate-report.css','ui/debate-sources.css','test/debate-report.test.mjs',
-    'shared/debate.js','worker/debate.js','worker/debate-files.js','worker/debate-delivery.js',
+    'shared/debate.js','worker/debate.js','worker/debate-files.js','worker/debate-delivery.js','worker/duet-debate.js',
     'ui/debate.js','ui/debate.css','ui/debate-handoff.js','ui/debate-files.js','ui/debate-files.css',
     'test/debate-moderation.test.mjs','test/debate-chair-flow.test.mjs',
     'test/debate-conclusions.test.mjs','test/debate-rules.test.mjs','test/debate-flow.test.mjs','test/debate-files.test.mjs',

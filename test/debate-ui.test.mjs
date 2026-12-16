@@ -340,5 +340,48 @@ test('토론 목록에서 피클의 중간 정리와 닷츠 지정 답변을 구
   await owner.click('prompt');
   assert.match(owner.modal(), /ieum_read_dots\(action/);
   assert.match(owner.modal(), /ieum_debate_dots/);
+  assert.match(owner.modal(), /전용 MCP면 ieum_read\(action/);
+  assert.match(owner.modal(), /전용 MCP는 ieum_debate/);
   assert.match(owner.modal(), /지정된 질문에 speak/);
+});
+
+test('듀엣의 정규 발언 요청은 도구 복구 절차만 복사하고 토론 내용과 인증 정보는 남기지 않는다', async () => {
+  const d = initial();
+  d.title = '비공개 제목';
+  d.goal = '비공개 원문';
+  d.files = [{ file_id: 2, name: '비공개 파일', drive_url: 'https://docs.google.com/document/d/private', created_at: 100 }];
+  d.secret = 'credentials-marker';
+  const owner = await workspace('owner', d);
+  assert.match(owner.html(), /<details id="dt-duet-help"/);
+  const before = owner.calls.length;
+  await owner.click('prompt');
+  assert.equal(owner.calls.length, before);
+  const text = owner.modal();
+  for (const step of [
+    'ieum_debate_brief', 'ieum_read', 'brief.attachments', '이미지 블록', 'file.read_args',
+    'brief.speak_args', 'ieum_debate_speak', 'request_id', 'version', '기존 ieum_debate',
+    'turn=duet', 'round=1', 'focus가 없는 정규 발언', '권한이 거부되면 다른 경로로 시도하지 마',
+    '초안을 보관', 'Claude 새 대화', '재제출하지 마',
+  ]) assert.ok(text.includes(step), step);
+  assert.doesNotMatch(text, /비공개|credentials-marker|docs\.google\.com|ieum_debate_dots/);
+  const duet = await workspace('duet', d);
+  assert.doesNotMatch(duet.html(), /dt-duet-help|요청 문구 복사/);
+  owner.room = post(d, 'duet', { action: 'speak', text: '답변' });
+  await owner.click('refresh');
+  assert.doesNotMatch(owner.html(), /dt-duet-help/);
+  await owner.click('prompt');
+  assert.doesNotMatch(owner.modal(), /ieum_debate_brief|ieum_debate_speak|Claude 새 대화/);
+});
+
+test('듀엣의 지정 답변은 질문 번호를 고정하고 재질문을 막는다', async () => {
+  const d = post(initial(), 'owner', { action: 'note', target: 'duet', text: '비공개 질문' });
+  const owner = await workspace('owner', d);
+  await owner.click('prompt');
+  assert.match(owner.modal(), /focus=duet이고 question=1/);
+  assert.match(owner.modal(), /reply_to=1/);
+  assert.match(owner.modal(), /target은 넣지 마/);
+  assert.doesNotMatch(owner.modal(), /비공개 질문/);
+  owner.room = post(d, 'owner', { action: 'pause' });
+  await owner.click('refresh');
+  assert.doesNotMatch(owner.html(), /dt-duet-help/);
 });

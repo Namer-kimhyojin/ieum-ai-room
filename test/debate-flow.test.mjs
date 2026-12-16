@@ -528,3 +528,249 @@ test('토론 자료 · 피클 MCP, 듀엣·뮤즈 업무 OAuth, 닷츠 계정 �
   assert.equal((await dots(read)).isError, true);
   assert.deepEqual((await admin({ action: 'get', id })).files, []);
 });
+
+const duetBrief = 'ieum_debate_brief';
+const duetSpeak = 'ieum_debate_speak';
+const duetTools = [duetBrief, duetSpeak];
+function duetPayload(result) {
+  assert.ok(!result.isError, result.isError ? result.content[0].text : '');
+  assert.equal(result.content[0].type, 'text');
+  return JSON.parse(result.content[0].text);
+}
+async function attachDebateSample(admin, id, name, bytes) {
+  const { upload_id } = await admin({
+    action: 'file_begin',
+    id,
+    name,
+    size: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    consent: true,
+  });
+  await admin({ action: 'file_chunk', id, upload_id, index: 0, data: bytes.toString('base64') });
+  return (await admin({ action: 'file_finish', id, upload_id })).file.file_id;
+}
+
+test('듀엣 OAuth · 한 번에 본문과 이미지를 받고 도구 재조회와 응답 유실 후에도 한 번만 발언한다', async (t) => {
+  const f = fixture(t);
+  const duet = await debateOAuth(f, 'duet');
+  const admin = (data) => f.api('/api/debate', data);
+  const room = await admin(create({ participants: ['pickle', 'duet', 'dots'], rounds: 1, moderated: false }));
+  const { id } = room;
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const source = '가상 교육은 오후 2시 시작입니다.';
+  const textId = await attachDebateSample(admin, id, '운영안.txt', Buffer.from(source));
+  const imageId = await attachDebateSample(admin, id, '교육.png', Buffer.from(png, 'base64'));
+  const { file: link } = await admin({
+    action: 'file_link',
+    id,
+    consent: true,
+    name: '외부 참고 문서',
+    drive_url: 'https://docs.google.com/document/d/example-7/edit?usp=sharing',
+  });
+  const discovery = (await duet()).tools;
+  const briefTool = discovery.find((tool) => tool.name === duetBrief);
+  const speakTool = discovery.find((tool) => tool.name === duetSpeak);
+  assert.equal(briefTool.annotations.readOnlyHint, true);
+  assert.equal(speakTool.annotations.readOnlyHint, false);
+  assert.deepEqual(briefTool.inputSchema.required, ['id']);
+  assert.deepEqual([...speakTool.inputSchema.required].sort(), ['id', 'request_id', 'text', 'version']);
+  for (const tool of [briefTool, speakTool]) {
+    assert.equal(tool.inputSchema.additionalProperties, false);
+    assert.ok(!Object.hasOwn(tool.inputSchema.properties, 'role'));
+  }
+  assert.ok(discovery.some((tool) => tool.name === 'ieum_read'));
+  assert.ok(discovery.some((tool) => tool.name === 'ieum_debate'));
+  const result = await duet({ id }, 200, duetBrief);
+  const brief = duetPayload(result);
+  assert.equal(brief.role, 'duet');
+  assert.equal(brief.room.id, id);
+  assert.equal(brief.room.version, room.version);
+  assert.equal(brief.speak_args.id, id);
+  assert.equal(brief.speak_args.version, room.version);
+  assert.ok(brief.speak_args.request_id);
+  const files = new Map(brief.attachments.map((a) => [a.file_id, a]));
+  assert.equal(files.get(textId).kind, 'text');
+  assert.equal(files.get(textId).text, source);
+  assert.equal(files.get(imageId).kind, 'image');
+  assert.equal(files.get(link.file_id).kind, 'omitted');
+  assert.ok(!result.content[0].text.includes(png));
+  assert.deepEqual(result.content.slice(1), [{ type: 'image', mimeType: 'image/png', data: png }]);
+  assert.deepEqual((await duet()).tools, discovery);
+  const before = await admin(get(room));
+  assert.equal(before.version, room.version);
+  assert.deepEqual(before.messages, []);
+  assert.equal(before.files.find((file) => file.file_id === textId).deliveries.duet.kind, 'text');
+  assert.equal(before.files.find((file) => file.file_id === imageId).deliveries.duet.kind, 'image');
+  assert.ok(!before.files.find((file) => file.file_id === link.file_id).deliveries?.duet);
+
+  const payload = { ...brief.speak_args, text: '운영안에 맞춰 오후 2시를 제안합니다.' };
+  // Simulate losing the first response after commit. Its receipt must work even
+  // after the turn has changed and a fresh discovery call has completed.
+  await duet(payload, 200, duetSpeak);
+  const after = await admin(get(room));
+  assert.equal(after.messages.length, 1);
+  assert.equal(after.messages[0].role, 'duet');
+  assert.equal(after.messages[0].text, payload.text);
+  assert.equal(after.turn, 'dots');
+  assert.deepEqual((await duet()).tools, discovery);
+  const replay = duetPayload(await duet(payload, 200, duetSpeak));
+  assert.equal(replay.saved, true);
+  assert.equal(replay.message_id, after.messages[0].id);
+  assert.equal(replay.version, after.version);
+  assert.equal(replay.turn, after.turn);
+  assert.ok((await duet({ ...payload, text: '다른 발언' }, 200, duetSpeak)).isError);
+  const waiting = duetPayload(await duet({ id }, 200, duetBrief));
+  assert.equal(waiting.speak_args, null);
+  assert.deepEqual(waiting.attachments, []);
+  const outOfTurn = { ...payload, version: after.version, request_id: crypto.randomUUID() };
+  assert.ok((await duet(outOfTurn, 200, duetSpeak)).isError);
+  assert.deepEqual((await admin(get(room))).messages, after.messages);
+
+  await f.api('/api/oauthoff', { role: 'duet' });
+  await duet(undefined, 401);
+  await duet({ id }, 401, duetBrief);
+  await duet(payload, 401, duetSpeak);
+});
+
+test('듀엣 역할 키 · 발언 차례와 지정 답변, 최신 버전, 권한 회수를 확인한다', async (t) => {
+  const f = fixture(t);
+  const { key } = await f.api('/api/key', { role: 'duet' });
+  const auth = { Authorization: 'Bearer ' + key };
+  const brief = f.client('duet', '/bridge', duetBrief, auth);
+  const speak = f.client('duet', '/bridge', duetSpeak, auth);
+  const admin = (data) => f.api('/api/debate', data);
+  const room = await admin(create({ moderated: true }));
+  const { id } = room;
+  assert.equal((await brief({ id })).speak_args, null);
+  await speak({ id, version: room.version, request_id: crypto.randomUUID(), text: '대신 진행' }, true);
+  const question = await admin(
+    write(room, 'note', { text: '오전 개최의 문제는 무엇인가요?', target: 'duet' }),
+  );
+  const previous = (await brief({ id })).speak_args;
+  assert.equal(previous.reply_to, question.question);
+  const revised = await admin(write(question, 'note', { text: '교통 혼잡도 고려해 주세요.' }));
+  await speak({ ...previous, text: '이전 상태에서 작성한 답변' }, true);
+  const current = (await brief({ id })).speak_args;
+  assert.equal(current.version, revised.version);
+  assert.equal(current.reply_to, question.question);
+  const payload = { ...current, text: '오전에는 출근 시간 혼잡을 고려해야 합니다.' };
+  await speak({ ...payload, target: 'dots' }, true);
+  await speak({ ...payload, reply_to: revised.messages.at(-1).id }, true);
+  await speak({ ...payload, action: 'moderate' }, true);
+  await speak({ ...payload, role: 'pickle' }, true);
+  await brief({ id, text: payload.text }, true);
+  const receipt = await speak(payload);
+  assert.equal(receipt.saved, true);
+  const latest = await admin(get(room));
+  assert.equal(latest.turn, 'pickle');
+  assert.equal(latest.chair_pending, true);
+  assert.equal(latest.messages.at(-1).kind, 'answer');
+  assert.equal(latest.messages.at(-1).reply_to, question.question);
+  assert.equal(latest.messages.at(-1).id, receipt.message_id);
+  await f.api('/api/keyoff', { role: 'duet' });
+  for (const [name, args] of [
+    [duetBrief, { id }],
+    [duetSpeak, payload],
+  ]) {
+    const response = await f.request(
+      '/bridge',
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      },
+      auth,
+    );
+    assert.equal(response.status, 401);
+  }
+});
+
+test('듀엣 전용 도구는 타 계정·미초대 방·피클·뮤즈 업무와 시험·닷츠에 권한을 주지 않는다', async (t) => {
+  const { f, admin, pickleAuth } = await setup(t);
+  const duet = await debateOAuth(f, 'duet');
+  const trial = await debateOAuth(f, 'trial');
+  const work = await debateOAuth(f, 'work');
+  const room = await admin(create({ title: '참여자에게만 보여 줄 제목' }));
+  const omitted = await admin(create({ participants: ['pickle', 'muse'] }));
+  const elsewhere = await f.api('/api/debate', create(), account(other));
+  const args = (d, name) =>
+    name === duetBrief
+      ? { id: d.id }
+      : { id: d.id, version: d.version, request_id: crypto.randomUUID(), text: '권한이 없는 발언' };
+  for (const name of duetTools) {
+    for (const denied of [trial, work]) {
+      assert.ok(!(await denied()).tools.some((tool) => tool.name === name));
+      const result = await denied(args(room, name), 200, name);
+      assert.equal(result.isError, true);
+      assert.ok(!JSON.stringify(result).includes(room.title));
+    }
+    for (const d of [omitted, elsewhere]) {
+      const result = await duet(args(d, name), 200, name);
+      assert.equal(result.isError, true);
+      assert.ok(!JSON.stringify(result).includes(d.title));
+    }
+    await f.client('pickle', '/bridge', name, pickleAuth)(args(room, name), true);
+    await f.client('dots', '/mcp', name, account(owner))(args(room, name), true);
+  }
+  assert.deepEqual((await admin(get(room))).messages, []);
+});
+
+test('듀엣 브라우저 MCP · 같은 토론 버전이라도 첨부가 바뀌면 새 자료 확인 후에만 발언할 수 있다', async (t) => {
+  const f = fixture(t);
+  const admin = (data) => f.api('/api/debate', data);
+  const browser = await f.browser('duet');
+  const brief = f.client('duet', '/role-api/rpc', duetBrief, browser);
+  const speak = f.client('duet', '/role-api/rpc', duetSpeak, browser);
+  const room = await admin(create({ moderated: false }));
+  const { id } = room;
+  const text = '수정된 일정을 반영합니다.';
+  const first = (await brief({ id })).speak_args;
+  await speak({ ...first, text, request_id: crypto.randomUUID() }, true);
+  const file_id = await attachDebateSample(admin, id, '수정안.txt', Buffer.from('변경된 일정'));
+  assert.equal((await admin(get(room))).version, first.version);
+  await speak({ ...first, text }, true);
+  const second = await brief({ id });
+  assert.notEqual(second.speak_args.request_id, first.request_id);
+  assert.equal(second.attachments[0].file_id, file_id);
+  await admin({ action: 'file_remove', id, file_id, consent: true });
+  await speak({ ...second.speak_args, text }, true);
+  assert.deepEqual((await admin(get(room))).messages, []);
+  const latest = await brief({ id });
+  assert.deepEqual(latest.attachments, []);
+  const args = { ...latest.speak_args, text, target: 'muse' };
+  const receipt = await speak(args);
+  assert.equal(receipt.saved, true);
+  const saved = await admin(get(room));
+  assert.equal(saved.messages.length, 1);
+  assert.equal(saved.focus, 'muse');
+  f.sql.prepare('UPDATE ieum_link SET browser_write=0 WHERE owner=? AND role=?').run(owner, 'duet');
+  await brief({ id }, true);
+  await speak(args, true);
+});
+
+test('듀엣 · 작은 응답에서 전달 기록을 만들지 않고 전체 조회 시에는 잘린 본문을 이어 읽는다', async (t) => {
+  const f = fixture(t);
+  const { key } = await f.api('/api/key', { role: 'duet' });
+  const act = (name) => f.client('duet', '/bridge', name, { Authorization: 'Bearer ' + key });
+  const read = act('ieum_read'),
+    brief = act(duetBrief),
+    admin = (a) => f.api('/api/debate', a);
+  const { id } = await admin(create({ participants: ['pickle', 'duet'], rounds: 1 }));
+  const text = '가'.repeat(11999) + '🍀뒷부분';
+  const file_id = await attachDebateSample(admin, id, '긴글.txt', Buffer.from(text));
+  await brief({ id, compact: 'false' }, true);
+  const quick = await brief({ id, compact: true });
+  assert.ok(quick.speak_args);
+  assert.equal(quick.attachments[0].kind, 'omitted');
+  assert.equal((await admin({ action: 'get', id })).files[0].deliveries, undefined);
+  const ordinary = await read({ action: 'get', id });
+  const detail = await brief({ id });
+  assert.deepEqual(quick.speak_args, ordinary.speak_args);
+  assert.deepEqual(quick.speak_args, detail.speak_args);
+  assert.equal(detail.attachments[0].file_id, file_id);
+  assert.equal(detail.attachments[0].next_offset, 12000);
+  assert.equal((await admin({ action: 'get', id })).files[0].deliveries.duet.partial, true);
+  const tail = await read(detail.attachments[0].continue_with);
+  assert.equal(detail.attachments[0].text + tail.text, text);
+});

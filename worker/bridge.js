@@ -57,6 +57,7 @@ function roleTools(role, workOAuth = false) {
   const defs = [
     checkinTool(),
     collaborationReadTool(),
+    ...(role === 'duet' ? duetDebateTools() : []),
     debateTool(role),
     projectTool(),
     fileTool(role),
@@ -208,10 +209,12 @@ async function roleOperation(db, user, name, args, env) {
     400,
     '도구 입력 항목을 확인하세요.',
   );
-  if (name === 'ieum_read') return collaborationRead(env,user,args);
-  if (name === 'ieum_checkin') return automationCheck(db,user,args);
-  if (name === 'ieum_debate') return debateAction(env,user,args);
-  if (name === 'ieum_project') return projectAction(env,user,'step',args);
+  if (name === 'ieum_debate_brief') return duetBrief(env, user, args);
+  if (name === 'ieum_debate_speak') return debateAction(env, user, { ...args, action: 'speak' }, true);
+  if (name === 'ieum_read') return collaborationRead(env, user, args);
+  if (name === 'ieum_checkin') return automationCheck(db, user, args);
+  if (name === 'ieum_debate') return debateAction(env, user, args);
+  if (name === 'ieum_project') return projectAction(env, user, 'step', args);
   if (name === 'ieum_files') return libraryAction(env, user, args);
   if (name === 'ieum_skill') return { role };
   if (name === 'ieum_status')
@@ -219,7 +222,13 @@ async function roleOperation(db, user, name, args, env) {
       role,
       channel: user.channel,
       connected: true,
-      debate: { tool: 'ieum_debate', read_tool:'ieum_read', actions: roleTools(role, user.oauth === true).find(t=>t.name==='ieum_debate').inputSchema.properties.action.enum },
+      debate: {
+        tool: 'ieum_debate',
+        read_tool: 'ieum_read',
+        ...(role === 'duet' ? { brief_tool: 'ieum_debate_brief', speak_tool: 'ieum_debate_speak' } : {}),
+        actions: roleTools(role, user.oauth === true).find((t) => t.name === 'ieum_debate').inputSchema
+          .properties.action.enum,
+      },
       ...(role === 'muse'
         ? { manual_submission: canSubmitMuseDraft(user) ? 'reviewed_only' : 'read_only' }
         : {}),
@@ -264,7 +273,7 @@ async function roleMcp(db, req, msg, browserUser = null, env) {
   if (msg.method.startsWith('notifications/'))
     return new Response(null, { status: 202, headers: { ...head, ...headers } });
   if (!Object.hasOwn(msg, 'id')) return failure(-32600, 'Request id required');
-  const info = { name: 'ieum-' + user.role, version: '2.0.0' };
+  const info = { name: 'ieum-' + user.role, version: user.role === 'duet' ? '2.1.0' : '2.0.0' };
   const capabilities = { tools: {} };
   switch (msg.method) {
     case 'server/discover':
@@ -296,6 +305,8 @@ async function roleMcp(db, req, msg, browserUser = null, env) {
             console.warn('Could not record MCP activity time');
           }
         }
+        if (msg.params?.name === 'ieum_debate_brief')
+          return respond({ content: [{ type: 'text', text: JSON.stringify(out.out) }, ...out.images] });
         return respond({ content: mcpResultContent(out) });
       } catch (e) {
         return respond({
