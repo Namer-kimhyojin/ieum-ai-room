@@ -172,3 +172,60 @@
   .au-area { gap: 12px; }
   .au-info, .au-policy, .au-consent, .au-alert { padding: 12px; }
 }
+
+.au-setup {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding-inline-start: 25px;
+}
+.au-setup > li {
+  padding-inline-start: 6px;
+}
+.au-setup > li::marker {
+  color: var(--primary);
+  font-weight: 700;
+}
+.au-setup > li + li {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.au-setup > li > :not(:first-child) {
+  margin-top: 8px;
+}
+.au-external {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--primary);
+  background: #fff;
+  text-decoration: none;
+  font-weight: 600;
+}
+.au-external:hover { background: #f2f4fe; }
+.au-setup-help summary {
+  cursor: pointer;
+  color: var(--primary);
+}
+.au-setup-help code {
+  display: block;
+  margin: 8px 0;
+}
+.au-fields {
+  display: grid;
+  gap: 5px;
+}
+.au-fields label { margin-top: 6px; }
+.au-fields label small { display: block; color: var(--muted); }
+.au-fields input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.au-fields [aria-invalid="true"] { border-color: #a62b2b; }
+.au-field-error { color: #a62b2b; font-size: 13px; }

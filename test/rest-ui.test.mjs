@@ -47,6 +47,7 @@ async function board(role = 'owner', prompts) {
   }
   const f = { calls, rest, modal, node, handlers };
   const ctx = {
+    URL, location: new URL('https://example.test/room'),
     role,
     DEMO: false,
     state: { compose_workspace: 'A' },
@@ -215,7 +216,7 @@ test('비서별 권장 방식은 네 문구와 해당 설정으로 연결하며 
     assert.equal(f.html().split('id="ac-rest-card-' + key + '"').length, 2);
   }
   await f.click('method', 'duet');
-  assert.ok(f.node('#au-duet').scrolled);
+  assert.match(f.modal.html, /Fire URL/);
   assert.match(f.node('#au-panel').outerHTML, /듀엣 호출 연결/);
   assert.ok(f.calls.every((c) => c.action === 'overview'));
   assert.doesNotMatch((await board('muse', prompts)).html(), /비서별 권장 방식/);

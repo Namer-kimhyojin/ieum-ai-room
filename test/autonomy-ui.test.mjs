@@ -11,7 +11,7 @@ function fixture(role='owner') {
   function node(id) {
     if (!nodes.has(id)) nodes.set(id, {
       checked:false, value:'', innerHTML:'', outerHTML:'', focus(){}, open:false,
-      close(){this.open=false;},
+      close(){this.open=false;}, setAttribute() {},
     });
     return nodes.get(id);
   }
@@ -37,7 +37,8 @@ function fixture(role='owner') {
   const f={overview,detail,calls,diags,downloads,node,modal};
   const ctx={
     role,DEMO:false,mode:'automation',state:{compose_workspace:'workspace'},
-    document:{hidden:false},modal,
+    document:{hidden:false},modal, URL, location:new URL('https://example.test/room'),
+    PROMPTS:JSON.parse(readFileSync('ui/prompts.json','utf8')),
     labels:roles,names:{pickle:'피클',duet:'듀엣',muse:'뮤즈',dots:'닷츠',owner:'관리자'},
     isOwner:()=>ctx.role==='owner',
     icon:()=>'',avatar:()=>'', time:String,
@@ -144,6 +145,9 @@ test('듀엣 호출은 연결 동의와 공식 호스트를 확인하고 민감�
   await f.click('connect');
   assert.match(f.modal.innerHTML,/유료 추가 사용/);
   assert.match(f.modal.innerHTML,/type="password"/);
+  assert.match(f.modal.innerHTML,/https:\/\/claude\.ai\/code\/routines/);
+  assert.match(f.modal.innerHTML,/조회 시험 문구 복사/);
+  assert.match(f.modal.innerHTML,/https:\/\/example\.test\/bridge/);
   await f.click('enable');
   assert.equal(f.calls.length,1);
   const url=f.node('#au-url'),token=f.node('#au-token'),approval=f.node('#au-approved');
@@ -153,7 +157,9 @@ test('듀엣 호출은 연결 동의와 공식 호스트를 확인하고 민감�
   set(address.replace('anthropic.com','anthropic.com.example.test'));
   await f.click('enable');
   assert.equal(f.calls.length,1);
-  assert.equal(url.value+token.value,'');
+  assert.ok(url.value.endsWith('/fire'));
+  assert.equal(token.value, fake);
+  assert.match(f.node('#au-url-error').textContent, /Fire URL/);
   set(address);
   f.fail=true;
   await f.click('enable');
@@ -167,6 +173,10 @@ test('듀엣 호출은 연결 동의와 공식 호스트를 확인하고 민감�
   set(address);
   await f.click('enable');
   assert.match(f.html(),/듀엣 호출 해제/);
+  assert.match(f.modal.innerHTML,/듀엣 호출 확인/);
+  assert.match(f.modal.innerHTML,/업무 처리 문구 복사/);
+  assert.deepEqual(f.calls.slice(-2).map(c => c.action), ['claude', 'overview']);
+  f.modal.close();
   await f.click('disconnect');
   assert.equal(f.calls.at(-1).action,'overview');
   await f.click('disable');

@@ -108,7 +108,7 @@ var autonomy = (() => {
        ${badge(!ready ? '서버 설정 필요' : connected ? '호출 연결됨' : '호출 미연결', ready && connected ? 'ok' : '')}</div>
        <p>접수 ${count(claude.accepted)} · 대기 ${count(claude.pending)} · 실패 ${count(claude.failed)}</p>
        <small>최근 호출 시도 · ${date(claude.last_attempt)}</small>
-       ${connected ? btn('듀엣 호출 해제','disconnect','','flat') : ready ? btn('듀엣 호출 연결','connect','link') : ''}
+       ${connected ? btn('연결 확인 방법','review','check','light') + btn('듀엣 호출 해제','disconnect','','flat') : ready ? btn('듀엣 호출 연결','connect','link') : ''}
       </div>
       <div><div class="au-line"><b>${avatar('dots')}닷츠 · 이벤트</b>
        ${badge(dots.active ? '활성 구독 '+count(dots.active)+'건' : '활성 구독 없음',dots.active ? 'ok' : '')}</div>
@@ -209,21 +209,75 @@ var autonomy = (() => {
       <small>연결한 외부 앱으로 요청이 전달되면 해당 앱의 사용량이 차감될 수 있습니다. 비서가 접수하거나 제출했는지 진행 기록에서 확인하세요.</small>
       ${foot('start','점검 실행')}`);
   }
+  const routinesUrl = 'https://claude.ai/code/routines';
+  const triggerGuide = 'https://code.claude.com/docs/en/routines#add-an-api-trigger';
+  const routinesLink = () => `<a class="light au-external" href="${routinesUrl}" target="_blank" rel="noopener noreferrer">Claude Code 루틴 열기 ↗</a>`;
+  function copySetupText(id, value, label) {
+    return value ? `${action(label,'clip','copy','light',`data-target="${id}"`)}<div class="au-text" id="${id}" hidden>${h(value)}</div>` : '';
+  }
   function connectionDialog() {
+    const prompt = typeof PROMPTS === 'undefined' ? {} : PROMPTS.duet || {};
+    const connectorUrl = new URL('/bridge', location.origin).href;
     show('connect','듀엣 호출 연결',`
-      <p>듀엣의 이음 업무 연결을 먼저 승인하세요. Claude Code의 전용 루틴에서
-        <a class="inline-link" href="https://code.claude.com/docs/en/routines#add-an-api-trigger" target="_blank" rel="noopener noreferrer">API 트리거를 추가</a>하세요.</p>
-      <div class="au-info">연결 후 새로 배정되는 듀엣 요청만 전달합니다. 연결 시에는 루틴을 실행하지 않습니다. 기존 예약과 중복되지 않는지 확인하세요.</div>
-      <label>트리거 URL
-        <input type="url" id="au-url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://api.anthropic.com/…/fire">
-      </label>
-      <label>이 루틴의 전용 토큰
-        <input type="password" id="au-token" autocomplete="off" autocapitalize="none" spellcheck="false">
-      </label>
-      <small>두 값 모두 이 보안 입력란에만 입력하세요. 채팅에 보내거나 일반 API 키를 사용하지 마세요.</small>
-      <label class="au-setting au-consent"><input type="checkbox" id="au-approved">
-        <span>Claude Code 구독 사용량이 차감됨을 이해하며, 유료 추가 사용이 꺼져 있음을 확인하고 이 루틴의 호출을 허용합니다.</span>
-      </label>${foot('enable','연결 승인')}`);
+      <ol class="au-setup">
+        <li>
+          <h3>Claude Code에서 이음 루틴 준비</h3>
+          <p><b>이음 듀엣</b> 루틴을 열거나 만들고, 루틴의 커넥터에 기존 <b>이음</b>을 추가하세요. 처음에는 아래 조회 시험 문구를 루틴 지침에 넣으세요.</p>
+          <div class="au-actions">
+            ${routinesLink()}
+            ${copySetupText('au-duet-test-prompt', prompt.routineCheck, '조회 시험 문구 복사')}
+          </div>
+          <details class="au-setup-help"><summary>이음 커넥터 주소</summary>
+            <code id="au-duet-bridge">${h(connectorUrl)}</code>
+            ${action('주소 복사','clip','copy','light','data-target="au-duet-bridge"')}
+          </details>
+        </li>
+        <li>
+          <h3>API 트리거 만들고 두 값 붙여넣기</h3>
+          <p>루틴의 <b>Trigger → + → API</b>에서 <b>Fire URL</b>을 복사하고, <b>Generate token</b>에서 같은 루틴의 <b>API Token</b>을 받으세요. 토큰은 발급 화면에서 한 번 표시됩니다.</p>
+          <div class="au-fields">
+            <label for="au-url"><b>Fire URL</b><small id="au-url-help">Claude Code가 발급한 <code>/fire</code> 주소 전체</small></label>
+            <input type="url" id="au-url" aria-describedby="au-url-help au-url-error" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://api.anthropic.com/…/fire">
+            <strong class="au-field-error" id="au-url-error" role="alert" hidden></strong>
+            <label for="au-token"><b>API Token</b><small id="au-token-help">같은 루틴의 전용 토큰 · 이 칸에만 입력</small></label>
+            <input type="password" id="au-token" aria-describedby="au-token-help au-token-error" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <strong class="au-field-error" id="au-token-error" role="alert" hidden></strong>
+          </div>
+          <a class="inline-link" href="${triggerGuide}" target="_blank" rel="noopener noreferrer">Claude Code 공식 설정 안내 ↗</a>
+        </li>
+        <li>
+          <h3>연결 승인</h3>
+          ${snapshot?.policy?.enabled === false ? '<p class="au-alert">연결 후 이음의 <b>운영 설정 → 자동 점검 사용</b>을 켜야 요청이 전달됩니다.</p>' : ''}
+          <label class="au-setting au-consent"><input type="checkbox" id="au-approved" aria-describedby="au-approval-error">
+            <span>Claude Code의 유료 추가 사용이 꺼져 있음을 확인했습니다. Claude 구독 사용량으로 이 루틴의 호출을 허용합니다.</span>
+          </label>
+          <strong class="au-field-error" id="au-approval-error" role="alert" hidden></strong>
+          <small>연결을 저장한 뒤 새 듀엣 요청으로 조회를 시험할 수 있습니다.</small>
+        </li>
+      </ol>
+      ${foot('enable','연결 승인')}`);
+  }
+  function connectionReviewDialog() {
+    const prompt = typeof PROMPTS === 'undefined' ? {} : PROMPTS.duet || {};
+    show('review','듀엣 호출 확인',`
+      <ol class="au-setup">
+        <li>
+          <h3>새 요청 한 건으로 시험</h3>
+          <p>루틴에 조회 시험 문구를 적용한 뒤, 듀엣을 새 자동 업무에 배정하거나 토론에서 듀엣 차례를 만드세요.</p>
+          ${snapshot?.policy?.enabled === false ? '<p class="au-alert">시험 전에 이음의 <b>운영 설정 → 자동 점검 사용</b>을 켜세요.</p>' : ''}
+          <div class="au-actions">${routinesLink()}${copySetupText('au-duet-review-prompt', prompt.routineCheck, '조회 시험 문구 복사')}</div>
+        </li>
+        <li>
+          <h3>실행 기록 확인</h3>
+          <p>이음의 외부 앱 호출에서 <b>접수</b>가 늘었는지 보고, Claude Code의 루틴 실행 기록에서 <b>duet 역할과 통합 조회 성공</b>을 확인하세요.</p>
+        </li>
+        <li>
+          <h3>업무 지침 적용</h3>
+          <p>시험이 성공하면 같은 루틴의 지침을 실제 업무 처리 문구로 바꾸세요.</p>
+          ${copySetupText('au-duet-work-prompt', prompt.routineWork, '업무 처리 문구 복사')}
+        </li>
+      </ol>
+      <div class="au-actions au-foot">${action('닫기','close','','primary')}</div>`);
   }
   function confirmDisconnect() {
     show('disconnect','듀엣 호출을 해제할까요?',`<p>이음의 새 루틴 호출을 중단합니다. 기존 업무 연결과 앱 예약, 이미 접수된 실행은 유지됩니다.</p>
@@ -274,19 +328,31 @@ var autonomy = (() => {
     return { action:'policy', policy, confirm:true };
   }
   function connectionBody() {
-    const input = $('#au-url'), secret = $('#au-token');
-    if (!$('#au-approved')?.checked) {
-      error('추가 사용 설정을 확인하고 루틴 호출에 동의하세요.');
+    const urlField = $('#au-url'), tokenField = $('#au-token'), approval = $('#au-approved');
+    const url = urlField.value.trim(), token = tokenField.value.trim();
+    const issues = [
+      [urlField, '#au-url-error', /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_[A-Za-z0-9_-]{8,128}\/fire$/.test(url)
+        ? '' : 'Fire URL을 확인하세요. Claude Code 루틴에서 발급한 /fire 주소 전체를 붙여 넣으세요.'],
+      [tokenField, '#au-token-error', /^sk-ant-oat01-[A-Za-z0-9_-]{16,512}$/.test(token)
+        ? '' : '같은 루틴의 API Token을 붙여 넣으세요.'],
+      [approval, '#au-approval-error', approval.checked
+        ? '' : '유료 추가 사용 설정을 확인하고 호출을 허용하세요.'],
+    ];
+    for (const [field, id, message] of issues) {
+      field.setAttribute('aria-invalid', String(!!message));
+      const feedback = $(id);
+      feedback.textContent = message;
+      feedback.hidden = !message;
+    }
+    const invalid = issues.find(([, , message]) => message);
+    if (invalid) {
+      invalid[0].focus();
       return;
     }
-    const url = input.value.trim(), token = secret.value.trim();
-    input.value = secret.value = '';
-    $('#au-approved').checked = false;
-    if (!/^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_[A-Za-z0-9_-]{8,128}\/fire$/.test(url) ||
-        !/^sk-ant-oat01-[A-Za-z0-9_-]{16,512}$/.test(token)) {
-      error('Claude Code에서 발급한 트리거 URL과 해당 루틴 전용 토큰을 확인하세요.');
-      return;
-    }
+    // Keep both values while correcting the form. Clear them before any
+    // network request and let the dialog lifecycle dispose of their fields.
+    urlField.value = tokenField.value = '';
+    approval.checked = false;
     return { action:'claude', op:'connect', url, token, confirm:true };
   }
   async function commit(view,body) {
@@ -317,6 +383,7 @@ var autonomy = (() => {
       if (pending===view) pending = null;
     }
     await enter();
+    if (body.action === 'claude' && body.op === 'connect' && active() && !modal.open) connectionReviewDialog();
   }
   async function click(button) {
     if (!allowed() || pending) return;
@@ -365,6 +432,7 @@ var autonomy = (() => {
     if (op==='settings') return policyDialog(snapshot.policy);
     if (op==='run') return runDialog(snapshot.policy);
     if (op==='connect' && snapshot.claude?.ready && !snapshot.claude.connected) return connectionDialog();
+    if (op==='review' && snapshot.claude?.connected) return connectionReviewDialog();
     if (op==='disconnect' && snapshot.claude?.connected) return confirmDisconnect();
   }
   async function openDuet() {
@@ -375,6 +443,7 @@ var autonomy = (() => {
     }
     await enter();
     if (!active() || !expanded || modal.open) return;
+    if (!issue && snapshot?.claude?.ready && !snapshot.claude.connected) return connectionDialog();
     const node = $('#au-duet') || $('#au-panel [data-auto="toggle"]');
     node?.focus({preventScroll:true});
     node?.scrollIntoView({block:'center'});
