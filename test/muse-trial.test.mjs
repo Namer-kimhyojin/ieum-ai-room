@@ -516,6 +516,7 @@ test('Muse work DCR reads assigned tasks only and permits reviewed automatic sub
     'ieum_skill',
     'ieum_status',
     'ieum_submit',
+    'ieum_thread',
   ]);
   function actor(token, endpoint) {
     return async (name, args = {}, reject = false) => {

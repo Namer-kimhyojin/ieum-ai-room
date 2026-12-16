@@ -1,0 +1,445 @@
+// Isolated D1 + injected callback transport. Never contact a live receiver.
+import assert from 'node:assert/strict';
+import { createHmac, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { compileFunction } from 'node:vm';
+import { fixture, owner, other, account, origin, worker } from './project-fixture.mjs';
+
+const source = (file) => readFileSync('worker/' + file + '.js', 'utf8');
+const create = compileFunction(
+  source('index').split('const cookie =')[0] +
+    '\n' +
+    ['workflow', 'drive', 'mcp-events'].map(source).join('\n') +
+    '\nreturn {mcpEventsRpc,deliverDotsEvents,dotsSubscriptionSummary,revokeDotsSubscriptions};',
+  ['fetch', 'oauthIssuer', 'pendingDotsEvents', 'Date'],
+);
+const makeSecret = () => 'whsec_' + randomBytes(32).toString('base64');
+const trustedURL = 'https://chatgpt.com/example/mcp-events/synthetic-callback';
+const sender = { owner, role: 'dots', channel: 'ChatGPT' };
+const name = 'ieum.attention';
+const auth = { owner, role: 'dots', channel: 'MCP', binding: 'b'.repeat(64) };
+const signature = (key, req) =>
+  'v1,' +
+  createHmac('sha256', Buffer.from(key.slice(6), 'base64'))
+    .update([req.headers['webhook-id'], req.headers['webhook-timestamp'], req.body].join('.'))
+    .digest('base64');
+
+function setup(t) {
+  const f = fixture(t);
+  f.env.GOOGLE_DRIVE_TOKEN_KEY = randomBytes(32).toString('hex');
+  const dt = { now: Math.floor(Date.now() / 1000), requests: [], queue: [], status: 200, echo: true };
+  const secret = makeSecret();
+  const delivery = { mode: 'webhook', url: trustedURL, secret };
+  const params = { name, arguments: {}, delivery };
+  const transport = async (url, opts) => {
+    const event = JSON.parse(opts.body);
+    dt.requests.push({ ...opts, url, event });
+    if (event.type === 'verification' && dt.onverify) await dt.onverify();
+    if (event.type === 'verification')
+      return Response.json({ challenge: dt.echo ? event.challenge : 'invalid' });
+    return new Response(null, { status: dt.status });
+  };
+  const api = create(
+    transport,
+    'https://ieum.example.invalid',
+    async (db, id) => (id === owner ? dt.queue : []),
+    class extends Date {
+      static now() {
+        return dt.now * 1000;
+      }
+    },
+  );
+  const rpc = (method, p = params, user = sender) =>
+    api.mcpEventsRpc(f.env, user, { method: 'events/' + method, params: p });
+  const subscribe = (args = {}, user = sender) => rpc('subscribe', { ...params, ...args }, user);
+  const unsubscribe = (args = {}, user = sender) =>
+    rpc('unsubscribe', { name, arguments: args, delivery: { mode: 'webhook', url: trustedURL } }, user);
+  const pump = () => api.deliverDotsEvents(f.env, owner);
+  const summary = () => api.dotsSubscriptionSummary(f.env.DB, owner);
+  const job = (id, options = {}) =>
+    f.sql
+      .prepare(
+        `INSERT INTO ieum_job(id,owner,title,source,request_id,created_at,roles,flow)
+    VALUES(?,?,'PRIVATE TEXT','NO DISCLOSURE',?,?,?,?)`,
+      )
+      .run(
+        id,
+        options.owner ?? owner,
+        crypto.randomUUID(),
+        dt.now,
+        JSON.stringify(options.roles || ['dots']),
+        options.flow ? JSON.stringify(options.flow) : null,
+      );
+  const item = (event_id, extras = {}) => {
+    const event = { event_id, at: dt.now, kind: 'job', id: 1, scope: 'job', secret, ...extras };
+    f.sql
+      .prepare(
+        `INSERT INTO ieum_attention(owner,event_id,role,scope,item_id,kind,ref,at)
+      VALUES(?,?,'dots',?,?,?,?,?)`,
+      )
+      .run(owner, event_id, event.scope, event.id, event.kind, event.ref ?? null, event.at);
+    dt.queue.push(event);
+  };
+  return { f, dt, subscribe, unsubscribe, params, delivery, secret, pump, summary, job, item, rpc, api };
+}
+
+test('MCP Events · discovery, verified signed refresh, encryption, expiry and account scoping', async (t) => {
+  const { f, dt, subscribe, unsubscribe, params, delivery, secret, pump, summary, job, item, rpc } = setup(t);
+  assert.equal((await rpc('list')).result.events[0].name, name);
+  for (const invalid of [
+    { ...sender, role: 'muse' },
+    { ...sender, channel: '웹 MCP' },
+    auth,
+    { ...sender, trial: true },
+  ]) {
+    assert.ok((await rpc('list', {}, invalid)).error);
+    assert.ok((await subscribe({}, invalid)).error);
+  }
+  job(1);
+  job(2, { owner: other });
+  job(3, { roles: ['duet'] });
+  job(4, { flow: { active: 'duet' } });
+  for (const args of [
+    { id: 1 },
+    { scope: 'job', id: -1 },
+    { scope: 'unrecognized' },
+    { scope: 'job', id: 2 },
+    { scope: 'job', id: 3 },
+    { scope: 'job', id: 4 },
+    { scope: 'debate', id: 1 },
+    { role: 'duet' },
+  ]) {
+    assert.ok((await subscribe({ arguments: args })).error);
+  }
+  assert.equal(dt.requests.length, 0);
+  const args = { scope: 'job', id: 1 };
+  const first = await subscribe({ arguments: args, ttlMs: 120000 });
+  assert.ok(first.result?.id);
+  assert.equal(first.result.refreshBefore, new Date((dt.now + 120) * 1000).toISOString());
+  assert.equal(first.result.cursor, null);
+  const challenge = dt.requests[0];
+  assert.equal(challenge.redirect, 'manual');
+  assert.equal(challenge.credentials, 'omit');
+  assert.deepEqual(Object.keys(challenge.event).sort(), ['challenge', 'type']);
+  assert.equal(challenge.headers['webhook-signature'], signature(secret, challenge));
+  assert.equal(challenge.headers['X-MCP-Subscription-Id'], first.result.id);
+  assert.equal(
+    (await subscribe({ arguments: { id: 1, scope: 'job' }, ttlMs: 120000 })).result.id,
+    first.result.id,
+  );
+  assert.equal(dt.requests.length, 1);
+  assert.equal((await summary()).active, 1);
+  const row = f.sql.prepare('SELECT * FROM ieum_dots_subscription').get();
+  for (const s of [secret, delivery.url])
+    assert.ok(!JSON.stringify([row, first, await summary()]).includes(s));
+  const replacement = makeSecret();
+  assert.equal(
+    (await subscribe({ arguments: args, delivery: { ...delivery, secret: replacement }, ttlMs: 120000 }))
+      .result.id,
+    first.result.id,
+  );
+  assert.equal(dt.requests.length, 2);
+  assert.notEqual(dt.requests[0].event.challenge, dt.requests[1].event.challenge);
+  const unrelated = { ...sender, owner: other };
+  assert.deepEqual((await unsubscribe(args, unrelated)).result, {});
+  assert.equal((await summary()).active, 1);
+  item('first');
+  item('wrong', { id: 3 });
+  item('stale', { at: dt.now - 1200 });
+  item('handled');
+  f.sql.prepare("UPDATE ieum_attention SET done=? WHERE event_id='handled'").run(dt.now);
+  await Promise.all([pump(), pump()]);
+  assert.equal(dt.requests.length, 3);
+  const req = dt.requests.at(-1);
+  assert.equal(
+    req.headers['webhook-signature'],
+    [signature(replacement, req), signature(secret, req)].join(' '),
+  );
+  assert.equal(req.headers['webhook-id'], req.event.eventId);
+  assert.equal(req.event.name, params.name);
+  assert.deepEqual(req.event.data, { scope: 'job', id: 1, kind: 'job', ref: null });
+  assert.equal(req.event.cursor, null);
+  assert.doesNotMatch(req.body, /PRIVATE|DISCLOSURE|secret|whsec_|synthetic-callback/);
+  dt.now += 121;
+  item('expired');
+  await pump();
+  assert.equal((await summary()).active, 0);
+  assert.equal(dt.requests.length, 3);
+  for (let i = 0; i < 2; i++) assert.deepEqual((await unsubscribe(args)).result, {});
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ieum_dots_delivery').get().n, 0);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ieum_dots_subscription').get().n, 0);
+});
+
+test('MCP Events · deny untrusted URLs, empty storage keys, invalid input and failed verification', async (t) => {
+  const { f, dt, subscribe, delivery, summary, rpc } = setup(t);
+  delete f.env.GOOGLE_DRIVE_TOKEN_KEY;
+  assert.deepEqual((await rpc('list')).result.events, []);
+  assert.ok((await subscribe()).error);
+  f.env.IEUM_EVENTS_KEY = randomBytes(32).toString('hex');
+  for (const url of [
+    'http://chatgpt.com/x',
+    'https://chatgpt.com.invalid/x',
+    'https://chatgpt.com:8000/x',
+    'https://chatgpt.com@invalid.example/y',
+    'https://localhost/x',
+    'https://127.0.0.1/x',
+    'https://[::1]/',
+    'https://chatgpt.com/a#x',
+  ]) {
+    assert.equal((await subscribe({ delivery: { ...delivery, url } })).error.code, -32015);
+  }
+  for (const arg of [
+    { delivery: { ...delivery, secret: 'whsec_AA==' } },
+    { name: 'bad' },
+    { delivery: { ...delivery, mode: 'poll' } },
+    { cursor: 'unsupported' },
+    { ttlMs: -1 },
+  ]) {
+    assert.equal((await subscribe(arg)).error.code, -32602);
+  }
+  assert.equal(dt.requests.length, 0);
+  dt.echo = false;
+  assert.equal((await subscribe()).error.code, -32015);
+  assert.equal((await summary()).active, 0);
+  dt.echo = true;
+  assert.ok((await subscribe()).result.id);
+  assert.equal((await summary()).active, 1);
+});
+
+test('MCP Events · bounded exponential retry, stable IDs, permanent failures and owner cancellation', async (t) => {
+  const { dt, subscribe, job, item, pump, summary, api, f } = setup(t);
+  job(1);
+  await subscribe();
+  dt.status = 503;
+  item('temporary');
+  await pump();
+  await pump();
+  assert.equal(dt.requests.length, 2);
+  assert.equal((await summary()).pending, 1);
+  const req = dt.requests.at(-1);
+  for (const delay of [30, 60, 120]) {
+    dt.now += delay;
+    await pump();
+    assert.equal(dt.requests.at(-1).event.eventId, req.event.eventId);
+    assert.notEqual(dt.requests.at(-1).headers['webhook-signature'], req.headers['webhook-signature']);
+  }
+  dt.now += 400;
+  await pump();
+  assert.equal(dt.requests.length, 5);
+  assert.equal((await summary()).failed, 1);
+  for (const code of [413, 302, 410]) {
+    const before = dt.requests.length;
+    dt.status = code;
+    item('permanent-' + code);
+    await pump();
+    dt.now += 120;
+    await pump();
+    assert.equal(dt.requests.length, before + 1);
+  }
+  assert.equal((await summary()).active, 0);
+  dt.status = 200;
+  await subscribe();
+  await api.revokeDotsSubscriptions(f.env.DB, owner);
+  item('canceled');
+  const before = dt.requests.length;
+  await pump();
+  assert.equal(dt.requests.length, before);
+});
+
+test('MCP Events · Dots key rotation, assignment changes and ciphertext integrity stop delivery', async (t) => {
+  const { dt, subscribe, job, item, pump, summary, f } = setup(t);
+  job(1);
+  f.sql.prepare("INSERT INTO ieum_link(owner,role,mcp_hash) VALUES(?,'dots',?)").run(owner, auth.binding);
+  assert.ok((await subscribe({}, auth)).result?.id);
+  item('new');
+  await pump();
+  assert.equal((await summary()).accepted, 1);
+  f.sql.prepare("UPDATE ieum_link SET mcp_hash=NULL WHERE role='dots'").run();
+  item('revoked');
+  await pump();
+  assert.equal(dt.requests.length, 2);
+  assert.equal((await summary()).active, 0);
+  await subscribe();
+  f.sql.prepare("UPDATE ieum_job SET roles='[]'").run();
+  await pump();
+  assert.equal(dt.requests.length, 3);
+  f.sql.prepare('UPDATE ieum_job SET roles=?').run(JSON.stringify(['dots']));
+  f.sql.prepare("UPDATE ieum_dots_subscription SET box='malformed'").run();
+  dt.queue.shift();
+  await pump();
+  assert.equal(dt.requests.length, 3);
+});
+
+// End-to-end JSON-RPC against the bundled worker, including the key-bound
+// bridge and account connection. Transport remains strictly in memory.
+test('MCP Events · actual account and Dots bridge advertise, subscribe and unsubscribe independently', async (t) => {
+  const f = fixture(t),
+    cb = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    cb.push({ url, body });
+    return Response.json({ challenge: body.challenge });
+  });
+  const rpc =
+    (path, credentials) =>
+    (method, params = {}) =>
+      f.api(path, { jsonrpc: '2.0', id: 1, method, params }, credentials);
+  const account = rpc('/mcp');
+  assert.equal((await account('initialize')).result.capabilities.events, undefined);
+  f.env.IEUM_EVENTS_KEY = randomBytes(32).toString('hex');
+  const role = async (name) =>
+    rpc('/bridge', { 'x-ieum-key': (await f.api('/api/key', { role: name })).key });
+  const duet = await role('duet'),
+    dots = await role('dots'),
+    browser = rpc('/role-api/rpc', await f.browser('dots'));
+  const delivery = { mode: 'webhook', url: trustedURL, secret: makeSecret() };
+  const room = await f.api('/api/debate', {
+    action: 'create',
+    consent: true,
+    title: '가상 토론',
+    goal: '가상 이벤트 확인',
+    participants: ['pickle', 'dots'],
+    request_id: crypto.randomUUID(),
+  });
+  const params = { name, arguments: { scope: 'debate', id: room.id }, delivery };
+  for (const client of [browser, duet]) {
+    assert.equal((await client('initialize')).result.capabilities.events, undefined);
+    assert.ok((await client('events/subscribe', params)).error);
+  }
+  assert.equal(cb.length, 0);
+  const ids = [];
+  for (const client of [account, dots]) {
+    for (const method of ['initialize', 'server/discover'])
+      assert.deepEqual((await client(method)).result.capabilities.events, {});
+    const list = await client('events/list');
+    assert.equal(list.result.events[0].name, name);
+    const s = await client('events/subscribe', params);
+    assert.ok(s.result?.id);
+    ids.push(s.result.id);
+    assert.ok(!JSON.stringify(s).includes(delivery.secret));
+  }
+  assert.notEqual(...ids);
+  assert.equal(cb.filter((c) => c.body.type === 'verification').length, 2);
+  const status = async () =>
+    JSON.parse(
+      (await account('tools/call', { name: 'ieum_setup', arguments: { role: 'dots' } })).result.content[0]
+        .text,
+    );
+  const stats = await status();
+  assert.equal(stats.live.subscriptions.active, 2);
+  assert.ok(!JSON.stringify(stats).includes(delivery.url));
+  await f.api('/api/keyoff', { role: 'dots' });
+  assert.equal((await status()).live.subscriptions.active, 1);
+  assert.deepEqual((await account('events/unsubscribe', params)).result, {});
+  assert.equal((await status()).live.subscriptions.active, 0);
+});
+
+test('MCP Events · cancel during refresh, maximum subscriptions and bounded burst handling', async (t) => {
+  const { dt, delivery, subscribe, unsubscribe, summary, job, item, pump, api, f } = setup(t);
+  const race = await subscribe();
+  assert.ok(race.result.id);
+  dt.onverify = async () => {
+    await unsubscribe();
+  };
+  assert.ok((await subscribe({ delivery: { ...delivery, secret: makeSecret() } })).error);
+  assert.equal((await summary()).active, 0);
+  delete dt.onverify;
+  for (let i = 0; i < 8; i++) {
+    const result = await subscribe({ delivery: { ...delivery, url: trustedURL + '-' + i } });
+    assert.ok(result.result.id);
+  }
+  const before = dt.requests.length;
+  assert.ok((await subscribe()).error);
+  assert.equal(dt.requests.length, before);
+  assert.equal((await summary()).active, 8);
+  job(1);
+  item('burst');
+  await pump();
+  assert.equal((await summary()).accepted, 4);
+  await pump();
+  assert.equal((await summary()).accepted, 8);
+  await api.revokeDotsSubscriptions(f.env.DB, owner);
+  assert.equal((await summary()).active, 0);
+});
+
+test('MCP Events · real job mutation notifies assigned Dots only, no duplicate or cross-account notification', async (t) => {
+  const f = fixture(t);
+  f.env.IEUM_EVENTS_KEY = randomBytes(32).toString('hex');
+  const secret = makeSecret(),
+    deliveries = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    const event = JSON.parse(opts.body);
+    if (event.type === 'verification') return Response.json({ challenge: event.challenge });
+    deliveries.push({ url, ...opts, event });
+    return new Response(null, { status: 202 });
+  });
+  async function post(path, data, who = owner) {
+    const body = JSON.stringify(data),
+      wait = [];
+    const request = new Request(origin + path, {
+      method: 'POST',
+      body,
+      headers: {
+        ...account(who),
+        Origin: origin,
+        'Content-Type': 'application/json',
+        'Content-Length': String(Buffer.byteLength(body)),
+      },
+    });
+    const response = await worker.fetch(request, f.env, { waitUntil: (promise) => wait.push(promise) });
+    assert.equal(response.status, 200, path);
+    await Promise.all(wait);
+    return response.json();
+  }
+  const subscribe = await post('/mcp', {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'events/subscribe',
+    params: {
+      name,
+      arguments: { scope: 'job' },
+      delivery: { mode: 'webhook', url: trustedURL, secret },
+    },
+  });
+  assert.ok(subscribe.result.id);
+  const job = {
+    title: '비공개 제목',
+    source: '비공개 원문',
+    request_id: crypto.randomUUID(),
+    roles: ['dots'],
+    workflow: 'sequential',
+  };
+  await post('/api/jobs', job, other);
+  await post('/api/jobs', { ...job, request_id: crypto.randomUUID(), roles: ['duet'] });
+  await post('/api/debate', {
+    action: 'create',
+    consent: true,
+    title: '참여 토론',
+    goal: '종류 필터 확인',
+    participants: ['pickle', 'dots'],
+    request_id: crypto.randomUUID(),
+  });
+  assert.equal(deliveries.length, 0);
+  const { id } = await post('/api/jobs', job);
+  assert.equal(deliveries.length, 1);
+  const req = deliveries[0];
+  assert.equal(req.url, trustedURL);
+  assert.equal(req.headers['webhook-signature'], signature(secret, req));
+  assert.equal(req.headers['X-MCP-Subscription-Id'], subscribe.result.id);
+  assert.deepEqual(req.event.data, { kind: 'job', id, scope: 'job', ref: null });
+  assert.doesNotMatch(req.body, /비공개|원문|역할|example|secret/);
+  await post('/api/jobs', job);
+  await post('/api/live', { action: 'recover' });
+  assert.equal(deliveries.length, 1);
+  const board = await post('/api/live', { action: 'overview' });
+  assert.equal(board.dots.accepted, 1);
+  assert.equal(board.dots.pending, 0);
+  assert.equal(
+    board.events.filter((e) => e.role === 'dots' && e.scope === 'job' && e.id === id && !e.done).length,
+    1,
+  );
+  await post('/api/live', { action: 'unsubscribe', confirm: true });
+  await post('/api/jobs', { ...job, request_id: crypto.randomUUID() });
+  assert.equal(deliveries.length, 1);
+});

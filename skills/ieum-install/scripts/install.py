@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 KIND = 'ieum-personal/v1'
-VERSION = '1.6.2'
+VERSION = '1.7.0'
 ROLES = ('pickle', 'duet', 'muse', 'dots')
 SOURCE_SHA256 = '__SOURCE_SHA256__'
 HOME = Path(__file__).resolve().parents[1]
@@ -37,7 +37,7 @@ def dump(data):
 
 def run(argv, root=None, env=None, label=None):
     result = subprocess.run(argv, cwd=root, env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, timeout=180)
+                            stderr=subprocess.PIPE, text=True, timeout=480 if '--test' in argv else 180)
     check(result.returncode == 0, label or 'Command failed: ' + argv[0])
     return result.stdout.strip()
 
@@ -63,6 +63,8 @@ def source():
               'Invalid application source')
     check({'worker/index.js', 'scripts/build.mjs', 'worker/oauth.js', 'scripts/materials.py',
            'worker/coordination.js', 'test/coordination.test.mjs',
+           'worker/live.js','worker/recovery.js','worker/guidance.js','worker/mcp-events.js','worker/thread.js',
+           'ui/automation.js','ui/live.js','ui/pulse.js','test/automation-recovery.test.mjs','test/guidance.test.mjs',
            'worker/files.js', 'worker/extract.js', 'worker/drive.js',
            'worker/projects.js','worker/steps.js','shared/plan.js','shared/documents.js',
            'ui/compose.js','ui/compose.css','shared/compose.js','shared/notice.js','shared/hangul.js','shared/presentation.js','shared/poster.js','shared/pilot.mjs','ui/pilot.js','test/projects.test.mjs',
@@ -71,7 +73,8 @@ def source():
            'ui/prompts.json', 'shared/guide.json', 'skills/ieum/SKILL.md'}.issubset(tree),
           'Application template incomplete')
     check(json.loads(tree['package.json'])['version'] == VERSION, 'Unexpected installation package version')
-    check({'drizzle/0010_shared_files.sql', 'drizzle/0011_project_revisions.sql'}.issubset(tree)
+    check({'drizzle/0010_shared_files.sql', 'drizzle/0011_project_revisions.sql',
+           'drizzle/0018_live_collaboration.sql','drizzle/0019_guidance_delivery.sql','drizzle/0020_automation_windows.sql'}.issubset(tree)
           and len([x for x in tree if x.endswith('.sql')]) >= 12,
           'Missing schema migrations')
     return tree, hashlib.sha256(raw).hexdigest()

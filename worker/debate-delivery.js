@@ -1,6 +1,5 @@
-// Keep just the latest successful response for each participant, on the file
-// itself. Revoking a file also removes its records. Lists and empty previews
-// give no indication that a client has requested any bytes.
+// Keep a bounded receipt per participant on the file itself. Revoking a
+// file also removes its records. Lists and empty previews do not count.
 async function debateVisibleFiles(env, user, id) {
   if (user.role !== 'owner') return debateFileList(env, user.owner, id);
   const rows = await all(
@@ -20,8 +19,7 @@ async function debateDelivery(env, user, room, a) {
   const result = await debateFileAction(env, user, room, a);
   if (
     user.role === 'duet' &&
-    room.status === 'open' &&
-    room.turn === 'duet' &&
+    ['open', 'report'].includes(room.status) &&
     ((a.action === 'file_image' && result.image) || (a.action === 'file_text' && result.text))
   ) {
     // A slow object read may race a file removal, pause or turn change.
@@ -61,15 +59,65 @@ async function recordDebateDelivery(env, user, room, a, result) {
     partial: kind !== 'image' && (!!a.offset || result.next_offset != null),
   };
   try {
+    const file = result.file;
+    const start = kind === 'image' ? 0 : (a.offset ?? 0);
+    const end =
+      kind === 'image'
+        ? file.size
+        : kind === 'text'
+          ? start + Array.from(result.text).length
+          : start + atob(result.data).length;
+    if (user.role === 'duet') {
+      // Only count contiguous responses of a single suitable representation.
+      // A partial read cannot erase a prior, completed delivery. A final range
+      // alone or a raw download of a displayable PNG cannot count as review.
+      const required =
+        file.read_args?.action === 'file_text' && file.notice ? 'file_read' : file.read_args?.action;
+      const matches = a.action === required;
+      const sent = "coalesce(json_extract(f.deliveries,'$.duet.contiguous'),0)";
+      await run(
+        env.DB,
+        `UPDATE ieum_debate_file AS f
+          SET deliveries=json_set(COALESCE(f.deliveries,'{}'),'$.duet',json_set(json(?),
+            '$.contiguous',CASE WHEN ?=1 AND ${sent}>=? THEN max(${sent},?) ELSE ${sent} END,
+            '$.full_delivery',(${duetDelivered} OR (?=1 AND ${sent}>=?))))
+          WHERE owner=? AND debate_id=? AND file_id=? AND object_key IS NOT NULL AND drive_url IS NULL`,
+        JSON.stringify(record),
+        Number(matches),
+        start,
+        end,
+        Number(matches && result.next_offset == null),
+        start,
+        user.owner,
+        room.id,
+        file.file_id,
+      );
+      return;
+    }
+    // The last response may itself be a range even after a complete transfer.
+    // Keep byte offsets and Unicode character offsets separate. Only a range
+    // touching the known prefix can extend it. Use one atomic update so another
+    // participant's progress cannot be lost, and honour old unsplit receipts.
+    // Both path segments are server-defined enumerations, never file content.
+    const path = '$.' + user.role;
+    const sent = `coalesce(json_extract(f.deliveries,'${path}.contiguous.${kind}'),0)`;
     await run(
       env.DB,
-      `UPDATE ieum_debate_file SET deliveries=json_set(COALESCE(deliveries,'{}'),?,json(?))
-       WHERE owner=? AND debate_id=? AND file_id=? AND object_key IS NOT NULL AND drive_url IS NULL`,
-      '$.' + user.role,
+      `UPDATE ieum_debate_file AS f
+        SET deliveries=json_set(COALESCE(f.deliveries,'{}'),'${path}',json_set(json(?),
+          '$.contiguous',json_set(COALESCE(json_extract(f.deliveries,'${path}.contiguous'),'{}'),
+            '$.${kind}',CASE WHEN ${sent}>=? THEN max(${sent},?) ELSE ${sent} END),
+          '$.full_delivery',(COALESCE(json_extract(f.deliveries,'${path}.full_delivery'),
+            json_extract(f.deliveries,'${path}.partial')=0,0) OR (?=1 AND ${sent}>=?))))
+        WHERE owner=? AND debate_id=? AND file_id=? AND object_key IS NOT NULL AND drive_url IS NULL`,
       JSON.stringify(record),
+      start,
+      end,
+      Number(result.next_offset == null),
+      start,
       user.owner,
       room.id,
-      result.file.file_id,
+      file.file_id,
     );
   } catch {
     console.warn('Could not record the debate file response');

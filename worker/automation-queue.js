@@ -26,7 +26,7 @@ async function automationQueue(db, user) {
       AND (json_extract(j.flow,'$.blocked')=0 OR json_extract(j.flow,'$.retry_at')<=?)))`;
   const debateScope = admin
     ? ''
-    : `AND instr(participants,?)>0 ${lead ? '' : "AND turn=? AND status IN ('open','report')"}`;
+    : `AND instr(participants,?)>0 ${lead ? '' : "AND status IN ('open','report') AND (turn=? OR EXISTS (SELECT 1 FROM json_each(body,'$.room.pending') WHERE value=?))"}`;
   const [jobs, debates] = await Promise.all([
     all(
       db,
@@ -49,6 +49,7 @@ async function automationQueue(db, user) {
     all(
       db,
       `SELECT s.id,s.status,s.turn,s.updated,json_extract(d.body,'$.room.title') AS title,
+      json_extract(d.body,'$.room.pending') AS pending,
       ${lead ? "json_extract(d.body,'$.room.job_id')" : 'NULL'} AS job_id
       FROM (SELECT id,status,turn,updated FROM ieum_debate WHERE owner=? ${debateScope}
         ORDER BY status IN ('final','stopped'),updated DESC,id DESC LIMIT ?) s
@@ -56,7 +57,7 @@ async function automationQueue(db, user) {
       ${admin ? '' : "WHERE EXISTS (SELECT 1 FROM json_each(d.body,'$.room.participants') a WHERE a.value=?)"}
       ORDER BY s.status IN ('final','stopped'),s.updated DESC,s.id DESC`,
       owner,
-      ...(admin ? [] : [JSON.stringify(role), ...(lead ? [] : [role])]),
+      ...(admin ? [] : [JSON.stringify(role), ...(lead ? [] : [role, role])]),
       limit + 1,
       owner,
       ...(admin ? [] : [role]),
@@ -110,7 +111,8 @@ async function automationQueue(db, user) {
     let status = d.status;
     if (status === 'open') status = role === 'pickle' && d.turn !== role ? 'waiting' : 'ready';
     else if (status === 'report') status = 'finalize';
-    const actors = status === 'paused' ? ['owner'] : d.turn ? [d.turn] : [];
+    const floor = d.pending ? JSON.parse(d.pending) : d.turn ? [d.turn] : [];
+    const actors = status === 'paused' ? ['owner'] : lead ? floor : floor.filter((r) => r === role);
     return {
       type: 'debate',
       id: d.id,

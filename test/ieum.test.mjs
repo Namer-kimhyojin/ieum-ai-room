@@ -122,6 +122,7 @@ test('public interfaces and separate account workspaces', async () => {
     'ieum_review',
     'ieum_setup',
     'ieum_submit_dots',
+    'ieum_thread_dots',
   ]);
   assert.ok((await mcp('ieum_setup', { role: 'pickle' })).content[0].text.includes('연습 01'));
   await call('/api/jobs', job, 'a');
@@ -812,7 +813,7 @@ test('external MCP discovery keeps keys out of job data, browser state, and the 
   assert.ok(initialized.instructions.trim());
   assert.deepEqual(
     (await invoke('tools/list')).tools.map((x) => x.name).sort(),
-    ['ieum_checkin', 'ieum_debate', 'ieum_files', 'ieum_get', 'ieum_list', 'ieum_next', 'ieum_project', 'ieum_read', 'ieum_skill', 'ieum_status', 'ieum_submit'],
+    ['ieum_checkin', 'ieum_debate', 'ieum_files', 'ieum_get', 'ieum_list', 'ieum_next', 'ieum_project', 'ieum_read', 'ieum_skill', 'ieum_status', 'ieum_submit', 'ieum_thread'],
   );
   const text = JSON.stringify([
     await call('/api/connections', {}, 'a'),
@@ -871,7 +872,8 @@ test('account Dots calls report successful reads and submissions by owner indepe
   assert.ok((await mcp('ieum_next_dots', {}, null)).isError);
   assert.equal(await account(), null);
   const empty = await mcp('ieum_next_dots');
-  const { skill, ...queue } = JSON.parse(empty.content[0].text);
+  const { skill, automation_hint, ...queue } = JSON.parse(empty.content[0].text);
+  assert.match(automation_hint, /ieum_checkin_dots/);
   assertSkill(skill, 'dots');
   assert.deepEqual(queue, { role: 'dots', job: null });
   const read = await account();

@@ -4,7 +4,7 @@ const personalSite = typeof PERSONAL_INSTALL !== 'undefined' && PERSONAL_INSTALL
 const agentView = location.pathname === '/agent';
 const roomLogin =
   '/signin-with-chatgpt?return_to=' +
-  encodeURIComponent('/room' + (['#agents', '#compose', '#debate', '#automation'].includes(location.hash) ? location.hash : ''));
+  encodeURIComponent('/room' + (['#agents', '#compose', '#debate', '#automation', '#live'].includes(location.hash) ? location.hash : ''));
 
 const $ = (sel) => document.querySelector(sel);
 const root = $('#root'),
@@ -19,6 +19,7 @@ const h = (value) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
 const paths = {
+  pulse: '<path d="M2 12h5l3-8 4 16 3-8h5"/>',
   logo: '<path d="M14 6H9a6 6 0 0 0 0 12h1m0-6h4m0-6h1a6 6 0 1 1 0 12h-5" stroke-width="3.6"/><path d="M9 12h6" stroke-width="3.6"/>',
   chat: '<path d="M20 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3v4l6-4h7a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1ZM7 9h10M7 13h6"/>',
   box: '<path d="m3 13 3-9h12l3 9v7H3Z M3 13h5l2 3h4l2-3h5"/>',
@@ -387,6 +388,8 @@ function workspaceHeaders() {
 }
 let lockedDraft = null;
 function resetDebate() {
+  if (typeof livePulse !== 'undefined') livePulse.reset();
+  if (typeof liveHub !== 'undefined') liveHub.reset();
   if (typeof automationCenter !== 'undefined') automationCenter.reset();
   if (typeof debateReport !== 'undefined') debateReport.reset();
   if (typeof monitorEdits !== 'undefined') monitorEdits.clear();
@@ -599,6 +602,7 @@ async function load() {
   if (typeof resumeDriveDebate !== 'undefined' && resumeDriveDebate) return resumeDriveSource();
   if (mode === 'debate') await discussion.enter();
   if (mode === 'automation') await automationCenter.enter();
+  if (mode === 'live') await liveHub.enter();
 }
 // Refresh an open board only when its data changed. This makes no requests to an AI provider.
 async function syncOpenBoard() {
@@ -703,7 +707,8 @@ function render() {
     brand +
     '<nav>' +
     tab('jobs', '업무함', 'box') +
-    (DEMO ? '' : tab('debate', 'AI 토론방', 'chat') + tab('compose', '문서 제작', 'paper') + tab('automation', '자동화', 'time')) +
+    (DEMO ? '' : tab('debate', 'AI 토론방', 'chat') + tab('compose', '문서 제작', 'paper') + tab('automation', '자동화', 'time') +
+      tab('live', '실시간 협업<span class="live-count" id="live-count" hidden></span>', 'pulse')) +
     (isOwner()
       ? tab('agents', '연결 관리', 'link') + '<a href="/guide" class="nav guide-link">사용 안내</a>'
       : '') +
@@ -718,7 +723,9 @@ function render() {
       : action('', 'leave', 'leave', 'icon', 'aria-label="로그아웃" title="로그아웃"')) +
     '</div></div></header>' +
     '<main class="wrap">' +
-    (mode === 'automation'
+    (mode === 'live'
+      ? liveHub.page()
+      : mode === 'automation'
       ? automationCenter.page()
       : mode === 'debate'
       ? discussion.page()
@@ -743,6 +750,7 @@ function render() {
         (canPost() ? '' : '<div id="tabs"></div>') +
         '<div id="list"></div></section><section class="panel detail" id="detail"></section></div>') +
     '</main>';
+  if (typeof livePulse !== 'undefined') livePulse.start();
   if (mode === 'jobs') draw();
 }
 function draw() {
@@ -1212,8 +1220,11 @@ function details(j) {
     h(j.source) +
     '</div></section>' +
     (DEMO ? '' : `<section class="file-entry"><div>${icon('folder')}<b>공동 자료실</b></div>
-      ${action('자료실 열기', 'files', null, 'light', 'data-value="open" data-id="' + j.id + '"')}
-      <small>이 업무의 파일, 버전과 공유 대상을 확인하세요.</small></section>`) +
+      <div class="job-actions">
+        ${action('자료실 열기', 'files', null, 'light', 'data-value="open" data-id="' + j.id + '"')}
+        ${action('댓글', 'live-comments', 'chat', 'light', 'data-id="' + j.id + '"')}
+      </div>
+      <small>파일을 공유하고 댓글로 참여자에게 의견을 요청하세요.</small></section>`) +
     flowInputs(j) +
     '<div class="row count"><h3>' +
     (canPost() ? '담당별 결과' : '내 결과') +
@@ -1730,12 +1741,12 @@ async function openDebateFromBoard(id, fromDocument=false) {
   if (fromDocument) debateHandoff.document(data);
 }
 async function automationOpen(item) {
-  if (!role || DEMO || mode!=='automation' || !Number.isSafeInteger(item?.id) || item.id<1) return;
+  if (!role || DEMO || !['automation','live'].includes(mode) || !Number.isSafeInteger(item?.id) || item.id<1) return;
   if (item.type==='debate') return openDebateFromBoard(item.id);
   if (item.type!=='job') return;
-  const before=state;
+  const before=state, source=mode;
   const data=await api('state');
-  if (!data || state!==before || mode!=='automation' || data.role!==role) return;
+  if (!data || state!==before || mode!==source || data.role!==role) return;
   if (!data.jobs.some(j=>j.id===item.id)) throw Error('더 이상 열 수 없는 업무입니다. 새로고침해 주세요.');
   history.replaceState(null,'',location.pathname);
   state=data;
@@ -1751,12 +1762,14 @@ function switchBoard(next) {
   mode = next;
   mobileDetail = false;
   render();
-  if (mode === 'automation') automationCenter.enter();
+  if (mode === 'live') liveHub.enter();
+  else if (mode === 'automation') automationCenter.enter();
   else if (mode === 'debate') discussion.enter();
   else if (mode === 'agents') watchConnections();
   else if (!DEMO) syncOpenBoard();
 }
 function boardForUrl() {
+  if (!DEMO && location.hash === '#live') return 'live';
   if (!DEMO && location.hash === '#automation') return 'automation';
   if (!DEMO && location.hash === '#debate') return 'debate';
   if (location.hash === '#compose') return 'compose';
@@ -2236,6 +2249,9 @@ async function click(btn) {
     case 'pilot-export':
       if(!DEMO&&isOwner()&&mode==='agents')await productionPilot.download();
       break;
+    case 'live-comments':
+      if (!DEMO && role && mode === 'jobs' && job()?.id === Number(id)) await liveHub.open('job', Number(id));
+      break;
     case 'automation-op':
       if (!DEMO && role && mode === 'automation') await automationCenter.click(btn);
       break;
@@ -2263,15 +2279,17 @@ async function click(btn) {
       break;
     case 'compose':
     case 'debate':
+    case 'live':
     case 'automation':
     case 'jobs':
     case 'agents':
-      if (DEMO && ['compose','debate','automation'].includes(a)) break;
+      if (DEMO && ['compose','debate','automation','live'].includes(a)) break;
       if (mode === 'debate' && discussion.holdTransfer()) return;
       if (!DEMO) history.replaceState(null, '', location.pathname + (a === 'jobs' ? '' : '#' + a));
       switchBoard(a);
       break;
     case 'refresh':
+      if (mode === 'live') return liveHub.refresh();
       if (mode === 'automation') return automationCenter.refresh();
       if (mode === 'debate') return discussion.refresh();
       if (mode === 'compose') return composer.refresh();
@@ -2746,6 +2764,7 @@ else
 function guideLinks(prefix = '') {
   const links = [
     ['automation', '자동화 관리센터'],
+    ['live', '실시간 협업'],
     ['debate', 'AI 토론방'],
     ['production', '문서 제작'],
     ['connect', '앱별 연결'],
@@ -2799,9 +2818,13 @@ function guidePage() {
  <div class="guide-head"><div><h1>이음 사용 안내</h1><p>앱을 연결하고, 첫 업무를 맡기고, 결과를 확인하는 방법</p></div><a href="/room#agents" class="secondary">연결 관리 열기</a></div>
  ${guideLinks()}
  <section class="start-guide" id="automation"><h2>업무와 토론을 한곳에서 확인하기</h2>
- <p>목표 주기를 저장하면 지연 여부를 확인할 수 있습니다. ‘반복 지침 복사’로 각 앱에 예약을 요청하고 앱의 예약 목록에서 등록 여부와 다음 실행 시각을 확인하세요. 조회 기록만으로 앱이 자동 실행됐는지 확정할 수 없습니다.</p>
+ <p>목표 주기를 저장하면 최근 세 구간의 예약 표시와 실제 조회 기록을 확인할 수 있습니다. 대기 요청을 자동으로 재점검하며, 지연이 계속되면 비서별 ‘복구 문구 복사’로 연결을 확인하세요. ‘반복 지침 복사’로 각 앱에 예약을 요청하고 앱의 예약 목록에서 등록 여부와 다음 실행 시각을 확인하세요. 조회 기록만으로 앱이 자동 실행됐는지 확정할 수 없습니다.</p>
  <p>연결 관리의 ‘자동 협업 검증 · 문서 제작’은 선택 시험입니다. 건너뛰어도 업무와 토론, 문서 제작을 이용할 수 있습니다.</p>
  <div class="skill-actions"><a href="/room#automation" class="cta">자동화 관리센터 열기</a></div></section>
+ <section class="start-guide" id="live"><h2>실시간 협업에서 응답 확인하기</h2>
+ <p>업무나 토론에서 ‘댓글’을 열고 담당을 지정하세요. 열람 권한이 있는 참여자도 댓글을 볼 수 있습니다. 실시간 협업에서는 요청별 대기 시간과 비서별 최신 지침 전달 기록을 확인할 수 있습니다.</p>
+ <p>집중 협업, 실시간 토론, 긴급 업무 모드는 화면을 열어 둔 동안 5초마다 확인합니다. 외부 앱의 예약 간격은 그대로 유지됩니다. 급한 요청은 ‘요청 문구 복사’를 눌러 담당 앱에 보내세요.</p>
+ <div class="skill-actions"><a href="/room#live" class="cta">실시간 협업 열기</a></div></section>
  <section class="start-guide" id="debate"><h2>AI 토론방에서 대안 비교하기</h2>
  <p>‘새 토론’에서 주제와 목표를 입력하고 피클과 함께할 비서를 고르세요. 처음에는 1라운드로 시작해 보세요. 자료는 초대한 비서 모두에게 공유됩니다.</p>
  <p>각 앱에서 토론을 조회하면 해당 비서가 자기 차례에 발언할 수 있습니다. 예약이 없다면 ‘요청 문구 복사’를 눌러 현재 차례인 앱에 전달하세요. ‘토론 보고서 만들기’에서 발언을 골라 Word로 내려받으세요. 진행 중에는 초안으로 표시됩니다. 피클의 최종 보고 후에는 ‘문서 제작으로’에서 선택한 발언을 문서 양식에 넣을 수도 있습니다.</p>

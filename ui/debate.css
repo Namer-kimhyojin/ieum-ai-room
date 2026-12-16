@@ -660,3 +660,17 @@ button.dt-quote {
   font-size: 12px;
   border-radius: 7px;
 }
+
+.dt-parallel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 2px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.dt-parallel .dt-line {
+  flex-wrap: wrap;
+}

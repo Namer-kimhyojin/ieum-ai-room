@@ -21,6 +21,7 @@ function createMuseOAuth(work) {
   const workToolNames = [
     'ieum_checkin',
     'ieum_read',
+    'ieum_thread',
     'ieum_debate',
     'ieum_project',
     'ieum_files',
@@ -463,6 +464,7 @@ function createMuseOAuth(work) {
       case 'server/discover':
         return reply({ ...info, supportedVersions: ['2026-07-28', ...bridgeVersions] });
       case 'initialize': {
+        if(work)await recordGuidance(db,{owner:grant.owner,role:'muse',channel:'MCP',oauth:true});
         const v = msg.params?.protocolVersion;
         return reply({
           ...info,
@@ -526,7 +528,7 @@ function createMuseOAuth(work) {
           }
           return reply({
             content: mcpResultContent(result),
-            structuredContent: result.image ? { file: result.file } : result,
+            structuredContent: result.image ? { file: result.file, skill:result.skill, guidance:result.guidance } : result,
           });
         }
         if (

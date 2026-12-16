@@ -87,8 +87,8 @@ function fileTool(role, accountDots = false) {
 }
 function mcpResultContent(output) {
   if (output?.image?.type === 'image' && output.file?.file_id) {
-    const { file, image, resume, resume_hint, speak_args } = output;
-    return [{ type: 'text', text: JSON.stringify({ file, resume, resume_hint, speak_args }) }, image];
+    const { file, image, resume, resume_hint, speak_args, vote_args, review_status, guidance, skill } = output;
+    return [{ type: 'text', text: JSON.stringify({ file, resume, resume_hint, speak_args, vote_args, review_status, guidance, skill }) }, image];
   }
   return [{ type: 'text', text: JSON.stringify(output) }];
 }
@@ -596,6 +596,7 @@ async function libraryAction(env, user, data) {
       'image/webp': /^52494646.{8}57454250/,
     }[row.mime];
     ensure(match?.test(signature), 400, '이미지 형식과 파일 내용이 다릅니다.');
+    await fileSeen(db,user,row);
     return {
       file: libraryMeta(row),
       image: { type: 'image', mimeType: row.mime, data: libraryBase64(bytes) },
@@ -607,6 +608,7 @@ async function libraryAction(env, user, data) {
     const extracted = JSON.parse(
       new TextDecoder().decode(await libraryBytes(bucket, row.object_key + '.text')),
     );
+    if(extracted.text && !extracted.truncated)await fileSeen(db,user,row);
     return extracted;
   }
   ensure(data.op === 'read');
@@ -621,6 +623,10 @@ async function libraryAction(env, user, data) {
       limit <= fileChunkSize,
   );
   const bytes = await libraryBytes(bucket, row.object_key, offset, Math.min(limit, row.size - offset));
+  // Inline images must be requested as images. Larger ones can only be
+  // delivered via the ordered raw byte stream, just like binary documents.
+  if(!row.mime.startsWith('image/') || row.size>1024*1024)
+    await fileSeen(db,user,row,offset,offset+bytes.length);
   return {
     file: libraryMeta(row),
     data: libraryBase64(bytes),

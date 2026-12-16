@@ -325,7 +325,7 @@ async function state(db, user) {
     role,
     ...(role === 'owner'
       ? { skills: roleSkills }
-      : { skill: roleSkills[role], next_id: suggestedNext(visible, role) }),
+      : { skill: roleSkills[role], next_id: await preferredJob(db, user, visible) }),
     ...(role === 'muse' && user.channel !== 'MCP' ? { browser_write: canSubmitMuseDraft(user) } : {}),
     ...(role === 'pickle' ? { overdue: await overdueChecks(db, owner) } : {}),
     agents: role === 'owner' ? await connections(db, owner) : [],
@@ -504,19 +504,31 @@ async function route(db, req, agent, path, data, env) {
     throw new Issue(401, '작성할 때 사용한 계정으로 다시 로그인하세요.');
   if (agent && path === 'rpc') return roleMcp(db, req, data, { ...user, channel: '웹 MCP' }, env);
   const reply = (body) => json(body, 200, agent ? rememberDevice(deviceCookie(req)) : {});
-  if (path === 'automation') return reply(await automationAction(db,user,data));
+  if (liveMutation(path,data)) env.liveOwner=owner;
+  if (path==='live' && ['recover','overview','priority'].includes(data.action) || path==='automation'&&['overview','check'].includes(data.action))env.retryOwner=owner;
+  if (path === 'thread') return reply(await threadAction(db,user,data));
+  if (path === 'live') return reply(await liveAction(env,user,data));
+  if (path === 'automation') {
+    const output = await automationAction(db,user,data);
+    if (agent && output.skill) await recordGuidance(db,user);
+    return reply(output);
+  }
   if (path === 'debate') return reply(await debateAction(env,user,data));
   if (['projects','plan','assign','capability','render','finalize-set','artifact','projectcopy','step'].includes(path) ||
       (path==='approve' && Object.hasOwn(data,'decision'))) {
     const result=await projectAction(env,user,path,data);
     return result instanceof Response?result:reply(result);
   }
-  if (path === 'state') return reply({
-    ...await state(db, user),
+  if (path === 'state') {
+    const output = await state(db,user);
+    if (agent && output.skill) await recordGuidance(db,user);
+    return reply({
+    ...output,
     ...(!agent ? { compose_workspace: workspace } : {}),
     compose_writable: env.IEUM_COMPOSE_DISABLED !== '1',
     extensions: env.IEUM_EXTENSIONS_DISABLED !== '1',
-  });
+    });
+  }
   if (path === 'files') return reply(await libraryAction(env, user, data));
   if (path === 'jobs') return reply(await create(db, user, data));
   if (path === 'flow') return reply(await flowAction(db, user, data));
@@ -604,6 +616,7 @@ const reviewFields = {
 };
 const tools = [
   checkinTool(true),
+  threadTool(true),
   collaborationReadTool(true),
   debateTool('dots',true),
   projectTool(true),
@@ -714,6 +727,7 @@ const tools = [
 ];
 async function invoke(db, req, name, a, env) {
   const user = { ...viewer(req), channel: 'ChatGPT' };
+  if (name==='ieum_thread_dots') return threadAction(db,{...user,role:'dots'},a);
   if (name==='ieum_read_dots') return collaborationRead(env,{...user,role:'dots'},a);
   if (name==='ieum_checkin_dots') return automationCheck(db,{...user,role:'dots'},a);
   if (name==='ieum_debate_dots') return debateAction(env,{...user,role:'dots'},a);
@@ -729,10 +743,15 @@ async function invoke(db, req, name, a, env) {
     return {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
-      automation: {version:'1.6.2',room:new URL('/room#automation',req.url).href,
+      live: {version:'1.7.0',room:new URL('/room#live',req.url).href,
+        account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
+        guidance:await guidanceOverview(db,user.owner),
+        ...(a.role==='dots'?{subscriptions:await dotsSubscriptionSummary(db,user.owner)}:{})},
+      automation: {version:'1.7.0',room:new URL('/room#automation',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,
-        scheduled_label:'self_reported',history_per_kind:24},
-      debate: {version:'1.6.2',duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+        scheduled_label:'self_reported',history_per_kind:24,
+        ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
+      debate: {version:'1.7.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -837,11 +856,16 @@ async function recordDotsSubmit(db, owner) {
 async function mcp(db, req, r, env) {
   const base = { jsonrpc: '2.0', id: r.id ?? null };
   const info = { name: 'ieum', version: '2.0.0' },
-    capabilities = { tools: {} };
+    capabilities = { tools: {}, ...(dotsEventsReady(env)?{events:{}}:{}) };
   let result;
+  if (typeof r.method==='string' && r.method.startsWith('events/')) {
+    if (r.jsonrpc!=='2.0' || !Object.hasOwn(r,'id')) return json({...base,error:{code:-32600,message:'Invalid Request'}});
+    const user={...viewer(req),role:'dots',channel:'ChatGPT'};
+    return json({...base,...await mcpEventsRpc(env,user,r)});
+  }
   switch (r.method) {
     case 'server/discover':
-      result = { supportedVersions: ['2026-07-28'], serverInfo: info, capabilities };
+      result = { resultType:'complete', supportedVersions: ['2026-07-28'], serverInfo: info, capabilities };
       break;
     case 'initialize':
       result = {
@@ -862,7 +886,12 @@ async function mcp(db, req, r, env) {
       break;
     case 'tools/call': {
       try {
-        const out = await invoke(db, req, r.params?.name, r.params?.arguments ?? {}, env);
+        const name=r.params?.name,args=r.params?.arguments??{};
+        let out=await invoke(db, req, name, args, env);
+        const current=viewer(req);
+        if(liveMutation(name,args)) env.liveOwner=current.owner;
+        if(name==='ieum_checkin_dots')env.retryOwner=current.owner;
+        if(name?.endsWith('_dots'))out=await withGuidance(db,{...current,role:'dots',channel:'ChatGPT'},name,args,out);
         result = { content: mcpResultContent(out) };
       } catch (e) {
         result = {
@@ -878,7 +907,19 @@ async function mcp(db, req, r, env) {
   return json({ ...base, result });
 }
 export default {
-  async fetch(req, env) {
+  async fetch(req, bindings, ctx) {
+    const env=Object.create(bindings || null);
+    const response=await ieumRequest(req,env);
+    const owner=env.liveOwner||env.retryOwner;
+    if(response.ok && owner) {
+      const work=pumpLive(env,owner,!!env.liveOwner);
+      if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
+      else await work;
+    }
+    return response;
+  },
+};
+async function ieumRequest(req,env) {
     const u = new URL(req.url),
       path = u.pathname;
     try {
@@ -895,7 +936,11 @@ export default {
         return new Response(archive.data,{headers:{...head,'Content-Type':'application/zip',
           'Content-Disposition':'attachment; filename="ieum-education-example.zip"'}});
       }
-      if (path.startsWith('/api/drive/')) return await driveEndpoint(req, env, u);
+      if (path.startsWith('/api/drive/')) {
+        const response=await driveEndpoint(req,env,u);
+        if(response.ok && ['/api/drive/debate-import','/api/drive/import'].includes(path))env.liveOwner=viewer(req).owner;
+        return response;
+      }
       if (museWorkOAuth.matches(path)) return await museWorkOAuth.endpoint(env.DB, req, u, env);
       if (museTrialOAuth.matches(path)) return await museTrialOAuth.endpoint(env.DB, req, u);
       if (/^Bearer imw?[ar]_/i.test(req.headers.get('authorization') || ''))
@@ -978,5 +1023,4 @@ export default {
         ? json({ error: e.message }, e.code)
         : json({ error: '저장소를 확인한 후 다시 시도하세요.' }, 503);
     }
-  },
-};
+}

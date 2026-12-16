@@ -69,10 +69,10 @@ const js =
   'const assignmentSamples='+JSON.stringify({cases,question:blindInput(),template:replyTemplate(),baseline:initialAssessment()})+';\n'+
   read('shared/assignment.mjs').replace('export const assignmentScore','const assignmentScore')+'\n;\n'+
   read('ui/assignment-check.js')+'\n;\n'+
-  read('ui/pilot.js') + '\n;\n'+['debate-files','debate-handoff','debate-report','debate','automation','app'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
+  read('ui/pilot.js') + '\n;\n'+['debate-files','debate-handoff','debate-report','debate','automation','live','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
   (fs.existsSync('ui/files.js') ? '\n;\n' + read('ui/files.js') : '');
 const assets = {
-  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')],
+  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/live.css')],
   '/app.js': ['text/javascript', js],
   '/setup.md': ['text/markdown', read('skills/ieum/references/setup.md')],
 };
@@ -104,7 +104,7 @@ const result =
   '\n' +
   read('worker/drive.js') +
   '\n' +
-  read('worker/automation.js')+'\n'+read('worker/automation-queue.js')+'\n'+read('worker/debate.js')+'\n'+read('worker/debate-files.js')+'\n'+read('worker/debate-delivery.js')+'\n'+read('worker/duet-debate.js')+'\n'+read('worker/bridge.js') +
+  read('worker/recovery.js')+'\n'+read('worker/guidance.js')+'\n'+read('worker/live.js')+'\n'+read('worker/thread.js')+'\n'+read('worker/mcp-events.js')+'\n'+read('worker/automation.js')+'\n'+read('worker/automation-queue.js')+'\n'+read('worker/debate.js')+'\n'+read('worker/debate-files.js')+'\n'+read('worker/debate-delivery.js')+'\n'+read('worker/duet-debate.js')+'\n'+read('worker/bridge.js') +
   '\nconst claudeDocument=' +
   JSON.stringify(claudeDocument) +
   ';\n' +

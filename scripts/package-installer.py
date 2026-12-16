@@ -13,6 +13,10 @@ OUTPUT = ROOT / 'downloads/ieum-install.zip'
 FILES = (
     '.gitignore', 'package.json', 'package-lock.json', 'drizzle.config.ts', 'db/schema.ts',
     'scripts/build.mjs', 'scripts/materials.py', 'shared/classify.js', 'shared/guide.json',
+    'worker/recovery.js','test/automation-recovery.test.mjs','test/automation-recovery-ui.test.mjs','worker/guidance.js','worker/live.js','ui/live.css','ui/live.js','ui/pulse.js',
+    'worker/thread.js','worker/mcp-events.js',
+    'test/live.test.mjs','test/live-ui.test.mjs','test/pulse.test.mjs','test/thread.test.mjs','test/mcp-events.test.mjs',
+    'test/duet-auto.test.mjs','test/debate-parallel.test.mjs','test/guidance.test.mjs',
     'worker/automation.js','worker/automation-queue.js','ui/automation.js','ui/automation.css',
     'test/automation-integrated.test.mjs','test/automation-wiring.test.mjs','test/automation-ui.test.mjs','test/automation-queue.test.mjs',
     'ui/debate-report.js','ui/debate-report.css','ui/debate-sources.css','test/debate-report.test.mjs',

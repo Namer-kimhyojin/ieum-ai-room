@@ -1,0 +1,405 @@
+// Every active request is derived from the same owner-scoped assignments used
+// for reads/writes. The ledger contains no prompts, arguments or file bodies.
+const liveModes = ['normal', 'focus', 'realtime', 'urgent', 'eco'];
+async function liveMode(db, owner) {
+  const m = await first(db, 'SELECT mode,until_at AS until FROM ieum_live WHERE owner=?', owner);
+  return m && (!m.until || m.until > stamp()) ? m : { mode: 'normal', until: null };
+}
+async function liveSources(db, owner) {
+  // Avoid loading the full transcript, job results and file contents into a
+  // background task, even when one of those documents is particularly large.
+  const [jobs, debates, jobFiles, shared, mentions] = await Promise.all([
+    all(
+      db,
+      `SELECT j.id,j.roles,j.automatic,j.report_requested,j.created_at,
+      j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,
+      json_extract(j.flow,'$.version') AS version,json_extract(j.flow,'$.active') AS active,
+      json_extract(j.flow,'$.blocked') AS blocked,json_extract(j.flow,'$.retry_at') AS retry_at,
+      json_extract(j.flow,'$.updated_at') AS updated
+      FROM ieum_job j WHERE owner=? AND ${threadActiveJob}`,
+      owner,
+    ),
+    all(
+      db,
+      `SELECT id,participants,status,turn,updated,
+      json_extract(body,'$.room.participants') AS invited, json_extract(body,'$.room.round') AS round,
+      json_extract(body,'$.room.question') AS question,json_extract(body,'$.room.pending') AS pending,
+      json_array_length(body,'$.room.options') AS choices,json_extract(body,'$.room.votes.duet') IS NOT NULL AS voted
+      FROM ieum_debate WHERE owner=? AND status IN ('open','report')`,
+      owner,
+    ),
+    all(
+      db,
+      `SELECT f.file_id,f.job_id,f.author,f.roles,f.created_at,
+      (SELECT group_concat(r.role) FROM ieum_file_read r
+       WHERE r.owner=f.owner AND r.file_id=f.file_id AND r.contiguous=f.size) AS received
+      FROM ieum_file f JOIN ieum_job j ON j.owner=f.owner AND j.id=f.job_id
+      WHERE f.owner=? AND f.object_key IS NOT NULL AND ${threadActiveJob} AND NOT EXISTS
+        (SELECT 1 FROM ieum_file n WHERE n.owner=f.owner AND n.previous_id=f.file_id)`,
+      owner,
+    ),
+    all(
+      db,
+      `SELECT f.file_id,f.debate_id,f.created_at,f.deliveries,${duetDelivered} AS duet_received
+      FROM ieum_debate_file f JOIN ieum_debate d ON d.owner=f.owner AND d.id=f.debate_id
+      WHERE f.owner=? AND ${threadActiveDebate} AND f.object_key IS NOT NULL`,
+      owner,
+    ),
+    openMentions(db, { role: 'owner', owner }),
+  ]);
+  const next = [];
+  function add(role, scope, id, kind, ref = null, phase = 0, at = 0) {
+    if (!roles.includes(role) && role !== 'owner') return;
+    next.push({ role, scope, id, kind, ref, phase, at: at || stamp() });
+  }
+  const tasks = new Map(),
+    rooms = new Map();
+  for (const j of jobs) {
+    const participants = JSON.parse(j.roles);
+    tasks.set(j.id, { ...j, participants });
+    const todo = j.version ? [j.active] : participants.filter((k) => !j[k]);
+    if (!todo.length) todo.push('pickle');
+    if (j.blocked && (!j.retry_at || j.retry_at > stamp())) continue;
+    for (const role of todo)
+      if (roles.includes(role) && (j.automatic || (role === 'pickle' && j.report_requested)))
+        add(
+          role,
+          'job',
+          j.id,
+          role === 'pickle' ? 'report' : 'job',
+          null,
+          j.version || 0,
+          j.updated || (role !== 'pickle' ? j.created_at : 0),
+        );
+  }
+  for (const d of debates) {
+    const invited = JSON.parse(d.invited || '[]');
+    const people = JSON.parse(d.participants).filter((k) => roles.includes(k) && invited.includes(k));
+    rooms.set(d.id, people);
+    for (const who of JSON.parse(d.pending || 'null') || [d.turn])
+      if (people.includes(who))
+        add(who, 'debate', d.id, d.status === 'report' ? 'report' : 'turn', d.question, d.round, d.updated);
+    if (d.choices >= 2 && !d.voted && people.includes('duet'))
+      add('duet', 'debate', d.id, 'vote', null, 0, d.updated);
+  }
+  for (const f of shared) {
+    const sent = JSON.parse(f.deliveries || '{}');
+    for (const k of rooms.get(f.debate_id) || []) {
+      if (k === 'duet' ? f.duet_received : sent[k]?.full_delivery || sent[k]?.partial === false) continue;
+      add(k, 'debate', f.debate_id, 'file', f.file_id, 0, f.created_at);
+    }
+  }
+  for (const f of jobFiles) {
+    const j = tasks.get(f.job_id);
+    if (!j) continue;
+    for (const k of JSON.parse(f.roles)) {
+      if (!roles.includes(k) || f.author === k || (f.received || '').split(',').includes(k)) continue;
+      if (k !== 'pickle' && (!j.participants.includes(k) || (j.version && !j[k] && k !== j.active))) continue;
+      add(k, 'job', f.job_id, 'file', f.file_id, j.version || 0, f.created_at);
+    }
+  }
+  for (const m of mentions) add(m.target, m.scope, m.id, 'mention', m.ref, 0, m.at);
+  return Promise.all(
+    next.map(async ({ phase, ...e }) => ({
+      ...e,
+      event_id: await hash(JSON.stringify([owner, e.role, e.scope, e.id, e.kind, e.ref, phase])),
+    })),
+  );
+}
+const liveColumns = 'event_id,scope,item_id AS id,kind,ref,role,at,seen,done,urgent';
+async function liveSync(db, owner) {
+  const old = await all(db, 'SELECT event_id FROM ieum_attention WHERE owner=? AND done IS NULL', owner);
+  const current = await liveSources(db, owner);
+  const wanted = new Set(current.map((e) => e.event_id));
+  const ids = new Set(old.map((e) => e.event_id));
+  const removed = old.map((e) => e.event_id).filter((id) => !wanted.has(id));
+  const inserted = current.filter((e) => !ids.has(e.event_id));
+  const now = stamp();
+  // Updates affect only IDs observed before reading the assignments. Never
+  // close unseen work created by a different request in the meantime.
+  const writes = [];
+  for (let i = 0; i < removed.length; i += 200)
+    writes.push(
+      q(
+        db,
+        `UPDATE ieum_attention SET done=? WHERE owner=? AND done IS NULL
+      AND event_id IN (SELECT value FROM json_each(?))`,
+        now,
+        owner,
+        JSON.stringify(removed.slice(i, i + 200)),
+      ),
+    );
+  for (let i = 0; i < inserted.length; i += 200)
+    writes.push(
+      q(
+        db,
+        `INSERT INTO ieum_attention(owner,event_id,scope,item_id,kind,ref,role,at)
+      SELECT ?,json_extract(value,'$.event_id'),json_extract(value,'$.scope'),json_extract(value,'$.id'),
+      json_extract(value,'$.kind'),json_extract(value,'$.ref'),json_extract(value,'$.role'),json_extract(value,'$.at')
+      FROM json_each(?) WHERE 1
+      ON CONFLICT(owner,event_id) DO UPDATE SET done=NULL,seen=NULL,at=?,urgent=0 WHERE ieum_attention.done IS NOT NULL`,
+        owner,
+        JSON.stringify(inserted.slice(i, i + 200)),
+        now,
+      ),
+    );
+  if (removed.length)
+    writes.push(
+      q(
+        db,
+        `DELETE FROM ieum_attention WHERE owner=? AND done IS NOT NULL AND event_id IN
+      (SELECT event_id FROM ieum_attention WHERE owner=? AND done IS NOT NULL ORDER BY done DESC,rowid DESC LIMIT -1 OFFSET 300)`,
+        owner,
+        owner,
+      ),
+    );
+  if (writes.length && db.batch) await db.batch(writes);
+  else for (const st of writes) await st.run();
+  const active = await all(
+    db,
+    `SELECT ${liveColumns} FROM ieum_attention WHERE owner=? AND done IS NULL ORDER BY urgent DESC,at,event_id`,
+    owner,
+  );
+  return active.filter((x) => wanted.has(x.event_id)).map((x) => ({ ...x, urgent: !!x.urgent }));
+}
+async function pendingDotsEvents(db, owner) {
+  return (await liveSync(db, owner)).filter((e) => e.role === 'dots');
+}
+async function liveOverview(env, user) {
+  const db = env.DB,
+    { owner, role } = user,
+    admin = role === 'owner';
+  const [current, mode, sent, recent, dots, checks] = await Promise.all([
+    liveSync(db, owner),
+    liveMode(db, owner),
+    guidanceOverview(db, owner),
+    admin
+      ? all(
+          db,
+          `SELECT ${liveColumns} FROM ieum_attention WHERE owner=? AND done IS NOT NULL ORDER BY done DESC,rowid DESC LIMIT 100`,
+          owner,
+        )
+      : [],
+    admin ? dotsSubscriptionSummary(db, owner) : null,
+    all(
+      db,
+      'SELECT role,max(at) AS checked FROM ieum_checkin WHERE owner=? AND kind=? GROUP BY role',
+      owner,
+      'integrated',
+    ),
+  ]);
+  const list = admin ? current : current.filter((e) => e.role === role);
+  const agents = (admin ? roles : [role]).map((k) => {
+    const complete = recent.filter((e) => e.role === k);
+    return {
+      role: k,
+      checked: checks.find((a) => a.role === k)?.checked ?? null,
+      instructions: sent[k],
+      pending: list.filter((e) => e.role === k).length,
+      done: complete.length,
+      average_seconds: complete.length
+        ? Math.round(complete.reduce((a, c) => a + Math.max(0, c.done - c.at), 0) / complete.length)
+        : null,
+    };
+  });
+  return {
+    role,
+    now: stamp(),
+    ...mode,
+    agents,
+    events: [...list, ...recent.map((e) => ({ ...e, urgent: !!e.urgent }))],
+    dots: admin ? { ...dots, ready: dotsEventsReady(env) } : null,
+  };
+}
+async function liveAction(env, user, a) {
+  threadActor(user);
+  const { owner, role } = user,
+    db = env.DB;
+  ensure(a && typeof a === 'object' && !Array.isArray(a));
+  const check = (...allowed) => ensure(Object.keys(a).every((k) => k === 'action' || allowed.includes(k)));
+  if (a.action === 'pulse') {
+    check('revision');
+    const m = await liveMode(db, owner);
+    const row = await first(
+      db,
+      `SELECT count(*) AS active,max(rowid) AS last,sum(urgent) AS priority,
+      (SELECT count(*) FROM ieum_attention WHERE owner=? AND done IS NOT NULL AND (?='owner' OR role=?)) AS finished
+      FROM ieum_attention WHERE owner=? AND done IS NULL AND (?='owner' OR role=?)`,
+      owner,
+      role,
+      role,
+      owner,
+      role,
+      role,
+    );
+    const reply = { role, now: stamp(), ...m, active: row.active, marker: JSON.stringify(row) };
+    if (role !== 'owner' && a.revision !== roleSkills[role].revision) {
+      reply.skill = roleSkills[role];
+      await recordGuidance(db, user);
+    }
+    return reply;
+  }
+  if (a.action === 'overview') {
+    check();
+    return liveOverview(env, user);
+  }
+  if (role !== 'owner') throw permission();
+  if (a.action === 'mode') {
+    check('mode', 'minutes');
+    const timed = ['focus', 'urgent', 'realtime'].includes(a.mode);
+    ensure(liveModes.includes(a.mode) && (!timed || [15, 30, 60].includes(a.minutes)));
+    await run(
+      db,
+      `INSERT INTO ieum_live(owner,mode,until_at) VALUES(?,?,?)
+      ON CONFLICT(owner) DO UPDATE SET mode=excluded.mode,until_at=excluded.until_at`,
+      owner,
+      a.mode,
+      timed ? stamp() + a.minutes * 60 : null,
+    );
+  } else if (a.action === 'priority') {
+    check('event_id', 'urgent');
+    ensure(
+      typeof a.urgent === 'boolean' && typeof a.event_id === 'string' && /^[a-f0-9]{64}$/.test(a.event_id),
+    );
+    ensure(
+      await first(
+        db,
+        'UPDATE ieum_attention SET urgent=? WHERE owner=? AND event_id=? AND done IS NULL RETURNING 1 AS ok',
+        Number(a.urgent),
+        owner,
+        a.event_id,
+      ),
+      409,
+      '이미 종료되었거나 찾을 수 없는 요청입니다.',
+    );
+  } else if (a.action === 'recover') {
+    check();
+    await liveSync(db, owner);
+  } else if (a.action === 'unsubscribe') {
+    check('confirm');
+    ensure(a.confirm === true, 400, '구독 해제를 확인하세요.');
+    await revokeDotsSubscriptions(db, owner);
+  } else throw new Issue(400, '실시간 협업 작업을 확인하세요.');
+  return { ok: true };
+}
+
+// Per-request state is isolated in fetch(). Background notification work never
+// changes the response to an already committed job, vote or comment.
+function liveMutation(name, a) {
+  if (!name || !a) return false;
+  const op = name.replace(/^ieum_/, '').replace(/_dots$/, '');
+  if (['debate', 'read'].includes(op))
+    return !['list', 'get', 'next', 'file_list', 'file_begin', 'file_chunk'].includes(a.action);
+  if (op === 'thread') return ['post', 'resolve'].includes(a.action);
+  if (op === 'files') return !['list', 'begin', 'chunk'].includes(a.op);
+  return [
+    'debate_brief',
+    'debate_speak',
+    'jobs',
+    'create',
+    'result',
+    'final',
+    'submit',
+    'finalize',
+    'flow',
+    'review',
+    'reportrequest',
+    'request_report',
+    'projectcopy',
+    'next',
+  ].includes(op);
+}
+async function pumpLive(env, owner, sync) {
+  try {
+    const queue = sync ? await pendingDotsEvents(env.DB, owner) : undefined;
+    await deliverDotsEvents(env, owner, queue);
+  } catch {
+    // Next authenticated change or recovery will re-derive missing requests.
+    console.warn('Live collaboration will reconcile on the next check');
+  }
+}
+// Immutable file IDs have a separate delivery cursor per recipient. A complete
+// native image or untruncated text response can also fulfil the file request.
+// Only contiguous byte ranges advance the cursor. A retry cannot undo progress.
+async function fileSeen(db, user, row, start = 0, end = row.size) {
+  if (
+    !roles.includes(user.role) ||
+    row.owner !== user.owner ||
+    !row.object_key ||
+    start < 0 ||
+    end <= start ||
+    end > row.size
+  )
+    return;
+  try {
+    if (start === 0) {
+      await run(
+        db,
+        `INSERT INTO ieum_file_read(owner,file_id,role,at,contiguous) VALUES(?,?,?,?,?)
+        ON CONFLICT(owner,file_id,role) DO UPDATE SET at=excluded.at,contiguous=excluded.contiguous
+        WHERE ieum_file_read.contiguous<excluded.contiguous`,
+        user.owner,
+        row.file_id,
+        user.role,
+        stamp(),
+        end,
+      );
+    } else {
+      await run(
+        db,
+        `UPDATE ieum_file_read SET at=?,contiguous=? WHERE owner=? AND file_id=? AND role=?
+        AND contiguous>=? AND contiguous<?`,
+        stamp(),
+        end,
+        user.owner,
+        row.file_id,
+        user.role,
+        start,
+        end,
+      );
+    }
+  } catch {
+    console.warn('Shared file receipt unavailable');
+  }
+}
+async function liveInbox(db, user) {
+  const mode = await liveMode(db, user.owner);
+  const current = (await liveSync(db, user.owner)).filter((e) => e.role === user.role);
+  const at = stamp();
+  // Mark only the requests actually returned by this check-in.
+  const top = current.slice(0, 100);
+  const ids = top.filter((e) => e.seen == null).map((e) => e.event_id);
+  if (ids.length)
+    await run(
+      db,
+      `UPDATE ieum_attention SET seen=? WHERE owner=? AND role=? AND done IS NULL AND seen IS NULL AND event_id IN (SELECT value FROM json_each(?))`,
+      at,
+      user.owner,
+      user.role,
+      JSON.stringify(ids),
+    );
+  return {
+    ...mode,
+    events: top.map((e) => ({ ...e, seen: e.seen ?? at })),
+    more: current.length > top.length,
+  };
+}
+
+async function preferredJob(db, user, visible) {
+  const urgent = await all(
+    db,
+    `SELECT item_id FROM ieum_attention
+    WHERE owner=? AND role=? AND scope='job' AND done IS NULL AND urgent=1`,
+    user.owner,
+    user.role,
+  );
+  if (urgent.length) {
+    const ids = new Set(urgent.map((e) => e.item_id));
+    const id = suggestedNext(
+      visible.filter((j) => ids.has(j.id)),
+      user.role,
+    );
+    if (id) return id;
+  }
+  return suggestedNext(visible, user.role);
+}

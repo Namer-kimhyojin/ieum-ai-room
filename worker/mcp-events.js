@@ -1,0 +1,525 @@
+// OpenAI MCP Events, webhook delivery only. A trusted account/role creates
+// its own subscription. No user content, credentials or URLs enter the event.
+const dotsEventKinds = ['turn', 'job', 'report', 'mention', 'file', 'vote'];
+const dotsEventScopes = ['job', 'debate'];
+const dotsEventName = 'ieum.attention';
+const dotsEventShape = {
+  scope: { type: 'string', enum: dotsEventScopes },
+  id: { type: 'integer', minimum: 1, description: '번호를 지정하면 scope도 선택하세요.' },
+};
+const dotsEventSpec = {
+  name: dotsEventName,
+  description:
+    '닷츠에게 배정된 새 업무, 토론 차례, 질문과 자료 변경을 알립니다. 필터를 생략하면 닷츠의 전체 대상입니다. 수신 후 해당 번호의 최신 권한과 처리 상태를 확인하세요.',
+  delivery: ['webhook'],
+  inputSchema: { type: 'object', properties: dotsEventShape, additionalProperties: false },
+  payloadSchema: {
+    type: 'object',
+    properties: {
+      ...dotsEventShape,
+      kind: { type: 'string', enum: dotsEventKinds },
+      ref: { type: ['integer', 'null'] },
+    },
+    required: ['scope', 'id', 'kind', 'ref'],
+    additionalProperties: false,
+  },
+};
+const dotsEventEncoder = new TextEncoder();
+const dotsEventObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const dotsEventActive = `(s.expires IS NULL OR s.expires>?) AND
+  (s.binding='account' OR EXISTS(SELECT 1 FROM ieum_link l
+   WHERE l.owner=s.owner AND l.role='dots' AND l.mcp_hash=s.binding))`;
+function dotsEventsReady(env) {
+  const key = env.IEUM_EVENTS_KEY ?? env.GOOGLE_DRIVE_TOKEN_KEY;
+  return typeof key === 'string' && /^[a-f0-9]{64}$/i.test(key);
+}
+async function dotsEventBox(env, identity, value, open = false) {
+  // Use a domain-separated key even if the deployment already has a storage key.
+  const input = env.IEUM_EVENTS_KEY ?? env.GOOGLE_DRIVE_TOKEN_KEY;
+  const material = await crypto.subtle.importKey(
+    'raw',
+    Uint8Array.from(input.match(/../g), (s) => parseInt(s, 16)),
+    'HKDF',
+    false,
+    ['deriveKey'],
+  );
+  const key = await crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: dotsEventEncoder.encode(oauthIssuer),
+      info: dotsEventEncoder.encode('ieum-events-v1'),
+    },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+  const additionalData = dotsEventEncoder.encode(
+    JSON.stringify([identity.owner, identity.binding, identity.id, identity.scope, identity.target]),
+  );
+  if (open) {
+    const box = Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
+    const clear = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: box.slice(0, 12), additionalData },
+      key,
+      box.slice(12),
+    );
+    return JSON.parse(new TextDecoder().decode(clear));
+  }
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const box = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData },
+    key,
+    dotsEventEncoder.encode(JSON.stringify(value)),
+  );
+  return btoa(String.fromCharCode(...iv, ...new Uint8Array(box)));
+}
+function dotsEventURL(url) {
+  // Cloudflare Workers fetch resolves the HTTPS host and enforces egress rules.
+  // Pin exact provider origins and never delegate DNS/ports to arbitrary clients.
+  if (
+    typeof url !== 'string' ||
+    url.length > 2048 ||
+    /[\s\\#\u0000-\u001f]/.test(url) ||
+    !/^https:\/\/(?:chatgpt\.com|api\.openai\.com)\//.test(url)
+  )
+    return false;
+  try {
+    const u = new URL(url);
+    return (
+      ['https://chatgpt.com', 'https://api.openai.com'].includes(u.origin) &&
+      !u.username &&
+      !u.password &&
+      !u.hash &&
+      u.pathname !== '/' &&
+      u.href === url
+    );
+  } catch {
+    return false;
+  }
+}
+function dotsEventKey(secret) {
+  if (typeof secret !== 'string' || !/^whsec_[a-zA-Z0-9+/]{32,86}={0,2}$/.test(secret)) return null;
+  try {
+    const raw = atob(secret.slice(6));
+    if (
+      raw.length < 24 ||
+      raw.length > 64 ||
+      btoa(raw).replace(/=+$/, '') !== secret.slice(6).replace(/=+$/, '')
+    )
+      return null;
+    return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+async function dotsWebhook(id, config, event) {
+  if (!dotsEventURL(config.url)) throw new Error('Callback unavailable');
+  const body = JSON.stringify(event),
+    at = stamp(),
+    eventId = event.eventId || 'verify_' + random();
+  const value = dotsEventEncoder.encode(eventId + '.' + at + '.' + body);
+  const signatures = [];
+  for (const secret of [
+    config.secret,
+    ...(config.previous && config.rotate_until > at ? [config.previous] : []),
+  ]) {
+    const key = await crypto.subtle.importKey(
+      'raw',
+      dotsEventKey(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign'],
+    );
+    const sig = await crypto.subtle.sign('HMAC', key, value);
+    signatures.push('v1,' + btoa(String.fromCharCode(...new Uint8Array(sig))));
+  }
+  return fetch(config.url, {
+    method: 'POST',
+    body,
+    redirect: 'manual',
+    credentials: 'omit',
+    signal: AbortSignal.timeout(5000),
+    headers: {
+      'Content-Type': 'application/json',
+      'webhook-id': eventId,
+      'webhook-timestamp': String(at),
+      'webhook-signature': signatures.join(' '),
+      'X-MCP-Subscription-Id': id,
+    },
+  });
+}
+async function dotsChallenge(id, delivery) {
+  const challenge = random() + random();
+  const res = await dotsWebhook(id, delivery, { type: 'verification', challenge });
+  if (!res.ok) {
+    await res.body?.cancel();
+    return false;
+  }
+  const echo = (await driveJson(res, 4096)).challenge;
+  if (typeof echo !== 'string' || echo.length !== challenge.length) return false;
+  let diff = 0;
+  for (let i = 0; i < challenge.length; i++) diff |= challenge.charCodeAt(i) ^ echo.charCodeAt(i);
+  return diff === 0;
+}
+async function dotsEventVisible(db, owner, scope, id) {
+  if (!id) return true;
+  if (scope === 'job')
+    return visibleJob(
+      await first(
+        db,
+        'SELECT roles,flow,dots IS NOT NULL AS dots FROM ieum_job WHERE owner=? AND id=?',
+        owner,
+        id,
+      ),
+      'dots',
+    );
+  return !!(await first(
+    db,
+    `SELECT 1 FROM ieum_debate WHERE owner=? AND id=? AND EXISTS
+       (SELECT 1 FROM json_each(participants) WHERE value='dots')
+       AND EXISTS (SELECT 1 FROM json_each(body,'$.room.participants') WHERE value='dots')`,
+    owner,
+    id,
+  ));
+}
+async function revokeDotsSubscriptions(db, owner, id = null) {
+  const where = 'owner=?' + (id ? ' AND id=?' : '');
+  const args = id ? [owner, id] : [owner];
+  await db.batch([
+    q(
+      db,
+      'DELETE FROM ieum_dots_delivery WHERE subscription IN (SELECT id FROM ieum_dots_subscription WHERE ' +
+        where +
+        ')',
+      ...args,
+    ),
+    q(db, 'DELETE FROM ieum_dots_subscription WHERE ' + where, ...args),
+  ]);
+  return { ok: true };
+}
+async function mcpEventsRpc(env, user, r) {
+  const { owner, role, channel } = user;
+  const db = env.DB,
+    now = stamp();
+  const failure = (code, message, reason) => ({
+    error: { code, message, ...(reason ? { data: { reason } } : {}) },
+  });
+  const bad = () => failure(-32602, '이벤트 구독 조건을 확인하세요.');
+  const denied = () => failure(-32003, '닷츠의 권한을 확인하세요.');
+  if (
+    !owner ||
+    role !== 'dots' ||
+    user.trial ||
+    user.browser_write === 0 ||
+    !['ChatGPT', 'MCP'].includes(channel)
+  )
+    return denied();
+  const binding = channel === 'ChatGPT' ? 'account' : user.binding;
+  const isBound = async () =>
+    (binding === 'account' && channel === 'ChatGPT') ||
+    (typeof binding === 'string' &&
+      /^[0-9a-f]{64}$/.test(binding) &&
+      !!(await first(
+        db,
+        "SELECT 1 FROM ieum_link WHERE owner=? AND role='dots' AND mcp_hash=?",
+        owner,
+        binding,
+      )));
+  try {
+    if (!(await isBound())) return denied();
+    if (r.method === 'events/list')
+      return { result: { events: dotsEventsReady(env) ? [dotsEventSpec] : [] } };
+    if (!['events/subscribe', 'events/unsubscribe'].includes(r.method))
+      return failure(-32601, 'Method not found');
+    const p = r.params;
+    if (
+      !dotsEventObject(p) ||
+      p.name !== dotsEventName ||
+      !dotsEventObject(p.delivery) ||
+      p.delivery.mode !== 'webhook'
+    )
+      return bad();
+    const args = p.arguments === undefined ? {} : p.arguments;
+    if (
+      !dotsEventObject(args) ||
+      Object.keys(args).some((k) => !['scope', 'id'].includes(k)) ||
+      ('scope' in args && !dotsEventScopes.includes(args.scope)) ||
+      ('id' in args && (!args.scope || !Number.isSafeInteger(args.id) || args.id < 1))
+    )
+      return bad();
+    const scope = args.scope ?? null,
+      target = args.id ?? null;
+    const { url, secret } = p.delivery;
+    if (!dotsEventURL(url)) return failure(-32015, '허용된 HTTPS 콜백 주소를 확인하세요.', 'invalid_url');
+    const id = 'sub_' + (await hash(JSON.stringify([owner, binding, url, dotsEventName, scope, target])));
+    if (r.method === 'events/unsubscribe') {
+      await revokeDotsSubscriptions(db, owner, id);
+      return { result: {} };
+    }
+    if (!dotsEventsReady(env)) return failure(-32000, '서버의 이벤트 암호화 설정을 확인하세요.');
+    if (
+      !dotsEventKey(secret) ||
+      p.cursor != null ||
+      (p.ttlMs != null && (!Number.isSafeInteger(p.ttlMs) || p.ttlMs <= 0))
+    )
+      return bad();
+    if (!(await dotsEventVisible(db, owner, scope, target))) return denied();
+    // Bound stale keys and delivery records even if the client disconnects
+    // without unsubscribing. Keep the cut-off check inside each SQL statement.
+    const dead =
+      'SELECT s.id FROM ieum_dots_subscription s WHERE s.owner=? AND NOT (' + dotsEventActive + ')';
+    await db.batch([
+      q(db, 'DELETE FROM ieum_dots_delivery WHERE subscription IN (' + dead + ')', owner, now),
+      q(db, 'DELETE FROM ieum_dots_subscription WHERE id IN (' + dead + ')', owner, now),
+      q(
+        db,
+        `DELETE FROM ieum_dots_delivery WHERE subscription IN
+        (SELECT id FROM ieum_dots_subscription WHERE owner=?) AND updated<? AND NOT EXISTS
+        (SELECT 1 FROM ieum_attention a WHERE a.owner=? AND a.event_id=ieum_dots_delivery.event_id AND a.done IS NULL)`,
+        owner,
+        now - 604800,
+        owner,
+      ),
+    ]);
+    const old = await first(db, 'SELECT * FROM ieum_dots_subscription WHERE owner=? AND id=?', owner, id);
+    const active = old && (old.expires == null || old.expires > now);
+    if (
+      !active &&
+      (await first(db, 'SELECT count(*) AS n FROM ieum_dots_subscription WHERE owner=?', owner)).n >= 8
+    )
+      return failure(-32000, '사용하지 않는 닷츠 구독을 해제한 뒤 다시 시도하세요.');
+    const prev = active ? await dotsEventBox(env, old, old.box, true) : null;
+    const config = { url, secret };
+    let verified = old?.verified;
+    if (!prev || prev.secret !== secret || verified + 300 <= now) {
+      try {
+        if (!(await dotsChallenge(id, config)))
+          return failure(-32015, '콜백 확인에 실패했습니다.', 'challenge_failed');
+      } catch (e) {
+        return failure(
+          -32015,
+          '콜백 확인에 실패했습니다.',
+          e?.name === 'TimeoutError' ? 'timeout' : 'challenge_failed',
+        );
+      }
+      verified = stamp();
+    }
+    if (!(await isBound()) || !(await dotsEventVisible(db, owner, scope, target))) return denied();
+    if (prev?.secret && secret !== prev.secret) {
+      config.previous = prev.secret;
+      config.rotate_until = stamp() + 300;
+    } else if (prev?.previous && prev.rotate_until > stamp()) {
+      config.previous = prev.previous;
+      config.rotate_until = prev.rotate_until;
+    }
+    const box = await dotsEventBox(env, { id, owner, binding, scope, target }, config);
+    const ttl = p.ttlMs === undefined ? 86400000 : (p.ttlMs ?? 604800000);
+    const until = stamp() + Math.max(60, Math.min(Math.floor(ttl / 1000), 604800));
+    // A refresh cannot reactivate a grant canceled during callback verification.
+    const saved = active
+      ? await first(
+          db,
+          `UPDATE ieum_dots_subscription SET box=?,verified=?,expires=?,updated=?
+       WHERE owner=? AND id=? AND box=? AND (expires IS NULL OR expires>?) RETURNING id`,
+          box,
+          verified,
+          until,
+          stamp(),
+          owner,
+          id,
+          old.box,
+          stamp(),
+        )
+      : await first(
+          db,
+          `INSERT INTO ieum_dots_subscription(id,owner,binding,scope,target,box,verified,expires,created,updated)
+      SELECT ?,?,?,?,?,?,?,?,?,? WHERE
+      (SELECT count(*) FROM ieum_dots_subscription s WHERE s.owner=? AND ${dotsEventActive})<8
+      ON CONFLICT(id) DO NOTHING RETURNING id`,
+          id,
+          owner,
+          binding,
+          scope,
+          target,
+          box,
+          verified,
+          until,
+          stamp(),
+          stamp(),
+          owner,
+          stamp(),
+        );
+    if (!saved) return failure(-32000, '구독 상태가 바뀌었습니다. 구독 수와 활성 상태를 확인하세요.');
+    return {
+      result: { id, refreshBefore: new Date(until * 1000).toISOString(), cursor: null, truncated: false },
+    };
+  } catch {
+    return failure(-32603, '이벤트 연결을 확인하세요.');
+  }
+}
+
+// These are webhook delivery receipts, not model actions or proof of user review.
+async function dotsSubscriptionSummary(db, owner) {
+  const now = stamp();
+  return await first(
+    db,
+    `SELECT
+    count(DISTINCT s.id) AS active,
+    count(CASE WHEN d.status='accepted' THEN 1 END) AS accepted,
+    count(CASE WHEN d.status IN ('sending','retry') AND EXISTS (
+      SELECT 1 FROM ieum_attention a WHERE a.owner=s.owner AND a.event_id=d.event_id AND a.done IS NULL
+    ) THEN 1 END) AS pending,
+    count(CASE WHEN d.status='failed' THEN 1 END) AS failed,
+    max(CASE WHEN d.status='accepted' THEN d.updated END) AS last_accepted,
+    max(d.updated) AS last_attempt
+    FROM ieum_dots_subscription s LEFT JOIN ieum_dots_delivery d ON d.subscription=s.id
+    WHERE s.owner=? AND ${dotsEventActive}`,
+    owner,
+    now,
+  );
+}
+
+async function dispatchDotsEvent(env, s, item) {
+  const db = env.DB,
+    now = stamp(),
+    event = item.event_id;
+  const { id, scope, kind } = item,
+    ref = item.ref ?? null;
+  if (!(await dotsEventVisible(db, s.owner, scope, id))) return;
+  const config = await dotsEventBox(env, s, s.box, true);
+  if (!dotsEventURL(config.url)) return;
+  // Claim atomically across simultaneous page loads and MCP calls. A lease
+  // permits retry after worker interruption without creating a new event ID.
+  const lease = await first(
+    db,
+    `INSERT INTO ieum_dots_delivery(subscription,event_id,attempts,due,status,updated)
+    SELECT s.id,?,1,?,'sending',? FROM ieum_dots_subscription s
+    WHERE s.owner=? AND s.id=? AND s.box=? AND ${dotsEventActive}
+    AND EXISTS (SELECT 1 FROM ieum_attention a WHERE a.owner=s.owner AND a.event_id=?
+      AND a.role='dots' AND a.done IS NULL AND a.scope=? AND a.item_id=? AND a.kind=? AND a.ref IS ?)
+    ON CONFLICT(subscription,event_id) DO UPDATE SET
+      attempts=ieum_dots_delivery.attempts+1,due=excluded.due,status='sending',updated=excluded.updated
+    WHERE ieum_dots_delivery.status IN ('sending','retry')
+      AND ieum_dots_delivery.due<=? AND ieum_dots_delivery.attempts<4 RETURNING attempts`,
+    event,
+    now + 30,
+    now,
+    s.owner,
+    s.id,
+    s.box,
+    now,
+    event,
+    scope,
+    id,
+    kind,
+    ref,
+    now,
+  );
+  if (!lease) return;
+  const payload = {
+    eventId: 'evt_' + (await hash(JSON.stringify([s.id, event]))),
+    name: dotsEventName,
+    timestamp: new Date(item.at * 1000).toISOString(),
+    data: { scope, id, kind, ref },
+    cursor: null,
+  };
+  let code = 0;
+  try {
+    const res = await dotsWebhook(s.id, config, payload);
+    code = res.status;
+    await res.body?.cancel();
+  } catch {
+    /* Failure category only; never persist callback bodies or secret URLs. */
+  }
+  const retry = lease.attempts < 4 && (code === 0 || code === 408 || code === 429 || code >= 500);
+  const status = retry ? 'retry' : code >= 200 && code < 300 ? 'accepted' : 'failed';
+  const then = stamp();
+  await run(
+    db,
+    `UPDATE ieum_dots_delivery SET status=?,due=?,updated=? WHERE subscription=? AND
+    event_id=? AND status='sending' AND attempts=?`,
+    status,
+    retry ? then + 30 * 2 ** (lease.attempts - 1) : null,
+    then,
+    s.id,
+    event,
+    lease.attempts,
+  );
+  // A gone endpoint is retired; a client may subscribe again and re-verify.
+  if (code === 410)
+    await run(
+      db,
+      'UPDATE ieum_dots_subscription SET expires=0 WHERE owner=? AND id=? AND box=?',
+      s.owner,
+      s.id,
+      s.box,
+    );
+}
+async function deliverDotsEvents(env, owner, pending) {
+  if (!owner || !dotsEventsReady(env)) return;
+  const db = env.DB,
+    now = stamp();
+  const subs = await all(
+    db,
+    `SELECT s.* FROM ieum_dots_subscription s WHERE s.owner=? AND ${dotsEventActive} ORDER BY s.created,s.id LIMIT 8`,
+    owner,
+    now,
+  );
+  if (!subs.length) return;
+  // Work from the same server-side Dots queue that enforces assignment,
+  // open turns, file access and resolution. Never replay historical content.
+  const queue = pending ?? await pendingDotsEvents(db, owner);
+  if (!queue.length) return;
+  const candidates = queue.filter(
+    (item) =>
+      typeof item.event_id === 'string' &&
+      item.event_id.length > 0 &&
+      dotsEventScopes.includes(item.scope) &&
+      Number.isSafeInteger(item.id) &&
+      item.id > 0 &&
+      dotsEventKinds.includes(item.kind) &&
+      (item.ref == null || Number.isSafeInteger(item.ref)) &&
+      Number.isSafeInteger(item.at) &&
+      item.at > 0 &&
+      item.at <= stamp(),
+  );
+  if (!candidates.length) return;
+  const rows = await all(
+    db,
+    `SELECT d.* FROM ieum_dots_delivery d JOIN ieum_dots_subscription s ON s.id=d.subscription
+     WHERE s.owner=? AND d.event_id IN (SELECT value FROM json_each(?))`,
+    owner,
+    JSON.stringify(candidates.map((i) => i.event_id)),
+  );
+  const receipts = new Map(rows.map((row) => [JSON.stringify([row.subscription, row.event_id]), row]));
+  let budget = 4;
+  for (const item of candidates) {
+    for (const s of subs) {
+      if (item.at < s.created || (s.scope && s.scope !== item.scope) || (s.target && s.target !== item.id))
+        continue;
+      const prev = receipts.get(JSON.stringify([s.id, item.event_id]));
+      if (prev && (prev.due == null || prev.due > now)) continue;
+      if (prev?.attempts >= 4) {
+        await run(
+          db,
+          `UPDATE ieum_dots_delivery SET status='failed',due=NULL
+          WHERE subscription=? AND event_id=? AND status='sending' AND attempts>=4 AND due<=?`,
+          s.id,
+          item.event_id,
+          now,
+        );
+        continue;
+      }
+      try {
+        await dispatchDotsEvent(env, s, item);
+      } catch {
+        // An unreadable old secret or transient D1 problem must not roll back
+        // submitted work or interfere with other subscriptions.
+        console.warn('Dots webhook delivery unavailable');
+      }
+      if (--budget === 0) return;
+    }
+  }
+}

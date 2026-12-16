@@ -178,8 +178,8 @@ function recurringPrompt(role, minutes) {
     pickle:
       '승인된 전용 브라우저에서 ' +
       oauthIssuer +
-      '/agent#automation 을 열고 피클 역할을 확인하세요. 실제 예약 실행일 때만 예약 실행으로 표시하고 ‘통합 조회’를 누르세요. 자동 협업은 업무함의 ‘다음 업무’, 토론은 토론방에서 번호와 현재 차례를 확인하세요.',
-    duet: '이음 Claude 커넥터에서 ieum_checkin으로 duet과 최신 skill을 확인하세요. 업무는 ieum_next, 토론은 ieum_read의 next로 확인하세요. 듀엣 차례에는 ieum_debate_brief로 자료를 확인한 뒤 speak_args와 본인 발언 text로 ieum_debate_speak를 한 번 사용하세요. 기존 ieum_debate만 있으면 get과 파일 조회 후 원래 speak_args에 action=speak와 text를 더하세요. 도구가 사라지면 초안을 보관하고 멈추세요. 이미 저장했거나 상태가 불분명하면 다시 제출하지 마세요.',
+      '/agent#automation 을 열고 피클 역할을 확인하세요. 실제 예약 실행일 때만 예약 실행으로 표시하고 ‘통합 조회’를 누르고 최신 내장 지침과 긴급 요청·지목 댓글을 확인하세요. 자동 협업은 업무함의 ‘다음 업무’, 토론은 토론방에서 번호와 현재 차례를 확인하세요.',
+    duet: '이음 Claude 커넥터에서 ieum_checkin으로 duet과 최신 skill을 확인하세요. 업무는 ieum_next, 토론은 ieum_read의 next로 확인하세요. ready=0이어도 duet_reviews의 brief_args로 자료를 확인하세요. 미확인 자료나 링크만 있으면 보류하세요. 모두 확인하고 첫 투표가 필요하면 reviewed_file_ids와 선택·점수·사유를 차례 밖에서는 vote_args로, 내 발언과 함께라면 ballot으로 한 번만 제출하세요. 듀엣 차례에는 ieum_debate_brief로 자료를 확인한 뒤 speak_args와 본인 발언 text로 ieum_debate_speak를 한 번 사용하세요. 기존 ieum_debate만 있으면 get과 파일 조회 후 원래 speak_args에 action=speak와 text를 더하세요. 도구가 사라지면 초안을 보관하고 멈추세요. 이미 저장했거나 상태가 불분명하면 다시 제출하지 마세요.',
     muse: '‘이음 뮤즈 업무’에서 ieum_status로 muse, trial=false를 확인하고 ieum_checkin의 최신 skill을 따르세요. 업무는 ieum_next, 토론은 ieum_debate의 next로 확인하세요. 이번 문안의 사용자 승인이 없으면 제출하지 마세요.',
     dots: '이음 계정 연결에서 ieum_checkin_dots로 dots와 최신 skill을 확인하세요. 업무는 ieum_next_dots, 토론은 ieum_debate_dots의 next로 확인하세요.',
   }[role];
@@ -192,7 +192,7 @@ function recurringPrompt(role, minutes) {
     connection +
     (role === 'pickle' ? '' : ' 통합 조회에서 실제 예약 실행일 때만 scheduled=true를 보내세요. 수동 실행은 생략하세요.') +
     ' 승인받은 업무 범위 안에서 자료 확인과 자신의 발언을 진행하고 같은 동의를 다시 요청하지 마세요. 조회 전용 ieum_read(닷츠 계정은 ieum_read_dots)가 있으면 우선 사용하세요. 토론은 첨부의 read_args를 따라 자료를 먼저 확인하고, 피클 진행 차례에는 쟁점과 근거를 정리해 필요한 참여자에게만 질문하세요. 사용자만 결정할 사항은 권고안과 함께 한 번에 피클에게 모으세요. 외부 앱의 확인과 뮤즈 문안 승인은 그대로 지키세요.' +
-    ' 역할이 다르거나 재인증이 필요하면 중단하세요. 새 건을 등록하지 마세요. 일반 업무는 사용자가 이음에서 요청한 피클 취합 외에는 예약에서 제외하세요. 토론은 초대된 방에서 본인 차례에만 발언하거나 보고하세요. 문서 제작 단계는 별도 지시가 있을 때만 조회하세요. 두 목록에서 가장 오래 기다린 자기 차례 한 건만 처리하고 원문, 담당 지침, 수정 의견을 대조하세요. 지연·중단 등 알릴 변화가 없고 처리할 업무도 없으면 조용히 종료하세요. ' +
+    ' 역할이 다르거나 재인증이 필요하면 중단하세요. 새 건을 등록하지 마세요. 일반 업무는 사용자가 이음에서 요청한 피클 취합 외에는 예약에서 제외하세요. 토론은 초대된 방에서 본인 차례에만 발언하거나 보고하세요. 문서 제작 단계는 별도 지시가 있을 때만 조회하세요. 최신 skill과 guide를 읽고 live.events의 긴급 요청과 mentions의 지목 댓글을 먼저 확인하세요. 추천된 자기 차례 한 건을 우선 처리하고 원문, 담당 지침, 수정 의견을 대조하세요. 지연·중단 등 알릴 변화가 없고 처리할 업무도 없으면 조용히 종료하세요. ' +
     (role === 'pickle'
       ? '조회 지연이나 중단으로 결정이 필요하면 같은 사유를 반복하지 말고 이음과 피클에서만 알리세요. 최종 보고는 저장 후 다시 조회해 일치할 때만 이 피클 대화에 번호와 전문을 한 번 전하세요. 사용자 확인까지 임의로 종료하지 마세요.'
       : '결과는 이음에만 한 번 저장하세요. 별도 알림은 보내지 마세요.') +

@@ -3352,7 +3352,7 @@ main > .role-skill,
   color: #38358b;
   font-size: 0.97rem;
 }
-.file-entry > button {
+.file-entry > .job-actions {
   grid-row: 1 / 3;
   grid-column: 2;
   align-self: center;
@@ -3612,8 +3612,14 @@ dialog .file-advice {
   .drive-panel {
     padding: 12px;
   }
-  .file-entry > button {
-    grid-row: 1;
+  .file-entry > .job-actions {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    margin-top: 7px;
+    flex-wrap: wrap;
+  }
+  .file-entry .job-actions button {
+    flex: 1;
   }
   .file-entry > small {
     grid-column: 1 / -1;
@@ -3731,23 +3737,62 @@ dialog .file-advice {
 .debate-picker { display: grid; gap: 9px; }
 .debate-picker > button { justify-content: start; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .debate-picker > button svg { flex-shrink: 0; }
-@media (min-width: 741px) and (max-width: 1130px) {
-  header nav:has([data-action='automation']) { gap: 5px; }
-  header nav:has([data-action='automation']) .nav svg,
-  header .bar:has([data-action='automation']) .brand span { display: none; }
+.live-count:not([hidden]) {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 1px 5px;
+  border-radius: 10px;
+  background: var(--primary);
+  color: white;
+  font-size: 11px;
+  text-align: center;
 }
-@media (max-width: 490px) {
-  header .bar nav:has([data-action='automation']):has(.guide-link) {
+header .bar:has([data-action='live']) {
+  gap: 12px;
+}
+header .bar nav:has([data-action='live']) {
+  gap: 8px;
+}
+header .bar nav:has([data-action='live']) .nav {
+  gap: 5px;
+  white-space: nowrap;
+}
+@media (max-width: 1200px) {
+  header nav:has([data-action='live']) .nav svg,
+  header .bar:has([data-action='live']) .brand span { display: none; }
+}
+@media (max-width: 966px) {
+  header .bar:has([data-action='live']) {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 0 0;
+  }
+  header .bar nav:has([data-action='live']) {
+    order: 3;
+    width: 100%;
+    height: 42px;
+    justify-content: space-between;
+    gap: 2px;
+  }
+}
+@media (max-width: 638px) {
+  header .bar nav:has([data-action='live']) {
     height: auto;
     display: grid;
     grid-template-columns: repeat(3,minmax(0,1fr));
-    gap: 2px;
     overflow: visible;
   }
-  header .bar nav:has([data-action='automation']) .nav {
-    height: 36px;
+  header .bar nav:has([data-action='live']):has(.guide-link) {
+    grid-template-columns: repeat(4,minmax(0,1fr));
+  }
+  header .bar nav [data-action='live'] {
+    grid-column: span 2;
+  }
+  header .bar nav:has([data-action='live']) .nav {
+    height: 38px;
     justify-content: center;
-    font-size: 13px;
-    padding: 2px 3px;
+    font-size: clamp(12px, 3.55vw, 14px);
+    padding: 2px;
   }
 }

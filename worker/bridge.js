@@ -56,6 +56,7 @@ function roleTools(role, workOAuth = false) {
   const muse = role === 'muse';
   const defs = [
     checkinTool(),
+    threadTool(),
     collaborationReadTool(),
     ...(role === 'duet' ? duetDebateTools() : []),
     debateTool(role),
@@ -91,7 +92,7 @@ function roleTools(role, workOAuth = false) {
       'ieum_next',
       primary
         ? '담당 결과가 모두 도착해 피클의 최종 보고가 필요한 자동 협업 또는 소유자가 취합 요청한 일반 업무 한 건을 조회합니다. job이 없으면 waiting에서 진행 상황을 확인하세요. 재시도 시각이 지난 피클 단계는 조회할 때 재개됩니다.'
-        : '지금 내 차례인 자동 협업 한 건을 조회합니다. 재시도 시각이 지난 내 단계는 조회할 때 재개됩니다. job이 없으면 종료하세요.',
+        : '지금 내 차례인 자동 협업 한 건을 조회합니다. 재시도 시각이 지난 내 단계는 조회할 때 재개됩니다. job이 없으면 업무 처리를 종료하세요. 승인된 통합 점검에서는 ieum_checkin의 지목 댓글, 토론과 자료 검토 요청도 확인하세요.',
       {},
       [],
       false,
@@ -178,6 +179,7 @@ function summaryFor(j, role) {
 async function nextFor(db, user) {
   const result = await findNext(db, user);
   result.skill = roleSkills[user.role];
+  result.automation_hint = integratedHint(user);
   try {
     await recordCheck(db, user);
     await legacyHistory(db, user, 'job', result.job);
@@ -192,9 +194,12 @@ async function nextFor(db, user) {
 }
 async function invokeRole(db, user, name, args, env) {
   const out = await roleOperation(db, user, name, args, env);
-  return ['ieum_status', 'ieum_list', 'ieum_get', 'ieum_skill'].includes(name) && args.count_only !== true
+  if(liveMutation(name,args))env.liveOwner=user.owner;
+  if(name==='ieum_checkin')env.retryOwner=user.owner;
+  const payload= ['ieum_status', 'ieum_list', 'ieum_get', 'ieum_skill'].includes(name) && args.count_only !== true
     ? { ...out, skill: roleSkills[user.role] }
     : out;
+  return withGuidance(db,user,name,args,payload);
 }
 async function roleOperation(db, user, name, args, env) {
   const { role } = user;
@@ -209,6 +214,7 @@ async function roleOperation(db, user, name, args, env) {
     400,
     '도구 입력 항목을 확인하세요.',
   );
+  if (name === 'ieum_thread') return threadAction(db,user,args);
   if (name === 'ieum_debate_brief') return duetBrief(env, user, args);
   if (name === 'ieum_debate_speak') return debateAction(env, user, { ...args, action: 'speak' }, true);
   if (name === 'ieum_read') return collaborationRead(env, user, args);
@@ -225,7 +231,7 @@ async function roleOperation(db, user, name, args, env) {
       debate: {
         tool: 'ieum_debate',
         read_tool: 'ieum_read',
-        ...(role === 'duet' ? { brief_tool: 'ieum_debate_brief', speak_tool: 'ieum_debate_speak' } : {}),
+        ...(role === 'duet' ? { brief_tool: 'ieum_debate_brief', speak_tool: 'ieum_debate_speak', review_queue:'ieum_checkin.duet_reviews', review:true } : {}),
         actions: roleTools(role, user.oauth === true).find((t) => t.name === 'ieum_debate').inputSchema
           .properties.action.enum,
       },
@@ -274,15 +280,21 @@ async function roleMcp(db, req, msg, browserUser = null, env) {
     return new Response(null, { status: 202, headers: { ...head, ...headers } });
   if (!Object.hasOwn(msg, 'id')) return failure(-32600, 'Request id required');
   const info = { name: 'ieum-' + user.role, version: user.role === 'duet' ? '2.1.0' : '2.0.0' };
-  const capabilities = { tools: {} };
+  const dotEvents = !browserUser && user.role==='dots' && user.channel==='MCP';
+  const capabilities = { tools: {}, ...(dotEvents && dotsEventsReady(env)?{events:{}}:{}) };
+  if(dotEvents && msg.method.startsWith('events/')) {
+    const binding=await hash(req.headers.get('x-ieum-key') || req.headers.get('authorization').slice(7));
+    return json({...base,...await mcpEventsRpc(env,{...user,binding},msg)},200,headers);
+  }
   switch (msg.method) {
     case 'server/discover':
       return respond({
-        supportedVersions: ['2026-07-28', ...bridgeVersions],
+        resultType:'complete',supportedVersions: ['2026-07-28', ...bridgeVersions],
         serverInfo: info,
         capabilities,
       });
     case 'initialize': {
+      await recordGuidance(db,user);
       const version = msg.params?.protocolVersion;
       return respond({
         instructions: roleSkills[user.role].instructions,

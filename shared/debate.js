@@ -160,10 +160,12 @@ const debateRules = (() => {
       mode = 'free',
       rounds = 3,
       moderated = false,
+      parallel = false,
       participants: p,
       roles = {},
       options: list = [],
     } = a;
+    check(typeof parallel === 'boolean', '동시 발언 여부를 확인하세요.');
     check(typeof moderated === 'boolean', '피클 진행 여부를 확인하세요.');
     check(typeof mode === 'string' && Object.hasOwn(modes, mode), '토론 방식을 선택하세요.');
     check(between(rounds, 1, 5), '토론은 1~5회로 설정하세요.');
@@ -208,6 +210,7 @@ const debateRules = (() => {
       status: 'open',
       turn: moderated ? 'pickle' : participants[1],
       moderated,
+      ...(parallel ? { parallel, pending: moderated ? ['pickle'] : participants.slice(1) } : {}),
       chair_pending: moderated,
       chair_at: moderated ? 0 : null,
       spoken: 0,
@@ -220,6 +223,29 @@ const debateRules = (() => {
       report: null,
       created: now,
     };
+  }
+  function canAct(d, role) {
+    return (
+      (d.status === 'open' || d.status === 'report') &&
+      d.participants.includes(role) &&
+      (d.parallel ? d.pending.includes(role) : d.turn === role)
+    );
+  }
+  // A directed question counts as the asker's regular speech. Its answer
+  // does not consume the respondent's own slot, even when they speak twice.
+  function updateFloor(d) {
+    if (!d.parallel) return;
+    if (!d.turn || d.focus || d.chair_pending || d.status !== 'open') {
+      d.pending = d.turn ? [d.turn] : [];
+      return;
+    }
+    const spoke = new Set(
+      d.messages
+        .filter((m) => m.round === d.round && ['question', 'speech'].includes(m.kind))
+        .map((m) => m.role),
+    );
+    d.pending = d.participants.slice(1).filter((r) => !spoke.has(r));
+    d.turn = d.pending[0];
   }
   // Only regular speeches move the cursor. chair_at is the number of regular
   // speeches due before Pickle leads again. A focused reply temporarily takes
@@ -289,7 +315,9 @@ const debateRules = (() => {
       check(!d.moderated && d.status === 'open', '진행 중인 일반 토론에서만 피클 진행을 켤 수 있습니다.');
       d.moderated = true;
       d.chair_at = d.round * (d.participants.length - 1);
-      append('system', '이번 회차가 끝나면 피클이 토론을 진행합니다.', { control: action });
+      append('system', '이번 회차가 끝나면 피클이 토론을 진행합니다.', {
+        control: action,
+      });
       advance(d);
     } else if (action === 'speak' || action === 'note' || action === 'moderate') {
       const answer = !owner && !!d.focus;
@@ -304,7 +332,7 @@ const debateRules = (() => {
         );
       } else {
         check(
-          !owner && d.status === 'open' && role === d.turn && !d.chair_pending,
+          !owner && d.status === 'open' && canAct(d, role) && !d.chair_pending,
           '현재 발언 차례를 확인하세요.',
         );
       }
@@ -324,7 +352,11 @@ const debateRules = (() => {
       const id = append(kind, text, {
         reply_to,
         target,
-        ...(chair ? { stage: d.spoken === 0 ? 'opening' : d.round === d.rounds ? 'closing' : 'round' } : {}),
+        ...(chair
+          ? {
+              stage: d.spoken === 0 ? 'opening' : d.round === d.rounds ? 'closing' : 'round',
+            }
+          : {}),
       });
       if (answer) {
         d.focus = null;
@@ -372,9 +404,11 @@ const debateRules = (() => {
       }
       append(
         'system',
-        { pause: '토론을 일시 정지했습니다.', resume: '토론을 재개했습니다.', stop: '토론을 중단했습니다.' }[
-          action
-        ],
+        {
+          pause: '토론을 일시 정지했습니다.',
+          resume: '토론을 재개했습니다.',
+          stop: '토론을 중단했습니다.',
+        }[action],
         { control: action },
       );
     } else if (action === 'conclude') {
@@ -392,10 +426,17 @@ const debateRules = (() => {
       d.status = 'final';
       d.turn = null;
     } else throw Error('지원하지 않는 토론 요청입니다.');
+    updateFloor(d);
     return d;
   }
   function tally(d) {
-    const items = d.options.map((label, choice) => ({ choice, label, count: 0, total: 0, average: null }));
+    const items = d.options.map((label, choice) => ({
+      choice,
+      label,
+      count: 0,
+      total: 0,
+      average: null,
+    }));
     const votes = Object.values(d.votes);
     for (const v of votes) {
       const item = items[v.choice];
@@ -419,7 +460,10 @@ const debateRules = (() => {
       if (vote && between(vote.choice, 0, d.options.length - 1) && between(vote.score, 1, 5))
         votes[role] = vote;
     }
-    const { items, voters, leaders, tie } = tally({ options: d.options, votes });
+    const { items, voters, leaders, tie } = tally({
+      options: d.options,
+      votes,
+    });
     const total = d.participants.length;
     if (!voters)
       return '참여 비서 ' + total + '명 중 투표한 비서가 없습니다. 발언으로 확인된 입장만 기록하세요.';
@@ -466,7 +510,9 @@ const debateRules = (() => {
       ? d.spoken
         ? '피클이 이번 회차를 정리할 차례입니다. '
         : '피클이 토론을 시작할 차례입니다. '
-      : '지금은 ' + names[d.turn] + ' 차례입니다. ';
+      : d.parallel && d.pending.length > 1
+        ? '지금은 ' + d.pending.map((r) => names[r]).join('·') + '의 동시 발언 차례입니다. '
+        : '지금은 ' + names[d.turn] + ' 차례입니다. ';
     if (role === 'owner') {
       if (d.messages.filter((m) => m.kind === 'note').length >= 10)
         return current + '소유자 의견을 10회 모두 사용했습니다.';
@@ -482,7 +528,7 @@ const debateRules = (() => {
         ? ' 원하면 최종 보고 전까지 선택지에 투표하고 점수와 이유를 남기세요.'
         : '';
     const decision = conclusion(d);
-    if (role !== d.turn)
+    if (!canAct(d, role))
       return (
         current +
         (d.status === 'report' ? '피클이 최종 보고를 준비합니다.' : '본인 차례를 기다리세요.') +
@@ -543,7 +589,11 @@ const debateRules = (() => {
             ][i];
     return (
       d.round +
-      '회차입니다. 담당 역할을 확인하고 ' +
+      '회차입니다. ' +
+      (d.parallel
+        ? '이번 라운드는 동시 발언입니다. 다른 참여자를 기다리지 말고 본인 의견만 한 번 제출하세요. '
+        : '') +
+      '담당 역할을 확인하고 ' +
       stages[d.round - 1] +
       ' ' +
       perspective +
@@ -554,5 +604,14 @@ const debateRules = (() => {
       safety
     );
   }
-  return Object.freeze({ modes, defaults, create, apply, guide, tally, conclusion });
+  return Object.freeze({
+    modes,
+    defaults,
+    create,
+    apply,
+    canAct,
+    guide,
+    tally,
+    conclusion,
+  });
 })();

@@ -368,3 +368,49 @@ export const automationChecks = sqliteTable(
   },
   (t) => [index('ieum_checkin_series').on(t.owner, t.role, t.kind, t.id)],
 );
+
+export const threads = sqliteTable('ieum_comment', {
+  id: integer('comment_id').primaryKey({autoIncrement:true}),
+  owner: text('owner').notNull(), scope:text('scope').notNull(), item:integer('item_id').notNull(),
+  author:text('author').notNull(), target:text('target'), replyTo:integer('reply_to'), audience:text('audience').notNull(),
+  body:text('text').notNull(), at:integer('at').notNull(), request:text('request_id').notNull(),
+  resolved:integer('resolved_at'), resolver:text('resolved_by'),
+},t=>[uniqueIndex('ieum_comment_request').on(t.owner,t.request),
+  index('ieum_comment_thread').on(t.owner,t.scope,t.item,t.id),
+  index('ieum_comment_mention').on(t.owner,t.target,t.resolved)]);
+export const attention = sqliteTable('ieum_attention', {
+  owner:text('owner').notNull(), event:text('event_id').notNull(), role:text('role').notNull(),
+  scope:text('scope').notNull(), item:integer('item_id').notNull(), kind:text('kind').notNull(), ref:integer('ref'),
+  at:integer('at').notNull(), seen:integer('seen'), done:integer('done'), urgent:integer('urgent').notNull().default(0),
+},t=>[primaryKey({columns:[t.owner,t.event]}),index('ieum_attention_queue').on(t.owner,t.done,t.role,t.at)]);
+export const collaborationMode = sqliteTable('ieum_live', {
+  owner:text('owner').notNull().primaryKey(), mode:text('mode').notNull(), until:integer('until_at'),
+});
+export const fileReadReceipt = sqliteTable('ieum_file_read', {
+  owner:text('owner').notNull(), file:integer('file_id').notNull(), role:text('role').notNull(), at:integer('at').notNull(),
+  contiguous:integer('contiguous').notNull().default(0),
+},t=>[primaryKey({columns:[t.owner,t.file,t.role]})]);
+export const dotsSubscription = sqliteTable('ieum_dots_subscription', {
+  id:text('id').notNull().primaryKey(),owner:text('owner').notNull(),binding:text('binding').notNull(),
+  scope:text('scope'), target:integer('target'), box:text('box').notNull(), verified:integer('verified').notNull(),
+  expires:integer('expires'),created:integer('created').notNull(),updated:integer('updated').notNull(),
+},t=>[index('ieum_dots_active').on(t.owner,t.expires)]);
+export const dotsDelivery = sqliteTable('ieum_dots_delivery', {
+  subscription:text('subscription').notNull(),event:text('event_id').notNull(),attempts:integer('attempts').notNull(),
+  due:integer('due'),status:text('status').notNull(),updated:integer('updated').notNull(),
+},t=>[primaryKey({columns:[t.subscription,t.event]})]);
+export const sentGuidance = sqliteTable('ieum_guidance', {
+  owner:text('owner').notNull(),role:text('role').notNull(),via:text('via').notNull(),
+  revision:text('revision').notNull(),at:integer('sent_at').notNull(),
+},t=>[primaryKey({columns:[t.owner,t.role,t.via]})]);
+
+// Strongest evidence in each recent target window survives a burst of manual reads.
+export const automationWindow = sqliteTable('ieum_automation_window', {
+  owner: text('owner').notNull(),
+  role: text('role').notNull(),
+  start: integer('configured_at').notNull(),
+  minutes: integer('interval_minutes').notNull(),
+  slot: integer('slot').notNull(),
+  evidence: integer('evidence').notNull(),
+  at: integer('at').notNull(),
+}, t => [primaryKey({ columns: [t.owner, t.role, t.start, t.minutes, t.slot] })]);

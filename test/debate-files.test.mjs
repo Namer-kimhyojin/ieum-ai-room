@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fixture, account, other, sha } from './project-fixture.mjs';
+import { fixture, account, owner, other, sha } from './project-fixture.mjs';
 
 async function room(t, participants = ['pickle', 'duet']) {
   const f = fixture(t);
@@ -264,7 +264,11 @@ test('Debate MCP discovers metadata without pulling content and returns an autho
   const result = await invoke();
   assert.deepEqual(result.content[1], image);
   assert.equal(JSON.parse(result.content[0].text).file.file_id, file.file_id);
-  assert.doesNotMatch(result.content[0].text, /iVBORw|object_key|upload_id|test-owner/);
+  const { skill: protocol, ...payload } = JSON.parse(result.content[0].text);
+  assert.doesNotMatch(JSON.stringify(payload), /iVBORw|object_key|upload_id|test-owner/);
+  assert.equal(protocol.role, 'pickle');
+  // The static skill describes the upload_id argument. No file fields are part of it.
+  assert.doesNotMatch(JSON.stringify(protocol), /iVBORw|object_key|"upload_id"\s*:|test-owner/);
   const dots = (credentials) =>
     f.api(
       '/mcp',
@@ -327,4 +331,80 @@ test('Debate image responses require a matching raster signature and no more tha
   assert.match(big.read_hint, /1 MiB/);
   await denied('file_image', ref);
   assert.equal((await read('file_read', { ...ref, limit: 16 })).next_offset, 16);
+});
+
+test('토론 자료 · 피클·뮤즈·닷츠의 연속 분할 전송은 각자 한 번씩만 대기 목록에서 사라진다', async (t) => {
+  const participants = ['pickle', 'duet', 'muse', 'dots'];
+  const { f, args, upload, call, pickle } = await room(t, participants);
+  const { key } = await f.api('/api/key', { role: 'muse' });
+  const muse = f.client('muse', '/bridge', 'ieum_read', { Authorization: 'Bearer ' + key });
+  const dots = f.client('dots', '/mcp', 'ieum_read_dots', account(owner));
+  const bytes = Buffer.from('🙂공유자료ABC');
+  const { file_id } = await upload(bytes, '시간표.txt');
+  const read = (actor, action, offset, limit) => actor(args(action, { file_id, offset, limit }));
+  const pending = async () =>
+    (await f.api('/api/live', { action: 'overview' })).events
+      .filter((e) => e.scope === 'debate' && e.kind === 'file' && e.ref === file_id && !e.done)
+      .map((e) => e.role)
+      .sort();
+  const sent = async () => (await call('file_list')).files[0].deliveries;
+
+  assert.deepEqual(await pending(), [...participants].sort());
+  // A final range alone is insufficient. Character offsets cannot fill byte gaps.
+  await read(pickle, 'file_text', 4, 8);
+  await read(pickle, 'file_read', 0, 4);
+  await read(pickle, 'file_text', 4, 8);
+  assert.equal((await sent()).pickle.full_delivery, 0);
+  const first = await read(pickle, 'file_text', 0, 4);
+  assert.equal(first.next_offset, 4);
+  assert.equal(first.text, '🙂공유자');
+  await read(dots, 'file_read', bytes.length - 1, 1);
+  assert.deepEqual(await pending(), [...participants].sort());
+  await read(pickle, 'file_text', first.next_offset, 8);
+  assert.deepEqual(await pending(), ['dots', 'duet', 'muse']);
+  const receipt = (await sent()).pickle;
+  assert.equal(receipt.full_delivery, 1);
+  assert.equal(receipt.partial, true);
+  assert.equal(receipt.contiguous.text, Array.from(bytes.toString()).length);
+  // Partial rereads must not reinstate a completed item.
+  await read(pickle, 'file_read', 0, 1);
+  assert.deepEqual(await pending(), ['dots', 'duet', 'muse']);
+
+  for (const actor of [muse, dots]) {
+    const parts = [];
+    let offset = 0;
+    do {
+      const part = await read(actor, 'file_read', offset, 6);
+      parts.push(Buffer.from(part.data, 'base64'));
+      offset = part.next_offset;
+    } while (offset !== null);
+    assert.deepEqual(Buffer.concat(parts), bytes);
+  }
+  assert.deepEqual(await pending(), ['duet']);
+  const final = await sent();
+  for (const role of ['pickle', 'muse', 'dots']) assert.equal(final[role].full_delivery, 1);
+  assert.equal(final.muse.contiguous.file, bytes.length);
+  assert.equal(final.dots.contiguous.file, bytes.length);
+  assert.equal(final.duet, undefined);
+  assert.equal((await muse(args('file_list'))).files[0].deliveries, undefined);
+});
+
+test('토론 자료 · Drive 주소는 전송할 수 없는 파일로 반복 요청하지 않고 실제 사본만 추적한다', async (t) => {
+  const { f, args, call, upload, pickle } = await room(t, ['pickle', 'duet', 'muse', 'dots']);
+  const { file } = await call('file_link', {
+    consent: true,
+    name: '자료 링크',
+    drive_url: 'https://docs.google.com/document/d/example-7/edit?usp=sharing',
+  });
+  const pending = async () =>
+    (await f.api('/api/live', { action: 'overview' })).events.filter(
+      (e) => e.scope === 'debate' && e.kind === 'file' && !e.done,
+    );
+  assert.deepEqual(await pending(), []);
+  await pickle(args('file_read', { file_id: file.file_id }), true);
+  assert.equal((await call('file_list')).files[0].deliveries, undefined);
+  const copy = await upload(Buffer.from('가상의 자료 사본'), '사본.txt');
+  assert.deepEqual((await pending()).map((e) => e.ref), Array(4).fill(copy.file_id));
+  await call('file_remove', { file_id: copy.file_id, consent: true });
+  assert.deepEqual(await pending(), []);
 });

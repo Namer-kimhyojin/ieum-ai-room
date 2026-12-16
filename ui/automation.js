@@ -38,7 +38,107 @@ const automationCenter = (() => {
     issue,
     receipt,
     confirmation;
-  let generation = 0;
+  let generation = 0,
+    failures = 0,
+    bound = false,
+    reading = false;
+  const backoff = [60000, 5000, 15000, 30000, 60000];
+  const healthLabels = {
+    disabled: '점검 끔',
+    waiting: '점검 대기',
+    late: '통합 조회 지연',
+    unmarked: '예약 표시 없음',
+    partial: '일부만 조회',
+    missing: '조회 기록 없음',
+    unconfirmed: '앱 예약 미확인',
+    ok: '예약 표시 확인',
+    unknown: '기록 부족',
+  };
+  const evidence = {
+    scheduled: '예약 표시 통합 조회',
+    unmarked: '통합 조회 · 예약 표시 없음',
+    partial: '업무·토론만 조회',
+    missing: '조회 기록 없음',
+    unknown: '보존 기록 부족',
+  };
+  const tips = {
+    disabled: '점검 목표가 꺼져 있습니다. 앱에 이미 등록된 예약은 유지됩니다.',
+    waiting: '점검 구간과 유예 시간이 끝난 뒤 기록을 확인하세요.',
+    late: '통합 조회가 늦어졌습니다. 앱의 실행 기록과 이음 연결 상태를 먼저 확인하세요.',
+    unmarked:
+      '통합 조회는 있었으나 예약 표시가 없습니다. 실제 예약으로 시작한 경우에만 예약 실행으로 표시하세요.',
+    partial: '업무나 토론만 조회했습니다. 다음 실행 때 통합 조회로 두 목록을 함께 확인하세요.',
+    missing:
+      '완료된 점검 구간에 조회 기록이 없습니다. 앱의 실행 내역을 확인하고 기존 예약을 중복 등록하지 마세요.',
+    unconfirmed:
+      '앱의 예약 목록에서 주기와 다음 실행 시각을 확인하세요. 이음에 목표를 저장해도 앱 예약은 생성되지 않습니다.',
+    ok: '예약 표시가 있는 통합 조회를 확인했습니다. 실제 실행 경로는 앱에서 확인하세요.',
+    unknown: '보존된 기록이 부족해 판단할 수 없습니다. 앱 실행 내역과 다음 구간을 확인하세요.',
+  };
+  const healthOf = (a) => a.activity?.health;
+  const target = (a) => (healthOf(a) ? healthOf(a).next : a.monitor.next_check);
+  const late = (a) => {
+    const info = healthOf(a);
+    if (!info) return a.monitor.overdue;
+    return !!a.monitor.interval_minutes && !!info.next && snapshot.now >= info.next + info.grace_seconds;
+  };
+  const missedCount = (a) =>
+    healthOf(a)
+      ? Math.floor(
+          (snapshot.now - target(a) - healthOf(a).grace_seconds) / (60 * a.monitor.interval_minutes),
+        ) + 1
+      : missed(a.monitor);
+  function healthState(a) {
+    const key = healthOf(a).state;
+    if (key === 'unconfirmed' || key === 'disabled') return key;
+    return late(a) ? 'late' : key === 'late' ? 'waiting' : key;
+  }
+  function windows(info) {
+    if (!info) return '';
+    const rows = info.windows || [];
+    const grace = info.grace_seconds % 60 ? info.grace_seconds + '초' : duration(info.grace_seconds);
+    return `<div class="ac-windows">
+      <b>통합 조회 점검 구간</b>
+      <div>최근 예약 표시 · ${stamp(info.last_scheduled)}</div>
+      ${info.grace_seconds ? `<small>목표 후 유예 ${h(grace)} 포함 · 최신순</small>` : ''}
+      ${
+        rows.length
+          ? '<ol>' +
+            rows
+              .map(
+                (w) =>
+                  `<li><time>${stamp(w.start)} ~ ${stamp(w.end)}</time><span>${h(evidence[w.kind] || evidence.unknown)}</span></li>`,
+              )
+              .join('') +
+            '</ol>'
+          : '<div>판정이 끝난 구간이 없습니다.</div>'
+      }
+    </div>`;
+  }
+  function correction(info, k, key, pending = false) {
+    if (!info) return '';
+    const promptId = 'ac-recovery-' + k;
+    const copy = isOwner() && info.prompt && typeof info.prompt === 'string';
+    return `<div class="ac-between ac-correction">
+      <span>${key === 'late' && info.windows?.[0] ? '최근 구간 · ' + h(evidence[info.windows[0].kind] || evidence.unknown) + '<br>' : ''}${h(tips[key] || tips.unknown)}</span>
+      ${
+        copy
+          ? `<span id="ac-fix-${k}" ${pending ? 'hidden' : ''}>
+        ${action('복구 문구 복사', 'clip', 'copy', 'light', `data-target="${promptId}" aria-label="${name(k)} 복구 문구 복사"`)}
+      </span>`
+          : ''
+      }
+    </div>${copy ? `<div class="ac-command" id="${promptId}" hidden>${h(info.prompt)}</div>` : ''}`;
+  }
+  function recheck() {
+    const r = snapshot.recovery;
+    if (!r) return '';
+    return `<div class="ac-between ac-recheck" role="status">
+      <span><b>서버 자동 재점검</b> · ${stamp(r.at)} · ${r.ok ? '점검 완료' : '일부 기록 확인 불가'}</span>
+      <span>${r.ok && Number.isInteger(r.pending) ? '처리 대기 ' + r.pending + '건' : '새로고침으로 다시 확인하세요.'}</span>
+      <small>실시간 협업 요청을 점검합니다. 앱을 실행하거나 예약을 변경하지 않습니다.</small>
+    </div>`;
+  }
   const workspace = () => role + '/' + (state?.compose_workspace || '');
   const live = () => mode === 'automation' && role && workspace() === identity;
   const name = (k) => (labels.includes(k) || k === 'owner' ? names[k] : '');
@@ -72,6 +172,8 @@ const automationCenter = (() => {
   }
   function reset() {
     generation++;
+    failures = 0;
+    reading = false;
     clearTimeout(timerId);
     drafts.clear();
     expanded.clear();
@@ -82,6 +184,15 @@ const automationCenter = (() => {
     limit = 12;
   }
   function ensure() {
+    if (!bound) {
+      bound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (!live() || !isOwner()) return;
+        if (document.hidden) clearTimeout(timerId);
+        else if (idle() && !failures && !reading) refresh(true);
+        else poll();
+      });
+    }
     if (identity !== workspace()) {
       reset();
       identity = workspace();
@@ -116,42 +227,33 @@ const automationCenter = (() => {
   function summary() {
     const { agents, items } = snapshot;
     const planned = agents.filter((a) => a.monitor.interval_minutes);
-    const late = planned.filter((a) => a.monitor.overdue);
-    const gaps = late.reduce((n, a) => n + missed(a.monitor), 0);
-    const next = planned
-      .filter((a) => a.monitor.next_check && !a.monitor.overdue)
-      .sort((a, b) => a.monitor.next_check - b.monitor.next_check)[0];
+    const delayed = planned.filter(late);
+    const gaps = delayed.reduce((n, a) => n + missedCount(a), 0);
+    const next = planned.filter((a) => target(a) && !late(a)).sort((a, b) => target(a) - target(b))[0];
     const unconfirmed = planned.filter((a) => !a.monitor.external_confirmed);
-    const missing = planned.filter((a) => a.activity?.cadence?.total > a.activity?.cadence?.matched);
+    const missing = planned.filter(
+      (a) => !healthOf(a) && a.activity?.cadence?.total > a.activity?.cadence?.matched,
+    );
     const attention = items.filter((i) => matches(i, 'delay')).length;
     return `<div class="ac-metrics">
       ${metric('목표 주기 설정', planned.length + ' / ' + agents.length, unconfirmed.length ? '앱 예약 미확인 ' + unconfirmed.length + '명' : planned.length ? '앱 예약 직접 확인함' : '비서별로 주기를 선택하세요.', 'agents')}
-      ${metric('조회 지연', late.length + '명', late.length ? '목표 시각 ' + gaps + '회 경과' : next ? '다음 ' + name(next.role) + ' · ' + stamp(next.monitor.next_check) : '다음 점검 목표 없음', late.length ? 'late' : 'agents', !!late.length)}
+      ${metric('조회 지연', delayed.length + '명', delayed.length ? '목표 시각 ' + gaps + '회 경과' : next ? (target(next) <= snapshot.now ? '유예 중 ' : '다음 ') + name(next.role) + ' · ' + stamp(target(next)) : '다음 점검 목표 없음', delayed.length ? 'late' : 'agents', !!delayed.length)}
       ${metric('피클 보고 대기', items.filter((i) => matches(i, 'report')).length + '건', '업무·토론 보고 모아보기', 'reports')}
       ${metric('지연·중단 항목', attention + '건', '진행 불가·일시정지 포함', 'problems', !!attention)}
     </div>
-    ${
-      late.length
-        ? `<div class="ac-warning" role="status">${icon('time')}<div><strong>${roleText(late)} 조회 지연</strong>
-       <div>예정 시각이 지났습니다. 앱의 예약과 연결을 확인하세요. 경과 횟수는 이음의 목표 주기로 계산합니다.</div></div></div>`
-        : ''
-    }
-    ${
-      missing.length
-        ? `<div class="ac-warning">${icon('time')}<div><strong>${roleText(missing)} 예약 실행 표시 누락</strong>
-      <div>최근 점검 구간 중 예약으로 표시된 통합 조회가 없는 구간이 있습니다. ‘설정·기록’에서 직접 조회와 구분해 확인하세요.</div></div></div>`
-        : ''
-    }`;
+    ${missing.length ? `<div class="ac-warning"><strong>${roleText(missing)} 예약 실행 표시 누락</strong></div>` : ''}
+    ${recheck()}`;
   }
   function history(a) {
     const records = a.activity?.history || [];
-    const cadence = a.activity?.cadence;
+    const cadence = !healthOf(a) && a.activity?.cadence;
     return `<div class="ac-evidence"><h3>최근 조회 기록</h3>
       <dl class="ac-log">
       ${Object.entries(checks)
         .map(([key, label]) => `<div><dt>${label}</dt><dd>${stamp(a.activity?.['last_' + key])}</dd></div>`)
         .join('')}
       </dl>
+      ${windows(healthOf(a))}
       ${cadence?.total ? `<div class="ac-helper">최근 ${h(cadence.total)}개 점검 구간 중 ${h(cadence.matched)}개에서 예약 표시 통합 조회를 확인했습니다. <small>${stamp(cadence.started_at)}부터 종료된 구간 기준</small></div>` : ''}
       ${
         records.length
@@ -192,16 +294,38 @@ const automationCenter = (() => {
       enabled = m.interval_minutes > 0;
     const pending = drafts.get(k);
     const warning = connectionWarning(a);
-    const cadence = a.activity?.cadence;
+    const info = healthOf(a);
+    const cadence = info
+      ? {
+          total: (info.windows || []).filter((w) => w.kind !== 'unknown').length,
+          matched: (info.windows || []).filter((w) => w.kind === 'scheduled').length,
+        }
+      : a.activity?.cadence;
+    const overdue = late(a),
+      next = target(a);
+    const key = info && healthState(a);
+    const tone = info
+      ? key === 'ok'
+        ? 'ac-good'
+        : ['late', 'missing', 'partial', 'unmarked'].includes(key)
+          ? 'ac-bad'
+          : ''
+      : overdue
+        ? 'ac-bad'
+        : enabled && (m.last_check || 0) >= (m.configured_at || 1)
+          ? 'ac-good'
+          : '';
     const copyId = 'ac-prompt-' + k;
     const observed = !!m.last_check && m.last_check >= (m.configured_at || 0);
-    const badge = m.overdue
-      ? '조회 지연'
-      : !enabled
-        ? '점검 끔'
-        : !observed
-          ? '첫 조회 대기'
-          : '목표 내 조회';
+    const badge = info
+      ? healthLabels[key] || healthLabels.unknown
+      : m.overdue
+        ? '조회 지연'
+        : !enabled
+          ? '점검 끔'
+          : !observed
+            ? '첫 조회 대기'
+            : '목표 내 조회';
     const copy =
       enabled && m.prompt
         ? `<span id="ac-copy-${k}" ${pending && pending.interval_minutes !== m.interval_minutes ? 'hidden' : ''}>
@@ -209,14 +333,15 @@ const automationCenter = (() => {
         : '';
     return `<article class="ac-agent" id="ac-agent-${k}" tabindex="-1">
       <div class="ac-agent-row">
-        <div class="ac-identity">${avatar(k)}<div><b>${name(k)}</b><span class="ac-badge ${m.overdue ? 'ac-bad' : enabled && observed ? 'ac-good' : ''}">${badge}</span></div></div>
+        <div class="ac-identity">${avatar(k)}<div><b>${name(k)}</b><span class="ac-badge ${tone}">${badge}</span></div></div>
         <div class="ac-cell"><small>목표 주기</small><b>${frequency(m.interval_minutes)}</b><span>${!enabled ? '목표 미설정' : m.external_confirmed ? '앱 예약 직접 확인함' : '앱 예약 미확인'}</span></div>
-        <div class="ac-cell"><small>최근 통합 조회</small><b>${stamp(a.activity?.last_integrated)}</b><span>최근 점검 · ${stamp(m.last_check)}</span>
+        <div class="ac-cell"><small>최근 통합 조회</small><b>${stamp(info ? info.last_integrated : a.activity?.last_integrated)}</b><span>최근 점검 · ${stamp(m.last_check)}</span>
         ${cadence?.total ? `<span class="${cadence.matched < cadence.total ? 'ac-gap' : ''}">예약 표시 ${h(cadence.matched)}/${h(cadence.total)}구간</span>` : ''}</div>
-        <div class="ac-cell ${m.overdue ? 'ac-late' : ''}"><small>다음 점검 목표</small><b>${enabled ? stamp(m.next_check) : '—'}</b><span>${m.overdue ? '목표 ' + missed(m) + '회 경과' : m.next_check ? duration(m.next_check - snapshot.now) + ' 후' : '주기를 먼저 정하세요.'}</span></div>
+        <div class="ac-cell ${overdue ? 'ac-late' : ''}"><small>다음 점검 목표</small><b>${enabled ? stamp(next) : '—'}</b><span>${overdue ? '목표 ' + missedCount(a) + '회 경과' : next ? (next <= snapshot.now ? '유예 시간 중' : duration(next - snapshot.now) + ' 후') : '주기를 먼저 정하세요.'}</span></div>
         <div class="ac-line ac-agent-buttons">${copy}
         ${command('설정·기록', 'toggle', '', 'light', `data-role="${k}" aria-controls="ac-detail-${k}" aria-expanded="false"`)}</div>
       </div>
+      ${correction(info, k, key, pending && pending.interval_minutes !== m.interval_minutes)}
       ${warning ? `<div class="ac-link-warning">${h(warning)} ${action('연결 관리', 'agents', 'link', 'flat')}</div>` : ''}
       ${copy ? `<div class="ac-command" id="${copyId}" hidden>${h(m.prompt)}</div>` : ''}
       <div id="ac-detail-${k}" class="ac-detail" hidden>${settings(a)}${history(a)}</div>
@@ -332,7 +457,8 @@ const automationCenter = (() => {
           <b>${stamp(snapshot.now)} · ${Number.isInteger(snapshot.ready) ? '자동 협업 대기 ' + snapshot.ready + '건 · ' : ''}${receipt ? '예약 실행 표시' : '일반 조회'}</b>
           ${next ? '<div class="ac-line">' + command((next.type === 'debate' ? '토론' : '업무') + ' #' + h(next.id) + ' 열기', 'open', 'send', 'light', `data-id="${h(next.id)}" data-type="${h(next.type)}"`) + '<span>' + h(choice.next) + '</span></div>' : ''}
           <div>${h(snapshot.guide)}</div>
-          ${snapshot.overdue?.length ? `<div>조회 지연 · ${roleText(snapshot.overdue)}</div>` : ''}
+          ${snapshot.health ? `<div><b>${h(healthLabels[snapshot.health.state] || healthLabels.unknown)}</b>${correction(snapshot.health, role, snapshot.health.state)}</div>` : ''}
+          ${!snapshot.health && snapshot.overdue?.length ? `<div>조회 지연 · ${roleText(snapshot.overdue)}</div>` : ''}
        </div>`
            : ''
        }
@@ -419,6 +545,8 @@ const automationCenter = (() => {
     $('#ac-hint-' + k).hidden = !changed;
     const copy = $('#ac-copy-' + k);
     if (copy) copy.hidden = changed;
+    const recovery = $('#ac-fix-' + k);
+    if (recovery) recovery.hidden = changed;
   }
   function idle() {
     return (
@@ -435,17 +563,13 @@ const automationCenter = (() => {
   }
   function poll() {
     clearTimeout(timerId);
-    if (live() && isOwner())
-      timerId = setTimeout(async () => {
-        if (idle()) await refresh(true);
-        poll();
-      }, 60000);
+    if (live() && isOwner() && !document.hidden && !reading)
+      timerId = setTimeout(() => (idle() ? refresh(true) : poll()), backoff[failures]);
   }
   async function enter() {
     ensure();
     if (isOwner()) {
-      poll();
-      await refresh();
+      if (!document.hidden) await refresh();
     } else {
       // Opening the tab is never a check, even after a previous scheduled execution.
       reset();
@@ -459,19 +583,55 @@ const automationCenter = (() => {
       toast('조회 기록을 남기려면 ‘통합 조회’를 눌러 주세요.');
       return;
     }
+    // Only the owner's read can be retried. Never replay check-ins,
+    // confirmations or writes when a response is lost.
     const token = ++generation;
+    reading = true;
+    clearTimeout(timerId);
+    let timeout;
     try {
-      const result = await api('automation', { action: 'overview' });
-      if (!result || !live() || token !== generation || (quiet && !idle())) return;
+      const result = await Promise.race([
+        api('automation', { action: 'overview' }),
+        new Promise((_, reject) => {
+          timeout = setTimeout(() => reject(Error('응답 시간이 지났습니다.')), 20000);
+        }),
+      ]);
+      if (!live() || token !== generation || (quiet && !idle())) return;
+      if (
+        !Array.isArray(result?.agents) ||
+        !Array.isArray(result.items) ||
+        !Number.isFinite(result.now) ||
+        result.agents.some(
+          (a) =>
+            !labels.includes(a?.role) ||
+            !a.monitor ||
+            (a.activity?.health?.windows != null && !Array.isArray(a.activity.health.windows)),
+        ) ||
+        result.items.some((i) => typeof i?.title !== 'string' || !Array.isArray(i.actors))
+      )
+        throw Error('점검 응답을 확인하지 못했습니다.');
+      failures = 0;
       issue = '';
       snapshot = result;
       if (state?.agents)
         state.agents = state.agents.map((a) => ({ ...a, monitor: panel(a.role)?.monitor || a.monitor }));
       draw();
     } catch (e) {
-      if (!live() || token !== generation) return;
-      issue = '최신 기록을 가져오지 못했습니다. 새로고침해 주세요. ' + e.message;
+      if (!live() || token !== generation || (quiet && !idle())) return;
+      failures = Math.min(failures + 1, backoff.length - 1);
+      issue =
+        '최신 기록을 가져오지 못했습니다. ' +
+        (snapshot ? '마지막 조회 결과를 표시합니다. ' : '') +
+        '화면을 열어 두면 ' +
+        backoff[failures] / 1000 +
+        '초 후 다시 확인합니다. 입력 중에는 잠시 멈춥니다.';
       draw();
+    } finally {
+      clearTimeout(timeout);
+      if (token === generation) {
+        reading = false;
+        poll();
+      }
     }
   }
   function askBulk() {
@@ -524,6 +684,8 @@ const automationCenter = (() => {
       };
     } else return;
     const token = ++generation;
+    reading = false;
+    clearTimeout(timerId);
     const container = $('#automation');
     busy = container.inert = true;
     try {
@@ -534,7 +696,9 @@ const automationCenter = (() => {
           snapshot = null;
           throw Error('조회한 역할이 다릅니다. 다시 로그인하세요.');
         }
-        receipt = body.scheduled && result.scheduled !== false;
+        if (!Array.isArray(result.items) || !Number.isFinite(result.now))
+          throw Error('응답이 불완전합니다. 실제 실행 내역을 먼저 확인하세요.');
+        receipt = body.scheduled && result.scheduled === true;
         snapshot = result;
         issue = '';
         draw();
@@ -549,14 +713,19 @@ const automationCenter = (() => {
       if (live() && token === generation) {
         issue = owner
           ? '저장 여부를 확인하지 못했습니다. 새로고침으로 먼저 확인하세요. ' + e.message
-          : '통합 조회를 확인할 수 없습니다. ' + e.message;
+          : '통합 조회를 확인할 수 없습니다. ' +
+            (snapshot ? '직전 조회 결과를 표시합니다. ' : '') +
+            e.message;
         draw();
         toast(issue);
       }
       return;
     } finally {
       container.inert = false;
-      if (token === generation) busy = false;
+      if (token === generation) {
+        busy = false;
+        poll();
+      }
     }
     await refresh();
     if (live() && !issue) toast('이음의 점검 목표를 저장했습니다.');
@@ -588,11 +757,11 @@ const automationCenter = (() => {
     if (op === 'agents') return jump('agents');
     if (op === 'intervals') return askBulk();
     if (op === 'late') {
-      const late = snapshot.agents.find((a) => a.monitor.overdue);
-      if (late) {
-        expanded.add(late.role);
+      const first = snapshot.agents.find(late);
+      if (first) {
+        expanded.add(first.role);
         draw();
-        jump('agent-' + late.role);
+        jump('agent-' + first.role);
       }
     }
     if (!labels.includes(k)) return;
