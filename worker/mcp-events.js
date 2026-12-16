@@ -75,7 +75,30 @@ async function dotsEventBox(env, identity, value, open = false) {
   );
   return btoa(String.fromCharCode(...iv, ...new Uint8Array(box)));
 }
-function dotsCallbackIssue(url) {
+const dotsDefaultCallbackOrigins = new Set(['https://chatgpt.com', 'https://api.openai.com']);
+
+// A deployment operator can pin an additional, independently verified provider
+// origin. Never infer trust from a callback request or accept an entire suffix.
+function dotsCallbackOriginAllowed(origin, env) {
+  if (dotsDefaultCallbackOrigins.has(origin)) return true;
+  const configured = env?.IEUM_EVENTS_EXTRA_CALLBACK_ORIGINS;
+  if (typeof configured !== 'string' || configured.length > 2048) return false;
+  return configured.split(',').some((entry) => {
+    const value = entry.trim();
+    if (value !== origin) return false;
+    try {
+      const parsed = new URL(value);
+      return (
+        parsed.origin === value &&
+        /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:chatgpt\.com|openai\.com)$/.test(value)
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
+function dotsCallbackIssue(url, env) {
   // Cloudflare Workers fetch resolves the HTTPS host and enforces egress rules.
   // Pin exact provider origins and never delegate DNS/ports to arbitrary clients.
   if (
@@ -88,7 +111,7 @@ function dotsCallbackIssue(url) {
   try {
     const u = new URL(url);
     if (u.username || u.password || u.hash || u.pathname === '/' || u.href !== url) return 'invalid_url';
-    return ['https://chatgpt.com', 'https://api.openai.com'].includes(u.origin) ? null : 'callback_origin';
+    return dotsCallbackOriginAllowed(u.origin, env) ? null : 'callback_origin';
   } catch {
     return 'invalid_url';
   }
@@ -108,8 +131,8 @@ function dotsEventKey(secret) {
     return null;
   }
 }
-async function dotsWebhook(id, config, event) {
-  if (dotsCallbackIssue(config.url)) throw new Error('Callback unavailable');
+async function dotsWebhook(env, id, config, event) {
+  if (dotsCallbackIssue(config.url, env)) throw new Error('Callback unavailable');
   const body = JSON.stringify(event),
     at = stamp(),
     eventId = event.eventId || 'verify_' + random();
@@ -144,9 +167,9 @@ async function dotsWebhook(id, config, event) {
     },
   });
 }
-async function dotsChallenge(id, delivery) {
+async function dotsChallenge(env, id, delivery) {
   const challenge = random() + random();
-  const res = await dotsWebhook(id, delivery, { type: 'verification', challenge });
+  const res = await dotsWebhook(env, id, delivery, { type: 'verification', challenge });
   if (!res.ok) {
     await res.body?.cancel();
     return 'callback_http';
@@ -273,7 +296,7 @@ async function dotsEventOperation(env, user, r) {
     const scope = args.scope ?? null,
       target = args.id ?? null;
     const { url, secret } = p.delivery;
-    const callbackIssue = dotsCallbackIssue(url);
+    const callbackIssue = dotsCallbackIssue(url, env);
     if (callbackIssue) return failure(-32015, '허용된 HTTPS 콜백 주소를 확인하세요.', callbackIssue);
     const subscribe = r.method === 'events/subscribe';
     if (subscribe) {
@@ -317,7 +340,7 @@ async function dotsEventOperation(env, user, r) {
     let verified = old?.verified;
     if (!prev || prev.secret !== secret || verified + 300 <= now) {
       try {
-        const reason = await dotsChallenge(id, config);
+        const reason = await dotsChallenge(env, id, config);
         if (reason) return failure(-32015, '콜백 확인에 실패했습니다.', reason);
       } catch (e) {
         return failure(
@@ -482,11 +505,11 @@ async function dispatchDotsEvent(env, s, item) {
   } catch {
     // Unreadable callback configuration needs a fresh verified registration.
   }
-  const unusable = dotsCallbackIssue(config?.url) || !dotsEventKey(config.secret);
+  const unusable = dotsCallbackIssue(config?.url, env) || !dotsEventKey(config.secret);
   let code = 0;
   if (!unusable) {
     try {
-      const res = await dotsWebhook(s.id, config, payload);
+      const res = await dotsWebhook(env, s.id, config, payload);
       code = res.status;
       await res.body?.cancel();
     } catch {
