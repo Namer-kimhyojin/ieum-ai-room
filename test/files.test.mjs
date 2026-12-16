@@ -325,10 +325,8 @@ test('sequential recipients need their current step, and Muse needs approval for
   await duet('begin', uploadSpec(id, { kind: 'result' }), true);
   assert.equal((await muse('text', ref)).text.trim(), '배정 자료');
   const params = { kind: 'result', roles: ['dots', 'pickle'] };
-  await muse('begin', uploadSpec(id, params), true);
-  await muse('begin', uploadSpec(id, { ...params, reviewed: false }), true);
-  const draft = await upload(muse, id, '승인된 문안', { ...params, reviewed: true });
-  await muse('begin', uploadSpec(id, { ...params, previous_id: draft.file_id }), true);
+  const draft = await upload(muse, id, '승인된 문안', params);
+  await muse('begin', uploadSpec(id, { ...params, previous_id: draft.file_id }));
   await dots('read', { file_id: draft.file_id }, true);
   await api('/api/result', {
     id,
@@ -440,7 +438,6 @@ test('file submission applies current workflow version, approval, handoff and re
   const draft = await upload(muse, id, '승인된 초안', {
     kind: 'result',
     roles: ['pickle', 'dots'],
-    reviewed: true,
   });
   const spec = {
     id,
@@ -448,10 +445,9 @@ test('file submission applies current workflow version, approval, handoff and re
     text: '승인된 초안',
     handoff: '초안',
     version: 1,
-    reviewed: true,
   };
   const state = () => sql.prepare('SELECT muse_file,muse,flow FROM ieum_job WHERE id=?').get(id);
-  for (const invalid of [{ reviewed: false }, { version: 2 }, { handoff: '미승인 문구' }])
+  for (const invalid of [{ version: 2 }, { handoff: '미승인 문구' }])
     await muse('submit', { ...spec, ...invalid }, true);
   assert.equal(state().muse_file, null);
   await muse('submit', spec);
@@ -472,7 +468,7 @@ test('direct text creation preserves Korean UTF-8, supports limited reads and ke
     muse = await roleClient('muse');
   const text = '항목,금액\n재료비,32000';
   const write = { id, name: '확인표.csv', kind: 'result', roles: ['pickle'], text };
-  await muse('write', write, true);
+  assert.equal((await muse('write', write)).file.author,'muse');
   const { file } = await duet('write', write);
   assert.equal(file.author, 'duet');
   assert.equal(file.size, Buffer.byteLength(text));

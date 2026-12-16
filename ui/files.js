@@ -204,13 +204,11 @@ function libraryForm(room, op, item) {
       ${link || item?.drive_url ? '<p class="file-warning">주소만 저장합니다. Google Drive의 열람 권한은 해당 파일에서 따로 관리하세요.</p>' : ''}
       ${access}
       ${share ? '<small>이 버전의 접근 권한만 변경됩니다. 이미 내려받은 사본은 회수되지 않습니다.</small>' : ''}
-      ${role === 'muse' ? '<label class="choice file-review"><input type="checkbox" name="reviewed" required>사용자가 이 파일의 최신 문안과 공유 대상을 직접 확인하고 승인했습니다.</label>' : ''}
       <div class="actions">${fileButton('취소', 'list')}<button class="primary">${submit}</button></div>
     </fieldset>
   </form>`);
 }
 function updateFileForm(form, target) {
-  if (form.elements.reviewed && target?.name !== 'reviewed' && target?.name !== 'confirm') form.elements.reviewed.checked = false;
   if (form.dataset.op === 'submit') {
     if (target?.name !== 'confirm' && target?.name !== 'reviewed') form.elements.confirm.checked = false;
     return;
@@ -325,11 +323,10 @@ function fileSubmission(room, item) {
       <p class="library-access">${icon('lock')} 열람 가능 · ${h(accessLabel(item.author, item.roles || []))}</p>
       ${role !== 'pickle' && !item.roles.includes('pickle') ? '<p class="file-warning">피클이 이 파일을 열 수 없습니다. 검토에 필요한 설명을 본문에 적거나 관리자에게 파일 공유를 요청하세요.</p>' : ''}
       <label>${title} 설명${muse && next.length ? ' · 필수' : ' · 선택'}
-        <textarea rows="5" maxlength="20000" name="text" ${muse && next.length ? 'required' : ''} placeholder="${muse && next.length ? '승인한 문안 전체를 그대로 적으세요.' : '생략하면 ' + (role === 'pickle' ? '최종' : '결과') + ' 파일 #' + item.file_id + '로 저장합니다.'}"></textarea>
+        <textarea rows="5" maxlength="20000" name="text" ${muse && next.length ? 'required' : ''} placeholder="${muse && next.length ? '작성한 문안 전체를 그대로 적으세요.' : '생략하면 ' + (role === 'pickle' ? '최종' : '결과') + ' 파일 #' + item.file_id + '로 저장합니다.'}"></textarea>
       </label>
       ${next.length ? `<label>${next.map((k) => names[k]).join('·')}에게 전달할 검토 자료
-        <textarea rows="4" name="handoff" required maxlength="4000" placeholder="${muse ? '설명에 입력한 승인 문안의 전부 또는 연속된 일부를 넣으세요.' : '후속 담당에게 전달할 내용만 4,000자 이내로 적으세요.'}"></textarea></label>` : ''}
-      ${muse ? '<label class="choice file-review"><input type="checkbox" name="reviewed" required>사용자가 최신 문안과 전달할 범위를 직접 검토하고 제출을 승인했습니다.</label>' : ''}
+        <textarea rows="4" name="handoff" required maxlength="4000" placeholder="${muse ? '설명에 입력한 제출 문안의 전부 또는 연속된 일부를 넣으세요.' : '후속 담당에게 전달할 내용만 4,000자 이내로 적으세요.'}"></textarea></label>` : ''}
       <label class="choice file-review"><input type="checkbox" name="confirm" required>이 업무의 ${title}로 파일 #${item.file_id}을 제출합니다.</label>
       <div class="actions">${fileButton('취소', 'list')}<button class="primary">${title} 제출</button></div>
     </fieldset>
@@ -341,17 +338,13 @@ async function submitLibraryResult(room, item, data) {
   const args = { op: 'submit', id: room.id, file_id: item.file_id };
   const text = String(data.get('text') || '').trim();
   if (text) args.text = text;
-  if (role === 'muse') {
-    if (!data.get('reviewed')) throw Error('이 문안에 대한 사용자 승인이 필요합니다.');
-    args.reviewed = true;
-  }
   if (j.flow) {
     args.version = j.flow.version;
     if (handoffRecipients(j.flow).length) {
       args.handoff = String(data.get('handoff') || '').trim();
       if (!args.handoff || args.handoff.length > 4000) throw Error('전달할 검토 자료를 4,000자 이내로 입력하세요.');
       if (role === 'muse' && !text.includes(args.handoff))
-        throw Error('검토 자료는 승인한 문안의 연속된 일부 또는 전체를 그대로 넣으세요.');
+        throw Error('검토 자료는 작성한 문안의 연속된 일부 또는 전체를 그대로 넣으세요.');
     }
   }
   const latest = await agentCall('ieum_get', { id: room.id });
@@ -411,10 +404,6 @@ async function submitFileForm(form, data) {
       if (!allowedKinds().includes(kind)) throw Error('파일의 자료 구분을 확인하세요.');
       const options = { roles: recipients, kind };
       if (op === 'version') options.previous_id = item.file_id;
-      if (role === 'muse') {
-        if (!data.get('reviewed')) throw Error('사용자가 문안과 공유 대상을 승인했는지 확인하세요.');
-        options.reviewed = true;
-      }
       if (op === 'write') {
         const name = data.get('name').trim();
         validateFileName(name);

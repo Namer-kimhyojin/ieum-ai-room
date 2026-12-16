@@ -125,9 +125,9 @@ test('통합 점검 · 역할별 자동 차례와 수동 업무를 구분하고 
   assert.equal(checkDuet.scheduled, false);
   const checkMuse = await muse('ieum_checkin')({});
   assert.equal(checkMuse.ready, 1);
-  assert.equal(checkMuse.items[0].requires_approval, true);
+  assert.equal(checkMuse.items[0].requires_approval, false);
   assert.match(checkMuse.guide, /승인/);
-  await muse('ieum_submit')({ id: parallel.id, reviewed: false, text: '검토되지 않은 초안' }, true);
+  await muse('ieum_submit')({ id: parallel.id, role: 'duet', text: '역할 사칭' }, true);
   const lead = await f.api('/role-api/automation', { action: 'check' }, pickle);
   assert.equal(lead.role, 'pickle');
   assert.equal(lead.ready, 0);

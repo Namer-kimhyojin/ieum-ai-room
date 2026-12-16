@@ -183,7 +183,7 @@ test('routine copy follows Muse OAuth, the connected Claude routine and the acti
   const muse = await get('muse');
   assert.equal(muse.kind, 'rest');
   assert.match(muse.text, /muse-work\/bridge.*X-Ieum-Poll/);
-  assert.match(muse.text, /이번 문안과 공유 범위가 승인/);
+  assert.match(muse.text, /배정 범위에 직접 게시/);
   f.env.GOOGLE_DRIVE_TOKEN_KEY = 'a'.repeat(64);
   await f.api('/api/key', { role: 'duet' });
   await f.api('/api/autonomy', {

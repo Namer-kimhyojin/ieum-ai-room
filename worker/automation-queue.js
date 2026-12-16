@@ -38,7 +38,7 @@ async function automationQueue(db, user) {
       json_extract(j.flow,'$.due_at') AS due_at, json_extract(j.flow,'$.retry_at') AS retry_at,
       coalesce(j.closed_at,c.created_at,json_extract(j.flow,'$.updated_at'),j.created_at) AS updated
       FROM ieum_job j LEFT JOIN ieum_job c ON c.owner=j.owner AND c.parent_id=j.id
-      WHERE j.owner=? ${jobScope}
+      WHERE j.owner=? AND j.test_until IS NULL ${jobScope}
       ORDER BY (j.closed_at IS NOT NULL OR c.id IS NOT NULL),updated DESC,j.id DESC LIMIT ?`,
       owner,
       ...(lead ? [] : [role, role, now]),
@@ -96,7 +96,7 @@ async function automationQueue(db, user) {
       actors,
       automatic,
       explicit_instruction: !automatic && ['ready', 'waiting', 'finalize'].includes(status),
-      requires_approval: actors.includes('muse'),
+      requires_approval: false,
       parent_id: j.parent_id,
       followup_id: lead ? j.followup_id : null,
       job_id: null,

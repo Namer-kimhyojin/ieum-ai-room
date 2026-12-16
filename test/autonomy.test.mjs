@@ -125,7 +125,7 @@ test('자율 점검 · 수동·순차·미해결 지목과 보고 선점은 보�
     target: 'pickle',
   });
   await f.api('/role-api/final', { id: fast, text: '피클이 작성한 보고' }, pickle);
-  await f.denied('/api/result', { id: muse, role: 'muse', text: '승인 없음' }, account(owner), 400);
+  await f.denied('/api/result', { id: muse, role: 'dots', text: '미배정' }, account(owner), 403);
   move(1000);
   assert.equal((await cycle({})).finalized, 0);
   for (const id of [manual, mention, seq, muse]) assert.equal(row(id).final, null);

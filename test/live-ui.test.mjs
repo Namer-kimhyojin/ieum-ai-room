@@ -338,20 +338,14 @@ test('댓글은 대상과 답글 권한을 확인하고 자동 갱신 중 초안
   assert.equal(w.calls.at(-1).comment_id, 12);
   assert.equal(w.calls.at(-1).action, 'resolve');
 });
-test('뮤즈 댓글은 이번 내용 승인 후 한 번 게시하며 읽기 전용 상태에서는 차단한다', async () => {
+test('뮤즈 댓글은 문안 승인 없이 한 번 게시하며 읽기 전용 상태에서는 차단한다', async () => {
   const w = await workspace('muse');
   await w.hub.open('debate', 1);
-  assert.match(w.node('modal').innerHTML, /직접 검토/);
+  assert.doesNotMatch(w.node('modal').innerHTML, /직접 검토/);
   w.input('lh-text', '@듀엣 첫 문안');
-  w.node('lh-consent').checked = true;
   w.input('lh-text', '@듀엣 변경된 문안');
-  assert.equal(w.node('lh-consent').checked, false);
   await w.click('post');
-  assert.match(w.error, /승인/);
-  assert.equal(w.calls.at(-1).action, 'list');
-  w.node('lh-consent').checked = true;
-  await w.click('post');
-  assert.equal(w.calls.at(-1).reviewed, true);
+  assert.equal(w.calls.at(-1).reviewed, undefined);
   assert.equal(w.calls.at(-1).target, 'duet');
   w.thread.writable = false;
   await w.click('thread-reload');

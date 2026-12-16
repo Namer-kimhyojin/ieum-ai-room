@@ -159,13 +159,10 @@ test('댓글 · 뮤즈 승인 및 비서 브라우저 권한과 역할을 검증
   const muse = await agent('muse');
   const browser = await f.browser('muse');
   const draft = post(ref, '승인받은 문안', { target: 'owner' });
-  await muse(draft, true);
-  await muse({ ...draft, reviewed: false }, true);
   await muse({ ...draft, reviewed: 'true' }, true);
-  await f.denied('/role-api/thread', draft, browser);
   assert.equal((await admin(ref)).comments.length, 0);
   const approved = { ...draft, reviewed: true };
-  const saved = await f.api('/role-api/thread', approved, browser);
+  const saved = await f.api('/role-api/thread', draft, browser);
   assert.equal(saved.comment_id, (await muse(approved)).comment_id);
   assert.equal(saved.comments[0].author, 'muse');
   f.sql.prepare('UPDATE ieum_link SET browser_write=0 WHERE owner=? AND role=?').run(owner, 'muse');

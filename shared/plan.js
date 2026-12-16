@@ -95,7 +95,7 @@ function composePlan(d = {}) {
       selected.has('png')
         ? '포스터에 바로 넣을 안내 문안만 180자 이내로 작성'
         : '안내문에 바로 넣을 문안만 800자 이내로 작성',
-      '신청 방법과 정원을 대조하고 공유 전 문안별 승인을 받습니다.',
+      '신청 방법과 정원을 대조하고 이음에 직접 게시합니다.',
     );
   }
   if (selected.size || analysis.roles.includes('dots')) {

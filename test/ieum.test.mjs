@@ -151,9 +151,7 @@ test('four assistants submit and assemble once, delegate cannot see other roles'
   await call('/role-api/result', { id, text: '수정' }, d, 409);
   await call('/role-api/result', { id, role: 'duet', text: '위임' }, t, 403);
   await call('/role-api/result', { id, text: '확인' }, t);
-  await call('/role-api/result', { id, text: '문안' }, m, 403);
   await call('/role-api/invite', { role: 'duet' }, p, 403);
-  await call('/api/result', { id, text: '문안', role: 'muse' }, 'a', 400);
   await call('/role-api/final', { id, text: '완료' }, p, 409);
   await call('/api/result', { id, text: '문안', role: 'muse', reviewed: true }, 'a');
   await call('/role-api/final', { id, text: '완료' }, p);
@@ -364,6 +362,7 @@ test('the migration retains existing jobs, sessions and their owner', async () =
     {
       ...before,
       automatic: 0,
+      test_until: null,
       created_via: null,
       duet_via: null,
       muse_via: null,
@@ -651,13 +650,11 @@ test('a Muse key can submit an approved draft on an existing ordinary job withou
     foreign = await issue('muse', 'b');
   const draft = { id, text: '일반 문안' };
   const approved = { ...draft, reviewed: true };
-  assert.equal((await bridge(m)).manual_submission, 'reviewed_only');
+  assert.equal((await bridge(m)).manual_submission, 'auto_publish');
   const assigned = await bridge(m, 'ieum_get', { id });
   assert.equal(assigned.automatic, false);
-  assert.equal(assigned.muse_submission, 'reviewed_only');
+  assert.equal(assigned.muse_submission, 'auto_publish');
   assert.equal(await next(m), null);
-  assert.match(await bridge(m, 'ieum_submit', draft, 'error'), /도구 입력 항목/);
-  assert.match(await bridge(m, 'ieum_submit', { ...draft, reviewed: false }, 'error'), /사용자 승인/);
   await bridge(m, 'ieum_submit', { ...approved, id: otherTask.id }, 'error');
   await bridge(foreign, 'ieum_submit', approved, 'error');
   assert.equal((await bridge(p, 'ieum_get', { id })).results.muse, null);
@@ -678,7 +675,7 @@ test('ordinary Muse results require browser write access or owner registration a
   const { call, connect, sql, mcp, web } = setup();
   const { id } = await call('/api/jobs', job, 'a');
   const asOwner = async () => JSON.parse((await mcp('ieum_get', { id })).content[0].text);
-  assert.equal((await asOwner()).muse_submission, 'reviewed_only');
+  assert.equal((await asOwner()).muse_submission, 'auto_publish');
   const draft = { id, text: '승인 문안' };
   const approved = { ...draft, reviewed: true };
   const old = await connect('muse');
@@ -689,11 +686,11 @@ test('ordinary Muse results require browser write access or owner registration a
   await web(old, 'ieum_submit', approved, true);
   await call('/role-api/result', approved, old, 403);
   const browser = await connect('muse');
-  assert.equal((await web(browser, 'ieum_status')).manual_submission, 'reviewed_only');
-  assert.equal((await web(browser, 'ieum_get', { id })).muse_submission, 'reviewed_only');
+  assert.equal((await web(browser, 'ieum_status')).manual_submission, 'auto_publish');
+  assert.equal((await web(browser, 'ieum_get', { id })).muse_submission, 'auto_publish');
   assert.equal((await call('/role-api/state', null, browser)).browser_write, true);
-  await call('/role-api/result', draft, browser, 403);
-  await call('/role-api/result', { ...draft, reviewed: false }, browser, 403);
+  await call('/role-api/result', draft, browser);
+  await call('/role-api/result', { ...draft, reviewed: false }, browser);
   await call('/role-api/result', { ...approved, role: 'duet' }, browser, 403);
   await call('/role-api/result', approved, browser);
   await call('/role-api/result', approved, browser);
@@ -702,7 +699,7 @@ test('ordinary Muse results require browser write access or owner registration a
   await call('/role-api/result', { ...approved, text: '변경' }, browser, 409);
   const second = await call('/api/jobs', { ...job, request_id: 'owner' }, 'a');
   const manual = { id: second.id, role: 'muse', text: '소유자가 검토한 문안' };
-  await call('/api/result', manual, 'a', 400);
+  await call('/api/result', manual, 'a');
   await call('/api/result', { ...manual, reviewed: true }, 'a');
   await call('/role-api/result', { ...approved, id: second.id }, browser, 409);
   const [registered, direct] = (await call('/api/state', null, 'a')).jobs;
@@ -738,10 +735,9 @@ test('four bridge roles deliver one job and one report with write-once submissio
   assert.equal(await next(d), null);
   assert.deepEqual((await next(t)).results, { dots: null });
   await bridge(t, 'ieum_submit', { id, text: '검증' });
-  await bridge(m, 'ieum_submit', { id, text: '문안' }, 'error');
   assert.equal((await read()).report, null);
   await bridge(p, 'ieum_finalize', { id, text: '조기 취합' }, 'error');
-  await bridge(m, 'ieum_submit', { id, text: '문안', reviewed: true });
+  await bridge(m, 'ieum_submit', { id, text: '문안' });
   const ready = await next(p);
   assert.equal(ready.id, id);
   assert.deepEqual(ready.results, { duet: '준비', muse: '문안', dots: '검증' });
@@ -774,7 +770,7 @@ test('approved browser tools, app keys, and the account queue share new jobs wit
   sql.exec("UPDATE ieum_link SET browser_write=0 WHERE role='muse'");
   await web(m, 'ieum_submit', { id, text: '문안', reviewed: true }, true);
   const fresh = await connect('muse');
-  await web(fresh, 'ieum_submit', { id, text: '문안' }, true);
+  await web(fresh, 'ieum_submit', { id, text: '문안' });
   await web(fresh, 'ieum_submit', { id, text: '문안', reviewed: true });
   const draft = (await web(p, 'ieum_next')).job;
   assert.equal(draft.id, id);
@@ -1173,23 +1169,17 @@ test('the Muse browser checks approval and the selected ordinary job before subm
   const ui = await viewModel('/agent', cookie, fixture);
   assert.match(ui.html('#detail'), /data-action="result"/);
   await ui.click('result');
-  assert.match(ui.html('#modal'), /<input[^>]*name="reviewed"[^>]*required/);
+  assert.doesNotMatch(ui.html('#modal'), /<input[^>]*name="reviewed"[^>]*required/);
   const text = '변경 후 승인한 문안';
   const target = {
     id: 'write',
     dataset: { kind: 'result', id: String(id) },
     data: new URLSearchParams({ text }),
-    elements: { reviewed: { checked: true } },
     querySelector: () => ({ disabled: false }),
   };
   ui.handlers.input({ target: { name: 'text', form: target } });
-  assert.equal(target.elements.reviewed.checked, false);
   const submit = () => ui.handlers.submit({ preventDefault() {}, target });
   ui.rpc.length = 0;
-  await submit();
-  assert.deepEqual(ui.rpc, []);
-  target.data.set('reviewed', 'on');
-  target.elements.reviewed.checked = true;
   const updateSource = fixture.sql.prepare('UPDATE ieum_job SET source=? WHERE id=?');
   updateSource.run('변경된 원문', id);
   await submit();
@@ -1199,7 +1189,7 @@ test('the Muse browser checks approval and the selected ordinary job before subm
   await submit();
   assert.deepEqual(ui.rpc, [
     { name: 'ieum_get', arguments: { id } },
-    { name: 'ieum_submit', arguments: { id, text, reviewed: true } },
+    { name: 'ieum_submit', arguments: { id, text } },
     { name: 'ieum_list', arguments: { details: true } },
   ]);
   assert.match(ui.html('#detail'), /변경 후 승인한 문안/);
@@ -1222,7 +1212,7 @@ test('an older read-only Muse browser can view the ordinary job while the owner 
   assert.doesNotMatch(owner.html('#detail'), /\[업무 번호\]/);
   assert.match(owner.html('#detail'), /data-action="muse"/);
   await owner.click('muse');
-  assert.match(owner.html('#modal'), /<input[^>]*name="reviewed"[^>]*required/);
+  assert.doesNotMatch(owner.html('#modal'), /<input[^>]*name="reviewed"[^>]*required/);
 });
 
 test('account activity refreshes independently of browser sessions, pending credentials do not count as confirmed', async () => {
@@ -1464,7 +1454,7 @@ test('Scheduling guide separates background support from live connector verifica
     'learn.chatgpt.com/docs/dots',
   ])
     assert.ok(ui.html().includes(host));
-  assert.match(ui.html(), /문안마다 본인 승인/);
+  assert.match(ui.html(), /이음 내부/);
 });
 
 test('Public navigation, role copy targets and the downloaded manual stay in sync', async () => {
@@ -1546,8 +1536,7 @@ test('Primary guidance and alternative keys remain separate across the owner con
   assert.match(prompts.muse.checkMcp, /trial=false/);
   assert.match(prompts.muse.oauthTrial, /trial=true/);
   assert.match(prompts.muse.setupExternal, /X-Ieum-Key/);
-  assert.match(prompts.muse.runOnce, /reviewed:false/);
-  assert.match(prompts.muse.runOnce, /reviewed:true/);
+  assert.doesNotMatch(prompts.muse.runOnce, /reviewed:/);
   assert.ok(!managed.requests.some((p) => /api\/(jobs|key|flow|result|final)/.test(p)));
 });
 
@@ -1625,10 +1614,10 @@ test('the on-demand file dialog separates owner options, Muse approval and safe 
     assert.match(modal(), /name="upload"/);
     assert.match(modal(), /name="roles"/);
     assert.doesNotMatch(modal(), /name="roles"[^>]+checked/);
-    assert.equal(modal().includes('name="reviewed"'), !isOwner);
+    assert.equal(modal().includes('name="reviewed"'), false);
     if (!isOwner) {
       await ui.click('files', 'submit', '22');
-      assert.match(modal(), /name="reviewed" required/);
+      assert.doesNotMatch(modal(), /name="reviewed" required/);
       assert.match(modal(), /name="confirm" required/);
     }
     assert.deepEqual(received, [

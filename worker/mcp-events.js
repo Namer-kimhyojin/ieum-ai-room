@@ -453,6 +453,7 @@ async function dotsSubscriptionSummary(db, owner) {
     count(CASE WHEN d.status='failed' THEN 1 END) AS failed,
     max(CASE WHEN d.status='accepted' THEN d.updated END) AS last_accepted,
     max(d.updated) AS last_attempt,
+    substr(max(printf('%012d',d.updated) || coalesce(d.outcome,d.status)),13) AS last_outcome,
     max(CASE WHEN d.status='failed' THEN d.updated END) AS last_failure,
     max(CASE WHEN s.active THEN s.verified END) AS last_verified,
     min(CASE WHEN s.active THEN s.expires END) AS next_expiry
@@ -482,7 +483,7 @@ async function dispatchDotsEvent(env, s, item) {
     AND EXISTS (SELECT 1 FROM ieum_attention a WHERE a.owner=s.owner AND a.event_id=?
       AND a.role='dots' AND a.done IS NULL AND a.scope=? AND a.item_id=? AND a.kind=? AND a.ref IS ?)
     ON CONFLICT(subscription,event_id) DO UPDATE SET
-      attempts=ieum_dots_delivery.attempts+1,due=excluded.due,status='sending',updated=excluded.updated
+      attempts=ieum_dots_delivery.attempts+1,due=excluded.due,status='sending',outcome=NULL,updated=excluded.updated
     WHERE ieum_dots_delivery.status IN ('sending','retry')
       AND ieum_dots_delivery.due<=? AND ieum_dots_delivery.attempts<4 RETURNING attempts`,
     event,
@@ -529,11 +530,12 @@ async function dispatchDotsEvent(env, s, item) {
   const then = stamp();
   await run(
     db,
-    `UPDATE ieum_dots_delivery SET status=?,due=?,updated=? WHERE subscription=? AND
+    `UPDATE ieum_dots_delivery SET status=?,due=?,updated=?,outcome=? WHERE subscription=? AND
     event_id=? AND status='sending' AND attempts=?`,
     status,
     retry ? then + 30 * 2 ** (lease.attempts - 1) : null,
     then,
+    unusable ? 'invalid_config' : status === 'accepted' ? status : code ? 'http_' + code : 'network',
     s.id,
     event,
     lease.attempts,

@@ -11,7 +11,7 @@ async function liveSources(db, owner, targetRole = null) {
   const [jobs, debates, jobFiles, shared, mentions] = await Promise.all([
     all(
       db,
-      `SELECT j.id,j.roles,j.automatic,j.report_requested,j.created_at,
+      `SELECT j.id,j.roles,j.automatic,j.test_until,j.report_requested,j.created_at,
       j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,
       json_extract(j.flow,'$.version') AS version,json_extract(j.flow,'$.active') AS active,
       json_extract(j.flow,'$.blocked') AS blocked,json_extract(j.flow,'$.retry_at') AS retry_at,
@@ -58,6 +58,12 @@ async function liveSources(db, owner, targetRole = null) {
   for (const j of jobs) {
     const participants = JSON.parse(j.roles);
     tasks.set(j.id, { ...j, participants });
+    if (j.test_until) {
+      // Short-lived delivery signal only. Never enter the automatic result queue.
+      if (j.test_until > stamp()) for (const k of participants)
+        if (k === 'dots' || k === 'duet') add(k, 'job', j.id, 'job', null, 0, j.created_at);
+      continue;
+    }
     const todo = j.version ? [j.active] : participants.filter((k) => !j[k]);
     if (!todo.length) todo.push('pickle');
     if (j.blocked && (!j.retry_at || j.retry_at > stamp())) continue;

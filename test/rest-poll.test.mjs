@@ -197,9 +197,8 @@ test('REST · 뮤즈 배정에서 피클 보고까지 기존 문안 승인과 �
   assert.equal((await poll(f, 'pickle', lead.token)).needs_attention, false);
   assert.deepEqual(records(), before);
   const text = '가상 비공개 문안';
-  await submit({ id, text, reviewed: false }, true);
   assert.equal(f.sql.prepare('SELECT muse FROM ieum_job WHERE id=?').get(id).muse, null);
-  await submit({ id, text, reviewed: true });
+  await submit({ id, text });
   f.tick();
   assert.equal((await poll(f, 'muse', muse.token)).needs_attention, false);
   const report = await poll(f, 'pickle', lead.token);

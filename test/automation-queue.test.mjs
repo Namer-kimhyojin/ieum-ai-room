@@ -133,7 +133,7 @@ test('통합 조회 · 관리자에게 완료 확정, 수정 요청과 연결된
   assert.equal(entries.get(previous).status, 'followup');
   assert.equal(entries.get(previous).followup_id, child);
   assert.equal(entries.get(child).parent_id, previous);
-  assert.equal(entries.get(child).requires_approval, true);
+  assert.equal(entries.get(child).requires_approval, false);
   assert.equal(entries.get(child).kind, 'sequential');
   assert.deepEqual(entries.get(child).actors, ['muse']);
   assert.equal(entries.get(review).status, 'review');
@@ -175,7 +175,7 @@ test('통합 조회 · 순차 협업에서 현재 담당에게만 제목을 보�
   const muse = byId(await f.queue('muse'));
   assert.deepEqual([...muse.keys()], [parallel, feedback]);
   assert.deepEqual(muse.get(parallel).actors, ['muse']);
-  assert.ok(muse.get(parallel).requires_approval && muse.get(feedback).requires_approval);
+  assert.ok(!muse.get(parallel).requires_approval && !muse.get(feedback).requires_approval);
   assert.equal(muse.get(feedback).parent_id, 44);
   assert.deepEqual((await f.queue('dots')).items, []);
 });
@@ -199,7 +199,7 @@ test('통합 조회 · 일반 업무는 직접 지시가 필요하며 별도 취
   } = await f.queue('muse', { channel: 'browser', browser_write: 1 });
   assert.deepEqual(
     [item.id, item.automatic, item.explicit_instruction, item.requires_approval],
-    [manual, false, true, true],
+    [manual, false, true, false],
   );
   assert.deepEqual((await f.queue('duet')).items, []);
 });

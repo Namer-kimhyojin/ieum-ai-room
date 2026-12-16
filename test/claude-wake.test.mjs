@@ -369,3 +369,60 @@ test('Worker account route and actual automatic assignment reach the injected Cl
   assert.equal(off.connected, false);
   assert.equal(f.sql.prepare('SELECT count(*) n FROM ieum_claude_wake').get().n, 0);
 });
+
+test('Owner delivery test wakes both apps once without opening the auto submission queue',async t=>{
+  const f=fixture(t);
+  f.env.IEUM_EVENTS_KEY=serial();
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async (url, options)=>{
+    const body=JSON.parse(options.body);
+    if(body.type==='verification') return Response.json({challenge:body.challenge});
+    calls.push(body);
+    return new Response(null,{status:url.startsWith('https://api.anthropic.com/')?401:204});
+  });
+  await f.api('/api/key',{role:'duet'});
+  await f.api('/api/autonomy',{...input(),action:'claude',op:'connect'});
+  const reg=await f.api('/mcp',{jsonrpc:'2.0',id:1,method:'events/subscribe',params:{
+    name:'ieum.attention',delivery:{mode:'webhook',url:'https://chatgpt.com/mock',secret:'whsec_'+randomBytes(32).toString('base64')}
+  }});
+  assert.ok(reg.result.id);
+  const create=f.client('owner','/mcp','ieum_create');
+  const sample={request_id:'ieum-delivery-test-v1',title:'듀엣·닷츠 전달 시험',
+    source:'가상 자료 · 가온홀 정원 40명. 전달 확인 전용이며 제출과 외부 작업은 없습니다.',
+    workflow:'parallel',roles:['duet','dots']};
+  await create({...sample,source:'different'},true);
+  assert.equal(calls.length,0);
+  const job=await create(sample);
+  assert.equal(job.automatic,false);
+  assert.equal((await f.api('/api/state')).jobs.length,0);
+  await f.denied('/api/result',{id:job.id,role:'duet',text:'invalid'},undefined,403);
+  assert.equal((await create(sample)).id,job.id);
+  assert.equal(calls.length,2);
+  assert.ok(calls.some(x=>x.data?.id===job.id));
+  assert.doesNotMatch(JSON.stringify(calls),/가온홀|whsec_/);
+  const setup=f.client('owner','/mcp','ieum_setup');
+  assert.equal((await setup({role:'duet'})).execution_status.last_outcome,'http_401');
+  assert.equal((await setup({role:'dots'})).live.subscriptions.account.last_outcome,'accepted');
+  f.sql.prepare('UPDATE ieum_job SET test_until=1 WHERE id=?').run(job.id);
+  await create(sample);
+  assert.equal(calls.length,2);
+  assert.equal(f.sql.prepare('SELECT count(*) n FROM ieum_attention WHERE done IS NULL').get().n,0);
+});
+
+test('Unrecognized HTTP 200 is inconclusive until a matching Duet check-in, never replayed',async t=>{
+  const { dt,connect,job,pump,status,run }=setup(t);
+  await connect();
+  dt.status='malformed';
+  job(1);
+  await pump();
+  const first=await status();
+  assert.equal(first.last_outcome,'http_200_unverified');
+  assert.equal(first.failed+first.accepted,0);
+  run("UPDATE ieum_attention SET seen=? WHERE role='duet'",dt.at+301);
+  assert.equal((await status()).last_outcome,'http_200_unverified');
+  run("UPDATE ieum_attention SET seen=? WHERE role='duet'",dt.at+9);
+  dt.at+=10;
+  assert.equal((await status()).last_outcome,'http_200_seen');
+  await pump();
+  assert.equal(dt.requests.length,1);
+});

@@ -233,6 +233,14 @@ const automationCenter = (() => {
       '',
       'ac-metric' + (warn ? ' ac-warn' : ''),
     );
+  function deliveryNote(code) {
+    const help = {http_400:'루틴 일시정지와 요청 형식 확인',http_401:'해당 루틴의 전용 토큰 확인',
+      http_403:'Claude 계정·조직의 API 호출 권한 확인',http_404:'루틴과 호출 주소 확인',
+      http_429:'호출 한도 도달 · 재시도 시각 대기',timeout:'응답 지연 · 중복 호출 전 앱 기록 확인',
+      network:'네트워크 응답 없음',invalid_response:'응답 형식 확인 필요',failed:'이전 실패 · 원인 기록 없음',
+      sending:'호출 결과 대기'};
+    return (String(code).startsWith('http_') ? 'HTTP '+code.slice(5)+' · ' : '') + (help[code] || '앱 실행 기록 확인');
+  }
   function preferredStatus(role) {
     const rest = restRow(role);
     if (rest) {
@@ -249,6 +257,12 @@ const automationCenter = (() => {
       if (!d.ready) return { label: '호출 서버 설정 필요' };
       if (!d.connected) return { label: 'API 트리거 미등록' };
       if (!d.enabled) return { label: '등록됨 · 자동 점검 꺼짐' };
+      if (d.last_outcome === 'http_200_seen')
+        return {label:'호출 후 통합 조회 확인',tone:'ac-good',note:'HTTP 200 · 같은 요청 조회 '+stamp(d.last_matched_check)};
+      if (d.last_outcome === 'http_200_unverified')
+        return {label:'HTTP 200 · 실행 확인 필요',note:'앱 실행 기록을 확인하세요. 자동 재호출은 하지 않습니다.'};
+      if (d.last_outcome && d.last_outcome !== 'accepted')
+        return {label:'트리거 연결 · 접수 확인 필요', tone:'ac-bad', note:deliveryNote(d.last_outcome)};
       return { label: 'API 트리거 연결됨', tone: 'ac-good',
         note: d.last_attempt ? '최근 호출 시도 ' + stamp(d.last_attempt) : '첫 요청 대기' };
     }
@@ -257,6 +271,8 @@ const automationCenter = (() => {
       const active = d.account?.active ?? 0;
       if (!active && d.bridge_active > 0) return {label:'외부 MCP 구독만 활성',note:'계정 MCP 구독 대기'};
       return !d.ready ? { label: '이벤트 서버 설정 필요' }
+        : active && d.account?.last_failure && d.account.last_failure > (d.account.last_accepted || 0)
+          ? {label:'구독 활성 · 전달 실패',tone:'ac-bad',note:'수신 주소와 최근 전달 결과를 확인하세요.'}
         : active ? { label: '활성 구독 ' + active + '건', tone: 'ac-good', note: d.account?.last_accepted ? '최근 이벤트 접수 ' + stamp(d.account.last_accepted) : '이벤트 접수 대기' }
           : d.attempts?.some((a) => a.channel === 'account' && a.operation === 'subscribe' && Number.isInteger(a.code))
             ? { label: '최근 구독 등록 실패', tone: 'ac-bad' } : { label: '이벤트 구독 대기' };
@@ -355,7 +371,7 @@ const automationCenter = (() => {
       `aria-label="${label} ${caption}" data-target="ac-rest-${k}-${key}"`);
     return `<article class="ac-rest-role" id="ac-rest-card-${k}" tabindex="-1">
       <div class="ac-between"><h3>${embedded ? '5분 REST 실행' : avatar(k) + ' ' + label}</h3>${embedded ? '' : `<span class="ac-badge ${tone}">${text}</span>`}</div>
-      <p>${k === 'pickle' ? '처리할 일이 있으면 승인된 전용 브라우저로 이어갑니다.' : '처리할 일이 있으면 업무용 OAuth로 이어갑니다. 문안 승인은 유지됩니다.'}</p>
+      <p>${k === 'pickle' ? '처리할 일이 있으면 승인된 전용 브라우저로 이어갑니다.' : '처리할 일이 있으면 업무용 OAuth로 이어갑니다. 배정된 내용을 이음에 자동 게시합니다.'}</p>
       <dl class="ac-log">
         <div><dt>최근 정기 조회</dt><dd>${stamp(recent.last_poll)}</dd></div>
         <div><dt>직전 정기 조회</dt><dd>${stamp(recent.previous_poll)}</dd></div>

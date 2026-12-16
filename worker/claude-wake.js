@@ -153,11 +153,14 @@ async function claudeWakeConfig(env, user, a) {
   } catch {
     return status;
   }
+  // A 200 with an unrecognized body cannot prove session creation. Correlate
+  // only a later check-in for this exact assignment, never a generic OAuth use.
+  const binding = await hash(row.box);
   const counts = await first(
     db,
     `SELECT
     count(DISTINCT CASE WHEN d.status='accepted' THEN d.batch END) AS accepted,
-    count(DISTINCT CASE WHEN d.status='failed' OR (d.status='sending' AND d.due<=?) THEN d.batch END) AS failed,
+    count(DISTINCT CASE WHEN d.status='failed' AND coalesce(d.outcome,'')!='invalid_response' OR (d.status='sending' AND d.due<=?) THEN d.batch END) AS failed,
     count(DISTINCT CASE WHEN (d.status IN ('retry','queued') OR (d.status='sending' AND d.due>?))
       AND EXISTS (SELECT 1 FROM ieum_attention a WHERE a.owner=d.owner AND a.role='duet'
         AND a.event_id||':'||a.at=d.event_id AND a.done IS NULL AND a.seen IS NULL) THEN d.batch END) AS pending,
@@ -166,9 +169,19 @@ async function claudeWakeConfig(env, user, a) {
     stamp(),
     stamp(),
     owner,
-    await hash(row.box),
+    binding,
   );
-  return { ...status, ...counts, connected: true };
+  const latest = counts.last_attempt && await first(db,
+    `SELECT d.outcome,d.status,a.seen FROM ieum_claude_delivery d
+      LEFT JOIN ieum_attention a ON a.owner=d.owner AND a.role='duet'
+        AND a.event_id||':'||a.at=d.event_id AND a.seen BETWEEN d.updated AND d.updated+300
+      WHERE d.owner=? AND d.binding=? AND d.status!='meter' AND d.attempts>0
+      ORDER BY d.updated DESC,a.seen DESC,d.rowid DESC LIMIT 1`, owner, binding);
+  if (!latest) return { ...status, ...counts, connected: true };
+  const uncertain = latest.outcome === 'invalid_response';
+  return { ...status, ...counts, connected: true,
+    last_outcome: uncertain ? (latest.seen ? 'http_200_seen' : 'http_200_unverified') : latest.outcome || latest.status,
+    last_matched_check: latest.seen ?? null };
 }
 
 // Check the live source again at the atomic claim, including the current
@@ -178,7 +191,7 @@ const claudeWakeEligible = () => `a.role='duet' AND a.done IS NULL AND a.seen IS
     WHERE c.owner=a.owner AND c.comment_id=a.ref AND c.scope=a.scope AND c.item_id=a.item_id
     AND c.target='duet' AND c.resolved_at IS NULL AND EXISTS (SELECT 1 FROM json_each(c.audience) WHERE value='duet')))
   AND ((a.scope='job' AND EXISTS (SELECT 1 FROM ieum_job j
-    WHERE j.owner=a.owner AND j.id=a.item_id AND ${threadActiveJob} AND j.automatic=1
+    WHERE j.owner=a.owner AND j.id=a.item_id AND ${threadActiveJob} AND (j.automatic=1 OR (a.kind='job' AND j.test_until>?))
     AND EXISTS (SELECT 1 FROM json_each(j.roles) WHERE value='duet')
     AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='duet' AND
       (NOT json_extract(j.flow,'$.blocked') OR json_extract(j.flow,'$.retry_at')<=?)))
@@ -223,7 +236,7 @@ async function claudeWakeClaim(db, row, keys, batch, binding) {
         AND a.event_id||':'||a.at IN (SELECT value FROM json_each(?))
         AND ${claudeWakeEligible()}
       ON CONFLICT(owner,event_id) DO UPDATE SET attempts=ieum_claude_delivery.attempts+1,
-        due=excluded.due,status='sending',batch=excluded.batch,updated=excluded.updated
+        due=excluded.due,status='sending',outcome=NULL,batch=excluded.batch,updated=excluded.updated
       WHERE excluded.status='sending' AND ieum_claude_delivery.binding=excluded.binding
         AND (ieum_claude_delivery.status='queued'
           OR (ieum_claude_delivery.status='retry' AND ieum_claude_delivery.due<=?))
@@ -244,6 +257,7 @@ async function claudeWakeClaim(db, row, keys, batch, binding) {
       owner,
       now,
       JSON.stringify(keys),
+      now,
       now,
       now,
     ),
@@ -289,14 +303,14 @@ async function deliverClaudeWake(env, owner, queue) {
   if (!(await claudeWakeClaim(db, row, keys, batch, binding))) return;
   // Anthropic has no idempotency key. Never retry a timeout, malformed
   // success response, worker interruption or potentially ambiguous 5xx.
-  let accepted = false,
+  let outcome = 'network', accepted = false,
     retryAfter = null;
   try {
     const response = await fetch(target.url, {
       method: 'POST',
       redirect: 'manual',
       credentials: 'omit',
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(15000),
       headers: {
         Authorization: 'Bearer ' + target.token,
         'anthropic-beta': 'experimental-cc-routine-2026-04-01',
@@ -305,12 +319,15 @@ async function deliverClaudeWake(env, owner, queue) {
       },
       body: '{}',
     });
+    outcome = 'http_' + response.status;
     if (response.status === 200) {
-      const out = await driveJson(response, 4096);
+      outcome = 'invalid_response';
+      const out = await driveJson(response, 16384);
       accepted =
-        out.type === 'routine_fire' &&
+        (out.type === 'routine_fire' || out.type == null) && !out.error &&
         typeof out.claude_code_session_id === 'string' &&
         /^session_[A-Za-z0-9_-]+$/.test(out.claude_code_session_id);
+      if (accepted) outcome = 'accepted';
     } else {
       if (response.status === 429) {
         const value = response.headers.get('Retry-After') || '';
@@ -319,7 +336,8 @@ async function deliverClaudeWake(env, owner, queue) {
       }
       await response.body?.cancel();
     }
-  } catch {
+  } catch (e) {
+    if (['AbortError','TimeoutError'].includes(e?.name)) outcome = 'timeout';
     // No response bodies, session URLs, credentials or prompts retained.
   }
   const now = stamp();
@@ -329,10 +347,11 @@ async function deliverClaudeWake(env, owner, queue) {
       `UPDATE ieum_claude_delivery SET
         status=CASE WHEN status='meter' THEN 'meter' WHEN ? THEN 'accepted'
           WHEN ? IS NOT NULL AND attempts<3 THEN 'retry' ELSE 'failed' END,
-        updated=?,due=CASE WHEN status='meter' OR attempts<3 THEN ? ELSE NULL END
+        outcome=?,updated=?,due=CASE WHEN status='meter' OR attempts<3 THEN ? ELSE NULL END
       WHERE owner=? AND batch=? AND status IN ('sending','meter')`,
       Number(accepted),
       retryAfter,
+      outcome,
       now,
       retryAfter,
       owner,

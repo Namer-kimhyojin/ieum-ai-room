@@ -135,6 +135,8 @@ var autonomy = (() => {
       <h3>Claude Code 호출</h3>
       <dl class="ac-log"><div><dt>최근 호출 시도</dt><dd>${date(c.last_attempt)}</dd></div>
         <div><dt>접수 · 대기 · 실패</dt><dd>${count(c.accepted)} · ${count(c.pending)} · ${count(c.failed)}</dd></div></dl>
+      ${c.last_outcome ? '<p>최근 전달 결과 · '+h(c.last_outcome === 'http_200_seen' ? 'HTTP 200 · 동일 배정 조회 확인 '+date(c.last_matched_check) : c.last_outcome === 'http_200_unverified' ? 'HTTP 200 · 세션 응답 미확인' : c.last_outcome === 'accepted' ? '접수 완료' : c.last_outcome === 'failed' ? '이전 실패 · 사유 기록 없음' : c.last_outcome)+'</p>' : ''}
+      ${c.last_outcome?.startsWith('http_200_') ? '<small>세션 번호를 확인하지 못한 응답은 접수·실패 합계에서 제외합니다.</small>' : ''}
       ${c.connected && !c.enabled ? '<p>이음 운영 설정의 자동 점검을 켜면 새 요청을 전달합니다.</p>' : ''}
       <div class="au-actions">${c.ready ? c.connected
         ? btn('호출 확인 방법', 'review', 'check') + btn('호출 해제', 'disconnect', '', 'flat')

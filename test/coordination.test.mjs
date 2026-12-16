@@ -131,8 +131,7 @@ test('repeated feedback produces one child, scopes the new work and enforces fre
   assert.equal(job.source, 'source material');
   assert.doesNotMatch(JSON.stringify(job), /retained/);
   const draft = { id, version: 1, text: 'new draft' };
-  await rpc(muse, 'ieum_submit', { ...draft, reviewed: false }, true);
-  await rpc(muse, 'ieum_submit', { ...draft, reviewed: true });
+  await rpc(muse, 'ieum_submit', draft);
   const lead = (await rpc(pickle, 'ieum_next')).job;
   assert.equal(lead.id, id);
   assert.match(lead.report, /revision note/);

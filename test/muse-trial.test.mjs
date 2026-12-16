@@ -444,7 +444,7 @@ test('Work OAuth requires its own approval, scope, issuer and PKCE verifier', as
   const statusResult = (await json(await active.rpc(pair.access_token))).result.structuredContent;
   assert.equal(statusResult.trial, false);
   assert.equal(statusResult.role, 'muse');
-  assert.equal(statusResult.manual_submission, 'reviewed_only');
+  assert.equal(statusResult.manual_submission, 'auto_publish');
   const after = await active.summary();
   assert.ok(after.last_status && after.last_tool_call);
   assert.equal(after.last_read, null);
@@ -463,7 +463,7 @@ test('Muse work OAuth can submit a reviewed draft to an existing ordinary assign
   const client = await active.client('none', true);
   const consent = await (await client.authorize()).text();
   assert.match(consent, /일반 업무와 자동 협업/);
-  assert.match(consent, /문안마다 직접 검토하고 승인/);
+  assert.match(consent, /문안별 승인 없이/);
   const { access_token } = await client.issue();
   const call = async (name, args) => (await json(await active.rpc(access_token, name, args))).result;
   const submit = (args) => call('ieum_submit', args);
@@ -472,11 +472,9 @@ test('Muse work OAuth can submit a reviewed draft to an existing ordinary assign
   const read = async () => (await call('ieum_get', { id })).structuredContent;
   const assigned = await read();
   assert.equal(assigned.automatic, false);
-  assert.equal(assigned.muse_submission, 'reviewed_only');
+  assert.equal(assigned.muse_submission, 'auto_publish');
   assert.equal((await call('ieum_next')).structuredContent.job, null);
   for (const [args, reason] of [
-    [draft, /도구 입력 항목/],
-    [{ ...draft, reviewed: false }, /사용자 승인/],
     [{ ...approved, id: unassigned.id }, /업무를 찾을 수 없습니다/],
     [{ ...approved, id: foreign.id }, /업무를 찾을 수 없습니다/],
   ]) {
@@ -487,7 +485,7 @@ test('Muse work OAuth can submit a reviewed draft to an existing ordinary assign
   assert.equal((await read()).results.muse, null);
   assert.equal((await active.summary()).last_submit, null);
   for (let attempt = 0; attempt < 2; attempt++)
-    assert.deepEqual((await submit(approved)).structuredContent, { ok: true, id });
+    assert.deepEqual((await submit(draft)).structuredContent, { ok: true, id });
   assert.equal((await submit({ ...approved, text: 'Replacement' })).isError, true);
   const saved = await read();
   assert.deepEqual(saved.results, { muse: draft.text });
@@ -573,11 +571,8 @@ test('Muse work DCR reads assigned tasks only and permits reviewed automatic sub
   }
   await call('ieum_create', { ...job, request_id: 'denied' }, true);
   await call('ieum_finalize', { id, text: 'denied' }, true);
-  await call('ieum_submit', { ...approved, id: ordinary.id, reviewed: false }, true);
-  await call('ieum_submit', { id, text: 'unreviewed' }, true);
-  await call('ieum_submit', { ...approved, reviewed: false }, true);
   assert.equal((await active.summary()).last_submit, null);
-  await call('ieum_submit', approved);
+  await call('ieum_submit', { id, text: approved.text });
   await call('ieum_submit', { ...approved, text: 'replacement' }, true);
   assert.equal((await call('ieum_next')).job, null);
   assert.deepEqual((await call('ieum_get', { id })).results, { muse: approved.text });
@@ -791,6 +786,6 @@ test('T30 · Muse work must reconnect after expiration and refresh rejection wit
       reviewed: false,
     }),
   );
-  assert.equal(unapproved.result.isError, true);
-  assert.equal((await f.api('/api/state')).jobs[0].results.muse, null);
+  assert.equal(unapproved.result.structuredContent.ok, true);
+  assert.equal((await f.api('/api/state')).jobs[0].results.muse, '검토 전 초안');
 });

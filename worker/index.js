@@ -296,6 +296,8 @@ async function record(db, user, id) {
   const item = await first(db, jobSelect + ' AND j.id=?', user.owner, id);
   ensure(visibleJob(item, user.role), 404, '업무를 찾을 수 없습니다.');
   const job = present(item, user.role);
+  if (item.test_until) return { ...job, delivery_test: true, receipt: '전달 시험 · 제출 대상 아님',
+    brief: { action:'blocked', task:'전달 확인만 하고 종료하세요. 제출하지 마세요.' } };
   // Old clients may still describe manual jobs as read-only. Return the effective
   // policy with the requested job, without changing its assignment or queue.
   if (
@@ -307,12 +309,12 @@ async function record(db, user, id) {
     job.muse_submission = job.results.muse
       ? 'submitted'
       : user.role === 'owner' || canSubmitMuseDraft(user)
-        ? 'reviewed_only'
+        ? 'auto_publish'
         : 'read_only';
   }
   return job;
 }
-// A Muse work credential or a write-enabled browser may submit a reviewed draft.
+// A Muse work credential or a write-enabled browser may submit a draft.
 // Whether a job enters the automatic queue is independent of this permission.
 function canSubmitMuseDraft(user) {
   return user.role === 'muse' && (user.channel === 'MCP' || user.browser_write === 1);
@@ -326,7 +328,7 @@ async function state(db, user) {
     owner,
     ...(single ? [role] : []),
   );
-  const visible = rows.filter((row) => visibleJob(row, role));
+  const visible = rows.filter((row) => !row.test_until && visibleJob(row, role));
   return {
     role,
     ...(role === 'owner'
@@ -365,13 +367,18 @@ async function create(db, user, data) {
   );
   const selected = workers.filter((r) => rs.includes(r)),
     assigned = JSON.stringify(selected);
+  // Reserved owner-only template. A normal parallel assignment never wakes either app.
+  const test = req === 'ieum-delivery-test-v1';
+  if (test) ensure(user.role === 'owner' && user.channel === 'ChatGPT' &&
+    data.workflow === 'parallel' && !data.auto_assign && assigned === '["duet","dots"]' &&
+    title === '듀엣·닷츠 전달 시험' && source === '가상 자료 · 가온홀 정원 40명. 전달 확인 전용이며 제출과 외부 작업은 없습니다.');
   const t = stamp();
   const flow = sequential
     ? newFlow(selected, infer ? { ...data, auto_assign: true } : data, user.role, t)
     : null;
   await run(
     db,
-    'INSERT INTO ieum_job (owner,request_id,title,source,created_at,roles,automatic,created_via,flow) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,request_id) DO NOTHING',
+    'INSERT INTO ieum_job (owner,request_id,title,source,created_at,roles,automatic,created_via,flow,test_until) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,request_id) DO NOTHING',
     owner,
     req,
     title,
@@ -381,6 +388,7 @@ async function create(db, user, data) {
     sequential || user.role === 'pickle' ? 1 : 0,
     originLabel(user),
     flow ? JSON.stringify(flow) : null,
+    test ? t + 300 : null,
   );
   const j = await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND request_id=?', owner, req);
   ensure(
@@ -407,6 +415,7 @@ async function save(db, user, data, final = false, fileId = null) {
   ensure(Number.isSafeInteger(data.id) && data.id > 0);
   const row = await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND id=?', user.owner, data.id);
   ensure(visibleJob(row, user.role), 404, '업무를 찾을 수 없습니다.');
+  ensure(!row.test_until, 403, '전달 시험에는 결과를 저장하지 않습니다.');
   if (row.flow) {
     // Some already-installed ChatGPT clients only expose the original id/text fields.
     // In that case accept one versioned JSON envelope exclusively for assigned Dots work.
@@ -449,12 +458,6 @@ async function save(db, user, data, final = false, fileId = null) {
     if (!['owner', 'pickle'].includes(user.role)) throw permission();
   } else if (!workers.includes(key) || (user.role !== 'owner' && data.role && data.role !== user.role))
     throw permission();
-  if (key === 'muse')
-    ensure(
-      data.reviewed === true,
-      user.role === 'muse' ? 403 : 400,
-      '이 문안에 대한 사용자 승인이 필요합니다.',
-    );
   const j = present(row, user.role),
     txt = valid(data.text);
   if (user.role === 'muse') {
@@ -688,7 +691,7 @@ const tools = [
         uniqueItems: true,
         items: { type: 'string', enum: workers },
       },
-      request_id: { ...str, maxLength: 128 },
+      request_id: { ...str, maxLength: 128, description: '중복 방지 번호. ieum-delivery-test-v1은 소유자가 양쪽 앱 호출을 명시적으로 승인한 고정 전달 시험 1건 전용입니다. 일반 업무에 사용하지 마세요.' },
       workflow: {
         type: 'string',
         enum: ['parallel', 'sequential'],
@@ -810,12 +813,12 @@ async function invoke(db, req, name, a, env) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.9.8',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.9.9',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
-        formats:Object.keys(autoFormats), approval:'문안 승인 및 최종 완료는 사용자만 진행합니다.'},
-      live: {version:'1.9.8',room:new URL('/room#operations-activity',req.url).href,
+        formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
+      live: {version:'1.9.9',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -824,11 +827,11 @@ async function invoke(db, req, name, a, env) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 연결·자동 실행 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.9.8',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.9.9',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.9.8',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.9.9',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -848,7 +851,7 @@ async function invoke(db, req, name, a, env) {
             )),
           }
         : {}),
-      info: '피클은 자료를 배정하고 최종 보고를 이음에 저장해 피클 대화에도 보여 줍니다. 듀엣은 Claude 맞춤 커넥터에서 OAuth를 승인하세요. 뮤즈는 ‘이음 뮤즈 업무’로 연결하고 문안마다 승인하세요. 일반 업무는 뮤즈에게 번호를 지정하고 해당 문안을 승인하면 직접 제출할 수 있습니다. 시험 연결은 상태 조회 전용입니다. 닷츠는 ChatGPT의 ‘이음 · AI 협업실’에서 별도 키나 브라우저 연결 없이 ieum_next_dots로 조회합니다. 브라우저로 연결할 때는 15분 안에 역할과 확인 번호를 대조한 뒤 승인하세요. 연결 관리 → 지침 전문 → 지침 복사를 한 번 사용하세요. 초기 설정 요청과 지침이 함께 들어갑니다. 지원되는 앱에서 피클·뮤즈는 5분 REST 조회, 듀엣은 Claude Code API 트리거, 닷츠는 MCP Events를 사용합니다. 앱의 승인과 첫 실행을 확인하세요.',
+      info: '피클은 자료를 배정하고 최종 보고를 이음에 저장해 피클 대화에도 보여 줍니다. 듀엣은 Claude 맞춤 커넥터에서 OAuth를 승인하세요. 뮤즈는 ‘이음 뮤즈 업무’로 연결하고 이음에 바로 게시하세요. 일반 업무는 뮤즈에게 번호를 지정하고 배정 범위에서 직접 제출할 수 있습니다. 시험 연결은 상태 조회 전용입니다. 닷츠는 ChatGPT의 ‘이음 · AI 협업실’에서 별도 키나 브라우저 연결 없이 ieum_next_dots로 조회합니다. 브라우저로 연결할 때는 15분 안에 역할과 확인 번호를 대조한 뒤 승인하세요. 연결 관리 → 지침 전문 → 지침 복사를 한 번 사용하세요. 초기 설정 요청과 지침이 함께 들어갑니다. 지원되는 앱에서 피클·뮤즈는 5분 REST 조회, 듀엣은 Claude Code API 트리거, 닷츠는 MCP Events를 사용합니다. 앱의 승인과 첫 실행을 확인하세요.',
     };
   }
   if (name === 'ieum_list') {

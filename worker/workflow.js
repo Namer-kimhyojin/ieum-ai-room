@@ -274,7 +274,6 @@ async function changeStep(db, user, row, data, action, systemRetry = false, file
         403,
         '현재 담당자만 결과를 제출할 수 있습니다.',
       );
-      if (key === 'muse') ensure(data.reviewed === true, 403, '이 문안에 대한 사용자 승인이 필요합니다.');
       const next = f.sequence[f.sequence.indexOf(key) + 1];
       if (next !== 'pickle') {
         const packet = valid(data.handoff, 4000);
@@ -282,7 +281,7 @@ async function changeStep(db, user, row, data, action, systemRetry = false, file
           ensure(
             value.includes(packet),
             400,
-            '검토 자료에는 승인한 뮤즈 문안의 전체 또는 일부만 담아 주세요.',
+            '검토 자료에는 뮤즈 문안의 전체 또는 일부만 담아 주세요.',
           );
         f.packets[key] = packet;
       }

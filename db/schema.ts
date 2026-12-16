@@ -13,6 +13,7 @@ export const jobs = sqliteTable(
     muse: text('muse'),
     dots: text('dots'),
     final: text('final'),
+    testUntil: integer('test_until'),
     automatic: integer('automatic').notNull().default(0),
     createdVia: text('created_via'),
     duetVia: text('duet_via'),
@@ -396,6 +397,7 @@ export const dotsSubscription = sqliteTable('ieum_dots_subscription', {
   expires:integer('expires'),created:integer('created').notNull(),updated:integer('updated').notNull(),
 },t=>[index('ieum_dots_active').on(t.owner,t.expires)]);
 export const dotsDelivery = sqliteTable('ieum_dots_delivery', {
+  outcome:text('outcome'),
   subscription:text('subscription').notNull(),event:text('event_id').notNull(),attempts:integer('attempts').notNull(),
   due:integer('due'),status:text('status').notNull(),updated:integer('updated').notNull(),
 },t=>[primaryKey({columns:[t.subscription,t.event]})]);
@@ -450,6 +452,7 @@ export const claudeWake = sqliteTable('ieum_claude_wake',{
   owner:text('owner').primaryKey(),binding:text('binding').notNull(),box:text('box').notNull(),created:integer('created').notNull(),
 });
 export const claudeDelivery = sqliteTable('ieum_claude_delivery',{
+  outcome:text('outcome'),
   owner:text('owner').notNull(),event:text('event_id').notNull(),binding:text('binding').notNull(),
   batch:text('batch').notNull(),attempts:integer('attempts').notNull(),due:integer('due'),
   status:text('status').notNull(),updated:integer('updated').notNull(),

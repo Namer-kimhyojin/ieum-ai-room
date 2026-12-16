@@ -143,9 +143,8 @@ test('Only the current worker receives the task and private answers stay separat
   assert.deepEqual(draft.flow.inputs, [{ role: 'duet', text: 'duet-shared' }]);
   assert.doesNotMatch(JSON.stringify(draft), /duet-private/);
   const answer = { ...ref(draft), text: 'muse-private muse-shared', handoff: 'muse-shared' };
-  await muse('submit', answer, true);
   await muse('submit', { ...answer, reviewed: true, handoff: 'unapproved' }, true);
-  await muse('submit', { ...answer, reviewed: true });
+  await muse('submit', answer);
   assert.doesNotMatch(JSON.stringify(await duet('list', { details: true })), /muse-(?:private|shared)/);
   const { job: check, skill } = await native('next_dots');
   assert.equal(skill.role, 'dots');

@@ -204,6 +204,8 @@ const discussion = (() => {
   }
 
   const label = (m) => {
+    if (m.kind === 'answer') return '지목 답변 · 정규 발언 제외';
+    if (m.kind === 'question') return '질문 · 정규 발언 포함';
     if (m.kind === 'moderation') return ({ opening: '토론 시작', round: '라운드 정리', closing: '마무리 정리' })[m.stage] || kinds.moderation;
     return m.kind === 'note' && m.target ? '관리자 질문' : kinds[m.kind];
   };
@@ -359,6 +361,7 @@ const discussion = (() => {
         <h1>${h(d.title)}</h1><div class="dt-prose">${h(d.goal)}</div>
         ${d.report ? '' : decisionPanel(d)}
         <div class="dt-row dt-progress"><progress value="${h(spoken)}" max="${total}" aria-label="정규 발언 수"></progress><small>정규 발언 ${h(spoken)}/${total}회</small></div>
+        ${active(d) && d.messages.some(m=>m.kind==='answer' || m.target) ? '<p class="dt-sub">지목 질문은 질문자의 정규 발언으로 계산합니다. 답변은 별도라서 답변한 비서의 정규 발언 차례가 이어질 수 있습니다.</p>' : ''}
         ${
           active(d)
             ? `<div class="dt-turn">
@@ -690,7 +693,7 @@ const discussion = (() => {
         } finally {
           poll();
         }
-      }, 20000);
+      }, 10000);
   }
   async function refresh(afterFile = false) {
     if (!live() || busy || (!afterFile && holdTransfer())) return;
