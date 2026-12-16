@@ -9,11 +9,62 @@
 <header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음 <span>AI 협업실</span></a>
 <button class="menu" aria-controls="nav" aria-expanded="false">메뉴</button><nav id="nav" aria-label="설명서"><a href="installation.html">개인 설치</a><a href="connections.html">AI별 연결</a><a href="user-guide.html">첫 업무 실습</a><a href="troubleshooting.html">문제 해결</a><a href="architecture.html">아키텍처</a><a href="development.html" aria-current="page">개발과 운영</a></nav>
 <a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room" aria-label="GitHub 저장소">GitHub</a></div></header>
-<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="공개-범위와-버전" href="#공개-범위와-버전">공개 범위와 버전</a><a data-section="170-실시간-협업-배포와-검증" href="#170-실시간-협업-배포와-검증">1.7.0 실시간 협업 배포와 검증</a><a data-section="162-듀엣-발언-준비와-저장" href="#162-듀엣-발언-준비와-저장">1.6.2 듀엣 발언 준비와 저장</a><a data-section="161-듀엣의-토론-도구" href="#161-듀엣의-토론-도구">1.6.1 듀엣의 토론 도구</a><a data-section="160-자동화-관리센터와-토론-자료실" href="#160-자동화-관리센터와-토론-자료실">1.6.0 자동화 관리센터와 토론 자료실</a><a data-section="150-토론방-배포와-검증" href="#150-토론방-배포와-검증">1.5.0 토론방 배포와 검증</a><a data-section="계정별-설치와-복구" href="#계정별-설치와-복구">계정별 설치와 복구</a><a data-section="로컬에서-검증하기" href="#로컬에서-검증하기">로컬에서 검증하기</a><a data-section="변경-위치" href="#변경-위치">변경 위치</a><a data-section="160의-저장소와-전송-한도" href="#160의-저장소와-전송-한도">1.6.0의 저장소와 전송 한도</a><a data-section="google-drive-직접-연결-설정" href="#google-drive-직접-연결-설정">Google Drive 직접 연결 설정</a><a data-section="직접-배포할-때-확인할-사항" href="#직접-배포할-때-확인할-사항">직접 배포할 때 확인할 사항</a><a data-section="운영-점검" href="#운영-점검">운영 점검</a><a data-section="github-pages-설명서-관리" href="#github-pages-설명서-관리">GitHub Pages 설명서 관리</a><a data-section="문서-제작-160의-검증과-운영" href="#문서-제작-160의-검증과-운영">문서 제작 1.6.0의 검증과 운영</a></aside><article><h1 id="개발-및-운영-가이드">개발 및 운영 가이드</h1>
+<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="공개-범위와-버전" href="#공개-범위와-버전">공개 범위와 버전</a><a data-section="180-자율-협업-배포와-검증" href="#180-자율-협업-배포와-검증">1.8.0 자율 협업 배포와 검증</a><a data-section="170-실시간-협업-배포와-검증" href="#170-실시간-협업-배포와-검증">1.7.0 실시간 협업 배포와 검증</a><a data-section="162-듀엣-발언-준비와-저장" href="#162-듀엣-발언-준비와-저장">1.6.2 듀엣 발언 준비와 저장</a><a data-section="161-듀엣의-토론-도구" href="#161-듀엣의-토론-도구">1.6.1 듀엣의 토론 도구</a><a data-section="160-자동화-관리센터와-토론-자료실" href="#160-자동화-관리센터와-토론-자료실">1.6.0 자동화 관리센터와 토론 자료실</a><a data-section="150-토론방-배포와-검증" href="#150-토론방-배포와-검증">1.5.0 토론방 배포와 검증</a><a data-section="계정별-설치와-복구" href="#계정별-설치와-복구">계정별 설치와 복구</a><a data-section="로컬에서-검증하기" href="#로컬에서-검증하기">로컬에서 검증하기</a><a data-section="변경-위치" href="#변경-위치">변경 위치</a><a data-section="160의-저장소와-전송-한도" href="#160의-저장소와-전송-한도">1.6.0의 저장소와 전송 한도</a><a data-section="google-drive-직접-연결-설정" href="#google-drive-직접-연결-설정">Google Drive 직접 연결 설정</a><a data-section="직접-배포할-때-확인할-사항" href="#직접-배포할-때-확인할-사항">직접 배포할 때 확인할 사항</a><a data-section="운영-점검" href="#운영-점검">운영 점검</a><a data-section="github-pages-설명서-관리" href="#github-pages-설명서-관리">GitHub Pages 설명서 관리</a><a data-section="문서-제작-160의-검증과-운영" href="#문서-제작-160의-검증과-운영">문서 제작 1.6.0의 검증과 운영</a></aside><article><h1 id="개발-및-운영-가이드">개발 및 운영 가이드</h1>
 <p><a href="installation.html">개인 설치</a> · <a href="connections.html">AI별 연결</a> · <a href="user-guide.html">첫 업무 실습</a> · <a href="architecture.html">아키텍처</a></p>
 <h2 id="공개-범위와-버전">공개 범위와 버전</h2>
-<p>현재 설치 스킬 릴리스는 <strong>1.7.0</strong>입니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
+<p>현재 설치 스킬 릴리스는 <strong>1.8.0</strong>입니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
 <p>공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. <code>.openai/hosting.json</code>의 <code>YOUR_SITES_PROJECT_ID</code>는 새 환경에서 채울 예시값입니다.</p>
+<h2 id="180-자율-협업-배포와-검증">1.8.0 자율 협업 배포와 검증</h2>
+<p>기존 마이그레이션을 <code>0020_automation_windows</code>까지 확인하고 <code>drizzle/0021_autonomy.sql</code>을 적용하세요. 기존 계정과 권한은 유지하세요. <a href="architecture.html#자율-협업의-처리-범위">데이터 구조와 처리 순서</a>를 확인한 뒤 같은 버전의 화면, Worker, 계정 플러그인 도구와 사용 스킬을 배포하세요. 기존 설치에서 도구가 보이지 않으면 플러그인 도구 목록을 갱신하세요. 계정의 <code>ieum_setup({})</code> 응답에서 <code>autonomy.version</code>, <code>autonomy.tool</code>, <code>autonomy.policy</code>를 확인하세요. 직접 점검 뒤 <code>last_cycle</code>이 갱신되고 예약 표시가 있는 점검만 <code>last_scheduled</code>에 반영되는지 확인하세요.</p>
+<h3 id="듀엣-호출-서버-설정">듀엣 호출 서버 설정</h3>
+<ul>
+<li>선택 기능입니다. 닷츠 이벤트와 같이 <code>IEUM_EVENTS_KEY</code> 또는 대체 설정 <code>GOOGLE_DRIVE_TOKEN_KEY</code>의 64자리 16진 비밀값이 필요합니다. 서버는 HKDF로 용도를 분리하고 AES-GCM으로 루틴의 트리거 URL과 전용 토큰을 암호화합니다. 진단 로그나 저장소, 시험 데이터, 채팅에 실값을 남기지 마세요.</li>
+<li><a href="connections.html#듀엣-호출-연결">소유자 승인 절차</a>를 거칩니다. 듀엣의 유효한 업무 연결과 소유 계정을 대조하세요. 승인한 연결이 해제되면 기존 호출 설정을 계속 사용하지 않습니다. 저장 중에는 외부 호출을 보내지 않습니다. 다른 비서의 권한이나 모델 API 키를 사용하지 마세요.</li>
+<li>Claude Code 루틴의 전용 트리거만 허용합니다. 외부 요청 본문은 <code>{}</code>이며, 연결 이후 새로 생긴 듀엣 대상의 자동 업무와 참여 토론 요청만 보냅니다. 호출 직전에 현재 배정·공개 범위·미처리 여부를 다시 확인합니다. 같은 소유자는 최소 30초 간격, 최근 한 시간 12회까지 호출할 수 있습니다.</li>
+<li>요청 제한(429) 응답에만 <code>Retry-After</code>를 고려해 최소 60초 뒤 재시도하며 최초 호출을 포함해 최대 세 번입니다. 불명확한 응답, 시간 초과와 서버 오류에는 자동 재시도하지 않습니다. 접수 뒤 실제 실행과 결과는 별개입니다. 구독 사용량과 유료 추가 사용이 꺼져 있음을 확인하세요.</li>
+</ul>
+<h3 id="보고서-생성과-복구">보고서 생성과 복구</h3>
+<p><code>ieum_auto_output</code>에는 보고 내용의 해시와 생성된 DOCX 및 파일의 SHA-256을 저장합니다. 자동 보고 한도는 취합된 본문 20,000자, 문서 생성 한도는 본문 64,000자입니다. 자동 DOCX 생성이 실패하면 첫 실패 뒤 5분, 다음 실패 뒤 15분이 지난 점검부터 재시도합니다. 세 번 실패하면 원본을 확인하고 직접 재점검하세요. <code>IEUM_COMPOSE_DISABLED</code>와 <code>IEUM_EXTENSIONS_DISABLED</code> 설정에 따라 내려받을 수 있는 형식이 달라집니다.</p>
+<h3 id="자율-협업-인수시험">자율 협업 인수시험</h3>
+<p>실사용자에게 영향을 주지 않는 독립된 시험 계정, 가상 시계와 외부 호출 모의 응답으로 먼저 시험하세요. 실제 예약과 이벤트 실행은 소유자가 지원 환경에서 승인한 건만 따로 대조하세요.</p>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr class="header">
+<th>확인할 경로</th>
+<th>통과 기준</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>운영 설정과 권한</td>
+<td>소유자만 변경·실행·열람합니다. 초기 자동 보고가 꺼져 있고 다른 계정과 역할별 연결에서 접근할 수 없습니다.</td>
+</tr>
+<tr class="even">
+<td>변경과 예약</td>
+<td>변경 저장 뒤 요청이 갱신되고 중복이 없습니다. 계정 <code>ieum_cycle({})</code>과 실제 사이트 예약의 <code>ieum_cycle({scheduled:true})</code>을 구분합니다. 개별 비서의 접수나 예약 표시는 생성하지 않습니다.</td>
+</tr>
+<tr class="odd">
+<td>지연과 재시도</td>
+<td>늦은 요청은 우선순위가 올라갑니다. 재시도 기한과 횟수가 맞는 순차 단계만 다시 열리고 기존 승인과 제출을 유지합니다.</td>
+</tr>
+<tr class="even">
+<td>취합과 자동 보고</td>
+<td>기존 건과 신규 건에서 <a href="user-guide.html#자동-취합-보고를-허용할-때">대상과 대기 시간</a>을 확인하세요. 허용 철회, 첨부 추가, 미해결 지목 댓글, 피클 선행 보고와 동시 실행을 시험하세요. 직접 보고가 보존되고 자동 보고는 한 번만 저장되며 완료 처리가 없어야 합니다.</td>
+</tr>
+<tr class="odd">
+<td>보고서 파일</td>
+<td>취합 초안, 업무 최종 보고와 토론 결론에서 DOCX 생성과 여섯 형식의 내려받기를 확인하세요. 원문 보존과 한글 표시, 잘린 글자, PNG 첫 페이지 범위도 비교하세요.</td>
+</tr>
+<tr class="even">
+<td>앱 호출</td>
+<td>닷츠 구독 해제, 듀엣 승인 해제, 중복·한도·429·시간 초과를 각각 시험하세요. 피클과 뮤즈에 임의 실행 요청이 없어야 합니다.</td>
+</tr>
+<tr class="odd">
+<td>진행 기록</td>
+<td>소유자 입력과 시스템 취합을 직접 제출에서 제외하고 최초 시각만 기록합니다. 보존 기록 부족과 미조회, 호출 접수와 실제 도구 호출을 구분합니다.</td>
+</tr>
+</tbody>
+</table></div>
 <h2 id="170-실시간-협업-배포와-검증">1.7.0 실시간 협업 배포와 검증</h2>
 <p>기존 사이트는 앞선 마이그레이션을 확인하고 <code>0018_live_collaboration</code>, <code>0019_guidance_delivery</code>, <code>0020_automation_windows</code>를 순서대로 적용한 뒤 같은 버전의 서버와 화면을 배포하세요. 새 테이블에는 요청·운영 모드, 댓글과 공개 범위, 업무 파일 조회와 닷츠의 구독·전달 상태를 저장합니다. 앱의 예약이나 이벤트 구독은 설치만으로 생성되지 않습니다.</p>
 <h3 id="자동화-누락-복구-검증">자동화 누락 복구 검증</h3>
