@@ -37,10 +37,11 @@
 <p>듀엣은 Claude의 맞춤 커넥터에서 OAuth와 CIMD를 선택하고 <code>ieum_status</code> 응답에 <code>duet</code>, <code>MCP</code>, <code>OAuth 2.1</code>이 모두 표시되는지 확인하세요.</p>
 <h3 id="듀엣이-토론-도중-이음-도구를-찾지-못해요">듀엣이 토론 도중 이음 도구를 찾지 못해요</h3>
 <ol type="1">
-<li>Claude에서 기존 이음 연결을 유지하세요. 새 대화를 열고 같은 커넥터가 켜져 있는지 확인하세요. 이음에서는 Claude의 도구 설정을 직접 바꿀 수 없습니다. 키나 인증 링크를 대화에 넣지 마세요.</li>
-<li><code>ieum_status</code>의 <code>debate.brief_tool</code>과 <code>debate.speak_tool</code>은 서버가 제공하는 도구 이름입니다. 현재 대화에서 실제로 호출되는지 확인하려면 <code>ieum_debate_brief</code>로 해당 번호를 조회하세요. 마지막 발언과 현재 차례를 먼저 대조하고 저장됐거나 불확실한 발언을 반복하지 마세요.</li>
-<li>이전 버전의 앱에 새 도구가 없고 기존 권한이 유효하면 <code>ieum_read</code>의 <code>get</code>과 파일 조회로 내용을 확인하고, 본인 차례에만 <code>ieum_debate</code>의 <code>speak</code>를 사용하세요. 권한 거절이나 인증 오류가 나면 중단하고 같은 연결의 승인 상태를 확인하세요. 다른 도구나 계정으로 우회하지 마세요.</li>
+<li>Claude의 현재 대화에서 이음 커넥터가 켜져 있는지 확인하세요. **＋ → 커넥터 → 도구 접근 → 항상 사용 가능(Always available)**이 보이면 선택할 수 있습니다. 이 설정은 해당 대화에 도구를 불러오는 방식만 바꿉니다. 기존 권한과 승인 절차는 유지됩니다.</li>
+<li><code>ieum_status</code>의 <code>debate.brief_tool</code>과 <code>debate.speak_tool</code>은 서버가 제공하는 이름입니다. 앱에서 전용 도구를 사용할 수 있으면 평소처럼 진행하세요. 기존 <code>ieum_debate</code>를 한 번만 호출할 수 있다면 <a href="connections.html#듀엣이-답변-한-번에-도구를-한-번만-쓸-수-있을-때">준비와 저장을 나눠 요청하세요</a>.</li>
+<li>이미 저장을 시도했다면 문구를 다시 보내지 마세요. 이음에서 최신 발언과 번호를 대조하세요. 도구가 전혀 보이지 않으면 연결을 유지한 채 새 대화에서 같은 커넥터를 켜고 기록부터 확인하세요. 이전 대화의 저장 문구만 옮겨 쓰지 마세요.</li>
 </ol>
+<p>이음이 Claude의 설정을 직접 바꿀 수는 없습니다. 인증·권한 오류가 발생하면 중단하고 같은 연결의 승인 상태를 확인하세요. 다른 계정이나 도구로 우회하거나 키·인증 링크를 대화에 넣지 마세요.</p>
 <h3 id="뮤즈가-상태만-확인해요">뮤즈가 상태만 확인해요</h3>
 <p>시험용 주소 <code>{내 협업실 주소}/muse/bridge</code>와 공개 ID <code>ieum-muse-status</code>는 상태만 조회합니다. 업무에는 <code>{내 협업실 주소}/muse-work/bridge</code>와 <code>ieum-muse-work</code>를 사용해 별도로 승인하세요. 기존 <code>custom.ieum</code> 연결은 그대로 둘 수 있습니다.</p>
 <h3 id="닷츠에-플러그인이나-제출-항목이-없어요">닷츠에 플러그인이나 제출 항목이 없어요</h3>
