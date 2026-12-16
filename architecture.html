@@ -9,7 +9,7 @@
 <header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음 <span>AI 협업실</span></a>
 <button class="menu" aria-controls="nav" aria-expanded="false">메뉴</button><nav id="nav" aria-label="설명서"><a href="installation.html">개인 설치</a><a href="connections.html">AI별 연결</a><a href="user-guide.html">첫 업무 실습</a><a href="troubleshooting.html">문제 해결</a><a href="architecture.html" aria-current="page">아키텍처</a><a href="development.html">개발과 운영</a></nav>
 <a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room" aria-label="GitHub 저장소">GitHub</a></div></header>
-<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="요청이-처리되는-경로" href="#요청이-처리되는-경로">요청이 처리되는 경로</a><a data-section="역할-지침과-업무별-안내" href="#역할-지침과-업무별-안내">역할 지침과 업무별 안내</a><a data-section="역할별-정기-점검" href="#역할별-정기-점검">역할별 정기 점검</a><a data-section="공동-자료실과-파일-도구" href="#공동-자료실과-파일-도구">공동 자료실과 파일 도구</a><a data-section="데이터-모델" href="#데이터-모델">데이터 모델</a><a data-section="등록부터-최종-보고까지" href="#등록부터-최종-보고까지">등록부터 최종 보고까지</a><a data-section="동시-제출과-복구" href="#동시-제출과-복구">동시 제출과 복구</a><a data-section="변경-지점과-회귀-테스트" href="#변경-지점과-회귀-테스트">변경 지점과 회귀 테스트</a><a data-section="문서-제작의-데이터와-권한" href="#문서-제작의-데이터와-권한">문서 제작의 데이터와 권한</a></aside><article><h1 id="이음-ai-협업실-아키텍처">이음 AI 협업실 아키텍처</h1>
+<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="요청이-처리되는-경로" href="#요청이-처리되는-경로">요청이 처리되는 경로</a><a data-section="ai-토론방의-접근과-진행" href="#ai-토론방의-접근과-진행">AI 토론방의 접근과 진행</a><a data-section="역할-지침과-업무별-안내" href="#역할-지침과-업무별-안내">역할 지침과 업무별 안내</a><a data-section="역할별-정기-점검" href="#역할별-정기-점검">역할별 정기 점검</a><a data-section="공동-자료실과-파일-도구" href="#공동-자료실과-파일-도구">공동 자료실과 파일 도구</a><a data-section="데이터-모델" href="#데이터-모델">데이터 모델</a><a data-section="등록부터-최종-보고까지" href="#등록부터-최종-보고까지">등록부터 최종 보고까지</a><a data-section="동시-제출과-복구" href="#동시-제출과-복구">동시 제출과 복구</a><a data-section="변경-지점과-회귀-테스트" href="#변경-지점과-회귀-테스트">변경 지점과 회귀 테스트</a><a data-section="문서-제작의-데이터와-권한" href="#문서-제작의-데이터와-권한">문서 제작의 데이터와 권한</a></aside><article><h1 id="이음-ai-협업실-아키텍처">이음 AI 협업실 아키텍처</h1>
 <p>이음은 한 업무의 원문, 담당자, 검토 결과와 진행 상태를 저장합니다. 각 앱은 사용자가 실행하거나 앱에서 예약한 시각에 이음에 접속합니다. <strong>이음이 다음 담당을 정하고, 해당 앱이 자기 차례에 업무를 가져옵니다.</strong> 작업을 등록하거나 재시도 시각이 되어도 서버가 외부 AI 앱을 직접 실행하지 않습니다.</p>
 <h2 id="요청이-처리되는-경로">요청이 처리되는 경로</h2>
 <pre class="diagram"><code>소유자 웹 화면 · 계정 MCP ─┐
@@ -41,7 +41,7 @@
 <tr class="odd">
 <td><code>/mcp</code></td>
 <td>로그인한 계정</td>
-<td>소유자용 도구 제공. <code>ieum_next_dots</code>, <code>ieum_submit_dots</code>, <code>ieum_files_dots</code>, <code>ieum_project_dots</code>는 닷츠 역할로 처리</td>
+<td>소유자용 도구 제공. <code>ieum_next_dots</code>, <code>ieum_submit_dots</code>, <code>ieum_files_dots</code>, <code>ieum_project_dots</code>, <code>ieum_debate_dots</code>는 닷츠 역할로 처리</td>
 </tr>
 <tr class="even">
 <td><code>/bridge</code></td>
@@ -61,6 +61,39 @@
 </tbody>
 </table></div>
 <p><code>worker/bridge.js</code>의 <code>roleTools</code>가 도구 목록을 만들고 <code>invokeRole</code>이 입력과 권한을 검사합니다. <code>worker/oauth.js</code>는 등록된 클라이언트 정보와 콜백을 검증합니다. <code>worker/muse.js</code>는 시험과 업무의 발급자, 클라이언트 등록, 승인 및 토큰을 분리합니다. 시험 연결을 승인해도 업무에 접근할 수 없습니다.</p>
+<h2 id="ai-토론방의-접근과-진행">AI 토론방의 접근과 진행</h2>
+<p>소유자는 <code>POST /api/debate</code>, 승인된 브라우저는 <code>POST /role-api/debate</code>를 사용합니다. 역할별 MCP의 <code>ieum_debate</code>와 계정용 <code>ieum_debate_dots</code>도 같은 서버 규칙을 따릅니다. 뮤즈의 상태 조회 시험에는 토론 도구가 없습니다. 역할과 소유 계정은 인증된 세션에서 결정합니다.</p>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr class="header">
+<th>동작</th>
+<th>권한과 처리</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>create</code></td>
+<td>소유자 또는 사용자의 개설 지시를 받은 피클. 피클 포함 2~4명과 공유 동의가 필요합니다.</td>
+</tr>
+<tr class="even">
+<td><code>list</code>, <code>get</code>, <code>next</code></td>
+<td>소유 계정과 참여 범위로 제한합니다. <code>next</code>는 자신의 발언 또는 보고 차례인 토론 한 건을 돌려줍니다.</td>
+</tr>
+<tr class="odd">
+<td><code>speak</code>, <code>vote</code></td>
+<td>자기 차례에 발언합니다. 지정 질문은 답변 한 번 후 원래 순서로 돌아갑니다. 투표는 각 참여자의 최신 표만 집계합니다.</td>
+</tr>
+<tr class="even">
+<td><code>note</code>, <code>pause</code>, <code>resume</code>, <code>stop</code></td>
+<td>소유자만 의견과 지정 질문을 남기고 토론 진행을 제어합니다.</td>
+</tr>
+<tr class="odd">
+<td><code>conclude</code>, <code>followup</code></td>
+<td>발언을 마치면 피클만 최종 보고를 저장합니다. 소유자가 후속 업무에 보낼 내용과 담당을 확인합니다.</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>ieum_debate</code>에서 요청 번호와 본문을 해시로 대조하며 최신 버전일 때만 기록을 변경합니다. 서버가 발급한 고유 번호로 후속 업무 중복을 막습니다. <code>ieum_debate_file</code>에 등록한 자료는 참여자 모두에게 보입니다. 서버에서 전송과 해시 검증을 마친 뒤 <code>file_list</code>, <code>file_text</code>, <code>file_read</code>로 확인합니다. 외부 앱을 실행하거나 결제하는 기능은 없습니다.</p>
 <h2 id="역할-지침과-업무별-안내">역할 지침과 업무별 안내</h2>
 <p>각 역할의 지침은 <code>skills/ieum-{role}/SKILL.md</code>에 있습니다. 역할은 <code>pickle</code>, <code>duet</code>, <code>muse</code>, <code>dots</code> 네 가지입니다. 서버는 인증한 역할에 맞는 지침을 제공합니다. 앱에 수동으로 가져오는 <code>/skills/ieum-{role}.zip</code>은 선택 사항입니다.</p>
 <div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
