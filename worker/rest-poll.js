@@ -205,7 +205,7 @@ async function restPickle(db, req, scheduled) {
   const session = deviceCookie(req);
   ensure(session && !req.headers.has('authorization') && !req.headers.has('x-ieum-key'), 401);
   const digest = await hash(session);
-  const condition = `SELECT owner FROM ieum_link WHERE session=? AND role='pickle' AND browser_write=1 AND ${activeSession}`;
+  const condition = `SELECT owner FROM ieum_link WHERE session=? AND role='pickle' AND ${activeSession}`;
   const actor = await first(db, condition, digest, policyChange);
   ensure(actor, 401, '승인된 피클 전용 브라우저에서만 조회하세요.');
   return restNative(db, actor.owner, 'pickle', scheduled, condition + ' AND owner=?', () => [

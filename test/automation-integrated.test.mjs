@@ -328,3 +328,47 @@ test('통합 점검 · 점검 시각 저장에 실패하면 이력도 함께 되
   assert.deepEqual(readHistory(f), []);
   assert.deepEqual(readMonitors(f), []);
 });
+
+test('REST handoff to an active legacy Pickle browser checks in without changing the browser grant', async (t) => {
+  const f = fixture(t);
+  const pickle = await f.browser('pickle');
+  const worker = await bridge(f, 'duet');
+  const job = await f.api('/role-api/jobs', {
+    request_id: 'legacy-pickle',
+    title: '가상 보고 업무',
+    source: '공유 원문',
+    roles: ['duet'],
+  }, pickle);
+  await worker('ieum_submit')({ id: job.id, text: '검토 완료' });
+  await f.api('/api/jobs', {
+    request_id: 'unrelated-job',
+    title: '다른 계정 업무',
+    source: '다른 계정 원문',
+    roles: ['duet'],
+  }, account(other));
+
+  f.sql.prepare("UPDATE ieum_link SET browser_write=0 WHERE owner=? AND role='pickle'").run(owner);
+  const { token } = await f.api('/api/rest', { action: 'issue', role: 'pickle', revision: null });
+  const signal = await f.request('/api/v1/pickle/poll', undefined, { Authorization: 'Bearer ' + token });
+  assert.equal(signal.status, 200);
+  assert.deepEqual((await signal.json()).next, { scope: 'job', id: job.id });
+
+  const jobs = () => f.sql.prepare('SELECT * FROM ieum_job ORDER BY id').all();
+  const before = jobs();
+  const result = await f.api('/role-api/automation', { action: 'check', scheduled: true }, pickle);
+  assert.equal(result.role, 'pickle');
+  assert.equal(result.legacy_browser, true);
+  assert.equal(result.suggested_next.id, job.id);
+  assert.equal(result.scheduled, true);
+  assert.deepEqual(result.items.map(i => i.id), [job.id]);
+  assert.equal(result.skill.role, 'pickle');
+  assert.deepEqual(jobs(), before);
+  assert.equal(f.sql.prepare("SELECT browser_write FROM ieum_link WHERE owner=? AND role='pickle'").get(owner).browser_write, 0);
+  assert.equal(readHistory(f).filter(r => r.role === 'pickle' && r.kind === 'integrated').length, 1);
+  await f.denied('/role-api/automation', { action: 'intervals', minutes: 30 }, pickle, 403);
+  await f.denied('/role-api/debate', { action: 'list' }, pickle, 403);
+  await f.denied('/role-api/thread', { action: 'list', scope: 'job', id: job.id }, pickle, 403);
+  await f.denied('/role-api/automation', { action: 'check' }, { Authorization: 'Bearer ' + token }, 401);
+  await f.api('/api/browseroff', { role: 'pickle' });
+  await f.denied('/role-api/automation', { action: 'check' }, pickle, 401);
+});

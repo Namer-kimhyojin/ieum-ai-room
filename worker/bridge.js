@@ -196,7 +196,11 @@ async function nextFor(db, user) {
 async function invokeRole(db, user, name, args, env) {
   const out = await roleOperation(db, user, name, args, env);
   if(liveMutation(name,args))env.liveOwner=user.owner;
-  if(name==='ieum_checkin'||name==='ieum_get'||(name==='ieum_list'&&args.details===true))env.retryOwner=user.owner;
+  if (
+    (name === 'ieum_checkin' && !isLegacyPickleBrowser(user)) ||
+    name === 'ieum_get' ||
+    (name === 'ieum_list' && args.details === true)
+  ) env.retryOwner = user.owner;
   const payload= ['ieum_status', 'ieum_list', 'ieum_get', 'ieum_skill'].includes(name) && args.count_only !== true
     ? { ...out, skill: roleSkills[user.role] }
     : out;

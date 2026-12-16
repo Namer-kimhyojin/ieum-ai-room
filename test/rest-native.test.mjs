@@ -125,13 +125,16 @@ test('REST · 피클 전용 브라우저 역할과 승인 상태를 확인하고
     await deny(get(f, pickle + 'check', headers));
   await deny(get(f, pickle + 'poll?role=pickle', cookie));
   f.sql.prepare("UPDATE ieum_link SET browser_write=0 WHERE role='pickle' AND owner=?").run(owner);
-  await deny(get(f, pickle + 'poll', cookie));
+  // A legacy approval still authenticates the browser for the read-only signal.
+  await ok(await get(f, pickle + 'check', cookie), 'pickle', false);
+  const { native: legacy } = await status(f, 'pickle');
+  assert.equal(legacy.last_test, Date.now() / 1000);
   const fresh = await f.browser('pickle');
   await deny(get(f, pickle + 'check', cookie));
   await f.api('/api/revoke', { role: 'pickle' });
   await deny(get(f, pickle + 'check', fresh));
   const { native } = await status(f, 'pickle');
-  assert.equal(native.last_test, null);
+  assert.equal(native.last_test, legacy.last_test);
   assert.equal(native.polls, 0);
 });
 

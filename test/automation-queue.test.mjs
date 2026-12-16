@@ -260,13 +260,14 @@ test('통합 조회 · 초대와 발언 순서를 확인하고 피클과 관리�
   assert.deepEqual((await f.queue('dots')).items, []);
 });
 
-test('통합 조회 · 시험 자격과 읽기 전용 연결로는 업무 대기열을 열 수 없다', async (t) => {
+test('통합 조회 · 시험 자격과 피클 이외의 읽기 전용 연결로는 대기열을 열 수 없다', async (t) => {
   const f = fixture(t);
   for (const [role, extra] of [
     ['unknown'],
     ['muse', { trial: true }],
     ['muse', { channel: 'browser' }],
-    ['pickle', { browser_write: 0 }],
+    ['duet', { browser_write: 0 }],
+    ['muse', { browser_write: 0, channel: 'browser' }],
     ['owner', { owner: '' }],
     ['duet', { owner: null }],
   ]) {
