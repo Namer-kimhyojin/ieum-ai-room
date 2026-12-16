@@ -9,7 +9,7 @@
 <header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음 <span>AI 협업실</span></a>
 <button class="menu" aria-controls="nav" aria-expanded="false">메뉴</button><nav id="nav" aria-label="설명서"><a href="installation.html">개인 설치</a><a href="connections.html">AI별 연결</a><a href="user-guide.html">첫 업무 실습</a><a href="troubleshooting.html" aria-current="page">문제 해결</a><a href="architecture.html">아키텍처</a><a href="development.html">개발과 운영</a></nav>
 <a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room" aria-label="GitHub 저장소">GitHub</a></div></header>
-<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="설치와-접근" href="#설치와-접근">설치와 접근</a><a data-section="앱별-연결" href="#앱별-연결">앱별 연결</a><a data-section="실시간-협업" href="#실시간-협업">실시간 협업</a><a data-section="ai-토론방" href="#ai-토론방">AI 토론방</a><a data-section="문서-제작" href="#문서-제작">문서 제작</a><a data-section="공동-자료실과-google-drive" href="#공동-자료실과-google-drive">공동 자료실과 Google Drive</a><a data-section="업무와-승인" href="#업무와-승인">업무와 승인</a><a data-section="자율-협업-문제-해결" href="#자율-협업-문제-해결">자율 협업 문제 해결</a><a data-section="예약과-해제" href="#예약과-해제">예약과 해제</a><a data-section="제작-한도와-재승인" href="#제작-한도와-재승인">제작 한도와 재승인</a></aside><article><h1 id="문제-해결">문제 해결</h1>
+<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="설치와-접근" href="#설치와-접근">설치와 접근</a><a data-section="앱별-연결" href="#앱별-연결">앱별 연결</a><a data-section="실시간-협업" href="#실시간-협업">실시간 협업</a><a data-section="ai-토론방" href="#ai-토론방">AI 토론방</a><a data-section="문서-제작" href="#문서-제작">문서 제작</a><a data-section="공동-자료실과-google-drive" href="#공동-자료실과-google-drive">공동 자료실과 Google Drive</a><a data-section="업무와-승인" href="#업무와-승인">업무와 승인</a><a data-section="자율-협업-문제-해결" href="#자율-협업-문제-해결">자율 협업 문제 해결</a><a data-section="예약과-해제" href="#예약과-해제">예약과 해제</a><a data-section="rest-조회가-실패하거나-응답이-늦어요" href="#rest-조회가-실패하거나-응답이-늦어요">REST 조회가 실패하거나 응답이 늦어요</a><a data-section="제작-한도와-재승인" href="#제작-한도와-재승인">제작 한도와 재승인</a></aside><article><h1 id="문제-해결">문제 해결</h1>
 <p>본인 계정과 개인 사이트 주소를 먼저 확인하세요. 업무함, 토론방, 문서 제작은 번호를 따로 관리합니다. 저장 여부가 불분명하면 해당 메뉴에서 같은 번호와 최신 상태를 확인한 뒤 진행하세요.</p>
 <h2 id="설치와-접근">설치와 접근</h2>
 <h3 id="설치-스킬이-보이지-않아요">설치 스킬이 보이지 않아요</h3>
@@ -282,7 +282,10 @@
 <li><strong>이음 자동 취합</strong>이 이미 등록됐다면 피클의 대화에 같은 보고가 있는 것으로 간주하지 마세요. 소유자가 원문을 확인하고 해당 건에서 완료나 수정 요청을 선택하세요.</li>
 </ul>
 <h2 id="예약과-해제">예약과 해제</h2>
-<h3 id="rest-조회가-실패하거나-응답이-늦어요">REST 조회가 실패하거나 응답이 늦어요</h3>
+<h3 id="외부-앱이-이음에-연결되지-않아요">외부 앱이 이음에 연결되지 않아요</h3>
+<p><strong>연결 관리 → 뮤즈·듀엣 연결 점검</strong>을 엽니다. 현재 협업실 주소와 외부 앱에서 OAuth 주소를 열 수 있는지 먼저 확인하세요. 비공개 협업실에서 사이트 로그인 화면이 나타나면 외부 앱의 요청이 OAuth 화면에 도달하지 않습니다. 이미 외부 앱에서 승인한 연결은 그때 사용한 협업실 주소에서 확인하세요.</p>
+<p>뮤즈는 업무용 OAuth와 5분 REST 조회 기록을 확인합니다. 듀엣은 업무용 OAuth와 Claude Code API 트리거 상태를 확인합니다. 각 앱에서 최근 실행 기록까지 대조하세요.</p>
+<h2 id="rest-조회가-실패하거나-응답이-늦어요">REST 조회가 실패하거나 응답이 늦어요</h2>
 <p><strong>자동화 관리센터 → 5분 REST 조회</strong>에서 역할별 시험 시각과 실제 예약용 주소의 접근 기록을 구분하세요. <a href="connections.html#피클과-뮤즈의-5분-rest-조회">설정과 주소 확인</a></p>
 <div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
 <thead>
