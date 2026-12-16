@@ -9,13 +9,13 @@
 <header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음 <span>AI 협업실</span></a>
 <button class="menu" aria-controls="nav" aria-expanded="false">메뉴</button><nav id="nav" aria-label="설명서"><a href="installation.html">개인 설치</a><a href="connections.html">AI별 연결</a><a href="user-guide.html">첫 업무 실습</a><a href="troubleshooting.html">문제 해결</a><a href="architecture.html">아키텍처</a><a href="development.html" aria-current="page">개발과 운영</a></nav>
 <a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room" aria-label="GitHub 저장소">GitHub</a></div></header>
-<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="공개-범위와-버전" href="#공개-범위와-버전">공개 범위와 버전</a><a data-section="190-비서별-권장-방식-배포와-검증" href="#190-비서별-권장-방식-배포와-검증">1.9.0 비서별 권장 방식 배포와 검증</a><a data-section="180-자율-협업-배포와-검증" href="#180-자율-협업-배포와-검증">1.8.0 자율 협업 배포와 검증</a><a data-section="170-실시간-협업-배포와-검증" href="#170-실시간-협업-배포와-검증">1.7.0 실시간 협업 배포와 검증</a><a data-section="162-듀엣-발언-준비와-저장" href="#162-듀엣-발언-준비와-저장">1.6.2 듀엣 발언 준비와 저장</a><a data-section="161-듀엣의-토론-도구" href="#161-듀엣의-토론-도구">1.6.1 듀엣의 토론 도구</a><a data-section="160-자동화-관리센터와-토론-자료실" href="#160-자동화-관리센터와-토론-자료실">1.6.0 자동화 관리센터와 토론 자료실</a><a data-section="150-토론방-배포와-검증" href="#150-토론방-배포와-검증">1.5.0 토론방 배포와 검증</a><a data-section="계정별-설치와-복구" href="#계정별-설치와-복구">계정별 설치와 복구</a><a data-section="로컬에서-검증하기" href="#로컬에서-검증하기">로컬에서 검증하기</a><a data-section="변경-위치" href="#변경-위치">변경 위치</a><a data-section="160의-저장소와-전송-한도" href="#160의-저장소와-전송-한도">1.6.0의 저장소와 전송 한도</a><a data-section="google-drive-직접-연결-설정" href="#google-drive-직접-연결-설정">Google Drive 직접 연결 설정</a><a data-section="직접-배포할-때-확인할-사항" href="#직접-배포할-때-확인할-사항">직접 배포할 때 확인할 사항</a><a data-section="운영-점검" href="#운영-점검">운영 점검</a><a data-section="github-pages-설명서-관리" href="#github-pages-설명서-관리">GitHub Pages 설명서 관리</a><a data-section="문서-제작-160의-검증과-운영" href="#문서-제작-160의-검증과-운영">문서 제작 1.6.0의 검증과 운영</a></aside><article><h1 id="개발-및-운영-가이드">개발 및 운영 가이드</h1>
+<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="공개-범위와-버전" href="#공개-범위와-버전">공개 범위와 버전</a><a data-section="190-비서별-권장-방식-배포와-검증" href="#190-비서별-권장-방식-배포와-검증">1.9.0 비서별 권장 방식 배포와 검증</a><a data-section="180-자율-협업-배포와-검증" href="#180-자율-협업-배포와-검증">1.8.0 자율 협업 배포와 검증</a><a data-section="170-실시간-협업-배포와-검증" href="#170-실시간-협업-배포와-검증">1.7.0 실시간 협업 배포와 검증</a><a data-section="162-듀엣-발언-준비와-저장" href="#162-듀엣-발언-준비와-저장">1.6.2 듀엣 발언 준비와 저장</a><a data-section="161-듀엣의-토론-도구" href="#161-듀엣의-토론-도구">1.6.1 듀엣의 토론 도구</a><a data-section="160-협업-운영와-토론-자료실" href="#160-협업-운영와-토론-자료실">1.6.0 협업 운영와 토론 자료실</a><a data-section="150-토론방-배포와-검증" href="#150-토론방-배포와-검증">1.5.0 토론방 배포와 검증</a><a data-section="계정별-설치와-복구" href="#계정별-설치와-복구">계정별 설치와 복구</a><a data-section="로컬에서-검증하기" href="#로컬에서-검증하기">로컬에서 검증하기</a><a data-section="변경-위치" href="#변경-위치">변경 위치</a><a data-section="160의-저장소와-전송-한도" href="#160의-저장소와-전송-한도">1.6.0의 저장소와 전송 한도</a><a data-section="google-drive-직접-연결-설정" href="#google-drive-직접-연결-설정">Google Drive 직접 연결 설정</a><a data-section="직접-배포할-때-확인할-사항" href="#직접-배포할-때-확인할-사항">직접 배포할 때 확인할 사항</a><a data-section="운영-점검" href="#운영-점검">운영 점검</a><a data-section="github-pages-설명서-관리" href="#github-pages-설명서-관리">GitHub Pages 설명서 관리</a><a data-section="문서-제작-160의-검증과-운영" href="#문서-제작-160의-검증과-운영">문서 제작 1.6.0의 검증과 운영</a></aside><article><h1 id="개발-및-운영-가이드">개발 및 운영 가이드</h1>
 <p><a href="installation.html">개인 설치</a> · <a href="connections.html">AI별 연결</a> · <a href="user-guide.html">첫 업무 실습</a> · <a href="architecture.html">아키텍처</a></p>
 <h2 id="공개-범위와-버전">공개 범위와 버전</h2>
 <p>현재 설치 스킬 릴리스는 <strong>1.9.6</strong>입니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
 <p>공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. <code>.openai/hosting.json</code>의 <code>YOUR_SITES_PROJECT_ID</code>는 새 환경에서 채울 예시값입니다.</p>
 <h2 id="190-비서별-권장-방식-배포와-검증">1.9.0 비서별 권장 방식 배포와 검증</h2>
-<p><strong>연결 관리 → 해당 비서 → 지침 전문 → 지침 복사</strong>에 초기 설정 요청과 업무 지침이 함께 있는지 확인하세요. <strong>권장 문구 복사</strong>는 설정만 따로 요청할 때 사용합니다. 지침 전문을 한 번 전달한 뒤 매 실행마다 설정을 반복하거나 이미 있는 일정·구독을 변경하지 않아야 합니다. <a href="connections.html#비서별-권장-방식">비서별 권장 방식</a>에서 피클·뮤즈의 5분 REST 조회, 듀엣의 <a href="#듀엣-호출-서버-설정">Claude Code API 트리거</a>, 닷츠의 <a href="#닷츠-이벤트-설정">MCP Events</a>를 구분합니다. 복사 자체가 실제 활성화로 기록되지 않는지 확인하세요.</p>
+<p><strong>협업 운영 → 해당 비서의 설정·기록 → 지침 전문 → 지침 복사</strong>에 초기 설정 요청과 업무 지침이 함께 있는지 확인하세요. <strong>권장 문구 복사</strong>는 설정만 따로 요청할 때 사용합니다. 지침 전문을 한 번 전달한 뒤 매 실행마다 설정을 반복하거나 이미 있는 일정·구독을 변경하지 않아야 합니다. <a href="connections.html#비서별-권장-방식">비서별 권장 방식</a>에서 피클·뮤즈의 5분 REST 조회, 듀엣의 <a href="#듀엣-호출-서버-설정">Claude Code API 트리거</a>, 닷츠의 <a href="#닷츠-이벤트-설정">MCP Events</a>를 구분합니다. 복사 자체가 실제 활성화로 기록되지 않는지 확인하세요.</p>
 <h3 id="피클과-뮤즈의-rest-조회">피클과 뮤즈의 REST 조회</h3>
 <p>기존 설치에 <code>0021_autonomy</code>까지 반영했는지 확인하고 <code>drizzle/0022_rest_poll.sql</code>, <code>drizzle/0023_rest_native.sql</code>을 순서대로 적용한 뒤 같은 버전의 Worker와 화면을 배포하세요. 기존 접근 범위와 앱 예약을 유지하세요. <a href="architecture.html#rest-조회와-권한">조회와 키 관리 API</a>를 시험할 때 인증 정보를 채팅·로그·저장소·시험 자료에 남기지 마세요.</p>
 <ol type="1">
@@ -111,9 +111,9 @@
 <h2 id="161-듀엣의-토론-도구">1.6.1 듀엣의 토론 도구</h2>
 <p>기존 승인 범위와 데이터베이스 스키마를 유지합니다. 듀엣의 <code>tools/list</code>에 <code>ieum_debate_brief</code>와 <code>ieum_debate_speak</code>가 표시되는지 확인하세요. 듀엣은 한 번에 최대 8개 자료에서 추출 본문 합계 12,000자와 이미지 최대 3장, 합계 1 MiB를 받을 수 있습니다. 응답이 너무 크면 <code>compact=true</code>로 최근 발언과 자료 목록을 먼저 확인하세요. 누락된 자료는 <code>ieum_read</code>로 확인합니다.</p>
 <p>전용 발언 도구는 조회 시점의 토론 버전과 파일 목록이 그대로일 때만 새 발언을 저장합니다. 동일한 요청이 다시 오면 저장된 발언 번호를 돌려줍니다. 문서 제작 엔진과 검증표는 기존 1.6.0 규격을 유지합니다.</p>
-<h2 id="160-자동화-관리센터와-토론-자료실">1.6.0 자동화 관리센터와 토론 자료실</h2>
+<h2 id="160-협업-운영와-토론-자료실">1.6.0 협업 운영와 토론 자료실</h2>
 <p>기존 사이트는 <code>0015_automation</code>, <code>0016_debate_drive</code>, <code>0017_debate_delivery</code>를 순서대로 적용하고 같은 버전의 서버와 화면을 배포하세요. <code>ieum_checkin</code> 테이블과 <code>ieum_debate_file</code>의 <code>drive_url</code>, <code>deliveries</code> 열이 추가됩니다. 기존 역할과 Google 연결을 재사용하며 별도 Google 권한을 요구하지 않습니다.</p>
-<p><code>npm run build</code> 후 <code>npm test</code>로 통합 조회, 토론 보고서, 문서 제작, 자료실과 OAuth 회귀 시험을 실행합니다. 외부 앱의 정기 실행과 본인 Google 계정의 실제 승인은 모의 요청으로 검증할 수 없습니다. 배포 후 <code>ieum_setup</code>의 <code>automation.version</code>과 <code>automatic_wakeup</code>을 확인하세요. 연결 관리 화면의 두 선택 시험은 업무 시작 조건에 포함되지 않습니다.</p>
+<p><code>npm run build</code> 후 <code>npm test</code>로 통합 조회, 토론 보고서, 문서 제작, 자료실과 OAuth 회귀 시험을 실행합니다. 외부 앱의 정기 실행과 본인 Google 계정의 실제 승인은 모의 요청으로 검증할 수 없습니다. 배포 후 <code>ieum_setup</code>의 <code>automation.version</code>과 <code>automatic_wakeup</code>을 확인하세요. 협업 운영 화면의 두 선택 시험은 업무 시작 조건에 포함되지 않습니다.</p>
 <h2 id="150-토론방-배포와-검증">1.5.0 토론방 배포와 검증</h2>
 <p>기존 사이트에 적용할 때는 <code>0014_ai_debate</code>까지의 마이그레이션과 동일 버전의 Worker를 함께 배포합니다. 새 테이블은 <code>ieum_debate</code>와 <code>ieum_debate_file</code>입니다. 기존 업무와 제작 이력은 유지합니다. 계정용 MCP의 <code>ieum_setup</code>에서 <code>debate.version</code>과 <code>automatic_wakeup</code>을 확인하세요.</p>
 <p><code>npm run build</code> 후 <code>node --test test/debate-*.test.mjs</code>를 실행하면 가상 데이터로 토론 규칙, 브라우저·MCP 접근, 자료, 화면 동작, 보고 후 업무 연결을 점검합니다. 실계정에서 외부 앱이 예약 시각에 스스로 실행됐는지는 별도로 확인해야 합니다.</p>
@@ -214,7 +214,7 @@ python3 scripts/package-installer.py --check</code></pre>
 </ul>
 <h3 id="역할별-지침과-보고-절차-확인">역할별 지침과 보고 절차 확인</h3>
 <ol type="1">
-<li><code>/room#agents</code>에서 네 역할을 확인하세요. 승인한 <code>/agent</code> 화면을 갱신해 <code>state.skill</code>을 확인하고, 역할별 원본·ZIP·MCP로 전달되는 지침이 같은지 대조하세요. 다른 역할로 바꿔 호출할 수 없는지, 뮤즈 시험용 연결은 상태 조회만 허용하는지 확인하세요.</li>
+<li><code>/room#operations</code>에서 네 역할을 확인하세요. 승인한 <code>/agent</code> 화면을 갱신해 <code>state.skill</code>을 확인하고, 역할별 원본·ZIP·MCP로 전달되는 지침이 같은지 대조하세요. 다른 역할로 바꿔 호출할 수 없는지, 뮤즈 시험용 연결은 상태 조회만 허용하는지 확인하세요.</li>
 <li>피클에게 가상 자료를 맡겨 담당 자동 추천과 명시 지정, 기본 병렬과 선택한 순차 방식을 구분하세요. <code>receipt</code>에 업무 번호·담당·순서가 맞는지 확인합니다. 역할별로 <code>job.brief</code>와 공유 가능한 자료만 보이는지 검사합니다.</li>
 <li>기존 일반 업무와 새 업무에 담당자 결과를 모두 제출하세요. 소유자와 피클의 <code>report</code>, 저장된 <code>final</code>이 유지되는지 확인하세요. 취합 요청과 취소가 해당 건의 피클 조회에만 영향을 주고 일반 업무의 <code>automatic</code> 값이 유지돼야 합니다.</li>
 <li>피클이 <code>ieum_finalize</code>로 저장한 뒤 재조회한 <code>final</code>을 대조하세요. 이미 보고한 업무가 다음 조회에 다시 나오지 않아야 합니다. 소유자 외에는 <code>/api/review</code>나 <code>ieum_review</code>로 완료 또는 수정을 결정할 수 없어야 합니다.</li>
@@ -230,7 +230,7 @@ python3 scripts/package-installer.py --check</code></pre>
 </thead>
 <tbody>
 <tr class="odd">
-<td>웹 화면, 입력 폼과 연결 관리</td>
+<td>웹 화면, 입력 폼과 협업 운영</td>
 <td><code>ui/app.js</code>, <code>ui/style.css</code>, <code>ui/index.html</code></td>
 </tr>
 <tr class="even">
@@ -432,7 +432,7 @@ python3 scripts/pages.py</code></pre>
 <li>10건 모두 사용자 설정과 단계별 채택, 제작 동의, 승인 및 최종 확인을 포함합니다. 에이전트별 발췌 승인과 새 수신자에 대한 재승인이 필요합니다. 외부 앱 예약과 인증 갱신의 무인 동작은 미검증입니다.</li>
 </ul>
 <h3 id="담당-추천-비교">담당 추천 비교</h3>
-<p><strong>연결 관리 → 자동 협업 검증 → 담당 추천 비교</strong>에서 가상 업무 20건과 빈 답안을 받을 수 있습니다. 피클에는 문제와 빈 답안만 전달하세요. 답안을 가져오면 기기에서 이음과 피클의 점수를 따로 계산합니다. 고정 문제는 반복 점검용입니다. 처음 보는 사례에 대한 성능은 별도로 평가하세요.</p>
+<p>개발 검증은 가상 업무 20건과 빈 답안으로 진행합니다. 피클에는 문제와 빈 답안만 전달하세요. 답안을 가져오면 기기에서 이음과 피클의 점수를 따로 계산합니다. 고정 문제는 반복 점검용입니다. 처음 보는 사례에 대한 성능은 별도로 평가하세요.</p>
 <p>가상 업무 20건씩을 사전에 정해 이음 추천 결과와 비교했습니다. 첫 표본의 초기 버전은 16건, 두 번째 표본에서 중간 버전은 13건, 세 번째 표본에서 다음 버전은 9건이 정확히 일치했습니다. 세 번째 표본에서는 필수 역할 누락 8건과 제외 위반 1건이 있었습니다. 1.4.1 개발 중 추가한 네 번째·다섯 번째 묶음에서는 각각 16건·15건이 일치했습니다. 다섯 번째 묶음에서 누락 4건과 제외 위반 1건이 있었습니다. 여섯 번째 묶음에서는 19건이 일치하고 제외 위반이 없었지만 시간 배분과 문안 작성을 함께 요청한 한 건에서 기획 담당이 누락됐습니다. 이를 고친 뒤 기존 120건을 재검사했습니다. 실제 피클 점수는 아직 없습니다. 표현을 보완한 뒤 같은 사례를 다시 시험한 점수는 독립 평가에 넣지 않습니다. 추천은 확인용입니다. 이음과 실제 피클이 별도로 20건 중 18건 이상 정확히 일치하고 필수 누락과 금지 역할 위반이 각각 없어야 합니다. 이 기준을 확인하지 못해 제작 자동 배정은 꺼져 있습니다.</p>
 <p>다음 명령으로 새로운 사례를 평가할 수 있습니다. 정답표와 결과는 저장소 밖에 두세요. 첫 명령으로 만든 표에 요청과 정답을 채우고 지문을 고정하세요. 피클에는 입력과 빈 답안 두 개만 전달하세요.</p>
 <pre class="sh"><code>node scripts/assess-assignments.mjs --blank &gt; ../key.json
@@ -452,7 +452,7 @@ node scripts/assess-assignments.mjs --score ../reply.json ../key.json</code></pr
 <h3 id="실계정-예약-시범-기록-검토">실계정 예약 시범 기록 검토</h3>
 <p>같은 빌드와 앱 구성에서 가상 업무를 한 번에 한 건씩 실행합니다. 검토자는 외부 앱 실행 기록, 이음의 이벤트·파일 해시, 실제 인증 만료 전후 기록을 대조한 뒤 식별 번호와 판정값만 사본에 옮깁니다. 원문, 실명, 계정 주소, 인증 링크, 비밀번호, 토큰을 넣지 마세요. 사본은 저장소와 배포 파일 밖에 보관하세요.</p>
 <pre class="sh"><code>node scripts/assess-pilot.mjs /path/to/private/pilot.json</code></pre>
-<p><strong>1.6.0 검증표</strong>는 연결 관리 → 자동 협업 검증 → 검증표 받기에서 내려받습니다. 시작 순서대로 본인 제작 번호를 입력하세요. <code>evidence_version</code>은 3입니다. 네 앱 모두의 실행 번호를 <code>execution</code>의 <code>pickle</code>, <code>duet</code>, <code>muse</code>, <code>dots</code>에 기록하세요. 검토자 별칭과 앱 구성 번호도 필수입니다. <code>formats</code>의 모든 원본과 ZIP 해시, 열람한 역할 수 <code>readers</code>와 제출한 역할 수 <code>submitters</code>, 채택본 제작 여부 <code>adopted</code>를 검사합니다. 네 역할이 참여하지 않은 회차나 수동 복사한 회차는 성공에서 제외합니다. <code>end</code>는 이음의 최근 변경 시각이므로 실제 보고나 실패 확인이 늦으면 그 시각을 쓰세요. 다른 앱에서 보낸 알림이나 이음 기록 하나만으로 무인 실행을 확정하지 마세요.</p>
+<p><strong>1.6.0 검증표</strong>는 저장소의 개발 검증 절차에서 사용합니다. 시작 순서대로 본인 제작 번호를 입력하세요. <code>evidence_version</code>은 3입니다. 네 앱 모두의 실행 번호를 <code>execution</code>의 <code>pickle</code>, <code>duet</code>, <code>muse</code>, <code>dots</code>에 기록하세요. 검토자 별칭과 앱 구성 번호도 필수입니다. <code>formats</code>의 모든 원본과 ZIP 해시, 열람한 역할 수 <code>readers</code>와 제출한 역할 수 <code>submitters</code>, 채택본 제작 여부 <code>adopted</code>를 검사합니다. 네 역할이 참여하지 않은 회차나 수동 복사한 회차는 성공에서 제외합니다. <code>end</code>는 이음의 최근 변경 시각이므로 실제 보고나 실패 확인이 늦으면 그 시각을 쓰세요. 다른 앱에서 보낸 알림이나 이음 기록 하나만으로 무인 실행을 확정하지 마세요.</p>
 <p>웹에서 2·3판 검증표를 기기 안에서 집계할 수 있습니다. 3판은 <strong>이음 기록과 대조</strong>를 누르면 입력한 제작 번호로 본인의 서버 기록을 다시 조회합니다. 모든 단계의 제출 전 열람과 참여 역할, 피클 보고 초안 일치 여부, 제작 시점의 빌드와 파일 확인값도 비교합니다. 선택한 JSON과 외부 앱 실행 번호는 전송하지 않습니다. CLI는 기존 양식도 읽습니다. 아래는 CLI용 이전 양식의 가상 기록 한 건입니다. 실제 판정에는 서로 다른 업무 10건을 시작 순서대로 <code>runs</code>에 넣으세요. 예시 그대로 실행하면 미검증으로 표시됩니다.</p>
 <pre class="json"><code>{
   &quot;build&quot;: &quot;v1.3.0-build01&quot;,
