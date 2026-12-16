@@ -176,8 +176,8 @@ function summaryFor(j, role) {
             : '진행 중',
   };
 }
-async function nextFor(db, user) {
-  const result = await findNext(db, user);
+async function nextFor(db, user, requestedId) {
+  const result = await findNext(db, user, requestedId);
   result.skill = roleSkills[user.role];
   result.automation_hint = integratedHint(user);
   try {

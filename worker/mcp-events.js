@@ -321,7 +321,7 @@ async function dotsEventOperation(env, user, r) {
         db,
         `DELETE FROM ieum_dots_delivery WHERE subscription IN
         (SELECT id FROM ieum_dots_subscription WHERE owner=?) AND updated<? AND NOT EXISTS
-        (SELECT 1 FROM ieum_attention a WHERE a.owner=? AND a.event_id=ieum_dots_delivery.event_id AND a.done IS NULL)`,
+        (SELECT 1 FROM ieum_attention a WHERE a.owner=? AND (a.event_id=ieum_dots_delivery.event_id OR a.event_id||':reminder'=ieum_dots_delivery.event_id) AND a.done IS NULL)`,
         owner,
         now - 604800,
         owner,
@@ -474,10 +474,10 @@ async function dotsSubscriptionSummary(db, owner) {
   return { ...total, account_active: account.active, bridge_active: total.active - account.active, account };
 }
 
-async function dispatchDotsEvent(env, s, item) {
+async function dispatchDotsEvent(env, s, item, reminder=false) {
   const db = env.DB,
     now = stamp(),
-    event = item.event_id;
+    event = reminder ? item.event_id+':reminder' : item.event_id;
   const { id, scope, kind } = item,
     ref = item.ref ?? null;
   if (scope==='guidance') {
@@ -486,7 +486,29 @@ async function dispatchDotsEvent(env, s, item) {
   } else if (!(await dotsEventVisible(db, s.owner, scope, id))) return;
   // Claim atomically across simultaneous page loads and MCP calls. A lease
   // permits retry after worker interruption without creating a new event ID.
-  const lease = await first(
+  // A webhook 2xx acknowledges transport only. Use a separate immutable
+  // receipt for one reminder across all account subscriptions. Never replay
+  // a job that has actually been accepted or has since left the queue.
+  const lease = reminder ? await first(db,
+    `INSERT INTO ieum_dots_delivery(subscription,event_id,attempts,due,status,updated)
+     SELECT s.id,?,1,NULL,'sending',? FROM ieum_dots_subscription s
+     JOIN ieum_attention a ON a.owner=s.owner AND a.event_id=?
+     JOIN ieum_job j ON j.owner=a.owner AND j.id=a.item_id
+     JOIN ieum_dots_delivery d ON d.subscription=s.id AND d.event_id=a.event_id
+     WHERE s.owner=? AND s.id=? AND s.binding='account' AND s.box=? AND ${dotsEventActive}
+     AND d.status='accepted' AND d.updated<=? AND a.scope='job' AND a.kind='job'
+     AND a.role='dots' AND a.item_id=? AND a.done IS NULL
+     AND j.automatic=1 AND j.test_until IS NULL AND j.final IS NULL AND j.closed_at IS NULL AND j.dots IS NULL
+     AND EXISTS (SELECT 1 FROM json_each(j.roles) WHERE value='dots')
+     AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='dots' AND NOT json_extract(j.flow,'$.blocked')))
+     AND NOT EXISTS (SELECT 1 FROM ieum_job c WHERE c.owner=j.owner AND c.parent_id=j.id)
+     AND NOT EXISTS (SELECT 1 FROM ieum_progress p WHERE p.owner=j.owner AND p.scope='job' AND
+       p.item_id=j.id AND p.role='dots' AND p.stage IN ('accepted','working','submitted'))
+     AND coalesce((SELECT json_extract(settings,'$.enabled') FROM ieum_policy WHERE owner=j.owner),1)=1
+     AND NOT EXISTS (SELECT 1 FROM ieum_dots_delivery prior WHERE prior.event_id=?)
+     ON CONFLICT DO NOTHING RETURNING attempts`,
+    event,now,item.event_id,s.owner,s.id,s.box,now,now-600,id,event)
+    : await first(
     db,
     `INSERT INTO ieum_dots_delivery(subscription,event_id,attempts,due,status,updated)
     SELECT s.id,?,1,?,'sending',? FROM ieum_dots_subscription s
@@ -511,11 +533,11 @@ async function dispatchDotsEvent(env, s, item) {
     ref,
     now,
   );
-  if (!lease) return;
+  if (!lease) return false;
   const payload = {
     eventId: 'evt_' + (await hash(JSON.stringify([s.id, event]))),
     name: dotsEventName,
-    timestamp: new Date(item.at * 1000).toISOString(),
+    timestamp: new Date((reminder ? now : item.at) * 1000).toISOString(),
     data: { scope, id, kind, ref },
     cursor: null,
   };
@@ -536,7 +558,7 @@ async function dispatchDotsEvent(env, s, item) {
       /* Failure category only; never persist callback bodies or secret URLs. */
     }
   }
-  const retry = !unusable && lease.attempts < 4 && (code === 0 || code === 408 || code === 429 || code >= 500);
+  const retry = !reminder && !unusable && lease.attempts < 4 && (code === 0 || code === 408 || code === 429 || code >= 500);
   const status = retry ? 'retry' : code >= 200 && code < 300 ? 'accepted' : 'failed';
   const then = stamp();
   await run(
@@ -561,6 +583,7 @@ async function dispatchDotsEvent(env, s, item) {
       s.id,
       s.box,
     );
+  return true;
 }
 async function deliverDotsEvents(env, owner, pending) {
   if (!owner || !dotsEventsReady(env)) return;
@@ -595,15 +618,19 @@ async function deliverDotsEvents(env, owner, pending) {
     `SELECT d.* FROM ieum_dots_delivery d JOIN ieum_dots_subscription s ON s.id=d.subscription
      WHERE s.owner=? AND d.event_id IN (SELECT value FROM json_each(?))`,
     owner,
-    JSON.stringify(candidates.map((i) => i.event_id)),
+    JSON.stringify(candidates.flatMap(i => [i.event_id,i.event_id+':reminder'])),
   );
   const receipts = new Map(rows.map((row) => [JSON.stringify([row.subscription, row.event_id]), row]));
+  const reminders = new Map();
   let budget = 4;
   for (const item of candidates) {
     for (const s of subs) {
       if (item.at < s.created || (s.scope && s.scope !== item.scope) || (s.target && s.target !== item.id))
         continue;
       const prev = receipts.get(JSON.stringify([s.id, item.event_id]));
+      if (prev?.status==='accepted' && prev.updated<=now-600 && item.scope==='job' &&
+          item.kind==='job' && s.binding==='account' && !receipts.has(JSON.stringify([s.id,item.event_id+':reminder'])))
+        reminders.set(item.event_id,{s,item});
       if (prev && (prev.due == null || prev.due > now)) continue;
       if (prev?.attempts >= 4) {
         await run(
@@ -625,5 +652,9 @@ async function deliverDotsEvents(env, owner, pending) {
       }
       if (--budget === 0) return;
     }
+  }
+  // Fresh deliveries have priority. At most one recovery wake per pass.
+  for(const {s,item} of reminders.values()) {
+    if(await dispatchDotsEvent(env,s,item,true)) break;
   }
 }

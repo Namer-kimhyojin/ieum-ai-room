@@ -609,3 +609,43 @@ test('Explicit null stays active until revoked, numeric refresh restores expiry 
   await unsubscribe();
   assert.equal((await summary()).active,0);
 });
+
+test('Dots account opens only the job named in overlapping events and rejects stale targets',async t=>{
+  const f=fixture(t);
+  const create=async (who=owner,roles=['dots'])=>(await f.api('/api/jobs',{
+    title:'병렬 확인',source:'가상',request_id:crypto.randomUUID(),roles,dispatch:true
+  },account(who))).id;
+  const a=await create(), b=await create(), c=await create(other), d=await create(owner,['duet']);
+  const next=f.client('dots','/mcp','ieum_next_dots',account(owner));
+  const check=await f.client('dots','/mcp','ieum_checkin_dots',account(owner))({});
+  const target=check.live.events.find(e=>e.id===b && e.kind==='job');
+  assert.deepEqual(target.next_args,{id:b});
+  assert.equal((await next(target.next_args)).job.id,b);
+  for(const id of [c,d,999]) assert.equal((await next({id})).job,null);
+  await next({id:0},true);
+  await f.api('/api/result',{id:b,role:'dots',text:'완료'});
+  assert.equal((await next({id:b})).job,null);
+  assert.equal((await next({})).job.id,a);
+});
+
+test('Dots sends one recovery signal for an unclaimed automatic job despite concurrent polls',async t=>{
+  const {f,dt,subscribe,pump,job,item}=setup(t);
+  await subscribe();
+  for(let id=1;id<=3;id++) { job(id); item('signal-'+id,{id}); }
+  f.sql.exec("UPDATE ieum_job SET automatic=1 WHERE id<3");
+  f.sql.prepare("INSERT INTO ieum_progress(owner,scope,item_id,role,stage,at,via) VALUES(?,'job',1,'dots','accepted',?,'account')").run(owner,dt.now);
+  await pump();
+  assert.equal(dt.requests.length,4);
+  dt.now+=599;
+  await pump();
+  assert.equal(dt.requests.length,4);
+  dt.now++;
+  await Promise.all([pump(),pump()]);
+  assert.equal(dt.requests.length,5);
+  const retry=dt.requests.at(-1).event;
+  assert.equal(retry.data.id,2);
+  assert.notEqual(retry.eventId,dt.requests[2].event.eventId);
+  dt.now+=1800;
+  await pump();
+  assert.equal(dt.requests.length,5);
+});

@@ -71,6 +71,10 @@ async function withGuidance(db, user, name, args, out) {
 
 // Exact hashes of published role manuals. Unknown revisions stay unlabelled.
 const previousGuidanceVersions = {
+  "7288ac04208d": "1.10.2",
+  "69d305bf4d1a": "1.10.2",
+  "ea8ad6418153": "1.10.2",
+  "a0232babd741": "1.10.2",
   "3bdf935df04e": "1.10.1",
   "787467ceade2": "1.10.1",
   "4ac32d54f0e0": "1.10.1",

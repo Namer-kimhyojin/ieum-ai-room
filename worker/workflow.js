@@ -304,21 +304,26 @@ async function flowAction(db, user, data) {
   const row = await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND id=?', user.owner, data.id);
   return changeStep(db, user, row, data, data.action);
 }
-async function findNext(db, user) {
+async function findNext(db, user, requestedId) {
   const { role, owner } = user;
   ensure(roles.includes(role), 403);
   const lead = role === 'pickle';
   const legacy = lead
     ? workers.map((k) => " (instr(roles,'" + k + "')=0 OR " + k + ' IS NOT NULL)').join(' AND ')
     : "instr(roles,'" + role + "')>0 AND " + role + ' IS NULL';
-  const query = `SELECT * FROM ieum_job WHERE owner=? AND ${lead ? '(automatic=1 OR report_requested=1)' : 'automatic=1'} AND final IS NULL
+  const specific = requestedId !== undefined;
+  if (specific) ensure(role==='dots' && Number.isSafeInteger(requestedId) && requestedId>0);
+  const params = specific ? [owner,requestedId,role] : [owner,role];
+  const query = `SELECT * FROM ieum_job WHERE owner=? ${specific ? 'AND id=?' : ''} AND closed_at IS NULL
+   AND test_until IS NULL AND NOT EXISTS (SELECT 1 FROM ieum_job child WHERE child.owner=ieum_job.owner AND child.parent_id=ieum_job.id)
+   AND ${lead ? '(automatic=1 OR report_requested=1)' : 'automatic=1'} AND final IS NULL
    AND ((flow IS NULL AND (${legacy})) OR
    (flow IS NOT NULL AND json_extract(flow,'$.active')=? AND
    (json_extract(flow,'$.blocked')=0 OR json_extract(flow,'$.retry_at')<=?)))
    ORDER BY EXISTS (SELECT 1 FROM ieum_attention a WHERE a.owner=ieum_job.owner
      AND a.scope='job' AND a.item_id=ieum_job.id AND a.role='${role}'
      AND a.done IS NULL AND a.urgent=1) DESC,id LIMIT 1`;
-  let row = await first(db, query, owner, role, stamp());
+  let row = await first(db, query, ...params, stamp());
   if (row?.flow) {
     const f = JSON.parse(row.flow);
     if (f.blocked) {
@@ -327,11 +332,11 @@ async function findNext(db, user) {
       } catch (e) {
         if (!(e instanceof Issue && e.code === 409)) throw e;
       }
-      row = await first(db, query, owner, role, stamp());
+      row = await first(db, query, ...params, stamp());
       if (row?.flow && JSON.parse(row.flow).blocked) row = null;
     }
   }
-  if (row) return { role, job: present(row, role) };
+  if (row && visibleJob(row,role) && (role!=='dots' || row.dots===null)) return { role, job: present(row, role) };
   if (lead) {
     const pending = await first(
       db,
