@@ -363,6 +363,7 @@ test('the migration retains existing jobs, sessions and their owner', async () =
       ...before,
       automatic: 0,
       test_until: null,
+      auto_started: null,
       created_via: null,
       duet_via: null,
       muse_via: null,

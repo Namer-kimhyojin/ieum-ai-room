@@ -14,6 +14,7 @@ export const jobs = sqliteTable(
     dots: text('dots'),
     final: text('final'),
     testUntil: integer('test_until'),
+    autoStarted: integer('auto_started'),
     automatic: integer('automatic').notNull().default(0),
     createdVia: text('created_via'),
     duetVia: text('duet_via'),

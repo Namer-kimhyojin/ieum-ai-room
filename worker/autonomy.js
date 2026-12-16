@@ -39,7 +39,7 @@ function autoPolicyValid(p) {
 const autoReadySql = workers
   .map((k) => "(instr(j.roles,'" + k + "')=0 OR j." + k + ' IS NOT NULL)')
   .join(' AND ');
-const autoSafeSql = `j.automatic=1 AND j.flow IS NULL AND j.final IS NULL AND j.closed_at IS NULL
+const autoSafeSql = `j.auto_started IS NULL AND j.automatic=1 AND j.flow IS NULL AND j.final IS NULL AND j.closed_at IS NULL
   AND j.parent_id IS NULL AND j.duet_file IS NULL AND j.muse_file IS NULL AND j.dots_file IS NULL
   AND NOT EXISTS(SELECT 1 FROM ieum_file f WHERE f.owner=j.owner AND f.job_id=j.id)
   AND NOT EXISTS(SELECT 1 FROM ieum_comment c WHERE c.owner=j.owner AND c.scope='job' AND c.item_id=j.id

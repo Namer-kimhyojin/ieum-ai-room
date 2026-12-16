@@ -364,7 +364,7 @@ function planSetup(k) {
     names[k] + ' 협업 설정',
     '<div class="mcp-body"><p>처음에는 ‘지침 전문 → 지침 복사’ 한 번으로 시작하세요. 아래 문구는 필요한 부분만 따로 요청할 때 사용합니다. 기존 예약과 중복되지 않게 확인하고 인증 정보는 앱의 보안 입력란에만 넣으세요. 한 건 실행은 결과를 저장할 수 있습니다.</p><p>' +
       (muse
-        ? '‘이음 뮤즈 업무’로 연결하세요. 뮤즈는 배정된 업무만 조회하고 이음에 자동으로 제출합니다. 일반 업무는 [업무 번호]를 실제 번호로 바꿔 요청하세요. 예약과 ‘다음 업무’에서는 제외됩니다.'
+        ? '‘이음 뮤즈 업무’로 연결하세요. 뮤즈는 배정된 업무만 조회하고 이음에 자동으로 제출합니다. 자동 요청을 끈 일반 업무는 [업무 번호]를 실제 번호로 바꿔 요청하세요. 예약과 ‘다음 업무’에서는 제외됩니다.'
         : h(p.setupMcp)) +
       '</p>' +
       recommendedSetup(k, 'plan') +
@@ -1228,8 +1228,13 @@ function details(j) {
           (j.results.muse === null
             ? '<small>뮤즈가 배정된 결과를 직접 게시합니다.</small>'
             : !j.automatic && !DEMO && due
-              ? '<small>일반 업무는 자동 호출되지 않습니다. 미제출 담당에게 이 업무 번호를 알려 주세요.</small>'
+              ? '<small>직접 요청 상태입니다. 자동 요청을 시작하면 전원 제출 후 피클에게 취합을 요청합니다.</small>'
               : '') +
+          (isOwner() && !DEMO && due && !j.parent_id && !j.delivery_test && (!j.automatic || j.dispatch_at)
+            ? (j.dispatch_at && Date.now()/1000 < j.dispatch_at + 1800
+              ? '<small>미제출 담당에게 요청 중입니다. 요청 후 30분부터 다시 요청할 수 있습니다.</small>'
+              : action(j.dispatch_at ? '미제출 담당에게 다시 요청' : '미제출 담당 자동 요청 시작', 'dispatch', null, 'light', `data-id="${j.id}"`))
+            : '') +
           reportRequest(j) +
           '</div></div>'
         : '') +
@@ -1407,7 +1412,7 @@ function museWorkInstructions() {
     <ol><li>뮤즈의 보안 설정에서 Client ID를 요청하면 위 ID를 붙여 넣고 <b>추가</b>를 누르세요. Client Secret이나 API 키를 요구하면 중단하세요.</li>
     <li>이음 승인 화면에서 본인 계정과 돌아갈 도메인 <b>agent.meta.ai</b>를 확인하세요. 둘 다 맞을 때만 <b>뮤즈 업무 연결 승인</b>을 누르세요.</li>
     <li>연결 요청에서 이미 배정 건수를 받았다면 확인 문구를 다시 보낼 필요가 없습니다. ‘협업 운영 → 뮤즈 설정·기록’에서 업무 조회 시각을 확인하세요.</li></ol>
-    <p class="muse-work-scope">일반 업무는 업무함에서 <b>뮤즈 요청 복사</b>를 눌러 해당 번호로 요청하세요. 뮤즈가 작성한 문안을 직접 제출하거나 관리자가 ‘검토 후 등록’으로 저장할 수 있습니다. 일반 업무는 예약과 ‘다음 업무’에서 제외됩니다.</p>
+    <p class="muse-work-scope">자동 요청을 끈 일반 업무는 업무함에서 <b>뮤즈 요청 복사</b>를 눌러 해당 번호로 요청하세요. 뮤즈가 작성한 문안을 직접 제출하거나 관리자가 ‘검토 후 등록’으로 저장할 수 있습니다. 직접 요청만 선택한 업무는 예약과 ‘다음 업무’에서 제외됩니다.</p>
     <p>수정본도 현재 차례와 전달 범위를 확인하여 이음에 자동 게시합니다.</p>
     <div class="mcp-body"><div class="row"><b>뮤즈에 보낼 연결 요청</b>${action('연결 문구 복사', 'clip', 'copy', 'light', 'data-target="muse-work-prompt"')}</div>
     <div class="prose" id="muse-work-prompt">${h(PROMPTS.muse.oauthWork)}</div></div>
@@ -1878,7 +1883,7 @@ function createDialog(handoff = false) {
           ? '피클 대화에 요청문을 보내면 피클이 업무를 등록합니다. 선택한 담당은 같은 원문을 각자 검토합니다.'
           : role === 'pickle'
             ? '선택한 담당이 원문을 각자 검토합니다. 비서별 권장 방식을 설정하거나 직접 요청하세요. 모두 제출하면 취합본이 만들어집니다.'
-            : '일반 업무로 저장합니다. 담당자가 업무함에서 직접 열어야 합니다. ‘다음 업무’에 포함하려면 순차 협업을 선택하세요.') +
+            : '<label class="choice"><input type="checkbox" name="dispatch" value="yes" checked>미제출 담당에게 자동 요청</label>모두 제출하면 피클에게 취합을 요청합니다. 각 앱 연결과 실행 설정이 필요합니다. 체크를 끄면 직접 요청합니다.') +
       '</p>' +
       (DEMO ? '' : '<p class="file-advice">업무 번호가 생기면 해당 업무의 ‘공동 자료실’에서 파일을 추가하고 공유할 담당을 선택하세요.</p>') +
       '<div class="actions">' + sample +
@@ -2307,6 +2312,15 @@ async function click(btn) {
       await api('logout', {});
       login();
       break;
+    case 'dispatch': {
+      const j = job();
+      if (!isOwner() || Number(id) !== j?.id) throw Error('선택한 업무를 다시 확인하세요.');
+      if (await api('dispatch', { id:j.id, previous:j.dispatch_at ?? null, confirm:true })) {
+        await load();
+        toast('미제출 담당에게만 요청했습니다. 모두 제출하면 피클이 취합합니다.');
+      }
+      break;
+    }
     case 'reportrequest': {
       const j = job();
       const requested = v === 'yes';
@@ -2592,6 +2606,7 @@ document.addEventListener('submit', async (e) => {
         $('#handoff-preview .primary').focus();
         return;
       }
+      if (!DEMO && isOwner() && !options.workflow && get('dispatch') === 'yes') options.dispatch = true;
       res = await api('jobs', {
         source: get('source'),
         title: get('title'),

@@ -283,6 +283,8 @@ function present(row, r) {
     results: Object.fromEntries(keys.filter((k) => primary || r === k).map((k) => [k, row[k]])),
     final: primary ? row.final : null,
     automatic: !!row.automatic,
+    ...(row.auto_started ? { dispatch_at: row.auto_started } : {}),
+    ...(row.test_until ? { delivery_test: true } : {}),
     ...(row.flow ? { workflow: 'sequential', flow: flowView(row, r) } : {}),
     // This view is computed from durable, write-once submissions. It is not a model-authored answer.
     report: primary && keys.every((k) => row[k]) ? makeDigest(row, keys) : null,
@@ -367,28 +369,31 @@ async function create(db, user, data) {
   );
   const selected = workers.filter((r) => rs.includes(r)),
     assigned = JSON.stringify(selected);
-  // Reserved owner-only template. A normal parallel assignment never wakes either app.
+  // Reserved owner-only template. Delivery tests must never enter the result queue.
   const test = req === 'ieum-delivery-test-v1';
   if (test) ensure(user.role === 'owner' && user.channel === 'ChatGPT' &&
     data.workflow === 'parallel' && !data.auto_assign && assigned === '["duet","dots"]' &&
     title === '듀엣·닷츠 전달 시험' && source === '가상 자료 · 가온홀 정원 40명. 전달 확인 전용이며 제출과 외부 작업은 없습니다.');
+  const dispatch = !test && !sequential && user.role === 'owner' && data.dispatch === true;
+  ensure(data.dispatch === undefined || typeof data.dispatch === 'boolean');
   const t = stamp();
   const flow = sequential
     ? newFlow(selected, infer ? { ...data, auto_assign: true } : data, user.role, t)
     : null;
   await run(
     db,
-    'INSERT INTO ieum_job (owner,request_id,title,source,created_at,roles,automatic,created_via,flow,test_until) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,request_id) DO NOTHING',
+    'INSERT INTO ieum_job (owner,request_id,title,source,created_at,roles,automatic,created_via,flow,test_until,auto_started) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,request_id) DO NOTHING',
     owner,
     req,
     title,
     source,
     t,
     assigned,
-    sequential || user.role === 'pickle' ? 1 : 0,
+    dispatch || sequential || user.role === 'pickle' ? 1 : 0,
     originLabel(user),
     flow ? JSON.stringify(flow) : null,
     test ? t + 300 : null,
+    dispatch ? t : null,
   );
   const j = await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND request_id=?', owner, req);
   ensure(
@@ -577,6 +582,18 @@ async function route(db, req, agent, path, data, env) {
       muse: { oauth: muse, last_rest: poll?.last ?? null },
     });
   }
+  if (path === 'dispatch') {
+    ensure(Number.isSafeInteger(data.id) && data.id > 0 && data.confirm === true);
+    const now = stamp();
+    const changed = await first(db,
+      `UPDATE ieum_job AS j SET automatic=1,auto_started=?
+       WHERE owner=? AND id=? AND flow IS NULL AND test_until IS NULL AND parent_id IS NULL
+       AND ${threadActiveJob} AND NOT (${autoReadySql})
+       AND (automatic=0 OR (auto_started=? AND auto_started<=?)) RETURNING id`,
+      now,owner,data.id,data.previous ?? null,now-1800);
+    ensure(changed,409,'배정 상태가 변경됐거나 재요청 대기 중입니다. 새로고침하세요.');
+    return json({ ok: true });
+  }
   if (path === 'reportrequest') return json(await requestReport(db, user, data));
   if (path === 'review') return json(await reviewFinal(db, user, data));
   if (path === 'monitor') return json(await saveMonitor(db, owner, data));
@@ -698,6 +715,7 @@ const tools = [
         description:
           'parallel은 각자 검토합니다. sequential은 선택한 담당자가 듀엣 → 뮤즈 → 닷츠 순으로 검토 자료를 넘기고 피클이 최종 보고합니다.',
       },
+      dispatch: { type: 'boolean', description: '병렬 업무 미제출 담당에게 자동 요청하고 모두 제출하면 피클에게 취합을 요청합니다.' },
       auto_assign: { type: 'boolean', description: '역할 목록 대신 제목과 원문에서 담당을 추천하여 배정' },
       delay_minutes: {
         type: 'integer',
@@ -813,12 +831,12 @@ async function invoke(db, req, name, a, env) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.9.9',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.10.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.9.9',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.10.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -827,11 +845,11 @@ async function invoke(db, req, name, a, env) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 연결·자동 실행 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.9.9',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.10.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.9.9',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.10.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},

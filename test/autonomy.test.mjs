@@ -205,3 +205,35 @@ test('협업 운영 · 최종 보고 전 토론과 같은 번호 업무를 구�
   assert.equal(foreign.metrics.debates.total,0);
   assert.equal(foreign.items.length,0);
 });
+
+test('병렬 요청 · 연결 후 미전달 건, 재요청 중복 차단, 전원 제출 뒤 피클만 취합', async t => {
+  const { f, job, response, save, row, move, cycle } = await fixtureAuto(t);
+  await save({ documents:false });
+  const id = await job(['duet','muse','dots'], 'parallel', true);
+  await response(id,'duet');
+  const pending = () => f.sql.prepare("SELECT role FROM ieum_attention WHERE item_id=? AND scope='job' AND done IS NULL ORDER BY role").all(id).map(r=>r.role);
+  const request = {id,confirm:true};
+  await f.denied('/api/dispatch',request,account(other),409);
+  await f.api('/api/dispatch', request);
+  assert.deepEqual(pending(),['dots','muse']);
+  const previous = row(id).auto_started;
+  await f.denied('/api/dispatch',{...request,previous},account(owner),409);
+  move(60);
+  f.sql.prepare("INSERT INTO ieum_dots_subscription(id,owner,binding,box,verified,expires,created,updated) VALUES ('demo',?,'account','unused',1,?,?,?)").run(owner,previous+3600,previous+60,previous+60);
+  await cycle({});
+  assert.equal(f.sql.prepare("SELECT at FROM ieum_attention WHERE role='dots' AND item_id=? AND done IS NULL").get(id).at,previous+60);
+  await response(id,'muse');
+  move(1801);
+  await f.api('/api/dispatch',{...request,previous});
+  await f.denied('/api/dispatch',{...request,previous},account(owner),409);
+  assert.deepEqual(pending(),['dots']);
+  await response(id);
+  assert.deepEqual(pending(),['pickle']);
+  move(3600);
+  await cycle({});
+  assert.equal(row(id).final,null);
+  await f.denied('/api/dispatch',{...request,previous:row(id).auto_started},account(owner),409);
+  const fresh = await f.api('/api/jobs',{title:'자료',source:'내용',roles:['dots'],request_id:crypto.randomUUID(),dispatch:true});
+  assert.equal(fresh.automatic,true);
+  assert.ok(row(fresh.id).auto_started);
+});

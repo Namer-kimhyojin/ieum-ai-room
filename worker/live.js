@@ -11,7 +11,7 @@ async function liveSources(db, owner, targetRole = null) {
   const [jobs, debates, jobFiles, shared, mentions] = await Promise.all([
     all(
       db,
-      `SELECT j.id,j.roles,j.automatic,j.test_until,j.report_requested,j.created_at,
+      `SELECT j.id,j.roles,j.automatic,j.auto_started,j.test_until,j.report_requested,j.created_at,
       j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,
       json_extract(j.flow,'$.version') AS version,json_extract(j.flow,'$.active') AS active,
       json_extract(j.flow,'$.blocked') AS blocked,json_extract(j.flow,'$.retry_at') AS retry_at,
@@ -75,8 +75,8 @@ async function liveSources(db, owner, targetRole = null) {
           j.id,
           role === 'pickle' ? 'report' : 'job',
           null,
-          j.version || 0,
-          j.updated || (role !== 'pickle' ? j.created_at : 0),
+          j.version || j.auto_started || 0,
+          j.updated || (role !== 'pickle' ? j.auto_started || j.created_at : 0),
         );
   }
   for (const d of debates) {
@@ -162,6 +162,24 @@ async function liveSync(db, owner) {
     );
   if (writes.length && db.batch) await db.batch(writes);
   else for (const st of writes) await st.run();
+  // Link established after assignment. Move only outstanding, never delivered
+  // parallel requests forward to the connection time. Keep stable event IDs.
+  if (current.some(e => e.kind === 'job' && ['duet','dots'].includes(e.role))) {
+    await run(db, `WITH reconnect AS (
+      SELECT a.event_id, CASE a.role WHEN 'dots' THEN
+       (SELECT min(s.created) FROM ieum_dots_subscription s WHERE s.owner=a.owner
+        AND ${dotsEventActive} AND (s.scope IS NULL OR s.scope='job') AND (s.target IS NULL OR s.target=a.item_id))
+       ELSE (SELECT created FROM ieum_claude_wake WHERE owner=a.owner) END AS linked
+      FROM ieum_attention a JOIN ieum_job j ON j.owner=a.owner AND j.id=a.item_id
+      WHERE a.owner=? AND a.kind='job' AND a.scope='job' AND a.done IS NULL AND a.seen IS NULL
+      AND j.auto_started IS NOT NULL AND j.automatic=1 AND j.test_until IS NULL AND ${threadActiveJob}
+      AND ((a.role='dots' AND j.dots IS NULL AND NOT EXISTS
+       (SELECT 1 FROM ieum_dots_delivery d WHERE d.event_id=a.event_id))
+       OR (a.role='duet' AND j.duet IS NULL AND NOT EXISTS
+       (SELECT 1 FROM ieum_claude_delivery d WHERE d.owner=a.owner AND d.event_id=a.event_id||':'||a.at))))
+      UPDATE ieum_attention AS a SET at=r.linked FROM reconnect r
+      WHERE a.owner=? AND a.event_id=r.event_id AND a.at<r.linked`, stamp(),owner,owner);
+  }
   const active = await all(
     db,
     `SELECT ${liveColumns} FROM ieum_attention WHERE owner=? AND done IS NULL ORDER BY urgent DESC,at,event_id`,
@@ -325,6 +343,7 @@ function liveMutation(name, a) {
     'finalize',
     'flow',
     'review',
+    'dispatch',
     'reportrequest',
     'request_report',
     'projectcopy',
