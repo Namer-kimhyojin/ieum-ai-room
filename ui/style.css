@@ -3648,3 +3648,50 @@ dialog .file-advice {
 .manual-entry.pilot p {font-size:1rem}
 .pilot .pilot-rows p {font-size:.875rem}
 .assignment-check #assignment-request:not([hidden]) {display:block; white-space:pre-wrap; overflow-wrap:anywhere; max-height:12rem; overflow:auto}
+
+/* Keep the five workspace destinations within narrow headers. */
+@media (min-width: 741px) and (max-width: 990px) {
+  header nav:has([data-action='debate']) {
+    gap: 8px;
+  }
+  header nav:has([data-action='debate']) .nav svg {
+    display: none;
+  }
+}
+@media (max-width: 420px) {
+  header nav:has([data-action='debate']) {
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  header nav:has([data-action='debate']) .nav {
+    flex-shrink: 0;
+    padding-inline: 2px;
+    font-size: clamp(12px, 3.55vw, 13px);
+  }
+}
+.drive-simple {
+  margin: 12px 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.drive-simple h4 { margin: 0; font-size: 1rem; }
+.drive-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.drive-choice div { flex: 1; }
+.drive-choice button { flex-shrink: 0; }
+.drive-simple p, .drive-steps { font-size: 0.88rem; line-height: 1.6; overflow-wrap: anywhere; }
+.drive-simple p { margin: 4px 0; }
+.drive-simple details { margin-top: 12px; }
+.drive-simple summary { cursor: pointer; color: var(--primary); }
+.drive-simple .prose { padding: 12px; margin: 12px 0; background: #f7f9ff; border-radius: 8px; }
+.drive-steps { padding-left: 1.5em; }
+.drive-steps li + li { margin-top: 6px; }
+@media (max-width: 520px) {
+  .drive-choice { align-items: stretch; flex-direction: column; }
+}

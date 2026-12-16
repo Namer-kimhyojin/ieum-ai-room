@@ -57,7 +57,7 @@ assert(
   claudeDocument.response_types.includes('code') &&
     ['authorization_code', 'refresh_token'].every((k) => claudeDocument.grant_types.includes(k)),
 );
-const classifier = ['classify','plan','compose','documents','notice','hangul','presentation','poster'].map(name=>read('shared/'+name+'.js')).join('\n;\n') + '\n';
+const classifier = ['classify','plan','compose','documents','notice','hangul','presentation','poster','debate'].map(name=>read('shared/'+name+'.js')).join('\n;\n') + '\n';
 const js =
   'const PERSONAL_INSTALL = '+JSON.stringify(personal)+';\n'+classifier +
   'const GUIDE = ' +
@@ -69,10 +69,10 @@ const js =
   'const assignmentSamples='+JSON.stringify({cases,question:blindInput(),template:replyTemplate(),baseline:initialAssessment()})+';\n'+
   read('shared/assignment.mjs').replace('export const assignmentScore','const assignmentScore')+'\n;\n'+
   read('ui/assignment-check.js')+'\n;\n'+
-  read('ui/pilot.js') + '\n;\n'+read('ui/app.js') + '\n;\n' + read('ui/compose.js') +
+  read('ui/pilot.js') + '\n;\n'+['debate-files','debate-handoff','debate','app'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
   (fs.existsSync('ui/files.js') ? '\n;\n' + read('ui/files.js') : '');
 const assets = {
-  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')],
+  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')],
   '/app.js': ['text/javascript', js],
   '/setup.md': ['text/markdown', read('skills/ieum/references/setup.md')],
 };
@@ -104,7 +104,7 @@ const result =
   '\n' +
   read('worker/drive.js') +
   '\n' +
-  read('worker/bridge.js') +
+  read('worker/debate.js')+'\n'+read('worker/debate-files.js')+'\n'+read('worker/bridge.js') +
   '\nconst claudeDocument=' +
   JSON.stringify(claudeDocument) +
   ';\n' +

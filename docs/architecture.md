@@ -19,12 +19,26 @@
 |---|---|---|
 | `/api/*` | 로그인한 소유자 | 자기 협업실의 업무 등록·검토·최종 보고와 연결 관리 |
 | `/role-api/*` | 소유자가 승인한 브라우저 세션 | 승인된 역할의 업무만 처리. `/role-api/rpc`는 역할별 MCP 도구를 호출 |
-| `/mcp` | 로그인한 계정 | 소유자용 도구 제공. `ieum_next_dots`, `ieum_submit_dots`, `ieum_files_dots`, `ieum_project_dots`는 닷츠 역할로 처리 |
+| `/mcp` | 로그인한 계정 | 소유자용 도구 제공. `ieum_next_dots`, `ieum_submit_dots`, `ieum_files_dots`, `ieum_project_dots`, `ieum_debate_dots`는 닷츠 역할로 처리 |
 | `/bridge` | 역할별 전용 키 또는 듀엣 OAuth | 키에 연결된 역할 또는 듀엣에 허용된 도구 |
 | `/muse/bridge` | 뮤즈 시험 OAuth | `ieum_status`만 허용 |
 | `/muse-work/bridge` | 별도로 승인한 뮤즈 업무 OAuth | 상태, 배정 업무 조회, 승인 문안 및 파일 처리 |
 
 `worker/bridge.js`의 `roleTools`가 도구 목록을 만들고 `invokeRole`이 입력과 권한을 검사합니다. `worker/oauth.js`는 등록된 클라이언트 정보와 콜백을 검증합니다. `worker/muse.js`는 시험과 업무의 발급자, 클라이언트 등록, 승인 및 토큰을 분리합니다. 시험 연결을 승인해도 업무에 접근할 수 없습니다.
+
+## AI 토론방의 접근과 진행
+
+소유자는 `POST /api/debate`, 승인된 브라우저는 `POST /role-api/debate`를 사용합니다. 역할별 MCP의 `ieum_debate`와 계정용 `ieum_debate_dots`도 같은 서버 규칙을 따릅니다. 뮤즈의 상태 조회 시험에는 토론 도구가 없습니다. 역할과 소유 계정은 인증된 세션에서 결정합니다.
+
+| 동작 | 권한과 처리 |
+|---|---|
+| `create` | 소유자 또는 사용자의 개설 지시를 받은 피클. 피클 포함 2~4명과 공유 동의가 필요합니다. |
+| `list`, `get`, `next` | 소유 계정과 참여 범위로 제한합니다. `next`는 자신의 발언 또는 보고 차례인 토론 한 건을 돌려줍니다. |
+| `speak`, `vote` | 자기 차례에 발언합니다. 지정 질문은 답변 한 번 후 원래 순서로 돌아갑니다. 투표는 각 참여자의 최신 표만 집계합니다. |
+| `note`, `pause`, `resume`, `stop` | 소유자만 의견과 지정 질문을 남기고 토론 진행을 제어합니다. |
+| `conclude`, `followup` | 발언을 마치면 피클만 최종 보고를 저장합니다. 소유자가 후속 업무에 보낼 내용과 담당을 확인합니다. |
+
+`ieum_debate`에서 요청 번호와 본문을 해시로 대조하며 최신 버전일 때만 기록을 변경합니다. 서버가 발급한 고유 번호로 후속 업무 중복을 막습니다. `ieum_debate_file`에 등록한 자료는 참여자 모두에게 보입니다. 서버에서 전송과 해시 검증을 마친 뒤 `file_list`, `file_text`, `file_read`로 확인합니다. 외부 앱을 실행하거나 결제하는 기능은 없습니다.
 
 ## 역할 지침과 업무별 안내
 

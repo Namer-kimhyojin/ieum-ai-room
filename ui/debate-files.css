@@ -1,0 +1,111 @@
+.dbf {
+  min-width: 0;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: var(--shadow);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.dbf h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1rem;
+  margin: 0;
+}
+.dbf h3 svg {
+  color: var(--primary);
+}
+.dbf h3 span {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--primary);
+}
+.dbf p,
+.dbf small {
+  color: var(--muted);
+  display: block;
+  margin: 6px 0;
+  line-height: 1.55;
+}
+.dbf small {
+  font-size: 0.81rem;
+}
+.dbf ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  max-height: 480px;
+  overflow: auto;
+}
+.dbf li {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.dbf .dbf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dbf .dbf-actions button,
+.dbf .dbf-remove button {
+  font-size: 0.85rem;
+  min-height: 40px;
+}
+.dbf details {
+  margin-top: 8px;
+}
+.dbf summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--primary);
+  padding: 7px 0;
+}
+.dbf .dbf-remove summary,
+.dbf .dbf-remove button {
+  font-size: 0.82rem;
+  color: #a13541;
+}
+.dbf input[type='file'] {
+  display: block;
+  max-width: 100%;
+  width: 100%;
+  padding: 8px 0;
+  font-size: 0.83rem;
+}
+.dbf .dbf-check {
+  display: flex;
+  gap: 8px;
+  margin: 14px 0 10px;
+  align-items: flex-start;
+}
+.dbf .dbf-check input {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  margin: 2px 0;
+  accent-color: var(--primary);
+}
+.dbf .dbf-check small {
+  margin: 2px 0 0;
+}
+.dbf .primary {
+  width: 100%;
+  min-height: 42px;
+}
+.dbf .dbf-status:not(:empty) {
+  margin-top: 12px;
+  color: var(--primary);
+  font-weight: 600;
+}
+.dbf .dbf-preview {
+  margin-top: 8px;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: var(--bg);
+  padding: 12px;
+  border-radius: 8px;
+}

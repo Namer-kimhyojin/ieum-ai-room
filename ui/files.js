@@ -441,6 +441,23 @@ function driveCallbackNotice(jobs) {
 function canConfigureDrive(d) {
   return d?.can_configure && !d.custom_client && !d.configured && !d.pending && !d.connected;
 }
+// Copying this instruction never starts a transfer. No job title or file metadata is included.
+function driveChoices(room) {
+  if (!isOwner() || !room.canUpload) return '';
+  const request = `내 Google Drive에서 [파일 이름 또는 주소] 한 건을 찾아 줘. 후보가 여러 개면 내가 선택할 때까지 기다려 줘. 이음 플러그인의 ieum_setup으로 협업실 주소가 ${location.origin}인지 확인하고, 업무 #${room.id}의 공동 자료실에 같은 링크가 없는지 확인해 줘. 파일명과 대상 업무를 알려 주고 내가 승인한 뒤에만 ieum_files의 link로 관리자 전용(roles=[]) 주소 하나를 등록해 줘. Google 공유 권한은 바꾸지 말고 파일 본문은 복사하지 마. 도구나 권한이 없거나 주소가 다르면 중단해 줘.`;
+  return `<section class="drive-simple">
+    <h4>계정 연결 없이 자료 추가</h4>
+    <div class="drive-choice"><div><b>AI가 파일 내용을 읽어야 할 때</b>
+    <p>파일 선택창에서 Google Drive를 고르세요. 보이지 않으면 먼저 내려받으세요. 8 MiB까지 사본을 올린 뒤 공유 대상을 선택할 수 있습니다.</p></div>
+    ${fileButton('파일 올리기', 'upload', null, 'plus', 'primary')}</div>
+    <div class="drive-choice"><div><b>원본 주소만 보관할 때</b><p>Drive에서 복사한 링크를 붙여 넣으세요. Google의 열람 권한은 그대로 유지됩니다.</p></div>
+    ${fileButton('Drive 링크 추가', 'link', null, 'link')}</div>
+    <details><summary>ChatGPT에 링크 등록 부탁하기</summary>
+    <p>Google Drive와 이음 플러그인을 모두 사용할 수 있는 대화에 아래 문구를 붙여 넣고 대괄호를 바꾸세요. 복사만으로 파일이 등록되지는 않습니다.</p>
+    <p class="prose" id="drive-assist">${h(request)}</p>
+    ${action('링크 등록 문구 복사', 'clip', 'copy', 'light', 'data-target="drive-assist"')}</details>
+  </section>`;
+}
 async function drivePanel(room, notice = '') {
   const d = await libraryApi(room, {}, 'status');
   if (!d) return;
@@ -450,25 +467,32 @@ async function drivePanel(room, notice = '') {
   const stateLabel = d.connected ? '연결됨' + (d.connected_at ? ' · ' + time(d.connected_at) : '')
     : d.pending ? 'Google 승인 대기' : d.configured ? '계정 연결 전' : '인증 설정 전';
   libraryScreen(room, 'Google Drive', `
-    <div class="drive-panel"><b>${stateLabel}</b>
+    ${!d.configured ? driveChoices(room) : ''}
+    <div class="drive-panel"><b>Google 계정 직접 연결 · ${stateLabel}</b>
       <p>이음에서 만들었거나 이음에 접근을 허용한 파일만 확인할 수 있습니다. 파일을 가져오거나 내보내면 별도 사본이 생깁니다.</p>
-      ${!d.configured ? '<p>직접 파일을 올리거나 Drive 공유 주소를 추가할 수 있습니다.</p>' : ''}
+      ${!d.configured ? '<p>' + (canConfigureDrive(d) ? '이음에서 Drive와 사본을 주고받으려면 Google Cloud 웹 앱을 한 번 설정하세요.' : '직접 연결을 위한 서버 설정이 필요합니다.') + '</p>' : ''}
       <div class="library-actions">
         ${d.connected && room.canUpload ? fileButton('Drive 파일 보기', 'drive-list', null, 'folder', 'primary') : ''}
         ${d.configured && !d.connected && !d.pending ? fileButton('Google 계정 연결', 'drive-start', null, 'link', 'primary') : ''}
         ${canConfigureDrive(d) ? fileButton('Google OAuth 최초 설정', 'drive-setup') : ''}
         ${d.connected || d.pending ? fileButton(d.connected ? '연결 해제' : '승인 요청 취소', 'drive-stop') : ''}
-        ${d.can_configure && d.custom_client && !d.connected && !d.pending ? fileButton('인증 설정 삭제', 'drive-remove') : ''}
+        ${d.custom_client && !d.connected && !d.pending ? fileButton('인증 설정 삭제', 'drive-remove') : ''}
       </div>
     </div>
     ${d.connected ? '<p>자료실의 파일에서 ‘Drive로 복사’를 누르면 내 드라이브에 새 비공개 사본을 만듭니다.</p>' : ''}
-    ${room.canUpload ? '<div class="library-actions">' + fileButton('Drive 링크 추가', 'link', null, 'link') + fileButton('파일 올리기', 'upload', null, 'plus') + '</div>' : ''}
+    ${d.configured ? driveChoices(room) : ''}
     `, false, notice);
 }
 function driveSetup(room) {
   if (!canConfigureDrive(room.drive)) throw Error('Google Drive 설정 상태를 확인하세요.');
   libraryScreen(room, 'Google OAuth 최초 설정', `
-    <p>Google Cloud에서 웹 애플리케이션용 OAuth 클라이언트를 만들고 아래 주소를 승인된 리디렉션 URI에 추가하세요.</p>
+    <p class="file-warning">개발자용 설정입니다. 여기에 Google 계정 이메일이나 로그인 비밀번호를 입력하지 마세요.</p>
+    ${room.canUpload ? fileButton('설정 없이 자료 추가하기', 'drive', null, 'folder') : ''}
+    <ol class="drive-steps">
+      <li><a class="inline-link" href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer">Google Cloud의 Drive API</a>에서 프로젝트를 고르고 API를 사용 설정하세요.</li>
+      <li><a class="inline-link" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Google Auth Platform</a>에서 동의 화면을 설정하고 웹 애플리케이션용 OAuth 클라이언트를 만드세요. 테스트 중이면 본인 계정을 테스트 사용자에 추가하세요.</li>
+      <li>승인된 리디렉션 URI에 아래 주소를 그대로 추가하세요. 설정 저장 후 ‘Google 계정 연결’을 누르세요.</li>
+    </ol>
     <div class="token" id="drive-return">${h(room.drive.redirect_uri)}</div>
     ${action('리디렉션 주소 복사', 'copy', 'copy', 'light', 'data-target="drive-return"')}
     <form id="drive-client" autocomplete="off">

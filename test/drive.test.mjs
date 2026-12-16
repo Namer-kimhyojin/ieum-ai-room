@@ -257,3 +257,48 @@ test('Drive local disconnect succeeds even if Google revocation fails and an inv
   assert.equal((await post('disconnect')).revoked, false);
   await post('list', {}, 409);
 });
+
+test('Drive offers upload, owner-only link instructions and existing OAuth choices without exposing metadata', async () => {
+  const view = compileFunction(
+    readFileSync('ui/files.js', 'utf8') +
+      `
+    return async function show(room, status) {
+      fileRoom = room;
+      libraryApi = async (target, data, op) => {
+        if (op !== 'status' || target !== room) throw Error('Unexpected request');
+        return status;
+      };
+      let html;
+      libraryScreen = (target, title, body) => { html = body; };
+      await drivePanel(room);
+      return {html, setup: () => {driveSetup(room); return html;}, choices: driveChoices(room)};
+    }`,
+    ['action', 'h', 'isOwner', 'location'],
+  );
+  const origin = 'https://example.test';
+  const show = (owner, upload, status) =>
+    view(
+      (text, act, icon, cls, extra) => text + extra,
+      String,
+      () => owner,
+      { origin },
+    )({ id: 7, title: 'private-title', canUpload: upload }, status);
+  const first = await show(true, true, { can_configure: true, redirect_uri: origin + '/api/drive/callback' });
+  assert.match(first.html, /파일 올리기/);
+  assert.match(first.html, /Drive 링크 추가/);
+  assert.match(first.html, /업무 #7/);
+  assert.match(first.html, /roles=\[\]/);
+  assert.match(first.html, /https:\/\/example\.test/);
+  assert.doesNotMatch(first.html, /private-title|drive-client-secret/);
+  assert.match(first.setup(), /설정 없이 자료 추가하기/);
+  assert.match(first.setup(), /Google 계정 이메일이나 로그인 비밀번호/);
+  assert.equal((await show(false, true, {})).choices, '');
+  assert.equal((await show(true, false, {})).choices, '');
+  const central = await show(true, true, { configured: true, can_configure: false });
+  assert.match(central.html, /Google 계정 연결/);
+  assert.doesNotMatch(central.html, /Google OAuth 최초 설정/);
+  const existing = await show(true, true, { configured: true, can_configure: false, custom_client: true });
+  assert.match(existing.html, /인증 설정 삭제/);
+  const connected = await show(true, true, { configured: true, connected: true, custom_client: true });
+  assert.doesNotMatch(connected.html, /인증 설정 삭제/);
+});

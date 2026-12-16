@@ -4,7 +4,7 @@ const personalSite = typeof PERSONAL_INSTALL !== 'undefined' && PERSONAL_INSTALL
 const agentView = location.pathname === '/agent';
 const roomLogin =
   '/signin-with-chatgpt?return_to=' +
-  encodeURIComponent('/room' + (['#agents', '#compose'].includes(location.hash) ? location.hash : ''));
+  encodeURIComponent('/room' + (['#agents', '#compose', '#debate'].includes(location.hash) ? location.hash : ''));
 
 const $ = (sel) => document.querySelector(sel);
 const root = $('#root'),
@@ -20,6 +20,7 @@ const h = (value) =>
   );
 const paths = {
   logo: '<path d="M14 6H9a6 6 0 0 0 0 12h1m0-6h4m0-6h1a6 6 0 1 1 0 12h-5" stroke-width="3.6"/><path d="M9 12h6" stroke-width="3.6"/>',
+  chat: '<path d="M20 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3v4l6-4h7a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1ZM7 9h10M7 13h6"/>',
   box: '<path d="m3 13 3-9h12l3 9v7H3Z M3 13h5l2 3h4l2-3h5"/>',
   link: '<path d="M10 13a5 5 0 0 0 7 .1l3-3a5 5 0 0 0-7-7l-1 1m2 7a5 5 0 0 0-7-.1l-3 3a5 5 0 0 0 7 7l1-1"/>',
   send: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
@@ -385,9 +386,14 @@ function workspaceHeaders() {
     ? { 'X-Ieum-Workspace': state.compose_workspace } : {};
 }
 let lockedDraft = null;
+function resetDebate() {
+  if (typeof discussion !== 'undefined') discussion.reset();
+  if (typeof debateHandoff !== 'undefined') debateHandoff.reset();
+}
 function requireLogin() {
   if (lockedDraft) return;
   if (!agentView && !DEMO && isOwner() && state?.compose_workspace && composer.suspend()) {
+    resetDebate();
     lockedDraft = state.compose_workspace;
     role = state = pick = null;
     term = '';
@@ -453,6 +459,7 @@ async function api(path, body) {
   return data;
 }
 function login() {
+  resetDebate();
   if (role) composer.reset();
   role = null;
   state = null;
@@ -586,6 +593,7 @@ async function load() {
   state = data;
   role = data.role;
   render();
+  if (mode === 'debate') await discussion.enter();
 }
 // Refresh an open board only when its data changed. This makes no requests to an AI provider.
 async function syncOpenBoard() {
@@ -690,7 +698,7 @@ function render() {
     brand +
     '<nav>' +
     tab('jobs', '업무함', 'box') +
-    (DEMO ? '' : tab('compose', '문서 제작', 'paper')) +
+    (DEMO ? '' : tab('debate', 'AI 토론방', 'chat') + tab('compose', '문서 제작', 'paper')) +
     (isOwner()
       ? tab('agents', '연결 관리', 'link') + '<a href="/guide" class="nav guide-link">사용 안내</a>'
       : '') +
@@ -705,7 +713,9 @@ function render() {
       : action('', 'leave', 'leave', 'icon', 'aria-label="로그아웃" title="로그아웃"')) +
     '</div></div></header>' +
     '<main class="wrap">' +
-    (mode === 'compose'
+    (mode === 'debate'
+      ? discussion.page()
+      : mode === 'compose'
       ? composer.page()
       : mode === 'agents'
       ? agents()
@@ -1685,10 +1695,12 @@ function switchBoard(next) {
   mode = next;
   mobileDetail = false;
   render();
-  if (mode === 'agents') watchConnections();
+  if (mode === 'debate') discussion.enter();
+  else if (mode === 'agents') watchConnections();
   else if (!DEMO) syncOpenBoard();
 }
 function boardForUrl() {
+  if (!DEMO && location.hash === '#debate') return 'debate';
   if (location.hash === '#compose') return 'compose';
   return !agentView && location.hash === '#agents' ? 'agents' : 'jobs';
 }
@@ -2166,17 +2178,27 @@ async function click(btn) {
     case 'pilot-export':
       if(!DEMO&&isOwner()&&mode==='agents')await productionPilot.download();
       break;
+    case 'debate-job-save':
+    case 'debate-doc-save':
+    case 'debate-handoff-cancel':
+      if (!DEMO && isOwner() && mode === 'debate') await debateHandoff.click(btn);
+      break;
+    case 'debate-op':
+      if (!DEMO && role && mode === 'debate') await discussion.click(btn);
+      break;
     case 'compose-op':
       if (!DEMO && role && mode === 'compose') await composer.click(btn);
       break;
     case 'compose':
+    case 'debate':
     case 'jobs':
     case 'agents':
-      if (DEMO && a === 'compose') break;
+      if (DEMO && ['compose','debate'].includes(a)) break;
       if (!DEMO) history.replaceState(null, '', location.pathname + (a === 'jobs' ? '' : '#' + a));
       switchBoard(a);
       break;
     case 'refresh':
+      if (mode === 'debate') return discussion.refresh();
       if (mode === 'compose') return composer.refresh();
       await load();
       if (role) toast('새로고침했습니다.');
@@ -2364,6 +2386,7 @@ document.addEventListener('click', async (e) => {
   }
 });
 document.addEventListener('input', (e) => {
+  if (mode === 'debate') return discussion.input(e.target);
   if (mode === 'compose') return composer.input(e.target);
   if(!DEMO&&isOwner()&&mode==='agents'&&e.target.id==='assignment-file')return assignmentCheck.load(e.target);
   if(mode==='agents'&&e.target.id==='pilot-ids') productionPilot.remember(e.target);
@@ -2644,6 +2667,7 @@ else
   });
 function guideLinks(prefix = '') {
   const links = [
+    ['debate', 'AI 토론방'],
     ['production', '문서 제작'],
     ['connect', '앱별 연결'],
     ['workflow', '업무 방식'],
@@ -2695,6 +2719,10 @@ function guidePage() {
   return `<main class="manual wrap">
  <div class="guide-head"><div><h1>이음 사용 안내</h1><p>앱을 연결하고, 첫 업무를 맡기고, 결과를 확인하는 방법</p></div><a href="/room#agents" class="secondary">연결 관리 열기</a></div>
  ${guideLinks()}
+ <section class="start-guide" id="debate"><h2>AI 토론방에서 대안 비교하기</h2>
+ <p>‘새 토론’에서 주제와 목표를 입력하고 피클과 함께할 비서를 고르세요. 처음에는 1라운드로 시작해 보세요. 자료는 초대한 비서 모두에게 공유됩니다.</p>
+ <p>각 앱에서 토론을 조회하면 해당 비서가 자기 차례에 발언할 수 있습니다. 예약이 없다면 ‘요청 문구 복사’를 눌러 현재 차례인 앱에 전달하세요. 피클이 최종 보고를 남기면 회의록을 내려받거나 문서 제작과 후속 업무로 이어갈 수 있습니다.</p>
+ <div class="skill-actions"><a href="/room#debate" class="cta">AI 토론방 열기</a><a href="/room#agents" class="inline-link">참여할 앱 연결하기</a></div></section>
  <section class="start-guide" id="production"><h2>교육 자료를 한 번에 만들기</h2>
  <p>외부 AI 없이 운영계획서, 예산표, 참가 안내문을 만드세요. ‘6종 모두 선택’으로 결재용 HWPX, 편집 가능한 발표자료 PPTX, 안내 포스터 PNG를 추가할 수 있습니다. 저장할 때까지 입력 내용은 기기에만 남습니다.</p>
  <div class="skill-actions"><a href="/room#compose" class="cta">문서 제작 열기</a>

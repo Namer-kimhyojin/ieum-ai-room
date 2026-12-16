@@ -213,6 +213,28 @@ const composer = (() => {
       qualifications: {},
     };
   }
+  function hasLocalDraft() {
+    return hasDraft(u);
+  }
+  // Only the reviewed fields enter a new local draft. Do not carry across
+  // confirmations, assignments, attachments or an existing project's ID.
+  function fromDebate(id, fields, discard) {
+    if (!isOwner() || DEMO || agentView || mode !== 'debate' || !Number.isSafeInteger(id) || id <= 0)
+      throw Error('관리자가 토론방에서 문서 초안을 만들 수 있습니다.');
+    if (u?.busy || suspended) throw Error('진행 중인 문서 작업을 먼저 마쳐 주세요.');
+    if (hasLocalDraft() && discard !== true) throw Error('저장하지 않은 문서를 버릴지 먼저 확인하세요.');
+    const draft = blank();
+    for (const key of ['title', 'purpose', 'preparation', 'request']) {
+      const value = fields[key];
+      if (typeof value !== 'string' || value.length > composeLimits[key] || (key === 'title' && !value.trim()))
+        throw Error(labelsByKey[key] + ' 입력 내용을 확인하세요.');
+      draft[key] = value;
+    }
+    draft.sources.title = '토론 #' + id + ' 최종 보고';
+    start();
+    u.d = draft;
+    u.dirty = true;
+  }
   function details(d, existing = false) {
     const result = checkCompose(d);
     return {
@@ -2003,5 +2025,5 @@ const composer = (() => {
     event.preventDefault();
     event.returnValue = '';
   });
-  return { page, click, input, reset, refresh, suspend, resume };
+  return { page, click, input, reset, refresh, suspend, resume, hasLocalDraft, fromDebate };
 })();

@@ -269,7 +269,7 @@ async function projectCommit(db, owner, role, p, request, signature, action, obj
       '?,?,?,?,?,?,?',
       file.artifact_id,
       p.input_version,
-      '1.4.2',
+      '1.5.0',
       file.format,
       file.sha256,
       file.size,
@@ -672,8 +672,8 @@ async function projectAction(env, user, path, a) {
       ['submit', 'next', 'accept'].includes(action))
   )
     projectExtensionGuard(env, p.input);
-  if (creating) p.run_build = 'v1.4.2';
-  else if (p.run_build !== 'v1.4.2') p.run_build = 'legacy';
+  if (creating) p.run_build = 'v1.5.0';
+  else if (p.run_build !== 'v1.5.0') p.run_build = 'legacy';
   const objects = [];
   let decision = p.approval ? { digest: p.approval.digest, type: 'invalidate' } : null;
   if (path === 'projects') {

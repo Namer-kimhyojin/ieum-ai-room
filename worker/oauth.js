@@ -154,8 +154,8 @@ async function beginDuetConsent(db, req, url) {
     '듀엣에 권한을 허용할까요?',
     `<p>Claude에서 듀엣이 내 협업실의 배정 업무를 처리할 수 있습니다.</p>
  <div class="oauth-identity"><b>Claude · 듀엣</b><span>돌아갈 곳 &nbsp; claude.ai</span>${email ? '<span>이음 계정 &nbsp; ' + oauthEscape(email) + '</span>' : ''}</div>
- <ul><li>배정된 업무의 제목, 원문, 진행 상태와 듀엣이 제출한 결과 조회</li><li>준비 사항과 검토 결과 제출</li><li>순차 협업에서 이후 담당자에게 검토 자료 전달, 문제 기록과 재시도 시각 이후 조회 시 재개</li></ul>
- <p>순차 협업은 듀엣 차례부터 보입니다. 다른 담당자의 제출 결과와 최종 보고는 볼 수 없으며, 업무 등록과 연결 관리 권한도 없습니다.</p>
+ <ul><li>배정된 업무의 제목, 원문, 진행 상태와 듀엣이 제출한 결과 조회</li><li>준비 사항과 검토 결과 제출</li><li>순차 협업에서 이후 담당자에게 검토 자료 전달, 문제 기록과 재시도 시각 이후 조회 시 재개</li><li>참여자로 지정된 토론의 자료와 발언, 최종 보고 조회 및 본인 발언·투표 등록</li></ul>
+ <p>순차 협업은 듀엣 차례부터 보입니다. 업무함의 다른 담당자 제출 결과와 업무 최종 보고는 볼 수 없으며, 업무 등록과 연결 관리 권한도 없습니다.</p>
  <p>Claude는 연결을 갱신할 수 있습니다. 이음의 ‘연결 관리’에서 언제든 해제할 수 있습니다. 반복 실행은 Claude에서 따로 설정하세요.</p>
  <form action="/oauth/consent" method="post" target="_top" autocomplete="off">
  <input type="hidden" name="request" value="${nonce}">

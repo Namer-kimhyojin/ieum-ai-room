@@ -85,7 +85,7 @@ function host({ site = null, split = false, addressUnknown = false } = {}) {
     read_database_overview: () => ({
       selected_binding_name: 'DB',
       tables: ['ieum_job', 'ieum_link', 'ieum_duet_oauth', 'ieum_muse_work',
-        'ieum_monitor', 'ieum_file', 'ieum_upload', 'ieum_drive','ieum_project','ieum_revision','ieum_event','ieum_approval','ieum_artifact','ieum_project_check','ieum_step_read'],
+        'ieum_monitor', 'ieum_file', 'ieum_upload', 'ieum_drive','ieum_project','ieum_revision','ieum_event','ieum_approval','ieum_artifact','ieum_project_check','ieum_step_read','ieum_debate','ieum_debate_file'],
     }),
   };
   if (split) delete api.save_version_and_deploy_private;

@@ -311,3 +311,41 @@ export const stepReads = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.owner, t.project, t.step] })],
 );
+
+export const debates = sqliteTable(
+  'ieum_debate',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    owner: text('owner').notNull(),
+    participants: text('participants').notNull(),
+    turn: text('turn'),
+    status: text('status').notNull(),
+    version: integer('version').notNull(),
+    body: text('body').notNull(),
+    request: text('request_id').notNull(),
+    updated: integer('updated').notNull(),
+  },
+  (t) => [
+    uniqueIndex('ieum_debate_create').on(t.owner, t.request),
+    index('ieum_debate_list').on(t.owner, t.id),
+    index('ieum_debate_turn').on(t.owner, t.turn, t.updated),
+  ],
+);
+
+export const debateFiles = sqliteTable(
+  'ieum_debate_file',
+  {
+    id: integer('file_id').primaryKey({ autoIncrement: true }),
+    owner: text('owner').notNull(),
+    debate: integer('debate_id').notNull(),
+    name: text('name').notNull(),
+    size: integer('size').notNull(),
+    sha: text('sha256').notNull(),
+    upload: text('upload_id').notNull().unique(),
+    at: integer('created_at').notNull(),
+    object: text('object_key'),
+    extracted: text('extracted'),
+    notice: text('notice'),
+  },
+  (t) => [index('ieum_debate_files').on(t.owner,t.debate,t.id)],
+);

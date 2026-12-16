@@ -504,6 +504,7 @@ async function route(db, req, agent, path, data, env) {
     throw new Issue(401, '작성할 때 사용한 계정으로 다시 로그인하세요.');
   if (agent && path === 'rpc') return roleMcp(db, req, data, { ...user, channel: '웹 MCP' }, env);
   const reply = (body) => json(body, 200, agent ? rememberDevice(deviceCookie(req)) : {});
+  if (path === 'debate') return reply(await debateAction(env,user,data));
   if (['projects','plan','assign','capability','render','finalize-set','artifact','projectcopy','step'].includes(path) ||
       (path==='approve' && Object.hasOwn(data,'decision'))) {
     const result=await projectAction(env,user,path,data);
@@ -601,6 +602,7 @@ const reviewFields = {
   target: { type: 'string', enum: workers, description: '반려할 이전 단계 담당자' },
 };
 const tools = [
+  debateTool('dots',true),
   projectTool(true),
   fileTool('owner'),
   fileTool('dots', true),
@@ -709,6 +711,7 @@ const tools = [
 ];
 async function invoke(db, req, name, a, env) {
   const user = { ...viewer(req), channel: 'ChatGPT' };
+  if (name==='ieum_debate_dots') return debateAction(env,{...user,role:'dots'},a);
   if (name==='ieum_project_dots') return projectAction(env,{...user,role:'dots'},'step',a);
   if (name === 'ieum_files' || name === 'ieum_files_dots') {
     const actor = name === 'ieum_files' ? user : { ...user, role: 'dots' };
@@ -721,7 +724,10 @@ async function invoke(db, req, name, a, env) {
     return {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
-      production: {version:'1.4.2',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
+      debate: {version:'1.5.0',room:new URL('/room#debate',req.url).href,
+        account_tool:'ieum_debate_dots',role_tool:'ieum_debate',modes:debateRules.modes,
+        max_rounds:5,automatic_wakeup:false},
+      production: {version:'1.5.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
       project_activity: await projectActivity(db,user.owner),
       library: await libraryStatusForSetup(env, user.owner),
       ...(a.role ? { skill: roleSkills[a.role] } : { skills: roleSkills }),

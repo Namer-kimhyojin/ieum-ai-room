@@ -13,6 +13,10 @@ OUTPUT = ROOT / 'downloads/ieum-install.zip'
 FILES = (
     '.gitignore', 'package.json', 'package-lock.json', 'drizzle.config.ts', 'db/schema.ts',
     'scripts/build.mjs', 'scripts/materials.py', 'shared/classify.js', 'shared/guide.json',
+    'shared/debate.js','worker/debate.js','worker/debate-files.js',
+    'ui/debate.js','ui/debate.css','ui/debate-handoff.js','ui/debate-files.js','ui/debate-files.css',
+    'test/debate-rules.test.mjs','test/debate-flow.test.mjs','test/debate-files.test.mjs',
+    'test/debate-handoff.test.mjs','test/debate-ui.test.mjs',
     'shared/plan.js','shared/compose.js','shared/documents.js','shared/notice.js',
     'shared/assignment.mjs','ui/assignment-check.js','test/assignment-check.test.mjs',
     'scripts/check-roundtrip.py','test/roundtrip.test.mjs',

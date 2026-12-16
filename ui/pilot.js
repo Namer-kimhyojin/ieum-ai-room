@@ -58,7 +58,7 @@ const productionPilot = (() => {
   function blank(records) {
     return {
       evidence_version: 3,
-      build: 'v1.4.2',
+      build: 'v1.5.0',
       apps: '',
       reviewer: '',
       refresh: { before: '', after: '' },
@@ -88,7 +88,7 @@ const productionPilot = (() => {
   };
   async function match() {
     const current = inspected;
-    if (!current) return show('먼저 1.4.2 검증표 10건을 모두 작성하고 파일을 선택하세요.');
+    if (!current) return show('먼저 1.5.0 검증표 10건을 모두 작성하고 파일을 선택하세요.');
     const input = $('#pilot-ids').value;
     const result = await fetchRecords();
     if (!result || current !== inspected || input !== $('#pilot-ids')?.value) return;
