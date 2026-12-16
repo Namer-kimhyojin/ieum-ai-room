@@ -174,7 +174,7 @@ async function reviewFinal(db, user, data) {
 }
 
 const checkIntervals = [0, 15, 30, 60, 120, 240, 1440];
-function recurringPrompt(role, minutes) {
+function recurringPrompt(role, minutes, { instructionsOnly = false } = {}) {
   if (!minutes) return '';
   const connection = {
     pickle:
@@ -186,11 +186,12 @@ function recurringPrompt(role, minutes) {
     dots: '이음 계정 연결에서 ieum_checkin_dots로 dots와 최신 skill을 확인하세요. 업무는 ieum_next_dots, 토론은 ieum_read_dots로 확인하세요. 승인된 ieum.attention을 받으면 바로 통합 조회하고 live.events와 원본의 scope·id를 대조하세요. 해당 요청만 처리하세요. 다른 번호로 대체하거나 구독을 새로 만들지 마세요.',
   }[role];
   return (
+    (instructionsOnly ? '실제 정기 통합 조회 예약마다 ' :
     '권장 방식(' + prompts[role].method + ')을 지원하지 않을 때만 쓰는 대체 일정입니다. 기존 방식과 겹치면 설정하지 마세요. 이 앱이 반복 실행과 해당 연결을 지원하면 이음 ' +
     roleNames[role] +
     ' 업무 확인을 ' +
     (minutes === 1440 ? '하루에 한 번' : minutes + '분마다') +
-    ' 예약하세요. 한국 시간(Asia/Seoul)을 사용하세요. 기존 일정은 중복 등록하거나 변경하지 마세요. 실제 등록 여부와 다음 실행 시각을 알려 주세요. 지원하지 않으면 이유만 알려 주세요.\n\n매번 ' +
+    ' 예약하세요. 한국 시간(Asia/Seoul)을 사용하세요. 기존 일정은 중복 등록하거나 변경하지 마세요. 실제 등록 여부와 다음 실행 시각을 알려 주세요. 지원하지 않으면 이유만 알려 주세요.\n\n매번 ') +
     connection +
     (role === 'pickle' ? '' : ' 통합 조회에서 실제 예약 실행일 때만 scheduled=true를 보내세요. 수동·이벤트·외부 트리거 실행에서는 scheduled를 생략하세요.') +
     ' 승인받은 업무 범위 안에서 자료 확인과 자신의 발언을 진행하고 같은 동의를 다시 요청하지 마세요. 조회 전용 ieum_read(닷츠 계정은 ieum_read_dots)가 있으면 우선 사용하세요. 토론은 첨부의 read_args를 따라 자료를 먼저 확인하고, 피클 진행 차례에는 쟁점과 근거를 정리해 필요한 참여자에게만 질문하세요. 사용자만 결정할 사항은 권고안과 함께 한 번에 피클에게 모으세요. 외부 앱의 확인과 뮤즈 문안 승인은 그대로 지키세요.' +
@@ -203,14 +204,18 @@ function recurringPrompt(role, minutes) {
 }
 function monitorFor(role, row, now) {
   const interval = row?.interval_minutes || 0;
-  const next = interval ? Math.max(row.configured_at || 0, row.last_check || 0) + 60 * interval : null;
+  const confirmed = !!row?.external_confirmed;
+  const grace = Math.min(120, interval * 6);
+  const next = interval && confirmed
+    ? Math.max(row.configured_at || 0, row.last_check || 0) + 60 * interval
+    : null;
   return {
     interval_minutes: interval,
     configured_at: row?.configured_at ?? null,
     external_confirmed: !!row?.external_confirmed,
     last_check: row?.last_check ?? null,
     next_check: next,
-    overdue: !!next && now >= next,
+    overdue: !!next && now >= next + grace,
     skill_revision: row?.skill_revision ?? null,
     prompt: recurringPrompt(role, interval),
   };
@@ -222,8 +227,9 @@ async function saveMonitor(db, owner, data) {
     db,
     `INSERT INTO ieum_monitor(owner,role,interval_minutes,external_confirmed,configured_at)
     VALUES(?,?,?,?,?) ON CONFLICT(owner,role) DO UPDATE SET
-    configured_at=CASE WHEN ieum_monitor.interval_minutes=excluded.interval_minutes
-      THEN ieum_monitor.configured_at ELSE excluded.configured_at END,
+    configured_at=CASE WHEN ieum_monitor.interval_minutes<>excluded.interval_minutes
+      OR (ieum_monitor.external_confirmed=0 AND excluded.external_confirmed=1)
+      THEN excluded.configured_at ELSE ieum_monitor.configured_at END,
     interval_minutes=excluded.interval_minutes,external_confirmed=excluded.external_confirmed`,
     owner,
     role,

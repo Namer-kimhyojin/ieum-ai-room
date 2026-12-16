@@ -274,10 +274,12 @@ test('통합 점검 · 완료된 최근 세 구간만 집계하고 같은 구간
   assert.deepEqual(await cadence(), { matched: 3, total: 3, started_at: time.start + 2 * period });
   const snapshot = await overview(f);
   assert.equal(agent(snapshot, 'dots').monitor.external_confirmed, false);
-  assert.equal(agent(snapshot, 'dots').monitor.overdue, true);
+  assert.equal(agent(snapshot, 'dots').monitor.overdue, false);
+  assert.equal(agent(snapshot, 'dots').monitor.next_check, null);
+  assert.equal(agent(snapshot, 'dots').activity.health.missed, 0);
   const pickle = await f.browser('pickle');
   const lead = await f.api('/role-api/automation', { action: 'check' }, pickle);
-  assert.deepEqual([...lead.overdue].sort(), ['dots', 'duet', 'muse']);
+  assert.deepEqual(lead.overdue, []);
   await intervals(f, 60);
   assert.deepEqual(await cadence(), { matched: 0, total: 0, started_at: null });
 });

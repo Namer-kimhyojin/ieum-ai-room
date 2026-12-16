@@ -1514,15 +1514,15 @@ function monitorPanel(k, monitor) {
     <summary>정기 점검 · 대안 <span>${status}</span>${monitor.overdue ? '<strong>조회 지연</strong>' : ''}</summary>
     <dl>
       <dt>최근 업무·통합 조회</dt><dd>${monitor.last_check ? time(monitor.last_check) : '기록 없음'}</dd>
-      ${minutes ? '<dt>다음 점검 목표</dt><dd>' + (monitor.next_check ? time(monitor.next_check) : '첫 조회 대기') + '</dd>' : ''}
+      ${minutes && monitor.external_confirmed ? '<dt>다음 점검 목표</dt><dd>' + (monitor.next_check ? time(monitor.next_check) : '첫 조회 대기') + '</dd>' : ''}
       ${monitor.skill_revision ? '<dt>조회 시 지침 개정 번호</dt><dd>' + h(monitor.skill_revision) + '</dd>' : ''}
     </dl>
     <form id="${panel}" data-role="${k}">
       <label>목표 주기<select name="interval_minutes">
         ${[...monitorIntervals].map(([n, label]) => '<option value="' + n + '"' + (n === draft.interval_minutes ? ' selected' : '') + '>' + label + '</option>').join('')}
       </select></label>
-      <label class="choice"><input type="checkbox" name="external_confirmed"${draft.external_confirmed ? ' checked' : ''}${draft.interval_minutes ? '' : ' disabled'}>앱 예약 목록에서 직접 확인함</label>
-      <p>권장 방식을 쓸 수 없을 때 정기 통합 조회를 사용하세요. 여기서는 점검 목표만 저장합니다. REST 조회와 이벤트는 별도입니다. ‘끔’으로 바꿔도 앱 예약은 유지됩니다.</p>
+      <label class="choice"><input type="checkbox" name="external_confirmed"${draft.external_confirmed ? ' checked' : ''}${draft.interval_minutes ? '' : ' disabled'}>앱에서 이 주기로 통합 조회하는 예약을 확인함</label>
+      <p>권장 방식을 쓸 수 없을 때 정기 통합 조회를 사용하세요. 여기서는 점검 목표만 저장합니다. 지연 경고는 확인한 통합 조회 일정에만 표시합니다. REST 조회와 이벤트는 별도입니다.</p>
       <div class="actions">
         <span class="monitor-command"${minutes && monitor.prompt && minutes === draft.interval_minutes ? '' : ' hidden'}>
           <span id="${prompt}" hidden>${h(monitor.prompt)}</span>

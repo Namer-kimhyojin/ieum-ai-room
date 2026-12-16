@@ -169,8 +169,8 @@ test('only explicit successful polls count and a missed target is visible to the
   }
   for (const invalid of [{ interval_minutes: 2 }, { role: 'owner' }, { external_confirmed: 'yes' }])
     await api('/api/monitor', { role: 'duet', interval_minutes: 30, ...invalid }, 'a', 400);
-  sql.exec("UPDATE ieum_monitor SET configured_at=1 WHERE role='duet'");
   await api('/api/monitor', { role: 'duet', interval_minutes: 30, external_confirmed: true });
+  sql.exec("UPDATE ieum_monitor SET configured_at=1 WHERE role='duet'");
   await rpc(duet, 'ieum_status');
   await rpc(duet, 'ieum_next', { role: 'pickle' }, true);
   assert.equal((await monitor('duet')).overdue, true);

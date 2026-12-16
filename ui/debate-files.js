@@ -1,6 +1,8 @@
 // The current debate and authenticated workspace bound all drafts and file operations.
 const debateFiles = (() => {
   const drafts = new Map();
+  const listing = new Map();
+  const pageSize = 5;
   const forms = { upload: '파일 올리기', write: '텍스트 파일 만들기', link: 'Drive 링크 추가' };
   const images = {
     png: ['image/png', /^89504e470d0a1a0a/],
@@ -58,28 +60,60 @@ const debateFiles = (() => {
       image = !link && imageInfo(file);
     const kind = link ? '링크' : image ? '이미지' : file.name.split('.').pop().toUpperCase();
     const meta = link ? 'Google Drive' : fileSize(file.size);
-    return `<li class="library-item">
-      <div class="library-heading"><span class="library-kind">${h(kind)}</span>
-      <small>#${h(n)}</small></div>
-      <h4>${h(file.name)}</h4><small>${h(meta)} · ${time(file.created_at)}</small>
-      ${file.notice && !image ? `<p class="file-warning">${h(file.notice)}</p>` : ''}
-      <div class="dbf-actions">
-        ${link ? driveAnchor(file.drive_url, 'Drive에서 열기') || '<small>공유 주소 확인 필요</small>' : button('다운로드', 'download', n, 'download')}
-        ${image ? button('이미지 보기', 'image', n) : !link && file.has_text ? button('추출 텍스트', 'preview', n) : ''}
-        ${action('번호·이름 복사', 'clip', 'copy', 'light', `data-target="dbf-ref-${h(n)}"`)}
-        ${isOwner() && !link ? button('Drive로 복사', 'export', n) : ''}
+    const preview = image ? button('이미지 보기', 'image', n)
+      : !link && file.has_text ? button('추출 텍스트', 'preview', n) : '';
+    const fileLink = link ? driveAnchor(file.drive_url, 'Drive에서 열기') || '<small>공유 주소 확인 필요</small>' : '';
+    const primary = fileLink || preview || button('다운로드', 'download', n, 'download');
+    return `<li class="library-item dbf-item">
+      <div class="dbf-item-row">
+        <div class="dbf-item-info">
+          <small>#${h(n)} · ${h(kind)} · ${h(meta)} · ${time(file.created_at)}</small>
+          <h4>${h(file.name)}</h4>
+        </div>
+        <div class="dbf-item-primary">${primary}</div>
       </div>
-      <span id="dbf-ref-${h(n)}" hidden>토론 자료 #${h(n)} · ${h(file.name)}</span>
       <div class="dbf-preview" hidden tabindex="0"></div>
-      ${deliveries(d, file)}
-      ${
-        isOwner()
-          ? `<details class="dbf-remove"><summary>공유 해제</summary>
-        <p>${link ? '이 토론에서 링크만 삭제합니다. Drive 원본과 접근 권한은 유지됩니다.' : '토론방에서 파일과 추출 본문을 삭제합니다. 이미 받은 사본과 발언에 인용한 내용은 남습니다.'}</p>
-        ${button('공유 해제 확인', 'remove', n)}</details>`
-          : ''
-      }
+      <details class="dbf-item-options" name="dbf-file-options-${h(d.id)}">
+        <summary aria-label="${h(file.name)} 파일 작업">파일 작업</summary>
+        ${file.notice && !image ? `<p class="file-warning">${h(file.notice)}</p>` : ''}
+        <div class="dbf-actions">
+          ${preview ? button('다운로드', 'download', n, 'download') : ''}
+          ${action('번호·이름 복사', 'clip', 'copy', 'light', `data-target="dbf-ref-${h(n)}"`)}
+          ${isOwner() && !link ? button('Drive로 복사', 'export', n) : ''}
+        </div>
+        <span id="dbf-ref-${h(n)}" hidden>토론 자료 #${h(n)} · ${h(file.name)}</span>
+        ${deliveries(d, file)}
+        ${isOwner() ? `<details class="dbf-remove"><summary>공유 해제</summary>
+          <p>${link ? '이 토론에서 링크만 삭제합니다. Drive 원본과 접근 권한은 유지됩니다.' : '토론방에서 파일과 추출 본문을 삭제합니다. 이미 받은 사본과 발언에 인용한 내용은 남습니다.'}</p>
+          ${button('공유 해제 확인', 'remove', n)}</details>` : ''}
+      </details>
     </li>`;
+  }
+  const fileView = (d) => listing.get(key(d.id)) || { query: '', page: 0 };
+  function results(d) {
+    const view = fileView(d);
+    const all = Array.isArray(d.files) ? d.files : [];
+    const query = view.query.trim().toLocaleLowerCase();
+    const matches = query
+      ? all.filter((file) => (file.name + ' #' + file.file_id).toLocaleLowerCase().includes(query))
+      : all;
+    const pages = Math.max(1, Math.ceil(matches.length / pageSize));
+    const page = Math.min(view.page, pages - 1);
+    if (page !== view.page) listing.set(key(d.id), { ...view, page });
+    if (!matches.length)
+      return `<p class="dbf-empty">${query && all.length ? '검색 조건과 일치하는 자료가 없습니다.' : '공유된 자료가 없습니다.'}</p>`;
+    const offset = page * pageSize;
+    return `<ul class="dbf-list">${matches.slice(offset, offset + pageSize).map((file) => item(file, d)).join('')}</ul>
+      ${pages > 1 ? `<nav class="dbf-pagination" aria-label="토론 자료 페이지">
+        ${page > 0 ? button('이전', 'page', page - 1, '', 'light', 'aria-label="이전 자료 페이지"') : '<span></span>'}
+        <span role="status">${offset + 1}–${Math.min(offset + pageSize, matches.length)} / ${matches.length}개</span>
+        ${page < pages - 1 ? button('다음', 'page', page + 1, '', 'light', 'aria-label="다음 자료 페이지"') : '<span></span>'}
+      </nav>` : query ? `<small role="status">검색 결과 ${matches.length}개</small>` : ''}`;
+  }
+  function showResults(area, d, focus = false) {
+    const target = area.querySelector('#dbf-results');
+    target.innerHTML = results(d);
+    if (focus) target.focus?.({ preventScroll:true });
   }
   function editor(d) {
     const draft = drafts.get(key(d.id)) || {};
@@ -132,11 +166,21 @@ const debateFiles = (() => {
       <div class="dbf-scope">${icon('lock')}<span>관리자 · ${readers(d)}</span></div>
       ${canAdd(d) ? editor(d) : isOwner() ? `<small>${active(d) ? '20개를 모두 사용했습니다. 새 자료를 추가하려면 먼저 공유를 해제하세요.' : '종료된 토론에는 새 자료를 추가할 수 없습니다.'}</small>${button('Google Drive', 'drive', '', 'folder')}` : ''}
       <div class="dbf-status" role="status" aria-live="polite"></div>
-      ${files.length ? `<ul>${files.map((file) => item(file, d)).join('')}</ul>` : '<p class="dbf-empty">공유된 자료가 없습니다.</p>'}
+      ${files.length ? `<label class="dbf-search">자료 검색
+        <input data-dbf="search" type="search" placeholder="파일 이름 또는 #번호" autocomplete="off" maxlength="160" value="${h(fileView(d).query)}"></label>` : ''}
+      <div id="dbf-results" tabindex="-1">${results(d)}</div>
     </section>`;
   }
-  function input(el) {
+  function input(el, d) {
     const field = el.dataset?.dbf;
+    if (field === 'search') {
+      const area = el.closest('.dbf');
+      if (!d || area?.dataset.room !== key(d.id) || area.getAttribute('aria-busy') === 'true' ||
+          (!isOwner() && !d.participants.includes(role))) return;
+      listing.set(key(d.id), { query: el.value, page: 0 });
+      showResults(area, d);
+      return;
+    }
     if (!field || !isOwner() || !['file', 'name', 'text', 'title', 'url'].includes(field)) return;
     const area = el.closest('.dbf');
     if (!area) return;
@@ -321,6 +365,12 @@ const debateFiles = (() => {
     try {
       if (!current() || (!isOwner() && !d.participants.includes(role)))
         throw Error('참여 중인 토론을 확인하세요.');
+      if (op === 'page') {
+        if (!Number.isSafeInteger(file_id) || file_id < 0 || file_id >= Math.ceil((d.files?.length || 0) / pageSize)) return;
+        listing.set(key(d.id), { ...fileView(d), page: file_id });
+        showResults(area, d, true);
+        return;
+      }
       if (op === 'drive' || op === 'export') {
         if (!isOwner() || (op === 'export' && (!file || file.drive_url))) return;
         if (op === 'export') return await openDebateDrive(d, refresh, file);
@@ -393,5 +443,8 @@ const debateFiles = (() => {
       if (source && !area.contains(source)) source.disabled = false;
     }
   }
-  return { panel, input, click, reset: () => drafts.clear() };
+  return { panel, input, click, reset() {
+    drafts.clear();
+    listing.clear();
+  } };
 })();

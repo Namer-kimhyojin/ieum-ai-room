@@ -712,3 +712,12 @@ button.ac-item {
 #automation .ac-rest-key p {
   margin: 8px 0 12px;
 }
+
+.ac-preferred-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 8px 0;
+}
+.ac-preferred-state small { color: var(--muted); }

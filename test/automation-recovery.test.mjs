@@ -88,7 +88,7 @@ test('점검 복구 · 업무만 조회한 경우와 표시 없는 통합 조회
   const reset = await health();
   assert.equal(reset.state, 'unconfirmed');
   assert.deepEqual(reset.windows, []);
-  assert.equal(reset.next, base + 2790 + 3600);
+  assert.equal(reset.next, null);
   await settings(0, false);
   assert.equal((await health()).next, null);
 });
@@ -150,4 +150,55 @@ test('점검 복구 · 기존 실행 지침과 사용자 점검용 복구 문구
     if (a.role === 'pickle') assert.match(a.activity.health.prompt, /agent#automation/);
   }
   await f.denied('/role-api/automation', { action: 'overview' }, await f.browser('duet'), 403);
+});
+
+test('the current execution prompt follows observed REST traffic without warning about an unchecked fallback', async (t) => {
+  const { f, settings, go, health, overview } = await room(t);
+  await settings(15, false, 'pickle');
+  go(1800);
+  await f.api('/api/rest', { action: 'issue', role: 'pickle', revision: null });
+  f.sql.prepare("UPDATE ieum_rest_poll SET last_poll=?, polls=1 WHERE owner=? AND role='pickle'").run(2000001800, owner);
+  const { agents } = await overview();
+  const pickle = agents.find((entry) => entry.role === 'pickle');
+  assert.equal(pickle.instruction.kind, 'rest');
+  assert.match(pickle.instruction.text, /\/api\/v1\/pickle\/poll/);
+  assert.match(pickle.instruction.text, /needs_attention=false/);
+  assert.equal(pickle.monitor.overdue, false);
+  assert.equal(pickle.activity.health.missed, 0);
+  assert.equal(pickle.activity.health.next, null);
+  await settings(15, true, 'pickle');
+  assert.equal((await health('pickle')).state, 'waiting');
+  go(1800 + 991);
+  assert.equal((await health('pickle')).state, 'late');
+  assert.equal((await overview()).agents.find((entry) => entry.role === 'dots').instruction.kind, 'scheduled');
+  assert.equal((await overview()).agents.find((entry) => entry.role === 'duet').instruction.kind, 'setup');
+});
+
+test('routine copy follows Muse OAuth, the connected Claude routine and the active Dots account subscription', async (t) => {
+  const { f, base, overview, settings } = await room(t);
+  const get = async (role) => (await overview()).agents.find((entry) => entry.role === role).instruction;
+  await settings(30, true, 'muse');
+  assert.match((await get('muse')).text, /30분/);
+  f.sql.prepare("INSERT INTO ieum_rest_native(owner,role,last_poll,polls) VALUES(?,'muse',?,1)").run(owner, base);
+  const muse = await get('muse');
+  assert.equal(muse.kind, 'rest');
+  assert.match(muse.text, /muse-work\/bridge.*X-Ieum-Poll/);
+  assert.match(muse.text, /이번 문안과 공유 범위가 승인/);
+  f.env.GOOGLE_DRIVE_TOKEN_KEY = 'a'.repeat(64);
+  await f.api('/api/key', { role: 'duet' });
+  await f.api('/api/autonomy', {
+    action: 'claude', op: 'connect', confirm: true,
+    url: 'https://api.anthropic.com/v1/claude_code/routines/trig_synthetic_test/fire',
+    token: ['sk', 'ant', 'oat01', 'synthetic_routine_token'].join('-'),
+  });
+  const duet = await get('duet');
+  assert.equal(duet.kind, 'trigger');
+  assert.match(duet.text, /duet_reviews.*미확인 자료.*투표/);
+  assert.doesNotMatch(duet.text, /synthetic_routine_token/);
+  f.sql.prepare(`INSERT INTO ieum_dots_subscription(id,owner,binding,box,verified,expires,created,updated)
+    VALUES('test-subscription',?,'account','synthetic',?,?,?,?)`).run(owner, base, base + 60, base, base);
+  const dots = await get('dots');
+  assert.equal(dots.kind, 'events');
+  assert.match(dots.text, /ieum_checkin_dots\(\{\}\)/);
+  assert.match(dots.text, /scheduled를 생략/);
 });

@@ -310,3 +310,25 @@ test('transfer guard stops manual refresh and unrelated writes but lets the post
   await discussion.refresh();
   assert.deepEqual(calls, ['list', 'list']);
 });
+
+test('a full debate library shows five files at a time and can find off-page attachments by name or number', async () => {
+  const files = Array.from({ length: 20 }, (_, index) => ({
+    ...binary('발표자료-' + (index + 1) + '.png', Buffer.from('sample')),
+    file_id: index + 1,
+  }));
+  const viewer = setup('duet', files);
+  assert.equal((viewer.html().match(/class="library-item dbf-item"/g) ?? []).length, 5);
+  assert.match(viewer.html(), /1–5 \/ 20개/);
+  assert.doesNotMatch(viewer.html(), /발표자료-20[.]png/);
+  await viewer.click('page', 3);
+  assert.match(viewer.html(), /16–20 \/ 20개/);
+  assert.match(viewer.html(), /발표자료-20[.]png/);
+  const search = viewer.node('#search');
+  search.dataset.dbf = 'search';
+  search.value = '#9';
+  viewer.ui.input(search, viewer.d);
+  assert.match(viewer.html(), /발표자료-9[.]png/);
+  assert.doesNotMatch(viewer.html(), /발표자료-20[.]png/);
+  assert.match(viewer.html(), /검색 결과 1개/);
+  assert.equal(viewer.calls.length, 0);
+});

@@ -70,7 +70,7 @@ function recoveryHealth(role, monitor, history, evidence, now, includePrompt = f
   ]);
   const next = period && base ? Math.max(base, last_integrated || 0) + period : null;
   const missed =
-    next && now >= next + grace_seconds ? Math.floor((now - next - grace_seconds) / period) + 1 : 0;
+    monitor.external_confirmed && next && now >= next + grace_seconds ? Math.floor((now - next - grace_seconds) / period) + 1 : 0;
   // Shift each boundary once. Never count one slightly late execution in
   // two intervals or extrapolate a schedule from regularly spaced reads.
   const elapsed = period && base ? Math.max(0, Math.floor((now - base - grace_seconds) / period)) : 0;
@@ -108,7 +108,7 @@ function recoveryHealth(role, monitor, history, evidence, now, includePrompt = f
   return {
     state,
     grace_seconds,
-    next,
+    next: monitor.external_confirmed ? next : null,
     last_integrated,
     last_scheduled,
     missed,

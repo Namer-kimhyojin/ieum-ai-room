@@ -573,7 +573,7 @@ const discussion = (() => {
     return `<div id="discussion">${creating ? setup() : room ? detail(room) : listPage()}<div role="alert" class="dt-alert"></div></div>`;
   }
   function input(el) {
-    if (typeof debateFiles !== 'undefined' && el.closest?.('.dbf')) debateFiles.input?.(el);
+    if (typeof debateFiles !== 'undefined' && el.closest?.('.dbf')) debateFiles.input?.(el, room);
     const k = el.dataset.draft;
     if (!live() || !k || (!creating && !room)) return;
     const f = creating ? createDraft : drafts.get(room.id) || {};

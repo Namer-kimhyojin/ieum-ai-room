@@ -79,6 +79,7 @@ const automationCenter = (() => {
   const target = (a) => (healthOf(a) ? healthOf(a).next : a.monitor.next_check);
   const late = (a) => {
     const info = healthOf(a);
+    if (!a.monitor.external_confirmed) return false;
     if (!info) return a.monitor.overdue;
     return !!a.monitor.interval_minutes && !!info.next && snapshot.now >= info.next + info.grace_seconds;
   };
@@ -90,7 +91,9 @@ const automationCenter = (() => {
       : missed(a.monitor);
   function healthState(a) {
     const key = healthOf(a).state;
-    if (key === 'unconfirmed' || key === 'disabled') return key;
+    if (!a.monitor.interval_minutes) return 'disabled';
+    if (!a.monitor.external_confirmed) return 'unconfirmed';
+    if (key === 'disabled') return key;
     return late(a) ? 'late' : key === 'late' ? 'waiting' : key;
   }
   function windows(info) {
@@ -118,7 +121,8 @@ const automationCenter = (() => {
   function correction(info, k, key, pending = false) {
     if (!info) return '';
     const promptId = 'ac-recovery-' + k;
-    const copy = isOwner() && info.prompt && typeof info.prompt === 'string';
+    const copy = isOwner() && ['late', 'missing', 'unmarked', 'partial', 'unknown'].includes(key) &&
+      typeof info.prompt === 'string' && info.prompt;
     return `<div class="ac-between ac-correction">
       <span>${key === 'late' && info.windows?.[0] ? '최근 구간 · ' + h(evidence[info.windows[0].kind] || evidence.unknown) + '<br>' : ''}${h(tips[key] || tips.unknown)}</span>
       ${
@@ -229,12 +233,41 @@ const automationCenter = (() => {
       '',
       'ac-metric' + (warn ? ' ac-warn' : ''),
     );
+  function preferredStatus(role) {
+    const rest = restRow(role);
+    if (rest) {
+      const [status, tone, recent] = restStatus(rest);
+      const label = tone === 'ac-good' ? 'REST 조회 확인' : tone === 'ac-bad' ? 'REST 조회 지연' : status;
+      const count = recent.last_ready;
+      const note = recent.last_poll && Number.isInteger(count)
+        ? '최근 조회 ' + stamp(recent.last_poll) + ' · ' + (count ? '업무·토론 차례 ' + count + '건' : '대기 차례 없음')
+        : '';
+      return { label, tone, note };
+    }
+    if (role === 'duet' && snapshot.preferred?.duet) {
+      const d = snapshot.preferred.duet;
+      if (!d.ready) return { label: '호출 서버 설정 필요' };
+      if (!d.connected) return { label: 'API 트리거 미등록' };
+      if (!d.enabled) return { label: '자동 점검 꺼짐' };
+      return { label: 'API 트리거 연결됨', tone: 'ac-good',
+        note: d.last_attempt ? '최근 호출 시도 ' + stamp(d.last_attempt) : '첫 요청 대기' };
+    }
+    if (role === 'dots' && snapshot.preferred?.dots) {
+      const d = snapshot.preferred.dots;
+      const active = d.account?.active ?? 0;
+      return !d.ready ? { label: '이벤트 서버 설정 필요' }
+        : active ? { label: '활성 구독 ' + active + '건', tone: 'ac-good' }
+          : { label: '이벤트 구독 대기' };
+    }
+    return null;
+  }
   function methods() {
     if (typeof PROMPTS === 'undefined') return '';
     const cards = ['pickle', 'duet', 'muse', 'dots'].map((k) => {
       const p = PROMPTS?.[k];
       if (!p?.method || !p.support || !p.recommended) return '';
       const id = 'ac-recommended-' + k;
+      const preferred = preferredStatus(k);
       const open = k === 'dots'
         ? '<a class="inline-link" href="/room#live">이벤트 구독 확인</a>'
         : command(k === 'duet' ? '듀엣 호출 설정' : 'REST 설정', 'method', 'link', 'light',
@@ -242,6 +275,7 @@ const automationCenter = (() => {
       return `<article>
         <h3>${avatar(k)} ${name(k)}</h3>
         <b>${h(p.method)}</b><p>${h(p.support)}</p>
+        ${preferred ? `<div class="ac-preferred-state"><span class="ac-badge ${preferred.tone || ''}">${h(preferred.label)}</span>${preferred.note ? `<small>${h(preferred.note)}</small>` : ''}</div>` : ''}
         <div class="ac-line">${open}${action('권장 문구 복사', 'clip', 'copy', 'flat',
           `aria-label="${name(k)} 권장 문구 복사" data-target="${id}"`)}</div>
         <div class="ac-command" id="${id}" hidden>${h(p.recommended)}</div>
@@ -267,11 +301,12 @@ const automationCenter = (() => {
   function summary() {
     const { agents, items } = snapshot;
     const planned = agents.filter((a) => a.monitor.interval_minutes);
-    const delayed = planned.filter(late);
+    const confirmed = planned.filter((a) => a.monitor.external_confirmed);
+    const delayed = confirmed.filter(late);
     const gaps = delayed.reduce((n, a) => n + missedCount(a), 0);
-    const next = planned.filter((a) => target(a) && !late(a)).sort((a, b) => target(a) - target(b))[0];
+    const next = confirmed.filter((a) => target(a) && !late(a)).sort((a, b) => target(a) - target(b))[0];
     const unconfirmed = planned.filter((a) => !a.monitor.external_confirmed);
-    const missing = planned.filter(
+    const missing = confirmed.filter(
       (a) => !healthOf(a) && a.activity?.cadence?.total > a.activity?.cadence?.matched,
     );
     const attention = items.filter((i) => matches(i, 'delay')).length;
@@ -282,7 +317,7 @@ const automationCenter = (() => {
       ${metric('지연·중단 항목', attention + '건', '진행 불가·일시정지 포함', 'problems', !!attention)}
     </div>
     ${missing.length ? `<div class="ac-warning"><strong>정기 통합 조회 · ${roleText(missing)} 예약 실행 표시 누락</strong></div>` : ''}
-    <small>정기 통합 조회 목표와 지연은 선택한 보조 일정에 적용됩니다. REST 조회와 이벤트 수신은 별도로 기록합니다.</small>
+    <small>정기 통합 조회 지연은 앱 예약을 직접 확인한 비서만 집계합니다. REST 조회와 이벤트는 위 권장 방식에서 확인하세요.</small>
     ${recheck()}`;
   }
   // REST probes have separate credentials and timestamps. They never count as
@@ -404,11 +439,14 @@ const automationCenter = (() => {
       <h3>${name(k)} 점검 설정</h3>
       <label class="ac-between">목표 주기 <select id="ac-minutes-${k}" data-ac="minutes" data-role="${k}">${periodOptions(d.interval_minutes)}</select></label>
       <label class="ac-check"><input id="ac-confirmed-${k}" type="checkbox" data-ac="verified" data-role="${k}"
-        ${d.external_confirmed ? 'checked' : ''} ${!d.interval_minutes ? 'disabled' : ''}>앱 예약 목록에서 이 주기를 직접 확인했습니다.</label>
+        ${d.external_confirmed ? 'checked' : ''} ${!d.interval_minutes ? 'disabled' : ''}>앱에서 이 주기로 통합 조회하는 예약을 확인했습니다.</label>
       <div id="ac-hint-${k}" class="ac-helper" ${changed ? '' : 'hidden'}>설정을 저장한 뒤 새 지침을 복사하세요. ‘끔’으로 바꿔도 앱 예약은 유지됩니다.</div>
       ${conflict ? `<div class="ac-warning">다른 화면에서 설정이 변경되었습니다. 저장된 값을 확인한 뒤 다시 적용하세요.</div>` : ''}
       <div class="ac-line">${command('설정 저장', 'save', 'check', 'primary', `data-role="${k}"`)}
         ${command('저장값으로 되돌리기', 'undo', '', 'flat', `data-role="${k}" id="ac-undo-${k}" ${drafts.has(k) ? '' : 'hidden'}`)}</div>
+      ${m.prompt && a.instruction?.kind !== 'scheduled' && !changed
+        ? `<div class="ac-line">${action('보조 통합 조회 지침 복사','clip','copy','light',`data-target="ac-secondary-${k}"`)}
+          <span id="ac-secondary-${k}" hidden>${h(m.prompt)}</span></div>` : ''}
       <small>앱 예약의 등록, 변경, 취소는 해당 앱에서 진행하세요.</small>
     </div>`;
   }
@@ -426,7 +464,7 @@ const automationCenter = (() => {
         }
       : a.activity?.cadence;
     const overdue = late(a),
-      next = target(a);
+      next = m.external_confirmed ? target(a) : null;
     const key = info && healthState(a);
     const tone = info
       ? key === 'ok'
@@ -436,38 +474,42 @@ const automationCenter = (() => {
           : ''
       : overdue
         ? 'ac-bad'
-        : enabled && (m.last_check || 0) >= (m.configured_at || 1)
+        : enabled && m.external_confirmed && (m.last_check || 0) >= (m.configured_at || 1)
           ? 'ac-good'
           : '';
     const copyId = 'ac-prompt-' + k;
+    const instruction = a.instruction || (m.prompt ? { kind: 'scheduled', text: m.prompt } : null);
     const observed = !!m.last_check && m.last_check >= (m.configured_at || 0);
     const badge = info
       ? healthLabels[key] || healthLabels.unknown
-      : m.overdue
+      : overdue
         ? '조회 지연'
         : !enabled
           ? '점검 끔'
-          : !observed
+          : !m.external_confirmed
+            ? '앱 예약 미확인'
+            : !observed
             ? '첫 조회 대기'
             : '목표 내 조회';
     const copy =
-      enabled && m.prompt
-        ? `<span id="ac-copy-${k}" ${pending && pending.interval_minutes !== m.interval_minutes ? 'hidden' : ''}>
-       ${action('반복 지침 복사', 'clip', 'copy', 'light', `data-target="${copyId}"`)}</span>`
+      instruction?.text
+        ? `<span id="ac-copy-${k}" ${instruction.kind === 'scheduled' && pending && pending.interval_minutes !== m.interval_minutes ? 'hidden' : ''}>
+       ${action(instruction.kind === 'setup' ? '설정 문구 복사' : '반복 지침 복사', 'clip', 'copy', 'light',
+         `data-target="${copyId}" title="${h(instruction.label || '정기 통합 조회')}"`)}${instruction.label ? `<small>${h(instruction.label)}</small>` : ''}</span>`
         : '';
     return `<article class="ac-agent" id="ac-agent-${k}" tabindex="-1">
       <div class="ac-agent-row">
         <div class="ac-identity">${avatar(k)}<div><b>${name(k)}</b><span class="ac-badge ${tone}">${badge}</span></div></div>
         <div class="ac-cell"><small>목표 주기</small><b>${frequency(m.interval_minutes)}</b><span>${!enabled ? '목표 미설정' : m.external_confirmed ? '앱 예약 직접 확인함' : '앱 예약 미확인'}</span></div>
         <div class="ac-cell"><small>최근 통합 조회</small><b>${stamp(info ? info.last_integrated : a.activity?.last_integrated)}</b><span>최근 점검 · ${stamp(m.last_check)}</span>
-        ${cadence?.total ? `<span class="${cadence.matched < cadence.total ? 'ac-gap' : ''}">예약 표시 ${h(cadence.matched)}/${h(cadence.total)}구간</span>` : ''}</div>
-        <div class="ac-cell ${overdue ? 'ac-late' : ''}"><small>다음 점검 목표</small><b>${enabled ? stamp(next) : '—'}</b><span>${overdue ? '목표 ' + missedCount(a) + '회 경과' : next ? (next <= snapshot.now ? '유예 시간 중' : duration(next - snapshot.now) + ' 후') : '주기를 먼저 정하세요.'}</span></div>
+        ${cadence?.total ? `<span class="${m.external_confirmed && cadence.matched < cadence.total ? 'ac-gap' : ''}">예약 표시 ${h(cadence.matched)}/${h(cadence.total)}구간</span>` : ''}</div>
+        <div class="ac-cell ${overdue ? 'ac-late' : ''}"><small>다음 통합 조회 목표</small><b>${next ? stamp(next) : '—'}</b><span>${overdue ? '목표 ' + missedCount(a) + '회 경과' : next ? (next <= snapshot.now ? '유예 시간 중' : duration(next - snapshot.now) + ' 후') : enabled ? '앱 예약 확인 후 점검' : '사용 시 주기를 정하세요.'}</span></div>
         <div class="ac-line ac-agent-buttons">${copy}
         ${command('설정·기록', 'toggle', '', 'light', `data-role="${k}" aria-controls="ac-detail-${k}" aria-expanded="false"`)}</div>
       </div>
       ${correction(info, k, key, pending && pending.interval_minutes !== m.interval_minutes)}
       ${warning ? `<div class="ac-link-warning">${h(warning)} ${action('연결 관리', 'agents', 'link', 'flat')}</div>` : ''}
-      ${copy ? `<div class="ac-command" id="${copyId}" hidden>${h(m.prompt)}</div>` : ''}
+      ${copy ? `<div class="ac-command" id="${copyId}" hidden>${h(instruction.text)}</div>` : ''}
       <div id="ac-detail-${k}" class="ac-detail" hidden>${settings(a)}${history(a)}</div>
     </article>`;
   }
@@ -668,7 +710,8 @@ const automationCenter = (() => {
     $('#ac-undo-' + k).hidden = !drafts.has(k);
     $('#ac-hint-' + k).hidden = !changed;
     const copy = $('#ac-copy-' + k);
-    if (copy) copy.hidden = changed;
+    if (copy && (panel(k)?.instruction?.kind ?? 'scheduled') === 'scheduled')
+      copy.hidden = changed;
     const recovery = $('#ac-fix-' + k);
     if (recovery) recovery.hidden = changed;
   }
