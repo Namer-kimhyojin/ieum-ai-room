@@ -257,8 +257,19 @@ test('닷츠 구독 실패 사유와 이후 해제 요청을 함께 표시하고
   assert.match(w.html(), /최근 등록 실패/);
   assert.match(w.html(), /16:51:14.*콜백 주소의 서비스가 이음 허용 목록에 없음.*-32015/);
   assert.match(w.html(), /16:51:15.*해제 요청 처리 완료/);
-  assert.match(w.html(), /기존 정기 통합 조회를 사용하세요/);
+  assert.match(w.html(), /기존 예약은 그대로 유지하세요/);
   assert.doesNotMatch(w.html(), /웹훅 서명 설정을 확인할 수 없음/);
+  assert.match(w.html(), /검증 정책 변경 전 기록/);
+  const attempt = w.snapshot.dots.attempts[1];
+  Object.assign(attempt, { policy: 2, origin: 'https://foreign.example' });
+  await w.click('subscription-status');
+  assert.equal(w.calls.at(-1).diagnostic, true);
+  assert.match(w.html(), /차단된 출처 · https:\/\/foreign.example/);
+  assert.doesNotMatch(w.html(), /검증 정책 변경 전 기록|href="https:\/\/foreign.example"/);
+  attempt.reason = 'callback_redirect';
+  await w.click('subscription-status');
+  assert.match(w.html(), /다른 주소로 이동을 요청해 중단/);
+  assert.doesNotMatch(w.html(), /foreign.example/);
 });
 test('역할 화면에는 본인 차례만 보이며 구독 설정과 전체 제어를 허용하지 않는다', async () => {
   const w = await workspace('duet');

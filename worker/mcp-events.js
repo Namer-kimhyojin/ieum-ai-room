@@ -75,20 +75,31 @@ async function dotsEventBox(env, identity, value, open = false) {
   );
   return btoa(String.fromCharCode(...iv, ...new Uint8Array(box)));
 }
-function dotsCallbackIssue(url) {
-  // Cloudflare Workers fetch resolves the HTTPS host and enforces egress rules.
-  // Pin exact provider origins and never delegate DNS/ports to arbitrary clients.
+// Workers public HTTPS fetch performs DNS and TLS at connection time. Never
+// route via a client-supplied resolver, proxy, Host header or redirect.
+function dotsCallbackIssue(url, binding) {
   if (
     typeof url !== 'string' ||
     url.length > 2048 ||
-    /[\s\\#\u0000-\u001f]/.test(url) ||
-    !url.startsWith('https://')
+    /[^\x21-\x7e]|[\\#]/.test(url) ||
+    !/^https:\/\/[a-z0-9.-]+(?::443)?\//i.test(url)
   )
     return 'invalid_url';
   try {
     const u = new URL(url);
-    if (u.username || u.password || u.hash || u.pathname === '/' || u.href !== url) return 'invalid_url';
-    return ['https://chatgpt.com', 'https://api.openai.com'].includes(u.origin) ? null : 'callback_origin';
+    const host = u.hostname, labels = host.split('.');
+    if (u.protocol !== 'https:' || u.port || u.username || u.password || u.hash ||
+        u.pathname === '/' || host.length > 253 || labels.length < 2 ||
+        !/^[a-z]{2,63}$/.test(labels.at(-1)) ||
+        labels.some(l => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l) ||
+          /^(?:xn--|(?:localhost|internal|local|private|metadata)$)/.test(l)) ||
+        url.slice(url.indexOf('/', 8)) !== u.pathname + u.search)
+      return 'invalid_url';
+    if (host === 'chatgpt.com' || host === 'api.openai.com') return null;
+    // Only the authenticated Sites account transport can use provider subdomains.
+    // Match a complete DNS suffix. No tenant sites, user content or custom domains.
+    return binding === 'account' && (host.endsWith('.chatgpt.com') || host.endsWith('.openai.com'))
+      ? null : 'callback_origin';
   } catch {
     return 'invalid_url';
   }
@@ -108,8 +119,8 @@ function dotsEventKey(secret) {
     return null;
   }
 }
-async function dotsWebhook(id, config, event) {
-  if (dotsCallbackIssue(config.url)) throw new Error('Callback unavailable');
+async function dotsWebhook(id, config, event, binding) {
+  if (dotsCallbackIssue(config.url, binding)) throw new Error('Callback unavailable');
   const body = JSON.stringify(event),
     at = stamp(),
     eventId = event.eventId || 'verify_' + random();
@@ -144,11 +155,13 @@ async function dotsWebhook(id, config, event) {
     },
   });
 }
-async function dotsChallenge(id, delivery) {
+async function dotsChallenge(id, delivery, binding) {
   const challenge = random() + random();
-  const res = await dotsWebhook(id, delivery, { type: 'verification', challenge });
+  const res = await dotsWebhook(id, delivery, { type: 'verification', challenge }, binding);
   if (!res.ok) {
     await res.body?.cancel();
+    if (res.status >= 300 && res.status < 400) return 'callback_redirect';
+    if (res.status === 401 || res.status === 403) return 'callback_denied';
     return 'callback_http';
   }
   let echo;
@@ -223,11 +236,17 @@ async function mcpEventsRpc(env, user, r, hintedMethod) {
     // Only fixed reason codes are recorded. Request bodies, identity and callback data stay out of logs.
     console.info('ieum.dots.events', { channel, method, code, reason });
     try {
-      await run(env.DB, `INSERT INTO ieum_dots_event_attempt(owner,channel,operation,started_ms,code,reason)
-        VALUES(?,?,?,?,?,?) ON CONFLICT(owner,channel,operation) DO UPDATE SET
-        started_ms=excluded.started_ms,code=excluded.code,reason=excluded.reason
+      // A rejected registration can be diagnosed by the owner. No path, query,
+      // key or request body is kept. The next registration replaces the box.
+      const diagnostic = channel === 'account' && method === 'subscribe' && reason === 'callback_origin' &&
+        dotsEventsReady(env) ? await dotsEventBox(env, dotsOriginIdentity(user.owner, started),
+          new URL(r.params.delivery.url).origin).catch(() => null) : null;
+      await run(env.DB, `INSERT INTO ieum_dots_event_attempt(owner,channel,operation,started_ms,code,reason,policy,rejected_origin)
+        VALUES(?,?,?,?,?,?,2,?) ON CONFLICT(owner,channel,operation) DO UPDATE SET
+        started_ms=excluded.started_ms,code=excluded.code,reason=excluded.reason,
+        policy=excluded.policy,rejected_origin=excluded.rejected_origin
         WHERE excluded.started_ms >= ieum_dots_event_attempt.started_ms`,
-        user.owner, channel, method, started, code, reason);
+        user.owner, channel, method, started, code, reason, diagnostic);
     } catch {
       console.warn('Dots subscription diagnostic unavailable');
     }
@@ -272,9 +291,11 @@ async function dotsEventOperation(env, user, r) {
       return bad('invalid_filter');
     const scope = args.scope ?? null,
       target = args.id ?? null;
-    const { url, secret } = p.delivery;
-    const callbackIssue = dotsCallbackIssue(url);
+    const { secret } = p.delivery;
+    const callbackIssue = dotsCallbackIssue(p.delivery.url, binding);
     if (callbackIssue) return failure(-32015, '허용된 HTTPS 콜백 주소를 확인하세요.', callbackIssue);
+    // Default port and authority case must not create two subscriptions.
+    const url = new URL(p.delivery.url).href;
     const subscribe = r.method === 'events/subscribe';
     if (subscribe) {
       if (!dotsEventsReady(env)) return failure(-32000, '서버의 이벤트 암호화 설정을 확인하세요.', 'server_unavailable');
@@ -317,7 +338,7 @@ async function dotsEventOperation(env, user, r) {
     let verified = old?.verified;
     if (!prev || prev.secret !== secret || verified + 300 <= now) {
       try {
-        const reason = await dotsChallenge(id, config);
+        const reason = await dotsChallenge(id, config, binding);
         if (reason) return failure(-32015, '콜백 확인에 실패했습니다.', reason);
       } catch (e) {
         return failure(
@@ -398,9 +419,19 @@ async function dotsEventOperation(env, user, r) {
   }
 }
 
+function dotsOriginIdentity(owner, started) {
+  return { owner, binding: 'diagnostic', id: 'account-subscribe', scope: 'origin', target: started };
+}
+async function dotsRejectedOrigin(env, owner, started) {
+  const row = await first(env.DB, `SELECT rejected_origin FROM ieum_dots_event_attempt
+    WHERE owner=? AND channel='account' AND operation='subscribe' AND started_ms=?
+    AND reason='callback_origin' AND policy=2`, owner, started);
+  if (!row?.rejected_origin) return null;
+  return dotsEventBox(env, dotsOriginIdentity(owner, started), row.rejected_origin, true);
+}
 async function dotsEventAttempts(db, owner) {
   // Kept separately so follow-up cleanup or delivery retention cannot erase a registration failure.
-  return all(db, `SELECT channel,operation,started_ms AS at_ms,code,reason
+  return all(db, `SELECT channel,operation,started_ms AS at_ms,code,reason,policy
     FROM ieum_dots_event_attempt WHERE owner=? ORDER BY started_ms DESC`, owner).catch(() => null);
 }
 
@@ -482,11 +513,11 @@ async function dispatchDotsEvent(env, s, item) {
   } catch {
     // Unreadable callback configuration needs a fresh verified registration.
   }
-  const unusable = dotsCallbackIssue(config?.url) || !dotsEventKey(config.secret);
+  const unusable = dotsCallbackIssue(config?.url, s.binding) || !dotsEventKey(config.secret);
   let code = 0;
   if (!unusable) {
     try {
-      const res = await dotsWebhook(s.id, config, payload);
+      const res = await dotsWebhook(s.id, config, payload, s.binding);
       code = res.status;
       await res.body?.cancel();
     } catch {

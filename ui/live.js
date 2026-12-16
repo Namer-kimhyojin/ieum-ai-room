@@ -178,6 +178,8 @@ const liveHub = (() => {
     invalid_request: 'MCP 요청 형식 오류', invalid_event: '이벤트 이름 또는 요청 형식 오류',
     invalid_delivery: '웹훅 방식이 요청되지 않음', invalid_filter: '업무·토론 필터 형식 오류',
     invalid_url: '콜백 주소 형식 오류', callback_origin: '콜백 주소의 서비스가 이음 허용 목록에 없음',
+    callback_redirect: '수신 서버가 다른 주소로 이동을 요청해 중단함',
+    callback_denied: '수신 서버가 서명된 검증 요청을 거부함',
     invalid_signing_key: '웹훅 서명 설정을 확인할 수 없음',
     unsupported_cursor: '이전 이벤트 재생 요청은 지원하지 않음', invalid_ttl: '구독 유효시간 형식 오류',
     access_denied: '계정 또는 지정 대상의 권한 확인 실패', server_unavailable: '이음 이벤트 서버 설정 필요',
@@ -199,7 +201,16 @@ const liveHub = (() => {
       const reason = Object.hasOwn(subscriptionReasons, a.reason) ? subscriptionReasons[a.reason] : '처리 결과 확인 필요';
       const stamp = Number.isSafeInteger(a.at_ms) ? formatter.format(a.at_ms) : '시각 확인 불가';
       const code = Number.isInteger(a.code) ? ` · <code>${a.code}</code>` : '';
-      return `<small><strong>${label}</strong> · ${h(stamp)} · ${h(reason)}${code}</small>`;
+      let tip = '';
+      if (a.operation === 'subscribe' && a.reason === 'callback_origin') {
+        tip = a.policy !== 2 ? '검증 정책 변경 전 기록입니다. 활성 구독이 0건이면 닷츠에서 한 번만 새로 요청하세요.'
+          : a.origin ? `차단된 출처 · ${a.origin} — 등록을 반복하지 말고 공식 수신 도메인인지 OpenAI 지원팀에 확인하세요.`
+          : '등록을 반복하지 마세요. 닷츠 설정·기록에서 상태 새로고침을 누르면 확인 가능한 출처만 표시됩니다.';
+      } else if (a.operation === 'subscribe' && a.code === -32015) {
+        tip = 'MCP 연결과 예약을 유지하세요. 등록 시각과 오류 사유만 지원팀에 알려 주세요.';
+      }
+      return `<small><strong>${label}</strong> · ${h(stamp)} · ${h(reason)}${code}${a.policy === 2 ? ' · 검증 v2' : ''}</small>` +
+        (tip ? `<small style="overflow-wrap:anywhere">${h(tip)}</small>` : '');
     }).join('');
   }
   function dotsBox(inOperations = false) {
@@ -224,7 +235,7 @@ const liveHub = (() => {
       next = '이 계정의 닷츠 구독이 등록되어 있습니다. 첫 실행은 닷츠 앱 기록에서 확인하세요.';
     } else if (ready && known) {
       status = failed ? chip('최근 등록 실패', 'warn') : chip('설정 대기', 'active');
-      next = failed ? '이음이 최근 구독 요청을 받았습니다. 아래 사유를 확인한 뒤 닷츠에서 다시 요청하세요.' : account?.inactive > 0
+      next = failed ? '이음이 최근 구독 요청을 받았습니다. 기존 연결과 예약은 유지하고 아래 사유를 확인하세요.' : account?.inactive > 0
         ? '이전 구독이 종료됐습니다. 닷츠에서 현재 구독 상태를 확인하세요.'
         : '이 계정의 활성 구독이 없습니다. MCP Events를 지원하는 닷츠 대화에 설정 문구를 붙여 넣으세요.';
     }
@@ -260,7 +271,7 @@ const liveHub = (() => {
         ${button('subscription-status', '상태 새로고침', 'refresh', 'light', 'id="lh-dots-refresh"')}
         ${d?.active > 0 ? button('unsubscribe', '이음 구독 해제', '', 'flat', 'id="lh-dots-unsubscribe"') : ''}
       </div>
-      ${canCopy ? '<p class="lh-dots-note">구독을 활성화하기 전에는 기존 정기 통합 조회를 사용하세요.</p>' : ''}
+      ${canCopy ? '<p class="lh-dots-note">기존 예약은 그대로 유지하세요. 업무 전용 예약에서는 토론을 조회하지 않습니다.</p>' : ''}
     </section>`;
   }
   function dotsControls(initial, allowCopy) {
@@ -436,7 +447,7 @@ const liveHub = (() => {
     if (!isOwner() || !onPage() || writing) return;
     const n = ++dotsSequence;
     try {
-      const result = await api('live', { action: 'subscription_status' });
+      const result = await api('live', { action: 'subscription_status', diagnostic: true });
       if (!onPage() || n !== dotsSequence) return;
       if (result?.role !== role || typeof result.dots?.ready !== 'boolean') throw Error();
       dotsStatus = result.dots;

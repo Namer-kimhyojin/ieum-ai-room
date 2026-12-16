@@ -252,8 +252,13 @@ async function liveAction(env, user, a) {
   }
   if (role !== 'owner') throw permission();
   if (a.action === 'subscription_status') {
-    check();
-    return { role, now: stamp(), dots: await liveDotsStatus(env, owner) };
+    check('diagnostic');
+    const dots = await liveDotsStatus(env, owner);
+    const blocked = dots.attempts?.find(a => a.channel === 'account' && a.operation === 'subscribe'
+      && a.reason === 'callback_origin' && a.policy === 2);
+    if (a.diagnostic === true && blocked)
+      blocked.origin = await dotsRejectedOrigin(env, owner, blocked.at_ms).catch(() => null);
+    return { role, now: stamp(), dots };
   }
   if (a.action === 'mode') {
     check('mode', 'minutes');

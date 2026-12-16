@@ -176,6 +176,13 @@
       "when": 1797408030777,
       "tag": "0024_dots_event_attempt",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797414997009,
+      "tag": "0025_dots_callback_policy",
+      "breakpoints": true
     }
   ]
 }

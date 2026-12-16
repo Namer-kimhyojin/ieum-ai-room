@@ -406,6 +406,8 @@ export const dotsEventAttempt = sqliteTable('ieum_dots_event_attempt', {
   started: integer('started_ms').notNull(),
   code: integer('code'),
   reason: text('reason').notNull(),
+  policy: integer('policy'),
+  rejectedOrigin: text('rejected_origin'),
 }, t => [primaryKey({ columns: [t.owner, t.channel, t.operation] })]);
 export const sentGuidance = sqliteTable('ieum_guidance', {
   owner:text('owner').notNull(),role:text('role').notNull(),via:text('via').notNull(),

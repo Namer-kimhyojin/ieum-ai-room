@@ -179,6 +179,46 @@ test('MCP Events · discovery, verified signed refresh, encryption, expiry and a
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ieum_dots_subscription').get().n, 0);
 });
 
+test('MCP Events · account provider hosts require verification, retain stable identity and deliver once', async (t) => {
+  const { f, dt, job, item, pump, subscribe, delivery, summary, rpc } = setup(t);
+  f.sql.prepare("INSERT INTO ieum_link(owner,role,mcp_hash) VALUES(?,'dots',?)").run(owner, auth.binding);
+  job(1);
+  const url = 'https://events.eu.openai.com/hook/abc?token=opaque';
+  const request = { delivery: { ...delivery, url } };
+  assert.equal((await subscribe(request, auth)).error.data.reason, 'callback_origin');
+  assert.equal(dt.requests.length, 0);
+  for (const [status, reason] of [[307,'callback_redirect'],[403,'callback_denied']]) {
+    dt.verificationStatus = status;
+    assert.equal((await subscribe(request)).error.data.reason, reason);
+    assert.equal((await summary()).active, 0);
+  }
+  dt.verificationStatus = null;
+  dt.echo = false;
+  assert.equal((await subscribe(request)).error.data.reason, 'challenge_failed');
+  assert.equal((await summary()).active, 0);
+  dt.echo = true;
+  const id = (await subscribe(request)).result.id;
+  assert.equal((await subscribe(request)).result.id, id);
+  assert.equal((await summary()).account.active, 1);
+  item('event-1');
+  await pump();
+  await pump();
+  assert.equal(dt.requests.length, 5);
+  assert.equal((await summary()).account.accepted, 1);
+  for (const req of dt.requests) {
+    assert.equal(req.url, url);
+    assert.equal(req.redirect, 'manual');
+    assert.equal(req.credentials, 'omit');
+    assert.equal(req.headers['webhook-signature'], signature(delivery.secret, req));
+  }
+  assert.deepEqual((await rpc('unsubscribe', { name, delivery: { mode: 'webhook', url } })).result, {});
+  assert.equal((await summary()).active, 0);
+  const alias = (await subscribe({ delivery: { ...delivery, url: 'https://events.chatgpt.com:443/hook' } })).result.id;
+  assert.ok(alias);
+  assert.equal((await subscribe({ delivery: { ...delivery, url: 'https://EVENTS.chatgpt.com/hook' } })).result.id, alias);
+  assert.equal((await summary()).account.active, 1);
+});
+
 test('MCP Events · deny untrusted URLs, empty storage keys, invalid input and failed verification', async (t) => {
   const { f, dt, subscribe, delivery, summary, rpc } = setup(t);
   delete f.env.GOOGLE_DRIVE_TOKEN_KEY;
@@ -194,6 +234,20 @@ test('MCP Events · deny untrusted URLs, empty storage keys, invalid input and f
     'https://127.0.0.1/x',
     'https://[::1]/',
     'https://chatgpt.com/a#x',
+    'https://events.openai.com.attacker.example/a',
+    'https://notopenai.com/x',
+    'https://tenant.openai.example/x',
+    'https://cdn.openaiusercontent.com/x',
+    'https://internal.openai.com/x',
+    'https://events..openai.com/x',
+    'https://events.openai.com./x',
+    'https://events%2eopenai.com/x',
+    'https://xn--test.openai.com/x',
+    'https://events.openai.com:8443/x',
+    'https://events.chatgpt.com@127.0.0.1/x',
+    'https://169.254.169.254/metadata',
+    'https://[::ffff:127.0.0.1]/x',
+    'https://10.0.0.1/x',
   ]) {
     assert.equal((await subscribe({ delivery: { ...delivery, url } })).error.code, -32015);
   }
@@ -270,6 +324,15 @@ test('MCP Events · diagnostic separates failed registration from cleanup and do
   assert.equal(dt.requests.length, 0);
   assert.deepEqual((await unsubscribe()).result, {});
   assert.equal((await latest('subscribe')).reason, 'callback_origin');
+  assert.equal((await latest('subscribe')).policy, 2);
+  const diagnostic = (credentials) => f.api('/api/live', { action: 'subscription_status', diagnostic: true }, credentials);
+  const read = await diagnostic();
+  assert.equal(read.dots.attempts.find(a => a.operation === 'subscribe').origin, 'https://foreign.example');
+  assert.doesNotMatch(JSON.stringify(read), /opaque-path|whsec_|synthetic-callback/);
+  assert.deepEqual((await diagnostic({ 'oai-authenticated-user-id': other })).dots.attempts, []);
+  const stored = () => f.sql.prepare("SELECT rejected_origin FROM ieum_dots_event_attempt WHERE operation='subscribe'").get().rejected_origin;
+  assert.ok(stored());
+  assert.doesNotMatch(stored(), /foreign|opaque-path|whsec_/);
   assert.equal((await latest('unsubscribe')).reason, 'removed');
   assert.deepEqual((await status({ 'oai-authenticated-user-id': other })).dots.attempts, []);
   assert.doesNotMatch(JSON.stringify(await status()), /opaque-path|foreign\.example|whsec_|synthetic-callback/);
@@ -287,6 +350,7 @@ test('MCP Events · diagnostic separates failed registration from cleanup and do
   await subscribe();
   assert.equal((await status()).dots.active, 1);
   assert.equal((await latest('subscribe')).reason, 'registered');
+  assert.equal(stored(), null);
 });
 
 test('MCP Events · protocol header identifies an invalid account envelope for diagnosis only', async (t) => {
