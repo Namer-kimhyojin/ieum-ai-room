@@ -43,7 +43,9 @@ def manual():
     section('업무 배정과 최종 보고', g['workflow'])
     add('### 순차 협업 예시', '피클 대화에 보내면 실제 업무함에 등록될 수 있습니다. 체험만 하려면 웹 체험판을 이용하세요.',
         '```text\n' + g['example'] + '\n```', g['run'],
-        '## 백그라운드 실행', g['timing'],
+        '## 비서별 권장 방식', f'[연결 관리]({BASE}/room#agents)에서 각 비서의 **지침 전문 → 지침 복사**를 한 번 보내세요. 설정만 다시 요청할 때는 앱별 권장 문구를 사용하세요. 설정 요청은 앱의 권한 범위에서만 실행됩니다.',
+        '\n'.join(f"- **{g['roles'][r]['name']} · {p[r]['method']}**  {p[r]['support']}" for r in ROLES),
+        '## 대안 · 정기 통합 조회', g['timing'],
         '\n'.join(f"- **{time} · {g['roles'][role]['name']}**  {description} [{name}]({url})"
                   for role, time, name, url, description in g['schedule']), g['check'], g['limits'],
         '## ChatGPT와 Codex에 설치하기', numbered(g['install']),
@@ -64,6 +66,7 @@ def manual():
             snippet(role, 'oauthCheck')
         else:
             snippet(role, 'checkMcp')
+        snippet(role, 'recommended')
         snippet(role, 'workMcp')
         if role == 'muse':
             snippet(role, 'runManual')

@@ -93,6 +93,7 @@ async function workspace(role = 'owner', mode = 'normal') {
   };
   const fixture = { role, mode, node, timers, calls, thread, sent, snapshot };
   const context = {
+    PROMPTS: JSON.parse(readFileSync('ui/prompts.json','utf8')),
     role,
     mode: 'live',
     DEMO: false,
@@ -200,6 +201,7 @@ test('실시간 협업은 대기 상태와 처리 시간을 구별하고 정기 
   assert.match(w.sent[0], /듀엣.*토론 #1.*투표/);
   await w.click('subscribe');
   assert.match(w.sent[1], /ieum.attention/);
+  assert.equal(w.sent[1], JSON.parse(readFileSync('ui/prompts.json','utf8')).dots.recommended);
   assert.equal(w.calls.length, 1);
   await w.click('unsubscribe');
   assert.equal(w.calls.length, 1);

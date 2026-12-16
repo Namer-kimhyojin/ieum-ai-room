@@ -543,6 +543,7 @@ async function route(db, req, agent, path, data, env) {
   if (path === 'flow') return reply(await flowAction(db, user, data));
   if (path === 'result' || path === 'final') return reply(await save(db, user, data, path === 'final'));
   if (role !== 'owner') throw permission();
+  if (path === 'rest') return json(await restManage(db, owner, data));
   if (path === 'key' || path === 'keyoff') return manageKey(db, owner, path, data);
   if (path === 'connections') return json({ agents: await connections(db, owner), skills: roleSkills });
   if (path === 'reportrequest') return json(await requestReport(db, user, data));
@@ -755,20 +756,26 @@ async function invoke(db, req, name, a, env) {
     return {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
-      autonomy:{version:'1.8.0',tool:'ieum_cycle',room:new URL('/room#automation',req.url).href,
+      recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
+      autonomy:{version:'1.9.0',tool:'ieum_cycle',room:new URL('/room#automation',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'문안 승인 및 최종 완료는 사용자만 진행합니다.'},
-      live: {version:'1.8.0',room:new URL('/room#live',req.url).href,
+      live: {version:'1.9.0',room:new URL('/room#live',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await dotsSubscriptionSummary(db,user.owner)}:{})},
-      automation: {version:'1.8.0',room:new URL('/room#automation',req.url).href,
+      ...(a.role && restRoles.includes(a.role) ? {rest: {
+        enabled: !!(await first(db,'SELECT 1 FROM ieum_rest_poll WHERE owner=? AND role=?',user.owner,a.role)),
+        check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
+        scope:'조회 전용 · 설정 문구와 키 발급은 자동화 관리센터 → 5분 REST 조회에서 확인하세요.',
+      }} : {}),
+      automation: {version:'1.9.0',room:new URL('/room#automation',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.8.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.9.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -788,7 +795,7 @@ async function invoke(db, req, name, a, env) {
             )),
           }
         : {}),
-      info: '피클은 자료를 배정하고 최종 보고를 이음에 저장해 피클 대화에도 보여 줍니다. 듀엣은 Claude 맞춤 커넥터에서 OAuth를 승인하세요. 뮤즈는 ‘이음 뮤즈 업무’로 연결하고 문안마다 승인하세요. 일반 업무는 뮤즈에게 번호를 지정하고 해당 문안을 승인하면 직접 제출할 수 있습니다. 시험 연결은 상태 조회 전용입니다. 닷츠는 ChatGPT의 ‘이음 · AI 협업실’에서 별도 키나 브라우저 연결 없이 ieum_next_dots로 조회합니다. 브라우저로 연결할 때는 15분 안에 역할과 확인 번호를 대조한 뒤 승인하세요. 자동화 관리센터에서 점검 주기와 통합 조회 기록을 확인합니다. 반복 실행은 각 앱에서 따로 설정합니다.',
+      info: '피클은 자료를 배정하고 최종 보고를 이음에 저장해 피클 대화에도 보여 줍니다. 듀엣은 Claude 맞춤 커넥터에서 OAuth를 승인하세요. 뮤즈는 ‘이음 뮤즈 업무’로 연결하고 문안마다 승인하세요. 일반 업무는 뮤즈에게 번호를 지정하고 해당 문안을 승인하면 직접 제출할 수 있습니다. 시험 연결은 상태 조회 전용입니다. 닷츠는 ChatGPT의 ‘이음 · AI 협업실’에서 별도 키나 브라우저 연결 없이 ieum_next_dots로 조회합니다. 브라우저로 연결할 때는 15분 안에 역할과 확인 번호를 대조한 뒤 승인하세요. 연결 관리 → 지침 전문 → 지침 복사를 한 번 사용하세요. 초기 설정 요청과 지침이 함께 들어갑니다. 지원되는 앱에서 피클·뮤즈는 5분 REST 조회, 듀엣은 Claude Code API 트리거, 닷츠는 MCP Events를 사용합니다. 앱의 승인과 첫 실행을 확인하세요.',
     };
   }
   if (name === 'ieum_list') {
@@ -1006,6 +1013,10 @@ async function ieumRequest(req,env) {
         const [mime, body] = assets[path];
         return new Response(body, { headers: { ...head, 'Content-Type': mime + '; charset=utf-8' } });
       }
+      const signedPoll=path.match(/^\/role-api\/pickle\/(check|poll)$/);
+      if(signedPoll)return await restPickle(env.DB,req,signedPoll[1]==='poll');
+      const poll = path.match(/^\/api\/v1\/(pickle|muse)\/(check|poll)$/);
+      if (poll) return await restRead(env.DB,req,poll[1],poll[2]==='poll');
       const bridge = path === '/bridge';
       const isMcp = path === '/mcp' || bridge;
       if (bridge && (u.searchParams.has('access_token') || u.searchParams.has('refresh_token')))

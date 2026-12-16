@@ -175,6 +175,9 @@ const automationCenter = (() => {
     generation++;
     failures = 0;
     reading = false;
+    restOpen = false;
+    restPending = null;
+    clearRestKey();
     clearTimeout(timerId);
     drafts.clear();
     expanded.clear();
@@ -187,6 +190,7 @@ const automationCenter = (() => {
   function ensure() {
     if (!bound) {
       bound = true;
+      window.addEventListener?.('pagehide', clearRestKey);
       document.addEventListener('visibilitychange', () => {
         if (!live() || !isOwner()) return;
         if (document.hidden) clearTimeout(timerId);
@@ -225,6 +229,41 @@ const automationCenter = (() => {
       '',
       'ac-metric' + (warn ? ' ac-warn' : ''),
     );
+  function methods() {
+    if (typeof PROMPTS === 'undefined') return '';
+    const cards = ['pickle', 'duet', 'muse', 'dots'].map((k) => {
+      const p = PROMPTS?.[k];
+      if (!p?.method || !p.support || !p.recommended) return '';
+      const id = 'ac-recommended-' + k;
+      const open = k === 'dots'
+        ? '<a class="inline-link" href="/room#live">이벤트 구독 확인</a>'
+        : command(k === 'duet' ? '듀엣 호출 설정' : 'REST 설정', 'method', 'link', 'light',
+            `data-role="${k}" aria-label="${name(k)} ${k === 'duet' ? '호출 설정' : 'REST 설정'}"`);
+      return `<article>
+        <h3>${avatar(k)} ${name(k)}</h3>
+        <b>${h(p.method)}</b><p>${h(p.support)}</p>
+        <div class="ac-line">${open}${action('권장 문구 복사', 'clip', 'copy', 'flat',
+          `aria-label="${name(k)} 권장 문구 복사" data-target="${id}"`)}</div>
+        <div class="ac-command" id="${id}" hidden>${h(p.recommended)}</div>
+      </article>`;
+    }).join('');
+    return cards ? `<section class="ac-card ac-padding ac-methods">
+      <h2>비서별 권장 방식</h2>
+      <p><a class="inline-link" href="/room#agents">연결 관리 → 지침 복사</a>에서 연결한 비서마다 지침을 한 번씩 보내세요. 업무 지침에 권장 설정도 포함되어 있습니다.</p>
+      <p>이미 지침을 보냈다면 다른 문구를 추가로 보낼 필요가 없습니다. 설정만 따로 요청할 때 아래 ‘권장 문구 복사’를 사용하세요. 실제 등록과 실행은 앱에서 확인하세요.</p>
+      <div class="ac-method-grid">${cards}</div>
+    </section>` : '';
+  }
+
+  function openMethod(k) {
+    if (k === 'duet' && typeof autonomy !== 'undefined') return autonomy.openDuet();
+    if (!restRow(k)) return;
+    if (!restOpen) {
+      restOpen = true;
+      draw();
+    }
+    jump('rest-card-' + k);
+  }
   function summary() {
     const { agents, items } = snapshot;
     const planned = agents.filter((a) => a.monitor.interval_minutes);
@@ -237,13 +276,97 @@ const automationCenter = (() => {
     );
     const attention = items.filter((i) => matches(i, 'delay')).length;
     return `<div class="ac-metrics">
-      ${metric('목표 주기 설정', planned.length + ' / ' + agents.length, unconfirmed.length ? '앱 예약 미확인 ' + unconfirmed.length + '명' : planned.length ? '앱 예약 직접 확인함' : '비서별로 주기를 선택하세요.', 'agents')}
-      ${metric('조회 지연', delayed.length + '명', delayed.length ? '목표 시각 ' + gaps + '회 경과' : next ? (target(next) <= snapshot.now ? '유예 중 ' : '다음 ') + name(next.role) + ' · ' + stamp(target(next)) : '다음 점검 목표 없음', delayed.length ? 'late' : 'agents', !!delayed.length)}
+      ${metric('정기 통합 조회 목표', planned.length + ' / ' + agents.length, unconfirmed.length ? '앱 예약 미확인 ' + unconfirmed.length + '명' : planned.length ? '앱 예약 직접 확인함' : '필요한 비서만 설정하세요.', 'agents')}
+      ${metric('정기 통합 조회 지연', delayed.length + '명', delayed.length ? '목표 시각 ' + gaps + '회 경과' : next ? (target(next) <= snapshot.now ? '유예 중 ' : '다음 ') + name(next.role) + ' · ' + stamp(target(next)) : '다음 점검 목표 없음', delayed.length ? 'late' : 'agents', !!delayed.length)}
       ${metric('피클 보고 대기', items.filter((i) => matches(i, 'report')).length + '건', '업무·토론 보고 모아보기', 'reports')}
       ${metric('지연·중단 항목', attention + '건', '진행 불가·일시정지 포함', 'problems', !!attention)}
     </div>
-    ${missing.length ? `<div class="ac-warning"><strong>${roleText(missing)} 예약 실행 표시 누락</strong></div>` : ''}
+    ${missing.length ? `<div class="ac-warning"><strong>정기 통합 조회 · ${roleText(missing)} 예약 실행 표시 누락</strong></div>` : ''}
+    <small>정기 통합 조회 목표와 지연은 선택한 보조 일정에 적용됩니다. REST 조회와 이벤트 수신은 별도로 기록합니다.</small>
     ${recheck()}`;
+  }
+  // REST probes have separate credentials and timestamps. They never count as
+  // a browser or MCP check-in, even if the client used the scheduled URL.
+  const restRoles = ['pickle', 'muse'];
+  let restOpen = false, restPending;
+  const restRow = (k) => restRoles.includes(k) && Array.isArray(snapshot?.rest)
+    && snapshot.rest.find((r) => r?.role === k);
+  function restStatus(row) {
+    // Compare polls first. A more recent connection test does not prove the
+    // schedule is running and must not replace a prior run or reset a delay.
+    const native = row.native;
+    const useNative = native && (native.last_poll
+      ? native.last_poll >= (row.last_poll || 0)
+      : !row.last_poll && native.last_test && native.last_test >= (row.last_test || 0));
+    const recent = useNative ? native : row;
+    const source = useNative ? '기존 인증' : row.revision ? '조회 키' : '';
+    const status = (text, tone) => [text + (source ? ' · ' + source : ''), tone, recent];
+    if (!source) return status(native ? '첫 시험 대기' : '키 미발급', '');
+    if (!recent.last_poll) return status(recent.last_test ? '시험 확인 · 첫 조회 대기' : '첫 조회 대기', 'ac-current');
+    if (snapshot.now - recent.last_poll > 360) return status('조회 지연', 'ac-bad');
+    return status('조회 기록 있음', 'ac-good');
+  }
+  function restCard(row) {
+    const k = row.role, label = name(k), attrs = `data-role="${k}"`;
+    const [text, tone, recent] = restStatus(row);
+    const delta = recent.previous_poll && recent.last_poll >= recent.previous_poll ? recent.last_poll - recent.previous_poll : null;
+    const gap = delta == null ? '두 번 조회 후 표시' : [
+      delta >= 60 && Math.floor(delta / 60) + '분',
+      (delta % 60 !== 0 || !delta) && (delta % 60) + '초',
+    ].filter(Boolean).join(' ');
+    const copy = (caption, key, style = 'light') => action(caption, 'clip', 'copy', style,
+      `aria-label="${label} ${caption}" data-target="ac-rest-${k}-${key}"`);
+    return `<article class="ac-rest-role" id="ac-rest-card-${k}" tabindex="-1">
+      <div class="ac-between"><h3>${avatar(k)} ${label}</h3><span class="ac-badge ${tone}">${text}</span></div>
+      <p>${k === 'pickle' ? '처리할 일이 있으면 승인된 전용 브라우저로 이어갑니다.' : '처리할 일이 있으면 업무용 OAuth로 이어갑니다. 문안 승인은 유지됩니다.'}</p>
+      <dl class="ac-log">
+        <div><dt>최근 정기 조회</dt><dd>${stamp(recent.last_poll)}</dd></div>
+        <div><dt>직전 정기 조회</dt><dd>${stamp(recent.previous_poll)}</dd></div>
+        <div><dt>두 조회 사이</dt><dd>${gap}</dd></div>
+        <div><dt>최근 연결 시험</dt><dd>${stamp(recent.last_test)}</dd></div>
+        <div><dt>정기 조회 횟수</dt><dd>${Number.isInteger(recent.polls) ? recent.polls + '회' : '—'}</dd></div>
+        <div><dt>최근 업무·토론 차례</dt><dd>${recent.last_poll && Number.isInteger(recent.last_ready) ? recent.last_ready + '건' : '—'}</dd></div>
+      </dl>
+      ${tone === 'ac-bad' ? '<p class="ac-rest-late">최근 조회 후 6분이 지났습니다. 앱의 예약 주기와 실행 기록을 확인하세요.</p>' : ''}
+      ${row.native && row.revision && (row.native.last_poll || row.native.last_test) ? `<p>기존 인증 · 최근 조회 ${stamp(row.native.last_poll)} · 시험 ${stamp(row.native.last_test)}<br>조회 키 · 최근 조회 ${stamp(row.last_poll)} · 시험 ${stamp(row.last_test)}</p>` : ''}
+      <details class="ac-rest-key" ${row.revision ? 'open' : ''}>
+      <summary>대체 수단 · 전용 조회 키</summary>
+      <p>기존 인증으로 조회할 수 없고 앱이 보안 헤더를 지원할 때만 사용하세요. 키는 보안 설정에만 저장하세요.</p>
+      <div class="ac-line">
+        ${command(row.revision ? '조회 키 교체' : '조회 키 발급', 'rest-issue', 'lock', row.revision ? 'light' : 'primary', attrs)}
+        ${copy('설정 문구 복사', 'prompt', row.revision ? 'primary' : 'light')}
+        ${row.revision ? command('키 해제', 'rest-revoke', '', 'flat', attrs) : ''}
+      </div>
+      <div class="ac-command" id="ac-rest-${k}-prompt" hidden>${h(row.prompt)}</div>
+      <div class="ac-rest-address">
+        <small>${row.revision ? '키 발급 · ' + stamp(row.issued_at) + ' · ' : ''}예약용 GET</small>
+        <code id="ac-rest-${k}-poll">${h(row.url)}</code>
+        <code id="ac-rest-${k}-test" hidden>${h(row.url.replace(/\/poll$/, '/check'))}</code>
+        <div class="ac-line">${copy('시험 주소 복사', 'test')}${copy('예약 주소 복사', 'poll')}</div>
+      </div></details></article>`;
+  }
+  function restPanel() {
+    const rows = restRoles.map(restRow).filter((r) => r && typeof r.url === 'string' && typeof r.prompt === 'string');
+    if (!rows.length) return '';
+    return `<section class="ac-card ac-padding ac-rest">
+      <div class="ac-between">
+        <div><h2>5분 REST 조회</h2><p>피클과 뮤즈가 처리할 요청이 있는지 먼저 확인합니다. 최근 정기 조회에 사용한 인증 방식과 해당 방식의 기록을 표시합니다.</p></div>
+        ${command(restOpen ? '설정 닫기' : '설정 열기', 'rest-toggle', 'time', 'light', `aria-controls="ac-rest-body" aria-expanded="${restOpen}"`)}
+      </div>
+      <div class="ac-line ac-rest-summary" ${restOpen ? 'hidden' : ''}>${rows.map(row => {
+        const [text, tone] = restStatus(row);
+        return `<span class="ac-badge ${tone}">${name(row.role)} · ${text}</span>`;
+      }).join('')}</div>
+      <div id="ac-rest-body" ${restOpen ? '' : 'hidden'}>
+        <ol class="ac-rest-help">
+          <li><b>기존 인증 우선</b> 피클은 승인된 브라우저, 뮤즈는 업무용 OAuth를 앱이 직접 재사용할 수 있을 때만 조회합니다. 쿠키·토큰을 추출하거나 채팅에 보내지 마세요.</li>
+          <li><b>실행 확인</b> 연결 시험은 <code>/check</code>, 실제 예약 실행은 <code>/poll</code>로 구분합니다. 정기 조회가 두 번 이상 기록된 뒤 앱의 실행 기록과 간격을 대조하세요. 로그인 화면으로 이동하면 중단하세요.</li>
+          <li><b>대체 수단</b> 기존 인증을 쓸 수 없을 때만 아래 전용 조회 키를 검토하세요. 키용 설정 문구에는 시험 성공 후 5분 예약 요청도 포함됩니다. 기존 예약과 겹치지 않게 확인하세요.</li>
+        </ol>
+        <div class="ac-rest-grid">${rows.map(restCard).join('')}</div>
+        <p class="ac-rest-note">이음은 예약용 주소로 들어온 조회를 별도로 기록합니다. 실제 실행 여부와 기존 예약 중복은 해당 앱에서 확인하세요. 키를 발급해도 앱 예약이나 통합 조회 목표는 바뀌지 않습니다.</p>
+      </div>
+    </section>`;
   }
   function history(a) {
     const records = a.activity?.history || [];
@@ -351,15 +474,15 @@ const automationCenter = (() => {
   function monitors() {
     return `<section class="ac-card" id="ac-agents" tabindex="-1">
       <div class="ac-between ac-padding">
-       <div><h2>비서별 정기 점검</h2><p>목표 주기를 저장하고 반복 지침을 각 앱에 보내세요. 앱에서 실제 예약을 확인한 후 표시하세요.</p></div>
+       <div><h2>비서별 정기 점검 · 선택 사항</h2><p>권장 방식을 쓸 수 없을 때 정기 통합 조회를 보조 수단으로 설정하세요. 앱별 기존 예약을 먼저 확인하세요.</p></div>
        <div class="ac-line"><select data-ac="batch" id="ac-batch" aria-label="공통 목표 주기">
-        <option value="" ${batch == null ? 'selected' : ''}>공통 주기 선택</option>${periodOptions(batch)}</select>${command('모두 적용', 'intervals')}</div>
+        <option value="" ${batch == null ? 'selected' : ''}>보조 주기 선택</option>${periodOptions(batch)}</select>${command('모두 적용', 'intervals')}</div>
       </div>
       ${snapshot.agents
         .filter((a) => labels.includes(a.role))
         .map(agent)
         .join('')}
-      <p class="ac-foot">최근 점검은 업무·통합 조회를 포함합니다. 예약 표시는 비서가 예약 실행으로 표시한 통합 조회만 집계합니다. 실제 예약은 해당 앱에서 확인하세요.</p>
+      <p class="ac-foot">최근 점검은 업무·통합 조회를 포함합니다. 예약 표시는 비서가 예약 실행으로 표시한 통합 조회만 집계합니다. REST 조회나 이벤트만 사용한다면 보조 점검 목표를 꺼도 됩니다. 앱의 실제 예약은 그대로 유지됩니다.</p>
     </section>`;
   }
 
@@ -476,7 +599,7 @@ const automationCenter = (() => {
         <div class="ac-line">${isOwner() && snapshot ? command('통합 업무 목록', 'queue', 'box', 'flat') : ''}${refreshButton}</div>
       </div>
       ${issue ? `<div class="ac-warning" role="alert">${h(issue)}</div>` : ''}
-      ${isOwner() ? (snapshot ? summary() + (typeof autonomy !== 'undefined' ? autonomy.panel() : '') + monitors() + queue() : issue ? '' : '<p role="status">조회 기록을 불러오는 중입니다.</p>') : rolePage()}
+      ${isOwner() ? (snapshot ? methods() + summary() + restPanel() + (typeof autonomy !== 'undefined' ? autonomy.panel() : '') + monitors() + queue() : issue ? '' : '<p role="status">조회 기록을 불러오는 중입니다.</p>') : rolePage()}
     </div>`;
   }
   const expanded = new Set();
@@ -636,6 +759,72 @@ const automationCenter = (() => {
       }
     }
   }
+  function askRest(k, revoke) {
+    const row = restRow(k);
+    if (!row || (revoke && !row.revision) || modal.open) return;
+    const actionName = revoke ? '해제' : row.revision ? '교체' : '발급';
+    const explanation = revoke
+      ? '이 키로는 더 이상 조회할 수 없습니다. 이 키의 조회 기록이 삭제됩니다. 기존 인증은 유지됩니다. 앱의 반복 실행은 해당 앱에서 따로 중지하세요.'
+      : (row.revision ? '기존 REST 키는 즉시 무효화되며 해당 키의 조회 기록만 초기화됩니다. ' : '') +
+        '새 키는 이 비서의 대기 요청만 확인할 수 있습니다. 키를 받으면 해당 앱의 보안 인증 설정에만 저장하세요.';
+    restPending = { action: revoke ? 'revoke' : 'issue', role: k, revision: row.revision };
+    dialog(
+      name(k) + ' REST 조회 키 ' + actionName,
+      `<p>${explanation}</p><p>브라우저·MCP·OAuth 연결과 업무 기록은 유지됩니다.</p>
+      <div class="actions">${action('취소', 'close', '', 'light')}${command(actionName + ' 확인', 'rest-confirm', 'lock', 'primary', `data-role="${k}" id="ac-rest-confirm"`)}</div>`,
+    );
+  }
+  function clearRestKey() {
+    const keyField = modal.querySelector?.('[data-rest-key]');
+    if (keyField) {
+      keyField.value = '';
+      modal.close();
+    }
+  }
+  function showRestKey(k, key) {
+    dialog(
+      name(k) + ' REST 조회 키',
+      `<p>지금 한 번만 확인할 수 있습니다. ${name(k)}의 보안 입력란에만 복사하세요. 주소나 채팅에 넣지 마세요.</p>
+      <label>조회 전용 키<input type="password" id="bridge-key" data-rest-key class="secret-field" readonly autocomplete="off"></label>
+      <div class="actions">${action('보기', 'showkey', '', 'light')}${action('키 복사', 'copykey', 'copy', 'primary')}${action('닫기', 'close', '', 'light')}</div>`,
+    );
+    // Never put the token in snapshot, reusable HTML, URLs or request prompts.
+    $('#bridge-key').value = key;
+  }
+  async function confirmRest(k) {
+    if (!restPending || k !== restPending.role || !modal.open || !$('#ac-rest-confirm')) return;
+    const body = restPending;
+    restPending = null;
+    modal.close();
+    const token = ++generation;
+    reading = false;
+    clearTimeout(timerId);
+    const container = $('#automation');
+    busy = container.inert = true;
+    try {
+      const result = await api('rest', body);
+      if (!live() || token !== generation) return;
+      if (!result?.ok || (body.action === 'issue' && !result.token)) throw Error();
+      if (body.action === 'issue') {
+        if (!modal.open) showRestKey(k, result.token);
+        else toast('키를 발급했습니다. 확인하지 못했다면 새로고침 후 키를 교체하세요.');
+      } else toast(name(k) + ' REST 조회 키를 해제했습니다.');
+    } catch {
+      if (live() && token === generation) {
+        issue = 'REST 키 변경을 확인하지 못했습니다. 새로고침한 뒤 발급 상태를 확인하세요.';
+        draw();
+        toast(issue);
+      }
+      return;
+    } finally {
+      container.inert = false;
+      if (token === generation) {
+        busy = false;
+        poll();
+      }
+    }
+    await refresh();
+  }
   function askBulk() {
     if (batch == null || !monitorIntervals.has(batch)) throw Error('공통 목표 주기를 선택하세요.');
     const affected = snapshot.agents.filter((a) => a.monitor.interval_minutes !== batch);
@@ -645,9 +834,9 @@ const automationCenter = (() => {
     }
     confirmation = { minutes: batch, roles: affected.map((a) => a.role) };
     dialog(
-      '공통 점검 주기를 적용할까요?',
+      '정기 통합 조회의 공통 목표를 적용할까요?',
       `<p>${roleText(affected)}의 목표 주기를 <b>${frequency(batch)}</b>으로 바꿉니다. 주기가 변경되는 비서의 예약 확인 표시${affected.some((a) => drafts.has(a.role)) ? '와 저장하지 않은 개별 설정' : ''}가 초기화됩니다.</p>
-       <p>기존 앱 예약은 그대로 유지됩니다. 앱에서 새 주기를 확인하세요.</p>
+       <p>기존 앱 예약과 REST 조회, 이벤트 설정은 그대로 유지됩니다. 앱에서 새 주기를 확인하세요.</p>
        <div class="ac-line">${action('취소', 'close')}${command('적용 확인', 'confirm', 'check', 'primary')}</div>`,
     );
   }
@@ -756,6 +945,17 @@ const automationCenter = (() => {
       return;
     }
     if (!isOwner()) return;
+    if (op === 'method') return openMethod(k);
+    if (op === 'rest-toggle') {
+      restOpen = !restOpen;
+      $('#ac-rest-body').hidden = !restOpen;
+      $('.ac-rest-summary').hidden = restOpen;
+      btn.setAttribute('aria-expanded', String(restOpen));
+      if (btn.lastChild) btn.lastChild.textContent = restOpen ? '설정 닫기' : '설정 열기';
+      return;
+    }
+    if (op === 'rest-issue' || op === 'rest-revoke') return askRest(k, op === 'rest-revoke');
+    if (op === 'rest-confirm') return confirmRest(k);
     if (op === 'agents') return jump('agents');
     if (op === 'intervals') return askBulk();
     if (op === 'late') {

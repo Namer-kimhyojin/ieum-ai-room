@@ -447,6 +447,12 @@ function createMuseOAuth(work) {
       ...match(),
     );
     if (!grant) return museChallenge(req);
+    if (work && req.method === 'GET' && req.headers.has('x-ieum-poll')) {
+      const mode=req.headers.get('x-ieum-poll');
+      ensure(mode==='check'||mode==='poll',400);
+      return restNative(db,grant.owner,'muse',mode==='poll',
+        `SELECT 1 FROM ${grantTable}`+where+' AND owner=?',()=>[...match(),grant.owner]);
+    }
     if (req.method !== 'POST') return json({ error: 'POST only' }, 405, { Allow: 'POST' });
     const msg = await museBody(req, true, work ? 524288 : 16384);
     if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return oauthInvalid();

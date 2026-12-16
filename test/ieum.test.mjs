@@ -1023,6 +1023,13 @@ test('owner connection cards and each role browser display matching instructions
       assert.ok(html.includes(skill.version) && html.includes(skill.revision));
     }
     assert.equal((agent.html().match(/class="role-skill"/g) || []).length, 1);
+    const message = JSON.parse(fs.readFileSync('ui/prompts.json','utf8'))[role].recommended;
+    const decode = s=>s.replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+    const getCopy = html => decode(html.split('id="instructions-' + role + '">')[1].split('</div>')[0]);
+    const setupText = getCopy(owner.html());
+    assert.ok(setupText.startsWith(message + '\n\n') && setupText.endsWith(skill.instructions));
+    assert.equal(getCopy(agent.html()),skill.instructions);
+    assert.equal(setupText.split(message).length,2);
     assert.ok(!agent.rpc.some((p) => p.name === 'ieum_next'));
   }
 });
@@ -1488,6 +1495,7 @@ test('Public navigation, role copy targets and the downloaded manual stay in syn
     assert.equal(new Set(ids).size, ids.length);
     for (const ref of text.matchAll(/data-target="([^"]+)"/g)) assert.ok(ids.includes(ref[1]), ref[1]);
     for (const key of [
+      'recommended',
       'workMcp',
       'scheduleMcp',
       'checkMcp',

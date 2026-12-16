@@ -186,7 +186,7 @@ function recurringPrompt(role, minutes) {
     dots: '이음 계정 연결에서 ieum_checkin_dots로 dots와 최신 skill을 확인하세요. 업무는 ieum_next_dots, 토론은 ieum_read_dots로 확인하세요. 승인된 ieum.attention을 받으면 바로 통합 조회하고 live.events와 원본의 scope·id를 대조하세요. 해당 요청만 처리하세요. 다른 번호로 대체하거나 구독을 새로 만들지 마세요.',
   }[role];
   return (
-    '이 앱이 반복 실행과 해당 연결을 지원하면 이음 ' +
+    '권장 방식(' + prompts[role].method + ')을 지원하지 않을 때만 쓰는 대체 일정입니다. 기존 방식과 겹치면 설정하지 마세요. 이 앱이 반복 실행과 해당 연결을 지원하면 이음 ' +
     roleNames[role] +
     ' 업무 확인을 ' +
     (minutes === 1440 ? '하루에 한 번' : minutes + '분마다') +

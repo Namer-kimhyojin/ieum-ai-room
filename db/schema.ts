@@ -444,3 +444,21 @@ export const claudeDelivery = sqliteTable('ieum_claude_delivery',{
   batch:text('batch').notNull(),attempts:integer('attempts').notNull(),due:integer('due'),
   status:text('status').notNull(),updated:integer('updated').notNull(),
 },t=>[primaryKey({columns:[t.owner,t.event]}),index('ieum_claude_recent').on(t.owner,t.updated)]);
+
+// Poll credentials are separate from browser, MCP and OAuth grants. The
+// plaintext credential only leaves the server on successful owner issuance.
+export const restPoll = sqliteTable('ieum_rest_poll',{
+  owner:text('owner').notNull(), role:text('role').notNull(),
+  digest:text('digest').notNull(), revision:text('revision').notNull(),
+  issued:integer('issued_at').notNull(), test:integer('last_test'),
+  last:integer('last_poll'), previous:integer('previous_poll'),
+  polls:integer('polls').notNull().default(0), ready:integer('last_ready'),
+},t=>[primaryKey({columns:[t.owner,t.role]}),uniqueIndex('ieum_rest_credential').on(t.digest)]);
+
+// Previously approved transports keep their own timing evidence; no credential
+// is cloned into this table. Access is checked against the original grant.
+export const nativePoll = sqliteTable('ieum_rest_native',{
+  owner:text('owner').notNull(), role:text('role').notNull(), test:integer('last_test'),
+  last:integer('last_poll'), previous:integer('previous_poll'),
+  polls:integer('polls').notNull().default(0), ready:integer('last_ready'),
+},t=>[primaryKey({columns:[t.owner,t.role]})]);

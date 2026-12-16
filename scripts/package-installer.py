@@ -20,6 +20,7 @@ FILES = (
     'worker/thread.js','worker/mcp-events.js',
     'test/live.test.mjs','test/live-ui.test.mjs','test/pulse.test.mjs','test/thread.test.mjs','test/mcp-events.test.mjs',
     'test/duet-auto.test.mjs','test/debate-parallel.test.mjs','test/guidance.test.mjs',
+    'worker/rest-poll.js','test/rest-poll.test.mjs','test/rest-native.test.mjs','test/rest-ui.test.mjs',
     'worker/automation.js','worker/automation-queue.js','ui/automation.js','ui/automation.css',
     'test/automation-integrated.test.mjs','test/automation-wiring.test.mjs','test/automation-ui.test.mjs','test/automation-queue.test.mjs',
     'ui/debate-report.js','ui/debate-report.css','ui/debate-sources.css','test/debate-report.test.mjs',
@@ -54,7 +55,7 @@ SKILL_FILES = ('SKILL.md', 'agents/openai.yaml', 'scripts/install.py', 'scripts/
                'references/native.md')
 PRIVATE = re.compile(
     rb'https://[a-z0-9.-]+\.chatgpt(?:-team)?\.site|appgprj_[a-z0-9_-]{12,}|'
-    rb'(?:ghp_|sk-|ieum_|ia_|imwa_)[a-z0-9]{36,}|BEGIN [^\n]*?PRIVATE KEY-----|'
+    rb'(?:ghp_|sk-|ieum_|irp_|ia_|imwa_)[a-z0-9]{36,}|BEGIN [^\n]*?PRIVATE KEY-----|'
     rb'(?:GOCSPX-|ya29\.|1//)[a-zA-Z0-9._-]{16,}|\d{8,}-[a-z0-9_-]+\.apps\.googleusercontent\.com',
     re.I,
 )

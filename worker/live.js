@@ -5,7 +5,7 @@ async function liveMode(db, owner) {
   const m = await first(db, 'SELECT mode,until_at AS until FROM ieum_live WHERE owner=?', owner);
   return m && (!m.until || m.until > stamp()) ? m : { mode: 'normal', until: null };
 }
-async function liveSources(db, owner) {
+async function liveSources(db, owner, targetRole = null) {
   // Avoid loading the full transcript, job results and file contents into a
   // background task, even when one of those documents is particularly large.
   const [jobs, debates, jobFiles, shared, mentions] = await Promise.all([
@@ -49,6 +49,7 @@ async function liveSources(db, owner) {
   ]);
   const next = [];
   function add(role, scope, id, kind, ref = null, phase = 0, at = 0) {
+    if (targetRole && targetRole !== role) return;
     if (!roles.includes(role) && role !== 'owner') return;
     next.push({ role, scope, id, kind, ref, phase, at: at || stamp() });
   }

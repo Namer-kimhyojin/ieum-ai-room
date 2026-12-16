@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 KIND = 'ieum-personal/v1'
-VERSION = '1.8.0'
+VERSION = '1.9.0'
 ROLES = ('pickle', 'duet', 'muse', 'dots')
 SOURCE_SHA256 = '__SOURCE_SHA256__'
 HOME = Path(__file__).resolve().parents[1]
@@ -61,7 +61,7 @@ def source():
         check(SAFE_NAME.fullmatch(name) and not path.is_absolute() and '..' not in path.parts
               and '.git' not in path.parts and path.as_posix() == name and isinstance(body, str),
               'Invalid application source')
-    check({'worker/index.js', 'scripts/build.mjs', 'worker/oauth.js', 'scripts/materials.py',
+    check({'worker/index.js', 'worker/rest-poll.js', 'scripts/build.mjs', 'worker/oauth.js', 'scripts/materials.py',
            'worker/coordination.js', 'test/coordination.test.mjs',
            'worker/live.js','worker/recovery.js','worker/guidance.js','worker/mcp-events.js','worker/thread.js',
            'ui/automation.js','ui/live.js','ui/pulse.js','test/automation-recovery.test.mjs','test/guidance.test.mjs',
@@ -74,7 +74,7 @@ def source():
           'Application template incomplete')
     check(json.loads(tree['package.json'])['version'] == VERSION, 'Unexpected installation package version')
     check({'drizzle/0010_shared_files.sql', 'drizzle/0011_project_revisions.sql',
-           'drizzle/0018_live_collaboration.sql','drizzle/0019_guidance_delivery.sql','drizzle/0020_automation_windows.sql','drizzle/0021_autonomy.sql'}.issubset(tree)
+           'drizzle/0018_live_collaboration.sql','drizzle/0019_guidance_delivery.sql','drizzle/0020_automation_windows.sql','drizzle/0021_autonomy.sql','drizzle/0022_rest_poll.sql','drizzle/0023_rest_native.sql'}.issubset(tree)
           and len([x for x in tree if x.endswith('.sql')]) >= 12,
           'Missing schema migrations')
     return tree, hashlib.sha256(raw).hexdigest()

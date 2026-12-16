@@ -336,19 +336,37 @@ function mcpSetup(k) {
       k +
       '">' +
       names[k] +
-      ' 설정과 예약 문구 보기</a></div>',
+      ' 설정과 권장 문구 보기</a></div>',
   );
+}
+function recommendedSetup(k, area) {
+  const p = PROMPTS[k];
+  if (!p?.recommended || !p.method) return '';
+  const id = 'recommend-' + area + '-' + k;
+  const setup = k === 'dots' ? '/room#live' : '/room#automation';
+  const label = k === 'dots' ? '닷츠 이벤트 구독' : k === 'duet' ? '듀엣 호출 연결' : '5분 REST 조회 설정';
+  const heading = area === 'schedule' ? avatar(k) + names[k] : '권장 방식';
+  return `<section class="method-choice">
+    <h3>${heading} · ${h(p.method)}</h3>
+    <p>${h(p.support || '')}</p>
+    <div class="actions">
+      ${action('권장 문구 복사', 'clip', 'copy', 'light', `aria-label="${names[k]} 권장 문구 복사" data-target="${id}"`)}
+      <a class="inline-link" href="${setup}">${label} →</a>
+    </div>
+    <div class="prose" id="${id}" hidden>${h(p.recommended)}</div>
+  </section>`;
 }
 function planSetup(k) {
   const p = PROMPTS[k];
   const muse = k === 'muse';
   dialog(
     names[k] + ' 협업 설정',
-    '<div class="mcp-body"><p>필요한 문구만 복사하세요. 한 건 실행은 결과를 저장할 수 있습니다. 반복 실행 문구는 앱에 일정 등록을 요청합니다.</p><p>' +
+    '<div class="mcp-body"><p>처음에는 ‘지침 전문 → 지침 복사’ 한 번으로 시작하세요. 아래 문구는 필요한 부분만 따로 요청할 때 사용합니다. 기존 예약과 중복되지 않게 확인하고 인증 정보는 앱의 보안 입력란에만 넣으세요. 한 건 실행은 결과를 저장할 수 있습니다.</p><p>' +
       (muse
         ? '‘이음 뮤즈 업무’로 연결하세요. 뮤즈는 배정된 업무만 조회하고 문안마다 본인 승인 후 제출합니다. 일반 업무는 [업무 번호]를 실제 번호로 바꿔 요청하세요. 예약과 ‘다음 업무’에서는 제외됩니다.'
         : h(p.setupMcp)) +
       '</p>' +
+      recommendedSetup(k, 'plan') +
       [
         ...(muse
           ? [
@@ -359,7 +377,7 @@ function planSetup(k) {
         ['기본 업무 지침', p.workMcp],
         ...(muse ? [[GUIDE.roleLabels.runManual, p.runManual]] : []),
         [k === 'dots' ? '한 건 검토 및 제출' : '한 건 실행 · 실제 업무 처리', p.runAccount || p.runOnce],
-        ['매일 반복 실행 설정 · 선택 사항', p.scheduleMcp],
+        ['대안 · 매일 반복 실행 설정', p.scheduleMcp],
       ]
         .map(
           ([label, txt], i) =>
@@ -377,7 +395,7 @@ function planSetup(k) {
         .join('') +
       (k === 'dots' ? '<a href="/guide#dots" class="inline-link">키 또는 브라우저용 문구 보기</a>' : '') +
       (muse ? '<a href="/guide#muse" class="inline-link">뮤즈 업무 연결과 다른 연결 방식 보기</a>' : '') +
-      '<p>기존 예약과 중복되지 않게 앱의 예약 목록에서 저장 여부와 다음 실행 시각을 확인하세요. <a class="inline-link" href="/guide#schedule">예약 예시 보기</a></p></div>',
+      '<p>권장 방식이 지원되지 않을 때만 반복 실행을 요청하고 해당 앱에서 예약을 확인하세요. <a class="inline-link" href="/guide#schedule">비서별 권장 방식과 대안 보기</a></p></div>',
   );
 }
 // Keep an unfinished document in this tab only. A different login must
@@ -656,6 +674,11 @@ function changedSkills(before, after) {
 function roleSkill(k, skill) {
   if (DEMO || !skill || skill.role !== k || !labels.includes(k)) return '';
   const panel = 'skill-' + k;
+  // Only a deliberate owner copy combines enrollment and the role manual.
+  const setup = isOwner() && PROMPTS[k]?.recommended;
+  const full = setup
+    ? setup + '\n\n아래는 앞으로 적용할 업무 지침입니다. 위 설정 요청은 다시 실행하지 마세요. 최초 설정 중에는 업무를 처리하지 마세요.\n\n' + skill.name + ' · ' + skill.version + ' · ' + skill.revision + '\n' + skill.instructions
+    : skill.instructions;
   return `<details class="role-skill" data-panel="${panel}" id="${panel}" ${expandedPanels.has(panel) ? 'open' : ''}>
     <summary>
       <span class="skill-caption"><b>${names[k]} · ${h(skill.name)}</b><span>버전 ${h(skill.version)}</span></span>
@@ -663,10 +686,12 @@ function roleSkill(k, skill) {
       <span class="skill-disclosure">지침 전문</span>
     </summary>
     <div class="skill-full">
+      ${setup ? `<div class="setup-notice"><strong>한 번 보내기 · ${h(PROMPTS[k].method)}</strong>
+        <p>‘지침 복사’에 초기 설정 요청과 업무 지침이 함께 들어갑니다. 연결된 ${names[k]} 대화에 한 번만 보내세요. 앱에서 지원하면 예약이나 구독이 등록될 수 있습니다. 본인 승인이 필요한 항목은 앱에서 확인하세요.</p></div>` : ''}
       <div class="row"><small>개정 ${h(skill.revision)}</small>
         ${action('지침 복사', 'copy', 'copy', 'light', 'data-target="instructions-' + k + '"')}
       </div>
-      <div class="prose" tabindex="0" id="instructions-${k}">${h(skill.instructions)}</div>
+      <div class="prose" tabindex="0" id="instructions-${k}">${h(full)}</div>
       <div class="skill-download"><a class="inline-link" href="/skills/ieum-${k}.zip" download>${names[k]} 스킬 받기 · ZIP</a>
         <small>이음에서는 별도 설치 없이 불러옵니다.</small></div>
     </div>
@@ -911,7 +936,7 @@ function flowNextStep(j) {
       : '원문과 전달받은 검토 자료를 확인한 뒤 결과를 작성하세요.';
   if (!canPost())
     return complete(j) ? '내 결과를 제출했습니다.' : '내 차례가 되면 결과를 작성할 수 있습니다.';
-  return '해당 앱에서 직접 요청하거나 설정한 예약 실행을 확인하세요.';
+  return '해당 앱의 자동화 실행 기록을 확인하거나 한 번 직접 요청하세요.';
 }
 function connectionWarning(a) {
   const token = a?.muse_oauth_work || a?.oauth;
@@ -1070,7 +1095,7 @@ function reportRequest(j) {
   return `<div class="report-request">
     <small>${requested
       ? '피클이 ‘다음 업무’를 조회할 때 취합 요청을 볼 수 있습니다. 취소해도 결과는 유지됩니다.'
-      : '요청하면 이 건을 피클의 ‘다음 업무’에 넣습니다. 피클을 직접 실행하거나 설정한 예약을 확인하세요.'}</small>
+      : '요청하면 이 건을 피클의 ‘다음 업무’에 넣습니다. 피클의 REST 조회 기록을 확인하거나 직접 요청하세요.'}</small>
     ${action(requested ? '취합 요청 취소' : '피클에 취합 요청', 'reportrequest', requested ? null : 'pickle', requested ? 'light' : 'primary', `data-id="${j.id}" data-value="${requested ? 'no' : 'yes'}"`)}
   </div>`;
 }
@@ -1338,7 +1363,7 @@ function duetInstructions() {
  <div class="actions">${action('주소 복사', 'copy', 'copy', 'primary', 'data-target="duet-url"')}${claudeSettings()}</div>
  <ol><li>인증은 <b>OAuth</b>, 클라이언트는 <b>Claude의 OAuth 클라이언트(CIMD)</b>를 선택하세요. OAuth 2.1 연결에는 별도 키가 필요 없습니다.</li>
  <li>같은 ChatGPT 계정으로 이음에 로그인하고 대상이 <b>Claude · 듀엣</b>인지 확인한 뒤 ‘듀엣 연결 승인’을 누르세요.</li>
- <li>연결 확인 문구를 듀엣에 보내고 이음에서 최근 호출 시각을 확인하세요. 반복 실행은 Claude에서 따로 설정합니다.</li></ol></div>`;
+ <li>연결 확인 문구를 듀엣에 보내고 이음에서 최근 호출 시각을 확인하세요. 자동 실행은 Claude Code 루틴의 API 트리거를 별도로 연결할 수 있습니다.</li></ol></div>`;
 }
 function oauthExpiry(o) {
   if (!o?.authorized_at) return '';
@@ -1486,7 +1511,7 @@ function monitorPanel(k, monitor) {
     : '꺼짐';
   const prompt = 'monitor-prompt-' + k;
   return `<details class="monitor-panel" data-panel="${panel}" ${expandedPanels.has(panel) ? 'open' : ''}>
-    <summary>정기 점검 <span>${status}</span>${monitor.overdue ? '<strong>조회 지연</strong>' : ''}</summary>
+    <summary>정기 점검 · 대안 <span>${status}</span>${monitor.overdue ? '<strong>조회 지연</strong>' : ''}</summary>
     <dl>
       <dt>최근 업무·통합 조회</dt><dd>${monitor.last_check ? time(monitor.last_check) : '기록 없음'}</dd>
       ${minutes ? '<dt>다음 점검 목표</dt><dd>' + (monitor.next_check ? time(monitor.next_check) : '첫 조회 대기') + '</dd>' : ''}
@@ -1497,7 +1522,7 @@ function monitorPanel(k, monitor) {
         ${[...monitorIntervals].map(([n, label]) => '<option value="' + n + '"' + (n === draft.interval_minutes ? ' selected' : '') + '>' + label + '</option>').join('')}
       </select></label>
       <label class="choice"><input type="checkbox" name="external_confirmed"${draft.external_confirmed ? ' checked' : ''}${draft.interval_minutes ? '' : ' disabled'}>앱 예약 목록에서 직접 확인함</label>
-      <p>이음의 점검 목표만 저장합니다. 앱 예약의 등록·변경·취소는 해당 앱에서 진행하세요. ‘끔’으로 바꿔도 기존 예약은 유지됩니다.</p>
+      <p>권장 방식을 쓸 수 없을 때 정기 통합 조회를 사용하세요. 여기서는 점검 목표만 저장합니다. REST 조회와 이벤트는 별도입니다. ‘끔’으로 바꿔도 앱 예약은 유지됩니다.</p>
       <div class="actions">
         <span class="monitor-command"${minutes && monitor.prompt && minutes === draft.interval_minutes ? '' : ' hidden'}>
           <span id="${prompt}" hidden>${h(monitor.prompt)}</span>
@@ -1588,7 +1613,7 @@ function agentCard(k) {
     : '';
   const allOff =
     a?.connected && a?.mcp_issued
-      ? action('브라우저와 키 함께 해제', 'revoke', null, 'flat remove-both', opts)
+      ? action(['pickle','muse'].includes(k) ? '브라우저와 MCP 키 함께 해제' : '브라우저와 키 함께 해제', 'revoke', null, 'flat remove-both', opts)
       : '';
   const more =
     k === 'duet'
@@ -1602,7 +1627,11 @@ function agentCard(k) {
             `<details data-panel="extra-muse" ${expandedPanels.has('extra-muse') || pair ? 'open' : ''}><summary>기존 custom.ieum 키 및 브라우저 관리</summary>${key}${browser}${allOff}</details>
             <details data-panel="trial-muse" ${expandedPanels.has('trial-muse') ? 'open' : ''}><summary>뮤즈 OAuth 시험 · 상태 조회 전용${a?.muse_oauth_trial?.last_tool_call ? ' · 호출 확인' : a?.muse_oauth_trial?.authorized_at ? ' · 승인됨' : ''}</summary>${museTrialConnection(a?.muse_oauth_trial)}</details>`
           : browser + key + allOff;
-  return `<article class="pair-card panel" id="agent-${k}">${heading}${roleSkill(k, state.skills?.[k])}${account}${more}${pairBox(k, pair)}${monitorPanel(k, a?.monitor)}</article>`;
+  const method = PROMPTS[k]?.method;
+  const recommended = method
+    ? `<p class="account-hint">권장 방식 · <a class="inline-link" href="${dots ? '/room#live' : '/room#automation'}">${h(method)} 설정</a>${['pickle', 'muse'].includes(k) ? '에서 기존 인증을 지원하지 않는 경우에만 조회 키를 관리하세요.' : ''}</p>`
+    : '';
+  return `<article class="pair-card panel" id="agent-${k}">${heading}${roleSkill(k, state.skills?.[k])}${account}${more}${recommended}${pairBox(k, pair)}${monitorPanel(k, a?.monitor)}</article>`;
 }
 const expandedPanels = new Set();
 document.addEventListener(
@@ -1622,7 +1651,7 @@ function agents() {
   const order = labels;
   return `<section class="manage">
     <div class="row manage-title"><h1>연결 관리</h1><span class="pair-count">${verified} / 4 ${state.agents.every((a) => a.connected) ? '연결됨' : '연결 확인'}</span></div>
-    <p class="manage-intro">피클은 전용 브라우저, 듀엣은 Claude OAuth, 뮤즈는 업무용 OAuth, 닷츠는 ChatGPT 계정으로 연결하세요. <b>협업 설정</b>에서 앱별 문구를 복사할 수 있습니다. 연결 기록은 예약 실행 여부를 보여 주지 않습니다. <a class="inline-link" href="/guide#schedule">예약 실행 안내</a></p>
+    <p class="manage-intro">피클은 전용 브라우저, 듀엣은 Claude OAuth, 뮤즈는 업무용 OAuth, 닷츠는 ChatGPT 계정으로 연결하세요. 업무 연결 후 <b>지침 전문 → 지침 복사</b>를 눌러 해당 비서에게 한 번만 보내세요. 같은 설정을 반복하지 마세요. <a class="inline-link" href="/guide#schedule">비서별 권장 방식</a></p>
     ${state.skills ? '<p class="manage-skills">이음은 각 비서의 업무함에 최신 지침을 자동으로 표시합니다. 아래에서 지침과 버전을 확인하세요. 앱이 지침을 읽고 실행했는지는 해당 앱의 기록에서 확인하세요.</p>' : ''}
     <nav class="role-overview" aria-label="비서별 연결 상태">${order
       .map((k) => {
@@ -1655,7 +1684,7 @@ function agents() {
         );
       })
       .join('')}</nav>
-    <div class="manage-automation"><span>네 비서의 업무와 토론, 조회 지연을 한곳에서 확인하세요.</span>${action('자동화 관리센터', 'automation', 'time', 'light')}</div>
+    <div class="manage-automation"><span><b>비서별 권장 방식</b>에서 피클·뮤즈의 5분 REST 조회, 듀엣의 API 트리거와 닷츠의 MCP Events를 확인하세요.</span>${action('자동화 관리센터', 'automation', 'time', 'light')}</div>
     <div class="manage-meta"><span role="status">${approvals ? '승인 요청 ' + approvals + '건 · 역할과 확인 번호를 대조하세요.' : '승인된 연결과 최근 도구 사용 기록을 표시합니다.'}</span><span>한국 시간 · 자동 새로고침</span></div>
     ${productionPilot.panel()}
     <div class="agent-grid">${order.map(agentCard).join('')}</div>
@@ -1825,7 +1854,7 @@ function recommendAssignment(f = $('#new'), live = false) {
 function flowSetup(handoff) {
   const modeNote = handoff
     ? '피클에 보낼 요청문만 만듭니다. 요청문을 전달하고 피클이 등록해야 순차 협업에 들어갑니다.'
-    : '저장하면 ‘다음 업무’에 포함됩니다. 해당 앱에 직접 요청하거나 앱에서 예약을 설정하세요.';
+    : '저장하면 ‘다음 업무’에 포함됩니다. 해당 앱의 자동화 설정을 확인하거나 직접 요청하세요.';
   return `<section class="flow-setup">
     <label class="choice"><input type="checkbox" name="workflow" value="sequential" aria-controls="flow-options">
       <b>순차 협업</b><small>담당 순서에 따라 한 단계씩</small></label>
@@ -1873,7 +1902,7 @@ function createDialog(handoff = false) {
         : handoff
           ? '피클 대화에 요청문을 보내면 피클이 업무를 등록합니다. 선택한 담당은 같은 원문을 각자 검토합니다.'
           : role === 'pickle'
-            ? '선택한 담당이 원문을 각자 검토합니다. 담당자가 직접 실행하거나 앱에서 예약할 수 있습니다. 모두 제출하면 취합본이 만들어집니다.'
+            ? '선택한 담당이 원문을 각자 검토합니다. 비서별 권장 방식을 설정하거나 직접 요청하세요. 모두 제출하면 취합본이 만들어집니다.'
             : '일반 업무로 저장합니다. 담당자가 업무함에서 직접 열어야 합니다. ‘다음 업무’에 포함하려면 순차 협업을 선택하세요.') +
       '</p>' +
       (DEMO ? '' : '<p class="file-advice">업무 번호가 생기면 해당 업무의 ‘공동 자료실’에서 파일을 추가하고 공유할 담당을 선택하세요.</p>') +
@@ -1972,7 +2001,7 @@ function flowDialog(type) {
     issue:
       '현재 단계를 멈추고 문제를 기록합니다. 처음 두 번은 5분, 15분 뒤 담당자가 다음 업무를 조회할 때 다시 열립니다. 세 번째부터는 관리자나 피클이 직접 다시 열어야 합니다.',
     retry:
-      '현재 단계를 다시 조회할 수 있도록 합니다. 해당 앱에서 직접 요청하거나 다음 예약 실행을 확인하세요.',
+      '현재 단계를 다시 조회할 수 있도록 합니다. 해당 앱의 다음 실행을 확인하거나 한 번 직접 요청하세요.',
   }[type];
   dialog(
     type === 'return' ? '이전 단계로 반려' : submit,
@@ -2423,6 +2452,7 @@ async function click(btn) {
       try {
         await navigator.clipboard.writeText($('#' + target).textContent);
         if (modal.open) btn.textContent = '복사됨';
+        else if (isOwner() && target?.startsWith('instructions-')) toast('초기 설정 요청과 지침 전문을 복사했습니다. 해당 비서에게 한 번만 보내세요.');
         else if (target === 'summary' && job()?.flow)
           toast('최종 보고를 복사했습니다. 피클 대화에 직접 붙여 넣으세요.');
         else toast('복사했습니다.');
@@ -2434,9 +2464,11 @@ async function click(btn) {
       break;
     case 'revoke':
       dialog(
-        names[v] + ' 브라우저와 키 함께 해제',
-        '<p>브라우저 연결, 외부 MCP 키, 대기 중인 요청과 미사용 코드를 모두 해제합니다. ChatGPT 계정 연결, OAuth와 저장된 결과는 유지됩니다.</p><div class="actions">' +
-          action('브라우저와 키 해제', 'confirm', null, 'primary', 'data-value="' + v + '"') +
+        names[v] + ' 브라우저와 MCP 키 함께 해제',
+        '<p>브라우저 연결, 외부 MCP 키, 대기 중인 요청과 미사용 코드를 모두 해제합니다. ChatGPT 계정 연결, OAuth와 저장된 결과는 유지됩니다.</p>' +
+          (['pickle','muse'].includes(v) ? '<p>REST 조회 키도 유지됩니다. 해제하려면 자동화 관리센터의 5분 REST 조회에서 키를 해제하세요.</p>' : '') +
+          '<div class="actions">' +
+          action('브라우저와 MCP 키 해제', 'confirm', null, 'primary', 'data-value="' + v + '"') +
           '</div>',
       );
       break;
@@ -2472,7 +2504,11 @@ async function click(btn) {
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-action]');
-  if (!b || b.disabled) return;
+  if (!b) {
+    if (modal.open && e.target.closest('dialog .method-choice a')) modal.close();
+    return;
+  }
+  if (b.disabled) return;
   b.disabled = true;
   try {
     await click(b);
@@ -2537,6 +2573,8 @@ document.addEventListener('change', (e) => {
 modal.addEventListener('close', () => {
   if (modal.open) return;
   fileRoom = null;
+  const keyField = modal.querySelector?.('[data-rest-key]');
+  if (keyField) keyField.value = '';
   modal.replaceChildren();
 });
 function makeHandoff(title, source, roles, id, options = {}) {
@@ -2635,7 +2673,7 @@ document.addEventListener('submit', async (e) => {
         f.hidden = true;
         f.insertAdjacentHTML(
           'afterend',
-          `<section id="handoff-preview"><p>요청문을 복사해서 피클 대화에 붙여 넣으세요. 피클이 등록하면 업무함에 표시됩니다.</p><div id="handoff-text" class="prose">${h(text)}</div><p>피클이 알려 준 업무 번호를 확인하세요. 각 앱에 직접 요청하거나 앱별 반복 일정을 설정하세요.</p><div class="actions">${action('수정', 'revise', null, 'light')}${action('요청문 복사', 'clip', 'copy', 'primary', 'data-target="handoff-text"')}</div></section>`,
+          `<section id="handoff-preview"><p>요청문을 복사해서 피클 대화에 붙여 넣으세요. 피클이 등록하면 업무함에 표시됩니다.</p><div id="handoff-text" class="prose">${h(text)}</div><p>피클이 알려 준 업무 번호를 확인하세요. 자동화 관리센터의 ‘비서별 권장 방식’을 확인하거나 각 앱에 직접 요청하세요.</p><div class="actions">${action('수정', 'revise', null, 'light')}${action('요청문 복사', 'clip', 'copy', 'primary', 'data-target="handoff-text"')}</div></section>`,
         );
         $('#handoff-preview .primary').focus();
         return;
@@ -2773,7 +2811,7 @@ function guideLinks(prefix = '') {
     ['production', '문서 제작'],
     ['connect', '앱별 연결'],
     ['workflow', '업무 방식'],
-    ['schedule', '예약 실행'],
+    ['schedule', '비서별 권장 방식'],
     ['help', '문제 해결'],
     ['download', personalSite ? '사용 스킬·안내서' : '설치·사용 스킬'],
   ];
@@ -2813,7 +2851,7 @@ function skillDownloads(home = false) {
     ${home ? '' : `<section class="role-downloads"><h2>역할별 스킬 받기 · 선택 사항</h2>
       <p>이음은 비서가 업무함을 열면 해당 역할의 지침을 불러옵니다. 앱에 따로 설치하려면 해당 역할의 ZIP을 받으세요.</p>
       <div class="skill-actions">${labels.map((k) => '<a class="secondary" href="/skills/ieum-' + k + '.zip" download>' + names[k] + ' · ZIP</a>').join('')}</div></section>`}
-    <div class="skill-limits">${icon('lock')}<span>비공개 사이트에서는 외부 앱의 접속이 제한될 수 있습니다. 앱별 연결 승인과 예약은 각 앱에서 따로 설정하세요.</span></div>
+    <div class="skill-limits">${icon('lock')}<span>비공개 사이트에서는 외부 앱의 접속이 제한될 수 있습니다. 업무 연결과 자동 실행은 각 앱에서 따로 확인하세요.</span></div>
   </section>`;
 }
 function guidePage() {
@@ -2822,7 +2860,7 @@ function guidePage() {
  <div class="guide-head"><div><h1>이음 사용 안내</h1><p>앱을 연결하고, 첫 업무를 맡기고, 결과를 확인하는 방법</p></div><a href="/room#agents" class="secondary">연결 관리 열기</a></div>
  ${guideLinks()}
  <section class="start-guide" id="automation"><h2>업무와 토론을 한곳에서 확인하기</h2>
- <p>목표 주기를 저장하면 최근 세 구간의 예약 표시와 실제 조회 기록을 확인할 수 있습니다. 대기 요청을 자동으로 재점검하며, 지연이 계속되면 비서별 ‘복구 문구 복사’로 연결을 확인하세요. ‘반복 지침 복사’로 각 앱에 예약을 요청하고 앱의 예약 목록에서 등록 여부와 다음 실행 시각을 확인하세요. 조회 기록만으로 앱이 자동 실행됐는지 확정할 수 없습니다.</p>
+ <p>업무 연결을 승인한 뒤 <a class="inline-link" href="/room#agents">연결 관리 → 지침 전문 → 지침 복사</a>로 설정 요청과 전체 지침을 해당 비서에게 한 번 보내세요. 자동화 관리센터에서 <a class="inline-link" href="#schedule">비서별 권장 방식</a>을 확인하고 지원하는 기능만 설정하세요. 이음의 조회·전달 기록과 각 앱의 실행 기록을 대조하면 진행이 멈춘 단계를 찾을 수 있습니다.</p>
  <p>연결 관리의 ‘자동 협업 검증 · 문서 제작’은 선택 시험입니다. 건너뛰어도 업무와 토론, 문서 제작을 이용할 수 있습니다.</p>
  <div class="skill-actions"><a href="/room#automation" class="cta">자동화 관리센터 열기</a></div></section>
  <section class="start-guide" id="live"><h2>실시간 협업에서 응답 확인하기</h2>
@@ -2831,7 +2869,7 @@ function guidePage() {
  <div class="skill-actions"><a href="/room#live" class="cta">실시간 협업 열기</a></div></section>
  <section class="start-guide" id="debate"><h2>AI 토론방에서 대안 비교하기</h2>
  <p>‘새 토론’에서 주제와 목표를 입력하고 피클과 함께할 비서를 고르세요. 처음에는 1라운드로 시작해 보세요. 자료는 초대한 비서 모두에게 공유됩니다.</p>
- <p>각 앱에서 토론을 조회하면 해당 비서가 자기 차례에 발언할 수 있습니다. 예약이 없다면 ‘요청 문구 복사’를 눌러 현재 차례인 앱에 전달하세요. ‘토론 보고서 만들기’에서 발언을 골라 Word로 내려받으세요. 진행 중에는 초안으로 표시됩니다. 피클의 최종 보고 후에는 ‘문서 제작으로’에서 선택한 발언을 문서 양식에 넣을 수도 있습니다.</p>
+ <p>각 앱에서 토론을 조회하면 해당 비서가 자기 차례에 발언할 수 있습니다. 자동 실행이 어렵다면 ‘요청 문구 복사’를 눌러 현재 차례인 앱에 전달하세요. ‘토론 보고서 만들기’에서 발언을 골라 Word로 내려받으세요. 진행 중에는 초안으로 표시됩니다. 피클의 최종 보고 후에는 ‘문서 제작으로’에서 선택한 발언을 문서 양식에 넣을 수도 있습니다.</p>
  <div class="skill-actions"><a href="/room#debate" class="cta">AI 토론방 열기</a><a href="/room#agents" class="inline-link">참여할 앱 연결하기</a></div></section>
  <section class="start-guide" id="production"><h2>교육 자료를 한 번에 만들기</h2>
  <p>외부 AI 없이 운영계획서, 예산표, 참가 안내문을 만드세요. ‘6종 모두 선택’으로 결재용 HWPX, 편집 가능한 발표자료 PPTX, 안내 포스터 PNG를 추가할 수 있습니다. 저장할 때까지 입력 내용은 기기에만 남습니다.</p>
@@ -2839,7 +2877,7 @@ function guidePage() {
  <a class="inline-link" href="/examples/education.zip" download>기본 3종 ZIP</a> <a class="inline-link" href="/examples/education-all.zip" download>교육 자료 6종 ZIP</a></div></section>
  <section class="start-guide"><h2>앱으로 협업 시작하기</h2>${guideList(g.start)}<p>${h(g.intro)}</p></section>
  <section id="connect" class="guide-block"><h2>앱별 연결과 복사용 문구</h2>
- <p>앱을 선택하세요. 이미 연결했다면 확인 문구만 보내세요. 각 앱에서 사용할 연결 방식은 하나만 고르세요.</p>
+ <p>‘지침 복사’를 사용했다면 설정 문구를 다시 보낼 필요가 없습니다. 피클·뮤즈는 기존 인증을 우선 사용합니다. 키와 토큰은 채팅에 넣지 마세요.</p>
  <div class="chooser" aria-label="비서 선택">${labels.map((k) => action(avatar(k) + names[k], 'prompts', null, 'light', forRole(k) + ' aria-controls="prompts"')).join('')}</div>
  <div id="prompts"></div></section>
  <section class="guide-block" id="workflow"><h2>어떤 방식으로 맡길까요?</h2>
@@ -2854,10 +2892,14 @@ function guidePage() {
  <div class="snippet"><div class="row"><h3>시민 강연 안내문 검토</h3>${action('예시 복사', 'clip', 'copy', 'light', 'data-target="guide-example"')}</div><div id="guide-example" class="prose">${h(g.example)}</div></div>
  </details>
  <div class="buttons"><a class="cta" href="/room">내 협업실로 이동</a><a href="#connect" class="secondary">앱별 실행 문구 보기</a></div></section></section>
- <section class="guide-block" id="schedule"><h2>백그라운드 예약 실행</h2>
+ <section class="guide-block" id="schedule"><h2>비서별 권장 방식</h2>
+ <p>아래는 설정만 따로 요청하는 문구입니다. 이미 지침을 보냈다면 중복 전송하지 마세요. 권장 문구는 실제 예약이나 구독을 요청할 수 있습니다. 기존 설정을 먼저 확인하고 같은 요청을 두 번 처리하지 않도록 하세요.</p>
+ <div class="method-grid">${labels.map(k => recommendedSetup(k, 'schedule')).join('')}</div>
+ <p>피클·뮤즈는 처리할 요청이 있을 때만 기존 업무 연결을 사용합니다. 5분은 권장 조회 간격입니다. 각 앱의 실행 시각과 최종 응답 시각은 달라질 수 있습니다.</p>
+ <details class="guide-extra"><summary>대안 · 권장 방식을 지원하지 않을 때 정기 통합 조회</summary>
  <p>${h(g.timing)}</p>
  <div class="schedule-list panel">${g.schedule.map(([role, time, title, url, desc]) => `<div><time>${time}</time><div><a class="inline-link" href="/guide#${role}">${names[role]} 설정 문구</a><p>${h(desc)}</p></div><a class="inline-link" href="${h(url)}" aria-label="${h(title)} 공식 안내" target="_blank" rel="noopener noreferrer">공식 안내 ↗</a></div>`).join('')}</div>
- <p>${h(g.check)}</p><p><a class="inline-link" href="https://ai.meta.com/muse/" target="_blank" rel="noopener noreferrer">Meta 뮤즈 기능 안내 ↗</a></p><p>${h(g.limits)}</p><p><a class="inline-link" href="/room#agents">연결 기록 확인</a></p></section>
+ </details><p>${h(g.check)}</p><p><a class="inline-link" href="https://ai.meta.com/muse/" target="_blank" rel="noopener noreferrer">Meta 뮤즈 기능 안내 ↗</a></p><p>${h(g.limits)}</p><p><a class="inline-link" href="/room#agents">연결 기록 확인</a></p></section>
  <section class="guide-block" id="help"><h2>문제 해결과 연결 해제</h2>
  ${g.faq.map(([name, body]) => `<details class="guide-more panel"><summary>${h(name)}</summary><p>${h(body)}</p></details>`).join('')}
  <details class="guide-more panel"><summary>외부 MCP 키를 사용하는 경우</summary><p>${h(g.key)}</p>
@@ -2915,8 +2957,8 @@ function publicPage() {
    .join('')}
  <details class="sample-report"><summary>피클 최종 보고 예시</summary><p>1월 14일 오후 2시 가온홀 2층에서 무료 강연을 엽니다. 전단의 시작 시각을 오후 3시에서 2시로, 정원을 50명에서 40명으로 수정하세요. 접수 링크는 확정 후 추가합니다.</p></details></div></div></section>
  ${skillDownloads(true)}
- <section class="ways"><h2>앱별 연결과 설정 문구</h2><p>앱을 선택해 연결 방법과 사용할 문구를 확인하세요. 뮤즈의 문안은 제출할 때마다 직접 승인합니다.</p>
- <div class="cards">${labels.map((k) => `<a href="/guide#${k}">${avatar(k)}<span><b>${names[k]}</b><small>${h(GUIDE.roles[k].method)}</small></span></a>`).join('')}</div>
+ <section class="ways"><h2>앱별 연결과 설정 문구</h2><p>업무를 연결한 뒤 앱별 권장 방식을 설정하세요. 뮤즈의 문안은 제출할 때마다 직접 승인합니다.</p>
+ <div class="cards">${labels.map((k) => `<a href="/guide#${k}">${avatar(k)}<span><b>${names[k]}</b><small>${h(PROMPTS[k]?.method || GUIDE.roles[k].method)}</small></span></a>`).join('')}</div>
  <p>${h(GUIDE.intro)}</p>${guideLinks('/guide')}</section>${publicPrivacy()}</main>` +
     footer;
 }
@@ -2950,20 +2992,21 @@ function chooseRole(k) {
       ? ''
       : fold(
           '선택 사항 · 전용 MCP 키로 연결한 경우',
-          `<p>${h(p.setupExternal)}</p>${snippet('checkExternal', '전용 키 연결 확인')}${snippet('workExternal')}${snippet('scheduleExternal')}`,
+          `<p>${h(p.setupExternal)}</p>${snippet('checkExternal', '전용 키 연결 확인')}${snippet('workExternal')}${snippet('scheduleExternal', '대안 · 전용 키로 정기 통합 조회')}`,
         );
   $('#prompts').innerHTML = `<section class="panel steps role-prompts">
  <div class="row"><h2>${h(p.title)}</h2>${dots ? dotsLink() : ''}</div>
  <p class="auth-method">${h(r.method)}</p>${connection}
  <p class="account-hint">${h(r.verification)}</p><a href="/room#agents" class="inline-link">연결 관리에서 확인</a>
  ${muse ? '' : snippet('checkMcp', dots ? '대기 업무 조회 · 제출 없음' : '연결 확인')}
- ${fold('기본 업무 지침 보내기', `<p>첫 설정 때 사용하세요. 지침 저장을 지원하는 앱에서는 저장 여부를 확인하세요.</p>${snippet('workMcp')}`)}
+ ${recommendedSetup(k, 'guide')}
+ ${fold('기본 업무 지침 보내기', `<p>설정 없이 업무 지침만 저장할 때 사용하세요. 처음에는 연결 관리에서 ‘지침 복사’ 하나로 시작할 수 있습니다.</p>${snippet('workMcp')}`)}
  ${muse ? fold('일반 업무 한 건 · 번호 지정', `<p>[업무 번호]를 뮤즈에게 배정한 번호로 바꾸세요. 협업실에서 ‘뮤즈 요청 복사’를 누르면 번호가 자동으로 들어갑니다. 문안이 바뀌면 다시 승인하세요.</p>${snippet('runManual')}`) : ''}
  ${k === 'pickle' ? fold('새 자료 등록 요청', `<p>제목과 공유 원문을 바꾸고 담당과 순차 협업 여부를 지정하세요. <a class="inline-link" href="/room">피클에 맡기기</a>에서 요청문을 만들었다면 한 가지만 보내세요.</p>${snippet('assign')}`) : ''}
  ${fold('한 건 실행 · 실제 업무 처리', `<p>${h(GUIDE.run)}</p>${snippet(dots ? 'runAccount' : 'runOnce')}`)}
- ${fold('반복 실행 설정 · 선택 사항', `<p>기존 일정을 먼저 확인하세요. 앱에 아래 문구를 보낸 뒤 예약 목록에서 실행 시각과 권한을 확인하세요. <a class="inline-link" href="#schedule">네 앱의 예약 예시</a></p>${snippet('scheduleMcp')}`)}
+ ${fold('대안 · 정기 통합 조회 설정', `<p>권장 방식을 쓸 수 없을 때만 이 문구를 보내세요. 기존 일정과 겹치지 않도록 앱에서 실행 시각과 권한을 확인하세요. <a class="inline-link" href="#schedule">비서별 권장 방식과 대안</a></p>${snippet('scheduleMcp')}`)}
  ${altKey}
- ${fold(k === 'pickle' ? '전용 브라우저 연습과 평일 예약' : '선택 사항 · 전용 브라우저로 연결한 경우', `<p>${h(p.setup)}</p><p>${h(GUIDE.exercise)}</p>${snippet('trial')}${snippet('report')}${snippet('routine')}`)}
+ ${fold(k === 'pickle' ? '전용 브라우저 연습과 평일 예약' : '선택 사항 · 전용 브라우저로 연결한 경우', `<p>${h(p.setup)}</p><p>${h(GUIDE.exercise)}</p>${snippet('trial')}${snippet('report')}${snippet('routine', '대안 · 전용 브라우저로 정기 통합 조회')}`)}
  ${muse ? fold('이음 OAuth 시험 · 상태 조회 전용', '<section class="muse-trial-guide">' + museTrialInstructions() + '</section>') : ''}
  </section>`;
 }

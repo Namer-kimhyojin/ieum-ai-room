@@ -229,6 +229,7 @@ async function roleOperation(db, user, name, args, env) {
       role,
       channel: user.channel,
       connected: true,
+      preferred_method: prompts[role].method,
       debate: {
         tool: 'ieum_debate',
         read_tool: 'ieum_read',

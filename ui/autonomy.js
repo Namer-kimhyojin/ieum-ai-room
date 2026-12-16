@@ -78,7 +78,7 @@ var autonomy = (() => {
         <b>${avatar(a.role)}${label(a.role)}</b>
         <dl>${ratios.map(([title,fn])=>`<div><dt>${title}</dt><dd>${fn(a)}</dd></div>`).join('')}</dl>
       </article>`).join('')}</div>
-      <small>피클의 제출은 보고 등록을 뜻합니다. 예약 표시는 최근 종료된 최대 3개 점검 구간 기준입니다. ‘—’는 판단할 기록이 부족한 항목입니다.</small>
+      <small>피클의 제출은 보고 등록을 뜻합니다. 예약 표시는 최근 종료된 정기 통합 조회의 최대 3개 구간이 기준입니다. REST 조회와 이벤트 수신은 별도입니다. ‘—’는 판단할 기록이 부족한 항목입니다.</small>
       <small>파일은 업무와 토론에서 현재 공유 중인 최신 버전만 집계합니다. 링크는 제외합니다. 전달 기록은 내용 검토를 보장하지 않습니다.</small>
     </section>`;
   }
@@ -104,7 +104,7 @@ var autonomy = (() => {
     return `<section class="au-section">
       <div class="au-line"><h3>외부 앱 호출</h3><a class="inline-link" href="/room#live">실시간 협업 열기</a></div>
       <div class="au-channels">
-      <div><div class="au-line"><b>${avatar('duet')}듀엣 · Claude Code</b>
+      <div id="au-duet" tabindex="-1"><div class="au-line"><b>${avatar('duet')}듀엣 · Claude Code</b>
        ${badge(!ready ? '서버 설정 필요' : connected ? '호출 연결됨' : '호출 미연결', ready && connected ? 'ok' : '')}</div>
        <p>접수 ${count(claude.accepted)} · 대기 ${count(claude.pending)} · 실패 ${count(claude.failed)}</p>
        <small>최근 호출 시도 · ${date(claude.last_attempt)}</small>
@@ -113,7 +113,7 @@ var autonomy = (() => {
       <div><div class="au-line"><b>${avatar('dots')}닷츠 · 이벤트</b>
        ${badge(dots.active ? '활성 구독 '+count(dots.active)+'건' : '활성 구독 없음',dots.active ? 'ok' : '')}</div>
        <p>실시간 협업에서 이벤트 구독과 전달 상태를 확인하세요.</p>
-       <small>피클·뮤즈는 앱별 실행 환경과 예약을 확인하세요.</small>
+       <small>피클과 뮤즈는 5분 REST 조회에서 각 비서의 조회 기록을 확인하세요.</small>
       </div></div>
       <small>도구 연결만으로 외부 앱이 자동 실행되지는 않습니다. 호출 접수 후 실제 제출은 아래 기록에서 확인하세요.</small>
     </section>`;
@@ -367,5 +367,17 @@ var autonomy = (() => {
     if (op==='connect' && snapshot.claude?.ready && !snapshot.claude.connected) return connectionDialog();
     if (op==='disconnect' && snapshot.claude?.connected) return confirmDisconnect();
   }
-  return { panel, item, enter, reset, click };
+  async function openDuet() {
+    if (!active() || pending || modal.open) return;
+    if (!expanded) {
+      expanded = true;
+      draw();
+    }
+    await enter();
+    if (!active() || !expanded || modal.open) return;
+    const node = $('#au-duet') || $('#au-panel [data-auto="toggle"]');
+    node?.focus({preventScroll:true});
+    node?.scrollIntoView({block:'center'});
+  }
+  return { panel, item, enter, reset, click, openDuet };
 })();
