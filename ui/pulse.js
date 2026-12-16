@@ -4,6 +4,7 @@ var livePulse = (() => {
   let session;
   const route = () => {
     if (DEMO || !role || !state || state.role !== role) return null;
+    if (mode === 'operations' && role === 'owner') return null;
     if (location.pathname === '/room' && role === 'owner') return 'owner/' + (state.compose_workspace || '');
     return location.pathname === '/agent' && labels.includes(role) ? 'agent/' + role : null;
   };

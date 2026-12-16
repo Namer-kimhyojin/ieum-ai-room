@@ -9,22 +9,22 @@
 </section>
 <section class="quick" aria-label="설치 스킬 다운로드와 실행 문구">
  <div><h2>설치 스킬로 시작하기</h2><p>ZIP을 ChatGPT 스킬에 추가하고 아래 문구를 보내세요.</p></div>
- <a class="download" href="downloads/ieum-install.zip" download><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>설치 스킬 ZIP <small>v1.9.5</small></a>
+ <a class="download" href="downloads/ieum-install.zip" download><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>설치 스킬 ZIP <small>v1.9.6</small></a>
  <pre><code>$ieum-install 내 ChatGPT 계정에 독립된 이음 AI 협업실을 설치해 줘.</code></pre>
- <p class="note">스킬과 Sites 배포를 지원하는 환경이 필요합니다. 설치 후 자동화 관리센터에서 비서별 권장 방식을 확인하고 필요한 연결만 승인하세요. 비공개 사이트는 일부 외부 앱의 접근을 제한할 수 있습니다.</p>
+ <p class="note">스킬과 Sites 배포를 지원하는 환경이 필요합니다. 설치 후 협업 운영에서 비서별 권장 방식을 확인하고 필요한 연결만 승인하세요. 비공개 사이트는 일부 외부 앱의 접근을 제한할 수 있습니다.</p>
 </section>
 <section class="guides" id="rest" aria-labelledby="rest-title">
- <h2 id="rest-title">1.9.0 · 비서별 권장 방식</h2>
- <p class="intro">연결 관리 → 해당 비서 → 지침 전문 → 지침 복사로 초기 설정과 업무 지침을 한 번에 전달하세요. 연결된 비서마다 한 번이면 됩니다. <a href="connections.html#비서별-권장-방식">비서별 권장 방식</a>의 설정 문구를 다시 보낼 필요는 없습니다. 앱 지원 여부와 본인 승인 단계는 따로 확인하세요.</p>
+ <h2 id="rest-title">협업 운영 · 비서별 연결과 실행</h2>
+ <p class="intro">협업 운영 → 해당 비서의 설정·기록 → 지침 전문 → 지침 복사로 초기 설정과 업무 지침을 한 번에 전달하세요. 연결된 비서마다 한 번이면 됩니다. <a href="connections.html#비서별-권장-방식">비서별 권장 방식</a>의 설정 문구를 다시 보낼 필요는 없습니다. 앱 지원 여부와 본인 승인 단계는 따로 확인하세요.</p>
  <div class="grid">
   <a href="connections.html#피클과-뮤즈의-5분-rest-조회"><h3>피클·뮤즈 · 5분 REST 조회</h3><p>피클의 승인된 브라우저와 뮤즈 업무 OAuth를 먼저 사용합니다. 지원하면 별도 조회 키가 필요 없습니다. 뮤즈의 5분 지원은 미확인입니다.</p></a>
   <a href="connections.html#듀엣-호출-연결"><h3>듀엣 · Claude Code API 트리거</h3><p>새 요청이 도착하면 승인한 루틴을 호출합니다. 루틴의 도구 권한과 구독 한도를 확인하세요.</p></a>
-  <a href="connections.html#닷츠-이벤트-구독"><h3>닷츠 · MCP Events</h3><p>실시간 협업에서 구독 상태와 전달 기록을 확인하고 닷츠가 해당 업무나 토론을 처리했는지 살펴보세요.</p></a>
+  <a href="connections.html#닷츠-이벤트-구독"><h3>닷츠 · MCP Events</h3><p>협업 운영에서 구독 상태와 전달 기록을 확인하고 닷츠가 해당 업무나 토론을 처리했는지 살펴보세요.</p></a>
  </div>
 </section>
 <section class="guides" id="autonomy" aria-labelledby="autonomy-title">
  <h2 id="autonomy-title">1.8.0 · 자율 협업</h2>
- <p class="intro">자동화 관리센터에서 허용한 범위만 점검하고 결과를 모읍니다. 이음 자동 취합 보고는 기본으로 꺼져 있습니다. 업무 완료는 소유자가 결정합니다.</p>
+ <p class="intro">협업 운영에서 허용한 범위만 점검하고 결과를 모읍니다. 이음 자동 취합 보고는 기본으로 꺼져 있습니다. 업무 완료는 소유자가 결정합니다.</p>
  <div class="grid">
   <a href="user-guide.html#자율-협업-시작하기"><h3>한 건으로 점검하기</h3><p>지연된 요청을 확인하고 피클의 보고와 이음이 만든 취합본을 구분하세요.</p></a>
   <a href="connections.html#사이트를-닫아도-점검하기"><h3>서버 점검 예약 · 선택</h3><p>요청이 없을 때도 이음 서버를 점검하려는 경우에만 설정하세요. 비서의 실행에는 필요하지 않습니다.</p></a>
@@ -48,10 +48,6 @@
   <a href="user-guide.html#토론-자료-공유하기"><h3>토론 자료 공유하기</h3><p>파일을 올리거나 Google Drive 링크를 추가하세요. 참여자에게 사본을 공유하는 방법도 확인할 수 있습니다.</p></a>
   <a href="user-guide.html#4-필요한-내용만-보고서로-받기"><h3>토론 보고서 만들기</h3><p>발언과 투표를 골라 DOCX로 받거나 완료한 토론의 결론을 문서 제작에 활용하세요.</p></a>
  </div>
-</section>
-<section class="guides" id="automation" aria-labelledby="automation-title">
- <h2 id="automation-title">자동화 관리센터</h2>
- <p class="intro"><a href="user-guide.html#자동화-관리센터에서-네-비서-확인하기">통합 조회</a>로 네 비서의 다음 차례와 최근 세 구간의 조회 상태를 확인하세요. 권장 방식을 지원하지 않아 대체 일정을 쓸 때만 <a href="troubleshooting.html#통합-조회와-예약-실행-기록이-달라요">조회 누락 복구 방법</a>을 따라 해당 비서의 <a href="connections.html#선택-사항--정기-점검과-반복-실행-설정하기">앱 예약</a>을 확인하세요. 자동 협업 검증은 선택 사항입니다.</p>
 </section>
 <section class="guides" id="compose" aria-labelledby="compose-title">
  <h2 id="compose-title">교육 자료 만들기</h2>

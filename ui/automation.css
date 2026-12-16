@@ -721,3 +721,70 @@ button.ac-item {
   margin: 8px 0;
 }
 .ac-preferred-state small { color: var(--muted); }
+
+/* Unified operations workspace */
+.ops-shell {
+  display: grid;
+  gap: 20px;
+  padding: 28px 0 64px;
+  min-width: 0;
+}
+.ops-header h1 { font-size: 25px; margin: 0 0 5px; }
+.ops-header p { margin: 0; color: var(--muted); }
+#automation.ops-automation,
+#live.ops-activity { padding: 0; }
+.ops-shell :is(#live, #au-panel, .ops-agent, .ops-detail) { scroll-margin-top: 88px; }
+.ops-agent-grid,
+.ops-detail-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ops-agent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: clamp(14px, 2vw, 19px);
+  gap: 8px;
+  min-width: 0;
+}
+.ops-agent-head,
+.ops-detail h2 { display: flex; align-items: center; gap: 10px; }
+.ops-agent h3,
+.ops-agent p { margin: 0; }
+.ops-agent-status { display: grid; justify-items: start; gap: 4px; min-height: 46px; margin-bottom: 4px; }
+.ops-agent-status small,
+.ops-fallback summary span { color: var(--muted); }
+.ops-agent-status .ac-gap { color: #98420d; }
+.ops-agent-actions { margin-top: auto; }
+.ops-detail { margin-top: 12px; }
+.ops-detail-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-top: 12px; }
+.ops-connection,
+.ops-method,
+.ops-fallback {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.ops-connection .account-hint { font-size: 13px; color: var(--muted); }
+.ops-connection details > summary,
+.ops-fallback > summary { cursor: pointer; }
+.ops-connection details { margin-top: 10px; }
+.ops-method .ac-rest-role { padding: 0; border: 0; }
+.ops-method .lh-dots-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 0; }
+.ops-method .lh-dots-steps > div:last-child { grid-column: 1 / -1; }
+.ops-fallback { margin-top: 12px; }
+.ops-fallback summary span { margin-inline-start: 10px; font-size: 13px; }
+.ops-fallback .ac-detail { margin: 12px 0 0; }
+@media (max-width: 900px) {
+  .ops-agent-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 660px) {
+  .ops-shell { padding-block: 20px 42px; }
+  .ops-detail-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 490px) {
+  .ops-agent-grid { grid-template-columns: minmax(0, 1fr); }
+  .ops-agent-status { min-height: auto; }
+}

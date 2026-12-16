@@ -25,7 +25,7 @@ async function probeOAuthDiscovery(request, origin, resource, signal) {
   }
 }
 async function showConnectionCheck() {
-  if (!isOwner() || DEMO || modal.open || mode !== 'agents') return;
+  if (!isOwner() || DEMO || modal.open || !['operations', 'agents'].includes(mode)) return;
   const origin = location.origin;
   const workspace = state?.compose_workspace;
   dialog('뮤즈·듀엣 연결 점검', '<section id="connection-check-result" role="status"><p>현재 협업실의 승인 기록과 외부에서 접근할 수 있는 주소를 확인하고 있습니다.</p></section>');
@@ -36,7 +36,7 @@ async function showConnectionCheck() {
     probeOAuthDiscovery(fetch, origin, '/muse-work/bridge', signal),
     probeOAuthDiscovery(fetch, origin, '/bridge', signal),
   ]);
-  if (!isOwner() || mode !== 'agents' || !modal.open || state?.compose_workspace !== workspace ||
+  if (!isOwner() || !['operations', 'agents'].includes(mode) || !modal.open || state?.compose_workspace !== workspace ||
       $('#connection-check-result') !== result) return;
   const [account, museProbe, duetProbe] = values.map((value) => value.status === 'fulfilled' ? value.value : null);
   const captions = {

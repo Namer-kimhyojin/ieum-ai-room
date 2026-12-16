@@ -25,7 +25,7 @@ const liveHub = (() => {
   const validCount = (n) => Number.isSafeInteger(n) && n >= 0;
   const count = (n) => (validCount(n) ? n.toLocaleString('ko-KR') + '건' : '확인 불가');
   const key = () => role + '/' + (state?.compose_workspace || '');
-  const onPage = () => mode === 'live' && !!role && key() === identity && !DEMO;
+  const onPage = () => ['live', 'operations'].includes(mode) && !!role && key() === identity && !DEMO;
   const validRole = (x) => labels.includes(x) || x === 'owner';
   const chip = (title, style = '') => `<span class="lh-chip ${style}">${h(title)}</span>`;
   const button = (op, label, symbol = '', cls = 'light', extra = '') =>
@@ -50,6 +50,7 @@ const liveHub = (() => {
     writing,
     draft,
     dotsStatus,
+    copyOnOperations,
     readFailed;
   let generation = 0,
     dotsSequence = 0,
@@ -64,7 +65,7 @@ const liveHub = (() => {
     actor = 'all';
     limit = 15;
     issue = '';
-    writing = readFailed = false;
+    writing = readFailed = copyOnOperations = false;
   }
   function ensure() {
     if (key() !== identity) {
@@ -164,13 +165,43 @@ const liveHub = (() => {
       .filter(Boolean)
       .join(' ');
   }
-  function dotsBox() {
+  const subscriptionReasons = {
+    registered: '구독 등록 또는 갱신 완료', removed: '해제 요청 처리 완료',
+    invalid_request: 'MCP 요청 형식 오류', invalid_event: '이벤트 이름 또는 요청 형식 오류',
+    invalid_delivery: '웹훅 방식이 요청되지 않음', invalid_filter: '업무·토론 필터 형식 오류',
+    invalid_url: '콜백 주소 형식 오류', callback_origin: '콜백 주소의 서비스가 이음 허용 목록에 없음',
+    invalid_signing_key: '웹훅 서명 설정을 확인할 수 없음',
+    unsupported_cursor: '이전 이벤트 재생 요청은 지원하지 않음', invalid_ttl: '구독 유효시간 형식 오류',
+    access_denied: '계정 또는 지정 대상의 권한 확인 실패', server_unavailable: '이음 이벤트 서버 설정 필요',
+    subscription_limit: '등록 가능한 구독 수 초과', callback_http: '콜백 서버의 HTTP 오류',
+    challenge_failed: '콜백이 검증값을 올바르게 반환하지 않음', timeout: '콜백 검증 시간 초과',
+    callback_network: '콜백 서버에 연결하지 못함', subscription_conflict: '등록 중 구독 상태 변경',
+    storage_error: '이음에서 등록 처리 중 오류', unknown_error: '이음 처리 결과 확인 필요',
+  };
+  function dotsAttempts(attempts) {
+    if (!Array.isArray(attempts)) return '<small>구독 요청 진단을 읽을 수 없습니다.</small>';
+    const account = attempts.filter((a) => a.channel === 'account' && ['subscribe', 'unsubscribe'].includes(a.operation));
+    if (!account.length) return '<small>구독 요청 진단 기록 없음</small>';
+    const formatter = new Intl.DateTimeFormat('ko-KR', {
+      timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+      second: '2-digit', hourCycle: 'h23',
+    });
+    return account.map((a) => {
+      const label = a.operation === 'subscribe' ? '최근 등록 요청' : '최근 해제 요청';
+      const reason = Object.hasOwn(subscriptionReasons, a.reason) ? subscriptionReasons[a.reason] : '처리 결과 확인 필요';
+      const stamp = Number.isSafeInteger(a.at_ms) ? formatter.format(a.at_ms) : '시각 확인 불가';
+      const code = Number.isInteger(a.code) ? ` · <code>${a.code}</code>` : '';
+      return `<small><strong>${label}</strong> · ${h(stamp)} · ${h(reason)}${code}</small>`;
+    }).join('');
+  }
+  function dotsBox(inOperations = false) {
     if (!isOwner()) return '';
     const d = readFailed ? null : dotsStatus;
     const account = d?.account;
     const active = account?.active ?? (d?.active === 0 ? 0 : null);
     const known = validCount(active);
     const ready = d?.ready === true;
+    const failed = d?.attempts?.some((a) => a.channel === 'account' && a.operation === 'subscribe' && Number.isInteger(a.code));
     const loading = !snapshot && !d && !readFailed;
     let status = chip('상태 확인 불가', 'warn');
     let next = '상태 새로고침을 눌러 최신 등록 상태를 확인하세요.';
@@ -184,13 +215,13 @@ const liveHub = (() => {
       status = chip('활성 구독 ' + count(active), 'ok');
       next = '이 계정의 닷츠 구독이 등록되어 있습니다. 첫 실행은 닷츠 앱 기록에서 확인하세요.';
     } else if (ready && known) {
-      status = chip('설정 대기', 'active');
-      next = account?.inactive > 0
+      status = failed ? chip('최근 등록 실패', 'warn') : chip('설정 대기', 'active');
+      next = failed ? '이음이 최근 구독 요청을 받았습니다. 아래 사유를 확인한 뒤 닷츠에서 다시 요청하세요.' : account?.inactive > 0
         ? '이전 구독이 종료됐습니다. 닷츠에서 현재 구독 상태를 확인하세요.'
         : '이 계정의 활성 구독이 없습니다. MCP Events를 지원하는 닷츠 대화에 설정 문구를 붙여 넣으세요.';
     }
     const canCopy = ready && known && active === 0 && subscriptionPrompt;
-    return `<section class="lh-panel lh-dots" aria-labelledby="lh-dots-title">
+    return `<section class="${inOperations ? '' : 'lh-panel '}lh-dots" aria-labelledby="lh-dots-title">
       <div class="lh-between lh-dots-heading">
         <h2 id="lh-dots-title">${icon('dots')} 닷츠 이벤트 구독</h2>
         ${status}
@@ -213,15 +244,25 @@ const liveHub = (() => {
           <dd class="lh-dots-note">닷츠 실행 기록과 이음 처리 내역을 대조하세요.</dd>
         </div>
       </dl>
+      ${d && Object.hasOwn(d, 'attempts') ? `<div class="lh-dots-attempts" aria-label="닷츠 구독 요청 진단">${dotsAttempts(d.attempts)}</div>` : ''}
       ${d?.bridge_active > 0 ? `<p class="lh-dots-note">외부 MCP 활성 구독 ${count(d.bridge_active)}</p>` : ''}
       <div class="lh-row lh-dots-actions">
-        ${canCopy ? button('subscribe', '설정 문구 복사', 'copy', 'primary', 'id="lh-dots-copy"') : ''}
+        ${canCopy && (!inOperations || copyOnOperations) ? button('subscribe', inOperations ? '이벤트 설정 문구 복사' : '설정 문구 복사', 'copy', 'primary', 'id="lh-dots-copy"') : ''}
         <a class="inline-link" id="lh-dots-app" href="https://chatgpt.com/dots" target="_blank" rel="noopener noreferrer">닷츠 열기</a>
         ${button('subscription-status', '상태 새로고침', 'refresh', 'light', 'id="lh-dots-refresh"')}
         ${d?.active > 0 ? button('unsubscribe', '이음 구독 해제', '', 'flat', 'id="lh-dots-unsubscribe"') : ''}
       </div>
-      ${canCopy ? '<p class="lh-dots-note">플러그인 연결 권한과 이벤트 구독은 별도입니다. 닷츠에 MCP Events 기능이 없으면 설정 대기로 표시됩니다.</p>' : ''}
+      ${canCopy ? '<p class="lh-dots-note">구독을 활성화하기 전에는 기존 정기 통합 조회를 사용하세요.</p>' : ''}
     </section>`;
+  }
+  function dotsControls(initial, allowCopy) {
+    ensure();
+    copyOnOperations = allowCopy;
+    if (initial && !readFailed && !dotsStatus) dotsStatus = initial;
+    return `<div id="ops-dots-control">${dotsBox(true)}</div>`;
+  }
+  function guidanceControls(k) {
+    return `<div id="ops-guidance-${k}">${guidance(snapshot?.agents.find((a) => a.role === k)?.instructions)}</div>`;
   }
   const subscriptionPrompt = typeof PROMPTS === 'undefined' ? '' : PROMPTS.dots?.recommended;
   function entry(e, i) {
@@ -282,6 +323,12 @@ const liveHub = (() => {
   }
   function page() {
     ensure();
+    if (mode === 'operations') return `<div id="live" class="lh-stack ops-activity">
+      <div class="lh-between"><div><h2>활동 내역</h2>${snapshot ? `<small>한국 시간 ${clock(snapshot.now)} 기준</small>` : ''}</div>
+        <div class="lh-row">${isOwner() ? button('recover', '누락·전달 점검', 'check') : ''}</div></div>
+      ${issue ? `<p role="alert" class="lh-alert">${h(issue)}</p>` : ''}
+      ${snapshot ? modeBar() + stream() : !issue ? '<p role="status">최근 요청을 확인하고 있습니다.</p>' : ''}
+    </div>`;
     return `<div id="live" class="lh-stack">
       <div class="lh-between"><div><h1>실시간 협업</h1><p>업무와 토론의 요청부터 처리까지 확인하세요.${snapshot ? ` <time>한국 시간 ${clock(snapshot.now)} 기준</time>` : ''}</p></div>
       <div class="lh-row">${isOwner() ? button('recover', '누락 점검', 'check') : ''}${button('refresh', '새로고침', 'refresh')}</div></div>
@@ -296,8 +343,23 @@ const liveHub = (() => {
     const root = $('#live');
     if (!root) return;
     const focus = document.activeElement;
-    const restore =
-      root.contains?.(focus) && (focus.id || (focus.dataset?.tab ? 'tab-' + focus.dataset.tab : ''));
+    const dots = $('#ops-dots-control');
+    const restore = (root.contains?.(focus) || dots?.contains?.(focus)) &&
+      (focus.id || (focus.dataset?.tab ? 'tab-' + focus.dataset.tab : ''));
+    if (dots) dots.innerHTML = dotsBox(true);
+    if (mode === 'operations' && isOwner() && snapshot) {
+      for (const k of labels) {
+        const node = $('#ops-guidance-' + k);
+        if (node) node.outerHTML = guidanceControls(k);
+      }
+      const badge = $('#live-count');
+      if (badge) {
+        const pending = snapshot.events.filter((event) => !event.done).length;
+        badge.hidden = pending === 0;
+        badge.textContent = pending ? String(pending) : '';
+        badge.setAttribute?.('aria-label', '대기 중인 요청 ' + pending + '건');
+      }
+    }
     root.outerHTML = page();
     if (restore && /^lh-(mode|span|agent|dots-(copy|app|refresh|unsubscribe))$/.test(restore)) {
       const target = $('#' + restore) || $('#lh-dots-refresh');
@@ -369,6 +431,7 @@ const liveHub = (() => {
       readFailed = true;
     }
     draw();
+    if (mode === 'operations' && !readFailed) await automationCenter.refresh();
   }
   async function enter() {
     ensure();
@@ -702,5 +765,5 @@ const liveHub = (() => {
       if (inThread(t)) threadPoll(t);
     }
   }
-  return { page, render: page, enter, reset, refresh, open };
+  return { page, render: page, enter, reset, refresh, open, dotsControls, guidanceControls };
 })();

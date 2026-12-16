@@ -36,8 +36,11 @@ function setup(t) {
     const event = JSON.parse(opts.body);
     dt.requests.push({ ...opts, url, event });
     if (event.type === 'verification' && dt.onverify) await dt.onverify();
-    if (event.type === 'verification')
+    if (event.type === 'verification') {
+      if (dt.verificationError) throw dt.verificationError;
+      if (dt.verificationStatus) return new Response(null, { status: dt.verificationStatus });
       return Response.json({ challenge: dt.echo ? event.challenge : 'invalid' });
+    }
     return new Response(null, { status: dt.status });
   };
   const api = create(
@@ -51,7 +54,7 @@ function setup(t) {
     },
   );
   const rpc = (method, p = params, user = sender) =>
-    api.mcpEventsRpc(f.env, user, { method: 'events/' + method, params: p });
+    api.mcpEventsRpc(f.env, user, { jsonrpc: '2.0', id: 1, method: 'events/' + method, params: p });
   const subscribe = (args = {}, user = sender) => rpc('subscribe', { ...params, ...args }, user);
   const unsubscribe = (args = {}, user = sender) =>
     rpc('unsubscribe', { name, arguments: args, delivery: { mode: 'webhook', url: trustedURL } }, user);
@@ -255,6 +258,46 @@ test('MCP Events · bounded exponential retry, stable IDs, permanent failures an
   const before = dt.requests.length;
   await pump();
   assert.equal(dt.requests.length, before);
+});
+
+test('MCP Events · diagnostic separates failed registration from cleanup and does not leak callback data', async (t) => {
+  const { f, dt, params, subscribe, unsubscribe } = setup(t);
+  const status = (credentials) => f.api('/api/live', { action: 'subscription_status' }, credentials);
+  const latest = async (op) => (await status()).dots.attempts.find((a) => a.operation === op);
+  assert.deepEqual((await status()).dots.attempts, []);
+  const rejected = await subscribe({ delivery: { ...params.delivery, url: 'https://foreign.example/opaque-path' } });
+  assert.equal(rejected.error.data.reason, 'callback_origin');
+  assert.equal(dt.requests.length, 0);
+  assert.deepEqual((await unsubscribe()).result, {});
+  assert.equal((await latest('subscribe')).reason, 'callback_origin');
+  assert.equal((await latest('unsubscribe')).reason, 'removed');
+  assert.deepEqual((await status({ 'oai-authenticated-user-id': other })).dots.attempts, []);
+  assert.doesNotMatch(JSON.stringify(await status()), /opaque-path|foreign\.example|whsec_|synthetic-callback/);
+  dt.verificationStatus = 503;
+  assert.equal((await subscribe()).error.data.reason, 'callback_http');
+  assert.equal((await latest('subscribe')).reason, 'callback_http');
+  dt.verificationStatus = null;
+  dt.verificationError = new DOMException('no response', 'TimeoutError');
+  assert.equal((await subscribe()).error.data.reason, 'timeout');
+  dt.verificationError = null;
+  dt.echo = false;
+  assert.equal((await subscribe()).error.data.reason, 'challenge_failed');
+  assert.equal((await status()).dots.active, 0);
+  dt.echo = true;
+  await subscribe();
+  assert.equal((await status()).dots.active, 1);
+  assert.equal((await latest('subscribe')).reason, 'registered');
+});
+
+test('MCP Events · protocol header identifies an invalid account envelope for diagnosis only', async (t) => {
+  const f = fixture(t);
+  const result = await f.api('/mcp', { params: { name } }, {
+    'oai-authenticated-user-id': owner, 'mcp-method': 'events/subscribe',
+  });
+  assert.equal(result.error.code, -32600);
+  const s = await f.api('/api/live', { action: 'subscription_status' });
+  assert.equal(s.dots.attempts[0].reason, 'invalid_request');
+  assert.equal(s.dots.active, 0);
 });
 
 test('MCP Events · Dots key rotation, assignment changes and ciphertext integrity stop delivery', async (t) => {

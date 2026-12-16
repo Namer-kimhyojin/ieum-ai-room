@@ -188,6 +188,15 @@
   color: var(--muted);
   font-size: 13px;
 }
+.lh-dots-attempts {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  background: var(--soft, #f3f5fa);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
 .lh-dots-actions {
   margin-top: 14px;
 }

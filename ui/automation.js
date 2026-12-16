@@ -144,7 +144,7 @@ const automationCenter = (() => {
     </div>`;
   }
   const workspace = () => role + '/' + (state?.compose_workspace || '');
-  const live = () => mode === 'automation' && role && workspace() === identity;
+  const live = () => ['automation', 'operations'].includes(mode) && role && workspace() === identity;
   const name = (k) => (labels.includes(k) || k === 'owner' ? names[k] : '');
   const stamp = (t) => (t ? time(t) : '기록 없음');
   const frequency = (n) => monitorIntervals.get(n) || '미설정';
@@ -244,7 +244,7 @@ const automationCenter = (() => {
         : '';
       return { label, tone, note };
     }
-    if (role === 'duet' && snapshot.preferred?.duet) {
+    if (role === 'duet' && snapshot?.preferred?.duet) {
       const d = snapshot.preferred.duet;
       if (!d.ready) return { label: '호출 서버 설정 필요' };
       if (!d.connected) return { label: 'API 트리거 미등록' };
@@ -252,12 +252,13 @@ const automationCenter = (() => {
       return { label: 'API 트리거 연결됨', tone: 'ac-good',
         note: d.last_attempt ? '최근 호출 시도 ' + stamp(d.last_attempt) : '첫 요청 대기' };
     }
-    if (role === 'dots' && snapshot.preferred?.dots) {
+    if (role === 'dots' && snapshot?.preferred?.dots) {
       const d = snapshot.preferred.dots;
       const active = d.account?.active ?? 0;
       return !d.ready ? { label: '이벤트 서버 설정 필요' }
         : active ? { label: '활성 구독 ' + active + '건', tone: 'ac-good' }
-          : { label: '이벤트 구독 대기' };
+          : d.attempts?.some((a) => a.channel === 'account' && a.operation === 'subscribe' && Number.isInteger(a.code))
+            ? { label: '최근 구독 등록 실패', tone: 'ac-bad' } : { label: '이벤트 구독 대기' };
     }
     return null;
   }
@@ -341,7 +342,7 @@ const automationCenter = (() => {
     if (snapshot.now - recent.last_poll > 360) return status('조회 지연', 'ac-bad');
     return status('조회 기록 있음', 'ac-good');
   }
-  function restCard(row) {
+  function restCard(row, embedded = false) {
     const k = row.role, label = name(k), attrs = `data-role="${k}"`;
     const [text, tone, recent] = restStatus(row);
     const delta = recent.previous_poll && recent.last_poll >= recent.previous_poll ? recent.last_poll - recent.previous_poll : null;
@@ -352,7 +353,7 @@ const automationCenter = (() => {
     const copy = (caption, key, style = 'light') => action(caption, 'clip', 'copy', style,
       `aria-label="${label} ${caption}" data-target="ac-rest-${k}-${key}"`);
     return `<article class="ac-rest-role" id="ac-rest-card-${k}" tabindex="-1">
-      <div class="ac-between"><h3>${avatar(k)} ${label}</h3><span class="ac-badge ${tone}">${text}</span></div>
+      <div class="ac-between"><h3>${embedded ? '5분 REST 실행' : avatar(k) + ' ' + label}</h3>${embedded ? '' : `<span class="ac-badge ${tone}">${text}</span>`}</div>
       <p>${k === 'pickle' ? '처리할 일이 있으면 승인된 전용 브라우저로 이어갑니다.' : '처리할 일이 있으면 업무용 OAuth로 이어갑니다. 문안 승인은 유지됩니다.'}</p>
       <dl class="ac-log">
         <div><dt>최근 정기 조회</dt><dd>${stamp(recent.last_poll)}</dd></div>
@@ -369,7 +370,7 @@ const automationCenter = (() => {
       <p>기존 인증으로 조회할 수 없고 앱이 보안 헤더를 지원할 때만 사용하세요. 키는 보안 설정에만 저장하세요.</p>
       <div class="ac-line">
         ${command(row.revision ? '조회 키 교체' : '조회 키 발급', 'rest-issue', 'lock', row.revision ? 'light' : 'primary', attrs)}
-        ${copy('설정 문구 복사', 'prompt', row.revision ? 'primary' : 'light')}
+        ${embedded ? '' : copy('설정 문구 복사', 'prompt', row.revision ? 'primary' : 'light')}
         ${row.revision ? command('키 해제', 'rest-revoke', '', 'flat', attrs) : ''}
       </div>
       <div class="ac-command" id="ac-rest-${k}-prompt" hidden>${h(row.prompt)}</div>
@@ -398,7 +399,7 @@ const automationCenter = (() => {
           <li><b>실행 확인</b> 연결 시험은 <code>/check</code>, 실제 예약 실행은 <code>/poll</code>로 구분합니다. 정기 조회가 두 번 이상 기록된 뒤 앱의 실행 기록과 간격을 대조하세요. 로그인 화면으로 이동하면 중단하세요.</li>
           <li><b>대체 수단</b> 기존 인증을 쓸 수 없을 때만 아래 전용 조회 키를 검토하세요. 키용 설정 문구에는 시험 성공 후 5분 예약 요청도 포함됩니다. 기존 예약과 겹치지 않게 확인하세요.</li>
         </ol>
-        <div class="ac-rest-grid">${rows.map(restCard).join('')}</div>
+        <div class="ac-rest-grid">${rows.map((row) => restCard(row)).join('')}</div>
         <p class="ac-rest-note">이음은 예약용 주소로 들어온 조회를 별도로 기록합니다. 실제 실행 여부와 기존 예약 중복은 해당 앱에서 확인하세요. 키를 발급해도 앱 예약이나 통합 조회 목표는 바뀌지 않습니다.</p>
       </div>
     </section>`;
@@ -528,6 +529,68 @@ const automationCenter = (() => {
     </section>`;
   }
 
+  function operationsContent() {
+    const rows = snapshot?.agents || (state.agents || []).filter((a) => labels.includes(a.role)).map((a) => ({
+      ...a,
+      monitor: a.monitor || { interval_minutes: 0, external_confirmed: false },
+      instruction: a.monitor?.external_confirmed && a.monitor.prompt
+        ? { kind: 'scheduled', text: a.monitor.prompt, label: '정기 통합 조회' }
+        : { kind: 'setup', text: PROMPTS[a.role]?.recommended, label: '권장 방식 설정' },
+    }));
+    if (!rows.length) {
+      if (!issue) return '<p role="status">비서별 연결과 실행 기록을 불러오는 중입니다.</p>';
+      return labels.map((k) => `<details class="ac-card ac-padding"><summary>${name(k)} 업무 연결</summary>${operationConnection(k)}</details>`).join('');
+    }
+    const cards = rows.map((a) => {
+      const k = a.role, known = a.instruction, info = preferredStatus(k);
+      const connection = state.agents?.find((item) => item.role === k) || a;
+      const warning = connectionWarning(connection), waiting = connection.pair?.mark;
+      const target = 'op-instruction-' + k;
+      const detail = expanded.has(k);
+      return `<article class="ops-agent ac-card" id="ac-agent-${k}" tabindex="-1">
+        <div class="ops-agent-head">${avatar(k)}<h3>${name(k)}</h3></div>
+        <p><b>${h(PROMPTS[k]?.method || '실행 연결')}</b></p>
+        <div class="ops-agent-status">${info ? `<span class="ac-badge ${info.tone || ''}">${h(info.label)}</span>` : ''}
+          ${info?.note ? `<small>${h(info.note)}</small>` : ''}
+          ${waiting ? '<small class="ac-gap">브라우저 승인 요청</small>' : warning ? `<small class="ac-gap">${h(warning)}</small>` : ''}
+          ${a.monitor.external_confirmed && late(a) ? '<small class="ac-gap">보조 통합 조회 지연</small>' : ''}
+        </div>
+        <div class="ac-line ops-agent-actions">
+          ${command(detail ? '설정·기록 닫기' : '설정·기록', 'toggle', 'link', detail ? 'primary' : 'light',
+            `data-role="${k}" aria-controls="ac-detail-${k}" aria-expanded="${detail}"`)}
+          ${known?.text ? action(known.kind === 'setup' ? '설정 문구 복사' : '반복 지침 복사', 'clip', 'copy', 'flat',
+            `data-target="${target}" title="${h(known.label || '')}" id="ac-copy-${k}"`) : ''}
+        </div>
+        ${known?.text ? `<div class="ac-command" id="${target}" hidden>${h(known.text)}</div>` : ''}
+      </article>`;
+    }).join('');
+    const details = rows.map((a) => {
+      const k = a.role, rest = restRow(k), info = healthOf(a);
+      const next = a.monitor.external_confirmed ? target(a) : null;
+      const roleMode = rest ? restCard(rest, true) : k === 'duet' && typeof autonomy !== 'undefined'
+        ? autonomy.duetControls(snapshot?.preferred?.duet) : k === 'dots'
+          ? liveHub.dotsControls(snapshot?.preferred?.dots, a.instruction?.kind !== 'setup') : '';
+      const secondary = a.monitor.external_confirmed
+        ? '<span>' + frequency(a.monitor.interval_minutes) + ' · 앱 예약 직접 확인함 · 다음 목표 ' + stamp(next) + '</span>'
+        : '<span>' + (a.monitor.interval_minutes ? frequency(a.monitor.interval_minutes) + ' · 앱 예약 미확인' : '목표 미설정') + '</span>';
+      return `<section id="ac-detail-${k}" class="ac-card ac-padding ops-detail" ${expanded.has(k) ? '' : 'hidden'}
+        aria-labelledby="ops-detail-title-${k}">
+        <div class="ac-between"><h2 id="ops-detail-title-${k}">${avatar(k)} ${name(k)} 설정·기록</h2>
+          ${command('닫기', 'toggle', '', 'flat', `data-role="${k}" aria-controls="ac-detail-${k}"`)}
+        </div>
+        <div class="ops-detail-grid">${operationConnection(k)}<section class="ops-method" aria-label="실행 연결 및 기록">${roleMode}</section></div>
+        <details class="ops-fallback" data-panel="ops-fallback-${k}" ${expandedPanels.has('ops-fallback-' + k) || late(a) ? 'open' : ''}>
+          <summary><b>정기 통합 조회 · 보조 일정</b> ${secondary}</summary>
+          <div class="ac-detail">${settings(a)}${history(a)}</div>
+          ${info ? correction(info, k, healthState(a), !!drafts.get(k)) : ''}
+        </details>
+      </section>`;
+    }).join('');
+    return `<section id="ac-agents" aria-label="비서별 연결과 실행">
+      <div class="ops-agent-grid">${cards}</div>${details}
+    </section>`;
+  }
+
   function item(i) {
     const identifier = (i.type === 'debate' ? '토론' : '업무') + ' #' + i.id;
     const linked = [
@@ -632,6 +695,10 @@ const automationCenter = (() => {
   }
   function page() {
     ensure();
+    if (mode === 'operations') return `<div id="automation" class="ac-stack ops-automation">
+      ${issue ? `<div class="ac-warning" role="alert">${h(issue)}</div>` : ''}
+      ${isOwner() ? operationsContent() : rolePage()}
+    </div>`;
     const refreshButton = isOwner() ? command('새로고침', 'refresh', 'refresh') : '';
     return `<div id="automation" class="ac-stack">
       <div class="ac-between ac-top">
@@ -660,6 +727,12 @@ const automationCenter = (() => {
     const el = $('#ac-' + id);
     el?.focus({ preventScroll: true });
     el?.scrollIntoView({ block: 'start' });
+  }
+  function openRole(k) {
+    if (!isOwner() || !labels.includes(k)) return;
+    expanded.clear();
+    expanded.add(k);
+    if (snapshot && live()) draw();
   }
   function filterTo(key) {
     query = '';
@@ -940,7 +1013,6 @@ const automationCenter = (() => {
       }
       for (const key of keys) {
         drafts.delete(key);
-        monitorEdits.delete(key);
       }
       if (bulk) batch = null;
     } catch (e) {
@@ -1012,6 +1084,15 @@ const automationCenter = (() => {
     if (!labels.includes(k)) return;
     if (op === 'toggle') {
       const el = $('#ac-detail-' + k);
+      if (mode === 'operations') {
+        const wasOpen = expanded.has(k);
+        expanded.clear();
+        if (!wasOpen) expanded.add(k);
+        draw();
+        if (wasOpen) $('#ac-agent-' + k + ' [data-value="toggle"]')?.focus({ preventScroll: true });
+        else $('#ac-detail-' + k)?.scrollIntoView({ block: 'nearest' });
+        return;
+      }
       el.hidden = !el.hidden;
       if (el.hidden) expanded.delete(k);
       else expanded.add(k);
@@ -1022,5 +1103,5 @@ const automationCenter = (() => {
       draw();
     }
   }
-  return { page, enter, reset, input, refresh, click };
+  return { page, enter, reset, input, refresh, click, openRole };
 })();

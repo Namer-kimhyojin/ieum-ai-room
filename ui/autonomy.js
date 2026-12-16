@@ -22,7 +22,7 @@ var autonomy = (() => {
   let sequence = 0, viewId = 0;
   const allowed = () => !DEMO && !!role && isOwner();
   const key = () => role + '/' + (state?.compose_workspace || '');
-  const active = () => allowed() && identity === key() && mode === 'automation';
+  const active = () => allowed() && identity === key() && ['automation', 'operations'].includes(mode);
   const valid = (scope, id) => ['job','debate'].includes(scope) && Number.isSafeInteger(id) && id > 0;
   const ref = (scope, id) => (scope === 'job' ? '업무' : '토론') + ' #' + id;
   const count = n => Number.isFinite(n) && n >= 0 ? n.toLocaleString('ko-KR') : '—';
@@ -123,6 +123,18 @@ var autonomy = (() => {
       <small>도구 연결만으로 외부 앱이 자동 실행되지는 않습니다. 호출 접수 후 실제 제출은 아래 기록에서 확인하세요.</small>
     </section>`;
   }
+  function duetControls(status) {
+    const c = status || {};
+    return `<div id="au-duet" class="ops-duet">
+      <h3>Claude Code 호출</h3>
+      <dl class="ac-log"><div><dt>최근 호출 시도</dt><dd>${date(c.last_attempt)}</dd></div>
+        <div><dt>접수 · 대기 · 실패</dt><dd>${count(c.accepted)} · ${count(c.pending)} · ${count(c.failed)}</dd></div></dl>
+      ${c.connected && !c.enabled ? '<p>이음 운영 설정의 자동 점검을 켜면 새 요청을 전달합니다.</p>' : ''}
+      <div class="au-actions">${c.ready ? c.connected
+        ? btn('호출 확인 방법', 'review', 'check') + btn('호출 해제', 'disconnect', '', 'flat')
+        : btn('호출 연결', 'connect', 'link', 'primary') : ''}</div>
+    </div>`;
+  }
   function reports(data) {
     const rows = list(data).filter(i=>valid(i.scope,i.id));
     return `<section class="au-section"><h3>업무·토론별 보고서</h3>
@@ -148,14 +160,14 @@ var autonomy = (() => {
           ${badge(p.enabled && p.auto_finalize ? '이음 자동 취합 보고 · '+waitText(p.delay)+' 대기' : '자동 보고 끔')}
         </div><small>${['compile','documents','escalate'].map(k=>settings[k][0]+' '+(p[k]?'켬':'끔')).join(' · ')}</small></div>
         <div class="au-actions">${btn('운영 설정','settings') }${btn('지금 점검','run','check','primary')}</div></div>
-        ${cycles(snapshot.cycles)}${routes(snapshot.claude||{},snapshot.dots||{})}${metrics(snapshot.metrics)}${reports(snapshot.items)}`}
+        ${cycles(snapshot.cycles)}${mode === 'operations' ? '' : routes(snapshot.claude||{},snapshot.dots||{})}${metrics(snapshot.metrics)}${reports(snapshot.items)}`}
     </div>`;
   }
   function panel() {
     if (!allowed()) return '';
     ensure();
     return `<section id="au-panel" class="ac-card">
-      ${action(`<span>${icon('pulse')}자율 협업</span><span>${expanded ? '접기' : '운영 설정·보고서 열기'}</span>`,
+      ${action(`<span>${icon('pulse')}운영 설정·보고서</span><span>${expanded ? '접기' : '열기'}</span>`,
         'autonomy','','au-heading',`data-auto="toggle" aria-expanded="${expanded}" aria-controls="au-body"`)}
       ${expanded ? body() : '<div id="au-body" hidden></div>'}
     </section>`;
@@ -165,17 +177,17 @@ var autonomy = (() => {
     const container = $('#au-panel');
     if (container) container.outerHTML = panel();
   }
-  async function enter() {
-    if (!active() || !expanded || pending || modal.open || document.hidden) return;
+  async function enter(forRoute = false) {
+    if (!active() || (!expanded && !forRoute) || pending || modal.open || document.hidden) return;
     const token = ++sequence;
     try {
       const result = await api('autonomy',{action:'overview'});
-      if (!active() || !expanded || token !== sequence || modal.open) return;
+      if (!active() || (!expanded && !forRoute) || token !== sequence || modal.open) return;
       if (!result?.policy) throw Error();
       snapshot = result;
       issue = '';
     } catch {
-      if (!active() || !expanded || token !== sequence || modal.open) return;
+      if (!active() || (!expanded && !forRoute) || token !== sequence || modal.open) return;
       issue = '최신 기록을 확인하지 못했습니다. 새로고침으로 다시 확인하세요.';
     }
     if (token === sequence) draw();
@@ -387,7 +399,8 @@ var autonomy = (() => {
       node.inert = false;
       if (pending===view) pending = null;
     }
-    await enter();
+    await enter(mode === 'operations' && body.action === 'claude');
+    if (mode === 'operations' && active()) await automationCenter.refresh();
     if (body.action === 'claude' && body.op === 'connect' && active() && !modal.open) connectionReviewDialog();
   }
   async function click(button) {
@@ -425,7 +438,9 @@ var autonomy = (() => {
       if (expanded) await enter();
       return;
     }
-    if (!expanded) return;
+    const routeAction = mode === 'operations' && ['connect', 'review', 'disconnect'].includes(op);
+    if (!expanded && !routeAction) return;
+    if (routeAction) await enter(true);
     if (op==='refresh') {
       notice = '';
       return enter();
@@ -453,5 +468,5 @@ var autonomy = (() => {
     node?.focus({preventScroll:true});
     node?.scrollIntoView({block:'center'});
   }
-  return { panel, item, enter, reset, click, openDuet };
+  return { panel, item, enter, reset, click, openDuet, duetControls };
 })();

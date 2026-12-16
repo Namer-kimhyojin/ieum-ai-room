@@ -167,7 +167,10 @@ async function pendingDotsEvents(db, owner) {
   return (await liveSync(db, owner)).filter((e) => e.role === 'dots');
 }
 async function liveDotsStatus(env, owner) {
-  return { ...(await dotsSubscriptionSummary(env.DB, owner)), ready: dotsEventsReady(env) };
+  const [summary, attempts] = await Promise.all([
+    dotsSubscriptionSummary(env.DB, owner), dotsEventAttempts(env.DB, owner),
+  ]);
+  return { ...summary, attempts, ready: dotsEventsReady(env) };
 }
 async function liveOverview(env, user) {
   const db = env.DB,

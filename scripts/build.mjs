@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { cases } from '../test/assignment-audit.test.mjs';
-import { blindInput, replyTemplate, initialAssessment } from './assess-assignments.mjs';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -65,11 +63,7 @@ const js =
   ';\nconst PROMPTS = ' +
   JSON.stringify(prompts) +
   ';\n' +
-  read('shared/pilot.mjs').replace('export const assessPilot', 'const assessPilot') + '\n;\n' +
-  'const assignmentSamples='+JSON.stringify({cases,question:blindInput(),template:replyTemplate(),baseline:initialAssessment()})+';\n'+
-  read('shared/assignment.mjs').replace('export const assignmentScore','const assignmentScore')+'\n;\n'+
-  read('ui/assignment-check.js')+'\n;\n'+
-  read('ui/pilot.js') + '\n;\n'+['debate-files','debate-handoff','debate-report','debate','automation','autonomy','auto-download','live','connection-check','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
+  '\n;\n'+['debate-files','debate-handoff','debate-report','debate','automation','autonomy','auto-download','live','connection-check','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
   (fs.existsSync('ui/files.js') ? '\n;\n' + read('ui/files.js') : '');
 const assets = {
   '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/autonomy.css')+'\n'+read('ui/live.css')],

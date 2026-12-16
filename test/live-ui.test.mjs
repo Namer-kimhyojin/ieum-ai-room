@@ -245,6 +245,21 @@ test('닷츠 구독은 계정별 등록, 전달 접수, 첫 실행을 구분하�
   assert.doesNotMatch(w.html(), /설정 문구 복사/);
   assert.deepEqual(w.calls.map(c => c.action), ['overview', 'subscription_status', 'subscription_status', 'subscription_status']);
 });
+test('닷츠 구독 실패 사유와 이후 해제 요청을 함께 표시하고 대체 지침으로 연결한다', async () => {
+  const w = await workspace();
+  w.snapshot.dots.active = w.snapshot.dots.account.active = 0;
+  w.snapshot.dots.attempts = [
+    { channel: 'account', operation: 'unsubscribe', at_ms: Date.UTC(2026, 11, 16, 7, 51, 15), code: null, reason: 'removed' },
+    { channel: 'account', operation: 'subscribe', at_ms: Date.UTC(2026, 11, 16, 7, 51, 14), code: -32015, reason: 'callback_origin' },
+    { channel: 'bridge', operation: 'subscribe', at_ms: Date.UTC(2026, 11, 16, 7, 51, 14), code: -32602, reason: 'invalid_signing_key' },
+  ];
+  await w.click('subscription-status');
+  assert.match(w.html(), /최근 등록 실패/);
+  assert.match(w.html(), /16:51:14.*콜백 주소의 서비스가 이음 허용 목록에 없음.*-32015/);
+  assert.match(w.html(), /16:51:15.*해제 요청 처리 완료/);
+  assert.match(w.html(), /기존 정기 통합 조회를 사용하세요/);
+  assert.doesNotMatch(w.html(), /웹훅 서명 설정을 확인할 수 없음/);
+});
 test('역할 화면에는 본인 차례만 보이며 구독 설정과 전체 제어를 허용하지 않는다', async () => {
   const w = await workspace('duet');
   assert.match(w.html(), /토론 #1/);
@@ -359,6 +374,7 @@ test('소유자와 담당 앱의 #live 주소가 각각 인증된 API로 연결�
   const scripts = [
     'const GUIDE=' + readFileSync('shared/guide.json', 'utf8') + ',PROMPTS={};',
     source,
+    'const automationCenter = { reset() {}, page: () => "", enter() {} }; const autonomy = { panel: () => "" };',
     readFileSync('ui/app.js', 'utf8'),
   ].join('\n;\n');
   for (const role of ['owner', 'duet']) {
@@ -389,7 +405,7 @@ test('소유자와 담당 앱의 #live 주소가 각각 인증된 API로 연결�
       },
     };
     await runInNewContext(scripts, ctx);
-    assert.match(node('root').innerHTML, /class="nav active" data-action="live"/);
+    assert.match(node('root').innerHTML, /class="nav active" data-action="operations"/);
     assert.match(node('root').innerHTML, /id="live-count"/);
     assert.match(node('live').outerHTML, /투표 요청/);
     assert.deepEqual(log, [[owner ? '/api/live' : '/role-api/live', { action: 'overview' }, state.compose_workspace]]);

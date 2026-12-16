@@ -75,28 +75,22 @@ async function dotsEventBox(env, identity, value, open = false) {
   );
   return btoa(String.fromCharCode(...iv, ...new Uint8Array(box)));
 }
-function dotsEventURL(url) {
+function dotsCallbackIssue(url) {
   // Cloudflare Workers fetch resolves the HTTPS host and enforces egress rules.
   // Pin exact provider origins and never delegate DNS/ports to arbitrary clients.
   if (
     typeof url !== 'string' ||
     url.length > 2048 ||
     /[\s\\#\u0000-\u001f]/.test(url) ||
-    !/^https:\/\/(?:chatgpt\.com|api\.openai\.com)\//.test(url)
+    !url.startsWith('https://')
   )
-    return false;
+    return 'invalid_url';
   try {
     const u = new URL(url);
-    return (
-      ['https://chatgpt.com', 'https://api.openai.com'].includes(u.origin) &&
-      !u.username &&
-      !u.password &&
-      !u.hash &&
-      u.pathname !== '/' &&
-      u.href === url
-    );
+    if (u.username || u.password || u.hash || u.pathname === '/' || u.href !== url) return 'invalid_url';
+    return ['https://chatgpt.com', 'https://api.openai.com'].includes(u.origin) ? null : 'callback_origin';
   } catch {
-    return false;
+    return 'invalid_url';
   }
 }
 function dotsEventKey(secret) {
@@ -115,7 +109,7 @@ function dotsEventKey(secret) {
   }
 }
 async function dotsWebhook(id, config, event) {
-  if (!dotsEventURL(config.url)) throw new Error('Callback unavailable');
+  if (dotsCallbackIssue(config.url)) throw new Error('Callback unavailable');
   const body = JSON.stringify(event),
     at = stamp(),
     eventId = event.eventId || 'verify_' + random();
@@ -155,13 +149,19 @@ async function dotsChallenge(id, delivery) {
   const res = await dotsWebhook(id, delivery, { type: 'verification', challenge });
   if (!res.ok) {
     await res.body?.cancel();
-    return false;
+    return 'callback_http';
   }
-  const echo = (await driveJson(res, 4096)).challenge;
-  if (typeof echo !== 'string' || echo.length !== challenge.length) return false;
+  let echo;
+  try {
+    echo = (await driveJson(res, 4096)).challenge;
+  } catch (e) {
+    if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw e;
+    return 'challenge_failed';
+  }
+  if (typeof echo !== 'string' || echo.length !== challenge.length) return 'challenge_failed';
   let diff = 0;
   for (let i = 0; i < challenge.length; i++) diff |= challenge.charCodeAt(i) ^ echo.charCodeAt(i);
-  return diff === 0;
+  return diff === 0 ? null : 'challenge_failed';
 }
 async function dotsEventVisible(db, owner, scope, id) {
   if (!id) return true;
@@ -199,23 +199,49 @@ async function revokeDotsSubscriptions(db, owner, id = null) {
   ]);
   return { ok: true };
 }
-async function mcpEventsRpc(env, user, r) {
-  const { owner, role, channel } = user;
+const dotsEventOperations = ['events/subscribe', 'events/unsubscribe'];
+const dotsEventFailure = (code, message, reason) => ({
+  error: { code, message, ...(reason ? { data: { reason } } : {}) },
+});
+function dotsEventChannel(user) {
+  if (!user.owner || user.role !== 'dots' || user.trial || user.browser_write === 0) return null;
+  return user.channel === 'ChatGPT' ? 'account' : user.channel === 'MCP' ? 'bridge' : null;
+}
+async function mcpEventsRpc(env, user, r, hintedMethod) {
+  const channel = dotsEventChannel(user);
+  const operation = dotsEventOperations.includes(r.method) ? r.method
+    : typeof r.method !== 'string' && dotsEventOperations.includes(hintedMethod) ? hintedMethod : null;
+  const started = Date.now();
+  const reply = r.jsonrpc === '2.0' && typeof r.method === 'string' && Object.hasOwn(r, 'id')
+    ? await dotsEventOperation(env, user, r)
+    : dotsEventFailure(-32600, 'Invalid Request', 'invalid_request');
+  if (channel && operation) {
+    const code = reply.error?.code ?? null;
+    const method = operation.slice('events/'.length);
+    const reason = reply.error ? (reply.error.data?.reason ?? 'unknown_error')
+      : method === 'subscribe' ? 'registered' : 'removed';
+    // Only fixed reason codes are recorded. Request bodies, identity and callback data stay out of logs.
+    console.info('ieum.dots.events', { channel, method, code, reason });
+    try {
+      await run(env.DB, `INSERT INTO ieum_dots_event_attempt(owner,channel,operation,started_ms,code,reason)
+        VALUES(?,?,?,?,?,?) ON CONFLICT(owner,channel,operation) DO UPDATE SET
+        started_ms=excluded.started_ms,code=excluded.code,reason=excluded.reason
+        WHERE excluded.started_ms >= ieum_dots_event_attempt.started_ms`,
+        user.owner, channel, method, started, code, reason);
+    } catch {
+      console.warn('Dots subscription diagnostic unavailable');
+    }
+  }
+  return reply;
+}
+async function dotsEventOperation(env, user, r) {
+  const { owner, channel } = user;
   const db = env.DB,
     now = stamp();
-  const failure = (code, message, reason) => ({
-    error: { code, message, ...(reason ? { data: { reason } } : {}) },
-  });
-  const bad = () => failure(-32602, '이벤트 구독 조건을 확인하세요.');
-  const denied = () => failure(-32003, '닷츠의 권한을 확인하세요.');
-  if (
-    !owner ||
-    role !== 'dots' ||
-    user.trial ||
-    user.browser_write === 0 ||
-    !['ChatGPT', 'MCP'].includes(channel)
-  )
-    return denied();
+  const failure = dotsEventFailure;
+  const bad = (reason) => failure(-32602, '이벤트 구독 조건을 확인하세요.', reason);
+  const denied = () => failure(-32003, '닷츠의 권한을 확인하세요.', 'access_denied');
+  if (!dotsEventChannel(user)) return denied();
   const binding = channel === 'ChatGPT' ? 'account' : user.binding;
   const isBound = async () =>
     (binding === 'account' && channel === 'ChatGPT') ||
@@ -231,16 +257,11 @@ async function mcpEventsRpc(env, user, r) {
     if (!(await isBound())) return denied();
     if (r.method === 'events/list')
       return { result: { events: dotsEventsReady(env) ? [dotsEventSpec] : [] } };
-    if (!['events/subscribe', 'events/unsubscribe'].includes(r.method))
+    if (!dotsEventOperations.includes(r.method))
       return failure(-32601, 'Method not found');
     const p = r.params;
-    if (
-      !dotsEventObject(p) ||
-      p.name !== dotsEventName ||
-      !dotsEventObject(p.delivery) ||
-      p.delivery.mode !== 'webhook'
-    )
-      return bad();
+    if (!dotsEventObject(p) || p.name !== dotsEventName) return bad('invalid_event');
+    if (!dotsEventObject(p.delivery) || p.delivery.mode !== 'webhook') return bad('invalid_delivery');
     const args = p.arguments === undefined ? {} : p.arguments;
     if (
       !dotsEventObject(args) ||
@@ -248,24 +269,25 @@ async function mcpEventsRpc(env, user, r) {
       ('scope' in args && !dotsEventScopes.includes(args.scope)) ||
       ('id' in args && (!args.scope || !Number.isSafeInteger(args.id) || args.id < 1))
     )
-      return bad();
+      return bad('invalid_filter');
     const scope = args.scope ?? null,
       target = args.id ?? null;
     const { url, secret } = p.delivery;
-    if (!dotsEventURL(url)) return failure(-32015, '허용된 HTTPS 콜백 주소를 확인하세요.', 'invalid_url');
+    const callbackIssue = dotsCallbackIssue(url);
+    if (callbackIssue) return failure(-32015, '허용된 HTTPS 콜백 주소를 확인하세요.', callbackIssue);
+    const subscribe = r.method === 'events/subscribe';
+    if (subscribe) {
+      if (!dotsEventsReady(env)) return failure(-32000, '서버의 이벤트 암호화 설정을 확인하세요.', 'server_unavailable');
+      if (!dotsEventKey(secret)) return bad('invalid_signing_key');
+      if (p.cursor != null) return bad('unsupported_cursor');
+      if (p.ttlMs != null && (!Number.isSafeInteger(p.ttlMs) || p.ttlMs <= 0)) return bad('invalid_ttl');
+      if (!(await dotsEventVisible(db, owner, scope, target))) return denied();
+    }
     const id = 'sub_' + (await hash(JSON.stringify([owner, binding, url, dotsEventName, scope, target])));
-    if (r.method === 'events/unsubscribe') {
+    if (!subscribe) {
       await revokeDotsSubscriptions(db, owner, id);
       return { result: {} };
     }
-    if (!dotsEventsReady(env)) return failure(-32000, '서버의 이벤트 암호화 설정을 확인하세요.');
-    if (
-      !dotsEventKey(secret) ||
-      p.cursor != null ||
-      (p.ttlMs != null && (!Number.isSafeInteger(p.ttlMs) || p.ttlMs <= 0))
-    )
-      return bad();
-    if (!(await dotsEventVisible(db, owner, scope, target))) return denied();
     // Bound stale keys and delivery records even if the client disconnects
     // without unsubscribing. Keep the cut-off check inside each SQL statement.
     const dead =
@@ -289,19 +311,19 @@ async function mcpEventsRpc(env, user, r) {
       !active &&
       (await first(db, 'SELECT count(*) AS n FROM ieum_dots_subscription WHERE owner=?', owner)).n >= 8
     )
-      return failure(-32000, '사용하지 않는 닷츠 구독을 해제한 뒤 다시 시도하세요.');
+      return failure(-32000, '사용하지 않는 닷츠 구독을 해제한 뒤 다시 시도하세요.', 'subscription_limit');
     const prev = active ? await dotsEventBox(env, old, old.box, true) : null;
     const config = { url, secret };
     let verified = old?.verified;
     if (!prev || prev.secret !== secret || verified + 300 <= now) {
       try {
-        if (!(await dotsChallenge(id, config)))
-          return failure(-32015, '콜백 확인에 실패했습니다.', 'challenge_failed');
+        const reason = await dotsChallenge(id, config);
+        if (reason) return failure(-32015, '콜백 확인에 실패했습니다.', reason);
       } catch (e) {
         return failure(
           -32015,
           '콜백 확인에 실패했습니다.',
-          e?.name === 'TimeoutError' ? 'timeout' : 'challenge_failed',
+          ['AbortError', 'TimeoutError'].includes(e?.name) ? 'timeout' : 'callback_network',
         );
       }
       verified = stamp();
@@ -365,15 +387,21 @@ async function mcpEventsRpc(env, user, r) {
       const unchanged = current && Number.isSafeInteger(current.expires) &&
         (await dotsEventBox(env, current, current.box, true)).secret === secret;
       if (!unchanged || !(await dotsEventVisible(db, owner, scope, target)))
-        return failure(-32000, '구독 상태가 바뀌었습니다. 구독 수와 활성 상태를 확인하세요.');
+        return failure(-32000, '구독 상태가 바뀌었습니다. 구독 수와 활성 상태를 확인하세요.', 'subscription_conflict');
       until = current.expires;
     }
     return {
       result: { id, refreshBefore: new Date(until * 1000).toISOString(), cursor: null, truncated: false },
     };
   } catch {
-    return failure(-32603, '이벤트 연결을 확인하세요.');
+    return failure(-32603, '이벤트 연결을 확인하세요.', 'storage_error');
   }
+}
+
+async function dotsEventAttempts(db, owner) {
+  // Kept separately so follow-up cleanup or delivery retention cannot erase a registration failure.
+  return all(db, `SELECT channel,operation,started_ms AS at_ms,code,reason
+    FROM ieum_dots_event_attempt WHERE owner=? ORDER BY started_ms DESC`, owner).catch(() => null);
 }
 
 // These are webhook delivery receipts, not model actions or proof of user review.
@@ -454,7 +482,7 @@ async function dispatchDotsEvent(env, s, item) {
   } catch {
     // Unreadable callback configuration needs a fresh verified registration.
   }
-  const unusable = !dotsEventURL(config?.url) || !dotsEventKey(config.secret);
+  const unusable = dotsCallbackIssue(config?.url) || !dotsEventKey(config.secret);
   let code = 0;
   if (!unusable) {
     try {

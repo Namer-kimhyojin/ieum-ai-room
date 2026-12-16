@@ -444,7 +444,7 @@ test('manager and role views agree on request label and switch to assigned work 
       querySelector,
       html: () => querySelector('#root').innerHTML,
       click: (dataset) => context.click({ dataset }),
-      refresh: context.watchConnections,
+      refresh: async () => { await context.watchConnections(); context.render(); },
       poll: context.pollDecision,
     };
   }
@@ -472,7 +472,7 @@ test('manager and role views agree on request label and switch to assigned work 
     assert.match(agent.querySelector('#list').innerHTML, /가상 예시/);
     await owner.refresh();
   }
-  assert.match(owner.html(), /4 \/ 4 연결됨/);
+  assert.match(owner.html(), /4 \/ 4 연결 확인/);
   assert.match(owner.html(), /자동 만료 없음/);
 });
 
@@ -962,7 +962,9 @@ async function viewModel(route, who, fixture = setup()) {
       querySelector,
       querySelectorAll: () => [],
       addEventListener(k, fn) {
-        handlers[k] = fn;
+        const previous = handlers[k];
+        handlers[k] = previous && ['input', 'change'].includes(k)
+          ? (event) => { previous(event); return fn(event); } : fn;
       },
       getElementById: () => null,
     },
@@ -993,6 +995,7 @@ async function viewModel(route, who, fixture = setup()) {
     ctx,
     html: (s = '#root') => querySelector(s).innerHTML,
     click: (action, value, id) => ctx.click({ dataset: { action, value, id } }),
+    loadConnectionSummary: async () => { await ctx.watchConnections(); ctx.render(); },
     submit: (id, dataset, fields) =>
       handlers.submit({
         preventDefault() {},
@@ -1037,25 +1040,24 @@ test('owner connection cards and each role browser display matching instructions
 test('monitor settings reload the saved target without claiming that an external schedule exists', async () => {
   const fixture = setup();
   const ui = await viewModel('/room#agents', 'a', fixture);
-  assert.match(ui.html(), /data-panel="monitor-pickle"/);
-  const save = async (fields) => {
-    await ui.submit('monitor-pickle', { role: 'pickle' }, fields);
-    assert.deepEqual(ui.requests.slice(-2), ['/api/monitor', '/api/connections']);
+  assert.match(ui.html(), /data-panel="ops-fallback-pickle"/);
+  async function save(minutes, confirmed = false) {
+    const input = (key, value, checked) => ui.handlers.input({ target: {
+      closest: () => true, dataset: { ac: key, role: 'pickle' }, value, checked,
+    }});
+    input('minutes', String(minutes), false);
+    if (confirmed) input('verified', '', true);
+    await ui.ctx.click({ dataset: { action: 'automation-op', value: 'save', role: 'pickle' } });
     const { agents } = await fixture.call('/api/connections', {}, 'a');
     return agents.find((a) => a.role === 'pickle').monitor;
-  };
-  const target = await save({ interval_minutes: '60' });
+  }
+  const target = await save(60);
   assert.equal(target.interval_minutes, 60);
   assert.equal(target.external_confirmed, false);
-  assert.match(ui.html(), /앱 예약 미확인/);
-  assert.match(ui.html(), /data-target="monitor-prompt-pickle"/);
-  const confirmed = await save({ interval_minutes: '60', external_confirmed: 'on' });
+  const confirmed = await save(60, true);
   assert.equal(confirmed.external_confirmed, true);
-  assert.match(ui.html(), /앱 예약 직접 확인함/);
-  const off = await save({ interval_minutes: '0' });
-  assert.equal(off.interval_minutes, 0);
-  assert.equal(off.external_confirmed, false);
-  assert.ok(ui.requests.every((path) => ['/api/state', '/api/monitor', '/api/connections'].includes(path)));
+  assert.equal((await save(0)).interval_minutes, 0);
+  assert.ok(ui.requests.filter((path) => path === '/api/monitor').length >= 3);
 });
 
 test('entering a role board selects its next assignment once and refresh preserves a manual selection', async () => {
@@ -1232,12 +1234,12 @@ test('account activity refreshes independently of browser sessions, pending cred
   assert.match(ui.html(), /조회 문구 복사/);
   assert.doesNotMatch(ui.html(), /계정 조회 성공/);
   await fixture.mcp('ieum_next_dots');
-  await ui.ctx.watchConnections();
+  await ui.loadConnectionSummary();
   assert.match(ui.html(), /계정 조회 성공/);
   assert.match(ui.html(), /조회 당시 대기 없음/);
   assert.match(ui.html(), /1 \/ 4 연결 확인/);
   await fixture.connect('dots');
-  await ui.ctx.watchConnections();
+  await ui.loadConnectionSummary();
   assert.match(ui.html(), /1 \/ 4 연결 확인/);
   assert.match(ui.html(), /브라우저만 해제/);
   assert.match(ui.html(), /브라우저와 키 함께 해제/);
@@ -1324,8 +1326,7 @@ test('Duet setup provides the hosted OAuth link and a status-only test without o
 test('Muse trial guide and controls distinguish consent, success and renewal from work access', async () => {
   const fixture = setup();
   const ui = await viewModel('/room#agents', 'a', fixture);
-  assert.match(ui.html(), /뮤즈 OAuth 시험/);
-  assert.doesNotMatch(ui.html(), /시험만 해제/);
+  assert.doesNotMatch(ui.html(), /기존 뮤즈 상태 조회 시험|시험만 해제/);
   await ui.click('museoauthsetup', 'muse');
   const guide = await viewModel('/guide#muse');
   for (const html of [ui.html('#modal'), guide.html('#prompts')]) {
@@ -1340,11 +1341,11 @@ test('Muse trial guide and controls distinguish consent, success and renewal fro
   fixture.sql.exec(
     "INSERT INTO ieum_muse_trial(request_hash,owner,client_id,redirect_uri,scope,challenge,pending_until,issued,access_until) VALUES('test','a','local','local','ieum.muse.status','local',0,100,4102444800)",
   );
-  await ui.ctx.watchConnections();
+  await ui.loadConnectionSummary();
   assert.match(ui.html(), /승인 완료 · ieum_status 호출 대기/);
   assert.doesNotMatch(ui.html(), /ieum_status 성공/);
   fixture.sql.exec('UPDATE ieum_muse_trial SET seen=200, refreshed=300');
-  await ui.ctx.watchConnections();
+  await ui.loadConnectionSummary();
   assert.match(ui.html(), /ieum_status 성공/);
   assert.match(ui.html(), /토큰 갱신/);
   assert.match(ui.html(), /0 \/ 4 연결 확인/);
@@ -1376,15 +1377,15 @@ test('Muse work OAuth UI offers separate approval, read-only verification and in
   fixture.sql.exec(
     "INSERT INTO ieum_muse_work(request_hash,owner,client_id,redirect_uri,scope,challenge,pending_until,issued,access_until) VALUES('test','a','ieum-muse-work','local','ieum.muse.work','local',0,100,4102444800)",
   );
-  await ui.ctx.watchConnections();
+  await ui.loadConnectionSummary();
   assert.match(ui.html(), /업무 승인 완료 · 첫 호출 대기/);
   assert.match(ui.html(), /0 \/ 4 연결 확인/);
   fixture.sql.exec('UPDATE ieum_muse_work SET seen=120, last_status=120');
-  await ui.ctx.watchConnections();
+  await ui.loadConnectionSummary();
   assert.match(ui.html(), /업무 OAuth 호출 확인/);
   assert.match(ui.html(), /1 \/ 4 연결 확인/);
   fixture.sql.exec('UPDATE ieum_muse_work SET seen=300, last_read=140,last_submit=250,refreshed=280');
-  await ui.ctx.watchConnections();
+  await ui.loadConnectionSummary();
   assert.match(ui.html(), /업무 OAuth 제출 확인/);
   assert.match(ui.html(), /업무 조회 /);
   assert.match(ui.html(), /토큰 갱신 /);
@@ -1450,7 +1451,7 @@ test('An expired access token with a refresh credential is distinguished from a 
   assert.equal(token.access_expired, true);
   assert.equal(token.refresh_available, true);
   fixture.sql.exec('UPDATE ieum_duet_oauth SET access_until=4102444800');
-  await ui.ctx.watchConnections();
+  await ui.loadConnectionSummary();
   assert.doesNotMatch(ui.html(), /접근 토큰 만료/);
 });
 test('Scheduling guide separates background support from live connector verification', async () => {

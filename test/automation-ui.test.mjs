@@ -6,7 +6,8 @@ import { runInNewContext } from 'node:vm';
 
 const read = (path) => readFileSync(path, 'utf8');
 const src = [
-  'const GUIDE=' + read('shared/guide.json') + ',PROMPTS={};',
+  'const GUIDE=' + read('shared/guide.json') + ',PROMPTS=' + read('ui/prompts.json') + ';',
+  'const liveHub = { reset() {}, page: () => "", enter() {}, dotsControls: () => "", guidanceControls: () => "" }; const autonomy = { panel: () => "", enter() {}, reset() {}, duetControls: () => "" };',
   read('ui/automation.js'),
   read('ui/app.js'),
 ].join('\n;\n');
@@ -46,7 +47,7 @@ function agent(role, index) {
     },
   };
 }
-async function board(current = 'owner') {
+async function board(current = 'owner', integrated = false) {
   const owner = current === 'owner';
   const agents = ['pickle', 'duet', 'muse', 'dots'].map(agent);
   const items = [
@@ -178,21 +179,37 @@ async function board(current = 'owner') {
     },
   };
   await runInNewContext(src, ctx);
+  if (owner && !integrated) {
+    ctx.switchBoard('automation');
+    // The legacy view exercises older callers of the monitor API.
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  if (owner && !integrated) calls.splice(0, 1);
   fixture.html = () => node('#automation').outerHTML || node('#root').innerHTML;
   fixture.click = (value, extra = {}) =>
     ctx.click({ dataset: { action: 'automation-op', value, ...extra }, setAttribute() {} });
   fixture.input = (id, ac, value, role) => {
     const el = node('#ac-' + id);
     el.dataset = { ac, role };
+    el.closest = () => true;
     el.checked = value === true;
     el.value = String(value);
     handlers.input({ target: el });
   };
   fixture.node = node;
-  assert.match(fixture.html(), /자동화 관리센터/);
+  assert.match(fixture.html(), integrated ? /ops-agent-grid/ : /자동화 관리센터/);
   return fixture;
 }
 
+test('old owner addresses share one operations tab with per-role settings and no laboratory panels', async () => {
+  const b = await board('owner', true);
+  assert.match(b.node('#root').innerHTML, /class="nav active" data-action="operations"/);
+  assert.doesNotMatch(b.node('#root').innerHTML, /class="nav[^"]*" data-action="(automation|live|agents)"/);
+  assert.match(b.html(), /피클 설정·기록/);
+  assert.match(b.html(), /정기 통합 조회 · 보조 일정/);
+  assert.doesNotMatch(b.html(), /자동 협업 검증|담당 추천 비교|모두 적용/);
+  assert.deepEqual(b.calls, [{ action: 'overview' }]);
+});
 test('automation owner sees estimates, distinct scheduled observations and filterable, escaped queue titles', async () => {
   const b = await board();
   assert.deepEqual(b.calls, [{ action: 'overview' }]);

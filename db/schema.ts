@@ -399,6 +399,14 @@ export const dotsDelivery = sqliteTable('ieum_dots_delivery', {
   subscription:text('subscription').notNull(),event:text('event_id').notNull(),attempts:integer('attempts').notNull(),
   due:integer('due'),status:text('status').notNull(),updated:integer('updated').notNull(),
 },t=>[primaryKey({columns:[t.subscription,t.event]})]);
+export const dotsEventAttempt = sqliteTable('ieum_dots_event_attempt', {
+  owner: text('owner').notNull(),
+  channel: text('channel').notNull(),
+  operation: text('operation').notNull(),
+  started: integer('started_ms').notNull(),
+  code: integer('code'),
+  reason: text('reason').notNull(),
+}, t => [primaryKey({ columns: [t.owner, t.channel, t.operation] })]);
 export const sentGuidance = sqliteTable('ieum_guidance', {
   owner:text('owner').notNull(),role:text('role').notNull(),via:text('via').notNull(),
   revision:text('revision').notNull(),at:integer('sent_at').notNull(),
