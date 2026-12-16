@@ -18,6 +18,28 @@ async function debateVisibleFiles(env, user, id) {
 async function debateDelivery(env, user, room, a) {
   if (a.action === 'file_list') return { files: await debateVisibleFiles(env, user, room.id) };
   const result = await debateFileAction(env, user, room, a);
+  if (
+    user.role === 'duet' &&
+    room.status === 'open' &&
+    room.turn === 'duet' &&
+    ((a.action === 'file_image' && result.image) || (a.action === 'file_text' && result.text))
+  ) {
+    // A slow object read may race a file removal, pause or turn change.
+    // Recheck before returning a resumable preview or marking delivery.
+    const files = await debateFileList(env, user.owner, room.id);
+    const current = await first(
+      env.DB,
+      'SELECT version FROM ieum_debate WHERE owner=? AND id=?',
+      user.owner,
+      room.id,
+    );
+    ensure(
+      current?.version === room.version && files.some((f) => f.file_id === result.file.file_id),
+      409,
+      '토론 또는 자료가 변경됐습니다. 발언을 멈추고 최신 기록을 확인하세요.',
+    );
+    Object.assign(result, await duetContinuation(user.owner, { ...room, files }));
+  }
   await recordDebateDelivery(env, user, room, a, result);
   return result;
 }

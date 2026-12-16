@@ -123,7 +123,11 @@ Google Cloud 설정 없이 파일을 전달하려면 업무의 공동 자료실�
 
 ## AI 토론방
 
-듀엣 OAuth와 듀엣 전용 MCP에서는 지정 토론을 `ieum_debate_brief({id})`로 먼저 확인하세요. 역할과 최신 차례를 대조하고 `attachments`에 생략된 자료는 `ieum_read`로 이어 읽으세요. 본인 차례에만 응답의 `speak_args`에 `text`를 더해 `ieum_debate_speak`로 한 번 저장하세요. 서버의 `ieum_status`에 표시된 `debate.brief_tool`과 `debate.speak_tool`만으로 앱의 호출 성공을 판단하지 마세요. 도구가 사라지면 연결을 유지한 채 Claude의 새 대화에서 같은 커넥터를 확인하고 최신 발언을 대조하세요. 저장이 불확실하면 재제출하지 마세요.
+듀엣 OAuth와 듀엣 전용 MCP에서는 지정 토론을 `ieum_debate_brief({id})`로 먼저 확인하세요. 역할과 최신 차례를 대조하고 `attachments`에 생략된 자료는 `ieum_read`로 이어 읽으세요. 본인 차례에만 응답의 `speak_args`에 `text`를 더해 `ieum_debate_speak`로 한 번 저장하세요. 서버의 `ieum_status`에 표시된 `debate.brief_tool`과 `debate.speak_tool`만으로 앱의 호출 성공을 판단하지 마세요. 저장이 불확실하면 재제출하지 마세요.
+
+듀엣이 답변마다 기존 `ieum_debate`를 한 번만 호출할 수 있다면 소유자에게 토론방의 ‘준비 문구 복사’와 ‘저장 문구 복사’를 같은 Claude 대화의 별개 메시지로 보내도록 안내하세요. ‘＋ → 커넥터 → 도구 접근 → 항상 사용 가능’은 해당 대화의 도구 로딩 설정이며 별도 승인이 필요할 수 있습니다. 연결을 임의로 해제하거나 권한 확인을 우회하지 마세요.
+
+준비 중에는 `ieum_read` 또는 기존 `ieum_debate`의 `get`과 파일별 `read_args`로 자료를 확인하세요. 지원 이미지는 `file_image`로 확인하세요. 같은 대화에 초안을 보여 주고 원래 `speak_args`와 `resume`은 도구 응답에서 확인하세요. 필요한 자료를 전부 검토하고 차례와 첨부 목록이 그대로이며 저장을 시도한 적이 없을 때만 별도 저장 요청을 처리하세요. 이때 첫 호출이자 유일한 호출로 `ieum_debate`에 `action=speak`와 원래 인수, 초안 `text`를 보냅니다. `saved=true`와 `message_id`가 있을 때만 완료로 보고하세요. 그 외에는 추가 호출 없이 멈추세요.
 
 역할별 MCP는 `ieum_status`의 `debate.tool`과 `debate.actions`, 닷츠 계정은 `ieum_setup({role:"dots"})`의 `debate.account_tool`과 `debate.account_actions`에서 지원 동작을 확인하세요. 소유자는 토론 자료의 파일별 ‘자료 전송 기록’에서 ‘요청 복사’를 사용해 비서에게 실제 내용 확인을 요청할 수 있습니다. 기록은 업데이트 이후 내용이 있는 마지막 서버 응답만 보여 줍니다. 일부 전송이나 목록 조회만으로 전체 검토 또는 이해를 주장하지 마세요.
 

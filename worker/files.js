@@ -86,8 +86,10 @@ function fileTool(role, accountDots = false) {
   return def;
 }
 function mcpResultContent(output) {
-  if (output?.image?.type === 'image' && output.file?.file_id)
-    return [{ type: 'text', text: JSON.stringify({ file: output.file }) }, output.image];
+  if (output?.image?.type === 'image' && output.file?.file_id) {
+    const { file, image, resume, resume_hint, speak_args } = output;
+    return [{ type: 'text', text: JSON.stringify({ file, resume, resume_hint, speak_args }) }, image];
+  }
   return [{ type: 'text', text: JSON.stringify(output) }];
 }
 function libraryMeta(row) {

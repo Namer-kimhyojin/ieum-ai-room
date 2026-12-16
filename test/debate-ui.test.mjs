@@ -39,7 +39,7 @@ function post(room, actor, a) {
 }
 
 // The UI uses its regular #debate route and event dispatcher in a local, isolated VM.
-async function workspace(actor = 'owner', room) {
+async function workspace(actor = 'owner', room, clipboard) {
   const nodes = new Map(),
     calls = [],
     handlers = {},
@@ -69,6 +69,7 @@ async function workspace(actor = 'owner', room) {
     return nodes.get(id);
   }
   const ctx = {
+    navigator: clipboard ? { clipboard: { writeText: (text) => clipboard.push(text) } } : {},
     crypto,
     URLSearchParams,
     structuredClone,
@@ -361,9 +362,9 @@ test('듀엣의 정규 발언 요청은 도구 복구 절차만 복사하고 토
     'ieum_debate_brief', 'ieum_read', 'brief.attachments', '이미지 블록', 'file.read_args',
     'brief.speak_args', 'ieum_debate_speak', 'request_id', 'version', '기존 ieum_debate',
     'turn=duet', 'round=1', 'focus가 없는 정규 발언', '권한이 거부되면 다른 경로로 시도하지 마',
-    '초안을 보관', 'Claude 새 대화', '재제출하지 마',
+    '초안을 보관', '같은 Claude 대화', '재제출하지 마',
   ]) assert.ok(text.includes(step), step);
-  assert.doesNotMatch(text, /비공개|credentials-marker|docs\.google\.com|ieum_debate_dots/);
+  assert.doesNotMatch(text, /비공개|credentials-marker|docs\.google\.com|ieum_debate_dots|UUID|Claude 새 대화/);
   const duet = await workspace('duet', d);
   assert.doesNotMatch(duet.html(), /dt-duet-help|요청 문구 복사/);
   owner.room = post(d, 'duet', { action: 'speak', text: '답변' });
@@ -384,4 +385,56 @@ test('듀엣의 지정 답변은 질문 번호를 고정하고 재질문을 막�
   owner.room = post(d, 'owner', { action: 'pause' });
   await owner.click('refresh');
   assert.doesNotMatch(owner.html(), /dt-duet-help/);
+});
+
+test('듀엣 준비·저장 문구는 같은 차례의 공개 식별값만 복사하고 저장 전 조회를 반복하지 않는다', async () => {
+  const d = post(initial(), 'owner', { action: 'note', target: 'duet', text: '비공개 질문' });
+  d.title = '비공개 제목';
+  d.goal = '비공개 원문';
+  d.speak_args = { request_id: 'turn-secret-marker' };
+  d.files = [{ file_id: 9, name: '비공개 파일', created_at: 100, drive_url: 'https://docs.google.com/document/d/private' }];
+  const sent = [];
+  const owner = await workspace('owner', d, sent);
+  const help = owner.html().match(/<details id="dt-duet-help"[^>]*>(.*?)<\/details>/s)[1];
+  for (const label of ['준비 문구 복사', '저장 문구 복사', '＋ → 커넥터 → 도구 접근', 'Always available', '실행 권한은 별도로 승인'])
+    assert.ok(help.includes(label), label);
+  const before = owner.calls.length;
+  await owner.click('duet-prepare');
+  await owner.click('duet-save');
+  assert.equal(owner.calls.length, before);
+  assert.equal(sent.length, 2);
+  const [prepare, save] = sent;
+  for (const text of sent) {
+    assert.match(text, /role=duet, id=1, round=1, turn=duet, version=2, focus=duet, question=1, file_ids=\[9\]/);
+    assert.match(text, /원래 speak_args/);
+    assert.match(text, /인증이나 권한/);
+    assert.doesNotMatch(text, /비공개|secret-marker|https?:|UUID/);
+  }
+  for (const label of ['ieum_read({"action":"get","id":1})', 'ieum_debate', 'read_args', 'file_read 대신 file_image', 'file_text', 'next_offset', '한 메시지당 조회 한 건', '초안', 'resume', '절대 제출하지 마'])
+    assert.ok(prepare.includes(label), label);
+  assert.doesNotMatch(prepare, /action="speak"/);
+  assert.match(prepare, /resume만 없고.*get을 반복하지 마.*file_image.*이전 조회와 일치/);
+  assert.match(prepare, /file_read에는 resume이 없어도 돼/);
+  assert.match(prepare, /초안 전문과 준비 완료 여부를 보여 줘/);
+  assert.match(save, /이전 라운드와 구별해서 이번 차례/);
+  assert.match(save, /id, version, request_id, 지정된 경우 reply_to를 각각 최상위 인수/);
+  for (const label of ['새 조회 없이', '같은 대화의 resume', '자료 확인을 마쳤으며', '저장을 시도한 적도, 저장된 발언도 없다고 확실할 때만', '첫 번째이자 유일한 도구 호출로 ieum_debate에 action="speak"', 'turn- 형식의 요청 번호를 새로 만들거나 바꾸지 마', 'reply_to=1', 'target은 넣지 마', 'saved=true와 message_id', '재제출하거나 다른 도구를 호출하지 마'])
+    assert.ok(save.includes(label), label);
+  assert.doesNotMatch(save, /ieum_read|ieum_debate_brief|ieum_debate_speak|"get"/);
+  const agent = await workspace('duet', d, sent);
+  await agent.click('duet-save');
+  owner.room = post(d, 'owner', { action: 'pause' });
+  await owner.click('refresh');
+  await owner.click('duet-prepare');
+  assert.equal(sent.length, 2);
+});
+
+test('듀엣 정규 차례의 복사 대화상자는 질문 없는 준비와 저장 단계를 구별한다', async () => {
+  const owner = await workspace('owner', initial());
+  await owner.click('duet-prepare');
+  assert.match(owner.modal(), /준비 문구 복사/);
+  assert.match(owner.modal(), /focus=null, question=null, file_ids=\[\]/);
+  await owner.click('duet-save');
+  assert.match(owner.modal(), /저장 문구 복사/);
+  assert.doesNotMatch(owner.modal(), /reply_to=/);
 });

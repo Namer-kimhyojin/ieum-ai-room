@@ -774,3 +774,204 @@ test('듀엣 · 작은 응답에서 전달 기록을 만들지 않고 전체 조
   const tail = await read(detail.attachments[0].continue_with);
   assert.equal(detail.attachments[0].text + tail.text, text);
 });
+
+// Each call is a new request. Simulate a client that loaded only the old
+// catalogue, including the case where just the last file response survives.
+function assertDuetResume(payload, room, fileIds) {
+  const { resume, speak_args: args } = payload;
+  assert.ok(resume);
+  assert.equal(resume.role, 'duet');
+  for (const k of ['id', 'round', 'turn', 'version', 'focus', 'question']) assert.equal(resume[k], room[k]);
+  assert.deepEqual([...resume.file_ids].sort(), [...fileIds].sort());
+  assert.equal(args.id, room.id);
+  assert.equal(args.version, room.version);
+  assert.equal(args.reply_to ?? null, room.question);
+  assert.match(args.request_id, /^turn-/);
+}
+function noDuetResume(payload) {
+  assert.equal(payload.resume ?? null, null);
+  assert.equal(payload.speak_args ?? null, null);
+  assert.equal(payload.resume_hint ?? null, null);
+}
+for (const name of ['ieum_read', 'ieum_debate']) {
+  test(
+    '듀엣 기존 도구 · ' + name + '의 마지막 첨부 응답만으로 발언을 복구하고 한 번만 저장한다',
+    async (t) => {
+      const f = fixture(t);
+      const duet = await debateOAuth(f, 'duet');
+      const admin = (a) => f.api('/api/debate', a);
+      const room = await admin(
+        create({ participants: ['pickle', 'duet', 'muse'], moderated: false, rounds: 1 }),
+      );
+      const { id } = room;
+      const text = '가상 수업은 오전 10시에 시작합니다.';
+      const png =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      const txt = await attachDebateSample(admin, id, '시간표.txt', Buffer.from(text));
+      const img = await attachDebateSample(admin, id, '교실.png', Buffer.from(png, 'base64'));
+      const fileIds = [txt, img];
+      const read = (args) => duet(args, 200, name);
+      const first = duetPayload(await read(get(room)));
+      assertDuetResume(first, room, fileIds);
+      const textResult = duetPayload(await read({ action: 'file_text', id, file_id: txt }));
+      assertDuetResume(textResult, room, fileIds);
+      assert.equal(textResult.text, text);
+      const imageResult = await read({ action: 'file_image', id, file_id: img });
+      assert.deepEqual(imageResult.content.slice(1), [{ type: 'image', mimeType: 'image/png', data: png }]);
+      const last = duetPayload(imageResult);
+      assertDuetResume(last, room, fileIds);
+      assert.deepEqual(last.speak_args, first.speak_args);
+      assert.deepEqual(last.speak_args, textResult.speak_args);
+      assert.ok(!imageResult.content[0].text.includes(png));
+      const args = { ...last.speak_args, text: '오전 10시 시작을 제안합니다.' };
+      const legacy = { action: 'speak', ...args };
+      assert.ok((await duet(legacy, 200, 'ieum_read')).isError);
+      const saved = duetPayload(await duet(legacy));
+      assert.equal(saved.saved, true);
+      assert.equal(saved.id, id);
+      assert.equal(saved.version, room.version + 1);
+      assert.equal(saved.turn, 'muse');
+      assert.equal(saved.messages.length, 1);
+      assert.equal(saved.message_id, saved.messages[0].id);
+      assert.equal(saved.messages[0].text, args.text);
+      assert.equal(saved.messages[0].role, 'duet');
+      for (const replay of [duetPayload(await duet(legacy)), duetPayload(await duet(args, 200, duetSpeak))]) {
+        assert.equal(replay.saved, true);
+        assert.equal(replay.message_id, saved.message_id);
+      }
+      assert.ok((await duet({ ...legacy, text: '다른 문안' })).isError);
+      assert.deepEqual((await admin(get(room))).messages, saved.messages);
+      for (const query of [
+        get(room),
+        { action: 'file_text', id, file_id: txt },
+        { action: 'file_image', id, file_id: img },
+      ]) {
+        noDuetResume(duetPayload(await read(query)));
+      }
+      await f.api('/api/oauthoff', { role: 'duet' });
+      await duet(legacy, 401);
+      await duet({ action: 'file_image', id, file_id: img }, 401, name);
+    },
+  );
+}
+
+test('듀엣 기존 도구 · 같은 버전에서 첨부 변경과 뒤늦은 발언을 막고 지정 답변을 복구한다', async (t) => {
+  const f = fixture(t);
+  const duet = await debateOAuth(f, 'duet');
+  const admin = (a) => f.api('/api/debate', a);
+  const room = await admin(create({ moderated: true }));
+  const { id } = room;
+  const initial = await admin(write(room, 'note', { text: '대관료는 얼마인가요?', target: 'duet' }));
+  const before = duetPayload(await duet(get(room)));
+  assertDuetResume(before, initial, []);
+  const file_id = await attachDebateSample(admin, id, '요금표.txt', Buffer.from('무료 대관'));
+  const text = '무료 대관입니다.';
+  const send = (packet) => duet({ action: 'speak', ...packet.speak_args, text });
+  assert.equal((await admin(get(room))).version, initial.version);
+  assert.ok((await send(before)).isError);
+  const during = duetPayload(await duet({ action: 'file_text', id, file_id }, 200, 'ieum_read'));
+  assertDuetResume(during, initial, [file_id]);
+  await admin({ action: 'file_remove', id, file_id, consent: true });
+  assert.ok((await send(during)).isError);
+  const after = duetPayload(await duet(get(room)));
+  const revised = await admin(write(initial, 'note', { text: '조건도 알려 주세요.' }));
+  assert.ok((await send(after)).isError);
+  const latest = duetPayload(await duet(get(room), 200, 'ieum_read'));
+  assertDuetResume(latest, revised, []);
+  const dedicated = duetPayload(await duet({ ...latest.speak_args, text }, 200, duetSpeak));
+  const replay = duetPayload(await send(latest));
+  assert.equal(replay.saved, true);
+  assert.equal(replay.message_id, dedicated.message_id);
+  assert.equal(replay.messages.length, revised.messages.length + 1);
+  assert.equal(replay.messages.at(-1).reply_to, initial.question);
+  assert.equal(replay.messages.at(-1).kind, 'answer');
+  assert.equal(replay.chair_pending, true);
+});
+
+test('듀엣 기존 도구 · 타 역할과 업무 자료는 발언 인수를 받지 않으며 기존 UUID 발언은 호환된다', async (t) => {
+  const f = fixture(t);
+  const duet = await debateOAuth(f, 'duet');
+  const muse = await debateOAuth(f, 'work');
+  const admin = (a) => f.api('/api/debate', a);
+  const room = await admin(create({ participants: ['pickle', 'duet', 'muse'], moderated: false }));
+  const { id } = room;
+  const file_id = await attachDebateSample(admin, id, '토론.txt', Buffer.from('토론 본문'));
+  const job = await f.api('/api/jobs', {
+    request_id: crypto.randomUUID(),
+    title: '별도 업무',
+    source: '업무 원문',
+    roles: ['duet'],
+  });
+  const { file } = await f.api('/api/files', {
+    op: 'write',
+    id: job.id,
+    name: '업무.txt',
+    text: '업무 본문',
+    kind: 'source',
+    roles: ['duet'],
+  });
+  const jobRead = duetPayload(
+    await duet({ scope: 'job_files', action: 'file_text', file_id: file.file_id }, 200, 'ieum_read'),
+  );
+  assert.equal(jobRead.text, '업무 본문');
+  noDuetResume(jobRead);
+  const old = say(room, '기존 입력 형식의 발언');
+  const normal = duetPayload(await duet(old));
+  assert.equal(normal.turn, 'muse');
+  assert.equal(normal.saved, undefined);
+  assert.equal(normal.messages.length, 1);
+  assert.equal(normal.messages[0].text, old.text);
+  assert.deepEqual(duetPayload(await duet(old)).messages, normal.messages);
+  for (const tool of ['ieum_debate', 'ieum_read']) {
+    noDuetResume(duetPayload(await muse(get(room), 200, tool)));
+    const content = duetPayload(await muse({ action: 'file_text', id, file_id }, 200, tool));
+    assert.equal(content.text, '토론 본문');
+    noDuetResume(content);
+  }
+  const elsewhere = await f.api('/api/debate', create(), account(other));
+  const omitted = await admin(create({ participants: ['pickle', 'dots'] }));
+  for (const hidden of [elsewhere, omitted]) {
+    for (const tool of ['ieum_debate', 'ieum_read']) {
+      const result = await duet(get(hidden), 200, tool);
+      assert.equal(result.isError, true);
+      assert.ok(!JSON.stringify(result).includes('speak_args'));
+    }
+  }
+});
+
+test('듀엣 기존 도구 · 첨부를 읽는 동안 일시정지하거나 자료를 회수하면 이미지와 발언 인수를 반환하지 않는다', async (t) => {
+  const f = fixture(t);
+  const duet = await debateOAuth(f, 'duet');
+  const admin = (a) => f.api('/api/debate', a);
+  const bucket = f.env.BUCKET;
+  const originalGet = bucket.get;
+  for (const action of ['pause', 'file_remove']) {
+    const room = await admin(create({ moderated: false }));
+    const { id } = room;
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const file_id = await attachDebateSample(admin, id, '일정.png', Buffer.from(png, 'base64'));
+    // Resolve the in-flight read with the original bytes only *after* the owner acts.
+    let changed = false;
+    bucket.get = async (...args) => {
+      bucket.get = originalGet;
+      const object = await originalGet(...args);
+      await admin(action === 'pause' ? write(room, action) : { action, id, file_id, consent: true });
+      changed = true;
+      return object;
+    };
+    const response = await duet({ action: 'file_image', id, file_id }, 200, 'ieum_read');
+    assert.ok(changed);
+    assert.equal(response.isError, true);
+    assert.ok(!JSON.stringify(response).includes(png));
+    assert.ok(!JSON.stringify(response).includes('speak_args'));
+    const current = await admin(get(room));
+    if (action === 'pause') {
+      assert.equal(current.status, 'paused');
+      assert.equal(current.files[0].deliveries?.duet, undefined);
+    } else {
+      assert.equal(current.files.length, 0);
+      assert.equal(current.version, room.version);
+    }
+  }
+});
