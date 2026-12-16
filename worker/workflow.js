@@ -319,11 +319,11 @@ async function findNext(db, user, requestedId) {
    AND ${lead ? '(automatic=1 OR report_requested=1)' : 'automatic=1'} AND final IS NULL
    AND ((flow IS NULL AND (${legacy})) OR
    (flow IS NOT NULL AND json_extract(flow,'$.active')=? AND
-   (json_extract(flow,'$.blocked')=0 OR json_extract(flow,'$.retry_at')<=?)))
+   (json_extract(flow,'$.blocked')=0 ${specific ? '' : "OR json_extract(flow,'$.retry_at')<=?"})))
    ORDER BY EXISTS (SELECT 1 FROM ieum_attention a WHERE a.owner=ieum_job.owner
      AND a.scope='job' AND a.item_id=ieum_job.id AND a.role='${role}'
      AND a.done IS NULL AND a.urgent=1) DESC,id LIMIT 1`;
-  let row = await first(db, query, ...params, stamp());
+  let row = specific ? await first(db,query,...params) : await first(db, query, ...params, stamp());
   if (row?.flow) {
     const f = JSON.parse(row.flow);
     if (f.blocked) {

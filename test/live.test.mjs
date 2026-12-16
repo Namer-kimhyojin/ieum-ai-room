@@ -304,3 +304,20 @@ test('실시간 · 토론 집중과 업무 긴급 모드는 직접 지정한 우
   await manage(priority(key, false));
   assert.equal(await next(), 'job');
 });
+
+test('닷츠 업무 이벤트 · 지정 업무만 조회하고 대기열의 다른 업무로 대체하지 않는다', async (t) => {
+  const { f, dots } = board(t);
+  const next = dots('ieum_next_dots');
+  const older = await f.api('/api/jobs', job(['dots'], { workflow: 'sequential' }));
+  const target = await f.api('/api/jobs', job(['dots'], { workflow: 'sequential' }));
+  const manual = await f.api('/api/jobs', job(['dots']));
+  const otherRole = await f.api('/api/jobs', job(['duet'], { workflow: 'sequential' }));
+  const otherOwner = await f.api('/api/jobs', job(['dots'], { workflow: 'sequential' }), account(other));
+  assert.equal((await next({ id: target.id })).job.id, target.id);
+  for (const id of [manual.id, otherRole.id, otherOwner.id, 99999]) {
+    assert.equal((await next({ id })).job, null);
+  }
+  await dots('ieum_submit_dots')({ id: target.id, version: 1, text: '지정 업무 결과' });
+  assert.equal((await next({ id: target.id })).job, null);
+  assert.equal((await next({})).job.id, older.id);
+});
