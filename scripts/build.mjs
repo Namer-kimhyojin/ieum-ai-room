@@ -35,7 +35,11 @@ for (const role of ['pickle', 'duet', 'muse', 'dots']) {
   const instructions = parts[3].trim().replace(/^#{1,6} +/gm, '');
   assert.ok(summary.trim() && summary.length <= 90 && instructions, 'Invalid skill content for ' + name);
   const revision = createHash('sha256').update(source).update(version).digest('hex').slice(0, 12);
-  roleSkills[role] = { role, name, version, revision, summary, instructions };
+  // Authored revision time stays stable across rebuilds and independent installations.
+  const meta = /^지침 개정 · (\S+)\n- 업무 · (.+)\n- 토론 · (.+)$/m.exec(instructions);
+  assert.ok(meta && Number.isFinite(Date.parse(meta[1])), 'Missing automation scope for ' + name);
+  roleSkills[role] = { role, name, version, revision, summary, instructions,
+    updated_at: Date.parse(meta[1]) / 1000, automation: { job: meta[2], debate: meta[3] } };
   skillZips['/skills/' + name + '.zip'] = fs.readFileSync('downloads/' + name + '.zip').toString('base64');
 }
 const page = read('ui/index.html').replace(

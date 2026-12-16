@@ -187,3 +187,21 @@ test('자율 점검 · 토론 결론은 여섯 형식으로 받을 수 있고 �
   await save({ documents: false });
   assert.equal((await download(id, 'pdf', 'debate')).status, 409);
 });
+
+test('협업 운영 · 최종 보고 전 토론과 같은 번호 업무를 구분하고 다른 협업실 기록을 제외한다', async t=>{
+  const {f,job,overview,detail}=await fixtureAuto(t);
+  const id=await job();
+  const room=await f.api('/api/debate',{action:'create',request_id:'ops-1',consent:true,
+    title:'자료 회의',goal:'공개하지 않는 원문',participants:['pickle','duet']});
+  assert.equal(id,room.id);
+  const result=await overview();
+  assert.equal(result.metrics.debates.open,1);
+  assert.equal(result.metrics.debates.reported,0);
+  assert.equal(result.items.filter(i=>i.id===id).length,2);
+  assert.equal(result.items.find(i=>i.scope==='debate').reported,false);
+  assert.equal((await detail(room.id,'debate')).documents,false);
+  assert.ok(!JSON.stringify(result).includes('공개하지 않는 원문'));
+  const foreign=await f.api('/api/autonomy',{action:'overview'},account(other));
+  assert.equal(foreign.metrics.debates.total,0);
+  assert.equal(foreign.items.length,0);
+});

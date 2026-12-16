@@ -487,10 +487,14 @@ async function autoOverview(env, user) {
         CASE WHEN j.closed_at IS NOT NULL THEN '완료' WHEN j.final_via='이음 자동 취합' THEN '이음 자동 취합 · 확인 대기'
         WHEN j.final IS NOT NULL THEN '최종 보고 저장' WHEN ${autoReadySql} AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='pickle' AND json_extract(j.flow,'$.blocked')=0)) THEN '피클 취합 대기' ELSE '담당 결과 대기' END AS status,
         CASE WHEN j.final IS NOT NULL THEN 'final' WHEN ${autoReadySql} AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='pickle' AND json_extract(j.flow,'$.blocked')=0)) THEN 'draft' ELSE 'pending' END AS kind
-        FROM ieum_job j WHERE j.owner=? AND (j.automatic=1 OR j.final IS NOT NULL)
-        UNION ALL SELECT 'debate',id,json_extract(body,'$.room.title'),updated,'토론 보고 저장','final' FROM ieum_debate WHERE owner=? AND status='final') a
+        FROM ieum_job j WHERE j.owner=? AND (j.automatic=1 OR j.report_requested=1 OR j.final IS NOT NULL)
+        UNION ALL SELECT 'debate',id,json_extract(body,'$.room.title'),updated,
+        CASE status WHEN 'final' THEN '토론 보고 저장' WHEN 'report' THEN '피클 토론 보고 대기'
+          WHEN 'stopped' THEN '토론 중단' WHEN 'paused' THEN '토론 일시정지' ELSE '토론 진행 중' END,
+        CASE status WHEN 'final' THEN 'final' WHEN 'report' THEN 'report' ELSE 'pending' END
+        FROM ieum_debate WHERE owner=?) a
       LEFT JOIN ieum_auto_output o ON o.owner=? AND o.scope=a.scope AND o.item_id=a.id
-      ORDER BY a.kind='draft' DESC,a.at DESC,a.id DESC LIMIT 60`,
+      ORDER BY a.kind IN ('draft','report') DESC,a.at DESC,a.id DESC LIMIT 60`,
       owner,
       owner,
       owner,
@@ -507,7 +511,7 @@ async function autoOverview(env, user) {
       reported: !!reported,
       compiled: !!compiled,
       documents: !!compiled && !!generated && policy.enabled && policy.documents,
-      reason: compiled && generated && policy.documents ? 'DOCX 생성 완료' : '',
+      reason: compiled && generated && policy.enabled && policy.documents ? 'DOCX 생성 완료' : '',
     })),
   };
 }

@@ -98,6 +98,7 @@ test('지침 · 초기화와 브라우저의 실제 응답은 전송만 기록�
     version: skill.version,
     revision: skill.revision,
     sent_at: null,
+    channels: [],
     sent_revision: null,
     via: null,
   };
@@ -110,6 +111,7 @@ test('지침 · 초기화와 브라우저의 실제 응답은 전송만 기록�
   assert.deepEqual(initialized.instructions, {
     ...pending,
     sent_at: rows(f)[0].sent_at,
+    channels: [{via:'mcp',revision:skill.revision,version:skill.version,sent_at:rows(f)[0].sent_at}],
     sent_revision: skill.revision,
     via: 'mcp',
   });
@@ -219,4 +221,24 @@ test('지침 · 전달 기록 저장 실패에도 같은 댓글 요청을 두 �
   assert.equal(replay.comments.length, 1);
   assert.equal(replay.skill.role, 'duet');
   assert.equal(rows(f).length, 1);
+});
+
+test('비서별 맞춤 지침과 새 요청 감지는 별개로 표시되며 설정 확인은 실행으로 집계하지 않는다', async t=>{
+  const f=fixture(t);
+  const status = f.client('owner','/mcp','ieum_setup',account(owner));
+  await f.browser('pickle');
+  for (const [role,method] of Object.entries({pickle:'rest_poll',muse:'rest_poll',duet:'claude_code_api_trigger',dots:'mcp_events'})) {
+    const data = await status({role});
+    assert.equal(data.access_status.browser,role==='pickle');
+    assert.equal(data.execution_status.method,method);
+    if (method==='rest_poll') assert.equal(data.execution_status.native_last_poll,null);
+    if (role==='duet') assert.equal(data.execution_status.connected,false);
+    if (role==='dots') assert.equal(data.execution_status.active,0);
+    assert.ok(data.skill.updated_at>0);
+    for (const scope of ['job','debate']) assert.ok(data.skill.instructions.includes(data.skill.automation[scope]));
+    assert.ok(data.agents.recommended.includes('자동 업무와 참여 토론'));
+    assert.deepEqual(data.live.guidance[role].channels,[]);
+  }
+  assert.deepEqual(rows(f),[]);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ieum_checkin').get().n,0);
 });

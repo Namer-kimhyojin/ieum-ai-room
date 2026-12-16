@@ -15,7 +15,7 @@ var autonomy = (() => {
     enabled: ['자동 점검 사용', '이음의 자동 취합과 순차 업무 재시도, 듀엣 호출을 허용합니다. 별도 닷츠 구독과 각 앱의 예약은 그대로 유지됩니다.'],
     compile: ['결과 취합', '배정된 비서의 결과가 모두 모이면 이음이 원문을 그대로 취합합니다.'],
     documents: ['보고서 파일 제공', '보고서가 준비되면 DOCX를 생성하고 원하는 형식으로 내려받을 수 있습니다.'],
-    escalate: ['지연 알림', '아래 대기 시간이 지난 업무·발언·댓글·보고 요청을 실시간 협업에서 긴급으로 표시합니다.'],
+    escalate: ['지연 알림', '아래 대기 시간이 지난 업무·발언·댓글·보고 요청을 활동 내역에서 긴급으로 표시합니다.'],
     auto_finalize: ['이음 자동 취합 보고 허용', '대기 시간이 지나면 적격 업무의 취합본을 이음 내부 보고로 등록합니다.'],
   };
   let identity, snapshot, expanded, notice, issue, pending, current;
@@ -42,6 +42,7 @@ var autonomy = (() => {
     viewId++;
     identity = snapshot = current = pending = null;
     expanded = false;
+    reportFilter = 'all';
     notice = issue = '';
   }
   function ensure() {
@@ -59,12 +60,17 @@ var autonomy = (() => {
     if (!data) return '';
     const j = data.jobs || {}, r = data.recovery || {};
     const totals = [
-      ['자동 업무', count(j.automatic)], ['보고 대기', count(j.ready)],
+      ['자동 업무', count(j.automatic)], ['업무 보고 대기', count(j.ready)],
       ['보고 등록', count(j.reported)], ['종료', count(j.closed)],
       ['사용자 개입 업무', count(j.interventions)],
       ['순차 업무 자동 재시도 후 제출', pair(r.recovered, r.attempted)],
     ];
+    const d = data.debates;
+    if (d) totals.push(['전체 토론',count(d.total)],['진행 중',count(d.open)],['토론 보고 대기',count(d.ready)],
+      ['토론 보고 등록',count(d.reported)],['일시정지·중단',count(d.halted)]);
     const ratios = [
+      ['최근 통합 조회', a=>date(a.integrated)],
+      ['투표한 토론', a=>count(a.voted)],
       ['자동 업무 배정·접수·제출', a=>[a.assigned,a.accepted,a.submitted].map(count).join(' · ')],
       ['접수 → 제출 평균', a=>elapsed(a.average_seconds)],
       ['예약 표시 / 종료된 구간', a=>pair(a.scheduled,a.expected)],
@@ -135,9 +141,14 @@ var autonomy = (() => {
         : btn('호출 연결', 'connect', 'link', 'primary') : ''}</div>
     </div>`;
   }
+  let reportFilter = 'all';
   function reports(data) {
-    const rows = list(data).filter(i=>valid(i.scope,i.id));
-    return `<section class="au-section"><h3>업무·토론별 보고서</h3>
+    const all = list(data).filter(i=>valid(i.scope,i.id));
+    const groups = {all:'전체', job:'업무', debate:'토론', reported:'보고 등록'};
+    const rows = all.filter(i=>reportFilter==='all'||i.scope===reportFilter||(reportFilter==='reported'&&i.reported));
+    return `<section class="au-section"><div class="au-line"><h3>업무·토론별 보고서</h3>
+       <div class="au-actions">${Object.entries(groups).map(([k,title])=>btn(title,'filter','',reportFilter===k?'primary':'light',`data-group="${k}" aria-pressed="${reportFilter===k}"`)).join('')}</div></div>
+       <small>보고 대기 우선 · 최근 최대 60건에 필터를 적용합니다. 일반 업무는 취합 요청이나 최종 보고가 있는 경우 포함됩니다.</small>
       ${rows.length ? `<ul class="au-items">${rows.map(i=>`<li>
         <div><small>${ref(i.scope,i.id)} · ${h(i.status)}</small><b>${h(i.title)}</b>
         ${i.reason ? `<small>${h(i.reason)}</small>` : ''}</div>
@@ -149,7 +160,7 @@ var autonomy = (() => {
   function body() {
     const p = snapshot?.policy;
     return `<div class="au-area" id="au-body" ${expanded ? '' : 'hidden'}>
-      <div class="au-line"><p>이음이 처리할 범위를 정하고 각 비서의 응답 기록을 확인하세요. <a class="inline-link" href="/guide#automation">사용 안내</a></p>
+      <div class="au-line"><p><b>운영 설정·보고서</b> · ${date(snapshot?.metrics?.as_of)} <a class="inline-link" href="/guide#automation">사용 안내</a></p>
         ${btn('새로고침','refresh','refresh','flat')}</div>
       ${notice ? `<div class="au-info" role="status">${h(notice)}</div>` : ''}
       ${issue ? `<div class="au-alert" role="alert">${h(issue)}</div>` : ''}
@@ -160,12 +171,17 @@ var autonomy = (() => {
           ${badge(p.enabled && p.auto_finalize ? '이음 자동 취합 보고 · '+waitText(p.delay)+' 대기' : '자동 보고 끔')}
         </div><small>${['compile','documents','escalate'].map(k=>settings[k][0]+' '+(p[k]?'켬':'끔')).join(' · ')}</small></div>
         <div class="au-actions">${btn('운영 설정','settings') }${btn('지금 점검','run','check','primary')}</div></div>
-        ${cycles(snapshot.cycles)}${mode === 'operations' ? '' : routes(snapshot.claude||{},snapshot.dots||{})}${metrics(snapshot.metrics)}${reports(snapshot.items)}`}
+        ${mode === 'operations' ? `<p>자동 점검은 이음의 취합·재시도와 듀엣 호출에 적용됩니다. REST API 폴링과 MCP Events 구독은 각각 관리합니다. 토론 결론은 피클이 보고합니다. <a class="inline-link" href="#operations">연결·자동 실행 확인</a></p>` : routes(snapshot.claude||{},snapshot.dots||{})}
+        ${metrics(snapshot.metrics)}${reports(snapshot.items)}${cycles(snapshot.cycles)}`}
     </div>`;
   }
   function panel() {
     if (!allowed()) return '';
     ensure();
+    if (mode === 'operations') {
+      expanded = location.hash === '#operations-report';
+      return `<section id="au-panel" class="ac-card">${expanded ? body() : ''}</section>`;
+    }
     return `<section id="au-panel" class="ac-card">
       ${action(`<span>${icon('pulse')}운영 설정·보고서</span><span>${expanded ? '접기' : '열기'}</span>`,
         'autonomy','','au-heading',`data-auto="toggle" aria-expanded="${expanded}" aria-controls="au-body"`)}
@@ -428,6 +444,12 @@ var autonomy = (() => {
       if (op==='start' && view.kind==='run') return commit(view,{action:'run'});
       if (op==='enable' && view.kind==='connect') return commit(view,connectionBody());
       if (op==='disable' && view.kind==='disconnect') return commit(view,{action:'claude',op:'disconnect',confirm:true});
+      return;
+    }
+    if (op==='filter' && expanded && ['all','job','debate','reported'].includes(button.dataset.group)) {
+      reportFilter = button.dataset.group;
+      draw();
+      $('#au-panel [aria-pressed="true"]')?.focus?.({preventScroll:true});
       return;
     }
     if (op==='toggle') {

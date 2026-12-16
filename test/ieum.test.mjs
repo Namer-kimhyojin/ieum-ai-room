@@ -1638,3 +1638,38 @@ test('the on-demand file dialog separates owner options, Muse approval and safe 
     ]);
   }
 });
+
+test('협업 운영 · 접근과 자동 실행을 따로 열고 각 메뉴를 주소로 다시 찾을 수 있다', async () => {
+  const f = setup();
+  await f.connect('pickle');
+  const ui = await viewModel('/room#operations','a',f);
+  const settle = async () => {
+    await new Promise(resolve=>setImmediate(resolve));
+    ui.ctx.render();
+    return ui.html();
+  };
+  const first = await settle();
+  assert.equal((first.match(/data-value="access"/g)||[]).length,4);
+  assert.equal((first.match(/data-value="tracking"/g)||[]).length,4);
+  for (const method of ['전용 브라우저','REST API 폴링','Claude Code API 트리거','MCP Events 구독','OAuth 2.1'])
+    assert.ok(first.includes(method),method);
+  for (const op of ['access','tracking']) {
+    await ui.ctx.click({dataset:{action:'automation-op',value:op,role:'duet'}});
+    assert.ok((await settle()).includes('id="ac-detail-duet" class="ac-card ac-padding ops-detail" '));
+  }
+  for (const [key, expected] of Object.entries({
+    skills:['지침만 복사','경로별 최근 전달','지침 개정','자동 업무와 참여 토론'],
+    activity:['실제 처리 기록','통합 업무 목록','활동 내역'],
+    errors:['조치 필요','설정·확인 대기','전달 실패 이력'],
+    report:['토론 보고 대기','업무·토론별 보고서','투표한 토론'],
+  })) {
+    ui.ctx.location.hash = '#operations-'+key;
+    await ui.ctx.switchBoard(ui.ctx.boardForUrl());
+    const view = await settle();
+    assert.ok(view.includes('data-section="'+key+'"'),key);
+    assert.ok(view.includes('href="#operations-'+key+'" aria-current="page"'),key);
+    for (const token of expected) assert.ok(view.includes(token),key+' '+token);
+  }
+  assert.ok(!ui.requests.some(s=>s.includes('/role-api/')));
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ieum_checkin').get().n,0);
+});

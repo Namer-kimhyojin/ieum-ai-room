@@ -220,6 +220,7 @@ test('성과 · 토론 투표와 발언을 구분하고 공유 권한이 있는 
     reviewed_file_ids: [file_id],
   });
   assert.deepEqual(await snapshot('duet'), [1, 1, 1, 0]);
+  assert.equal(agent(await metrics(), "duet").voted, 1);
   const fresh = await duet('ieum_debate_brief')({ id: debate.id });
   await duet('ieum_debate_speak')({ ...fresh.speak_args, text: '발언' });
   assert.deepEqual(await snapshot('duet'), [1, 1, 1, 1]);
@@ -253,6 +254,10 @@ test('성과 · 실제 닷츠 계정 도구의 접수와 제출은 본인 관리
   await submit(entry);
   await submit(entry);
   const rows = await log();
+  const feed = async who => (await f.api('/api/automation',{action:'overview'},account(who))).progress;
+  assert.deepEqual(await feed(other),[]);
+  assert.ok((await feed(owner)).some(e=>e.role==='dots' && e.scope==='job' && e.id===id && e.stage==='submitted'));
+  assert.doesNotMatch(JSON.stringify(await feed(owner)),/검토 내용|개인 원문|민감한 제목|test-owner/);
   const direct = rows.filter((r) => r.role === 'dots');
   assert.equal(direct.filter((r) => r.stage === 'accepted').length, 1);
   assert.equal(direct.filter((r) => r.stage === 'submitted').length, 1);

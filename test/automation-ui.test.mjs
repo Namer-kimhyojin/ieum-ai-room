@@ -148,7 +148,7 @@ async function board(current = 'owner', integrated = false) {
       }
       assert.equal(path, owner ? '/api/automation' : '/role-api/automation');
       if (body.action === 'overview') {
-        const response = Response.json({ agents, now: clock, items });
+        const response = Response.json({ agents, now: clock, items, ...fixture.extra });
         if (fixture.holdNext) {
           fixture.holdNext = false;
           await new Promise((resolve) => {
@@ -197,6 +197,10 @@ async function board(current = 'owner', integrated = false) {
     handlers.input({ target: el });
   };
   fixture.node = node;
+  fixture.route = async hash => {
+    ctx.location.hash=hash;
+    await ctx.switchBoard(ctx.boardForUrl());
+  };
   assert.match(fixture.html(), integrated ? /ops-agent-grid/ : /자동화 관리센터/);
   return fixture;
 }
@@ -302,4 +306,19 @@ test('recent manual observations cannot fill missing scheduled windows or be rep
   b.release();
   await stale;
   assert.equal(b.html(), latest);
+});
+
+test('오류 점검은 지연, 등록 대기와 전달 실패 이력을 분리한다',async()=>{
+  const b = await board('owner',true);
+  b.extra = {
+    rest:[{role:'pickle',revision:'local',last_poll:clock-700,last_ready:0}],
+    preferred:{duet:{ready:true,connected:true,enabled:true,failed:2,last_attempt:clock-30},
+      dots:{ready:true,account:{active:0,failed:0},attempts:[]}},
+  };
+  await b.route('#operations-errors');
+  assert.match(b.html(),/피클 · REST 조회 지연/);
+  assert.match(b.html(),/설정·확인 대기[\s\S]*닷츠 · 이벤트 구독 대기/);
+  assert.match(b.html(),/전달 실패 이력[\s\S]*듀엣 · 전달 실패 기록 2건/);
+  assert.doesNotMatch(b.html(),/닷츠 · 최근 구독 등록 실패/);
+  assert.ok(b.calls.every(a=>a.action==='overview'));
 });

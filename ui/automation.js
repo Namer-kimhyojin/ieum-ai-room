@@ -248,15 +248,16 @@ const automationCenter = (() => {
       const d = snapshot.preferred.duet;
       if (!d.ready) return { label: '호출 서버 설정 필요' };
       if (!d.connected) return { label: 'API 트리거 미등록' };
-      if (!d.enabled) return { label: '자동 점검 꺼짐' };
+      if (!d.enabled) return { label: '등록됨 · 자동 점검 꺼짐' };
       return { label: 'API 트리거 연결됨', tone: 'ac-good',
         note: d.last_attempt ? '최근 호출 시도 ' + stamp(d.last_attempt) : '첫 요청 대기' };
     }
     if (role === 'dots' && snapshot?.preferred?.dots) {
       const d = snapshot.preferred.dots;
       const active = d.account?.active ?? 0;
+      if (!active && d.bridge_active > 0) return {label:'외부 MCP 구독만 활성',note:'계정 MCP 구독 대기'};
       return !d.ready ? { label: '이벤트 서버 설정 필요' }
-        : active ? { label: '활성 구독 ' + active + '건', tone: 'ac-good' }
+        : active ? { label: '활성 구독 ' + active + '건', tone: 'ac-good', note: d.account?.last_accepted ? '최근 이벤트 접수 ' + stamp(d.account.last_accepted) : '이벤트 접수 대기' }
           : d.attempts?.some((a) => a.channel === 'account' && a.operation === 'subscribe' && Number.isInteger(a.code))
             ? { label: '최근 구독 등록 실패', tone: 'ac-bad' } : { label: '이벤트 구독 대기' };
     }
@@ -529,6 +530,98 @@ const automationCenter = (() => {
     </section>`;
   }
 
+  const routes = {
+    pickle: ['전용 브라우저', '연결 링크를 피클에서 열고 확인 번호를 대조해 승인하세요.', 'REST API 폴링 · 5분', '피클의 전용 브라우저 인증으로 5분마다 조회하도록 설정하세요.'],
+    duet: ['Claude MCP · OAuth 2.1', 'Claude에 이음 커넥터를 추가하고 듀엣 권한을 승인하세요.', 'Claude Code API 트리거', '이음 커넥터를 쓰는 루틴의 Fire URL과 전용 토큰을 등록하세요.'],
+    muse: ['MCP · OAuth 2.1', '뮤즈 업무 커넥터에서 시험용과 구분해 업무 권한을 승인하세요.', 'REST API 폴링 · 5분', '업무용 OAuth로 5분마다 조회하도록 뮤즈 앱에서 설정하세요.'],
+    dots: ['ChatGPT 계정 MCP', '같은 계정의 이음 플러그인에서 닷츠 도구를 확인하세요.', 'MCP Events 구독', '지원되는 계정에서 ieum.attention 이벤트를 한 번 구독하세요.'],
+  };
+  function accessPath(k,a) {
+    const oauth = k === 'muse' ? a.muse_oauth_work : a.oauth;
+    if (k === 'dots' && (a.account?.last_read || a.account?.last_submit))
+      return ['계정 호출 확인', Math.max(a.account.last_read || 0,a.account.last_submit || 0), 'ac-good'];
+    if (k === 'pickle' && a.connected) return ['브라우저 승인됨',a.last_seen,'ac-good'];
+    if (oauth?.authorized_at) return oauth.access_expired
+      ? [oauth.refresh_available ? '토큰 갱신 대기' : '재승인 필요',oauth.last_tool_call,'ac-bad']
+      : [oauth.last_tool_call ? '도구 호출 확인' : '승인됨 · 호출 대기',oauth.last_tool_call, 'ac-good'];
+    if (a.mcp_issued) return [a.mcp_seen ? '별도 MCP 키 사용' : '별도 MCP 키 발급',a.mcp_seen,''];
+    if (a.connected) return ['브라우저만 승인',a.last_seen,''];
+    return [k === 'dots' ? '계정 호출 기록 없음' : '승인 대기',null,''];
+  }
+  function routeButton(k,which,info) {
+    const access = which === 'access';
+    const [method,step] = routes[k].slice(access ? 0 : 2);
+    const title = access ? '이음 연결' : '자동 실행';
+    return command(`<span class="ops-path-title">${title}<span>설정</span></span>
+      <strong>${method}</strong><span class="ac-badge ${info?.tone || ''}">${h(info?.label || '확인 중')}</span>
+      <small>${h(step)}</small>${info?.note ? `<small class="ops-last">${h(info.note)}</small>` : ''}`,which,'','ops-path',
+      `data-role="${k}" aria-controls="ac-detail-${k}" aria-label="${name(k)} ${title} 설정 · ${method} · ${h(info?.label || '확인 중')}"`);
+  }
+  function journal() {
+    const stages = { accepted:'접수', working:'진행', submitted:'결과 제출', reported:'보고 저장',
+      returned:'반려', closed:'완료', compiled:'취합', reviewed:'검토' };
+    const sources = {...channel, owner:'관리자', system:'이음', auto:'자동 처리', manual:'직접 점검',
+      scheduled:'서버 예약', webhook:'이벤트'};
+    const entries = (snapshot.progress || []).filter(e=>['job','debate'].includes(e.scope) && Number.isSafeInteger(e.id));
+    return `<section class="ac-card ac-padding ops-journal"><h2>실제 처리 기록</h2>
+      <p>업무와 토론에서 담당별로 각 단계를 처음 기록한 시각입니다. 최근 60건을 표시합니다.</p>
+      ${entries.length ? `<ol>${entries.map(e=>{
+        const stage = e.scope==='debate' && e.stage==='submitted' ? '발언·진행' :
+          e.scope==='debate' && e.stage==='reviewed' ? '투표' : stages[e.stage] || '기타';
+        return `<li><time>${stamp(e.at)}</time><b>${name(e.role) || '이음'}</b>
+          <span>${e.scope==='debate'?'토론':'업무'} #${e.id} · ${h(stage)}</span>
+          <small>${h(sources[e.via] || '기타')}</small></li>`;
+      }).join('')}</ol>` : '<p>아직 기록된 처리 단계가 없습니다.</p>'}
+    </section>`;
+  }
+  function diagnostics() {
+    const issues = [], setup = [], past = [];
+    const dots = snapshot.preferred?.dots;
+    const reasons = dots?.attempts?.filter(a=>a.channel==='account' && Number.isInteger(a.code));
+    function add(group,k,title,note) {
+      group.push(`<li><div><b>${name(k) || '이음'} · ${h(title)}</b><p>${h(note)}</p></div>
+        <a class="inline-link" href="#operations-${k}">${labels.includes(k) ? '설정·기록' : '확인하기'}</a></li>`);
+    }
+    for (const a of snapshot.agents) {
+      const k = a.role, status = preferredStatus(k);
+      const oauth = a.oauth || a.muse_oauth_work;
+      if (oauth?.access_expired)
+        add(oauth.refresh_available ? setup : issues,k,'OAuth 만료',connectionWarning(a));
+      else if (!hasPath(a)) add(setup,k,'이음 연결 확인 대기',routes[k][1]);
+      if (status?.tone === 'ac-bad') add(issues,k,status.label,
+        k === 'dots' ? '닷츠 설정에서 최근 구독 요청과 해제 사유를 확인하세요.' : (status.note || '') + ' · 앱의 예약과 인증을 확인하세요.');
+      else if (status && status.tone !== 'ac-good') add(setup,k,status.label,routes[k][3]);
+      if (a.monitor.external_confirmed && healthOf(a)) {
+        const key = healthState(a);
+        if (['late','unmarked','partial','missing'].includes(key))
+          add(issues,k,'보조 일정 · '+healthLabels[key],tips[key]);
+      }
+    }
+    for (const [k,c] of [['duet',snapshot.preferred?.duet],['dots',snapshot.preferred?.dots?.account]]) {
+      if (c?.failed) add(past,k,'전달 실패 기록 '+c.failed+'건',
+        '최근 전달 시도 '+stamp(c.last_attempt)+' · 접수 건수와 실제 처리 기록을 대조하세요.');
+    }
+    if (snapshot.cycle?.failed) add(issues,'report','최근 서버 점검 실패',stamp(snapshot.cycle.at)+' · 운영 설정과 최근 처리를 확인하세요.');
+    if (snapshot.recovery?.ok === false) add(issues,'activity','재점검 미완료','활동 내역에서 누락·전달 점검을 확인하세요.');
+    const blocked = snapshot.items.filter(i=>i.stalled || i.status==='blocked').length;
+    if (blocked) add(issues,'activity','지연·진행 불가 '+blocked+'건','통합 업무 목록에서 지연·중단 필터를 사용하세요.');
+    const section = (label,rows,empty) => `<section class="ac-card ac-padding ops-diagnostics"><h2>${label} · ${rows.length}</h2>
+      ${rows.length ? `<ul>${rows.join('')}</ul>` : `<p>${empty}</p>`}</section>`;
+    return `<p>한국 시간 ${stamp(snapshot.now)} 기준입니다. 이음이 받은 요청과 저장된 기록으로 점검합니다. 외부 앱 내부 오류는 해당 앱에서 확인하세요.</p>
+      ${section('조치 필요',issues,'최근 기록에 감지된 오류가 없습니다.')}
+      ${section('설정·확인 대기',setup,'추가 설정 대기 항목이 없습니다.')}
+      ${reasons?.length ? `<section class="ac-card ac-padding ops-diagnostics"><h2>닷츠 구독 진단</h2>${liveHub.dotsAttempts(reasons)}</section>` : ''}
+      ${section('전달 실패 이력',past,'저장된 전달 실패 기록이 없습니다.')}`;
+  }
+  function updatePaths() {
+    if (!isOwner() || !live()) return;
+    for (const a of state.agents) {
+      if (!labels.includes(a.role)) continue;
+      const b = $('#ac-agent-' + a.role + ' [data-value="access"]');
+      const [label,at,tone] = accessPath(a.role,a);
+      if (b && b !== document.activeElement) b.outerHTML = routeButton(a.role,'access',{label,tone,note:at ? '최근 사용 '+stamp(at):''});
+    }
+  }
   function operationsContent() {
     const rows = snapshot?.agents || (state.agents || []).filter((a) => labels.includes(a.role)).map((a) => ({
       ...a,
@@ -545,16 +638,20 @@ const automationCenter = (() => {
       const k = a.role, known = a.instruction, info = preferredStatus(k);
       const connection = state.agents?.find((item) => item.role === k) || a;
       const warning = connectionWarning(connection), waiting = connection.pair?.mark;
+      const [label,at,tone] = accessPath(k,connection);
+      const accessSummary = {label, tone, note:at ? '최근 사용 ' + stamp(at) : ''};
       const target = 'op-instruction-' + k;
       const detail = expanded.has(k);
       return `<article class="ops-agent ac-card" id="ac-agent-${k}" tabindex="-1">
-        <div class="ops-agent-head">${avatar(k)}<h3>${name(k)}</h3></div>
-        <p><b>${h(PROMPTS[k]?.method || '실행 연결')}</b></p>
-        <div class="ops-agent-status">${info ? `<span class="ac-badge ${info.tone || ''}">${h(info.label)}</span>` : ''}
-          ${info?.note ? `<small>${h(info.note)}</small>` : ''}
+        <div class="ops-agent-head">${avatar(k)}<h3>${name(k)}</h3>
+          ${state.skills?.[k] ? `<a class="inline-link" href="#operations-skills">지침 v${h(state.skills[k].version)}</a>` : ''}</div>
+        ${routeButton(k,'access',accessSummary)}
+        ${routeButton(k,'tracking',info)}
+        <div class="ops-agent-status">
           ${waiting ? '<small class="ac-gap">브라우저 승인 요청</small>' : warning ? `<small class="ac-gap">${h(warning)}</small>` : ''}
           ${a.monitor.external_confirmed && late(a) ? '<small class="ac-gap">보조 통합 조회 지연</small>' : ''}
         </div>
+        <a class="ops-log-link" href="#operations-activity" title="활동 내역 보기">${liveHub.signals?.(k) || ''}</a>
         <div class="ac-line ops-agent-actions">
           ${command(detail ? '설정·기록 닫기' : '설정·기록', 'toggle', 'link', detail ? 'primary' : 'light',
             `data-role="${k}" aria-controls="ac-detail-${k}" aria-expanded="${detail}"`)}
@@ -578,7 +675,10 @@ const automationCenter = (() => {
         <div class="ac-between"><h2 id="ops-detail-title-${k}">${avatar(k)} ${name(k)} 설정·기록</h2>
           ${command('닫기', 'toggle', '', 'flat', `data-role="${k}" aria-controls="ac-detail-${k}"`)}
         </div>
-        <div class="ops-detail-grid">${operationConnection(k)}<section class="ops-method" aria-label="실행 연결 및 기록">${roleMode}</section></div>
+        <div class="ops-detail-grid">${operationConnection(k)}<section class="ops-method" tabindex="-1" id="ops-tracking-${k}" aria-label="실행 연결 및 기록"><h3>자동 실행 · ${routes[k][2]}</h3><p>${routes[k][3]}</p>
+          <p>${k === 'duet' ? '새 요청을 이음이 루틴으로 보냅니다. OAuth와 별도로 트리거를 등록하세요.' :
+            k === 'dots' ? '계정 MCP와 별도로 ieum.attention 구독이 필요합니다.' :
+            '앱에서 5분마다 이음에 요청 유무를 확인합니다. 기존 인증을 사용할 수 있으면 조회 키를 발급하지 마세요.'}</p>${roleMode}</section></div>
         <details class="ops-fallback" data-panel="ops-fallback-${k}" ${expandedPanels.has('ops-fallback-' + k) || late(a) ? 'open' : ''}>
           <summary><b>정기 통합 조회 · 보조 일정</b> ${secondary}</summary>
           <div class="ac-detail">${settings(a)}${history(a)}</div>
@@ -587,6 +687,7 @@ const automationCenter = (() => {
       </section>`;
     }).join('');
     return `<section id="ac-agents" aria-label="비서별 연결과 실행">
+      <p class="ops-band">비서별로 이음 연결과 자동 실행을 선택해 설정하세요. 대기 수에는 지목 댓글과 자료 확인 요청도 포함됩니다.</p>
       <div class="ops-agent-grid">${cards}</div>${details}
     </section>`;
   }
@@ -695,9 +796,11 @@ const automationCenter = (() => {
   }
   function page() {
     ensure();
-    if (mode === 'operations') return `<div id="automation" class="ac-stack ops-automation">
+    if (mode === 'operations') return `<div id="automation" class="ac-stack ops-automation" ${isOwner() && ['skills','report'].includes(operationSection()) ? 'hidden' : ''}>
       ${issue ? `<div class="ac-warning" role="alert">${h(issue)}</div>` : ''}
-      ${isOwner() ? operationsContent() : rolePage()}
+      ${!isOwner() ? rolePage() : operationSection() === 'connect' ? operationsContent() :
+        !snapshot ? (issue ? '' : '<p role="status">기록 확인 중</p>') :
+          operationSection() === 'errors' ? diagnostics() : operationSection() === 'activity' ? journal() + queue() : ''}
     </div>`;
     const refreshButton = isOwner() ? command('새로고침', 'refresh', 'refresh') : '';
     return `<div id="automation" class="ac-stack">
@@ -732,7 +835,7 @@ const automationCenter = (() => {
     if (!isOwner() || !labels.includes(k)) return;
     expanded.clear();
     expanded.add(k);
-    if (snapshot && live()) draw();
+    if (live()) draw();
   }
   function filterTo(key) {
     query = '';
@@ -796,7 +899,7 @@ const automationCenter = (() => {
       !modal.open &&
       !document.hidden &&
       !drafts.size &&
-      !expanded.size &&
+      (!expanded.size || (mode === 'operations' && operationSection() !== 'connect')) &&
       !$('#automation [data-ac]:focus') &&
       !window.getSelection?.()?.toString()
     );
@@ -826,6 +929,7 @@ const automationCenter = (() => {
     // Only the owner's read can be retried. Never replay check-ins,
     // confirmations or writes when a response is lost.
     const token = ++generation;
+    const reports = typeof autonomy !== 'undefined' ? autonomy.enter() : null;
     reading = true;
     clearTimeout(timerId);
     let timeout;
@@ -856,7 +960,7 @@ const automationCenter = (() => {
       if (state?.agents)
         state.agents = state.agents.map((a) => ({ ...a, monitor: panel(a.role)?.monitor || a.monitor }));
       draw();
-      if (typeof autonomy !== 'undefined') autonomy.enter();
+
     } catch (e) {
       if (!live() || token !== generation || (quiet && !idle())) return;
       failures = Math.min(failures + 1, backoff.length - 1);
@@ -869,6 +973,7 @@ const automationCenter = (() => {
       draw();
     } finally {
       clearTimeout(timeout);
+      await reports;
       if (token === generation) {
         reading = false;
         poll();
@@ -1041,7 +1146,7 @@ const automationCenter = (() => {
     const { value: op, role: k, id, type: source } = btn.dataset;
     if (op === 'refresh') return refresh();
     if (op === 'check' || op === 'save' || op === 'confirm') return submit(op, k);
-    if (!snapshot) return;
+    if (!snapshot && !['access','tracking','toggle'].includes(op)) return;
     if (op === 'open') {
       const row = snapshot.items.find((i) => i.type === source && i.id === Number(id));
       if (row) return automationOpen(row);
@@ -1082,6 +1187,13 @@ const automationCenter = (() => {
       }
     }
     if (!labels.includes(k)) return;
+    if (['access','tracking'].includes(op) && mode === 'operations') {
+      openRole(k);
+      const panel = $((op === 'access' ? '#ops-connection-' : '#ops-tracking-') + k);
+      panel?.focus?.({preventScroll:true});
+      panel?.scrollIntoView?.({block:'start'});
+      return;
+    }
     if (op === 'toggle') {
       const el = $('#ac-detail-' + k);
       if (mode === 'operations') {
@@ -1103,5 +1215,5 @@ const automationCenter = (() => {
       draw();
     }
   }
-  return { page, enter, reset, input, refresh, click, openRole };
+  return { page, enter, reset, input, refresh, click, openRole, updatePaths, accessHelp: k => routes[k][1] };
 })();

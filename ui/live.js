@@ -110,7 +110,7 @@ const liveHub = (() => {
       <small>이 탭이 보이는 동안 상태를 갱신합니다. 화면에서 대기 중인 앱을 깨울 수는 없습니다. 앱의 예약 주기와 실행 권한은 그대로 유지됩니다.</small>
     </section>`;
   }
-  function guidance(record) {
+  function guidance(record, roleKey) {
     if (!isOwner() || !record) return '';
     const delivered = !!record.sent_at && !!record.sent_revision;
     const current = delivered && record.revision === record.sent_revision;
@@ -120,6 +120,14 @@ const liveHub = (() => {
         ? chip('다음 접속 때 갱신', 'warn')
         : chip('전달 기록 없음');
     const via = { browser: '브라우저', account: '계정 MCP', mcp: 'MCP', oauth: 'OAuth' };
+    if (mode === 'operations') {
+      const channels = record.channels || (delivered ? [{via:record.via, sent_at:record.sent_at, revision:record.sent_revision}] : []);
+      const currentRev = state.skills?.[roleKey]?.revision || record.revision;
+      return `<div class="ops-delivery"><b>경로별 최근 전달</b>
+        ${channels.length ? channels.map(c => `<div><span>${h(via[c.via] || '이음')} · ${guidanceDate(c.sent_at)}</span>
+          ${chip(c.revision === currentRev ? 'v' + record.version + ' 전달' : (c.version ? 'v'+c.version : c.revision) + ' · 갱신 대기', c.revision === currentRev ? 'ok' : 'warn')}</div>`).join('')
+          : '<span>전달 기록 없음 · 다음 업무 연결에서 확인하세요.</span>'}</div>`;
+    }
     return `<div class="lh-skill">
       <div class="lh-between">${badge}<small>v${h(record.version)}</small></div>
       <small>현재 개정 ${h(record.revision)}</small>
@@ -262,7 +270,12 @@ const liveHub = (() => {
     return `<div id="ops-dots-control">${dotsBox(true)}</div>`;
   }
   function guidanceControls(k) {
-    return `<div id="ops-guidance-${k}">${guidance(snapshot?.agents.find((a) => a.role === k)?.instructions)}</div>`;
+    return `<div id="ops-guidance-${k}">${guidance(snapshot?.agents.find((a) => a.role === k)?.instructions, k) || (issue ? '전달 기록 확인 실패' : '전달 기록 확인 중')}</div>`;
+  }
+  function signals(k) {
+    const own = snapshot?.events.filter(e=>e.role===k && !e.done);
+    return `<div id="ops-signals-${k}" class="ops-signals">${!own || issue ? '요청 기록 확인 중' :
+      ['job','debate'].map(scope=>`<span>${scope === 'job' ? '업무' : '토론'} 대기 <b>${own.filter(e=>e.scope===scope).length}</b></span>`).join('')}</div>`;
   }
   const subscriptionPrompt = typeof PROMPTS === 'undefined' ? '' : PROMPTS.dots?.recommended;
   function entry(e, i) {
@@ -349,6 +362,8 @@ const liveHub = (() => {
     if (dots) dots.innerHTML = dotsBox(true);
     if (mode === 'operations' && isOwner() && snapshot) {
       for (const k of labels) {
+        const sign = $('#ops-signals-' + k);
+        if (sign) sign.outerHTML = signals(k);
         const node = $('#ops-guidance-' + k);
         if (node) node.outerHTML = guidanceControls(k);
       }
@@ -765,5 +780,5 @@ const liveHub = (() => {
       if (inThread(t)) threadPoll(t);
     }
   }
-  return { page, render: page, enter, reset, refresh, open, dotsControls, guidanceControls };
+  return { page, render: page, enter, reset, refresh, open, dotsControls, guidanceControls, signals, dotsAttempts };
 })();

@@ -35,7 +35,7 @@ def manual():
             add('**' + (title or g['roleLabels'][key]) + '**', '```text\n' + text + '\n```')
 
     add('# 이음 AI 협업실 사용 안내', g['intro'],
-        f'[내 협업실]({BASE}/room) · [연결 관리]({BASE}/room#agents) · [앱별 안내]({BASE}/guide) · [비서 입장]({BASE}/agent) · [체험판]({BASE}/demo)',
+        f'[내 협업실]({BASE}/room) · [협업 운영]({BASE}/room#operations) · [앱별 안내]({BASE}/guide) · [비서 입장]({BASE}/agent) · [체험판]({BASE}/demo)',
         g['privacy'], '## 처음 시작하기', numbered(g['start']),
         '## 업무 등록 방식',
         '| 방식 | 등록 주체 | 진행 방법 | 다음 업무 |\n|---|---|---|---|\n' +
@@ -43,7 +43,7 @@ def manual():
     section('업무 배정과 최종 보고', g['workflow'])
     add('### 순차 협업 예시', '피클 대화에 보내면 실제 업무함에 등록될 수 있습니다. 체험만 하려면 웹 체험판을 이용하세요.',
         '```text\n' + g['example'] + '\n```', g['run'],
-        '## 비서별 권장 방식', f'[연결 관리]({BASE}/room#agents)에서 각 비서의 **지침 전문 → 지침 복사**를 한 번 보내세요. 설정만 다시 요청할 때는 앱별 권장 문구를 사용하세요. 설정 요청은 앱의 권한 범위에서만 실행됩니다.',
+        '## 비서별 권장 방식', f'[협업 운영]({BASE}/room#operations)에서 **맞춤 지침 → 지침 전문 → 지침 복사**를 한 번 보내세요. 설정만 다시 요청할 때는 앱별 권장 문구를 사용하세요. 설정 요청은 앱의 권한 범위에서만 실행됩니다.',
         '\n'.join(f"- **{g['roles'][r]['name']} · {p[r]['method']}**  {p[r]['support']}" for r in ROLES),
         '## 대안 · 정기 통합 조회', g['timing'],
         '\n'.join(f"- **{time} · {g['roles'][role]['name']}**  {description} [{name}]({url})"

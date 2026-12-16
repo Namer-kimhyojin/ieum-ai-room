@@ -230,3 +230,19 @@ test('비서·체험판에는 제어가 없고 이전 화면의 응답은 새 �
   await old;
   assert.doesNotMatch(f.hub.panel(),/검토|접수 0/);
 });
+
+test('운영 보고서 필터를 바꿔도 점검 요청이 발생하지 않는다',async()=>{
+  const f=fixture();
+  f.ctx.mode='operations';
+  f.ctx.location.hash='#operations-report';
+  f.overview.items.push({scope:'debate',id:9,title:'회의 안건',status:'토론 진행 중',reported:false});
+  f.hub.panel();
+  await f.hub.enter();
+  await f.click('filter',{group:'debate'});
+  assert.match(f.html(),/회의 안건/);
+  assert.doesNotMatch(f.html(),/검토 &lt;script&gt;/);
+  await f.click('filter',{group:'reported'});
+  assert.doesNotMatch(f.html(),/회의 안건/);
+  assert.match(f.html(),/검토 &lt;script&gt;/);
+  assert.deepEqual(f.calls,[{action:'overview'}]);
+});

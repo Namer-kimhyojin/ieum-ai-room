@@ -664,7 +664,7 @@ const tools = [
   fileTool('dots', true),
   tool(
     'ieum_setup',
-    '이음 연결 방법과 앱별 설정 문구를 읽습니다. 듀엣 또는 뮤즈를 지정하면 업무를 열지 않고 OAuth 연결 상태도 확인합니다. 키와 토큰은 표시하지 않습니다.',
+    '이음 연결 방법과 앱별 설정 문구를 읽습니다. 비서를 지정하면 업무를 열지 않고 이음 접근 기록과 자동 실행 경로를 구분해 확인합니다. 키와 토큰은 표시하지 않습니다.',
     { role: { type: 'string', enum: roles } },
     [],
   ),
@@ -781,29 +781,54 @@ async function invoke(db, req, name, a, env) {
   }
   if (name === 'ieum_setup') {
     if (a.role) ensure(roles.includes(a.role));
+    // Inspect access and activation separately, without a poll or an agent check-in.
+    const status = {};
+    if (a.role) {
+      const link = (await connections(db,user.owner)).find(x => x.role === a.role);
+      const grant = link.oauth || link.muse_oauth_work;
+      status.access_status = {
+        browser:link.connected, browser_seen:link.last_seen, mcp_key_seen:link.mcp_seen,
+        oauth_approved:grant?.authorized_at ?? null, oauth_seen:grant?.last_tool_call ?? null,
+        account_seen: Math.max(link.account?.last_read || 0, link.account?.last_submit || 0) || null,
+      };
+      if (restRoles.includes(a.role)) {
+        const row = (await restOverview(db,user.owner)).find(r=>r.role===a.role);
+        status.execution_status = {method:'rest_poll', interval_seconds:300,
+          native_last_poll:row.native.last_poll, key_last_poll:row.last_poll};
+      } else if (a.role==='duet') {
+        const call = await claudeWakeConfig(env,user,{action:'status'});
+        status.execution_status = {method:'claude_code_api_trigger', ...call,
+          enabled:(await autoSettings(db,user.owner)).policy.enabled};
+      } else {
+        const d = await liveDotsStatus(env,user.owner);
+        status.execution_status = {method:'mcp_events', ready:d.ready, active:d.account.active,
+          last_accepted:d.account.last_accepted, failed:d.account.failed};
+      }
+    }
     return {
+      ...status,
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.9.6',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.9.7',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'문안 승인 및 최종 완료는 사용자만 진행합니다.'},
-      live: {version:'1.9.6',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.9.7',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
       ...(a.role && restRoles.includes(a.role) ? {rest: {
         enabled: !!(await first(db,'SELECT 1 FROM ieum_rest_poll WHERE owner=? AND role=?',user.owner,a.role)),
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
-        scope:'조회 전용 · 설정 문구와 키 발급은 자동화 관리센터 → 5분 REST 조회에서 확인하세요.',
+        scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 연결·자동 실행 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.9.6',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.9.7',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.9.6',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.9.7',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},

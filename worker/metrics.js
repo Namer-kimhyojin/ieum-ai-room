@@ -96,6 +96,7 @@ const metricFiles = `WITH deliveries(role,received) AS (
 // A contribution means at least one substantive speaking turn in a room.
 // Ballots, owner notes, reads and logins do not count as speeches.
 const metricRooms = `SELECT p.value AS role, count(*) AS debates,
+  sum(json_type(d.body,'$.room.votes.'||p.value)='object') AS voted,
   sum(EXISTS (SELECT 1 FROM json_each(d.body,'$.room.messages') m
     WHERE json_extract(m.value,'$.role')=p.value
     AND json_extract(m.value,'$.kind') IN ('speech','question','answer','moderation'))) AS spoken
@@ -116,7 +117,7 @@ const metricRecovery = `SELECT count(*) AS attempted, coalesce(sum(
 
 async function autoMetrics(db, owner) {
   const now = stamp();
-  const [jobs, stages, rooms, files, monitors, checks, windows, recovery] = await Promise.all([
+  const [jobs, stages, rooms, files, monitors, checks, windows, recovery, debates] = await Promise.all([
     all(
       db,
       `SELECT j.id,j.roles,j.final IS NOT NULL AS reported,j.closed_at IS NOT NULL AS closed,
@@ -149,6 +150,11 @@ async function autoMetrics(db, owner) {
       owner,
     ),
     first(db, metricRecovery, owner),
+    first(db, `SELECT count(*) AS total, count(CASE WHEN status='open' THEN 1 END) AS open,
+        count(CASE WHEN status='report' THEN 1 END) AS ready,
+        count(CASE WHEN status='final' THEN 1 END) AS reported,
+        count(CASE WHEN status IN ('paused','stopped') THEN 1 END) AS halted
+      FROM ieum_debate WHERE owner=?`, owner),
   ]);
   const journal = new Map();
   for (const p of stages) {
@@ -178,6 +184,8 @@ async function autoMetrics(db, owner) {
       expected: known ? health.windows.length : null,
       debates: room?.debates ?? 0,
       spoken: room?.spoken ?? 0,
+      voted: room?.voted ?? 0,
+      integrated: checks.find(c => c.role === role && c.kind === 'integrated')?.at ?? null,
       files: delivery?.files ?? 0,
       received: delivery?.received ?? 0,
     };
@@ -234,5 +242,5 @@ async function autoMetrics(db, owner) {
   }
   for (const stat of people)
     if (stat.timed) stat.average_seconds = Math.round(totals.get(stat.role) / stat.timed);
-  return { roles: people, jobs: summary, recovery, as_of: now };
+  return { roles: people, jobs: summary, debates, recovery, as_of: now };
 }

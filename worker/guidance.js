@@ -69,6 +69,45 @@ async function withGuidance(db, user, name, args, out) {
   return brief ? { ...out, out: next } : next;
 }
 
+// Exact hashes of published role manuals. Unknown revisions stay unlabelled.
+const previousGuidanceVersions = {
+  "74d6a11f5d56": "1.7.0",
+  "820e23c90a25": "1.8.0",
+  "821d95fe57ab": "1.9.0",
+  "3c8b35951ee9": "1.9.1",
+  "2e9cc7f99cda": "1.9.2",
+  "0fd223631093": "1.9.3",
+  "104f04fa588a": "1.9.4",
+  "a2e8d7bcf357": "1.9.5",
+  "628246608b48": "1.9.6",
+  "a7a2ab3c2f65": "1.7.0",
+  "d1e98d82a78d": "1.8.0",
+  "cc821fb8de97": "1.9.0",
+  "6b7004438262": "1.9.1",
+  "9de22cc6334d": "1.9.2",
+  "c9f93933b6be": "1.9.3",
+  "c0c566c2b5be": "1.9.4",
+  "939a5d8d3f72": "1.9.5",
+  "e4ba8c8c475b": "1.9.6",
+  "7098204dd08a": "1.7.0",
+  "b00fe85ae02e": "1.8.0",
+  "92b23912ddf7": "1.9.0",
+  "42c28600a9b7": "1.9.1",
+  "f64289f78c83": "1.9.2",
+  "0c52e8515e95": "1.9.3",
+  "d23b3e30656f": "1.9.4",
+  "2e8a67bac376": "1.9.5",
+  "fb5bfdcbb2c3": "1.9.6",
+  "20f2e08c68d3": "1.7.0",
+  "f4c5624ef980": "1.8.0",
+  "6f028f40cf2d": "1.9.0",
+  "97da505217d0": "1.9.1",
+  "46cebdda1bce": "1.9.2",
+  "607f048c75d0": "1.9.3",
+  "e3b46db7c50e": "1.9.4",
+  "f26218768e0f": "1.9.5",
+  "f4528b0ce659": "1.9.6"
+};
 async function guidanceOverview(db, owner) {
   let records = [];
   try {
@@ -89,6 +128,11 @@ async function guidanceOverview(db, owner) {
         {
           version: skill.version,
           revision: skill.revision,
+          channels: records.filter((r) => r.role === role).map(({via, revision, sent_at}) => ({
+            via, revision, sent_at,
+            version: revision === skill.revision ? skill.version :
+              Object.hasOwn(previousGuidanceVersions, revision) ? previousGuidanceVersions[revision] : null,
+          })),
           sent_at: row?.sent_at ?? null,
           sent_revision: row?.revision ?? null,
           via: row?.via ?? null,

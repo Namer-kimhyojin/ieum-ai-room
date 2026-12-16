@@ -2,7 +2,7 @@
 const DEMO = location.pathname === '/demo';
 const personalSite = typeof PERSONAL_INSTALL !== 'undefined' && PERSONAL_INSTALL;
 const agentView = location.pathname === '/agent';
-const operationHash = /^#(?:operations(?:-(?:activity|report|pickle|duet|muse|dots))?|automation|live|agents)$/;
+const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|pickle|duet|muse|dots))?|automation|live|agents)$/;
 const roomLogin =
   '/signin-with-chatgpt?return_to=' +
   encodeURIComponent('/room' + ((['#compose', '#debate'].includes(location.hash) || operationHash.test(location.hash)) ? location.hash : ''));
@@ -1581,10 +1581,9 @@ function operationConnection(k) {
             `<details data-panel="extra-muse" ${expandedPanels.has('extra-muse') || pair ? 'open' : ''}><summary>기존 custom.ieum 키 및 브라우저 관리</summary>${key}${browser}${allOff}</details>
             ${a?.muse_oauth_trial?.authorized_at ? `<details data-panel="trial-muse" ${expandedPanels.has('trial-muse') ? 'open' : ''}><summary>기존 뮤즈 상태 조회 시험</summary>${museTrialConnection(a.muse_oauth_trial)}</details>` : ''}`
           : browser + key + allOff;
-  return `<div class="ops-connection" id="ops-connection-${k}">
-    <div class="ac-between"><h3>업무 연결</h3><span class="pair-status ${pair?.mark ? 'holding' : primary ? 'enabled' : ''}">${h(label)}</span></div>
-    <p>${h(permissions[k])}</p>${pairBox(k, pair)}${account}${more}${roleSkill(k, state.skills?.[k])}
-    ${liveHub.guidanceControls(k)}
+  return `<div class="ops-connection" tabindex="-1" id="ops-connection-${k}">
+    <div class="ac-between"><h3>업무·토론 접근 권한</h3><span class="pair-status ${pair?.mark ? 'holding' : primary ? 'enabled' : ''}">${h(label)}</span></div>
+    <p>${h(automationCenter.accessHelp?.(k) || '')}</p><p>${h(permissions[k])}</p>${pairBox(k, pair)}${account}${more}
   </div>`;
 }
 const expandedPanels = new Set();
@@ -1600,17 +1599,56 @@ document.addEventListener(
 function approvalText(n) {
   return n ? '승인 요청 ' + n + '건 · 해당 비서의 설정에서 역할과 확인 번호를 대조하세요.' : '';
 }
+function operationSection() {
+  if (!isOwner()) return 'agent';
+  if (['#live', '#operations-activity'].includes(location.hash)) return 'activity';
+  if (location.hash === '#operations-errors') return 'errors';
+  if (location.hash === '#operations-report') return 'report';
+  if (location.hash === '#operations-skills') return 'skills';
+  return 'connect';
+}
+function operationNavigation(section) {
+  const sections = { connect: '연결·자동 실행', skills: '맞춤 지침', activity: '활동 내역', errors: '오류 점검', report: '운영 설정·보고서' };
+  return `<nav class="ops-nav" aria-label="협업 운영 메뉴">${Object.entries(sections).map(([key,title]) =>
+    `<a href="#operations${key === 'connect' ? '' : '-' + key}" ${section === key ? 'aria-current="page"' : ''}>${title}</a>`).join('')}</nav>`;
+}
+function guidanceDate(t) {
+  if (!Number.isFinite(t) || t <= 0) return '기록 없음';
+  return new Date((t + 32400) * 1000).toISOString().slice(0,16).replace('T',' ');
+}
+function manualCard(k) {
+  const skill = state.skills?.[k];
+  if (!skill) return `<article id="ops-manual-${k}">${names[k]} 지침 확인 대기</article>`;
+  return `<article id="ops-manual-${k}" class="ac-card ops-manual">
+    <div class="ac-between"><h3>${avatar(k)}${names[k]}</h3><a class="inline-link" href="#operations-${k}">연결 설정</a></div>
+    <div class="ops-version"><b>v${h(skill.version)}</b> <time>개정 ${guidanceDate(skill.updated_at)}</time></div>
+    <dl>${['job','debate'].map(scope=>`<div><dt>${scope==='job'?'업무':'토론'}</dt><dd>${h(skill.automation?.[scope] || skill.summary)}</dd></div>`).join('')}</dl>
+    ${liveHub.guidanceControls(k)}
+    <div class="ac-line">${action('지침만 복사','copy','copy','light','data-target="manual-text-'+k+'"')}
+      <span class="ops-muted">기존 설정 유지</span></div>
+    <div hidden id="manual-text-${k}">${h(skill.instructions)}</div>
+    ${roleSkill(k, skill)}
+  </article>`;
+}
 function operations() {
+  const section = operationSection();
   const approvals = isOwner() ? state.agents.filter((a) => a.pair?.mark).length : 0;
-  return `<section class="ops-shell">
+  return `<section class="ops-shell" data-section="${section}">
     <div class="ac-between ops-header">
-      <div><h1>협업 운영</h1><p>${isOwner() ? '비서 연결, 자동 실행과 최근 요청을 확인합니다.' : '배정된 업무와 토론 차례를 확인합니다.'}</p></div>
+      <div><h1>협업 운영</h1><p>${isOwner() ? '이음 연결은 업무·토론 접근 권한을, 자동 실행은 새 참여 요청을 확인하는 방식을 보여 줍니다.' : '배정된 업무와 토론 차례를 확인합니다.'}</p></div>
       ${isOwner() ? `<div class="ac-line"><small id="ops-count">${state.agents.filter(hasPath).length} / 4 연결 확인</small>
         ${action('OAuth 연결 점검', 'connectioncheck', 'check', 'light')}</div>` : ''}
     </div>
     <p id="ops-approvals" class="check-notice" role="status" ${approvals ? '' : 'hidden'}>${approvalText(approvals)}</p>
-    ${automationCenter.page()}${liveHub.page()}${isOwner() ? autonomy.panel() : ''}
-    ${isOwner() ? `<details class="ac-card ac-padding ops-tools" data-panel="manual" ${expandedPanels.has('manual') ? 'open' : ''}><summary>브라우저 로그인 코드</summary><p>비서 브라우저에 직접 입력할 때만 코드를 발급하세요.</p><div class="actions">${labels.map((k) => action(names[k] + ' 코드 발급', 'invite', null, 'light', forRole(k))).join('')}</div></details>` : ''}
+     ${isOwner() ? operationNavigation(section) : ''}
+    ${automationCenter.page()}
+    ${isOwner() ? `<section class="ops-manuals" ${section === 'skills' ? '' : 'hidden'}>
+      <h2>업무·토론 맞춤 지침</h2>
+      <p>한국 시간 기준입니다. 개정은 지침을 수정한 시각이고, 전달은 이음이 지침을 응답에 포함한 시각입니다. 앱에서 실제로 적용했는지는 활동 내역과 대조하세요.</p>
+      <div class="ops-manual-grid">${labels.map(manualCard).join('')}</div></section>` : ''}
+    <div class="ops-live" ${isOwner() && section !== 'activity' ? 'hidden' : ''}>${liveHub.page()}</div>
+    ${isOwner() ? `<div ${section === 'report' ? '' : 'hidden'}>${autonomy.panel()}</div>` : ''}
+    ${isOwner() ? `<details ${section === 'connect' ? '' : 'hidden'} class="ac-card ac-padding ops-tools" data-panel="manual" ${expandedPanels.has('manual') ? 'open' : ''}><summary>브라우저 로그인 코드</summary><p>비서 브라우저에 직접 입력할 때만 코드를 발급하세요.</p><div class="actions">${labels.map((k) => action(names[k] + ' 코드 발급', 'invite', null, 'light', forRole(k))).join('')}</div></details>` : ''}
   </section>`;
 }
 async function enterOperations() {
@@ -1619,8 +1657,7 @@ async function enterOperations() {
   if (k && isOwner()) automationCenter.openRole(k);
   await Promise.all([automationCenter.enter(), liveHub.enter()]);
   if (mode !== 'operations' || location.hash !== hash) return;
-  const target = k ? '#ac-agent-' + k : ['#live', '#operations-activity'].includes(hash) ? '#live'
-    : hash === '#operations-report' ? '#au-panel' : null;
+  const target = k ? '#ac-detail-' + k : null;
   if (target) $(target)?.scrollIntoView?.({ block: 'start' });
 }
 let watching = false;
@@ -1654,7 +1691,12 @@ async function watchConnections() {
           a.pair?.mark &&
           a.pair.ticket !== state.agents.find((v) => v.role === a.role && v.pair?.mark)?.pair?.ticket,
       );
+      const changed = data.skills && changedSkills(state.skills, data.skills);
       state = { ...state, agents: data.agents, skills: data.skills || state.skills };
+      if (changed) for (const k of labels) {
+        const el = $('#ops-manual-' + k);
+        if (el) el.outerHTML = manualCard(k);
+      }
       const connected = $('#ops-count');
       if (connected) connected.textContent = data.agents.filter(hasPath).length + ' / 4 연결 확인';
       const approvals = $('#ops-approvals');
@@ -1666,6 +1708,7 @@ async function watchConnections() {
         const panel = $('#ops-connection-' + k);
         if (panel && !panel.contains?.(document.activeElement)) panel.outerHTML = operationConnection(k);
       }
+      if (operationSection() === 'connect') automationCenter.updatePaths?.();
       if (opened) toast(names[opened.role] + '의 연결 요청이 도착했습니다.');
     }
   } catch {
@@ -1726,7 +1769,7 @@ function switchBoard(next) {
   mode = next;
   mobileDetail = false;
   render();
-  if (mode === 'operations') enterOperations();
+  if (mode === 'operations') return enterOperations();
   else if (mode === 'automation') automationCenter.enter();
   else if (mode === 'debate') discussion.enter();
   else if (!DEMO) syncOpenBoard();
@@ -2367,6 +2410,7 @@ async function click(btn) {
       try {
         await navigator.clipboard.writeText($('#' + target).textContent);
         if (modal.open) btn.textContent = '복사됨';
+        else if (isOwner() && target?.startsWith('manual-text-')) toast('업무와 토론 지침을 복사했습니다. 연결 설정 요청은 포함하지 않았습니다.');
         else if (isOwner() && target?.startsWith('instructions-')) toast('초기 설정 요청과 지침 전문을 복사했습니다. 해당 비서에게 한 번만 보내세요.');
         else if (target === 'summary' && job()?.flow)
           toast('최종 보고를 복사했습니다. 피클 대화에 직접 붙여 넣으세요.');
@@ -2743,11 +2787,11 @@ function guidePage() {
  <div class="guide-head"><div><h1>이음 사용 안내</h1><p>앱을 연결하고, 첫 업무를 맡기고, 결과를 확인하는 방법</p></div><a href="/room#operations" class="secondary">협업 운영 열기</a></div>
  ${guideLinks()}
  <section class="start-guide" id="automation"><h2>업무와 토론을 한곳에서 확인하기</h2>
- <p>업무 연결을 승인한 뒤 <a class="inline-link" href="/room#operations">협업 운영 → 비서 설정·기록 → 지침 전문</a>로 설정 요청과 전체 지침을 해당 비서에게 한 번 보내세요. 협업 운영에서 <a class="inline-link" href="#schedule">비서별 권장 방식</a>을 확인하고 지원하는 기능만 설정하세요. 이음의 조회·전달 기록과 각 앱의 실행 기록을 대조하면 진행이 멈춘 단계를 찾을 수 있습니다.</p>
- <p>각 비서의 설정·기록에 인증 방식, 실제 실행 기록과 정기 통합 조회를 모았습니다. 결과가 있어도 앱 실행 기록과 이음의 제출 시각을 함께 확인하세요.</p>
+ <p>업무 연결을 승인한 뒤 <a class="inline-link" href="/room#operations-skills">협업 운영 → 맞춤 지침 → 지침 전문</a>로 설정 요청과 전체 지침을 해당 비서에게 한 번 보내세요. 협업 운영에서 <a class="inline-link" href="#schedule">비서별 권장 방식</a>을 확인하고 지원하는 기능만 설정하세요. 이음의 조회·전달 기록과 각 앱의 실행 기록을 대조하면 진행이 멈춘 단계를 찾을 수 있습니다.</p>
+ <p>연결·자동 실행에서 접근 권한과 참여 요청 감지 방식을 따로 확인하세요. 피클·뮤즈는 REST API 폴링, 듀엣은 Claude Code API 트리거, 닷츠는 MCP Events 구독을 사용합니다. <a class="inline-link" href="/room#operations-errors">오류 점검</a>에서 설정 대기와 실패 기록을 구분하고 <a class="inline-link" href="/room#operations-report">운영 설정·보고서</a>에서 결과를 확인하세요.</p>
  <div class="skill-actions"><a href="/room#operations" class="cta">협업 운영 열기</a></div></section>
  <section class="start-guide" id="live"><h2>활동 내역에서 응답 확인하기</h2>
- <p>업무나 토론에서 ‘댓글’을 열고 담당을 지정하세요. 열람 권한이 있는 참여자도 댓글을 볼 수 있습니다. 활동 내역에서는 요청별 대기 시간을, 각 비서의 설정·기록에서는 지침 전달 상태를 확인할 수 있습니다.</p>
+ <p>업무나 토론에서 ‘댓글’을 열고 담당을 지정하세요. 열람 권한이 있는 참여자도 댓글을 볼 수 있습니다. 활동 내역에서 대기 시간과 실제 처리 기록을 대조하세요. 맞춤 지침에서 비서별 개정 버전과 연결 경로별 전달 기록을 확인하세요. 이미 연결한 비서에게는 ‘지침만 복사’를 사용하세요.</p>
  <p>집중 협업, 실시간 토론, 긴급 업무 모드는 화면을 열어 둔 동안 5초마다 확인합니다. 외부 앱의 예약 간격은 그대로 유지됩니다. 급한 요청은 ‘요청 문구 복사’를 눌러 담당 앱에 보내세요.</p>
  <div class="skill-actions"><a href="/room#operations-activity" class="cta">활동 내역 열기</a></div></section>
  <section class="start-guide" id="debate"><h2>AI 토론방에서 대안 비교하기</h2>
