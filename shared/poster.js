@@ -1,6 +1,6 @@
 // Both the browser and Worker rasterize original vector paths. No platform
 // fonts, image library, OS settings or external assets enter the output.
-function posterLayout(d) {
+function posterLayout(d, glyphsOnly = false) {
   const face = noticeTypeface('홍보물 PNG');
   const errors = [],
     cache = new Map();
@@ -211,6 +211,7 @@ function posterLayout(d) {
     return lines;
   }
 
+  if (glyphsOnly) return { item, wrap, errors };
   const fields = [
     ['title', '행사명', 40, 3, 936, true],
     ['place', '장소', 48, 3, 742, true],
@@ -289,8 +290,8 @@ function posterIssues(d) {
 
 // Small scanline rasterizer. Coordinates are in final poster pixels.
 // A three-by-three grid keeps intersections and small Hangul strokes sharp.
-function makePoster(d) {
-  const plan = posterLayout(d);
+function makePoster(d, reportPreview = null) {
+  const plan = posterLayout(d, !!reportPreview);
   if (plan.errors.length) throw Error(plan.errors.join(' '));
   const W = 1080,
     H = 1350,
@@ -435,6 +436,10 @@ function makePoster(d) {
       text(field.lines[i], x, y + i * field.leading, field.size, color, field.bold);
   }
 
+  if (reportPreview) {
+    reportPreview({ text, rectangle, circle, wrap: plan.wrap, ink, green, cream, leaf, sky, orange, yellow, rule });
+    return posterPng(pixels, W, H, colors);
+  }
   const { split, art, gap, outer, row, body, value, place, registration, notice } = plan;
   rectangle(0, 0, W, split, sky);
   // Heading and a small geometric mark above the illustrated landscape.

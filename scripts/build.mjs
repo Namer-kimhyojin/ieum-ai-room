@@ -69,10 +69,10 @@ const js =
   'const assignmentSamples='+JSON.stringify({cases,question:blindInput(),template:replyTemplate(),baseline:initialAssessment()})+';\n'+
   read('shared/assignment.mjs').replace('export const assignmentScore','const assignmentScore')+'\n;\n'+
   read('ui/assignment-check.js')+'\n;\n'+
-  read('ui/pilot.js') + '\n;\n'+['debate-files','debate-handoff','debate-report','debate','automation','live','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
+  read('ui/pilot.js') + '\n;\n'+['debate-files','debate-handoff','debate-report','debate','automation','autonomy','auto-download','live','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
   (fs.existsSync('ui/files.js') ? '\n;\n' + read('ui/files.js') : '');
 const assets = {
-  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/live.css')],
+  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/autonomy.css')+'\n'+read('ui/live.css')],
   '/app.js': ['text/javascript', js],
   '/setup.md': ['text/markdown', read('skills/ieum/references/setup.md')],
 };
@@ -91,7 +91,7 @@ const result =
   JSON.stringify(skillZips) +
   ';\n' +
   classifier +
-  read('worker/index.js') +
+  read('shared/auto-docs.js')+'\n'+read('worker/index.js') +
   '\n' +
   read('worker/projects.js') + '\n' + read('worker/steps.js') + '\n' +
   read('worker/workflow.js') +
@@ -110,7 +110,7 @@ const result =
   ';\n' +
   read('worker/oauth.js') +
   '\n' +
-  read('worker/muse.js');
+  read('worker/muse.js')+'\n'+read('worker/metrics.js')+'\n'+read('worker/claude-wake.js')+'\n'+read('worker/autonomy.js');
 fs.writeFileSync(dir + '/index.js', result);
 fs.copyFileSync('.openai/hosting.json', 'dist/.openai/hosting.json');
 fs.cpSync('drizzle', 'dist/drizzle', { recursive: true });

@@ -177,6 +177,7 @@ async function debateAction(env, user, a, duetSpeech = false) {
     );
     const room = row ? await view(row) : null;
     if (!admin) await legacyHistory(db, user, 'debate', room);
+    if (!admin&&room)await trackProgress(db,owner,'debate',room.id,role,'accepted',checkVia(user));
     return { room, ...(!admin?{automation_hint:integratedHint(user)}:{}) };
   }
   const creating = action === 'create';
@@ -369,7 +370,11 @@ async function debateAction(env, user, a, duetSpeech = false) {
       row.version,
       ...(guardFiles ? [owner, id, expectedFiles] : []),
     );
-    if (saved) return response(saved);
+    if (saved){
+      if(!admin&&['speak','moderate','conclude','vote'].includes(action))
+        await trackProgress(db,owner,'debate',id,role,action==='conclude'?'reported':action==='vote'?'reviewed':'submitted',checkVia(user));
+      return response(saved);
+    }
     const latest = await fetchRow();
     if (!independent || attempt >= 2 || latest?.version === row.version) return replay(latest);
     row = latest;

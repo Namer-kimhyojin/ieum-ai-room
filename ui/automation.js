@@ -171,6 +171,7 @@ const automationCenter = (() => {
       .join(' ');
   }
   function reset() {
+    if (typeof autonomy !== 'undefined') autonomy.reset();
     generation++;
     failures = 0;
     reading = false;
@@ -475,7 +476,7 @@ const automationCenter = (() => {
         <div class="ac-line">${isOwner() && snapshot ? command('통합 업무 목록', 'queue', 'box', 'flat') : ''}${refreshButton}</div>
       </div>
       ${issue ? `<div class="ac-warning" role="alert">${h(issue)}</div>` : ''}
-      ${isOwner() ? (snapshot ? summary() + monitors() + queue() : issue ? '' : '<p role="status">조회 기록을 불러오는 중입니다.</p>') : rolePage()}
+      ${isOwner() ? (snapshot ? summary() + (typeof autonomy !== 'undefined' ? autonomy.panel() : '') + monitors() + queue() : issue ? '' : '<p role="status">조회 기록을 불러오는 중입니다.</p>') : rolePage()}
     </div>`;
   }
   const expanded = new Set();
@@ -616,6 +617,7 @@ const automationCenter = (() => {
       if (state?.agents)
         state.agents = state.agents.map((a) => ({ ...a, monitor: panel(a.role)?.monitor || a.monitor }));
       draw();
+      if (typeof autonomy !== 'undefined') autonomy.enter();
     } catch (e) {
       if (!live() || token !== generation || (quiet && !idle())) return;
       failures = Math.min(failures + 1, backoff.length - 1);

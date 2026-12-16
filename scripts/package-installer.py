@@ -13,6 +13,9 @@ OUTPUT = ROOT / 'downloads/ieum-install.zip'
 FILES = (
     '.gitignore', 'package.json', 'package-lock.json', 'drizzle.config.ts', 'db/schema.ts',
     'scripts/build.mjs', 'scripts/materials.py', 'shared/classify.js', 'shared/guide.json',
+    'test/autonomy.test.mjs','test/autonomy-ui.test.mjs','test/auto-docs.test.mjs',
+    'worker/autonomy.js','worker/claude-wake.js','worker/metrics.js','shared/auto-docs.js',
+    'ui/autonomy.js','ui/autonomy.css','ui/auto-download.js','test/metrics.test.mjs','test/claude-wake.test.mjs',
     'worker/recovery.js','test/automation-recovery.test.mjs','test/automation-recovery-ui.test.mjs','worker/guidance.js','worker/live.js','ui/live.css','ui/live.js','ui/pulse.js',
     'worker/thread.js','worker/mcp-events.js',
     'test/live.test.mjs','test/live-ui.test.mjs','test/pulse.test.mjs','test/thread.test.mjs','test/mcp-events.test.mjs',

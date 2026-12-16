@@ -109,6 +109,7 @@ test('public interfaces and separate account workspaces', async () => {
   assert.deepEqual(list.result.tools.map((tool) => tool.name).sort(), [
     'ieum_checkin_dots',
     'ieum_create',
+    'ieum_cycle',
     'ieum_debate_dots',
     'ieum_files',
     'ieum_files_dots',

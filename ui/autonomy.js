@@ -1,0 +1,371 @@
+// Owner controls are loaded on demand. Reading a panel never starts a run.
+var autonomy = (() => {
+  const formats = ['docx', 'hwpx', 'xlsx', 'pptx', 'pdf', 'png'];
+  const delays = [15, 30, 60, 120];
+  const phases = {
+    accepted: '접수', working: '진행', submitted: '제출', reported: '보고 등록',
+    returned: '반려', closed: '종료', compiled: '취합', reviewed: '검토',
+  };
+  const channels = {
+    mcp: 'MCP', oauth: 'OAuth', account: '계정 MCP', browser: '브라우저',
+    owner: '관리자', system: '이음', auto: '자동 처리', manual: '직접 점검',
+    scheduled: '서버 예약', webhook: '이벤트 수신', event: '변경 후 점검', request: '요청 시 점검',
+  };
+  const settings = {
+    enabled: ['자동 점검 사용', '이음의 자동 취합과 순차 업무 재시도, 듀엣 호출을 허용합니다. 별도 닷츠 구독과 각 앱의 예약은 그대로 유지됩니다.'],
+    compile: ['결과 취합', '배정된 비서의 결과가 모두 모이면 이음이 원문을 그대로 취합합니다.'],
+    documents: ['보고서 파일 제공', '보고서가 준비되면 DOCX를 생성하고 원하는 형식으로 내려받을 수 있습니다.'],
+    escalate: ['지연 알림', '아래 대기 시간이 지난 업무·발언·댓글·보고 요청을 실시간 협업에서 긴급으로 표시합니다.'],
+    auto_finalize: ['이음 자동 취합 보고 허용', '대기 시간이 지나면 적격 업무의 취합본을 이음 내부 보고로 등록합니다.'],
+  };
+  let identity, snapshot, expanded, notice, issue, pending, current;
+  let sequence = 0, viewId = 0;
+  const allowed = () => !DEMO && !!role && isOwner();
+  const key = () => role + '/' + (state?.compose_workspace || '');
+  const active = () => allowed() && identity === key() && mode === 'automation';
+  const valid = (scope, id) => ['job','debate'].includes(scope) && Number.isSafeInteger(id) && id > 0;
+  const ref = (scope, id) => (scope === 'job' ? '업무' : '토론') + ' #' + id;
+  const count = n => Number.isFinite(n) && n >= 0 ? n.toLocaleString('ko-KR') : '—';
+  const date = t => Number.isFinite(t) && t > 0 ? time(t) : '기록 없음';
+  const source = via => Object.hasOwn(channels, via) ? channels[via] : '기타';
+  const label = k => labels.includes(k) || k === 'owner' ? names[k] : k === 'system' ? '이음 자동 취합' : '이음';
+  const btn = (text, op, symbol='', style='light', extra='') =>
+    action(h(text),'autonomy',symbol,style,`data-auto="${op}" ${extra}`);
+  const badge = (text, tone='') => `<span class="au-badge ${tone}">${h(text)}</span>`;
+  const waitText = n => delays.includes(n) ? n+'분' : '미설정';
+  const elapsed = n => !(Number.isFinite(n) && n >= 0) ? '—' :
+    n < 60 ? Math.round(n)+'초' : n < 3600 ? Math.floor(n/60)+'분' : Math.floor(n/3600)+'시간 '+Math.floor(n/60)%60+'분';
+  const list = arr => Array.isArray(arr) ? arr : [];
+  const pair = (left,right) => count(left) + ' / ' + count(right);
+  function reset() {
+    sequence++;
+    viewId++;
+    identity = snapshot = current = pending = null;
+    expanded = false;
+    notice = issue = '';
+  }
+  function ensure() {
+    if (identity !== key()) {
+      reset();
+      identity = key();
+    }
+  }
+  function item(scope,id) {
+    if (!allowed() || !valid(scope,id)) return '';
+    return btn('진행·보고서', 'detail', 'paper', 'light', `data-scope="${scope}" data-id="${id}" aria-label="${ref(scope,id)} 진행·보고서"`);
+  }
+
+  function metrics(data) {
+    if (!data) return '';
+    const j = data.jobs || {}, r = data.recovery || {};
+    const totals = [
+      ['자동 업무', count(j.automatic)], ['보고 대기', count(j.ready)],
+      ['보고 등록', count(j.reported)], ['종료', count(j.closed)],
+      ['사용자 개입 업무', count(j.interventions)],
+      ['순차 업무 자동 재시도 후 제출', pair(r.recovered, r.attempted)],
+    ];
+    const ratios = [
+      ['자동 업무 배정·접수·제출', a=>[a.assigned,a.accepted,a.submitted].map(count).join(' · ')],
+      ['접수 → 제출 평균', a=>elapsed(a.average_seconds)],
+      ['예약 표시 / 종료된 구간', a=>pair(a.scheduled,a.expected)],
+      ['발언한 토론 / 초대된 토론', a=>pair(a.spoken,a.debates)],
+      ['전달 / 공유 파일', a=>pair(a.received,a.files)],
+    ];
+    return `<section class="au-section">
+      <h3>담당별 기록</h3>
+      <dl class="au-totals">${totals.map(([title,n])=>`<div><dt>${title}</dt><dd>${n}</dd></div>`).join('')}</dl>
+      <div class="au-roles">${list(data.roles).filter(a=>labels.includes(a.role)).map(a=>`<article>
+        <b>${avatar(a.role)}${label(a.role)}</b>
+        <dl>${ratios.map(([title,fn])=>`<div><dt>${title}</dt><dd>${fn(a)}</dd></div>`).join('')}</dl>
+      </article>`).join('')}</div>
+      <small>피클의 제출은 보고 등록을 뜻합니다. 예약 표시는 최근 종료된 최대 3개 점검 구간 기준입니다. ‘—’는 판단할 기록이 부족한 항목입니다.</small>
+      <small>파일은 업무와 토론에서 현재 공유 중인 최신 버전만 집계합니다. 링크는 제외합니다. 전달 기록은 내용 검토를 보장하지 않습니다.</small>
+    </section>`;
+  }
+  function cycleCounts(c) {
+    return `보고 대기 ${count(c.ready)} · 취합 ${count(c.compiled)} · 자동 보고 ${count(c.finalized)}${Number.isInteger(c.recovered) ? ' · 재개 '+count(c.recovered) : ''} · 실패 ${count(c.failed)}`;
+  }
+  function cycles(data) {
+    const rows = list(data);
+    const latest = Math.max(0,...rows.filter(c=>c.via==='scheduled').map(c=>c.at));
+    return `<section class="au-section">
+      <div class="au-line"><h3>최근 처리</h3>
+      ${badge(latest ? '최근 서버 예약 · '+date(latest) : '최근 서버 예약 기록 없음',latest ? 'ok' : '')}</div>
+      ${rows.length ? `<ol class="au-ledger">${rows.map(c=>`<li>
+        <time>${date(c.at)}</time><b>${source(c.via)}</b>
+        <span class="${c.failed ? 'au-warn' : ''}">${cycleCounts(c)}</span>
+      </li>`).join('')}</ol>` : '<p>아직 서버 점검 기록이 없습니다.</p>'}
+      <small>서버 점검 시각과 각 앱의 실행 시각은 다를 수 있습니다. 무인 실행 여부는 각 앱의 실행 내역에서 확인하세요.</small>
+    </section>`;
+  }
+  function routes(claude={},dots={}) {
+    const connected = claude.connected === true;
+    const ready = claude.ready === true;
+    return `<section class="au-section">
+      <div class="au-line"><h3>외부 앱 호출</h3><a class="inline-link" href="/room#live">실시간 협업 열기</a></div>
+      <div class="au-channels">
+      <div><div class="au-line"><b>${avatar('duet')}듀엣 · Claude Code</b>
+       ${badge(!ready ? '서버 설정 필요' : connected ? '호출 연결됨' : '호출 미연결', ready && connected ? 'ok' : '')}</div>
+       <p>접수 ${count(claude.accepted)} · 대기 ${count(claude.pending)} · 실패 ${count(claude.failed)}</p>
+       <small>최근 호출 시도 · ${date(claude.last_attempt)}</small>
+       ${connected ? btn('듀엣 호출 해제','disconnect','','flat') : ready ? btn('듀엣 호출 연결','connect','link') : ''}
+      </div>
+      <div><div class="au-line"><b>${avatar('dots')}닷츠 · 이벤트</b>
+       ${badge(dots.active ? '활성 구독 '+count(dots.active)+'건' : '활성 구독 없음',dots.active ? 'ok' : '')}</div>
+       <p>실시간 협업에서 이벤트 구독과 전달 상태를 확인하세요.</p>
+       <small>피클·뮤즈는 앱별 실행 환경과 예약을 확인하세요.</small>
+      </div></div>
+      <small>도구 연결만으로 외부 앱이 자동 실행되지는 않습니다. 호출 접수 후 실제 제출은 아래 기록에서 확인하세요.</small>
+    </section>`;
+  }
+  function reports(data) {
+    const rows = list(data).filter(i=>valid(i.scope,i.id));
+    return `<section class="au-section"><h3>업무·토론별 보고서</h3>
+      ${rows.length ? `<ul class="au-items">${rows.map(i=>`<li>
+        <div><small>${ref(i.scope,i.id)} · ${h(i.status)}</small><b>${h(i.title)}</b>
+        ${i.reason ? `<small>${h(i.reason)}</small>` : ''}</div>
+        <div class="au-actions">${badge(i.reported ? '보고 등록' : i.compiled ? '취합본' : '보고 전', i.reported ? 'ok' : '')}
+          ${item(i.scope,i.id)}</div>
+      </li>`).join('')}</ul>` : '<p>표시할 업무나 토론이 없습니다.</p>'}
+    </section>`;
+  }
+  function body() {
+    const p = snapshot?.policy;
+    return `<div class="au-area" id="au-body" ${expanded ? '' : 'hidden'}>
+      <div class="au-line"><p>이음이 처리할 범위를 정하고 각 비서의 응답 기록을 확인하세요. <a class="inline-link" href="/guide#automation">사용 안내</a></p>
+        ${btn('새로고침','refresh','refresh','flat')}</div>
+      ${notice ? `<div class="au-info" role="status">${h(notice)}</div>` : ''}
+      ${issue ? `<div class="au-alert" role="alert">${h(issue)}</div>` : ''}
+      ${!p ? (!issue ? '<p role="status">자율 협업 기록을 불러오는 중입니다.</p>' : '') :
+        `<div class="au-policy">
+        <div><div class="au-actions">
+          ${badge(p.enabled ? '자동 점검 사용' : '자동 점검 끔',p.enabled ? 'ok' : '')}
+          ${badge(p.enabled && p.auto_finalize ? '이음 자동 취합 보고 · '+waitText(p.delay)+' 대기' : '자동 보고 끔')}
+        </div><small>${['compile','documents','escalate'].map(k=>settings[k][0]+' '+(p[k]?'켬':'끔')).join(' · ')}</small></div>
+        <div class="au-actions">${btn('운영 설정','settings') }${btn('지금 점검','run','check','primary')}</div></div>
+        ${cycles(snapshot.cycles)}${routes(snapshot.claude||{},snapshot.dots||{})}${metrics(snapshot.metrics)}${reports(snapshot.items)}`}
+    </div>`;
+  }
+  function panel() {
+    if (!allowed()) return '';
+    ensure();
+    return `<section id="au-panel" class="ac-card">
+      ${action(`<span>${icon('pulse')}자율 협업</span><span>${expanded ? '접기' : '운영 설정·보고서 열기'}</span>`,
+        'autonomy','','au-heading',`data-auto="toggle" aria-expanded="${expanded}" aria-controls="au-body"`)}
+      ${expanded ? body() : '<div id="au-body" hidden></div>'}
+    </section>`;
+  }
+  function draw() {
+    if (!active()) return;
+    const container = $('#au-panel');
+    if (container) container.outerHTML = panel();
+  }
+  async function enter() {
+    if (!active() || !expanded || pending || modal.open || document.hidden) return;
+    const token = ++sequence;
+    try {
+      const result = await api('autonomy',{action:'overview'});
+      if (!active() || !expanded || token !== sequence || modal.open) return;
+      if (!result?.policy) throw Error();
+      snapshot = result;
+      issue = '';
+    } catch {
+      if (!active() || !expanded || token !== sequence || modal.open) return;
+      issue = '최신 기록을 확인하지 못했습니다. 새로고침으로 다시 확인하세요.';
+    }
+    if (token === sequence) draw();
+  }
+
+  // A dialog is valid only in its original role, workspace and screen.
+  function show(kind,title,html,extra={}) {
+    sequence++;
+    const view = current = { kind, source:mode, owner:identity, token:++viewId, ...extra };
+    dialog(title, `<section class="au-view" id="au-view-${view.token}">${html}</section>`);
+    return view;
+  }
+  function showing(view) {
+    return !!view && allowed() && current === view && identity === key() && view.owner === identity &&
+      modal.open && mode === view.source && !!$('#au-view-'+view.token);
+  }
+  const foot = (op, text) => `<div class="au-actions au-foot">${action('취소','close') }${btn(text,op,'','primary')}</div>`;
+  function policyDialog(p) {
+    const field = k => `<label class="au-setting">
+      <input type="checkbox" id="au-${k}" ${p[k] ? 'checked' : ''}>
+      <span><b>${settings[k][0]}</b><small>${settings[k][1]}</small></span></label>`;
+    show('settings','자율 협업 운영 설정',`
+      ${['enabled','compile','documents','escalate'].map(field).join('')}
+      <div class="au-consent">
+        ${field('auto_finalize')}
+        <label class="au-line">보고 전 대기 시간
+          <select id="au-delay">${delays.map(n=>`<option value="${n}" ${n===p.delay?'selected':''}>${n}분</option>`).join('')}</select>
+        </label>
+        <small>파일과 미해결 지목 댓글이 없는 내부용 자동 병렬 업무만 대상입니다. 후속 업무와 토론은 제외합니다. ‘이음 자동 취합’으로 표시하며 피클의 직접 보고와 구분합니다. 업무 종료는 관리자가 결정합니다.</small>
+      </div>
+      ${foot('save','설정 저장')}`);
+  }
+  function runDialog(p) {
+    show('run','지금 점검할까요?',`<p>현재 운영 설정에 따라 대기 요청과 취합 상태를 점검합니다.</p>
+      ${p.enabled && p.auto_finalize ? `<div class="au-alert">대기 시간 ${waitText(p.delay)}이 지난 적격 업무는 이음 자동 취합 보고가 등록될 수 있습니다.</div>` : ''}
+      <small>연결한 외부 앱으로 요청이 전달되면 해당 앱의 사용량이 차감될 수 있습니다. 비서가 접수하거나 제출했는지 진행 기록에서 확인하세요.</small>
+      ${foot('start','점검 실행')}`);
+  }
+  function connectionDialog() {
+    show('connect','듀엣 호출 연결',`
+      <p>듀엣의 이음 업무 연결을 먼저 승인하세요. Claude Code의 전용 루틴에서
+        <a class="inline-link" href="https://code.claude.com/docs/en/routines#add-an-api-trigger" target="_blank" rel="noopener noreferrer">API 트리거를 추가</a>하세요.</p>
+      <div class="au-info">연결 후 새로 배정되는 듀엣 요청만 전달합니다. 연결 시에는 루틴을 실행하지 않습니다. 기존 예약과 중복되지 않는지 확인하세요.</div>
+      <label>트리거 URL
+        <input type="url" id="au-url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://api.anthropic.com/…/fire">
+      </label>
+      <label>이 루틴의 전용 토큰
+        <input type="password" id="au-token" autocomplete="off" autocapitalize="none" spellcheck="false">
+      </label>
+      <small>두 값 모두 이 보안 입력란에만 입력하세요. 채팅에 보내거나 일반 API 키를 사용하지 마세요.</small>
+      <label class="au-setting au-consent"><input type="checkbox" id="au-approved">
+        <span>Claude Code 구독 사용량이 차감됨을 이해하며, 유료 추가 사용이 꺼져 있음을 확인하고 이 루틴의 호출을 허용합니다.</span>
+      </label>${foot('enable','연결 승인')}`);
+  }
+  function confirmDisconnect() {
+    show('disconnect','듀엣 호출을 해제할까요?',`<p>이음의 새 루틴 호출을 중단합니다. 기존 업무 연결과 앱 예약, 이미 접수된 실행은 유지됩니다.</p>
+      ${foot('disable','해제 확인')}`);
+  }
+  function detailBody(d) {
+    const rows = list(d.log);
+    return `<div class="au-section">
+      <div class="au-line"><h3>${h(d.title)}</h3>${badge(d.status)}</div>
+      ${d.reason ? `<p>${h(d.reason)}</p>` : ''}
+      ${d.text ? `<h3>${d.reported?'등록된 보고':d.compiled?'취합본':'현재 내용'}</h3><div class="au-text">${h(d.text)}</div>` : '<p>아직 표시할 보고서 내용이 없습니다.</p>'}
+      <h3>보고서 파일</h3>
+      ${d.documents ? `<div class="au-actions">${formats.map(f=>btn(f.toUpperCase(),'download','download','light',`data-format="${f}"`)).join('')}</div>` :
+        '<small>현재 내려받을 파일이 없습니다. 보고서 상태와 운영 설정을 확인하세요.</small>'}
+      <h3>진행 기록</h3>
+      ${rows.length ? `<ol class="au-ledger">${rows.map(r=>`<li>
+        <time>${date(r.at)}</time>
+        <b>${r.via==='system'?'이음 자동 취합':label(r.role)} · ${Object.hasOwn(phases,r.stage) ? phases[r.stage] : '상태 변경'}</b>
+        <span>${source(r.via)}</span></li>`).join('')}</ol>` : '<small>진행 기록이 없습니다.</small>'}
+      <small>한국 시간 기준입니다. 이음 자동 취합은 서버에서 모은 결과입니다.</small>
+    </div>`;
+  }
+  async function detail(scope,id) {
+    if (!valid(scope,id) || modal.open) return;
+    const view = show('detail',ref(scope,id)+' 진행·보고서','<p role="status">진행 기록을 확인하고 있습니다.</p>',{scope,id});
+    const content = $('#au-view-'+view.token);
+    try {
+      const d = await api('autonomy',{action:'detail',scope,id});
+      if (!showing(view)) return;
+      if (!d || d.scope!==scope || d.id!==id) throw Error();
+      content.innerHTML = detailBody(d);
+      view.available = !!d.documents;
+    } catch {
+      if (showing(view)) content.innerHTML = '<p role="alert">기록을 불러올 수 없습니다. 창을 닫고 다시 시도하세요.</p>';
+    }
+  }
+  function policyBody() {
+    const policy = Object.fromEntries(Object.keys(settings).map(k=>[k, $('#au-'+k).checked===true]));
+    policy.delay = Number($('#au-delay').value);
+    if (!delays.includes(policy.delay)) {
+      error('보고 전 대기 시간을 선택하세요.');
+      return;
+    }
+    if (policy.auto_finalize && !policy.compile) {
+      error('자동 취합 보고를 사용하려면 결과 취합도 선택하세요.');
+      return;
+    }
+    return { action:'policy', policy, confirm:true };
+  }
+  function connectionBody() {
+    const input = $('#au-url'), secret = $('#au-token');
+    if (!$('#au-approved')?.checked) {
+      error('추가 사용 설정을 확인하고 루틴 호출에 동의하세요.');
+      return;
+    }
+    const url = input.value.trim(), token = secret.value.trim();
+    input.value = secret.value = '';
+    $('#au-approved').checked = false;
+    if (!/^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_[A-Za-z0-9_-]{8,128}\/fire$/.test(url) ||
+        !/^sk-ant-oat01-[A-Za-z0-9_-]{16,512}$/.test(token)) {
+      error('Claude Code에서 발급한 트리거 URL과 해당 루틴 전용 토큰을 확인하세요.');
+      return;
+    }
+    return { action:'claude', op:'connect', url, token, confirm:true };
+  }
+  async function commit(view,body) {
+    if (!body || !active() || !showing(view) || pending) return;
+    pending = view;
+    const node = $('#au-view-'+view.token);
+    node.inert = true;
+    error('');
+    try {
+      const response = await api('autonomy', body);
+      if (!showing(view)) return;
+      if (!response?.ok && !(body.action==='run' && response?.failed > 0)) throw Error();
+      if (body.action === 'run') notice = (response.failed ? '일부 처리 실패 · ' : '점검 결과 · ')+cycleCounts(response);
+      else if (body.action === 'policy') notice = '자율 협업 운영 설정을 저장했습니다.';
+      else notice = body.op==='connect' ? '듀엣 호출을 연결했습니다. 새 요청부터 적용됩니다.' : '듀엣 호출을 해제했습니다.';
+      snapshot = null;
+      current = null;
+      modal.close();
+      draw();
+    } catch {
+      // Do not replay a write or surface credential-bearing network errors.
+      if (showing(view)) error(body.action==='claude'
+        ? '연결 상태를 확인할 수 없습니다. 창을 닫고 새로고침으로 먼저 확인하세요.'
+        : '처리 여부를 확인할 수 없습니다. 창을 닫고 새로고침으로 확인하세요.');
+      return;
+    } finally {
+      node.inert = false;
+      if (pending===view) pending = null;
+    }
+    await enter();
+  }
+  async function click(button) {
+    if (!allowed() || pending) return;
+    ensure();
+    const {auto:op,scope,id,format} = button.dataset;
+    if (op==='detail') return detail(scope,Number(id));
+    const view = current;
+    if (op==='download' && showing(view) && view.kind==='detail' && view.available && formats.includes(format)) {
+      pending = view;
+      error('');
+      try {
+        await downloadAutonomy(view.scope,view.id,format);
+      } catch {
+        if (showing(view)) error('파일을 내려받지 못했습니다. 최신 보고서와 이용 권한을 확인하세요.');
+      } finally {
+        if (pending === view) pending = null;
+      }
+      return;
+    }
+    if (!active()) return;
+    if (modal.open) {
+      if (!showing(view)) return;
+      if (op==='save' && view.kind==='settings') return commit(view,policyBody());
+      if (op==='start' && view.kind==='run') return commit(view,{action:'run'});
+      if (op==='enable' && view.kind==='connect') return commit(view,connectionBody());
+      if (op==='disable' && view.kind==='disconnect') return commit(view,{action:'claude',op:'disconnect',confirm:true});
+      return;
+    }
+    if (op==='toggle') {
+      expanded = !expanded;
+      sequence++;
+      draw();
+      $('#au-panel [data-auto="toggle"]')?.focus({preventScroll:true});
+      if (expanded) await enter();
+      return;
+    }
+    if (!expanded) return;
+    if (op==='refresh') {
+      notice = '';
+      return enter();
+    }
+    if (!snapshot || issue) {
+      error('새로고침으로 최신 상태를 먼저 확인하세요.');
+      return;
+    }
+    if (op==='settings') return policyDialog(snapshot.policy);
+    if (op==='run') return runDialog(snapshot.policy);
+    if (op==='connect' && snapshot.claude?.ready && !snapshot.claude.connected) return connectionDialog();
+    if (op==='disconnect' && snapshot.claude?.connected) return confirmDisconnect();
+  }
+  return { panel, item, enter, reset, click };
+})();

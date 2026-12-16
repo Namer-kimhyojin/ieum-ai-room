@@ -86,7 +86,7 @@ test('successful reads update only the matching account and never set scheduler 
     agent = await f.role('duet');
   const list = await agent({ action: 'list' });
   assert.equal(list.skill.role, 'duet');
-  assert.equal(list.skill.version, '1.7.0');
+  assert.equal(list.skill.version, '1.8.0');
   await agent({ action: 'get', id: 999, step_id: 'unknown' }, true);
   const s = await f.api('/api/state', undefined);
   const r = s.agents.find((x) => x.role === 'duet');

@@ -311,8 +311,7 @@ function liveMutation(name, a) {
 }
 async function pumpLive(env, owner, sync) {
   try {
-    const queue = sync ? await pendingDotsEvents(env.DB, owner) : undefined;
-    await deliverDotsEvents(env, owner, queue);
+    await runAutonomy(env,owner,sync?'event':'request');
   } catch {
     // Next authenticated change or recovery will re-derive missing requests.
     console.warn('Live collaboration will reconcile on the next check');

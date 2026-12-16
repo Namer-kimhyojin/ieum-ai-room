@@ -181,6 +181,7 @@ async function nextFor(db, user) {
   result.skill = roleSkills[user.role];
   result.automation_hint = integratedHint(user);
   try {
+    await autoNext(db,user,result);
     await recordCheck(db, user);
     await legacyHistory(db, user, 'job', result.job);
     if (user.role === 'pickle') {
@@ -195,7 +196,7 @@ async function nextFor(db, user) {
 async function invokeRole(db, user, name, args, env) {
   const out = await roleOperation(db, user, name, args, env);
   if(liveMutation(name,args))env.liveOwner=user.owner;
-  if(name==='ieum_checkin')env.retryOwner=user.owner;
+  if(name==='ieum_checkin'||name==='ieum_get'||(name==='ieum_list'&&args.details===true))env.retryOwner=user.owner;
   const payload= ['ieum_status', 'ieum_list', 'ieum_get', 'ieum_skill'].includes(name) && args.count_only !== true
     ? { ...out, skill: roleSkills[user.role] }
     : out;
@@ -258,7 +259,15 @@ async function roleOperation(db, user, name, args, env) {
     if (args.details === true) return board;
     return { role, jobs: board.jobs.map((j) => summaryFor(j, role)) };
   }
-  if (name === 'ieum_get') return record(db, user, args.id);
+  if (name === 'ieum_get') {
+    const job=await record(db,user,args.id);
+    if(job.automatic&&(!job.flow||job.flow.active===role)&&!job.final&&
+        (role==='pickle'?job.report:!job.results[role])) {
+      await trackProgress(db,user.owner,'job',job.id,role,'accepted',checkVia(user));
+      await trackProgress(db,user.owner,'job',job.id,role,'working',checkVia(user));
+    }
+    return job;
+  }
   if (name === 'ieum_create') return create(db, user, args);
   if (name === 'ieum_finalize') return save(db, user, args, true);
   if (name === 'ieum_submit') {

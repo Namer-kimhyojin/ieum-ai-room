@@ -414,3 +414,33 @@ export const automationWindow = sqliteTable('ieum_automation_window', {
   evidence: integer('evidence').notNull(),
   at: integer('at').notNull(),
 }, t => [primaryKey({ columns: [t.owner, t.role, t.start, t.minutes, t.slot] })]);
+
+// Authentication comes exclusively from the current host binding.
+export const autoPolicy = sqliteTable('ieum_policy', {
+  owner: text('owner').primaryKey(), settings:text('settings').notNull(),
+  revision:text('revision').notNull(), changed:integer('changed').notNull(),
+});
+export const autoProgress = sqliteTable('ieum_progress',{
+  owner:text('owner').notNull(),scope:text('scope').notNull(),item:integer('item_id').notNull(),
+  role:text('role').notNull(),stage:text('stage').notNull(),at:integer('at').notNull(),via:text('via').notNull(),
+},t=>[primaryKey({columns:[t.owner,t.scope,t.item,t.role,t.stage]})]);
+export const autoCycle = sqliteTable('ieum_cycle',{
+  id:integer('id').primaryKey({autoIncrement:true}),owner:text('owner').notNull(),
+  at:integer('at').notNull(),via:text('via').notNull(),ready:integer('ready').notNull(),
+  compiled:integer('compiled').notNull(),finalized:integer('finalized').notNull(),
+  failed:integer('failed').notNull(),recovered:integer('recovered').notNull(),
+},t=>[index('ieum_cycle_recent').on(t.owner,t.id)]);
+export const autoOutput = sqliteTable('ieum_auto_output',{
+  owner:text('owner').notNull(),scope:text('scope').notNull(),item:integer('item_id').notNull(),
+  hash:text('digest').notNull(),at:integer('at').notNull(),kind:text('kind').notNull(),
+  generated:integer('generated'),attempts:integer('attempts').notNull().default(0),due:integer('due'),
+  artifact:text('artifact'),bytes:integer('bytes'),checksum:text('checksum'),touched:integer('touched').notNull(),
+},t=>[primaryKey({columns:[t.owner,t.scope,t.item]})]);
+export const claudeWake = sqliteTable('ieum_claude_wake',{
+  owner:text('owner').primaryKey(),binding:text('binding').notNull(),box:text('box').notNull(),created:integer('created').notNull(),
+});
+export const claudeDelivery = sqliteTable('ieum_claude_delivery',{
+  owner:text('owner').notNull(),event:text('event_id').notNull(),binding:text('binding').notNull(),
+  batch:text('batch').notNull(),attempts:integer('attempts').notNull(),due:integer('due'),
+  status:text('status').notNull(),updated:integer('updated').notNull(),
+},t=>[primaryKey({columns:[t.owner,t.event]}),index('ieum_claude_recent').on(t.owner,t.updated)]);

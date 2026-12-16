@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 KIND = 'ieum-personal/v1'
-VERSION = '1.7.0'
+VERSION = '1.8.0'
 ROLES = ('pickle', 'duet', 'muse', 'dots')
 SOURCE_SHA256 = '__SOURCE_SHA256__'
 HOME = Path(__file__).resolve().parents[1]
@@ -74,7 +74,7 @@ def source():
           'Application template incomplete')
     check(json.loads(tree['package.json'])['version'] == VERSION, 'Unexpected installation package version')
     check({'drizzle/0010_shared_files.sql', 'drizzle/0011_project_revisions.sql',
-           'drizzle/0018_live_collaboration.sql','drizzle/0019_guidance_delivery.sql','drizzle/0020_automation_windows.sql'}.issubset(tree)
+           'drizzle/0018_live_collaboration.sql','drizzle/0019_guidance_delivery.sql','drizzle/0020_automation_windows.sql','drizzle/0021_autonomy.sql'}.issubset(tree)
           and len([x for x in tree if x.endswith('.sql')]) >= 12,
           'Missing schema migrations')
     return tree, hashlib.sha256(raw).hexdigest()

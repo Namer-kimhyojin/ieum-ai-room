@@ -296,7 +296,9 @@ async function changeStep(db, user, row, data, action, systemRetry = false, file
     f.feedback = null;
     clearFlowProblem(f);
   }
-  return commitStep(db, row, f, changes, event, receipt);
+  const saved=await commitStep(db,row,f,changes,event,receipt);
+  if(action==='return')await trackProgress(db,user.owner,'job',row.id,data.target,'returned',user.role==='owner'?'owner':checkVia(user));
+  return saved;
 }
 async function flowAction(db, user, data) {
   ensure(Number.isSafeInteger(data.id) && data.id > 0 && ['return', 'issue', 'retry'].includes(data.action));

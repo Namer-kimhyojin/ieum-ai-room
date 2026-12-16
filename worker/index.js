@@ -426,7 +426,9 @@ async function save(db, user, data, final = false, fileId = null) {
     const action = data.action ?? (final ? 'final' : 'submit');
     if (['return', 'issue', 'retry'].includes(action)) return changeStep(db, user, row, data, action);
     ensure(action === (final ? 'final' : 'submit'));
-    return changeStep(db, user, row, data, action, false, fileId);
+    const saved=await changeStep(db, user, row, data, action, false, fileId);
+    await trackProgress(db,user.owner,'job',row.id,final?'pickle':user.role==='owner'?data.role:user.role,final?'reported':'submitted',user.role==='owner'?'owner':checkVia(user));
+    return saved;
   }
   ensure(
     (!data.action || data.action === (final ? 'final' : 'submit')) &&
@@ -488,6 +490,7 @@ async function save(db, user, data, final = false, fileId = null) {
     fileId,
   );
   ensure(saved, 409, '이미 제출한 결과는 덮어쓸 수 없습니다.');
+  await trackProgress(db,user.owner,'job',j.id,final?'pickle':key,final?'reported':'submitted',user.role==='owner'?'owner':checkVia(user));
   return { ok: true, id: j.id };
 }
 async function route(db, req, agent, path, data, env) {
@@ -506,6 +509,11 @@ async function route(db, req, agent, path, data, env) {
   const reply = (body) => json(body, 200, agent ? rememberDevice(deviceCookie(req)) : {});
   if (liveMutation(path,data)) env.liveOwner=owner;
   if (path==='live' && ['recover','overview','priority'].includes(data.action) || path==='automation'&&['overview','check'].includes(data.action))env.retryOwner=owner;
+  if(path==='autonomy'){
+    const out=await autoAction(env,user,data);
+    if(data.action==='overview')env.retryOwner=owner;
+    return out instanceof Response?out:reply(out);
+  }
   if (path === 'thread') return reply(await threadAction(db,user,data));
   if (path === 'live') return reply(await liveAction(env,user,data));
   if (path === 'automation') {
@@ -520,6 +528,7 @@ async function route(db, req, agent, path, data, env) {
     return result instanceof Response?result:reply(result);
   }
   if (path === 'state') {
+    env.retryOwner=owner;
     const output = await state(db,user);
     if (agent && output.skill) await recordGuidance(db,user);
     return reply({
@@ -615,6 +624,8 @@ const reviewFields = {
   target: { type: 'string', enum: workers, description: '반려할 이전 단계 담당자' },
 };
 const tools = [
+  {...tool('ieum_cycle','소유자가 요청한 자율 협업 점검을 한 번 실행합니다. 승인된 정책에 따라 대기 요청·재시도·취합본·문서를 처리하고, 신청한 이벤트 연결만 사용합니다. 비서의 작업이나 완료 승인을 대신하지 않습니다. 실제 사이트 예약 실행만 scheduled=true로 표시하세요.',{scheduled:{type:'boolean'}},[],false),
+   annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true,idempotentHint:false}},
   checkinTool(true),
   threadTool(true),
   collaborationReadTool(true),
@@ -727,6 +738,7 @@ const tools = [
 ];
 async function invoke(db, req, name, a, env) {
   const user = { ...viewer(req), channel: 'ChatGPT' };
+  if (name==='ieum_cycle') return autoCycleTool(env,user,a);
   if (name==='ieum_thread_dots') return threadAction(db,{...user,role:'dots'},a);
   if (name==='ieum_read_dots') return collaborationRead(env,{...user,role:'dots'},a);
   if (name==='ieum_checkin_dots') return automationCheck(db,{...user,role:'dots'},a);
@@ -743,15 +755,20 @@ async function invoke(db, req, name, a, env) {
     return {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
-      live: {version:'1.7.0',room:new URL('/room#live',req.url).href,
+      autonomy:{version:'1.8.0',tool:'ieum_cycle',room:new URL('/room#automation',req.url).href,
+        policy:(await autoSettings(db,user.owner)).policy,
+        last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
+        last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
+        formats:Object.keys(autoFormats), approval:'문안 승인 및 최종 완료는 사용자만 진행합니다.'},
+      live: {version:'1.8.0',room:new URL('/room#live',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await dotsSubscriptionSummary(db,user.owner)}:{})},
-      automation: {version:'1.7.0',room:new URL('/room#automation',req.url).href,
+      automation: {version:'1.8.0',room:new URL('/room#automation',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.7.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.8.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -829,7 +846,18 @@ async function invoke(db, req, name, a, env) {
   }
   if (name === 'ieum_request_report') return requestReport(db, user, a);
   if (name === 'ieum_review') return reviewFinal(db, user, a);
-  if (name === 'ieum_get') return record(db, user, a.id);
+  if (name === 'ieum_get') {
+    const job=await record(db,user,a.id);
+    // Cache only a derived copy of the requested automatic job. Never
+    // finalize, dispatch externally, or change the requester's activity.
+    if(job.automatic && job.report && !job.final){
+      await autoCacheJob(env,user.owner,a.id).catch(()=>console.warn('Draft cache deferred'));
+    }
+    const out=await autoOutputInfo(db,user.owner,'job',a.id);
+    if(out&&(job.final?'final':'draft')===out.kind)
+      job.autonomy={kind:out.kind,compiled_at:out.at,docx_at:out.generated,bytes:out.bytes,sha256:out.checksum,log:await progressLog(db,user.owner,'job',a.id)};
+    return job;
+  }
   if (name === 'ieum_create') return create(db, user, a);
   if (name === 'ieum_submit_dots') {
     const saved = await save(db, { ...user, role: 'dots' }, { ...a, role: 'dots' });

@@ -1,0 +1,371 @@
+// In-memory D1 + explicit fake transport. No real task, token or network.
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { compileFunction } from 'node:vm';
+import { fixture, owner, other } from './project-fixture.mjs';
+
+const source = (name) => readFileSync('worker/' + name + '.js', 'utf8');
+const build = compileFunction(
+  source('index').split('const cookie =')[0] +
+    '\n' +
+    ['thread', 'drive', 'duet-debate', 'live', 'claude-wake'].map(source).join('\n') +
+    '\nreturn {claudeWakeConfig,deliverClaudeWake,liveSync};',
+  ['fetch', 'oauthIssuer', 'Date'],
+);
+const serial = () => randomBytes(32).toString('hex');
+const input = () => ({
+  action: 'connect',
+  confirm: true,
+  url: 'https://api.anthropic.com/v1/claude_code/routines/trig_' + serial().slice(0, 24) + '/fire',
+  token: ['sk', 'ant', 'oat01', serial()].join('-'),
+});
+const admin = { owner, role: 'owner' };
+
+function setup(t) {
+  const { env, sql } = fixture(t);
+  const dt = { at: Math.floor(Date.now() / 1000), status: 200, requests: [], delay: '90' };
+  const api = build(
+    async (url, req) => {
+      dt.requests.push({ ...req, url });
+      if (dt.status === 'timeout') throw Error('No response');
+      if (dt.status === 'malformed') return Response.json({ private: 'never stored' });
+      if (dt.status === 200)
+        return Response.json({
+          type: 'routine_fire',
+          claude_code_session_id: 'session_synthetic',
+          claude_code_session_url: 'https://claude.ai/code/session_synthetic',
+        });
+      return new Response('never stored', { status: dt.status, headers: { 'Retry-After': dt.delay } });
+    },
+    'https://example.invalid',
+    class extends Date {
+      static now() {
+        return dt.at * 1000;
+      }
+    },
+  );
+  env.GOOGLE_DRIVE_TOKEN_KEY = serial();
+  const status = (a = { action: 'status' }, user = admin) => api.claudeWakeConfig(env, user, a);
+  const run = (query, ...p) => sql.prepare(query).run(...p);
+  const link = (who = owner) =>
+    run("INSERT INTO ieum_link(owner,role,mcp_hash) VALUES(?,'duet',?)", who, serial());
+  const oauth = () =>
+    run(
+      `INSERT INTO ieum_duet_oauth(request_hash,owner,client_id,resource,scope,challenge,
+    pending_until,refresh_hash,issued) VALUES(?,?,'client','resource','ieum.duet','proof',?,?,?)`,
+      serial(),
+      owner,
+      dt.at + 10,
+      serial(),
+      dt.at,
+    );
+  const connect = async () => {
+    link();
+    return status(input());
+  };
+  const queue = () => api.liveSync(env.DB, owner);
+  const pump = (events, who = owner) => api.deliverClaudeWake(env, who, events);
+  const job = (id, opt = {}) =>
+    run(
+      `INSERT INTO ieum_job(id,owner,title,source,request_id,created_at,roles,flow,automatic)
+    VALUES(?,?,'Secret title','Restricted material',?,?,?,?,?)`,
+      id,
+      opt.owner || owner,
+      serial(),
+      opt.at ?? dt.at,
+      JSON.stringify(opt.roles || ['duet']),
+      opt.flow ? JSON.stringify(opt.flow) : null,
+      opt.automatic ?? 1,
+    );
+  const room = (id, opts = {}) => {
+    const people = ['duet', 'pickle'];
+    run(
+      `INSERT INTO ieum_debate(id,owner,participants,turn,status,version,body,request_id,updated)
+    VALUES(?,?,?,?,'open',1,?,?,?)`,
+      id,
+      owner,
+      JSON.stringify(people),
+      opts.turn || 'duet',
+      JSON.stringify({ room: { participants: people, round: 1, options: [], ...opts } }),
+      serial(),
+      dt.at,
+    );
+  };
+  const comment = (ref, id, scope) =>
+    run(
+      `INSERT INTO ieum_comment(comment_id,owner,scope,item_id,author,target,audience,text,at,request_id)
+    VALUES(?,?,?,?,'pickle','duet','["duet","pickle"]','secret',?,?)`,
+      ref,
+      owner,
+      scope,
+      id,
+      dt.at,
+      serial(),
+    );
+  const file = (ref, id) =>
+    run(
+      `INSERT INTO ieum_debate_file(file_id,owner,debate_id,name,size,sha256,upload_id,created_at,object_key)
+    VALUES(?,?,?,'PRIVATE.png',20,?,?,?,'private')`,
+      ref,
+      owner,
+      id,
+      serial(),
+      serial(),
+      dt.at,
+    );
+  return { dt, env, sql, status, run, link, oauth, connect, queue, pump, job, room, comment, file };
+}
+
+test('Claude task is owner-only, opt-in, origin-pinned and encrypted with a specific live grant', async (t) => {
+  const { env, dt, sql, run, status, link, oauth, pump, job } = setup(t);
+  const a = input();
+  const empty = { ready: true, connected: false, accepted: 0, pending: 0, failed: 0, last_attempt: null };
+  assert.deepEqual(await status(), empty);
+  await assert.rejects(status(a), { code: 409 });
+  for (const user of [{ owner, role: 'duet' }, { owner, role: 'owner', trial: true }, {}])
+    await assert.rejects(status(a, user), { code: 403 });
+  link();
+  oauth();
+  for (const url of [
+    a.url + '?x',
+    a.url + '#',
+    a.url + '/other',
+    a.url + '\n',
+    a.url.replace('https', 'http'),
+    a.url.replace('api.', 'account@api.'),
+    a.url.replace('api.anthropic.com', '127.0.0.1'),
+    a.url.replace('anthropic.com', 'anthropic.com:443'),
+    a.url.replace('trig_', 'task_'),
+    a.url.replace('trig_', '../trig_'),
+  ])
+    await assert.rejects(status({ ...a, url }), { code: 400 });
+  for (const auth of [
+    { token: 'bad' },
+    { token: a.token + '\n' },
+    { confirm: false },
+    { role: 'duet' },
+    { action: 'disconnect' },
+    { action: 'status' },
+  ])
+    await assert.rejects(status({ ...a, ...auth }), { code: 400 });
+  const k = env.GOOGLE_DRIVE_TOKEN_KEY;
+  delete env.GOOGLE_DRIVE_TOKEN_KEY;
+  assert.equal((await status()).ready, false);
+  await assert.rejects(status(a), { code: 503 });
+  env.IEUM_EVENTS_KEY = k;
+  assert.deepEqual(await status(a), { ...empty, connected: true });
+  assert.deepEqual(await status(undefined, { owner: other, role: 'owner' }), empty);
+  const row = sql.prepare('SELECT * FROM ieum_claude_wake').get();
+  assert.ok(row.binding.startsWith('oauth:'));
+  for (const s of [a.token, a.url]) assert.ok(!JSON.stringify([row, await status()]).includes(s));
+  env.IEUM_EVENTS_KEY = serial();
+  assert.deepEqual(await status(), empty);
+  env.IEUM_EVENTS_KEY = k;
+  run('UPDATE ieum_duet_oauth SET refresh_hash=?', serial());
+  assert.equal((await status()).connected, true);
+  run('DELETE FROM ieum_duet_oauth');
+  assert.deepEqual(await status(), empty);
+  job(1);
+  await pump();
+  assert.equal(dt.requests.length, 0);
+  assert.equal((await status(a)).connected, true);
+  run('UPDATE ieum_link SET mcp_hash=?', serial());
+  await pump();
+  assert.equal(dt.requests.length, 0);
+  await assert.rejects(status({ action: 'disconnect' }), { code: 400 });
+  assert.deepEqual(await status({ action: 'disconnect', confirm: true }), empty);
+  assert.equal(sql.prepare('SELECT count(*) n FROM ieum_claude_wake').get().n, 0);
+});
+
+test('Concurrent Duet inbox changes coalesce into one empty fire with strict headers and no payload', async (t) => {
+  const { dt, sql, job, room, file, comment, pump, link, status, queue } = setup(t);
+  const a = input();
+  link();
+  job(1, { at: dt.at - 1 });
+  await status(a);
+  await pump();
+  assert.equal(dt.requests.length, 0);
+  job(2);
+  room(1, { options: ['a', 'b'] });
+  file(1, 1);
+  comment(1, 1, 'debate');
+  const events = await queue();
+  await Promise.all([pump(events), pump(events), pump(events)]);
+  await pump();
+  assert.equal(dt.requests.length, 1);
+  const [req] = dt.requests;
+  assert.equal(req.url, a.url);
+  assert.equal(req.headers.Authorization, 'Bearer ' + a.token);
+  assert.equal(req.headers['anthropic-version'], '2023-06-01');
+  assert.equal(req.headers['anthropic-beta'], 'experimental-cc-routine-2026-04-01');
+  assert.equal(req.headers['Content-Type'], 'application/json');
+  assert.equal(req.method, 'POST');
+  assert.equal(req.redirect, 'manual');
+  assert.equal(req.credentials, 'omit');
+  assert.equal(req.body, '{}');
+  assert.equal((await status()).accepted, 1);
+  const saved = sql.prepare("SELECT * FROM ieum_claude_delivery WHERE status='accepted'").all();
+  assert.equal(saved.length, 5);
+  for (const s of [a.url, a.token, 'Secret title', 'session_synthetic'])
+    assert.ok(!JSON.stringify(saved).includes(s));
+  dt.at += 31;
+  await pump();
+  assert.equal(dt.requests.length, 1);
+});
+
+test('Stale source rows, manual jobs, completed ballots, out-of-scope files and mentions never trigger', async (t) => {
+  const { dt, job, room, comment, file, connect, run, queue, pump } = setup(t);
+  await connect();
+  job(1, { automatic: 0 });
+  comment(1, 1, 'job');
+  job(2, { roles: ['muse'] });
+  job(3, { owner: other });
+  job(4, { flow: { version: 1, active: 'muse', blocked: false } });
+  job(5);
+  room(1, { options: ['A', 'B'], turn: 'pickle' });
+  room(2);
+  room(3, { turn: 'pickle' });
+  comment(2, 3, 'debate');
+  file(1, 3);
+  const old = await queue();
+  run("UPDATE ieum_job SET duet='already submitted' WHERE id=5");
+  run("UPDATE ieum_debate SET body=json_set(body,'$.room.votes.duet',1) WHERE id=1");
+  run("UPDATE ieum_debate SET participants='[]' WHERE id=2");
+  run('UPDATE ieum_comment SET resolved_at=? WHERE comment_id=2', dt.at);
+  run('UPDATE ieum_debate_file SET object_key=NULL');
+  await pump(old);
+  assert.equal(dt.requests.length, 0);
+  for (const kind of ['vote', 'file', 'mention', 'turn']) {
+    if (kind === 'vote') room(4, { turn: 'pickle', options: ['A', 'B'] });
+    if (kind === 'file') file(2, 3);
+    if (kind === 'mention') comment(3, 3, 'debate');
+    if (kind === 'turn') room(5, { turn: 'pickle', pending: ['duet'] });
+    const before = dt.requests.length;
+    await pump();
+    assert.equal(dt.requests.length, before + 1, kind);
+    dt.at += 31;
+  }
+});
+
+test('Only explicit rate limiting retries, with Retry-After, stale guard and three attempts maximum', async (t) => {
+  const { dt, connect, status, pump, job, run } = setup(t);
+  await connect();
+  dt.status = 429;
+  job(1);
+  await pump();
+  assert.equal((await status()).pending, 1);
+  dt.at += 80;
+  await pump();
+  assert.equal(dt.requests.length, 1);
+  dt.at += 10;
+  await pump();
+  dt.at += 90;
+  await pump();
+  dt.at += 100;
+  await pump();
+  assert.equal(dt.requests.length, 3);
+  assert.equal((await status()).failed, 1);
+  job(2);
+  await pump();
+  run('UPDATE ieum_job SET closed_at=? WHERE id=2', dt.at);
+  dt.at += 90;
+  await pump();
+  assert.equal(dt.requests.length, 4);
+  assert.equal((await status()).pending, 0);
+  for (const code of ['timeout', 'malformed', 302, 401, 500, 503]) {
+    dt.status = code;
+    job(10 + dt.requests.length);
+    const before = dt.requests.length;
+    await pump();
+    dt.at += 40;
+    await pump();
+    assert.equal(dt.requests.length, before + 1, String(code));
+  }
+});
+
+test('Local execution budget survives configuration changes and expires as a rolling window', async (t) => {
+  const { dt, connect, status, pump, job } = setup(t);
+  await connect();
+  for (let id = 1; id <= 12; id++) {
+    job(id);
+    await pump();
+    assert.equal(dt.requests.length, id);
+    dt.at += 30;
+  }
+  await status(input());
+  job(13);
+  await pump();
+  assert.equal(dt.requests.length, 12);
+  assert.equal((await status()).pending, 1);
+  dt.at += 3240;
+  await pump();
+  assert.equal(dt.requests.length, 13);
+  job(14);
+  await pump();
+  assert.equal(dt.requests.length, 13);
+  dt.at += 30;
+  await pump();
+  assert.equal(dt.requests.length, 14);
+});
+
+test('A preexisting same-second inbox, stale permissions and disabled automation are excluded at claim', async (t) => {
+  const { job, run, queue, dt, connect, pump, status } = setup(t);
+  job(1);
+  await queue();
+  await connect();
+  await pump();
+  assert.equal(dt.requests.length, 0);
+  job(2);
+  const old = await queue();
+  run(
+    "INSERT INTO ieum_policy(owner,settings,revision,changed) VALUES(?,'{\"enabled\":false}','v1',?)",
+    owner,
+    dt.at,
+  );
+  await pump(old);
+  assert.equal(dt.requests.length, 0);
+  run('DELETE FROM ieum_policy WHERE owner=?', owner);
+  run("UPDATE ieum_attention SET seen=? WHERE role='duet'", dt.at);
+  await pump(old);
+  assert.equal(dt.requests.length, 0);
+  job(3);
+  await pump();
+  assert.equal(dt.requests.length, 1);
+  assert.equal((await status()).accepted, 1);
+});
+
+test('Worker account route and actual automatic assignment reach the injected Claude transport only once', async (t) => {
+  const f = fixture(t);
+  f.env.IEUM_EVENTS_KEY = serial();
+  const deliveries = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    deliveries.push({ url, ...options });
+    return Response.json({ type: 'routine_fire', claude_code_session_id: 'session_fake' });
+  });
+  await f.api('/api/key', { role: 'duet' });
+  const a = input(),
+    path = '/api/autonomy';
+  const change = { ...a, action: 'claude', op: 'connect' };
+  await f.denied(path, change, {}, 401);
+  const info = await f.api(path, change);
+  assert.equal(info.connected, true);
+  assert.ok(!JSON.stringify(info).includes(a.token));
+  const job = { title: '비공개 제목', source: '민감한 자료', roles: ['duet'], request_id: serial() };
+  await f.api('/api/jobs', job);
+  assert.equal(deliveries.length, 0);
+  const auto = { ...job, workflow: 'sequential', request_id: serial() };
+  await f.api('/api/jobs', auto);
+  await f.api('/api/jobs', auto);
+  await f.api(path, { action: 'run' });
+  assert.equal(deliveries.length, 1);
+  assert.equal(deliveries[0].url, a.url);
+  assert.equal(deliveries[0].body, '{}');
+  const { claude } = await f.api(path, { action: 'overview' });
+  assert.equal(claude.accepted, 1);
+  assert.ok(!JSON.stringify(claude).includes(a.url));
+  const off = await f.api(path, { action: 'claude', op: 'disconnect', confirm: true });
+  assert.equal(off.connected, false);
+  assert.equal(f.sql.prepare('SELECT count(*) n FROM ieum_claude_wake').get().n, 0);
+});

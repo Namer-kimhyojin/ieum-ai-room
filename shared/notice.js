@@ -505,7 +505,7 @@ function noticeTypeface(format = '참가 안내문 PDF') {
   return { glyph, advance };
 }
 
-function makeNoticePdf(d) {
+function makeNoticePdf(d, reportPages = null) {
   const { glyph, advance } = noticeTypeface();
   const objects = ['', '']; // catalog and page tree
   const object = (data) => objects.push(data) + ' 0 R';
@@ -666,61 +666,65 @@ function makeNoticePdf(d) {
     rect(48, 44, 5, 15, teal);
     rect(56, 40, 5, 19, '0.294 0.745 0.642');
     rect(64, 49, 5, 10, '0.992 0.556 0.338');
-    text('참가 안내문', 81, 57, 14, true, teal);
+    text(reportPages ? d.label : '참가 안내문', 81, 57, 14, true, teal);
     rect(48, 74, 499, 1, ink);
     y = 97;
-    if (pages.length >= 40) throw new Error('안내문 분량을 줄여 주세요.');
+    if (!reportPages && pages.length >= 40) throw new Error('안내문 분량을 줄여 주세요.');
   }
   newPage();
-  let titleSize = 37,
-    titleLines;
-  for (const size of [37, 33, 29, 26, 23, 21]) {
-    titleSize = size;
-    titleLines = wrap(d.title, size, 499, true);
-    if (titleLines.length <= 2 || (size <= 26 && titleLines.length <= 3)) break;
-  }
-  for (const title of titleLines) {
-    if (y + titleSize * 1.32 > 764) newPage();
-    text(title, 48, y + titleSize * 0.85, titleSize, true);
-    y += titleSize * 1.32;
-  }
-  y += 12;
-  if (titleLines.length <= 3) {
-    landscape(y, 100);
-    y += 128;
-  }
-  const facts = [
-    ['일시', d.date + ' ' + d.time],
-    ['장소', d.place],
-    ['정원', d.capacity + '명'],
-    ['접수 방법', d.registration],
-  ];
-  for (const [label, value] of facts) {
-    const lines = wrap(value, 16, 388, true);
-    // A pasted address or registration procedure may include explicit line
-    // breaks. Keep the row together unless it is taller than one whole page.
-    for (let start = 0; start < lines.length; start += 26) {
-      const part = lines.slice(start, start + 26);
-      const height = 54 + (part.length - 1) * 25;
-      if (y + height > 776) newPage();
-      rect(48, y, 499, 0.85, light);
-      if (!start) text(label, 51, y + 32, 13, true, teal);
-      for (const [i, line] of part.entries()) text(line, 154, y + 33 + i * 25, 16, true);
-      y += height;
+  if (reportPages) {
+    reportPages({ text, rect, wrap, newPage, ink, teal, light });
+  } else {
+    let titleSize = 37,
+      titleLines;
+    for (const size of [37, 33, 29, 26, 23, 21]) {
+      titleSize = size;
+      titleLines = wrap(d.title, size, 499, true);
+      if (titleLines.length <= 2 || (size <= 26 && titleLines.length <= 3)) break;
     }
-  }
-  rect(48, y, 499, 0.85, light);
-  if (d.notice) {
-    const lines = wrap(d.notice, 14, 479);
-    y += 33;
-    if (y + 38 + Math.min(lines.length, 3) * 24 > 776) newPage();
-    rect(48, y, 4, 16, '0.992 0.42 0.224');
-    text('안내 사항', 61, y + 13, 15, true, ink);
-    y += 33;
-    for (const line of lines) {
-      if (y + 23 > 776) newPage();
-      text(line, 49, y + 13, 14);
-      y += 24;
+    for (const title of titleLines) {
+      if (y + titleSize * 1.32 > 764) newPage();
+      text(title, 48, y + titleSize * 0.85, titleSize, true);
+      y += titleSize * 1.32;
+    }
+    y += 12;
+    if (titleLines.length <= 3) {
+      landscape(y, 100);
+      y += 128;
+    }
+    const facts = [
+      ['일시', d.date + ' ' + d.time],
+      ['장소', d.place],
+      ['정원', d.capacity + '명'],
+      ['접수 방법', d.registration],
+    ];
+    for (const [label, value] of facts) {
+      const lines = wrap(value, 16, 388, true);
+      // A pasted address or registration procedure may include explicit line
+      // breaks. Keep the row together unless it is taller than one whole page.
+      for (let start = 0; start < lines.length; start += 26) {
+        const part = lines.slice(start, start + 26);
+        const height = 54 + (part.length - 1) * 25;
+        if (y + height > 776) newPage();
+        rect(48, y, 499, 0.85, light);
+        if (!start) text(label, 51, y + 32, 13, true, teal);
+        for (const [i, line] of part.entries()) text(line, 154, y + 33 + i * 25, 16, true);
+        y += height;
+      }
+    }
+    rect(48, y, 499, 0.85, light);
+    if (d.notice) {
+      const lines = wrap(d.notice, 14, 479);
+      y += 33;
+      if (y + 38 + Math.min(lines.length, 3) * 24 > 776) newPage();
+      rect(48, y, 4, 16, '0.992 0.42 0.224');
+      text('안내 사항', 61, y + 13, 15, true, ink);
+      y += 33;
+      for (const line of lines) {
+        if (y + 23 > 776) newPage();
+        text(line, 49, y + 13, 14);
+        y += 24;
+      }
     }
   }
   pages.push(page);

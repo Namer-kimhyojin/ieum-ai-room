@@ -1,0 +1,222 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const source = readFileSync('ui/autonomy.js','utf8');
+const result = x=>JSON.parse(JSON.stringify(x));
+const roles = ['pickle','duet','muse','dots'];
+function fixture(role='owner') {
+  const nodes = new Map();
+  function node(id) {
+    if (!nodes.has(id)) nodes.set(id, {
+      checked:false, value:'', innerHTML:'', outerHTML:'', focus(){}, open:false,
+      close(){this.open=false;},
+    });
+    return nodes.get(id);
+  }
+  const modal = node('#modal');
+  const item = {scope:'job',id:9,title:'검토 <script>',status:'보고 등록',compiled:true,reported:true,documents:true,reason:'<보류>'};
+  const detail = {...item,text:'<본문>',log:[
+    {role:'duet',stage:'accepted',at:100,via:'oauth'},
+    {role:'owner',stage:'reported',at:200,via:'system'},
+  ]};
+  const overview = {
+    policy:{enabled:true,compile:true,documents:true,escalate:true,auto_finalize:false,delay:30},
+    metrics:{
+      roles:roles.map(role=>({role,assigned:2,accepted:1,submitted:1,average_seconds:61,
+        expected:null,scheduled:null,spoken:1,debates:2,files:5,received:4})),
+      jobs:{automatic:11,ready:6,reported:5,closed:3,interventions:1,unattended:null},
+      recovery:{recovered:7,attempted:9},
+    },
+    claude:{ready:true,connected:false,pending:0,accepted:0,failed:0,last_attempt:null},
+    dots:{active:1},items:[item],
+    cycles:[{via:'manual',at:3,ready:2,compiled:0,finalized:0,failed:0}],
+  };
+  const calls=[],diags=[],downloads=[];
+  const f={overview,detail,calls,diags,downloads,node,modal};
+  const ctx={
+    role,DEMO:false,mode:'automation',state:{compose_workspace:'workspace'},
+    document:{hidden:false},modal,
+    labels:roles,names:{pickle:'피클',duet:'듀엣',muse:'뮤즈',dots:'닷츠',owner:'관리자'},
+    isOwner:()=>ctx.role==='owner',
+    icon:()=>'',avatar:()=>'', time:String,
+    $:node,h:v=>String(v).replaceAll('<','&lt;').replaceAll('>','&gt;'),
+    action:(label,op,sym,cls,extra)=>`<button data-action="${op}" ${extra}>${label}</button>`,
+    error:m=>diags.push(m),toast:m=>diags.push(m),
+    dialog(title,html){modal.innerHTML=title+html;modal.open=true;},
+    async api(path,body) {
+      assert.equal(path,'autonomy');
+      const {token,url,...safe}=body;
+      // Never retain credentials in the fixture or print them on test failure.
+      calls.push(result(safe));
+      if(token || url) f.sentCredentials=!!token&&!!url;
+      if(f.fail) throw Error('비공개 연결 정보');
+      if(f.hold) await new Promise(resolve=>f.release=resolve);
+      if(body.action==='overview') return structuredClone(overview);
+      if(body.action==='detail') return structuredClone(detail);
+      if(body.action==='policy') overview.policy = result(body.policy);
+      if(body.action==='run') return {ok:false,ready:3,compiled:2,finalized:1,failed:1};
+      if(body.action==='claude') overview.claude.connected=body.op==='connect';
+      return {ok:true};
+    },
+    async downloadAutonomy(...args){downloads.push(args);},
+  };
+  const hub=runInNewContext(source+'\nautonomy',ctx);
+  Object.assign(f,{hub,ctx,html:()=>node('#au-panel').outerHTML,
+    click:(auto,extra={})=>hub.click({dataset:{auto,...extra}}),
+    dialog:()=>[...nodes.entries()].filter(([k])=>k.startsWith('#au-view-')).at(-1)?.[1]?.innerHTML || modal.innerHTML,
+  });
+  hub.panel();
+  return f;
+}
+
+test('소유자가 펼칠 때만 현황을 조회하고 서버 기록과 실제 앱 실행을 구분한다',async()=>{
+  const f=fixture();
+  await f.hub.enter();
+  assert.deepEqual(f.calls,[]);
+  await f.click('toggle');
+  assert.deepEqual(f.calls,[{action:'overview'}]);
+  assert.match(f.html(),/최근 서버 예약 기록 없음/);
+  assert.match(f.html(),/호출 미연결/);
+  assert.match(f.html(),/7 \/ 9/);
+  assert.match(f.html(),/— \/ —/);
+  assert.match(f.html(),/검토 &lt;script&gt;/);
+  assert.doesNotMatch(f.html(),/<script>|<보류>|null|undefined/);
+  f.overview.cycles.push({via:'scheduled',at:55,ready:1,compiled:2,failed:0,finalized:0});
+  await f.hub.enter();
+  assert.match(f.html(),/최근 서버 예약 · 55/);
+  f.ctx.document.hidden=true;
+  await f.hub.enter();
+  assert.equal(f.calls.length,2);
+  f.ctx.document.hidden=false;
+  await f.click('toggle');
+  await f.hub.enter();
+  assert.equal(f.calls.length,2);
+});
+
+test('자동 보고는 직접 허용한 설정을 저장한 뒤에만 적용한다',async()=>{
+  const f=fixture();
+  await f.click('toggle');
+  await f.click('settings');
+  assert.match(f.modal.innerHTML,/이음 자동 취합 보고 허용/);
+  assert.doesNotMatch(f.modal.innerHTML,/id="au-auto_finalize" checked/);
+  for(const k of ['enabled','documents','escalate','auto_finalize']) f.node('#au-'+k).checked=true;
+  f.node('#au-delay').value='30';
+  await f.click('save');
+  assert.match(f.diags.at(-1),/결과 취합/);
+  f.node('#au-compile').checked=true;
+  f.node('#au-delay').value='5';
+  await f.click('save');
+  assert.equal(f.calls.length,1);
+  f.node('#au-delay').value='60';
+  await f.click('save');
+  assert.deepEqual(f.calls[1],{
+    action:'policy',confirm:true,
+    policy:{enabled:true,compile:true,documents:true,escalate:true,auto_finalize:true,delay:60},
+  });
+  assert.match(f.html(),/이음 자동 취합 보고 · 60분/);
+  assert.equal(f.modal.open,false);
+  assert.equal(f.calls.at(-1).action,'overview');
+});
+
+test('명시적으로 점검을 시작한 경우만 한 번 실행하고 일부 실패를 보여 준다',async()=>{
+  const f=fixture();
+  await f.click('toggle');
+  await f.click('start');
+  await f.click('run');
+  assert.equal(f.calls.length,1);
+  f.hold=true;
+  const pending=f.click('start');
+  await f.click('start');
+  assert.equal(f.calls.length,2);
+  f.hold=false;
+  f.release();
+  await pending;
+  assert.match(f.html(),/일부 처리 실패/);
+  assert.match(f.html(),/보고 대기 3 · 취합 2 · 자동 보고 1 · 실패 1/);
+  assert.deepEqual(f.calls.map(x=>x.action),['overview','run','overview']);
+});
+
+test('듀엣 호출은 연결 동의와 공식 호스트를 확인하고 민감한 값을 표시하거나 재전송하지 않는다',async()=>{
+  const f=fixture();
+  await f.click('toggle');
+  await f.click('connect');
+  assert.match(f.modal.innerHTML,/유료 추가 사용/);
+  assert.match(f.modal.innerHTML,/type="password"/);
+  await f.click('enable');
+  assert.equal(f.calls.length,1);
+  const url=f.node('#au-url'),token=f.node('#au-token'),approval=f.node('#au-approved');
+  const address='https://api.anthropic.com/v1/claude_code/routines/trig_example_test/fire';
+  const fake=['sk','ant','oat01','x'.repeat(20)].join('-');
+  const set=(path)=>{url.value=path;token.value=fake;approval.checked=true;};
+  set(address.replace('anthropic.com','anthropic.com.example.test'));
+  await f.click('enable');
+  assert.equal(f.calls.length,1);
+  assert.equal(url.value+token.value,'');
+  set(address);
+  f.fail=true;
+  await f.click('enable');
+  assert.equal(f.sentCredentials,true);
+  assert.equal(url.value+token.value,'');
+  assert.equal(approval.checked,false);
+  assert.ok(!f.diags.join('').includes('비공개 연결 정보'));
+  assert.ok(![f.html(),f.modal.innerHTML,...f.diags].join('').includes(fake));
+  assert.equal(f.calls.length,2);
+  f.fail=false;
+  set(address);
+  await f.click('enable');
+  assert.match(f.html(),/듀엣 호출 해제/);
+  await f.click('disconnect');
+  assert.equal(f.calls.at(-1).action,'overview');
+  await f.click('disable');
+  assert.deepEqual(f.calls.at(-2),{action:'claude',op:'disconnect',confirm:true});
+});
+
+test('업무별 보고서는 작성 주체를 표시하고 현재 보고서의 지원 형식만 받는다',async()=>{
+  const f=fixture();
+  f.ctx.mode='jobs';
+  assert.match(f.hub.item('job',9),/data-auto="detail"/);
+  assert.equal(f.hub.item('job',0),'');
+  await f.click('detail',{scope:'job',id:'9'});
+  assert.deepEqual(f.calls,[{action:'detail',scope:'job',id:9}]);
+  assert.match(f.dialog(),/듀엣 · 접수/);
+  assert.match(f.dialog(),/이음 자동 취합 · 보고 등록/);
+  assert.match(f.dialog(),/&lt;본문&gt;/);
+  assert.doesNotMatch(f.dialog(),/<본문>/);
+  for(const format of ['hwpx','docx','pptx','xlsx','pdf','png','exe']) await f.click('download',{format});
+  assert.equal(f.downloads.length,6);
+  assert.ok(f.downloads.every(([scope,id])=>scope==='job'&&id===9));
+  f.modal.close();
+  await f.click('download',{format:'docx'});
+  assert.equal(f.downloads.length,6);
+  f.ctx.mode='debate';
+  f.detail.scope='debate';
+  f.detail.documents=false;
+  await f.click('detail',{scope:'debate',id:9});
+  assert.doesNotMatch(f.dialog(),/data-format=/);
+  await f.click('download',{format:'docx'});
+  assert.equal(f.downloads.length,6);
+});
+
+test('비서·체험판에는 제어가 없고 이전 화면의 응답은 새 계정에 노출되지 않는다',async()=>{
+  for(const who of [...roles,'owner']) {
+    const f=fixture(who);
+    f.ctx.DEMO=who==='owner';
+    assert.equal(f.hub.panel(),'');
+    assert.equal(f.hub.item('debate',9),'');
+    await f.click('toggle');
+    await f.click('detail',{scope:'job',id:9});
+    await f.click('enable');
+    assert.deepEqual(f.calls,[]);
+  }
+  const f=fixture();
+  f.hold=true;
+  const old=f.click('toggle');
+  f.hub.reset();
+  f.ctx.state.compose_workspace='new';
+  f.hub.panel();
+  f.release();
+  await old;
+  assert.doesNotMatch(f.hub.panel(),/검토|접수 0/);
+});

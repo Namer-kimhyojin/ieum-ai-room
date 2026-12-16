@@ -1222,6 +1222,7 @@ function details(j) {
     (DEMO ? '' : `<section class="file-entry"><div>${icon('folder')}<b>공동 자료실</b></div>
       <div class="job-actions">
         ${action('자료실 열기', 'files', null, 'light', 'data-value="open" data-id="' + j.id + '"')}
+        ${isOwner() && typeof autonomy !== 'undefined' ? autonomy.item('job',j.id) : ''}
         ${action('댓글', 'live-comments', 'chat', 'light', 'data-id="' + j.id + '"')}
       </div>
       <small>파일을 공유하고 댓글로 참여자에게 의견을 요청하세요.</small></section>`) +
@@ -2248,6 +2249,9 @@ async function click(btn) {
       break;
     case 'pilot-export':
       if(!DEMO&&isOwner()&&mode==='agents')await productionPilot.download();
+      break;
+    case 'autonomy':
+      if (!DEMO && isOwner()) await autonomy.click(btn);
       break;
     case 'live-comments':
       if (!DEMO && role && mode === 'jobs' && job()?.id === Number(id)) await liveHub.open('job', Number(id));

@@ -386,6 +386,7 @@ const discussion = (() => {
           ${d.status === 'report' && role === 'pickle' ? op('최종 보고 쓰기', 'report', 'paper', 'primary') : ''}
           ${d.options.length ? op('투표 보기', 'ballot', 'check') : ''}
           ${op('공유 자료', 'files', 'folder')}
+          ${isOwner() && typeof autonomy !== 'undefined' ? autonomy.item('debate',d.id) : ''}
           ${typeof liveHub !== 'undefined' ? op('댓글', 'comments', 'chat') : ''}
           ${isOwner() && !d.moderated && d.status === 'open' ? op('피클 진행 켜기', 'enable_chair', 'pickle') : ''}</div>
       </section>

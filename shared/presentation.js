@@ -1,9 +1,9 @@
 // Browser + Worker, using shared/documents.js. The slide grid is in points.
 // Only authored fields are used. In particular, the request, sources and
 // recipients are not part of the downloadable presentation.
-function makePresentation(d) {
-  const budget = ieumOfficeBudget(d);
-  for (const key of [
+function makePresentation(d, reportSlides = null) {
+  const budget = reportSlides ? null : ieumOfficeBudget(d);
+  for (const key of reportSlides ? [] : [
     'title',
     'place',
     'date',
@@ -79,12 +79,8 @@ function makePresentation(d) {
         }
         if (j < glyphs.length && space - i >= (j - i) * 0.54) j = space + 1;
         j = Math.max(i + 1, j);
-        const value = glyphs
-          .slice(i, j)
-          .map((g) => g.text)
-          .join('')
-          .trim();
-        if (value) lines.push(value);
+        const value = glyphs.slice(i, j).map((g) => g.text).join('');
+        if (value.trim()) lines.push(reportSlides ? value : value.trim());
         i = j;
       }
     }
@@ -383,6 +379,10 @@ function makePresentation(d) {
       rect(48, 194 + totalHeight, 864, 1, line);
       footer();
     });
+  }
+  if (reportSlides) {
+    reportSlides({ begin, text, rect, ribbon, wrapped, lead, pages, chunks, ink, teal, gold, mint, white, muted, line });
+    return ieumPresentationPackage(slides, ink, teal, mint, gold, fonts);
   }
   cover();
   section('행사 개요', [

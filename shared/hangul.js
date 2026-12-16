@@ -2,7 +2,7 @@
 // Inputs have passed checkCompose. Only public plan fields enter the document.
 // Native paragraphs, cell lists and a page counter remain editable. There are
 // no cached line positions, external resources, macros or prefilled signatures.
-function makeHangul(d) {
+function makeHangul(d, reportBody = null) {
   const base = 'http://www.hancom.co.kr/hwpml/2011/';
   const extensions = 'http://www.hancom.co.kr/hwpml/2016/';
   // Hancom readers expect the complete compatibility namespace set on each
@@ -36,7 +36,7 @@ function makeHangul(d) {
       .replaceAll('"', '&quot;');
   const lines = (v) => clean(v).split(/\r\n?|\n/);
   const amount = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  const title = d.title + ' 운영계획서';
+  const title = reportBody ? d.title : d.title + ' 운영계획서';
   const sideNames = ['left', 'right', 'top', 'bottom'];
   const scripts = ['hangul', 'latin', 'hanja', 'japanese', 'other', 'symbol', 'user'];
   const fonts = scripts.map(
@@ -219,10 +219,11 @@ function makeHangul(d) {
   }
   const [where, ...more] = continuation(d.place);
   const registration = continuation(d.registration);
-  const totals = d.items.map((item) => item.quantity * item.price);
+  const totals = reportBody ? [] : d.items.map((item) => item.quantity * item.price);
   const total = sum(totals);
-  const section =
-    `<hs:sec ${namespaces}>` +
+  const section = reportBody
+    ? `<hs:sec ${namespaces}>` + opening + reportBody(prose) + '</hs:sec>'
+    : `<hs:sec ${namespaces}>` +
     opening +
     table([8400, 8400, 8400], [columns('기안', '검토', '결재'), [cell('', 4), cell('', 4), cell('', 4)]], {
       sign: true,
