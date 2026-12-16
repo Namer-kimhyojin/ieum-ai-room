@@ -358,8 +358,11 @@ async function dotsEventOperation(env, user, r) {
       config.rotate_until = prev.rotate_until;
     }
     const box = await dotsEventBox(env, { id, owner, binding, scope, target }, config);
-    const ttl = p.ttlMs === undefined ? 86400000 : (p.ttlMs ?? 604800000);
-    let until = stamp() + Math.max(60, Math.min(Math.floor(ttl / 1000), 604800));
+    // Only an explicit null grants a non-expiring subscription. A missing TTL
+    // receives a finite default. Never extend a shorter client grant on refresh.
+    const ttl = p.ttlMs === undefined ? 604800000 : p.ttlMs;
+    const requestedUntil = ttl === null ? null : stamp() + Math.max(60, Math.min(Math.floor(ttl / 1000), 604800));
+    let until = requestedUntil;
     // A refresh cannot reactivate a grant canceled during callback verification.
     const saved = active
       ? await first(
@@ -405,14 +408,16 @@ async function dotsEventOperation(env, user, r) {
         id,
         stamp(),
       );
-      const unchanged = current && Number.isSafeInteger(current.expires) &&
+      const unchanged = current && (current.expires === null || Number.isSafeInteger(current.expires)) &&
+        (requestedUntil === null ? current.expires === null :
+          current.expires !== null && current.expires <= requestedUntil) &&
         (await dotsEventBox(env, current, current.box, true)).secret === secret;
       if (!unchanged || !(await dotsEventVisible(db, owner, scope, target)))
         return failure(-32000, '구독 상태가 바뀌었습니다. 구독 수와 활성 상태를 확인하세요.', 'subscription_conflict');
       until = current.expires;
     }
     return {
-      result: { id, refreshBefore: new Date(until * 1000).toISOString(), cursor: null, truncated: false },
+      result: { id, refreshBefore: until === null ? null : new Date(until * 1000).toISOString(), cursor: null, truncated: false },
     };
   } catch {
     return failure(-32603, '이벤트 연결을 확인하세요.', 'storage_error');
@@ -456,6 +461,8 @@ async function dotsSubscriptionSummary(db, owner) {
     substr(max(printf('%012d',d.updated) || coalesce(d.outcome,d.status)),13) AS last_outcome,
     max(CASE WHEN d.status='failed' THEN d.updated END) AS last_failure,
     max(CASE WHEN s.active THEN s.verified END) AS last_verified,
+    count(DISTINCT CASE WHEN s.active AND s.expires IS NULL THEN s.id END) AS non_expiring,
+    max(CASE WHEN s.active AND s.updated>s.created THEN s.updated END) AS last_renewal,
     min(CASE WHEN s.active THEN s.expires END) AS next_expiry
     FROM channels c LEFT JOIN registrations s ON c.channel='all' OR s.binding='account'
     LEFT JOIN ieum_dots_delivery d ON d.subscription=s.id

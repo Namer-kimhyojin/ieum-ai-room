@@ -581,3 +581,31 @@ test('MCP Events · real job mutation notifies assigned Dots only, no duplicate 
   await post('/api/jobs', { ...job, request_id: crypto.randomUUID() });
   assert.equal(deliveries.length, 1);
 });
+
+test('Explicit null stays active until revoked, numeric refresh restores expiry and omitted TTL remains bounded', async t => {
+  const { subscribe, unsubscribe, summary, dt, job, item, pump } = setup(t);
+  job(1);
+  const first = (await subscribe()).result;
+  assert.equal(first.refreshBefore,new Date((dt.now+604800)*1000).toISOString());
+  dt.now += 61;
+  const renewed = (await subscribe({ttlMs:null})).result;
+  assert.equal(renewed.id,first.id);
+  assert.equal(renewed.refreshBefore,null);
+  const account = (await summary()).account;
+  assert.equal(account.non_expiring,1);
+  assert.equal(account.next_expiry,null);
+  assert.equal(account.last_renewal,dt.now);
+  dt.now += 86400*365;
+  item('retained');
+  await pump();
+  assert.equal((await summary()).account.accepted,1);
+  const shorter = (await subscribe({ttlMs:120000})).result;
+  assert.equal(shorter.id,first.id);
+  assert.equal(shorter.refreshBefore,new Date((dt.now+120)*1000).toISOString());
+  assert.equal((await summary()).account.non_expiring,0);
+  dt.now += 121;
+  assert.equal((await summary()).account.active,0);
+  assert.equal((await subscribe({ttlMs:null})).result.refreshBefore,null);
+  await unsubscribe();
+  assert.equal((await summary()).active,0);
+});

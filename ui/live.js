@@ -249,7 +249,9 @@ const liveHub = (() => {
         <div><dt>ChatGPT 계정 구독</dt><dd>${loading ? '확인 중' : count(active)}</dd>
           <dd class="lh-dots-note"><code>ieum.attention</code> · <code>dots</code></dd>
           ${account?.last_verified ? `<dd class="lh-dots-note">수신 주소 확인 · ${clock(account.last_verified)}</dd>` : ''}
-          ${account?.next_expiry ? `<dd class="lh-dots-note">가장 빠른 만료 · ${clock(account.next_expiry)}</dd>` : ''}
+          ${account?.non_expiring ? `<dd class="lh-dots-note">무기한 유지 · ${count(account.non_expiring)}</dd>` : ''}
+          ${account?.last_renewal ? `<dd class="lh-dots-note">최근 구독 갱신 · ${clock(account.last_renewal)}</dd>` : ''}
+          ${account?.next_expiry ? `<dd class="lh-dots-note">가장 빠른 만료 · ${clock(account.next_expiry)} · ChatGPT 자동 갱신 대상</dd>` : ''}
           ${account?.inactive > 0 ? `<dd class="lh-dots-note">종료된 구독 ${count(account.inactive)}</dd>` : ''}
         </div>
         <div><dt>이음 이벤트 전달</dt><dd>${account ? '접수 ' + count(account.accepted) : loading ? '확인 중' : '확인 불가'}</dd>

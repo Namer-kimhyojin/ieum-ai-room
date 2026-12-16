@@ -322,3 +322,17 @@ test('오류 점검은 지연, 등록 대기와 전달 실패 이력을 분리�
   assert.doesNotMatch(b.html(),/닷츠 · 최근 구독 등록 실패/);
   assert.ok(b.calls.every(a=>a.action==='overview'));
 });
+
+test('운영 카드에서 무기한 구독과 기한이 있는 구독 및 갱신 실패를 구분한다',async()=>{
+  const b=await board('owner',true);
+  const dots={ready:true,account:{active:2,non_expiring:1,next_expiry:clock+3600},attempts:[]};
+  b.extra={preferred:{dots,duet:{ready:true,connected:true,enabled:true}}};
+  await b.route('#operations');
+  assert.match(b.html(),/무기한 유지 1건/);
+  assert.match(b.html(),/앱 자동 갱신 대상/);
+  assert.match(b.html(),/이음 만료일 없음/);
+  dots.attempts.push({channel:'account',operation:'subscribe',code:-32015});
+  await b.route('#operations-dots');
+  assert.match(b.html(),/기존 구독 활성 · 최근 등록 실패/);
+  assert.ok(b.calls.every(a=>a.action==='overview'));
+});

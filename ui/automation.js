@@ -269,11 +269,14 @@ const automationCenter = (() => {
     if (role === 'dots' && snapshot?.preferred?.dots) {
       const d = snapshot.preferred.dots;
       const active = d.account?.active ?? 0;
+      if (active && d.attempts?.some(a=>a.channel==='account' && a.operation==='subscribe' && Number.isInteger(a.code)))
+        return {label:'기존 구독 활성 · 최근 등록 실패',tone:'ac-bad',note:'기존 구독을 해제하지 말고 최근 등록·갱신 기록을 확인하세요.'};
       if (!active && d.bridge_active > 0) return {label:'외부 MCP 구독만 활성',note:'계정 MCP 구독 대기'};
       return !d.ready ? { label: '이벤트 서버 설정 필요' }
         : active && d.account?.last_failure && d.account.last_failure > (d.account.last_accepted || 0)
           ? {label:'구독 활성 · 전달 실패',tone:'ac-bad',note:'수신 주소와 최근 전달 결과를 확인하세요.'}
         : active ? { label: '활성 구독 ' + active + '건', tone: 'ac-good', note: d.account?.last_accepted ? '최근 이벤트 접수 ' + stamp(d.account.last_accepted) : '이벤트 접수 대기' }
+          : d.account?.inactive > 0 ? {label:'구독 종료 · 재연결 필요',tone:'ac-bad',note:'닷츠에서 기존 구독과 갱신 기록을 확인하세요.'}
           : d.attempts?.some((a) => a.channel === 'account' && a.operation === 'subscribe' && Number.isInteger(a.code))
             ? { label: '최근 구독 등록 실패', tone: 'ac-bad' } : { label: '이벤트 구독 대기' };
     }
@@ -558,19 +561,45 @@ const automationCenter = (() => {
       return ['계정 호출 확인', Math.max(a.account.last_read || 0,a.account.last_submit || 0), 'ac-good'];
     if (k === 'pickle' && a.connected) return ['브라우저 승인됨',a.last_seen,'ac-good'];
     if (oauth?.authorized_at) return oauth.access_expired
-      ? [oauth.refresh_available ? '토큰 갱신 대기' : '재승인 필요',oauth.last_tool_call,'ac-bad']
+      ? [oauth.refresh_available ? '토큰 갱신 대기' : '재승인 필요',oauth.last_tool_call,oauth.refresh_available ? '' : 'ac-bad']
       : [oauth.last_tool_call ? '도구 호출 확인' : '승인됨 · 호출 대기',oauth.last_tool_call, 'ac-good'];
     if (a.mcp_issued) return [a.mcp_seen ? '별도 MCP 키 사용' : '별도 MCP 키 발급',a.mcp_seen,''];
     if (a.connected) return ['브라우저만 승인',a.last_seen,''];
     return [k === 'dots' ? '계정 호출 기록 없음' : '승인 대기',null,''];
   }
+  function retention(k,access,info) {
+    const agent = state.agents?.find(a=>a.role===k) || snapshot?.agents?.find(a=>a.role===k);
+    if (access) {
+      const auth = k==='muse' ? agent?.muse_oauth_work : agent?.oauth;
+      if (auth?.authorized_at) {
+        if (!auth.refresh_available) return auth.access_expired ? '재인증 필요' : '자동 갱신 불가';
+        return (auth.access_expired ? '다음 호출에서 갱신 대기' : '앱에서 자동 갱신 가능') +
+          (auth.last_refresh ? ' · 최근 갱신 '+stamp(auth.last_refresh) : '');
+      }
+      if (k==='pickle' && agent?.connected) return '해제 전까지 유지 · 브라우저 데이터 보존 필요';
+      if (k==='dots' && info?.tone==='ac-good') return 'ChatGPT 계정 연결 유지';
+      return '';
+    }
+    const d = snapshot?.preferred?.dots?.account;
+    if (k==='dots' && d?.active) {
+      const parts = [];
+      if (d.non_expiring) parts.push('무기한 유지 '+d.non_expiring+'건');
+      if (d.next_expiry) parts.push('앱 자동 갱신 대상 · 만료 '+stamp(d.next_expiry));
+      return parts.join(' · ');
+    }
+    if (k==='duet' && snapshot?.preferred?.duet?.connected)
+      return '이음 만료일 없음 · 루틴과 인증 유지 필요';
+    if ((k==='pickle'||k==='muse') && info?.tone==='ac-good') return '앱의 반복 실행 설정 유지';
+    return '';
+  }
   function routeButton(k,which,info) {
     const access = which === 'access';
     const [method,step] = routes[k].slice(access ? 0 : 2);
     const title = access ? '이음 연결' : '자동 실행';
+    const keep = retention(k,access,info);
     return command(`<span class="ops-path-title">${title}<span>설정</span></span>
       <strong>${method}</strong><span class="ac-badge ${info?.tone || ''}">${h(info?.label || '확인 중')}</span>
-      <small>${h(step)}</small>${info?.note ? `<small class="ops-last">${h(info.note)}</small>` : ''}`,which,'','ops-path',
+      <small>${h(keep && info?.tone==='ac-good' ? keep : step)}</small>${keep && info?.tone!=='ac-good' ? `<small>${h(keep)}</small>` : ''}${info?.note ? `<small class="ops-last">${h(info.note)}</small>` : ''}`,which,'','ops-path',
       `data-role="${k}" aria-controls="ac-detail-${k}" aria-label="${name(k)} ${title} 설정 · ${method} · ${h(info?.label || '확인 중')}"`);
   }
   function journal() {
@@ -602,7 +631,7 @@ const automationCenter = (() => {
       const k = a.role, status = preferredStatus(k);
       const oauth = a.oauth || a.muse_oauth_work;
       if (oauth?.access_expired)
-        add(oauth.refresh_available ? setup : issues,k,'OAuth 만료',connectionWarning(a));
+        add(oauth.refresh_available ? setup : issues,k,oauth.refresh_available ? '다음 호출에서 갱신 대기' : 'OAuth 재인증 필요',connectionWarning(a));
       else if (!hasPath(a)) add(setup,k,'이음 연결 확인 대기',routes[k][1]);
       if (status?.tone === 'ac-bad') add(issues,k,status.label,
         k === 'dots' ? '닷츠 설정에서 최근 구독 요청과 해제 사유를 확인하세요.' : (status.note || '') + ' · 앱의 예약과 인증을 확인하세요.');
