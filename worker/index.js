@@ -494,6 +494,14 @@ async function route(db, req, agent, path, data, env) {
   const user = agent ? await access(db, req, path, data) : viewer(req);
   if (user instanceof Response) return user;
   const { owner, role } = user;
+  // A tab can outlive the signed-in account. This per-site comparison value
+  // is never a credential. viewer() has already authenticated the request.
+  const expected = req.headers.get('X-Ieum-Workspace');
+  const workspace = !agent && (path === 'state' || expected !== null)
+    ? await hash('ieum-compose-v1/' + new URL(req.url).origin + '/' + owner)
+    : null;
+  if (!agent && expected !== null && workspace !== expected)
+    throw new Issue(401, '작성할 때 사용한 계정으로 다시 로그인하세요.');
   if (agent && path === 'rpc') return roleMcp(db, req, data, { ...user, channel: '웹 MCP' }, env);
   const reply = (body) => json(body, 200, agent ? rememberDevice(deviceCookie(req)) : {});
   if (['projects','plan','assign','capability','render','finalize-set','artifact','projectcopy','step'].includes(path) ||
@@ -501,7 +509,12 @@ async function route(db, req, agent, path, data, env) {
     const result=await projectAction(env,user,path,data);
     return result instanceof Response?result:reply(result);
   }
-  if (path === 'state') return reply({...await state(db, user),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1'});
+  if (path === 'state') return reply({
+    ...await state(db, user),
+    ...(!agent ? { compose_workspace: workspace } : {}),
+    compose_writable: env.IEUM_COMPOSE_DISABLED !== '1',
+    extensions: env.IEUM_EXTENSIONS_DISABLED !== '1',
+  });
   if (path === 'files') return reply(await libraryAction(env, user, data));
   if (path === 'jobs') return reply(await create(db, user, data));
   if (path === 'flow') return reply(await flowAction(db, user, data));
@@ -708,7 +721,7 @@ async function invoke(db, req, name, a, env) {
     return {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
-      production: {version:'1.4.1',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
+      production: {version:'1.4.2',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
       project_activity: await projectActivity(db,user.owner),
       library: await libraryStatusForSetup(env, user.owner),
       ...(a.role ? { skill: roleSkills[a.role] } : { skills: roleSkills }),

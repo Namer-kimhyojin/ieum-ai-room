@@ -62,6 +62,112 @@ function composeExample() {
     excludedRoles: [],
   };
 }
+// Only compare marked event facts. Deadlines, attendee check-in and other
+// appointments may legitimately differ from the event itself.
+function noticeFactIssues(d) {
+  const text = String(d.notice || '')
+    .normalize('NFKC')
+    .replace(/[^\S\r\n]+/g, ' ');
+  const issues = new Set();
+  const mismatch = (label, found, expected) => {
+    issues.add(
+      '안내문의 ' +
+        label +
+        ' ‘' +
+        found.trim() +
+        '’ 부분을 확인하세요. 확정값은 ‘' +
+        expected +
+        '’입니다. 문안 또는 공통 정보를 수정하세요.',
+    );
+  };
+  if (Number.isSafeInteger(d.capacity)) {
+    for (const m of text.matchAll(
+      /(?:정원|(?:참가|모집|수강|참여)\s*인원|선착순|최대)\s*(?:은|이|는|을|으로)?\s*[:·-]?\s*(?:총|최대|선착순|모두)?\s*(\d+(?:,\d{3})*)\s*(?:명|인(?!당))/g,
+    )) {
+      if (/(?:당|조별|팀별|동반자?|가족별|강사|보호자|대기자)(?:는|은)?\s*$/.test(text.slice(0, m.index)))
+        continue;
+      if (Number(m[1].replaceAll(',', '')) !== d.capacity) mismatch('정원', m[1] + '명', d.capacity + '명');
+    }
+  }
+
+  const otherBefore =
+    /(?:접수|신청|등록|예약|입장|도착|출발|개방|집결|제출|발표|마감|기한|종료|문의|상담|식사|점심|저녁|리허설|주차|휴식|참석\s*확인|결과\s*발표)(?:\s*(?:시작|기간|일시|일자|시간|마감|기한|일)){0,3}\s*(?:은|는|을|를|이|가)?\s*[:·-]?\s*$/;
+  const otherAfter =
+    /^(?:에|부터|까지|전까지|이전|내|은|는|이|가)?\s*(?:온라인(?:으로)?\s*|방문\s*|전화로\s*)?(?:사전\s*)?(?:신청|접수|마감|등록|예약|입장|도착|집결|제출|개방|종료|출발|문의|결과\s*발표)/;
+  const eventBefore =
+    /(?:행사|강연|수업|교육|강의|공연|모임|행사일|교육일|강연일|개최일|일시|일자|날짜|시작\s*시각|시작\s*시간|시작일|시작|개회|개강|(?:행사|강연|수업|교육|강의|^|[,/|]\s*)\s*시간)\s*(?:은|는|이|가)?\s*[:·-]?\s*$/;
+  const eventAfter = /^(?:에|부터|에\s*바로)?\s*(?:시작|열립|개최|개회|개강|진행|만나|뵙)/;
+  const weekday = /^\s*\.?\s*(?:\(\s*[월화수목금토일](?:요일)?\s*\)|[월화수목금토일]요일)?\s*/;
+  const clock =
+    /(?<!\d)(?:(오전|오후)\s*)?(\d{1,2})\s*(?::\s*(\d{2})|시(?!간|작|민|립|설)(?:\s*(?:(\d{1,2})\s*분|(반)))?)/g;
+  const calendar = /(?<!\d)(?:(\d{4})\s*[년./-]\s*)?(\d{1,2})\s*([월./-])\s*(\d{1,2})(?!\d)일?/g;
+  const atStart = new RegExp('^' + clock.source);
+  const dateClocks = new Map();
+  const pad = (value) => String(value).padStart(2, '0');
+  let lastOtherEnd = -1;
+  for (const m of text.matchAll(calendar)) {
+    const lead = text.slice(0, m.index);
+    const tail = text.slice(m.index + m[0].length).replace(weekday, '');
+    const start = tail.match(atStart);
+    const after = tail.slice(start?.[0].length || 0).trimStart();
+    // Both ends of a registration window belong to the same deadline.
+    const inRange = lastOtherEnd >= 0 && /^\s*(?:부터|[~∼–—-])\s*$/.test(lead.slice(lastOtherEnd));
+    const other = inRange || otherBefore.test(lead) || otherAfter.test(after);
+    lastOtherEnd = other ? text.length - after.length : -1;
+    // A bare 3.5 may be a quantity. Accept short calendar forms in an event context.
+    const markedDate =
+      /(?:일시|일자|날짜|행사일|교육일|강연일|개최일|시작일)\s*(?:은|는|이|가)?\s*[:·-]?\s*$/.test(lead);
+    const event = m[1] || start || m[3] === '월' || markedDate || eventAfter.test(after);
+    if (!event) continue;
+    if (start) dateClocks.set(text.length - tail.length, !other);
+    if (other || !d.date) continue;
+    const date = [m[1] || d.date.slice(0, 4), pad(m[2]), pad(m[4])].join('-');
+    if (date !== d.date) mismatch('행사일', m[0], d.date);
+  }
+  for (const m of text.matchAll(clock)) {
+    const lead = text.slice(0, m.index);
+    const tail = text.slice(m.index + m[0].length).trimStart();
+    const adjacent = dateClocks.get(m.index);
+    if (!d.time || adjacent === false || otherBefore.test(lead) || otherAfter.test(tail)) continue;
+    if (!adjacent && !eventBefore.test(lead) && !eventAfter.test(tail)) continue;
+    const h = Number(m[2]);
+    const hour = m[1] ? (h % 12) + (m[1] === '오후' ? 12 : 0) : h;
+    const minute = Number(m[3] || m[4] || (m[5] ? 30 : 0));
+    if ((m[1] && (h < 1 || h > 12)) || pad(hour) + ':' + pad(minute) !== d.time)
+      mismatch('시작 시각', m[0], d.time);
+  }
+
+  // Match explicit venue labels, leaving separate parking and registration
+  // locations alone. A shorter name may omit the room number.
+  const place = (s) => String(s).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+  if (d.place) {
+    const expected = place(d.place);
+    const venueLabel =
+      /(?:(?:행사|수업|교육|강연|강의|공연|모임|개최)\s*장소|(?:^|[.,;|·•!?/])[ \t]*장소)\s*(?:는|은|[:·-])\s*/gm;
+    const end =
+      /[.,;!?]|[·•/|]\s*(?=(?:일시|일자|시간|날짜|정원|대상|참가|인원|신청|접수|기간|문의|모집|교육|행사|강연|주차|준비물|비용|강사|선착순))|입니다|이에요|예요|이며|이고|에서|(?:으)?로\s*(?=확정|결정|선정|오세요|오시|이동|변경)/;
+    for (const m of text.matchAll(venueLabel)) {
+      const line = text.slice(m.index + m[0].length).split(/[\r\n]/, 1)[0];
+      // Compare the full name first, since punctuation can belong to a venue.
+      const value = place(line);
+      if (value.startsWith(expected) && !value.slice(expected.length).split(end, 1)[0]) continue;
+      const found = line.split(end, 1)[0].trim();
+      const actual = place(found);
+      if (!actual || actual === expected || /^(?:아래|다음|당일|추후|별도|변경|같은|기존|공지)/.test(actual))
+        continue;
+      const building = /(?:관|센터|학교|홀|강당|대학|공원)$/;
+      if (expected.startsWith(actual) && building.test(actual)) continue;
+      if (
+        building.test(expected) &&
+        actual.startsWith(expected) &&
+        /^(?:\(|(?:지하)?\d+(?:층|호)|정문|후문|로비|강당)/.test(actual.slice(expected.length))
+      )
+        continue;
+      mismatch('행사 장소', found, d.place);
+    }
+  }
+  return [...issues];
+}
 function checkCompose(d) {
   const errors = [],
     missing = [];
@@ -118,27 +224,7 @@ function checkCompose(d) {
     excess = Math.max(0, -balance);
   if (excess)
     errors.push('예산을 ' + excess.toLocaleString('ko-KR') + '원 초과했습니다. 수량 또는 단가를 조정하세요.');
-  // Only compare explicit facts. A lecturer count or a registration deadline
-  // is not necessarily the attendance limit or the start of the event.
-  const copy = String(d.notice || '').normalize('NFKC');
-  const mismatch = (label, found, expected) =>
-    errors.push('안내문에서 ' + label + ' ' + found + '을 확인하세요. 확정값은 ' + expected + '입니다.');
-  for (const m of copy.matchAll(
-    /(?:정원|참가\s*인원|모집\s*인원|선착순|수강\s*인원|참여\s*인원|최대)\s*(?:은|이|는|을|총|[:·-])?\s*([\d,]+)\s*명/g,
-  ))
-    if (+m[1].replaceAll(',', '') !== d.capacity) mismatch('정원', m[1] + '명', d.capacity + '명');
-  for (const m of copy.matchAll(/(\d{4})[년./-]\s*(\d{1,2})[월./-]\s*(\d{1,2})일?/g)) {
-    if (/(?:마감|접수|신청|등록|기한)/.test(copy.slice(Math.max(0, m.index - 12), m.index))) continue;
-    const actual = [m[1], m[2].padStart(2, '0'), m[3].padStart(2, '0')].join('-');
-    if (actual !== d.date) mismatch('행사일', m[0], d.date);
-  }
-  for (const m of copy.matchAll(
-    /(?:교육\s*시작|시작\s*시각|행사\s*시작|일시)\s*(?:은|는|:)?\s*(오전|오후)?\s*(\d{1,2})(?:시\s*(?:(\d{1,2})분)?|:(\d{2}))/g,
-  )) {
-    const hour = m[1] ? (Number(m[2]) % 12) + (m[1] === '오후' ? 12 : 0) : +m[2];
-    if (String(hour).padStart(2, '0') + ':' + String(m[3] || m[4] || 0).padStart(2, '0') !== d.time)
-      mismatch('시각', m[0], d.time);
-  }
+  errors.push(...noticeFactIssues(d));
   return {
     errors,
     missing,
@@ -186,7 +272,7 @@ async function composeBundle(d, version = 1) {
   const manifest = new TextEncoder().encode(
     JSON.stringify(
       {
-        template: '1.4.1',
+        template: '1.4.2',
         version,
         files: files.map(({ data, ...meta }) => meta),
       },

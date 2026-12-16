@@ -86,7 +86,7 @@ test('successful reads update only the matching account and never set scheduler 
     agent = await f.role('duet');
   const list = await agent({ action: 'list' });
   assert.equal(list.skill.role, 'duet');
-  assert.equal(list.skill.version, '1.4.1');
+  assert.equal(list.skill.version, '1.4.2');
   await agent({ action: 'get', id: 999, step_id: 'unknown' }, true);
   const s = await f.api('/api/state', undefined);
   const r = s.agents.find((x) => x.role === 'duet');
@@ -136,7 +136,7 @@ test('a Hangul plan, slides and poster can each be requested without extra files
 function currentEvidence() {
   const p = records();
   p.evidence_version = 3;
-  p.build = 'v1.4.1';
+  p.build = 'v1.4.2';
   for (const r of p.runs)
     Object.assign(r, {
       step_count: 5,

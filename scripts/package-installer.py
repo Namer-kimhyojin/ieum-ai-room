@@ -19,6 +19,7 @@ FILES = (
     'shared/pilot.mjs','ui/pilot.js','test/production-pilot.test.mjs',
     'test/hangul.test.mjs','test/poster.test.mjs','test/presentation.test.mjs',
     'shared/hangul.js','shared/presentation.js','shared/poster.js',
+    'test/project-list.test.mjs','test/project-continuity.test.mjs',
     'test/project-fixture.mjs','test/rehearsal.test.mjs','scripts/assess-assignments.mjs','test/assignment-audit.test.mjs',
     'worker/projects.js','worker/steps.js','ui/compose.js','ui/compose.css',
     'scripts/assess-pilot.mjs','test/pilot.test.mjs','test/compose-ui.test.mjs',

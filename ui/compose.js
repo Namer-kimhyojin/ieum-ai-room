@@ -50,6 +50,22 @@ const composer = (() => {
       ' 형식을 현재 만들 수 없습니다. 다른 형식으로 자동 대체하지 않습니다. 선택을 직접 변경하세요.'
     );
   }
+  // Match the server's two independent switches. Withdrawals, rejections and
+  // existing downloads remain available when only new formats are paused.
+  const serverChanges = new Set([
+    'save', 'render', 'render-accepted', 'approve', 'finalize', 'revoke', 'reject',
+    'assign', 'direct', 'accept', 'return', 'disable', 'capability', 'copy-file',
+    'submit', 'issue', 'next',
+  ]);
+  const requiresFormats = new Set(['render', 'render-accepted', 'approve', 'finalize', 'assign', 'accept']);
+  function writeBlock(op) {
+    if (!serverChanges.has(op)) return '';
+    if ((u?.p?.compose_writable ?? state?.compose_writable) === false)
+      return '현재 문서 제작은 읽기 전용입니다. 저장된 파일을 내려받거나 이 기기에서 초안을 미리 볼 수 있습니다.';
+    if (requiresFormats.has(op) && u?.p && unsupported(u.p.input))
+      return '추가 형식 제작이 일시 중지되어 배정·채택·제작·승인·확정을 할 수 없습니다. 기존 파일은 계속 내려받을 수 있습니다.';
+    return '';
+  }
   function verificationNote(kinds) {
     return (
       (kinds.some((k) => ['hwpx', 'pptx'].includes(k))
@@ -124,7 +140,7 @@ const composer = (() => {
       'compose-op',
       sym,
       cls,
-      `data-value="${op}" data-id="${h(key)}"${disabled ? ' disabled' : ''}`,
+      `data-value="${op}" data-id="${h(key)}"${disabled || writeBlock(op) ? ' disabled' : ''}`,
     );
   const tag = (s, cls = '') => `<span class="cp-tag ${cls}">${h(s)}</span>`;
   const note = (text, tone = '') => `<div class="cp-note ${tone}">${h(text)}</div>`;
@@ -153,7 +169,29 @@ const composer = (() => {
           ? 'warn'
           : '',
     );
-  let u;
+  let u, suspended;
+  function hasDraft(s) {
+    return !!(s && (s.dirty || s.response || s.report || s.reason ||
+      Object.values(s.answers || {}).some((v) => v.share || v.reason)));
+  }
+  function suspend() {
+    if (!hasDraft(u) || !isOwner()) return false;
+    // Detach the editor from pending responses. Keep its request ID for an
+    // explicit same-operation retry, but never keep a pending confirmation.
+    suspended = { ...u, busy: false, pending: null, selectJob: false,
+      previews: [], inspected: [], diagnostic: null };
+    if (suspended.page === 'list') suspended.page = suspended.from || 'edit';
+    reset();
+    return true;
+  }
+  function resume() {
+    u = suspended;
+    suspended = null;
+    if (u.p) {
+      u.p.extensions = state.extensions;
+      u.p.compose_writable = state.compose_writable;
+    }
+  }
   function reset() {
     u?.diagnostic?.controller?.abort();
     releasePoster();
@@ -227,6 +265,15 @@ const composer = (() => {
         <label><span>출처</span><input type="text" data-cp="sources.${k}" maxlength="160" aria-label="${h(title)} 출처" autocomplete="off" spellcheck="false" value="${h(d.sources[k])}"></label>
       </div></div>`;
   }
+  function quantityAction(v, i) {
+    const capacity = u.d.capacity;
+    const undo = u.quantityUndo?.row === v;
+    if (undo)
+      return button('수량 되돌리기', 'undo-capacity', i, 'flat cp-match');
+    if (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > 999999 || capacity === v.quantity)
+      return '';
+    return button('정원에 맞추기', 'use-capacity', i, 'flat cp-match');
+  }
   function costLine(v, i) {
     const id = `items.${i}.`;
     return `<div class="cp-cost">
@@ -235,7 +282,8 @@ const composer = (() => {
       ${field(id + 'unit', '단위', 'maxlength="8" placeholder="부"', v.unit)}
       ${field(id + 'price', '단가 (원)', 'inputmode="numeric" min="0" max="999999999999"', v.price, 'number')}
       <div class="cp-cost-price">금액<b id="cp-sum-${i}">${money(v.quantity * v.price)}</b></div>
-      ${button('삭제', 'remove', i, 'flat')}</div>`;
+      ${button('삭제', 'remove', i, 'flat')}
+      <div class="cp-match-slot" id="cp-match-${i}">${quantityAction(v,i)}</div></div>`;
   }
   function totals(c) {
     return [
@@ -271,14 +319,16 @@ const composer = (() => {
     <div id="cp-compat">${verificationNote(selected)}</div>
     ${!all ? note('제작이 중지된 형식은 자동으로 대체하지 않습니다. 이미 저장한 파일은 계속 열 수 있습니다.') : ''}`;
   }
-  function validation(c) {
+  function validation(c, link = false) {
     if (!u.dirty && !u.p)
       return note(
         '공통 정보와 예산 내역은 어떤 형식이든 필요합니다. 빈칸이 있어도 초안은 저장할 수 있습니다.',
       );
     if (!c.errors.length)
-      return note('공통 정보와 금액을 대조했습니다. 저장한 뒤 검토 파일을 만들 수 있습니다.', 'ok');
-    return `<div class="cp-note warn"><b>검토 파일 생성 전 확인할 항목 ${c.errors.length}개</b>${bullets(c.errors)}</div>`;
+      return note('필수 입력과 예산을 확인했습니다. 문안 속 사실은 최종본과 한 번 더 대조하세요.', 'ok');
+    const anchor = link && c.errors.some((msg) => msg.startsWith('안내문'))
+      ? button('안내 문안 수정', 'edit-notice', '', 'light') : '';
+    return `<div class="cp-note warn"><b>검토 파일 생성 전 확인할 항목 ${c.errors.length}개</b>${bullets(c.errors)}${anchor}</div>`;
   }
   function localPlan() {
     const plan = composePlan(u.d);
@@ -323,7 +373,7 @@ const composer = (() => {
         '예산 내역',
         `<div class="cp-costs">${d.items.map(costLine).join('')}</div>
         <div class="cp-totals" id="cp-totals">${totals(c)}</div>`,
-        '수량과 단가를 바꾸면 합계와 잔액이 바로 계산됩니다.',
+        '교재처럼 한 사람에게 하나씩 주는 항목은 수량을 정원에 맞출 수 있습니다. 정원을 바꿔도 수량은 자동으로 바뀌지 않습니다.',
         button('항목 추가', 'add', '', 'light', 'plus', d.items.length >= 30),
       )}
       ${group(
@@ -361,7 +411,7 @@ const composer = (() => {
     </div><div class="cp-rail">
       ${group(
         '제작할 파일',
-        `${outputOptions()}<div id="cp-validation" aria-live="polite">${validation(c)}</div>
+        `${outputOptions()}<div id="cp-validation" aria-live="polite">${validation(c, true)}</div>
         <div class="cp-stack">
           ${button(p ? '변경 내용 저장' : '이음에 초안 저장', 'save', '', 'primary')}
           ${button('이 기기에서 미리보기', 'preview', '', 'light', 'paper')}
@@ -708,7 +758,7 @@ const composer = (() => {
       files = p.artifacts,
       done = p.status === 'final';
     const issue = files.length ? setIssue(p.input, files) : '';
-    const blocked = !!issue || c.errors.length > 0 || !completeSteps(p);
+    const blocked = !!issue || c.errors.length > 0 || !completeSteps(p) || !!writeBlock('render');
     return `<div class="cp-layout"><div class="cp-main">
       ${group(
         '원문 대조',
@@ -784,7 +834,7 @@ const composer = (() => {
         ${p.warnings?.length ? bullets(p.warnings) : ''}
         ${
           done
-            ? note('확정한 파일과 보고는 바꿀 수 없습니다. 수정하려면 새 제작으로 복사하세요.', 'ok') +
+            ? note('새 제작에는 확정본의 운영 순서와 안내 문안을 포함한 입력 자료만 복사됩니다. 배정·공유 권한·승인·보고는 새로 정하세요.', 'ok') +
               button('새 제작으로 복사', 'clone', '', 'light', 'copy')
             : valid
               ? `${reportDraft(p) ? note('피클이 제출한 초안을 검토하고 확정할 보고를 직접 다듬어 주세요.') : ''}
@@ -988,18 +1038,33 @@ const composer = (() => {
     </div></div>`;
   }
   function list() {
-    return group(
-      '저장한 제작 목록',
-      u.projects?.length
-        ? u.projects
-            .map(
-              (p) => `<div class="cp-project cp-line">
+    const { query, status } = u.listFilter;
+    const filtering = query || status;
+    const filters = `<div class="cp-list-filters">
+      <label class="cp-field">제목 또는 제작 번호<input id="cp-list-query" type="search" maxlength="100" autocomplete="off" placeholder="시민 교육 또는 #12" value="${h(query)}"></label>
+      <label class="cp-field">제작 상태<select id="cp-list-status">
+        <option value="">전체 상태</option>
+        ${['draft', 'review', 'approved', 'final']
+          .map((s) => `<option value="${s}"${status === s ? ' selected' : ''}>${statusName[s]}</option>`)
+          .join('')}
+      </select></label>
+      <div class="cp-actions">${button('검색', 'list', 'search', 'primary')}${button('초기화', 'list', 'clear')}</div>
+    </div>`;
+    const projects = u.projects.length
+      ? u.projects
+          .map(
+            (p) => `<div class="cp-project cp-line">
       <div><b>#${Number(p.id)} · ${h(p.title || '제목 미정')}</b><small>버전 ${Number(p.version)} · ${h(dateLabel(p.updated))}</small></div>
       <div class="cp-actions">${statuses(p.status)}${button('열기', 'open', p.id)}</div></div>`,
-            )
-            .join('')
-        : note('저장한 제작 요청이 없습니다.'),
-      '제작 번호는 일반 업무 번호와 별도로 관리합니다.',
+          )
+          .join('')
+      : note(filtering ? '조건에 맞는 제작 건이 없습니다. 검색어 또는 상태를 바꿔 보세요.' : '저장한 제작 요청이 없습니다.');
+    const foot = `<div class="cp-list-foot"><span role="status">${amount(u.projects.length)}건 표시${u.listNext ? '' : ' · 목록 끝'}</span>
+      ${u.listNext ? button('더 보기', 'list', 'more') : ''}</div>`;
+    return group(
+      '저장한 제작 목록',
+      filters + projects + foot,
+      '최근 수정한 순서로 표시합니다. 번호만 찾으려면 #을 붙이세요. 제작 번호와 일반 업무 번호는 별개입니다.',
       button('새로고침', 'list', '', 'light', 'refresh'),
     );
   }
@@ -1085,9 +1150,12 @@ const composer = (() => {
   function page() {
     if (u?.role !== role) start();
     releasePoster('thumbnail');
+    const pause = writeBlock('save') ||
+      (u.page !== 'list' && u.page !== 'edit' && u.p?.status !== 'final' && writeBlock('render'));
     return `<div id="composer" class="cp">
       <div class="error" role="alert" tabindex="-1"></div>
       <div id="cp-busy" role="status" aria-live="polite"></div>
+      ${pause ? note(pause, 'warn') : ''}
       <div id="cp-surface">${isOwner() ? ownerPage() : rolePage()}</div></div>`;
   }
   function paint(top = false) {
@@ -1109,8 +1177,9 @@ const composer = (() => {
       const el = $(sel);
       if (el) el.innerHTML = html;
     };
+    u.d.items.forEach((v, i) => set('#cp-match-' + i, quantityAction(v, i)));
     set('#cp-totals', totals(c));
-    set('#cp-validation', validation(c));
+    set('#cp-validation', validation(c, true));
     set('#cp-compat', verificationNote(u.d.formats));
     set('#cp-plan', localPlan());
     set('#cp-saved', saveStatus());
@@ -1145,6 +1214,7 @@ const composer = (() => {
       u.d.confirmed[k] = on;
     } else if (type === 'items') {
       const item = u.d.items[k];
+      if (n === 'quantity' && u.quantityUndo?.row === item) u.quantityUndo = null;
       item[n] = ['quantity', 'price'].includes(n) ? (val === '' ? null : Number(val)) : val;
       const sum = $('#cp-sum-' + k);
       if (sum) sum.textContent = money(item.quantity * item.price);
@@ -1204,7 +1274,7 @@ const composer = (() => {
     );
   }
   function replace(run) {
-    if (u.dirty || u.response || u.report)
+    if (hasDraft(u))
       return prompt(
         '작성 중인 내용이 있습니다',
         note('계속하면 이 창에서 저장하지 않은 변경 사항을 버립니다.', 'warn'),
@@ -1216,6 +1286,10 @@ const composer = (() => {
   function loadProject(p, tab, message) {
     start();
     u.p = p;
+    // A refresh may have changed availability since the board was opened.
+    // Keep the latest flags when starting a new draft or copying a final set.
+    for (const key of ['extensions', 'compose_writable'])
+      if (typeof p[key] === 'boolean' && state) state[key] = p[key];
     u.d = copy(p.input);
 
     u.scope = {};
@@ -1267,10 +1341,33 @@ const composer = (() => {
     const p = await read('projects', { op: 'get', id: Number(id) });
     if (p) loadProject(p, p.status === 'final' ? 'finish' : tab);
   }
-  async function listProjects() {
-    const reply = await read('projects', { op: 'list' });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+    if (event.target?.id !== 'cp-list-query' || u?.page !== 'list' || mode !== 'compose') return;
+    event.preventDefault();
+    return click({ dataset: { value: 'list', id: 'search' } });
+  });
+  async function listProjects(action) {
+    const active = u.page === 'list' && action !== 'clear';
+    const query = active ? ($('#cp-list-query')?.value ?? u.listFilter.query).trim() : '';
+    const status = active ? ($('#cp-list-status')?.value ?? u.listFilter.status) : '';
+    const more = active && action === 'more' && u.listNext &&
+      query === u.listFilter.query && status === u.listFilter.status;
+    const busy = $('#cp-busy');
+    if (busy) busy.textContent = '저장한 제작 목록을 불러오는 중입니다…';
+    const reply = await read('projects', {
+      op: 'list', query, status, limit: 40, ...(more ? { before: u.listNext } : {}),
+    });
     if (!reply) return;
-    u.projects = reply.projects;
+    u.listFilter = { query, status };
+    u.listNext = reply.next;
+    u.projects = more ? u.projects.concat(reply.projects) : reply.projects;
+    if (more) {
+      paint();
+      if (reply.projects.length)
+        $(`#composer [data-value="open"][data-id="${Number(reply.projects[0].id)}"]`)?.focus({ preventScroll: true });
+      return;
+    }
     if (u.page !== 'list') u.from = u.page;
     visit('list');
   }
@@ -1309,12 +1406,12 @@ const composer = (() => {
     if (!local) {
       const response = await fetch('/api/artifact', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...workspaceHeaders() },
         body: JSON.stringify({ id: u.p.id, artifact_id: a.artifact_id }),
         cache: 'no-store',
       });
       if (!response.ok) {
-        if (response.status === 401) return login();
+        if (response.status === 401) return requireLogin();
         const err = await response.json().catch(() => ({}));
         throw Error(err.error || '파일을 불러오지 못했습니다. 현재 버전과 권한을 확인하세요.');
       }
@@ -1661,13 +1758,15 @@ const composer = (() => {
       case 'new':
       case 'sample':
       case 'clone':
+        if (op === 'clone' && p?.status !== 'final') throw Error('확정한 제작 건을 열고 복사하세요.');
         return replace(() => {
           start();
           if (op !== 'new') {
-            u.d = op === 'sample' ? composeExample() : copy(p.input);
+            u.d = op === 'sample' ? composeExample() : copy(renderedInput(p));
             u.dirty = true;
           }
           paint(true);
+          if (op === 'clone') toast('확정본의 입력 자료를 새 초안에 복사했습니다. 아직 저장하지 않았습니다.');
         });
       case 'confirm-facts': {
         const usable = facts.filter(
@@ -1688,8 +1787,39 @@ const composer = (() => {
       case 'tools':
         $('#composer .cp-rail')?.scrollIntoView?.({ block: 'start' });
         return;
+      case 'use-capacity':
+      case 'undo-capacity': {
+        const index = Number(k), row = u.d.items[index];
+        if (u.page !== 'edit' || !row) return;
+        if (op === 'undo-capacity') {
+          if (u.quantityUndo?.row !== row) return;
+          row.quantity = u.quantityUndo.value;
+          u.quantityUndo = null;
+        } else {
+          if (!Number.isSafeInteger(u.d.capacity) || u.d.capacity < 1 || u.d.capacity > 999999)
+            throw Error('공통 정보에서 정원을 먼저 입력하세요.');
+          if (row.quantity === u.d.capacity) return;
+          u.quantityUndo = { row, value: row.quantity };
+          row.quantity = u.d.capacity;
+        }
+        markEdit();
+        paint();
+        const field = $(`[data-cp="items.${index}.quantity"]`);
+        field?.focus?.({ preventScroll: true });
+        const c = checkCompose(u.d);
+        return toast((index + 1) + '행 수량을 ' + (op === 'undo-capacity' ? '되돌렸습니다.' : '정원에 맞췄습니다.') +
+          (c.excess ? ' 예산 ' + money(c.excess) + ' 초과' : ' 합계 ' + money(c.total)));
+      }
+      case 'edit-notice': {
+        if (u.page !== 'edit') return;
+        const field = $('[data-cp="d.notice"]');
+        field?.focus?.({ preventScroll: true });
+        field?.scrollIntoView?.({ block: 'center' });
+        return;
+      }
       case 'add':
       case 'remove':
+        u.quantityUndo = null;
         if (op === 'remove') u.d.items.splice(Number(k), 1);
         else if (u.d.items.length < 30) u.d.items.push(row());
         markEdit();
@@ -1729,7 +1859,7 @@ const composer = (() => {
       case 'copy-file':
         return requestCopy(p, p.artifacts[k]);
       case 'list':
-        return listProjects();
+        return listProjects(k);
       case 'open':
         return replace(() => open(k));
       case 'back':
@@ -1830,6 +1960,8 @@ const composer = (() => {
       surface = $('#cp-surface');
     try {
       let run;
+      const block = writeBlock(op);
+      if (block) throw Error(block);
       if (op === 'zoom' && modal.open) {
         const zoomed = btn.getAttribute('aria-pressed') === 'true';
         btn.setAttribute('aria-pressed', String(!zoomed));
@@ -1844,7 +1976,7 @@ const composer = (() => {
       } else run = () => (isOwner() ? ownerAction(op, k) : roleAction(op, k));
       session.busy = true;
       if (busy) busy.textContent = '처리 중입니다…';
-      if (surface) surface.inert = true;
+      if (surface && op !== 'edit-notice') surface.inert = true;
       const errorEl = $('#composer .error');
       if (errorEl) errorEl.textContent = '';
       await run();
@@ -1867,9 +1999,9 @@ const composer = (() => {
     return click({ dataset: { value: 'refresh' } });
   }
   window.addEventListener('beforeunload', (event) => {
-    if (!u || !(u.dirty || u.response || u.report)) return;
+    if (!hasDraft(u) && !hasDraft(suspended)) return;
     event.preventDefault();
     event.returnValue = '';
   });
-  return { page, click, input, reset, refresh };
+  return { page, click, input, reset, refresh, suspend, resume };
 })();

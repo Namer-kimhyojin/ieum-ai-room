@@ -378,6 +378,54 @@ function planSetup(k) {
       '<p>기존 예약과 중복되지 않게 앱의 예약 목록에서 저장 여부와 다음 실행 시각을 확인하세요. <a class="inline-link" href="/guide#schedule">예약 예시 보기</a></p></div>',
   );
 }
+// Keep an unfinished document in this tab only. A different login must
+// neither see the editor nor receive a write meant for the previous owner.
+function workspaceHeaders() {
+  return !agentView && isOwner() && state?.compose_workspace
+    ? { 'X-Ieum-Workspace': state.compose_workspace } : {};
+}
+let lockedDraft = null;
+function requireLogin() {
+  if (lockedDraft) return;
+  if (!agentView && !DEMO && isOwner() && state?.compose_workspace && composer.suspend()) {
+    lockedDraft = state.compose_workspace;
+    role = state = pick = null;
+    term = '';
+    filter = '전체';
+    mode = 'jobs';
+    mobileDetail = false;
+    modal.close();
+    modal.innerHTML = '';
+    $('#notice').textContent = '';
+    root.innerHTML = '<main class="login">' + brand +
+      '<section class="panel cp-recover"><h1>작성 중인 내용을 보관했습니다</h1>' +
+      '<p>로그인 상태를 확인할 수 없습니다. 이 탭을 닫거나 새로고침하면 저장하지 않은 내용이 사라집니다.</p>' +
+      '<p>새 탭에서 원래 계정으로 로그인하고 이 탭으로 돌아와 이어서 작성하세요.</p>' +
+      '<a class="cta" href="' + roomLogin + '" target="_blank" rel="noopener noreferrer">새 탭에서 로그인</a>' +
+      action('이어서 작성', 'resume-compose', 'refresh', 'primary') +
+      '<div class="error" role="alert"></div></section></main>';
+    return;
+  }
+  login();
+}
+async function resumeCompose() {
+  const expected = lockedDraft;
+  if (!expected || role || agentView || DEMO) return;
+  const response = await fetch('/api/state', { cache: 'no-store' });
+  if (!response.ok) return error('원래 계정으로 로그인한 뒤 다시 눌러 주세요.');
+  const data = await response.json();
+  if (expected !== lockedDraft) return;
+  if (data.role !== 'owner' || data.compose_workspace !== expected)
+    return error('작성할 때 사용한 계정과 다릅니다. 원래 계정으로 다시 로그인하세요.');
+  state = data;
+  role = 'owner';
+  lockedDraft = null;
+  mode = 'compose';
+  history.replaceState(null, '', '/room#compose');
+  composer.resume();
+  render();
+  toast('작성 내용을 복구했습니다. 변경 사항을 확인한 뒤 직접 저장하세요.');
+}
 async function api(path, body) {
   if (agentView) {
     if (path === 'state') return agentCall('ieum_list', { details: true });
@@ -389,16 +437,17 @@ async function api(path, body) {
   const res = await fetch(
     (agentView ? '/role-api/' : '/api/') + path,
     body
-      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-      : { cache: 'no-store' },
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json', ...workspaceHeaders() }, body: JSON.stringify(body) }
+      : { cache: 'no-store', headers: workspaceHeaders() },
   );
+  if (res.status === 401 && path === 'check') return null;
+  if (res.status === 401 && path !== 'login') {
+    requireLogin();
+    return null;
+  }
+  if (lockedDraft) return null;
   const data = await res.json();
   if (!res.ok) {
-    if (res.status === 401 && path === 'check') return null;
-    if (res.status === 401 && path !== 'login') {
-      login();
-      return null;
-    }
     throw Error(data.error || '요청을 처리할 수 없습니다.');
   }
   return data;
@@ -1863,6 +1912,8 @@ async function switchTo(r) {
 async function click(btn) {
   const { action: a, value: v, id, target } = btn.dataset;
   switch (a) {
+    case 'resume-compose':
+      return resumeCompose();
     case 'files':
       await handleFileAction(btn);
       break;

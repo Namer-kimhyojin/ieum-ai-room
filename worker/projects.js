@@ -203,6 +203,7 @@ function projectStored(p) {
     connected,
     connection_versions,
     extensions,
+    compose_writable,
     updated,
     events,
     warnings,
@@ -268,7 +269,7 @@ async function projectCommit(db, owner, role, p, request, signature, action, obj
       '?,?,?,?,?,?,?',
       file.artifact_id,
       p.input_version,
-      '1.4.1',
+      '1.4.2',
       file.format,
       file.sha256,
       file.size,
@@ -447,20 +448,61 @@ async function projectAction(env, user, path, a) {
     403,
     '제작 권한을 확인하세요.',
   );
+  if (path === 'projects' && a.op === 'list') {
+    const { query = '', status = '', before, limit: pageSize = 200 } = a;
+    ensure(Number.isInteger(pageSize) && pageSize >= 1 && pageSize <= 200);
+    ensure(typeof query === 'string' && query.length <= 100, 400, '검색어는 100자 이내로 입력하세요.');
+    ensure(['', 'draft', 'review', 'approved', 'final'].includes(status), 400, '제작 상태를 확인하세요.');
+    // Always scope the query to the owner. Never load project bodies or grants for a list.
+    const where = ['owner=?'];
+    const params = [owner];
+    const term = query.trim();
+    if (/^#\d+$/.test(term)) {
+      where.push('id=?');
+      params.push(term.slice(1));
+    } else if (term) {
+      // Treat punctuation (including % and _) as a literal part of the title.
+      where.push('(instr(lower(title),lower(?))>0 OR CAST(id AS TEXT)=?)');
+      params.push(term, term);
+    }
+    if (status) {
+      where.push('status=?');
+      params.push(status);
+    }
+    if (before != null) {
+      ensure(
+        Number.isSafeInteger(before.id) &&
+          before.id > 0 &&
+          typeof before.updated === 'string' &&
+          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(before.updated) &&
+          Number.isFinite(Date.parse(before.updated)),
+        400,
+        '다음 목록의 기준이 올바르지 않습니다. 다시 검색하세요.',
+      );
+      where.push('(updated,id)<(?,?)');
+      params.push(before.updated, before.id);
+    }
+    const projects = await all(
+      db,
+      `SELECT id,version,title,status,updated FROM ieum_project
+       WHERE ${where.join(' AND ')} ORDER BY updated DESC,id DESC LIMIT ?`,
+      ...params,
+      pageSize + 1,
+    );
+    let next = null;
+    if (projects.length > pageSize) {
+      projects.pop();
+      const { id, updated } = projects[pageSize - 1];
+      next = { id, updated };
+    }
+    return { projects, next };
+  }
   const live = {
     ...(await projectConnections(db, owner)),
     extensions: env.IEUM_EXTENSIONS_DISABLED !== '1',
+    compose_writable: env.IEUM_COMPOSE_DISABLED !== '1',
   };
   if (path === 'projects' && a.op === 'evidence') return projectEvidence(db, owner, a.ids);
-  if (path === 'projects' && a.op === 'list') {
-    return {
-      projects: await all(
-        db,
-        'SELECT id,version,title,status,updated FROM ieum_project WHERE owner=? ORDER BY updated DESC,id DESC LIMIT 200',
-        owner,
-      ),
-    };
-  }
   if ((path === 'projects' && a.op === 'get') || path === 'plan')
     return projectView(db, owner, await projectLoad(db, owner, a.id, live));
   if (path === 'artifact') {
@@ -630,8 +672,8 @@ async function projectAction(env, user, path, a) {
       ['submit', 'next', 'accept'].includes(action))
   )
     projectExtensionGuard(env, p.input);
-  if (creating) p.run_build = 'v1.4.1';
-  else if (p.run_build !== 'v1.4.1') p.run_build = 'legacy';
+  if (creating) p.run_build = 'v1.4.2';
+  else if (p.run_build !== 'v1.4.2') p.run_build = 'legacy';
   const objects = [];
   let decision = p.approval ? { digest: p.approval.digest, type: 'invalidate' } : null;
   if (path === 'projects') {

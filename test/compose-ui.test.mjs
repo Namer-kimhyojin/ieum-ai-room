@@ -60,6 +60,7 @@ async function workspace(actor = 'owner', options = {}) {
     state = {
       role: actor,
       extensions: options.extensions !== false,
+      compose_writable: options.writable !== false,
       agents: [],
       jobs: owner
         ? [
@@ -150,6 +151,7 @@ async function workspace(actor = 'owner', options = {}) {
           events: [],
           warnings: [],
           extensions: options.extensions !== false,
+          compose_writable: options.writable !== false,
         };
         return Response.json(project);
       }
@@ -160,7 +162,11 @@ async function workspace(actor = 'owner', options = {}) {
       }
       if (path === '/api/projectcopy') return Response.json({ file: { file_id: 700 } });
       if (path === '/api/projects' && body.op === 'get')
-        return Response.json({ ...project, extensions: options.extensions !== false });
+        return Response.json({
+          ...project,
+          extensions: options.extensions !== false,
+          compose_writable: options.writable !== false,
+        });
       if (!project || project.version !== body.version)
         return Response.json({ error: '최신 버전을 확인하세요.' }, { status: 409 });
       if (path === '/api/render' && options.hostLimit)
@@ -590,12 +596,66 @@ test('T46, T48 · an unavailable extension is never substituted and a failed ren
   await ui.click('render');
   opts.extensions = false;
   await ui.click('refresh');
+  assert.match(ui.html(), /추가 형식 제작이 일시 중지/);
+  assert.match(ui.html(), /data-value="approve"[^>]* disabled/);
+  const previous = ui.calls.length;
+  for (const op of ['approve', 'render', 'render-accepted', 'finalize']) {
+    await ui.click(op);
+    assert.equal(ui.node('#modal').open, false);
+    assert.match(ui.node('#composer .error').textContent, /일시 중지/);
+    assert.equal(ui.calls.length, previous);
+  }
   await ui.click('download', 3);
   assert.match(ui.downloads.at(-1), /\.hwpx$/);
   await ui.click('page', 'edit');
   assert.deepEqual(checkedFormats(ui.html()), six);
   await ui.click('preview');
   assert.match(ui.html('#modal'), /자동 대체하지 않습니다/);
+});
+
+test('an approved set stays downloadable while generation or all writes are paused', async () => {
+  for (const flag of ['extensions', 'writable']) {
+    const opts = {};
+    const ui = await workspace('owner', opts);
+    await ui.click('sample');
+    await ui.click('formats', 'all');
+    await ui.click('save');
+    await ui.click('render');
+    await ui.click('approve');
+    await ui.click('confirm');
+    opts[flag] = false;
+    await ui.click('refresh');
+    assert.match(ui.html(), /data-value="finalize"[^>]* disabled/);
+    await ui.click('download', 6);
+    assert.match(ui.downloads.at(-1), /\.zip$/);
+    const previous = ui.calls.length;
+    await ui.click('finalize');
+    assert.match(ui.node('#composer .error').textContent, /일시 중지|읽기 전용/);
+    assert.equal(ui.node('#modal').open, false);
+    assert.equal(ui.calls.length, previous);
+    opts[flag] = true;
+    await ui.click('refresh');
+    assert.doesNotMatch(ui.html(), /data-value="finalize"[^>]* disabled/);
+    for (let i = 0; i < 7; i++) ui.input('inspected.' + i, true);
+    ui.input('report', '검수 완료');
+    await ui.click('finalize');
+    assert.equal(ui.node('#modal').open, true);
+    await ui.click('confirm');
+    assert.equal(ui.calls.at(-1).path, '/api/finalize-set');
+  }
+});
+
+test('read-only mode prevents a save but keeps local preview and downloads', async () => {
+  const ui = await workspace('owner', { writable: false });
+  await ui.click('sample');
+  assert.match(ui.html(), /읽기 전용/);
+  assert.match(ui.html(), /data-value="save"[^>]* disabled/);
+  await ui.click('save');
+  assert.match(ui.node('#composer .error').textContent, /읽기 전용/);
+  await ui.click('preview');
+  await ui.click('download-local', 0);
+  assert.match(ui.downloads[0], /\.docx$/);
+  assert.equal(ui.calls.length, 1);
 });
 
 test('accepted work is shown before rendering, checked against actual output and kept separate from the original', async () => {
@@ -636,6 +696,22 @@ test('accepted work is shown before rendering, checked against actual output and
   await click('finalize');
   await click('confirm');
   assert.equal(calls.at(-1).report, '직접 수정한 보고');
+  assert.match(html(), /확정본의 운영 순서와 안내 문안/);
+  const beforeCopy = calls.length;
+  await click('clone');
+  assert.equal(calls.length, beforeCopy);
+  assert.match(html(), /data-cp="d.schedule"[^>]*>실습 후 질의응답/);
+  assert.match(html(), /data-cp="d.notice"[^>]*>신분증을 지참해 주세요/);
+  assert.doesNotMatch(html(), /직접 수정한 보고|모든 검토 완료|확정 완료/);
+  await click('save');
+  const copied = calls.at(-1);
+  assert.equal(copied.op, 'save');
+  assert.deepEqual(Object.keys(copied).sort(), ['input', 'op', 'path', 'request_id']);
+  assert.deepEqual(copied.input, {
+    ...calls.find((c) => c.op === 'save').input,
+    schedule: '실습 후 질의응답',
+    notice: '신분증을 지참해 주세요.',
+  });
   const direct = await workspace('owner', { staleReport: '과거 보고 문안' });
   await direct.click('sample');
   await direct.click('save');

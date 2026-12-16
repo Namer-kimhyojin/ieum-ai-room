@@ -883,3 +883,72 @@ test('Owner -> role -> adopted result -> generation -> approval -> verification 
   assert.equal(files.length, 1);
   assert.deepEqual(files[0].roles, []);
 });
+
+test('T24 · event facts in Korean copy are checked in preview and before PDF or poster storage', async (t) => {
+  const f = fixture(t);
+  const { checkCompose } = sharedCompose();
+  const input = education({ formats: ['pdf', 'png'], request: '' });
+  for (const [notice, label, expected] of [
+    ['행사 시작: 오후 3시', '시작 시각', '14:00'],
+    ['일시: 2027년 3월 20일 오후 3시', '시작 시각', '14:00'],
+    ['일시: 2027. 3. 20. 15:00', '시작 시각', '14:00'],
+    ['일시 3월 20일(토) 오후 2시 반', '시작 시각', '14:00'],
+    ['교육은 오후 3시에 시작합니다.', '시작 시각', '14:00'],
+    ['정원은 200명입니다.', '정원', '100명'],
+    ['정원은 총 200명입니다.', '정원', '100명'],
+    ['참가 인원은 최대 １２０명입니다.', '정원', '100명'],
+    ['행사일은 2027년 3월 30일입니다.', '행사일', '2027-03-20'],
+    ['행사일은 3월 30일입니다.', '행사일', '2027-03-20'],
+    ['신청하신 분은 2027년 3월 22일에 만나요.', '행사일', '2027-03-20'],
+    ['신청은 3월 10일까지, 교육일은 3월 21일입니다.', '행사일', '2027-03-20'],
+    ['장소: 북부도서관 / 정원: 100명', '행사 장소', '시민회관'],
+    ['장소: 시민회관 · 정원: 120명', '정원', '100명'],
+    ['장소: 시민회관 | 일시 3. 23. 14:00', '행사일', '2027-03-20'],
+    ['행사 장소는 북부도서관 3층입니다.', '행사 장소', '시민회관'],
+    ['일시 3월 20일 14:00\n장소: 동네문화원', '행사 장소', '시민회관'],
+  ]) {
+    const d = { ...input, notice };
+    const preview = checkCompose(d).errors.join(' ');
+    assert.ok(preview.includes(label) && preview.includes(expected), notice + ' ' + preview);
+    const draft = await f.save(d);
+    assert.ok((await f.denied('/api/render', f.mutation(draft), undefined, 422)).includes(preview));
+    assert.equal(f.objects.size, 0);
+    assert.equal((await f.get(draft)).input.notice, notice);
+  }
+  for (const notice of [
+    '신청 마감일은 2027년 3월 10일입니다.',
+    '2027년 3월 10일까지 신청하세요.',
+    '2027. 3. 10. (수) 오후 5시까지 신청해 주세요.',
+    '3월 10일까지 온라인으로 사전 신청 바랍니다.',
+    '접수 기간은 3월 1일부터 3월 15일까지입니다.',
+    '접수 기간은 2027. 3. 1. ~ 2027. 3. 10. 행사일은 3월 20일입니다.',
+    '오후 2시에 시작합니다. 개별 상담은 오후 3시에 시작합니다.',
+    '행사 장소는 시민회관 2층입니다. 동반자는 최대 1명까지 가능합니다.',
+    '온라인 접수는 3월 8일 10:00에 시작합니다.',
+    '일시: 2027년 3월 20일 오후 2시, 정원은 총 100명입니다.',
+    '2027년 3월 20일(토) 14:00~16:00, 접수 장소는 로비입니다.',
+    '행사 장소는 시민 회관이며 주차 장소는 남문입니다.',
+    '장소: 시민회관 · 정원: 100명',
+    '장소: 시민회관 / 정원: 100명',
+    '장소: 시민회관으로 확정되었습니다.',
+    '장소: 시민회관 | 일시 3월 20일(토) 14:00',
+    '교육은 3.5시간 진행되며 프로그램 버전은 1.4.2입니다.',
+    '수업은 3~5명씩 참여합니다. 3월 10일이 신청 마감일입니다.',
+    '교육 시작 10분 전까지 입장하세요.',
+    '교육 시작 1시간 전부터 대기할 수 있습니다.',
+    '오후 1시 50분까지 입장해 주세요. 오후 2시에 시작합니다.',
+    '정원은 100명이며 강사 2명도 함께합니다.',
+    '한 팀당 최대 5명입니다. 강사 2명과 함께 배웁니다.',
+  ]) {
+    const errors = checkCompose({ ...input, notice }).errors;
+    assert.equal(errors.length, 0, notice + ' ' + errors.join(' '));
+  }
+  for (const place of ['시민·문화센터 A/B홀', '3.15 문화관, 별관', '시민회관 | 열린홀']) {
+    const errors = checkCompose({ ...input, place, notice: '장소: ' + place + ' / 정원: 100명' }).errors;
+    assert.equal(errors.length, 0, errors.join(' '));
+  }
+  const notice = '3월 10일까지 접수 후 3월 20일(토) 14:00 시민회관에서 만나요.';
+  const proof = await f.update('render', await f.save({ ...input, notice }), {});
+  assert.equal(proof.status, 'review');
+  assert.equal(proof.input.notice, notice);
+});

@@ -683,3 +683,45 @@ dialog:has(.cp-confirm) {
     padding-inline: 9px;
   }
 }
+
+/* Keep the list usable at narrow widths and preserve space for long titles. */
+.cp .cp-list-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(130px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+.cp .cp-list-filters .cp-field { margin: 0; }
+.cp .cp-list-filters .cp-actions { margin: 0; }
+.cp .cp-list-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  gap: 12px;
+  color: var(--muted);
+}
+.cp .cp-project > div:first-child { min-width: 0; flex: 1 1 240px; }
+.cp .cp-match-slot { grid-column: 1/-1; margin-top: -7px; }
+.cp .cp-match-slot:empty { display: none; }
+.cp .cp-cost .cp-match {
+  min-height: 32px;
+  padding: 3px 9px;
+  font-size: 14px;
+  margin: 0;
+  color: var(--primary);
+  background: var(--shade);
+}
+.cp .cp-note .light { margin-top: 8px; }
+.cp .cp-field :focus-visible { outline: 3px solid #6a6fd3; outline-offset: 2px; }
+.login .cp-recover { text-align: left; line-height: 1.65; }
+.login .cp-recover h1 { font-size: 22px; line-height: 1.35; }
+.cp-recover > :is(a.cta,button) { display: flex; width: 100%; justify-content: center; margin-top: 12px; }
+@media (max-width: 720px) {
+  .cp .cp-list-filters { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .cp .cp-list-filters .cp-actions button { flex: 1; }
+  .cp .cp-cost .cp-match { min-height: 40px; }
+  .cp .cp-match-slot { margin-top: 0; }
+}

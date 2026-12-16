@@ -283,7 +283,7 @@ function makeHangul(d) {
     `<rdf:Description rdf:about="Contents/header.xml"><rdf:type rdf:resource="${pkg}HeaderFile"/></rdf:Description>` +
     `<rdf:Description rdf:about="Contents/section0.xml"><rdf:type rdf:resource="${pkg}SectionFile"/></rdf:Description></rdf:RDF>`;
   // 'tagetApplication' is the spelling used in Hancom's version.xml.
-  const version = `<hv:HCFVersion xmlns:hv="${base}version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="1" buildNumber="0" os="1" xmlVersion="1.5" application="이음" appVersion="1.4.1"/>`;
+  const version = `<hv:HCFVersion xmlns:hv="${base}version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="1" buildNumber="0" os="1" xmlVersion="1.5" application="이음" appVersion="1.4.2"/>`;
   const settings = `<ha:HWPApplicationSetting xmlns:ha="${base}app"><ha:CaretPosition listIDRef="0" paraIDRef="0" pos="0"/></ha:HWPApplicationSetting>`;
   const entry = (name, value) => ({ name, data: encoder.encode(value) });
   const xml = (name, value) => entry(name, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + value);
