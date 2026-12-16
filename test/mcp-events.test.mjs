@@ -517,3 +517,33 @@ test('MCP Events · real job mutation notifies assigned Dots only, no duplicate 
   await post('/api/jobs', { ...job, request_id: crypto.randomUUID() });
   assert.equal(deliveries.length, 1);
 });
+
+test('MCP Events · a verified extra origin is opt-in and pinned on delivery', async (t) => {
+  const { f, dt, subscribe, delivery, job, item, pump } = setup(t);
+  const additional = 'https://synthetic-events.openai.com';
+  const req = (base) => ({ delivery: { ...delivery, url: base + '/synthetic-callback' } });
+  assert.equal((await subscribe(req(additional))).error.data.reason, 'callback_origin');
+  f.env.IEUM_EVENTS_EXTRA_CALLBACK_ORIGINS = [
+    'https://*.openai.com',
+    'https://openai.com.example.invalid',
+    'https://extra.chatgpt.com:8443',
+    additional + '/path',
+  ].join(',');
+  for (const base of [additional, 'https://openai.com.example.invalid', 'https://extra.chatgpt.com:8443']) {
+    assert.equal((await subscribe(req(base))).error.data.reason, 'callback_origin');
+  }
+  assert.equal(dt.requests.length, 0);
+  f.env.IEUM_EVENTS_EXTRA_CALLBACK_ORIGINS = additional;
+  assert.equal((await subscribe(req('https://not-configured.openai.com'))).error.data.reason, 'callback_origin');
+  assert.ok((await subscribe(req(additional))).result);
+  assert.equal(dt.requests[0].event.type, 'verification');
+  assert.equal(dt.requests[0].redirect, 'manual');
+  job(1);
+  item('pinned-origin-1');
+  await pump();
+  assert.equal(dt.requests[1].url, additional + '/synthetic-callback');
+  delete f.env.IEUM_EVENTS_EXTRA_CALLBACK_ORIGINS;
+  item('pinned-origin-2');
+  await pump();
+  assert.equal(dt.requests.length, 2);
+});
