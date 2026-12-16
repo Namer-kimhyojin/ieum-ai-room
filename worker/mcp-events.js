@@ -10,14 +10,15 @@ const dotsEventShape = {
 const dotsEventSpec = {
   name: dotsEventName,
   description:
-    '닷츠에게 배정된 새 업무, 토론 차례, 질문과 자료 변경을 알립니다. 필터를 생략하면 닷츠의 전체 대상입니다. 수신 후 해당 번호의 최신 권한과 처리 상태를 확인하세요.',
+    '닷츠에게 배정된 새 업무, 토론 차례, 질문과 자료 변경을 알립니다. 필터 없는 계정 구독에는 지침 개정도 알립니다. scope=guidance는 ieum_checkin_dots로 최신 지침만 적용하고 종료하세요. 수신 후 해당 번호의 최신 권한과 처리 상태를 확인하세요.',
   delivery: ['webhook'],
   inputSchema: { type: 'object', properties: dotsEventShape, additionalProperties: false },
   payloadSchema: {
     type: 'object',
     properties: {
-      ...dotsEventShape,
-      kind: { type: 'string', enum: dotsEventKinds },
+      scope: { type:'string',enum:[...dotsEventScopes,'guidance'] },
+      id: {type:'integer',minimum:0},
+      kind: { type: 'string', enum: [...dotsEventKinds,'refresh'] },
       ref: { type: ['integer', 'null'] },
     },
     required: ['scope', 'id', 'kind', 'ref'],
@@ -479,7 +480,10 @@ async function dispatchDotsEvent(env, s, item) {
     event = item.event_id;
   const { id, scope, kind } = item,
     ref = item.ref ?? null;
-  if (!(await dotsEventVisible(db, s.owner, scope, id))) return;
+  if (scope==='guidance') {
+    if (s.binding!=='account' || s.scope || s.target || kind!=='refresh' || id!==0 ||
+        ref!==parseInt(roleSkills.dots.revision,16)) return;
+  } else if (!(await dotsEventVisible(db, s.owner, scope, id))) return;
   // Claim atomically across simultaneous page loads and MCP calls. A lease
   // permits retry after worker interruption without creating a new event ID.
   const lease = await first(
@@ -577,10 +581,9 @@ async function deliverDotsEvents(env, owner, pending) {
     (item) =>
       typeof item.event_id === 'string' &&
       item.event_id.length > 0 &&
-      dotsEventScopes.includes(item.scope) &&
-      Number.isSafeInteger(item.id) &&
-      item.id > 0 &&
-      dotsEventKinds.includes(item.kind) &&
+      ((dotsEventScopes.includes(item.scope) && Number.isSafeInteger(item.id) &&
+        item.id > 0 && dotsEventKinds.includes(item.kind)) ||
+       (item.scope==='guidance' && item.kind==='refresh' && item.id===0)) &&
       (item.ref == null || Number.isSafeInteger(item.ref)) &&
       Number.isSafeInteger(item.at) &&
       item.at > 0 &&

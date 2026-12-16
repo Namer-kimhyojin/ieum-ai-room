@@ -426,3 +426,42 @@ test('Unrecognized HTTP 200 is inconclusive until a matching Duet check-in, neve
   await pump();
   assert.equal(dt.requests.length,1);
 });
+
+test('guidance-only wake uses existing routes once per revision and never creates work',async t=>{
+  const f=fixture(t);
+  f.env.IEUM_EVENTS_KEY=serial();
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async (url, options)=>{
+    const body=JSON.parse(options.body);
+    if(body.type==='verification') return Response.json({challenge:body.challenge});
+    calls.push(body);
+    return url.startsWith('https://api.anthropic.com/')
+      ? Response.json({type:'routine_fire',claude_code_session_id:'session_synthetic',claude_code_session_url:'https://claude.ai/code/session_synthetic'})
+      : new Response(null,{status:204});
+  });
+  const {key}=await f.api('/api/key',{role:'duet'});
+  await f.api('/api/autonomy',{...input(),action:'claude',op:'connect'});
+  const reg=async (args,path)=>f.api('/mcp',{jsonrpc:'2.0',id:1,method:'events/subscribe',params:{
+    name:'ieum.attention',arguments:args,delivery:{mode:'webhook',url:'https://chatgpt.com/'+path,secret:'whsec_'+randomBytes(32).toString('base64')}
+  }});
+  assert.ok((await reg({},'all')).result.id);
+  assert.ok((await reg({scope:'job'},'jobs')).result.id);
+  const state=()=>f.api('/api/state');
+  await state();
+  assert.equal(calls.length,0);
+  for (const [role,via] of [['dots','account'],['duet','mcp']])
+    f.sql.prepare('INSERT INTO ieum_guidance(owner,role,via,revision,sent_at) VALUES(?,?,?,?,1)').run(owner,role,via,'stale');
+  await Promise.all([state(),state()]);
+  await state();
+  assert.equal(calls.length,2);
+  assert.equal(calls.filter(c=>c.data?.scope==='guidance' && c.data.kind==='refresh' && c.data.id===0).length,1);
+  const view=await f.api('/api/live',{action:'overview'});
+  assert.equal(view.events.length,0);
+  assert.ok(view.agents.every(a=>!a.pending));
+  const read=f.client('duet','/bridge','ieum_checkin',{Authorization:'Bearer '+key});
+  assert.equal((await read({})).skill.role,'duet');
+  assert.equal((await f.client('owner','/mcp','ieum_checkin_dots')({})).skill.role,'dots');
+  await state();
+  assert.equal(calls.length,2);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM ieum_attention WHERE scope='guidance' AND done IS NULL").get().n,0);
+});

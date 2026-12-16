@@ -71,6 +71,10 @@ async function withGuidance(db, user, name, args, out) {
 
 // Exact hashes of published role manuals. Unknown revisions stay unlabelled.
 const previousGuidanceVersions = {
+  "3bdf935df04e": "1.10.1",
+  "787467ceade2": "1.10.1",
+  "4ac32d54f0e0": "1.10.1",
+  "13f59fbfb624": "1.10.1",
   "31c4446925a6": "1.10.0",
   "cba02fe5357c": "1.10.0",
   "f7c9f9f90cb3": "1.10.0",
@@ -129,7 +133,14 @@ async function guidanceOverview(db, owner) {
   try {
     records = await all(
       db,
-      'SELECT role,via,revision,sent_at FROM ieum_guidance WHERE owner=? ORDER BY sent_at DESC,rowid DESC',
+      `SELECT role,via,revision,sent_at FROM (
+        SELECT role,via,revision,sent_at,row_number() OVER (
+          PARTITION BY role,via ORDER BY sent_at DESC,source DESC,seq DESC) AS n
+        FROM (SELECT role,via,revision,sent_at,1 AS source,rowid AS seq FROM ieum_guidance WHERE owner=?
+          UNION ALL SELECT role,via,revision,at,0,id FROM ieum_checkin
+          WHERE owner=? AND kind='integrated' AND revision IS NOT NULL))
+        WHERE n=1 ORDER BY sent_at DESC,via`,
+      owner,
       owner,
     );
   } catch {
@@ -156,4 +167,36 @@ async function guidanceOverview(db, owner) {
       ];
     }),
   );
+}
+
+// Refresh only existing automation routes. A change never registers a new
+// webhook, creates a schedule, or impersonates a user checking in.
+async function guidanceSignals(db,owner) {
+  const routes = await all(db,`
+    SELECT 'duet' AS role, CASE WHEN binding LIKE 'oauth:%' THEN 'oauth' ELSE 'mcp' END AS via
+    FROM ieum_claude_wake WHERE owner=?
+    UNION ALL SELECT 'dots','account' WHERE EXISTS (
+      SELECT 1 FROM ieum_dots_subscription s WHERE owner=? AND binding='account'
+      AND scope IS NULL AND target IS NULL AND (expires IS NULL OR expires>?))`,owner,owner,stamp());
+  if (!routes.length) return [];
+  const history=await guidanceOverview(db,owner);
+  const out=[];
+  for(const {role,via} of routes) {
+    const skill=roleSkills[role], ref=parseInt(skill.revision,16);
+    const event=await hash(JSON.stringify([owner,role,'guidance',skill.revision]));
+    const prior=history[role].channels.find(c=>c.via===via);
+    // First connection is not consent to a test run. Refresh an older
+    // delivery only, with a single stable key for every published revision.
+    const pending=prior && prior.revision!==skill.revision;
+    await run(db,`UPDATE ieum_attention SET done=?,seen=CASE WHEN event_id=? THEN ? ELSE seen END
+      WHERE owner=? AND role=? AND scope='guidance' AND done IS NULL AND (event_id<>? OR ?=0)`,
+      stamp(),event,stamp(),owner,role,event,Number(!!pending));
+    if(!pending) continue;
+    await run(db,`INSERT INTO ieum_attention(owner,event_id,role,scope,item_id,kind,ref,at)
+      VALUES(?,?,?,'guidance',0,'refresh',?,?) ON CONFLICT(owner,event_id) DO NOTHING`,
+      owner,event,role,ref,stamp());
+    const row=await first(db,`SELECT ${liveColumns} FROM ieum_attention WHERE owner=? AND event_id=? AND done IS NULL`,owner,event);
+    if(row) out.push(row);
+  }
+  return out;
 }

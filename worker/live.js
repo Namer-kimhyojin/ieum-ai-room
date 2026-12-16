@@ -115,7 +115,7 @@ async function liveSources(db, owner, targetRole = null) {
 }
 const liveColumns = 'event_id,scope,item_id AS id,kind,ref,role,at,seen,done,urgent';
 async function liveSync(db, owner) {
-  const old = await all(db, 'SELECT event_id FROM ieum_attention WHERE owner=? AND done IS NULL', owner);
+  const old = await all(db, "SELECT event_id FROM ieum_attention WHERE owner=? AND scope!='guidance' AND done IS NULL", owner);
   const current = await liveSources(db, owner);
   const wanted = new Set(current.map((e) => e.event_id));
   const ids = new Set(old.map((e) => e.event_id));
@@ -182,7 +182,7 @@ async function liveSync(db, owner) {
   }
   const active = await all(
     db,
-    `SELECT ${liveColumns} FROM ieum_attention WHERE owner=? AND done IS NULL ORDER BY urgent DESC,at,event_id`,
+    `SELECT ${liveColumns} FROM ieum_attention WHERE owner=? AND scope!='guidance' AND done IS NULL ORDER BY urgent DESC,at,event_id`,
     owner,
   );
   return active.filter((x) => wanted.has(x.event_id)).map((x) => ({ ...x, urgent: !!x.urgent }));
@@ -207,7 +207,7 @@ async function liveOverview(env, user) {
     admin
       ? all(
           db,
-          `SELECT ${liveColumns} FROM ieum_attention WHERE owner=? AND done IS NOT NULL ORDER BY done DESC,rowid DESC LIMIT 100`,
+          `SELECT ${liveColumns} FROM ieum_attention WHERE owner=? AND scope!='guidance' AND done IS NOT NULL ORDER BY done DESC,rowid DESC LIMIT 100`,
           owner,
         )
       : [],
@@ -254,8 +254,8 @@ async function liveAction(env, user, a) {
     const row = await first(
       db,
       `SELECT count(*) AS active,max(rowid) AS last,sum(urgent) AS priority,
-      (SELECT count(*) FROM ieum_attention WHERE owner=? AND done IS NOT NULL AND (?='owner' OR role=?)) AS finished
-      FROM ieum_attention WHERE owner=? AND done IS NULL AND (?='owner' OR role=?)`,
+      (SELECT count(*) FROM ieum_attention WHERE owner=? AND scope!='guidance' AND done IS NOT NULL AND (?='owner' OR role=?)) AS finished
+      FROM ieum_attention WHERE owner=? AND scope!='guidance' AND done IS NULL AND (?='owner' OR role=?)`,
       owner,
       role,
       role,

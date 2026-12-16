@@ -368,6 +368,14 @@ async function runAutonomy(env, owner, via) {
   }
   // Existing, separately authorized subscriptions still work even when
   // background report generation is disabled.
+  if (p.enabled) {
+    try {
+      queue.push(...await guidanceSignals(db,owner));
+    } catch {
+      // Preserve real assignments even if the guidance ledger is unavailable.
+      stats.failed++;
+    }
+  }
   const routes = [
     deliverDotsEvents(
       env,

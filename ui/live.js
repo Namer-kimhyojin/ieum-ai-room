@@ -122,8 +122,8 @@ const liveHub = (() => {
     const via = { browser: '브라우저', account: '계정 MCP', mcp: 'MCP', oauth: 'OAuth' };
     if (mode === 'operations') {
       const channels = record.channels || (delivered ? [{via:record.via, sent_at:record.sent_at, revision:record.sent_revision}] : []);
-      const currentRev = state.skills?.[roleKey]?.revision || record.revision;
-      return `<div class="ops-delivery"><b>경로별 최근 전달</b>
+      const currentRev = record.revision || state.skills?.[roleKey]?.revision;
+      return `<div class="ops-delivery"><b>경로별 최근 전달</b><small>지침 변경 시 기존 자동 실행 경로로 갱신을 요청합니다. 전달 시각은 지침을 담은 응답 기준이며 앱 내부 적용은 확인할 수 없습니다.</small>
         ${channels.length ? channels.map(c => `<div><span>${h(via[c.via] || '이음')} · ${guidanceDate(c.sent_at)}</span>
           ${chip(c.revision === currentRev ? 'v' + record.version + ' 전달' : (c.version ? 'v'+c.version : c.revision) + ' · 갱신 대기', c.revision === currentRev ? 'ok' : 'warn')}</div>`).join('')
           : '<span>전달 기록 없음 · 다음 업무 연결에서 확인하세요.</span>'}</div>`;

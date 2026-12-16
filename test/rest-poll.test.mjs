@@ -274,3 +274,22 @@ test('REST · 토론 발언과 미해결 지목을 분리하고 일시 정지하
   f.tick();
   assert.equal((await signal()).needs_attention, false);
 });
+
+test('scheduled guidance update is separate from real work and clears after integrated check-in',async t=>{
+  const f=setup(t);
+  for(const role of ['pickle','muse']){
+    const {token}=await issue(f,role);
+    const browser=await f.browser(role);
+    f.sql.prepare("INSERT INTO ieum_checkin(owner,role,at,kind,via,scheduled,ready,revision) VALUES(?,?,1,'integrated','browser',1,0,'stale')").run(owner,role);
+    assert.equal((await poll(f,role,token,'check')).needs_attention,false);
+    const signal=await poll(f,role,token);
+    assert.equal(signal.guidance_update,true);
+    assert.equal(signal.needs_attention,true);
+    assert.deepEqual([signal.ready,signal.signals,signal.next],[0,0,null]);
+    const result=await f.api('/role-api/automation',{action:'check',scheduled:true},browser);
+    assert.equal(result.skill.revision,signal.revision);
+    assert.equal((await poll(f,role,token)).needs_attention,false);
+    const state=await f.api('/api/live',{action:'overview'});
+    assert.equal(state.agents.find(a=>a.role===role).instructions.sent_revision,signal.revision);
+  }
+});

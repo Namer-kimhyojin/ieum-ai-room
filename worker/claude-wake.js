@@ -190,7 +190,8 @@ const claudeWakeEligible = () => `a.role='duet' AND a.done IS NULL AND a.seen IS
   AND (a.kind!='mention' OR EXISTS (SELECT 1 FROM ieum_comment c
     WHERE c.owner=a.owner AND c.comment_id=a.ref AND c.scope=a.scope AND c.item_id=a.item_id
     AND c.target='duet' AND c.resolved_at IS NULL AND EXISTS (SELECT 1 FROM json_each(c.audience) WHERE value='duet')))
-  AND ((a.scope='job' AND EXISTS (SELECT 1 FROM ieum_job j
+  AND ((a.scope='guidance' AND a.kind='refresh' AND a.item_id=0 AND a.ref IS NOT NULL)
+  OR (a.scope='job' AND EXISTS (SELECT 1 FROM ieum_job j
     WHERE j.owner=a.owner AND j.id=a.item_id AND ${threadActiveJob} AND (j.automatic=1 OR (a.kind='job' AND j.test_until>?))
     AND EXISTS (SELECT 1 FROM json_each(j.roles) WHERE value='duet')
     AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='duet' AND
@@ -284,6 +285,7 @@ async function deliverClaudeWake(env, owner, queue) {
     .filter(
       (e) =>
         e.role === 'duet' &&
+        (e.scope !== 'guidance' || (e.kind==='refresh' && e.id===0 && e.ref===parseInt(roleSkills.duet.revision,16))) &&
         e.done == null &&
         e.seen == null &&
         e.at >= row.created &&

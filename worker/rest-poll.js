@@ -106,7 +106,7 @@ async function restRead(db, req, role, scheduled) {
   const actor = await first(db, 'SELECT owner FROM ieum_rest_poll WHERE digest=? AND role=?', digest, role);
   if (!actor) return rejected();
   const owner = actor.owner;
-  const signal = await restSignals(db, owner, role);
+  const signal = await restSignals(db, owner, role, scheduled);
   const { checked_at: now, ready } = signal;
   // Use the live credential in the final conditional update to catch a key
   // replacement/revocation while projecting the events.
@@ -136,10 +136,10 @@ async function restRead(db, req, role, scheduled) {
   if (!recorded) return rejected();
   return json({ ...signal, scheduled });
 }
-async function restSignals(db, owner, role) {
+async function restSignals(db, owner, role, scheduled) {
   // Reconstruct today's requests without marking events as seen, performing
   // a full check-in, restarting work or triggering a downstream delivery.
-  const [events, urgent] = await Promise.all([
+  const [events, urgent, previous] = await Promise.all([
     liveSources(db, owner, role),
     all(
       db,
@@ -147,7 +147,13 @@ async function restSignals(db, owner, role) {
       owner,
       role,
     ),
+    scheduled ? first(db,`SELECT coalesce(
+      (SELECT revision FROM ieum_checkin WHERE owner=? AND role=? AND kind='integrated' ORDER BY id DESC LIMIT 1),
+      (SELECT revision FROM ieum_guidance WHERE owner=? AND role=? ORDER BY sent_at DESC LIMIT 1)
+    ) AS revision WHERE coalesce((SELECT json_extract(settings,'$.enabled')
+      FROM ieum_policy WHERE owner=?),1)=1`,owner,role,owner,role,owner) : null,
   ]);
+  const refresh = !!previous?.revision && previous.revision !== roleSkills[role].revision;
   const priorities = new Set(urgent.map((row) => row.event_id));
   const isTask = (e) => ['job', 'report', 'turn'].includes(e.kind);
   const rank = (e) => (priorities.has(e.event_id) ? 0 : 3) + (e.kind === 'mention' ? 0 : isTask(e) ? 1 : 2);
@@ -158,7 +164,8 @@ async function restSignals(db, owner, role) {
     role,
     checked_at: now,
     poll_after_seconds: 300,
-    needs_attention: !!firstEvent,
+    needs_attention: !!firstEvent || refresh,
+    ...(refresh ? {guidance_update:true} : {}),
     ready,
     mentions: events.filter((e) => e.kind === 'mention').length,
     signals: events.length,
@@ -172,7 +179,7 @@ async function restSignals(db, owner, role) {
 // the work OAuth resource each authenticate their own request. No credential
 // or delegated grant ever crosses between the two or into setup instructions.
 async function restNative(db, owner, role, scheduled, condition, bindings) {
-  const signal = await restSignals(db, owner, role);
+  const signal = await restSignals(db, owner, role, scheduled);
   const { checked_at: at, ready } = signal;
   const recorded = await first(
     db,
