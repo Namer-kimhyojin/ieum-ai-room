@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fixture, account, other, sha } from './project-fixture.mjs';
 
-async function room(t) {
+async function room(t, participants = ['pickle', 'duet']) {
   const f = fixture(t);
   const { key } = await f.api('/api/key', { role: 'pickle' });
-  const pickle = f.client('pickle', '/bridge', 'ieum_debate', { Authorization: 'Bearer ' + key });
+  const auth = { Authorization: 'Bearer ' + key };
+  const pickle = f.client('pickle', '/bridge', 'ieum_debate', auth);
+  const rpc = async (method, params) =>
+    (await f.api('/bridge', { jsonrpc: '2.0', id: 1, method, params }, auth)).result;
   const duet = await f.browser('duet');
   const outsider = await f.browser('muse');
   const create = (title) =>
@@ -13,7 +16,7 @@ async function room(t) {
       action: 'create',
       title,
       goal: '자료를 비교하고 합의안을 작성합니다.',
-      participants: ['pickle', 'duet'],
+      participants,
       consent: true,
       request_id: crypto.randomUUID(),
     });
@@ -30,7 +33,18 @@ async function room(t) {
   });
   const stop = async () =>
     call('stop', { version: (await call('get')).version, request_id: crypto.randomUUID() });
-  return { f, stop, pickle, duet, outsider, args, create, call, denied, read, begin };
+  const upload = async (bytes, name) => {
+    const { upload_id, chunk_size } = await call('file_begin', begin(bytes, name));
+    for (let pos = 0, index = 0; pos < bytes.length; pos += chunk_size, index++) {
+      await call('file_chunk', {
+        upload_id,
+        index,
+        data: bytes.subarray(pos, pos + chunk_size).toString('base64'),
+      });
+    }
+    return (await call('file_finish', { upload_id })).file;
+  };
+  return { f, stop, pickle, rpc, duet, outsider, args, create, call, denied, read, begin, upload };
 }
 
 test('Debate files are private until verified, readable only in the selected room, and revocable', async (t) => {
@@ -58,6 +72,8 @@ test('Debate files are private until verified, readable only in the selected roo
   assert.equal(f.objects.size, 1);
   const ref = { file_id: file.file_id };
   assert.equal(file.has_text, true);
+  assert.deepEqual(file.read_args, args('file_text', ref));
+  assert.match(file.read_hint, /본문/);
   const details = await read('get');
   assert.deepEqual(details.files, [file]);
   assert.deepEqual((await read('file_list')).files, details.files);
@@ -138,4 +154,177 @@ test('Malformed, stale, incomplete or changed debate uploads are never shared', 
   await denied('file_finish', { upload_id: next.upload_id });
   assert.deepEqual((await read('file_list')).files, []);
   assert.equal([...f.objects.keys()].filter((k) => k.startsWith('debate/files/')).length, 0);
+});
+
+test('Drive debate links require room owner approval, never fetch data and are revocable after closing', async (t) => {
+  const { f, stop, pickle, duet, outsider, args, create, call, denied, read } = await room(t);
+  const drive_url = 'https://docs.google.com/document/d/example-7/edit?usp=sharing';
+  const source = { name: '공유 회의록', drive_url, consent: true };
+  await denied('file_link', { ...source, consent: false });
+  await f.denied('/api/debate', args('file_link', source), account(other));
+  await f.denied('/role-api/debate', args('file_link', source), duet);
+  await pickle(args('file_link', source), true);
+  for (const bad of [
+    'https://drive.google.com.invalid/file/d/example/view',
+    'https://drive.google.com@other.invalid/file/d/example/view',
+    'http://drive.google.com/open?id=test',
+    'https://drive.google.com/open?id=test&access_token=bad',
+    drive_url + '#refresh_token=bad',
+    'https://accounts.google.com/o/oauth2/v2/auth',
+  ])
+    await denied('file_link', { ...source, drive_url: bad });
+  const { file } = await call('file_link', source);
+  assert.equal(file.drive_url, drive_url);
+  assert.equal(file.read_args, null);
+  assert.match(file.read_hint, /주소/);
+  assert.equal(file.size, 0);
+  assert.equal(file.sha256, null);
+  assert.equal(file.has_text, false);
+  assert.doesNotMatch(JSON.stringify(file), /upload_id|object_key|extracted|test-owner/);
+  assert.deepEqual((await read('get')).files, [file]);
+  assert.deepEqual((await pickle(args('file_list'))).files, [file]);
+  await f.denied('/role-api/debate', args('file_list'), outsider);
+  const ref = { file_id: file.file_id };
+  for (const op of ['file_read', 'file_text', 'file_image']) {
+    await denied(op, ref);
+    await f.denied('/role-api/debate', args(op, ref), duet);
+    await pickle(args(op, ref), true);
+  }
+  const another = await create('별도 토론');
+  assert.deepEqual((await read('file_list', { id: another.id })).files, []);
+  await denied('file_remove', { ...ref, id: another.id, consent: true });
+  await denied('file_link', { ...source, name: '다른 이름' });
+  await denied('file_link', { ...source, drive_url: 'https://drive.google.com/open?id=another' });
+  assert.equal(f.objects.size, 0);
+  await stop();
+  await denied('file_link', {
+    ...source,
+    name: '종료 후',
+    drive_url: 'https://drive.google.com/open?id=end',
+  });
+  await call('file_remove', { ...ref, consent: true });
+  assert.deepEqual((await read('file_list')).files, []);
+  assert.equal(f.objects.size, 0);
+});
+
+test('Links count toward the same 20-item limit as copies and survive incomplete upload cleanup', async (t) => {
+  const { call, read, denied, begin } = await room(t);
+  const link = (n) => ({
+    name: '참고 ' + n,
+    drive_url: 'https://drive.google.com/file/d/file-' + n + '/view',
+    consent: true,
+  });
+  const first = await call('file_link', link(1));
+  const later = Date.now() + 3601000;
+  t.mock.method(Date, 'now', () => later);
+  const bytes = Buffer.from('실제 자료');
+  const source = begin(bytes);
+  const { upload_id } = await call('file_begin', source);
+  await call('file_chunk', { upload_id, index: 0, data: bytes.toString('base64') });
+  await call('file_finish', { upload_id });
+  for (let n = 2; n <= 19; n++) await call('file_link', link(n));
+  assert.equal((await read('file_list')).files.length, 20);
+  await denied('file_begin', { ...source, name: '추가.txt' });
+  await denied('file_link', link(20));
+  await call('file_remove', { file_id: first.file.file_id, consent: true });
+  await call('file_link', link(20));
+  assert.equal((await read('file_list')).files.length, 20);
+});
+
+test('Debate MCP discovers metadata without pulling content and returns an authorized native PNG block on demand', async (t) => {
+  const { f, upload, call, read, rpc, denied, outsider, create, args } = await room(t, [
+    'pickle',
+    'duet',
+    'dots',
+  ]);
+  const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const file = await upload(Buffer.from(data, 'base64'), '토론안.PNG');
+  const ref = { file_id: file.file_id };
+  const expect = args('file_image', ref);
+  const readObject = t.mock.method(f.env.BUCKET, 'get');
+  const tool = (await rpc('tools/list')).tools.find((x) => x.name === 'ieum_debate');
+  assert.ok(tool.inputSchema.properties.action.enum.includes('file_image'));
+  for (const view of [(await read('next')).room, await read('get'), await read('file_list')]) {
+    assert.deepEqual(view.files[0].read_args, expect);
+    assert.match(view.files[0].read_hint, /이미지/);
+    assert.equal(view.files[0].mime, 'image/png');
+    assert.doesNotMatch(JSON.stringify(view.files), /image_data|iVBORw|object_key|upload_id|test-owner/);
+  }
+  assert.equal(readObject.mock.callCount(), 0);
+  const otherRoom = await create('별도 접근 확인');
+  await denied('file_image', { ...ref, id: otherRoom.id });
+  await f.denied('/api/debate', expect, account(other));
+  await f.denied('/role-api/debate', expect, outsider);
+  assert.equal(readObject.mock.callCount(), 0);
+  const image = { type: 'image', mimeType: 'image/png', data };
+  assert.deepEqual((await call('file_image', ref)).image, image);
+  assert.equal((await call('file_list')).files[0].deliveries, undefined);
+  assert.deepEqual((await read('file_image', ref)).image, image);
+  const invoke = () => rpc('tools/call', { name: 'ieum_debate', arguments: expect });
+  const result = await invoke();
+  assert.deepEqual(result.content[1], image);
+  assert.equal(JSON.parse(result.content[0].text).file.file_id, file.file_id);
+  assert.doesNotMatch(result.content[0].text, /iVBORw|object_key|upload_id|test-owner/);
+  const dots = (credentials) =>
+    f.api(
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'ieum_debate_dots', arguments: expect },
+      },
+      credentials,
+    );
+  assert.equal((await dots(account(other))).result.isError, true);
+  assert.deepEqual((await dots()).result.content[1], image);
+  const deliveries = (await call('get')).files[0].deliveries;
+  assert.equal(deliveries.dots.via, 'account');
+  assert.equal(deliveries.pickle.kind, 'image');
+  assert.equal(deliveries.pickle.via, 'mcp');
+  assert.equal(deliveries.pickle.partial, false);
+  assert.equal(deliveries.duet.via, 'browser');
+  assert.equal((await read('file_list')).files[0].deliveries, undefined);
+  assert.doesNotMatch(result.content[0].text, /deliveries/);
+  const object = [...f.objects.values()][0];
+  object[object.length - 1] ^= 1;
+  await denied('file_image', ref);
+  assert.equal((await invoke()).isError, true);
+  object[object.length - 1] ^= 1;
+  await call('file_remove', { ...ref, consent: true });
+  assert.equal((await invoke()).isError, true);
+});
+
+test('Debate image responses require a matching raster signature and no more than 1 MiB', async (t) => {
+  const { upload, read, denied, args } = await room(t);
+  for (const [ext, mimeType, header] of [
+    ['jpg', 'image/jpeg', 'ffd8ffe000104a4649460001'],
+    ['jpeg', 'image/jpeg', 'ffd8ffe000104a4649460001'],
+    ['gif', 'image/gif', '474946383961010001008000'],
+    ['webp', 'image/webp', '524946460c00000057454250'],
+  ]) {
+    const bytes = Buffer.from(header, 'hex');
+    const file = await upload(bytes, '헤더.' + ext);
+    assert.deepEqual((await read('file_image', { file_id: file.file_id })).image, {
+      type: 'image',
+      mimeType,
+      data: bytes.toString('base64'),
+    });
+  }
+  const wrong = await upload(Buffer.from('형식 불일치'), '가짜.png');
+  await denied('file_image', { file_id: wrong.file_id });
+  const binary = await upload(Buffer.from('binary'), '참고.zip');
+  assert.deepEqual(binary.read_args, args('file_read', { file_id: binary.file_id }));
+  await denied('file_image', { file_id: binary.file_id });
+  const bytes = Buffer.alloc(1024 * 1024 + 1);
+  Buffer.from('89504e470d0a1a0a', 'hex').copy(bytes);
+  const limit = await upload(bytes.subarray(0, -1), '최대.png');
+  const result = await read('file_image', { file_id: limit.file_id });
+  assert.equal(sha(Buffer.from(result.image.data, 'base64')), limit.sha256);
+  const big = await upload(bytes, '초과.png');
+  const ref = { file_id: big.file_id };
+  assert.deepEqual(big.read_args, args('file_read', ref));
+  assert.match(big.read_hint, /1 MiB/);
+  await denied('file_image', ref);
+  assert.equal((await read('file_read', { ...ref, limit: 16 })).next_offset, 16);
 });

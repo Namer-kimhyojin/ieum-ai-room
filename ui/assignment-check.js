@@ -56,7 +56,8 @@ const assignmentCheck = (() => {
   function panel() {
     const sample = assignmentSamples.baseline;
     return `<details class="assignment-check" data-panel="${key}" ${expandedPanels.has(key) ? 'open' : ''}>
-      <summary>담당 추천 비교 · 가상 업무 20건</summary>
+      <summary>담당 추천 비교 · 가상 업무 20건 <span class="optional-check">선택 시험</span></summary>
+      <p>담당 추천 결과가 궁금할 때만 실행하세요. 피클에게 시험 자료를 보내거나 답안을 등록하지 않아도 됩니다.</p>
       <p>이음 1.3.0 최초 평가에서 ${sample.exact}건이 일치했습니다. 여기서는 같은 문제로 이음과 피클의 답을 따로 채점합니다. 새 업무에 대한 정확도는 새 표본으로 확인하세요.</p>
       <p>일치 18건 이상, 필수 누락과 금지 위반 각각 0건이 기준입니다. 피클의 실제 호출 여부는 대화 기록과 대조하세요. 채점 결과로 자동 배정을 켜지 않습니다.</p>
       <div class="actions">${button('이음 재시험', 'local')}</div>

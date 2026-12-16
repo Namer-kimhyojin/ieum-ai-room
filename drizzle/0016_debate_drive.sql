@@ -1,0 +1,1 @@
+ALTER TABLE `ieum_debate_file` ADD `drive_url` text;

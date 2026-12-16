@@ -321,7 +321,7 @@ async function verifyAudit(f, runs, expectedLists) {
     assert.equal(record.submitters, 4);
     assert.equal(record.adopted, true);
     assert.equal(record.checked, true);
-    assert.equal(record.build, 'v1.5.0');
+    assert.equal(record.build, 'v1.6.0');
     assert.equal(record.step_count, 5);
     assert.equal(record.matched_steps, 5);
     assert.equal(record.matched_roles, 4);

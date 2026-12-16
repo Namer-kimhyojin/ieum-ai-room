@@ -148,6 +148,7 @@ test('owner starts a room after consent, recovers a missing response and keeps a
   f.input('goal', '<검토>');
   f.input('mode', 'review');
   f.input('rounds', '2');
+  f.input('moderated', false);
   f.input('consent', true);
   f.input('include-muse', false);
   await assert.rejects(f.click('create'), /동의/);
@@ -158,6 +159,7 @@ test('owner starts a room after consent, recovers a missing response and keeps a
   assert.equal(f.calls.at(-1).request_id, f.calls.at(-2).request_id);
   assert.deepEqual(f.calls.at(-1).participants, ['pickle', 'duet', 'dots']);
   assert.equal(f.calls.at(-1).rounds, 2);
+  assert.equal(f.calls.at(-1).moderated, false);
   assert.match(f.html(), /상호 검증/);
   assert.match(f.html(), /&lt;검토&gt;/);
   assert.doesNotMatch(f.html(), /data-value="speak"/);
@@ -219,4 +221,124 @@ test('Pickle finishes the discussion, minutes include dissent and handoffs are o
   const txt = await g.downloads[0].text();
   assert.match(txt, /근거 duet/);
   assert.match(txt, /소수 의견/);
+});
+
+test('토론 방식 일곱 가지별로 개설 미리보기와 피클의 최종 보고 양식, 회의록을 맞춘다', async () => {
+  const setup=await workspace();
+  await setup.click('new');
+  assert.match(setup.html(),/dt-decision-preview/);
+  for(const mode of Object.keys(rules.modes)){
+    setup.input('mode',mode);
+    let d={...initial(),mode};
+    for(const actor of ['duet','muse'])d=post(d,actor,{action:'speak',text:'발언 · '+actor});
+    const expected=rules.conclusion(d);
+    const f=await workspace('pickle',d);
+    assert.ok(f.html().includes(expected.title));
+    for (const [key,label] of Object.entries(expected.labels)){
+      assert.ok(f.html().includes(label));
+      assert.ok(f.html().includes(expected.questions[key]));
+      f.input(key,report[key]);
+    }
+    await f.click('conclude');
+    await f.click('confirm-conclude');
+    await f.click('minutes');
+    const text=await f.downloads[0].text();
+    assert.ok(text.includes(expected.title));
+    assert.ok(text.includes(expected.caution));
+    assert.ok(text.includes(expected.labels.recommendation));
+  }
+});
+
+test('새 토론에서 피클이 시작하고 질문으로 동료 답변을 받은 뒤 라운드를 정리한다', async () => {
+  const owner = await workspace();
+  await owner.click('new');
+  assert.match(owner.html(), /id="dt-moderated"[^>]*checked/);
+  owner.input('title', '공동 검토');
+  owner.input('goal', '공통 쟁점 정리');
+  owner.input('include-dots', false);
+  owner.input('rounds', '2');
+  owner.input('consent', true);
+  await owner.click('create');
+  assert.equal(owner.calls.at(-1).moderated, true);
+  assert.match(owner.html(), /피클 진행 · 토론 시작/);
+  assert.doesNotMatch(owner.html(), /data-value="moderate"/);
+  await owner.click('prompt');
+  assert.match(owner.modal(), /ieum_read\(action/);
+  assert.match(owner.modal(), /ieum_debate/);
+  assert.match(owner.modal(), /file\.read_args/);
+  assert.match(owner.modal(), /conclusion\.questions/);
+  assert.match(owner.modal(), /moderate/);
+  await owner.click('list');
+  assert.match(owner.html(), /피클 진행 · 토론 시작/);
+  const f = await workspace('pickle', owner.room);
+  assert.match(f.html(), /진행 발언 쓰기/);
+  assert.doesNotMatch(f.html(), /data-value="speak"/);
+  const before = f.calls.length;
+  await f.click('speak');
+  assert.equal(f.calls.length, before);
+  f.input('text', '찬성 쪽의 근거는 무엇인가요?');
+  f.input('target', 'muse');
+  await f.click('moderate');
+  assert.equal(f.room.messages.at(-1).kind, 'moderation');
+  assert.equal(f.room.messages.at(-1).stage, 'opening');
+  assert.equal(f.room.focus, 'muse');
+  assert.equal(f.room.spoken, 0);
+  f.room = post(f.room, 'muse', { action: 'speak', text: '부담이 줄어듭니다.' });
+  for (const actor of ['duet','muse']) f.room = post(f.room, actor, { action: 'speak', text: '첫 의견' });
+  await f.click('refresh');
+  assert.match(f.html(), /피클 진행 · 1라운드 정리/);
+  assert.match(f.html(), /정규 발언 2\/4회/);
+  await f.click('reply', 3);
+  f.input('text', '이제 실제 비용을 비교하세요.');
+  await f.click('moderate');
+  assert.equal(f.room.messages.at(-1).reply_to, 3);
+  assert.equal(f.room.messages.at(-1).stage, 'round');
+  assert.equal(f.room.round, 2);
+  assert.equal(f.room.spoken, 2);
+  for (const actor of ['duet','muse']) f.room = post(f.room, actor, { action: 'speak', text: '비용 비교' });
+  await f.click('refresh');
+  assert.match(f.html(), /마지막 라운드 정리/);
+  assert.doesNotMatch(f.html(), /data-value="conclude"/);
+  f.input('text', '합의와 차이를 구분했습니다.');
+  await f.click('moderate');
+  assert.equal(f.room.status, 'report');
+  assert.match(f.html(), /data-value="conclude"/);
+  assert.doesNotMatch(f.html(), /data-value="moderate"/);
+});
+
+test('관리자만 기존 토론에서 현재 순서를 유지한 채 피클 진행을 확인 후 켠다', async () => {
+  const original = post(initial(), 'duet', { action: 'speak', text: '기존 의견' });
+  const agent = await workspace('pickle', original);
+  assert.doesNotMatch(agent.html(), /피클 진행 켜기/);
+  const owner = await workspace('owner', original);
+  assert.match(owner.html(), /피클 진행 켜기/);
+  await owner.click('enable_chair');
+  assert.match(owner.modal(), /진행 방식 변경 확인/);
+  assert.equal(owner.room.moderated, false);
+  await owner.click('confirm-enable_chair');
+  assert.equal(owner.room.moderated, true);
+  assert.equal(owner.room.turn, 'muse');
+  assert.equal(owner.room.messages[0].text, '기존 의견');
+  assert.doesNotMatch(owner.html(), /피클 진행 켜기/);
+  owner.room = post(owner.room, 'muse', { action: 'speak', text: '추가 의견' });
+  assert.equal(owner.room.chair_pending, true);
+});
+
+test('토론 목록에서 피클의 중간 정리와 닷츠 지정 답변을 구별한다', async () => {
+  const d = { ...initial(), ...rules.create('owner', {
+    ...args, participants: ['pickle','dots'], moderated: true, rounds: 2,
+  }, 100) };
+  const opening = post(d, 'pickle', { action: 'moderate', text: '기준을 제시하세요.' });
+  const checkpoint = post(opening, 'dots', { action: 'speak', text: '재현성입니다.' });
+  const owner = await workspace('owner', checkpoint);
+  await owner.click('list');
+  assert.match(owner.html(), /피클 진행 · 1라운드 정리/);
+  owner.room = post(checkpoint, 'pickle', { action: 'moderate', target: 'dots', text: '검증 방법은?' });
+  await owner.click('refresh');
+  assert.match(owner.html(), /닷츠 답변 차례/);
+  await owner.click('open');
+  await owner.click('prompt');
+  assert.match(owner.modal(), /ieum_read_dots\(action/);
+  assert.match(owner.modal(), /ieum_debate_dots/);
+  assert.match(owner.modal(), /지정된 질문에 speak/);
 });

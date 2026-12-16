@@ -7,55 +7,80 @@
   box-shadow: var(--shadow);
   font-size: 0.9rem;
   overflow-wrap: anywhere;
+  container-type: inline-size;
 }
-.dbf h3 {
+.dbf h3,
+.dbf-scope,
+.dbf-actions,
+.dbf-check,
+.dbf-picker {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 1rem;
-  margin: 0;
 }
-.dbf h3 svg {
+.dbf h3 {
+  font-size: 1rem;
+}
+.dbf h3 svg,
+.dbf h3 span {
   color: var(--primary);
 }
 .dbf h3 span {
   margin-left: auto;
-  font-weight: 600;
-  color: var(--primary);
+  font-size: 14px;
+  font-weight: 650;
+}
+.dbf-scope {
+  color: #236650;
+  margin: 9px 0 14px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.dbf-scope svg {
+  width: 16px;
+  height: 16px;
 }
 .dbf p,
 .dbf small {
-  color: var(--muted);
   display: block;
   margin: 6px 0;
   line-height: 1.55;
+  color: var(--muted);
+  font-size: 13px;
 }
-.dbf small {
-  font-size: 0.81rem;
+.dbf .dbf-tools {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 10px;
 }
-.dbf ul {
-  list-style: none;
-  padding: 0;
-  margin: 8px 0;
-  max-height: 480px;
-  overflow: auto;
-}
-.dbf li {
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-}
-.dbf .dbf-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
+.dbf .dbf-tools button,
 .dbf .dbf-actions button,
 .dbf .dbf-remove button {
-  font-size: 0.85rem;
+  padding: 7px 8px;
   min-height: 40px;
+  line-height: 1.35;
+  font-size: 13px;
 }
-.dbf details {
-  margin-top: 8px;
+.dbf .dbf-tools button {
+  min-height: 44px;
+}
+.dbf .dbf-tools button[aria-expanded='true']:not(.primary) {
+  background: var(--shade);
+  border-color: #a09eee;
+  color: var(--primary);
+}
+.dbf .dbf-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.dbf .dbf-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  font-size: 14px;
+  padding: 4px;
 }
 .dbf summary {
   cursor: pointer;
@@ -63,37 +88,129 @@
   color: var(--primary);
   padding: 7px 0;
 }
-.dbf .dbf-remove summary,
-.dbf .dbf-remove button {
-  font-size: 0.82rem;
-  color: #a13541;
+.dbf #dbf-panel {
+  background: #f6f7fc;
+  border: 1px solid #e1e5f3;
+  padding: 7px 12px;
+  border-radius: 12px;
+  margin-top: 12px;
+  scroll-margin: 16px;
 }
-.dbf input[type='file'] {
+.dbf .dbf-fields {
+  padding-bottom: 6px;
+}
+.dbf .dbf-fields label {
   display: block;
-  max-width: 100%;
-  width: 100%;
-  padding: 8px 0;
-  font-size: 0.83rem;
+  font-size: 14px;
+  font-weight: 600;
+  margin-top: 10px;
 }
-.dbf .dbf-check {
+.dbf .dbf-fields input:is([type='text'], [type='url']) {
+  width: 100%;
+  min-width: 0;
+  display: block;
+  font-weight: 400;
+  border: 1px solid #d5dce7;
+  background: #fff;
+  border-radius: 9px;
+  padding: 10px 12px;
+  margin-top: 6px;
+}
+.dbf .dbf-fields .dbf-picker {
+  position: relative;
   display: flex;
-  gap: 8px;
-  margin: 14px 0 10px;
+  cursor: pointer;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--primary);
+  border: 1px dashed #989acb;
+  background: white;
+  border-radius: 10px;
+  min-height: 52px;
+}
+.dbf .dbf-picker:hover {
+  border-color: var(--primary);
+}
+.dbf .dbf-picker:focus-within {
+  outline: 3px solid #9999fa;
+  outline-offset: 2px;
+}
+.dbf .dbf-picker input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.dbf .dbf-fields .dbf-check {
+  display: flex;
   align-items: flex-start;
+  gap: 8px;
+  font-weight: 500;
+  margin: 14px 0 10px;
+  cursor: pointer;
 }
 .dbf .dbf-check input {
   width: 18px;
   height: 18px;
-  flex-shrink: 0;
+  flex: none;
   margin: 2px 0;
-  accent-color: var(--primary);
 }
 .dbf .dbf-check small {
-  margin: 2px 0 0;
+  margin: 3px 0 0;
 }
-.dbf .primary {
-  width: 100%;
-  min-height: 42px;
+.dbf .dbf-fields .primary {
+  flex: 1;
+}
+.dbf .dbf-empty {
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 14px;
+  text-align: center;
+  margin: 14px 0 0;
+}
+.dbf ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  list-style: none;
+  margin: 16px -4px -4px;
+  padding: 4px;
+  max-height: min(72vh, 640px);
+  overflow: auto;
+}
+.dbf li.library-item {
+  padding: 13px;
+  min-width: 0;
+}
+.dbf h4 {
+  font-size: 15px;
+  line-height: 1.5;
+  margin: 5px 0 0;
+  word-break: break-word;
+}
+.dbf .library-heading {
+  justify-content: space-between;
+}
+.dbf .library-heading small {
+  margin: 0;
+}
+.dbf .library-kind {
+  font-size: 12px;
+}
+.dbf .file-warning {
+  padding: 9px 10px;
+}
+.dbf .dbf-remove {
+  border-top: 1px solid var(--line);
+  margin: 11px 0 -6px;
+  padding: 3px 0;
+}
+.dbf .dbf-remove summary,
+.dbf .dbf-remove button {
+  font-size: 13px;
+  color: #a13541;
 }
 .dbf .dbf-status:not(:empty) {
   margin-top: 12px;
@@ -101,11 +218,93 @@
   font-weight: 600;
 }
 .dbf .dbf-preview {
-  margin-top: 8px;
-  max-height: 240px;
+  margin-top: 10px;
+  max-height: 320px;
   overflow: auto;
   white-space: pre-wrap;
   background: var(--bg);
-  padding: 12px;
-  border-radius: 8px;
+  padding: 10px;
+  border-radius: 9px;
+  font-size: 14px;
+}
+.dbf .dbf-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 300px;
+  object-fit: contain;
+  margin: auto;
+}
+@container (max-width:270px) {
+  .dbf .dbf-tools button {
+    padding: 6px 3px;
+  }
+  .dbf .dbf-tools button svg {
+    display: none;
+  }
+  .dbf .dbf-actions button {
+    padding: 7px 5px;
+  }
+}
+@container (max-width:220px) {
+  .dbf .dbf-tools {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 740px) {
+  .dbf {
+    padding: 15px;
+  }
+  .dbf .dbf-fields :is(textarea, input:not([type='checkbox'])) {
+    font-size: 16px;
+  }
+  .dbf .dbf-actions button,
+  .dbf .dbf-actions a,
+  .dbf .dbf-remove button,
+  .dbf summary {
+    min-height: 44px;
+  }
+  .dbf ul {
+    max-height: none;
+  }
+  .dbf li.library-item {
+    padding: 12px;
+  }
+}
+.dbf .dbf-deliveries {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 3px;
+}
+.dbf .dbf-deliveries summary {
+  font-size: 13px;
+}
+.dbf .dbf-deliveries + .dbf-remove {
+  margin-top: 2px;
+}
+.dbf .dbf-recipient {
+  display: flex;
+  align-items: center;
+  gap: 6px 9px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-top: 1px dashed var(--line);
+  padding: 8px 0;
+}
+.dbf .dbf-recipient > div {
+  flex: 1 1 100px;
+  min-width: 0;
+}
+.dbf .dbf-recipient small {
+  font-size: 12px;
+  margin: 2px 0 0;
+}
+.dbf .dbf-recipient button {
+  font-size: 12px;
+  min-height: 40px;
+  padding: 6px;
+}
+.dbf .dbf-recipient span {
+  flex-basis: 100%;
+  font-size: 13px;
+  user-select: all;
 }

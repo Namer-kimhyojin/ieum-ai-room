@@ -1,0 +1,107 @@
+dialog:has(#debate-report) {
+  width: min(720px, 96%);
+}
+#debate-report {
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  font-size: 0.9rem;
+}
+#debate-report .dr-context {
+  background: #f0f5ff;
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 18px;
+}
+#debate-report .dr-context b,
+#debate-report #dr-count {
+  color: var(--primary);
+}
+#debate-report p {
+  margin: 6px 0 0;
+}
+#debate-report label,
+#debate-report .dr-tools,
+#debate-report .dr-actions,
+#debate-report .dr-actions div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-weight: 650;
+}
+#debate-report details,
+#debate-report .dr-votes {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding: 14px 0 0;
+}
+#debate-report summary {
+  cursor: pointer;
+  font-size: 1rem;
+  font-weight: 700;
+  padding-block: 3px;
+}
+#debate-report .dr-sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+#debate-report textarea {
+  min-height: 0;
+  line-height: 1.5;
+}
+#debate-report label:has(input) {
+  cursor: pointer;
+}
+#debate-report input[type='checkbox'] {
+  flex: none;
+}
+#debate-report .dr-tools {
+  justify-content: end;
+}
+#debate-report .dr-statements {
+  max-height: min(440px, 50dvh);
+  overflow-y: auto;
+}
+#debate-report .dr-statements label {
+  flex-wrap: nowrap;
+  align-items: baseline;
+  margin: 5px 0;
+  padding: 10px;
+  font-size: 0.88rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+#debate-report .dr-statements label:has(:checked) {
+  background: #f0f5ff;
+  border-color: var(--primary);
+}
+#debate-report .dr-quote {
+  display: block;
+  white-space: pre-wrap;
+  font-weight: 400;
+  margin-top: 4px;
+}
+#debate-report .dr-context p,
+#debate-report small,
+#debate-report details p {
+  color: var(--muted);
+}
+#debate-report .dr-actions {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 15px;
+  justify-content: space-between;
+}
+@media (max-width: 520px) {
+  dialog:has(#debate-report) {
+    padding: 16px;
+  }
+  #debate-report .dr-actions div {
+    width: 100%;
+  }
+  #debate-report .dr-actions .primary {
+    flex: 1;
+  }
+}

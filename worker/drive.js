@@ -156,22 +156,66 @@ async function driveJson(message, max = 1024 * 1024, code = 502) {
   } catch {}
   throw new Issue(code, code === 400 ? '요청 형식을 확인하세요.' : driveFailure);
 }
-async function driveStart(env, owner) {
-  const state = random() + random(),
-    verifier = random() + random();
-  const row = await first(
-    env.DB,
-    `INSERT INTO ieum_drive(owner,state_hash,state_until,verifier)
-    VALUES(?,?,?,?) ON CONFLICT(owner) DO UPDATE SET state_hash=excluded.state_hash,
-    state_until=excluded.state_until,verifier=excluded.verifier
-    WHERE token_box IS NULL AND client_box IS ? AND (state_until IS NULL OR state_until<>0) RETURNING owner`,
-    owner,
-    await hash(state),
-    stamp() + 600,
-    await driveBox(env, owner, 'pkce', verifier),
-    env.driveClientBox ?? null,
+const driveChanged = 'Google Drive 연결 상태가 바뀌었습니다. 연결 상태를 다시 확인하세요.';
+// A comparison value for stale tabs. It cannot be used as OAuth state or as a token.
+function driveRevision(owner, row) {
+  return hash(
+    JSON.stringify([
+      'ieum-drive-status-v1',
+      oauthIssuer,
+      owner,
+      row?.client_box,
+      row?.state_hash,
+      row?.token_box,
+    ]),
   );
-  ensure(row, 409, '다른 계정으로 연결하려면 기존 Google Drive 연결을 먼저 해제하세요.');
+}
+function drivePhase(row) {
+  const until = row?.state_until;
+  const active = until > stamp();
+  // Earlier versions marked a claimed callback with 0. New claims expire if
+  // the worker is interrupted between the token exchange and the final write.
+  const processing = until === 0 || (active && !!row?.state_hash?.startsWith('processing:'));
+  return {
+    pending: active || processing,
+    processing,
+    expires_at: active && !processing ? until : null,
+    expired: !!until && !active,
+  };
+}
+async function driveStart(env, owner, old) {
+  ensure(!old?.token_box && !drivePhase(old).processing, 409, driveChanged);
+  const state = random() + random(),
+    verifier = random() + random(),
+    digest = await hash(state),
+    expires = stamp() + 600,
+    box = await driveBox(env, owner, 'pkce', verifier);
+  // A stale retry cannot overwrite a newer request, a completed grant, or an
+  // in-flight token exchange, even if the two requests arrive simultaneously.
+  const row = old
+    ? await first(
+        env.DB,
+        `UPDATE ieum_drive SET state_hash=?,state_until=?,verifier=?
+         WHERE owner=? AND token_box IS NULL AND client_box IS ? AND state_hash IS ? AND state_until IS ?
+         RETURNING owner`,
+        digest,
+        expires,
+        box,
+        owner,
+        old.client_box,
+        old.state_hash,
+        old.state_until,
+      )
+    : await first(
+        env.DB,
+        `INSERT INTO ieum_drive(owner,state_hash,state_until,verifier)
+         VALUES(?,?,?,?) ON CONFLICT(owner) DO NOTHING RETURNING owner`,
+        owner,
+        digest,
+        expires,
+        box,
+      );
+  ensure(row, 409, driveChanged);
   const target = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   target.search = new URLSearchParams({
     client_id: env.GOOGLE_DRIVE_CLIENT_ID,
@@ -185,7 +229,11 @@ async function driveStart(env, owner) {
     code_challenge_method: 'S256',
     code_challenge: await s256(verifier),
   });
-  return json({ url: target.href });
+  return json({
+    url: target.href,
+    expires_at: expires,
+    revision: await driveRevision(owner, { ...old, state_hash: digest }),
+  });
 }
 async function driveExchange(env, grant) {
   const response = await driveFetch('https://oauth2.googleapis.com/token', {
@@ -227,12 +275,14 @@ async function driveCallback(env, owner, url) {
   )
     return finish('failed');
   const digest = await hash(p.get('state'));
-  // Atomically consume once. A new start or disconnect during the network
-  // request must also prevent this callback from saving the old grant.
+  // Change the digest when claiming. The same state can never start a second exchange.
+  const processing = 'processing:' + digest;
   const claim = await first(
     env.DB,
-    `UPDATE ieum_drive SET state_until=0
+    `UPDATE ieum_drive SET state_hash=?,state_until=?
     WHERE owner=? AND state_hash=? AND state_until>? AND token_box IS NULL RETURNING verifier`,
+    processing,
+    stamp() + 90,
     owner,
     digest,
     stamp(),
@@ -252,11 +302,12 @@ async function driveCallback(env, owner, url) {
     const linked = await first(
       env.DB,
       `UPDATE ieum_drive SET token_box=?,connected_at=?,state_hash=NULL,
-      state_until=NULL,verifier=NULL WHERE owner=? AND state_hash=? AND state_until=0 RETURNING owner`,
+      state_until=NULL,verifier=NULL WHERE owner=? AND state_hash=? AND state_until>? AND token_box IS NULL RETURNING owner`,
       await driveBox(env, owner, 'refresh', grant.refresh_token),
       stamp(),
       owner,
-      digest,
+      processing,
+      stamp(),
     );
     return finish(linked ? 'connected' : 'failed');
   } catch {
@@ -264,9 +315,9 @@ async function driveCallback(env, owner, url) {
   } finally {
     await run(
       env.DB,
-      'UPDATE ieum_drive SET state_hash=NULL,state_until=NULL,verifier=NULL WHERE owner=? AND state_hash=? AND state_until=0',
+      'UPDATE ieum_drive SET state_hash=NULL,state_until=NULL,verifier=NULL WHERE owner=? AND state_hash=?',
       owner,
-      digest,
+      processing,
     );
   }
 }
@@ -298,14 +349,29 @@ async function driveAccess(env, owner) {
   ensure(active, 409, driveMissing);
   return grant.access_token;
 }
+async function driveCancel(env, owner, old) {
+  // Cancel only the unclaimed request the owner saw. Never decrypt or revoke a grant.
+  ensure(old?.state_hash && !old.token_box && !drivePhase(old).processing, 409, driveChanged);
+  const removed = await first(
+    env.DB,
+    `UPDATE ieum_drive SET state_hash=NULL,state_until=NULL,verifier=NULL
+     WHERE owner=? AND token_box IS NULL AND state_hash=? AND state_until>? RETURNING owner`,
+    owner,
+    old.state_hash,
+    stamp(),
+  );
+  ensure(removed, 409, driveChanged);
+  return json({ ok: true });
+}
 async function driveDisconnect(env, owner, old) {
   if (old) {
     const removed = await first(
       env.DB,
       `UPDATE ieum_drive SET token_box=NULL,connected_at=NULL,state_hash=NULL,
-      state_until=NULL,verifier=NULL WHERE owner=? AND token_box IS ? RETURNING owner`,
+      state_until=NULL,verifier=NULL WHERE owner=? AND token_box IS ? AND state_hash IS ? RETURNING owner`,
       owner,
       old.token_box,
+      old.state_hash,
     );
     ensure(removed, 409, '연결 상태가 변경되었습니다. 새로고침 후 다시 시도하세요.');
   }
@@ -361,13 +427,16 @@ async function driveList(env, owner, data) {
     }));
   return json({ files, next_page_token: result.nextPageToken || null });
 }
-async function driveImport(env, owner, { id, drive_id }) {
+async function driveImport(env, owner, data, debate = false) {
+  const { id, drive_id } = data;
   ensure(Number.isSafeInteger(id) && id > 0 && driveId(drive_id));
-  ensure(
-    await first(env.DB, 'SELECT id FROM ieum_job WHERE owner=? AND id=?', owner, id),
-    404,
-    '업무를 확인하세요.',
-  );
+  if (debate) await debateDriveRoom(env, owner, data);
+  else
+    ensure(
+      await first(env.DB, 'SELECT id FROM ieum_job WHERE owner=? AND id=?', owner, id),
+      404,
+      '업무를 확인하세요.',
+    );
   const token = await driveAccess(env, owner);
   const item = driveAPI + '/' + drive_id;
   const meta = await driveJson(
@@ -401,11 +470,18 @@ async function driveImport(env, owner, { id, drive_id }) {
     name = name.slice(0, 160 - suffix.length).replace(/[\uD800-\uDBFF]$/, '') + suffix;
   }
   const bytes = await driveBytes(await driveRequest(token, item + path));
+  if (debate) return json(await saveDebateReference(env, owner, id, name, bytes));
   return json(await putOwnerFile(env, owner, { id, name, roles: [], kind: 'source' }, bytes));
 }
-async function driveExport(env, owner, { file_id }) {
+async function driveExport(env, owner, data, debate = false) {
+  const { file_id } = data;
+  if (debate) await debateDriveRoom(env, owner, data);
   ensure(Number.isSafeInteger(file_id) && file_id > 0);
-  const { file, bytes } = await getOwnerFile(env, owner, file_id);
+  // The trusted route selects the table. A client-supplied job or debate
+  // flag must never grant access to the other library's matching file number.
+  const { file, bytes, checkCurrent } = debate
+    ? await getDebateDriveFile(env, owner, data.id, file_id)
+    : await getOwnerFile(env, owner, file_id);
   ensure(bytes.byteLength <= driveLimit, 413, driveTooBig);
   const token = await driveAccess(env, owner);
   const boundary = 'ieum-' + random();
@@ -419,6 +495,7 @@ async function driveExport(env, owner, { file_id }) {
     bytes,
     '\r\n--' + boundary + '--\r\n',
   ]);
+  if (checkCurrent) await checkCurrent();
   const result = await driveJson(
     await driveRequest(
       token,
@@ -444,14 +521,32 @@ async function driveEndpoint(req, env, url) {
     ensure(req.headers.get('origin') === oauthIssuer, 403, '요청 출처를 확인하세요.');
     ensure(!url.search && !req.headers.has('authorization'), 400);
     ensure(req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json', 415);
+    // Same account check as the rest of the workspace. Older API callers
+    // may omit this optional header. The callback is bound by its owner and state.
+    const expected = req.headers.get('X-Ieum-Workspace');
+    if (expected !== null)
+      ensure(
+        expected === (await hash('ieum-compose-v1/' + url.origin + '/' + owner)),
+        401,
+        '처음 사용한 계정으로 다시 로그인하세요.',
+      );
     data = await driveJson(req, 16384, 400);
   }
   if (path === 'configure' || path === 'forget') return driveConfigure(env, owner, data, path === 'forget');
   const row = await first(
     env.DB,
-    'SELECT token_box,connected_at,state_until,client_box FROM ieum_drive WHERE owner=?',
+    'SELECT token_box,connected_at,state_hash,state_until,client_box FROM ieum_drive WHERE owner=?',
     owner,
   );
+  // Old workspace tabs used the same command for cancelling a pending
+  // approval and revoking an active connection. Ask stale tabs to reload.
+  // Preserve the API for legacy direct callers without a workspace header.
+  const browserDisconnect = path === 'disconnect' && req.headers.has('X-Ieum-Workspace');
+  if (path !== 'callback' && (path === 'cancel' || browserDisconnect || Object.hasOwn(data, 'revision'))) {
+    ensure(data.revision === (await driveRevision(owner, row)), 409, driveChanged);
+    if (path === 'cancel') return driveCancel(env, owner, row);
+    if (path === 'disconnect') ensure(row?.token_box, 409, driveChanged);
+  }
   const custom = !!row?.client_box;
   const common = driveReady(env);
   if (custom) {
@@ -466,7 +561,6 @@ async function driveEndpoint(req, env, url) {
       BUCKET: env.BUCKET,
       GOOGLE_DRIVE_TOKEN_KEY: env.GOOGLE_DRIVE_TOKEN_KEY,
       DB: env.DB,
-      driveClientBox: row.client_box,
       GOOGLE_DRIVE_CLIENT_ID: id,
       GOOGLE_DRIVE_CLIENT_SECRET: secret,
     };
@@ -482,18 +576,21 @@ async function driveEndpoint(req, env, url) {
       can_configure: driveHasKey(env) && !common,
       custom_client: custom,
       redirect_uri: oauthIssuer + '/api/drive/callback',
-      pending: row?.state_until === 0 || row?.state_until > stamp(),
+      ...drivePhase(row),
+      revision: await driveRevision(owner, row),
     });
   }
   if (path === 'disconnect') return driveDisconnect(env, owner, row);
-  ensure(['start', 'list', 'import', 'export'].includes(path), 404);
+  ensure(['start', 'list', 'import', 'export', 'debate-import', 'debate-export'].includes(path), 404);
   ensure(
     configured,
     503,
     '이 사이트에 Google Drive 인증 설정이 없습니다. 직접 파일을 올리거나 내려받으세요.',
   );
-  if (path === 'start') return driveStart(env, owner);
+  if (path === 'start') return driveStart(env, owner, row);
   if (path === 'list') return driveList(env, owner, data);
+  if (path === 'debate-import') return driveImport(env, owner, data, true);
+  if (path === 'debate-export') return driveExport(env, owner, data, true);
   if (path === 'import') return driveImport(env, owner, data);
   return driveExport(env, owner, data);
 }

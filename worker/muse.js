@@ -19,6 +19,8 @@ function createMuseOAuth(work) {
   const accessPattern = new RegExp('^Bearer (' + prefix + 'a_[0-9a-f]{80})$', 'i');
   const refreshPattern = new RegExp('^' + prefix + 'r_([a-f0-9]{80})[.][a-f0-9]{80}$');
   const workToolNames = [
+    'ieum_checkin',
+    'ieum_read',
     'ieum_debate',
     'ieum_project',
     'ieum_files',

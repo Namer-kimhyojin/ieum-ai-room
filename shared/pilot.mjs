@@ -51,7 +51,7 @@ export const assessPilot = (() => {
       (Object.hasOwn(p, 'reviewer') && !ref(p.reviewer))
     )
       return incomplete('빌드와 앱 구성, 검토자 식별 번호를 확인하세요.');
-    if (current && !['v1.4.1', 'v1.4.2', 'v1.5.0'].includes(p.build)) return incomplete('제작이 시작된 이음 버전과 검증표를 확인하세요.');
+    if (current && !['v1.4.1', 'v1.4.2', 'v1.5.0', 'v1.6.0'].includes(p.build)) return incomplete('제작이 시작된 이음 버전과 검증표를 확인하세요.');
     if (runs.length !== 10)
       return incomplete('같은 구성의 업무 10건이 필요합니다. 재시도는 원래 업무에 합치세요.');
     const actors = ['pickle', 'duet', 'muse', 'dots'];

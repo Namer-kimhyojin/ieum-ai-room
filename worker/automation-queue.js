@@ -1,0 +1,138 @@
+// A check-in is a read-only projection of the current assignments. Never call
+// findNext here: it may commit a due retry. The write endpoints recheck access,
+// the current turn, workflow versions and any required approval.
+async function automationQueue(db, user) {
+  const { owner, role } = user || {};
+  const admin = role === 'owner',
+    lead = admin || role === 'pickle';
+  if (
+    typeof owner !== 'string' ||
+    !owner ||
+    (!admin && !roles.includes(role)) ||
+    user.trial === true ||
+    (!admin && user.browser_write === 0) ||
+    (role === 'muse' && !canSubmitMuseDraft(user))
+  )
+    throw permission();
+  const now = stamp(),
+    limit = 200;
+  // The only dynamic column is an authenticated member of the fixed workers
+  // array. Filter before LIMIT so other roles cannot crowd out this role's work.
+  const jobScope = lead
+    ? ''
+    : `AND j.final IS NULL AND j.closed_at IS NULL AND j.${role} IS NULL
+    AND EXISTS (SELECT 1 FROM json_each(j.roles) a WHERE a.value=?)
+    AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')=?
+      AND (json_extract(j.flow,'$.blocked')=0 OR json_extract(j.flow,'$.retry_at')<=?)))`;
+  const debateScope = admin
+    ? ''
+    : `AND instr(participants,?)>0 ${lead ? '' : "AND turn=? AND status IN ('open','report')"}`;
+  const [jobs, debates] = await Promise.all([
+    all(
+      db,
+      `SELECT j.id,j.title,j.parent_id,j.automatic,j.report_requested,
+      j.final IS NOT NULL AS reported, j.closed_at IS NOT NULL AS closed,
+      ${lead ? 'j.roles,j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,' : ''}
+      c.id AS followup_id, j.flow IS NOT NULL AS sequential,
+      json_extract(j.flow,'$.active') AS active, json_extract(j.flow,'$.blocked') AS blocked,
+      json_extract(j.flow,'$.due_at') AS due_at, json_extract(j.flow,'$.retry_at') AS retry_at,
+      coalesce(j.closed_at,c.created_at,json_extract(j.flow,'$.updated_at'),j.created_at) AS updated
+      FROM ieum_job j LEFT JOIN ieum_job c ON c.owner=j.owner AND c.parent_id=j.id
+      WHERE j.owner=? ${jobScope}
+      ORDER BY (j.closed_at IS NOT NULL OR c.id IS NOT NULL),updated DESC,j.id DESC LIMIT ?`,
+      owner,
+      ...(lead ? [] : [role, role, now]),
+      limit + 1,
+    ),
+    // Only extract titles from the bounded shortlist. No transcript, messages,
+    // report, job body, private result or credential is loaded into the worker.
+    all(
+      db,
+      `SELECT s.id,s.status,s.turn,s.updated,json_extract(d.body,'$.room.title') AS title,
+      ${lead ? "json_extract(d.body,'$.room.job_id')" : 'NULL'} AS job_id
+      FROM (SELECT id,status,turn,updated FROM ieum_debate WHERE owner=? ${debateScope}
+        ORDER BY status IN ('final','stopped'),updated DESC,id DESC LIMIT ?) s
+      JOIN ieum_debate d ON d.id=s.id AND d.owner=?
+      ${admin ? '' : "WHERE EXISTS (SELECT 1 FROM json_each(d.body,'$.room.participants') a WHERE a.value=?)"}
+      ORDER BY s.status IN ('final','stopped'),s.updated DESC,s.id DESC`,
+      owner,
+      ...(admin ? [] : [JSON.stringify(role), ...(lead ? [] : [role])]),
+      limit + 1,
+      owner,
+      ...(admin ? [] : [role]),
+    ),
+  ]);
+  function jobItem(j) {
+    const kind = j.sequential ? 'sequential' : j.automatic ? 'parallel' : 'manual';
+    let actors = [],
+      status;
+    if (j.closed) status = 'closed';
+    else if (j.followup_id) status = 'followup';
+    else if (j.reported) {
+      status = 'review';
+      actors = ['owner'];
+    } else {
+      if (j.sequential) actors = roles.includes(j.active) ? [j.active] : [];
+      else if (!lead) actors = [role];
+      else {
+        const assigned = JSON.parse(j.roles);
+        actors = workers.filter((k) => assigned.includes(k) && !j[k]);
+        if (!actors.length) actors = ['pickle'];
+      }
+      if (j.blocked) status = 'blocked';
+      else if (actors.includes('pickle')) status = 'finalize';
+      else if (role === 'pickle') status = 'waiting';
+      else status = 'ready';
+    }
+    const automatic = !!j.automatic || (!!j.report_requested && status === 'finalize');
+    const retry_at = status === 'blocked' ? j.retry_at : null;
+    return {
+      type: 'job',
+      id: j.id,
+      title: j.title,
+      kind,
+      status,
+      actors,
+      automatic,
+      explicit_instruction: !automatic && ['ready', 'waiting', 'finalize'].includes(status),
+      requires_approval: actors.includes('muse'),
+      parent_id: j.parent_id,
+      followup_id: lead ? j.followup_id : null,
+      job_id: null,
+      due_at: j.due_at,
+      retry_at,
+      retry_due: retry_at != null && retry_at <= now,
+      stalled: !!(j.active && !j.blocked && j.due_at != null && j.due_at <= now),
+      updated: j.updated,
+    };
+  }
+  function debateItem(d) {
+    let status = d.status;
+    if (status === 'open') status = role === 'pickle' && d.turn !== role ? 'waiting' : 'ready';
+    else if (status === 'report') status = 'finalize';
+    const actors = status === 'paused' ? ['owner'] : d.turn ? [d.turn] : [];
+    return {
+      type: 'debate',
+      id: d.id,
+      title: d.title,
+      kind: 'debate',
+      status,
+      actors,
+      automatic: true,
+      explicit_instruction: false,
+      requires_approval: false,
+      parent_id: null,
+      followup_id: null,
+      job_id: d.job_id,
+      due_at: null,
+      retry_at: null,
+      retry_due: false,
+      stalled: false,
+      updated: d.updated,
+    };
+  }
+  const items = [...jobs.slice(0, limit).map(jobItem), ...debates.slice(0, limit).map(debateItem)];
+  const historical = (item) => ['followup', 'closed', 'final', 'stopped'].includes(item.status);
+  items.sort((a, b) => historical(a) - historical(b) || b.updated - a.updated || b.id - a.id);
+  return { items, truncated: jobs.length > limit || debates.length > limit };
+}

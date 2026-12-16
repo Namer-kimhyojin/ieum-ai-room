@@ -1,0 +1,288 @@
+// Local DOM and transport doubles exercise the real #automation route without app calls.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const read = (path) => readFileSync(path, 'utf8');
+const src = [
+  'const GUIDE=' + read('shared/guide.json') + ',PROMPTS={};',
+  read('ui/automation.js'),
+  read('ui/app.js'),
+].join('\n;\n');
+const clock = 100_000;
+function agent(role, index) {
+  const on = index < 2;
+  return {
+    role,
+    connected: true,
+    monitor: {
+      interval_minutes: on ? 60 : 0,
+      external_confirmed: on,
+      next_check: on ? (index ? clock + 600 : clock - 3700) : null,
+      overdue: index === 0,
+      last_check: on ? clock - 7300 : null,
+      configured_at: clock - 14400,
+      prompt: on ? role + ' <반복 지침>' : '',
+    },
+    activity: {
+      last_integrated: on ? clock - 7300 : null,
+      last_job: null,
+      last_debate: null,
+      cadence: { total: on ? 3 : 0, matched: index ? 3 : 2, started_at: clock - 10800 },
+      history: on
+        ? [
+            {
+              at: clock - 7300,
+              kind: 'integrated',
+              via: 'oauth',
+              ready: 1,
+              scheduled: true,
+              revision: '<1>',
+            },
+            { at: clock - 10900, kind: 'job', via: 'mcp', ready: 0, scheduled: false },
+          ]
+        : [],
+    },
+  };
+}
+async function board(current = 'owner') {
+  const owner = current === 'owner';
+  const agents = ['pickle', 'duet', 'muse', 'dots'].map(agent);
+  const items = [
+    {
+      type: 'job',
+      kind: 'manual',
+      id: 8,
+      title: '<일반 안건>',
+      actors: ['muse'],
+      status: 'ready',
+      explicit_instruction: true,
+      requires_approval: true,
+      updated: clock - 100,
+    },
+    {
+      type: 'debate',
+      kind: 'debate',
+      id: 8,
+      title: '토론 결론',
+      actors: ['pickle'],
+      status: 'finalize',
+      automatic: true,
+      updated: clock - 50,
+    },
+    {
+      type: 'job',
+      kind: 'sequential',
+      id: 7,
+      title: '수정 단계',
+      actors: ['duet'],
+      status: 'blocked',
+      parent_id: 1,
+      updated: clock - 20,
+    },
+  ];
+  const state = {
+    role: current,
+    jobs: [],
+    agents: owner ? agents : [],
+    compose_workspace: owner ? 'a' : undefined,
+  };
+  const calls = [],
+    nodes = new Map(),
+    handlers = {},
+    fixture = { calls, agents };
+  const node = (id) => {
+    if (!nodes.has(id))
+      nodes.set(id, {
+        innerHTML: '',
+        outerHTML: '',
+        dataset: {},
+        open: false,
+        hidden: true,
+        addEventListener() {},
+        removeAttribute() {},
+        setAttribute() {},
+        focus() {},
+        scrollIntoView() {},
+        showModal() {
+          this.open = true;
+        },
+        close() {
+          this.open = false;
+        },
+      });
+    return nodes.get(id);
+  };
+  const ctx = {
+    crypto,
+    URLSearchParams,
+    Response,
+    location: new URL((owner ? '/room' : '/agent') + '#automation', 'https://example.test'),
+    document: {
+      querySelector: (s) => (s.includes(':focus') ? null : node(s)),
+      querySelectorAll: () => [],
+      addEventListener(k, fn) {
+        handlers[k] = fn;
+      },
+    },
+    window: { addEventListener() {} },
+    setInterval() {},
+    clearTimeout() {},
+    setTimeout(fn, ms) {
+      if (ms === 60000) fixture.poll = fn;
+    },
+    fetch: async (path, options) => {
+      if (path === '/api/state') return Response.json(state);
+      if (path === '/role-api/check') return Response.json({ status: 'approved' });
+      if (path === '/role-api/rpc')
+        return Response.json({ result: { content: [{ text: JSON.stringify(state) }] } });
+      const body = JSON.parse(options.body);
+      calls.push(body);
+      if (path === '/api/monitor') {
+        const a = agents.find((a) => a.role === body.role);
+        Object.assign(a.monitor, body);
+        a.monitor.prompt = '새 지침';
+        return Response.json({ ok: true });
+      }
+      assert.equal(path, owner ? '/api/automation' : '/role-api/automation');
+      if (body.action === 'overview') {
+        const response = Response.json({ agents, now: clock, items });
+        if (fixture.holdNext) {
+          fixture.holdNext = false;
+          await new Promise((resolve) => {
+            fixture.release = resolve;
+          });
+        }
+        return response;
+      }
+      if (body.action === 'intervals') {
+        for (const a of agents)
+          if (a.monitor.interval_minutes !== body.minutes) {
+            a.monitor.interval_minutes = body.minutes;
+            a.monitor.external_confirmed = false;
+          }
+        return Response.json({ ok: true });
+      }
+      if (body.action === 'check')
+        return Response.json({
+          now: clock,
+          role: fixture.returnedRole || current,
+          scheduled: body.scheduled,
+          items,
+          ready: 1,
+          overdue: ['duet'],
+          guide: '<지침>',
+        });
+      throw Error('unexpected automation operation');
+    },
+  };
+  await runInNewContext(src, ctx);
+  fixture.html = () => node('#automation').outerHTML || node('#root').innerHTML;
+  fixture.click = (value, extra = {}) =>
+    ctx.click({ dataset: { action: 'automation-op', value, ...extra }, setAttribute() {} });
+  fixture.input = (id, ac, value, role) => {
+    const el = node('#ac-' + id);
+    el.dataset = { ac, role };
+    el.checked = value === true;
+    el.value = String(value);
+    handlers.input({ target: el });
+  };
+  fixture.node = node;
+  assert.match(fixture.html(), /자동화 관리센터/);
+  return fixture;
+}
+
+test('automation owner sees estimates, distinct scheduled observations and filterable, escaped queue titles', async () => {
+  const b = await board();
+  assert.deepEqual(b.calls, [{ action: 'overview' }]);
+  assert.match(b.html(), /목표 시각 2회 경과/);
+  assert.match(b.html(), /최근 3개 점검 구간 중 2개/);
+  assert.match(b.html(), /직전 조회와 1시간 간격/);
+  assert.match(b.html(), /&lt;일반 안건&gt;/);
+  assert.match(b.html(), /뮤즈 승인 필요/);
+  assert.match(b.html(), /&lt;반복 지침&gt;/);
+  assert.doesNotMatch(b.html(), /<일반 안건>|<반복 지침>/);
+  b.input('query', 'query', '안건');
+  assert.doesNotMatch(b.node('#ac-results').innerHTML, /토론 결론/);
+  await b.click('reports');
+  assert.match(b.html(), /토론 결론/);
+  assert.doesNotMatch(b.html(), /일반 안건/);
+  await b.poll();
+  assert.equal(b.calls.length, 2);
+});
+test('owner keeps draft periods, clears changed confirmations, and bulk writes only on confirmation', async () => {
+  const b = await board();
+  const pickle = { role: 'pickle' };
+  b.input('minutes-pickle', 'minutes', 30, 'pickle');
+  assert.equal(b.node('#ac-confirmed-pickle').checked, false);
+  assert.equal(b.node('#ac-copy-pickle').hidden, true);
+  await b.poll();
+  assert.equal(b.calls.length, 1);
+  await b.click('refresh');
+  assert.match(b.html(), /option value="30" selected/);
+  await b.click('save', pickle);
+  assert.deepEqual(b.calls.at(-2), { role: 'pickle', interval_minutes: 30, external_confirmed: false });
+  b.input('batch', 'batch', 60);
+  await b.click('intervals');
+  assert.equal(b.calls.at(-1).action, 'overview');
+  assert.match(b.node('#modal').innerHTML, /적용 확인/);
+  await b.click('confirm');
+  assert.deepEqual(b.calls.at(-2), { action: 'intervals', minutes: 60 });
+  assert.equal(b.agents[1].monitor.external_confirmed, true);
+});
+test('automation stale draft cannot override an intervening edit after refresh', async () => {
+  const b = await board();
+  b.input('minutes-duet', 'minutes', 15, 'duet');
+  b.agents[1].monitor.interval_minutes = 240;
+  await b.click('refresh');
+  await assert.rejects(b.click('save', { role: 'duet' }), /설정이 변경/);
+  assert.equal(
+    b.calls.every((c) => c.action === 'overview'),
+    true,
+  );
+});
+test('role landing, refresh and automatic timers never record a check. Scheduling is opt-in for one call only', async () => {
+  const b = await board('pickle');
+  await b.click('refresh');
+  assert.deepEqual(b.calls, []);
+  assert.equal(b.poll, undefined);
+  assert.doesNotMatch(b.html(), /반복 지침 복사|통합 업무 목록/);
+  await b.click('check');
+  assert.deepEqual(b.calls.at(-1), { action: 'check', scheduled: false });
+  assert.match(b.html(), /&lt;지침&gt;/);
+  b.input('scheduled', 'scheduled', true);
+  await b.click('check');
+  assert.deepEqual(b.calls.at(-1), { action: 'check', scheduled: true });
+  assert.equal(b.node('#ac-scheduled').checked, false);
+  await b.click('check');
+  assert.equal(b.calls.at(-1).scheduled, false);
+  b.returnedRole = 'dots';
+  await b.click('check');
+  assert.match(b.html(), /조회한 역할이 다릅니다/);
+  assert.doesNotMatch(b.html(), /일반 안건/);
+});
+
+test('recent manual observations cannot fill missing scheduled windows or be replaced by a stale response', async () => {
+  const b = await board();
+  b.holdNext = true;
+  const stale = b.click('refresh');
+  const pickle = b.agents[0];
+  Object.assign(pickle.monitor, { last_check: clock - 1, next_check: clock + 3599, overdue: false });
+  pickle.activity.last_integrated = clock - 1;
+  pickle.activity.history.unshift({
+    kind: 'integrated',
+    at: clock - 1,
+    via: 'browser',
+    ready: 0,
+    scheduled: false,
+  });
+  await b.click('refresh');
+  assert.doesNotMatch(b.html(), /피클 조회 지연/);
+  assert.match(b.html(), /피클 예약 실행 표시 누락/);
+  assert.match(b.html(), /예약 표시 2\/3구간/);
+  const latest = b.html();
+  b.release();
+  await stale;
+  assert.equal(b.html(), latest);
+});

@@ -346,6 +346,25 @@ export const debateFiles = sqliteTable(
     object: text('object_key'),
     extracted: text('extracted'),
     notice: text('notice'),
+    driveUrl: text('drive_url'),
+    deliveries: text('deliveries'),
   },
   (t) => [index('ieum_debate_files').on(t.owner,t.debate,t.id)],
+);
+
+// Successful role reads only. No task content, authentication material or network identifiers.
+export const automationChecks = sqliteTable(
+  'ieum_checkin',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    owner: text('owner').notNull(),
+    role: text('role').notNull(),
+    at: integer('at').notNull(),
+    kind: text('kind').notNull(),
+    via: text('via').notNull(),
+    scheduled: integer('scheduled').notNull(),
+    ready: integer('ready').notNull(),
+    revision: text('revision').notNull(),
+  },
+  (t) => [index('ieum_checkin_series').on(t.owner, t.role, t.kind, t.id)],
 );

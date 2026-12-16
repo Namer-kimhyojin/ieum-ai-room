@@ -12,7 +12,7 @@ const endpoint = compileFunction(
     '\n' +
     source('oauth.js') +
     '\n' +
-    ['workflow.js', 'extract.js', 'files.js', 'drive.js'].map(source).join('\n') +
+    ['workflow.js', 'extract.js', 'files.js', 'debate-files.js', 'drive.js'].map(source).join('\n') +
     '\nreturn {driveEndpoint,Issue,oauthIssuer};',
   ['claudeDocument', 'fetch'],
 );
@@ -73,6 +73,7 @@ function fixture(t) {
         if (state.duringAuth) await state.duringAuth();
       } else {
         assert.equal(opts.body.get('refresh_token'), 'test-refresh');
+        if (state.duringRefresh) state.duringRefresh();
         if (state.expired) return Response.json({ error: 'invalid_grant' }, { status: 400 });
       }
       return Response.json({
@@ -107,7 +108,8 @@ function fixture(t) {
     }
     if (target.searchParams.get('alt') === 'media') {
       if (id === 'huge') return new Response(new Uint8Array(8 * 1024 * 1024 + 1));
-      return new Response('text');
+      if (state.duringDownload) state.duringDownload();
+      return new Response(state.download ?? 'text');
     }
     return Response.json({
       id,
@@ -116,10 +118,11 @@ function fixture(t) {
     });
   };
   const { driveEndpoint, Issue, oauthIssuer } = endpoint(JSON.parse(source('claude-client.json')), api);
-  const post = async (path, data = {}, status = 200, who = 'a', origin = oauthIssuer) => {
+  const post = async (path, data = {}, status = 200, who = 'a', origin = oauthIssuer, workspace) => {
     const url = new URL('/api/drive/' + path, oauthIssuer);
     const callback = path.startsWith('callback');
     const headers = who ? { 'oai-authenticated-user-id': who } : {};
+    if (workspace) headers['X-Ieum-Workspace'] = workspace;
     const options = callback
       ? { headers }
       : {
@@ -153,7 +156,7 @@ function fixture(t) {
     await post('configure', credentials);
     assert.equal(await post(await start(), {}, 303), 'connected');
   };
-  return { db, env, state, post, start, connect };
+  return { db, objects, env, state, post, start, connect, oauthIssuer };
 }
 
 test('Drive is owner-only, same origin, with no fallback to user-provided servers', async (t) => {
@@ -297,8 +300,295 @@ test('Drive offers upload, owner-only link instructions and existing OAuth choic
   const central = await show(true, true, { configured: true, can_configure: false });
   assert.match(central.html, /Google 계정 연결/);
   assert.doesNotMatch(central.html, /Google OAuth 최초 설정/);
+  const checking = await show(true, true, { configured: true, pending: true, processing: true });
+  assert.match(checking.html, /Google 승인 처리 중/);
+  assert.match(checking.html, /연결 상태 확인/);
+  assert.doesNotMatch(checking.html, /다시 시작|승인 요청 취소|연결 해제|인증 설정 삭제/);
+  const expired = await show(true, true, { configured: true, expired: true });
+  assert.match(expired.html, /만료되었습니다/);
+  assert.match(expired.html, /Google 계정 연결/);
   const existing = await show(true, true, { configured: true, can_configure: false, custom_client: true });
   assert.match(existing.html, /인증 설정 삭제/);
   const connected = await show(true, true, { configured: true, connected: true, custom_client: true });
   assert.doesNotMatch(connected.html, /인증 설정 삭제/);
+});
+
+test('Drive retry replaces only the selected request, never an exchange or a connected account', async (t) => {
+  const { post, start, state, oauthIssuer } = fixture(t);
+  const workspace = createHash('sha256')
+    .update('ieum-compose-v1/' + oauthIssuer + '/a')
+    .digest('hex');
+  await post('configure', credentials, 200, 'a', oauthIssuer, workspace);
+  await post('start', {}, 401, 'b', oauthIssuer, workspace);
+  const old = await start();
+  const pending = await post('status');
+  assert.ok(pending.pending && !pending.processing && !pending.expired);
+  assert.ok(pending.expires_at > Date.now() / 1000 && pending.expires_at <= Date.now() / 1000 + 600);
+  assert.doesNotMatch(JSON.stringify(pending), /accounts.google.com|state_hash|verifier|token_box/);
+  const first = { revision: pending.revision };
+  const fresh = await post('start', first);
+  const params = new URL(fresh.url).searchParams;
+  const callback = 'callback?state=' + params.get('state') + '&code=fixture';
+  state.challenge = params.get('code_challenge');
+  const current = { revision: fresh.revision };
+  assert.notDeepEqual(first, current);
+  assert.equal((await post('status')).revision, current.revision);
+  await post('start', first, 409);
+  await post('cancel', first, 409);
+  await post('cancel', current, 409, 'b');
+  assert.equal(await post(old, {}, 303), 'failed');
+  assert.equal(state.requests.length, 0);
+  state.duringAuth = async () => {
+    const processing = await post('status');
+    assert.ok(processing.processing && processing.pending);
+    assert.equal(processing.expires_at, null);
+    assert.equal(await post(callback, {}, 303), 'failed');
+    await post('start', {}, 409);
+    await post('cancel', current, 409);
+    await post('cancel', { revision: processing.revision }, 409);
+  };
+  assert.equal(await post(callback, {}, 303), 'connected');
+  assert.equal(await post(callback, {}, 303), 'failed');
+  await post('start', current, 409);
+  await post('start', {}, 409);
+  await post('cancel', current, 409);
+  await post('disconnect', current, 409);
+  await post('disconnect', {}, 409, 'a', oauthIssuer, workspace);
+  const connected = await post('status');
+  assert.ok(connected.connected && !connected.processing && !connected.pending);
+  await post('cancel', { revision: connected.revision }, 409);
+  assert.equal(state.requests.length, 1);
+  await post('disconnect', { revision: connected.revision }, 200, 'a', oauthIssuer, workspace);
+  assert.equal(state.requests.length, 2);
+});
+
+test('Drive cancel and expiry preserve the OAuth client, even after an interrupted exchange', async (t) => {
+  const { post, start, state } = fixture(t);
+  await post('configure', credentials);
+  const old = await start();
+  await post('cancel', {}, 409);
+  await post('cancel', { revision: (await post('status')).revision });
+  assert.equal(await post(old, {}, 303), 'failed');
+  const cancelled = await post('status');
+  assert.ok(cancelled.configured && cancelled.custom_client && !cancelled.pending && !cancelled.connected);
+  assert.equal(state.requests.length, 0);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const stale = await start();
+  now += 601000;
+  const expired = await post('status');
+  assert.ok(expired.expired && !expired.pending && !expired.processing);
+  assert.equal(await post(stale, {}, 303), 'failed');
+  const current = await start();
+  let retry;
+  state.duringAuth = async () => {
+    now += 91000;
+    const recovered = await post('status');
+    assert.ok(recovered.expired && !recovered.pending && !recovered.processing);
+    retry = await start();
+  };
+  assert.equal(await post(current, {}, 303), 'failed');
+  state.duringAuth = null;
+  assert.equal(await post(retry, {}, 303), 'connected');
+});
+
+test('Drive fallback keeps a validated same-tab link only in the active dialog', async (t) => {
+  const { post, oauthIssuer } = fixture(t);
+  await post('configure', credentials);
+  const storage = [],
+    actions = [];
+  const room = { id: 7, canUpload: false };
+  let html = '',
+    onExpiry,
+    manual,
+    navigated,
+    waiting;
+  const modal = { addEventListener() {}, querySelector: () => manual };
+  const location = {
+    origin: oauthIssuer,
+    assign(url) {
+      assert.match(html, /Google 로그인 열기/);
+      navigated = url;
+      throw Error('blocked ' + url);
+    },
+  };
+  const view = compileFunction(
+    readFileSync('ui/files.js', 'utf8') +
+      `
+    fileRoom=room;
+    libraryApi=async(target,data,op)=>request(op,data);
+    libraryScreen=(target,title,body)=>render(body);
+    return {panel:()=>drivePanel(room), click:op=>driveOperation(room,op), check:url=>driveAddress(url,true), pending:drivePending};
+  `,
+    [
+      'room',
+      'request',
+      'render',
+      'location',
+      'modal',
+      'window',
+      'sessionStorage',
+      'setTimeout',
+      'clearTimeout',
+      'isOwner',
+      'h',
+      'action',
+    ],
+  )(
+    room,
+    async (op, data) => {
+      actions.push(op);
+      return post(op, data);
+    },
+    (body) => {
+      html = body;
+    },
+    location,
+    modal,
+    { addEventListener() {} },
+    { setItem: (...args) => storage.push(args) },
+    (fn, delay) => {
+      onExpiry = fn;
+      waiting = delay;
+    },
+    () => {},
+    () => true,
+    (txt) => String(txt).replaceAll('&', '&amp;'),
+    (label, event, icon, cls, extra) => label + extra,
+  );
+  await view.panel();
+  await view.click('drive-start');
+  assert.ok(navigated && waiting > 0 && waiting <= 600000);
+  assert.match(html, /target="_self"/);
+  assert.match(html, /Chrome.*Safari/);
+  assert.match(html, /Google 로그인 다시 시작/);
+  assert.ok(html.includes(navigated.replaceAll('&', '&amp;')));
+  assert.deepEqual(storage, [['ieum-drive-job', '7']]);
+  assert.doesNotMatch(JSON.stringify(room), /accounts.google.com|code_challenge|state=/);
+  const good = navigated;
+  for (const bad of [
+    good.replace('accounts.google.com', 'accounts.google.com.evil.invalid'),
+    good.replace('accounts.google.com', 'user@accounts.google.com'),
+    good.replace('https:', 'http:'),
+    good.replace('auth?', 'auth/extra?'),
+    good.replace('drive.file', 'drive'),
+    good.replace(encodeURIComponent(oauthIssuer), encodeURIComponent('https://other.invalid')),
+    good + '&state=again',
+    good + '#fragment',
+    good.replace('S256', 'plain'),
+  ])
+    assert.equal(view.check(bad), '');
+  let removed = false;
+  manual = {
+    parentElement: {},
+    removeAttribute(name) {
+      removed = name === 'href';
+    },
+  };
+  onExpiry();
+  assert.ok(removed);
+  assert.match(manual.parentElement.textContent, /연결 상태/);
+  await view.panel();
+  assert.match(html, /승인 요청 취소/);
+  assert.doesNotMatch(html, /accounts.google.com|Google 로그인 열기/);
+  await view.click('drive-start');
+  assert.notEqual(navigated, good);
+  await view.click('drive-stop');
+  assert.match(html, /drive-cancel/);
+  assert.doesNotMatch(html, /drive-disconnect/);
+  await view.click('drive-cancel');
+  assert.deepEqual(actions, ['status', 'start', 'status', 'start', 'cancel', 'status']);
+  assert.match(html, /Google 계정 연결/);
+});
+
+function driveDebates(t) {
+  const fx = fixture(t);
+  const add = fx.db
+    .prepare(`INSERT INTO ieum_debate(id,owner,participants,status,version,body,request_id,updated)
+      VALUES(?,?,'["pickle","duet"]',?,1,'{}',?,1)`);
+  add.run(1, 'a', 'open', 'one');
+  add.run(2, 'a', 'paused', 'two');
+  add.run(3, 'b', 'open', 'other');
+  add.run(4, 'a', 'report', 'report');
+  add.run(5, 'a', 'final', 'done');
+  return fx;
+}
+
+test('Drive copies use the selected debate only, including when job and debate file numbers coincide', async (t) => {
+  const { db, objects, post, connect, state } = driveDebates(t);
+  await connect();
+  const input = { id: 1, drive_id: 'note', consent: true };
+  const { file: job } = await post('import', input);
+  const output = { id: 1, file_id: job.file_id, consent: true };
+  const before = state.requests.length;
+  await post('debate-import', input, 401, null);
+  await post('debate-export', output, 401, null);
+  await post('debate-import', { ...input, consent: false }, 403);
+  await post('debate-export', { ...output, consent: false }, 403);
+  await post('debate-import', { ...input, id: 3 }, 404);
+  await post('debate-import', { ...input, id: 5 }, 409);
+  await post('debate-import', { ...input, drive_id: 'https://other.invalid' }, 400);
+  await post('debate-export', output, 404);
+  assert.equal(state.requests.length, before);
+  state.download = 'DEBATE-ONLY BYTES';
+  const { file } = await post('debate-import', input);
+  assert.equal(job.file_id, file.file_id);
+  assert.equal(file.sha256, createHash('sha256').update(state.download).digest('hex'));
+  assert.equal(file.has_text, true);
+  assert.doesNotMatch(
+    JSON.stringify(file),
+    /drive_url|upload_id|object_key|DEBATE-ONLY|client_box|token_box/,
+  );
+  const saved = db.prepare('SELECT * FROM ieum_debate_file WHERE file_id=?').get(file.file_id);
+  assert.equal(saved.extracted, state.download);
+  assert.match(saved.object_key, /^debate\/files\//);
+  assert.equal(saved.drive_url, null);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM ieum_file').get().n, 1);
+  await post('debate-import', input, 409);
+  assert.equal(objects.size, 3, 'A duplicate import leaves only the job original, preview and debate file');
+  const prior = state.requests.length;
+  await post('debate-export', { ...output, id: 2 }, 404);
+  await post('debate-export', { ...output, id: 3 }, 404);
+  await post('debate-export', { ...output, id: 5 }, 409);
+  const source = objects.get(saved.object_key);
+  objects.set(
+    saved.object_key,
+    Uint8Array.from(source, () => 0),
+  );
+  await post('debate-export', output, 409);
+  objects.set(saved.object_key, source);
+  assert.equal(state.requests.length, prior);
+  await post('export', { ...output, debate: true });
+  assert.doesNotMatch(state.upload, /DEBATE-ONLY/);
+  const copy = await post('debate-export', { ...output, parents: ['x'], job_id: 1, role: 'anyone' });
+  assert.equal(copy.url, 'https://drive.google.com/file/d/copy/view');
+  assert.match(state.upload, /DEBATE-ONLY BYTES/);
+  assert.doesNotMatch(state.upload, /parents|permissions|anyone|object_key|upload_id/);
+  const { file: doc } = await post('debate-import', { ...input, id: 2, drive_id: 'doc' });
+  assert.equal(doc.name, '문서.docx');
+  await post('debate-export', { ...output, id: 2, file_id: doc.file_id });
+  await post('debate-import', { ...input, id: 4 });
+  await post('debate-import', { ...input, id: 2, drive_id: 'huge' }, 413);
+  await post('debate-import', { ...input, id: 2, drive_id: 'hostile' }, 502);
+});
+
+test('Drive debate consent cannot publish after a room closes or export a removed file', async (t) => {
+  const { db, objects, post, connect, state } = driveDebates(t);
+  await connect();
+  const input = { id: 1, drive_id: 'note', consent: true };
+  state.duringDownload = () => db.prepare("UPDATE ieum_debate SET status='stopped' WHERE id=1").run();
+  await post('debate-import', input, 409);
+  assert.equal(objects.size, 0);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM ieum_debate_file').get().n, 0);
+  state.duringDownload = null;
+  const { file } = await post('debate-import', { ...input, id: 2 });
+  state.duringRefresh = () => db.prepare('DELETE FROM ieum_debate_file WHERE file_id=?').run(file.file_id);
+  await post('debate-export', { id: 2, file_id: file.file_id, consent: true }, 409);
+  assert.equal(state.upload, undefined);
+  state.duringRefresh = null;
+  const { file: report } = await post('debate-import', { ...input, id: 4 });
+  state.duringRefresh = () => db.prepare("UPDATE ieum_debate SET status='final' WHERE id=4").run();
+  await post('debate-export', { id: 4, file_id: report.file_id, consent: true }, 409);
+  assert.equal(state.upload, undefined);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM ieum_file').get().n, 0);
 });

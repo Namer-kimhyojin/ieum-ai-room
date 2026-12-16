@@ -26,7 +26,23 @@ function driveAddress(value, login = false) {
   try {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.username || url.password || url.port) return '';
-    if (login) return url.hostname === 'accounts.google.com' && url.pathname === '/o/oauth2/v2/auth' ? url.href : '';
+    if (login) {
+      // A manual link is valid only for this deployment and the exact Drive
+      // consent request created by the server, with no extra destinations.
+      const params = url.searchParams;
+      const fixed = {
+        redirect_uri: location.origin + '/api/drive/callback', scope: 'https://www.googleapis.com/auth/drive.file',
+        response_type: 'code', code_challenge_method: 'S256', access_type: 'offline',
+        prompt: 'consent', include_granted_scopes: 'false',
+      };
+      if (url.origin !== 'https://accounts.google.com' || url.pathname !== '/o/oauth2/v2/auth' || url.hash ||
+          [...params].length !== Object.keys(fixed).length + 3 ||
+          !Object.entries(fixed).every(([k, v]) => params.get(k) === v) ||
+          !/^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(params.get('client_id') || '') ||
+          !/^[a-f0-9]{80}$/.test(params.get('state') || '') ||
+          !/^[A-Za-z0-9_-]{43}$/.test(params.get('code_challenge') || '')) return '';
+      return url.href;
+    }
     if (url.hostname === 'drive.google.com' && (
       /^\/(?:file\/d|drive\/(?:u\/\d+\/)?folders)\/[\w-]+(?:\/|$)/.test(url.pathname) ||
       (url.pathname === '/open' && /^[\w-]+$/.test(url.searchParams.get('id') || ''))
@@ -44,10 +60,13 @@ function driveAnchor(url, label) {
     : '';
 }
 function currentRoom(room) {
-  return !!room && room === fileRoom && modal.open && room.id === pick && room.role === role;
+  return !!room && room === fileRoom && modal.open && room.role === role &&
+    (room.debate ? mode === 'debate' && room.workspace === state?.compose_workspace &&
+      $('.dbf')?.dataset.room === String(room.id) : room.id === pick);
 }
 async function libraryApi(room, body, drive = '') {
   if (!currentRoom(room)) return null;
+  if (room.debate && !drive) throw Error('이 자료는 토론 자료실에서 관리하세요.');
   if (drive && !isOwner()) throw Error('관리자만 Drive를 연결할 수 있습니다.');
   const result = await api(drive ? 'drive/' + drive : 'files', body);
   return currentRoom(room) ? result : null;
@@ -61,10 +80,10 @@ function libraryStatus(message, bytes, total) {
 }
 function libraryScreen(room, title, body, main = false, note = '') {
   if (room !== fileRoom) return;
-  dialog('공동 자료실', `<section class="file-room">
-    <p class="library-job">#${room.id} · ${h(room.title)}</p>
+  dialog(room.debate ? '토론 자료실' : '공동 자료실', `<section class="file-room">
+    <p class="library-job">${room.debate?'토론 ':''}#${room.id} · ${h(room.title)}</p>
     <div class="library-toolbar"><h3>${h(title)}</h3>
-      ${main ? fileButton('새로고침', 'reload', null, 'refresh', 'flat') : fileButton('목록으로', 'list', null, null, 'flat')}
+      ${room.debate ? action('토론으로', 'close', null, 'flat') : main ? fileButton('새로고침', 'reload', null, 'refresh', 'flat') : fileButton('목록으로', 'list', null, null, 'flat')}
     </div>
     <div id="library-status" role="status" aria-live="polite">${h(note)}</div>${body}
   </section>`);
@@ -418,6 +437,14 @@ async function submitFileForm(form, data) {
   }
 }
 
+let resumeDriveDebate = null;
+async function resumeDriveSource() {
+  if (!resumeDriveDebate || !isOwner() || agentView || DEMO) return;
+  const id = resumeDriveDebate;
+  resumeDriveDebate = null;
+  try { await openDebateFromBoard(id); }
+  catch { toast('연결 후 토론 자료실을 다시 열어 주세요.'); }
+}
 function driveCallbackNotice(jobs) {
   const url = new URL(location.href);
   const notice = {
@@ -427,7 +454,13 @@ function driveCallbackNotice(jobs) {
   }[url.searchParams.get('drive')];
   if (!notice) return;
   try {
-    const target = Number(sessionStorage.getItem('ieum-drive-job'));
+    const raw = sessionStorage.getItem('ieum-drive-job');
+    const target = Number(raw);
+    const debate = /^debate:([1-9]\d*)$/.exec(raw || '');
+    if (debate) {
+      const id = Number(debate[1]);
+      if (Number.isSafeInteger(id)) resumeDriveDebate = id;
+    }
     sessionStorage.removeItem('ieum-drive-job');
     if (jobs.some((j) => j.id === target)) {
       pick = target;
@@ -436,13 +469,14 @@ function driveCallbackNotice(jobs) {
   } catch {}
   url.searchParams.delete('drive');
   history.replaceState(null, '', url.pathname + url.search + url.hash);
-  toast(notice);
+  toast(resumeDriveDebate ? notice.replace('공동 자료실', '토론 자료') : notice);
 }
 function canConfigureDrive(d) {
   return d?.can_configure && !d.custom_client && !d.configured && !d.pending && !d.connected;
 }
 // Copying this instruction never starts a transfer. No job title or file metadata is included.
 function driveChoices(room) {
+  if (room.debate) return '<p>업무와 토론에 같은 Google 계정을 사용합니다. 파일 사본은 이 토론에만 공유됩니다. 주소만 저장하려면 토론 자료에서 ‘Drive 링크 추가’를 누르세요.</p>';
   if (!isOwner() || !room.canUpload) return '';
   const request = `내 Google Drive에서 [파일 이름 또는 주소] 한 건을 찾아 줘. 후보가 여러 개면 내가 선택할 때까지 기다려 줘. 이음 플러그인의 ieum_setup으로 협업실 주소가 ${location.origin}인지 확인하고, 업무 #${room.id}의 공동 자료실에 같은 링크가 없는지 확인해 줘. 파일명과 대상 업무를 알려 주고 내가 승인한 뒤에만 ieum_files의 link로 관리자 전용(roles=[]) 주소 하나를 등록해 줘. Google 공유 권한은 바꾸지 말고 파일 본문은 복사하지 마. 도구나 권한이 없거나 주소가 다르면 중단해 줘.`;
   return `<section class="drive-simple">
@@ -458,30 +492,88 @@ function driveChoices(room) {
     ${action('링크 등록 문구 복사', 'clip', 'copy', 'light', 'data-target="drive-assist"')}</details>
   </section>`;
 }
+// Keep the one-use Google address in the active dialog only, never in
+// the room model, a copied prompt, or persistent browser storage.
+let driveLoginTimer;
+function retireDriveLogin() {
+  clearTimeout(driveLoginTimer);
+  const link = modal.querySelector('#drive-login');
+  if (!link) return;
+  link.removeAttribute('href');
+  link.parentElement.textContent = '로그인 링크 사용이 끝났습니다. 연결 상태를 확인해 주세요.';
+}
+function drivePending(d, login) {
+  if (d.processing)
+    return '<p>Google 승인을 확인하고 있습니다. 잠시 후 연결 상태를 확인하세요.</p>';
+  if (!d.pending) return d.expired ? '<p>이전 승인 요청이 만료되었습니다. 다시 연결해 주세요.</p>' : '';
+  const end = d.expires_at && new Date(d.expires_at * 1000).toLocaleTimeString('ko-KR', {
+    timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  });
+  return `
+    ${login ? `<p>자동으로 이동하지 않으면 아래 링크를 눌러 이 탭에서 계속하세요.</p>
+      <p><a id="drive-login" class="cta" href="${h(login)}" target="_self" rel="noreferrer" referrerpolicy="no-referrer">Google 로그인 열기</a></p>` : ''}
+    <p>승인 요청은 10분 동안 유효합니다.${end ? ' 한국 시간 ' + h(end) + '까지 승인해 주세요.' : ''}</p>
+    <p>앱에서 열리지 않으면 Chrome이나 Safari로 이음에 접속하세요. 같은 ChatGPT 계정으로 로그인하고 업무나 토론의 자료실에서 Google Drive를 여세요.</p>
+    <p class="file-warning">로그인을 다시 시작하면 이전 승인 요청은 무효가 됩니다. 로그인 주소는 공유하지 마세요.</p>`;
+}
 async function drivePanel(room, notice = '') {
   const d = await libraryApi(room, {}, 'status');
-  if (!d) return;
+  if (d) showDrivePanel(room, d, notice);
+}
+function showDrivePanel(room, d, notice, login = '') {
   room.drive = d;
   room.driveFiles = [];
   room.nextPage = null;
   const stateLabel = d.connected ? '연결됨' + (d.connected_at ? ' · ' + time(d.connected_at) : '')
-    : d.pending ? 'Google 승인 대기' : d.configured ? '계정 연결 전' : '인증 설정 전';
+    : d.processing ? 'Google 승인 처리 중' : d.pending ? 'Google 승인 대기' : d.configured ? '계정 연결 전' : '인증 설정 전';
   libraryScreen(room, 'Google Drive', `
-    ${!d.configured ? driveChoices(room) : ''}
+    ${!d.configured && !d.pending ? driveChoices(room) : ''}
     <div class="drive-panel"><b>Google 계정 직접 연결 · ${stateLabel}</b>
-      <p>이음에서 만들었거나 이음에 접근을 허용한 파일만 확인할 수 있습니다. 파일을 가져오거나 내보내면 별도 사본이 생깁니다.</p>
+      ${drivePending(d, login)}
+      ${room.debate && d.configured && !d.connected && !d.processing ? '<p class="file-warning">Google 로그인은 이 탭에서 열립니다. 보내지 않은 발언과 선택한 파일, 작성 중인 자료는 사라질 수 있으니 먼저 저장하세요.</p>' : ''}
+      ${!d.pending ? '<p>이음에서 만들었거나 이음에 접근을 허용한 파일만 확인할 수 있습니다. 파일을 가져오거나 내보내면 별도 사본이 생깁니다.</p>' : ''}
       ${!d.configured ? '<p>' + (canConfigureDrive(d) ? '이음에서 Drive와 사본을 주고받으려면 Google Cloud 웹 앱을 한 번 설정하세요.' : '직접 연결을 위한 서버 설정이 필요합니다.') + '</p>' : ''}
       <div class="library-actions">
         ${d.connected && room.canUpload ? fileButton('Drive 파일 보기', 'drive-list', null, 'folder', 'primary') : ''}
         ${d.configured && !d.connected && !d.pending ? fileButton('Google 계정 연결', 'drive-start', null, 'link', 'primary') : ''}
+        ${d.configured && d.pending && !d.processing && !d.connected ? fileButton('Google 로그인 다시 시작', 'drive-start', null, 'refresh', login ? 'light' : 'primary') : ''}
+        ${d.pending ? fileButton('연결 상태 확인', 'drive', null, 'refresh') : ''}
         ${canConfigureDrive(d) ? fileButton('Google OAuth 최초 설정', 'drive-setup') : ''}
-        ${d.connected || d.pending ? fileButton(d.connected ? '연결 해제' : '승인 요청 취소', 'drive-stop') : ''}
+        ${d.connected || (d.pending && !d.processing) ? fileButton(d.connected ? '연결 해제' : '승인 요청 취소', 'drive-stop') : ''}
         ${d.custom_client && !d.connected && !d.pending ? fileButton('인증 설정 삭제', 'drive-remove') : ''}
       </div>
     </div>
     ${d.connected ? '<p>자료실의 파일에서 ‘Drive로 복사’를 누르면 내 드라이브에 새 비공개 사본을 만듭니다.</p>' : ''}
-    ${d.configured ? driveChoices(room) : ''}
+    ${d.configured || d.pending ? driveChoices(room) : ''}
     `, false, notice);
+  if (login) {
+    clearTimeout(driveLoginTimer);
+    driveLoginTimer = setTimeout(retireDriveLogin, Math.min(600000, Math.max(0, d.expires_at * 1000 - Date.now())));
+    modal.addEventListener('close', retireDriveLogin, { once: true });
+    window.addEventListener('pagehide', retireDriveLogin, { once: true });
+  }
+}
+async function startDriveLogin(room) {
+  const current = room.drive;
+  if (!current?.configured || current.connected || current.processing) return drivePanel(room);
+  let reply;
+  try {
+    reply = await libraryApi(room, { revision: current.revision }, 'start');
+  } catch {
+    return drivePanel(room, '승인 요청을 시작하지 못했습니다. 현재 연결 상태를 확인해 주세요.');
+  }
+  if (!reply) return;
+  const login = driveAddress(reply.url, true);
+  if (!login || !Number.isSafeInteger(reply.expires_at) || !reply.revision)
+    return drivePanel(room, 'Google 로그인 주소를 확인할 수 없습니다. 새로고침 후 다시 시도하세요.');
+  showDrivePanel(room, {
+    ...current, pending: true, processing: false, expired: false,
+    expires_at: reply.expires_at, revision: reply.revision,
+  }, '', login);
+  try { sessionStorage.setItem('ieum-drive-job', (room.debate?'debate:':'') + String(room.id)); } catch {}
+  // Render the manual fallback first. Some embedded browsers refuse the
+  // navigation silently. Never display an exception containing the login URL.
+  try { location.assign(login); } catch {}
 }
 function driveSetup(room) {
   if (!canConfigureDrive(room.drive)) throw Error('Google Drive 설정 상태를 확인하세요.');
@@ -546,21 +638,24 @@ async function driveOperation(room, op, id, item) {
   switch (op) {
     case 'drive': return drivePanel(room);
     case 'drive-setup': return driveSetup(room);
-    case 'drive-start': {
-      const reply = await libraryApi(room, {}, 'start');
-      if (!reply) return;
-      const login = driveAddress(reply.url, true);
-      if (!login) throw Error('Google 로그인 주소를 확인할 수 없습니다.');
-      try { sessionStorage.setItem('ieum-drive-job', String(room.id)); } catch {}
-      location.assign(login);
-      return;
-    }
+    case 'drive-start': return startDriveLogin(room);
     case 'drive-stop':
-      return confirmDrive(room, room.drive.connected ? '연결 해제' : '승인 요청 취소',
-        '이 계정의 모든 업무에서 Drive 연결과 진행 중인 승인을 종료합니다. 만들어 둔 파일과 공유 링크는 유지됩니다.', 'drive-disconnect');
+      if (room.drive?.connected)
+        return confirmDrive(room, '연결 해제', '이 계정의 모든 업무와 토론에서 Drive 연결을 종료합니다. 만들어 둔 파일과 공유 링크는 유지됩니다.', 'drive-disconnect');
+      if (!room.drive?.pending || room.drive.processing) return drivePanel(room);
+      return confirmDrive(room, '승인 요청 취소', '이번 Google 로그인 요청만 취소합니다. 저장한 인증 설정은 유지됩니다.', 'drive-cancel');
+    case 'drive-cancel':
     case 'drive-disconnect': {
-      const reply = await libraryApi(room, {}, 'disconnect');
-      if (reply) await drivePanel(room, reply.revoked ? 'Google Drive 연결을 해제했습니다.' : '이음에서 연결을 해제했습니다. Google 계정에서도 접근 권한을 확인하세요.');
+      const cancel = op === 'drive-cancel';
+      if (!room.drive?.revision || (cancel ? !room.drive.pending || room.drive.processing : !room.drive.connected))
+        return drivePanel(room);
+      let reply;
+      try {
+        reply = await libraryApi(room, { revision: room.drive.revision }, cancel ? 'cancel' : 'disconnect');
+      } catch {
+        return drivePanel(room, '현재 연결 상태를 확인해 주세요.');
+      }
+      if (reply) await drivePanel(room, cancel ? '승인 요청을 취소했습니다.' : reply.revoked ? 'Google Drive 연결을 해제했습니다.' : '이음에서 연결을 해제했습니다. Google 계정에서도 접근 권한을 확인하세요.');
       return;
     }
     case 'drive-remove':
@@ -573,6 +668,25 @@ async function driveOperation(room, op, id, item) {
     case 'drive-import': {
       const entry = room.driveFiles?.[id];
       if (!entry || !room.canUpload) throw Error('파일과 등록 권한을 확인하세요.');
+      if (room.debate) {
+        if (op === 'import') {
+          const participants = room.roles.map(k => names[k]).join(' · ');
+          return confirmDrive(room,'참여자 모두에게 공유',
+            '‘' + entry.name + '’ 사본을 토론 #' + room.id + '에 등록합니다. ' + participants +
+            ' 모두 파일을 읽고 내려받을 수 있습니다. Google 원본의 접근 권한은 바뀌지 않습니다.','drive-import',id);
+        }
+        const result = await libraryApi(room,{id:room.id, drive_id:entry.id, consent:true},'debate-import');
+        if (result) {
+          modal.close();
+          try {
+            await room.refresh();
+            toast('선택한 사본을 토론 참여자에게 공유했습니다.');
+          } catch {
+            toast('사본은 공유됐습니다. 다시 가져오지 말고 토론 자료 목록을 새로고침하세요.');
+          }
+        }
+        return;
+      }
       if (op === 'import')
         return confirmDrive(room, '관리자 전용으로 가져오기', entry.name + ' 파일을 이 업무의 원본 자료로 복사합니다. 저장 후 공유 대상을 지정할 수 있습니다.', 'drive-import', id);
       const data = await libraryApi(room, { id: room.id, drive_id: entry.id }, 'import');
@@ -586,15 +700,35 @@ async function driveOperation(room, op, id, item) {
         const d = await libraryApi(room, {}, 'status');
         if (!d) return;
         if (!d.connected) return drivePanel(room, '파일을 복사하려면 먼저 Google Drive를 연결하세요.');
-        return confirmDrive(room, 'Drive로 복사', item.name + ' 파일의 버전 ' + item.version + '을 내 드라이브 최상위에 비공개 사본으로 저장합니다. 기존 파일은 유지됩니다.', 'drive-export', id);
+        return confirmDrive(room, 'Drive로 복사', item.name + (room.debate ? ' 파일을' : ' 파일의 버전 ' + item.version + '을') + ' 내 드라이브 최상위에 비공개 사본으로 저장합니다. 기존 파일은 유지됩니다.', 'drive-export', id);
       }
-      const result = await libraryApi(room, { file_id: id }, 'export');
+      const result = room.debate
+        ? await libraryApi(room,{id:room.id, file_id:id, consent:true},'debate-export')
+        : await libraryApi(room, { file_id: id }, 'export');
       if (result) libraryScreen(room, '비공개 사본을 만들었습니다', '<p>' + h(result.name) + '</p>' + driveAnchor(result.url, 'Drive에서 열기'));
       return;
     }
   }
 }
 
+// Drive identity and consent are shared. Storage and sharing scopes stay separate.
+async function openDebateDrive(d, refresh, file) {
+  if (DEMO || agentView || !isOwner() || mode!=='debate' || !state?.compose_workspace ||
+      $('.dbf')?.dataset.room!==String(d.id)) return;
+  const room=fileRoom={debate:true,id:d.id,title:d.title,role,workspace:state.compose_workspace,
+    roles:d.participants,files:d.files || [],refresh,busy:true,
+    canUpload:['open','paused','report'].includes(d.status) && (d.files||[]).length<20};
+  libraryScreen(room,'Google Drive','',false,'연결 상태를 확인하고 있습니다.');
+  try {
+    if (file) await driveOperation(room,'export',file.file_id,file);
+    else await drivePanel(room);
+  } catch(e) {
+    if (currentRoom(room)) {
+      libraryStatus('');
+      error(e.message);
+    }
+  } finally { room.busy=false; }
+}
 async function handleFileAction(button) {
   if (DEMO || !role) return;
   const op = button.dataset.value;
@@ -610,6 +744,10 @@ async function handleFileAction(button) {
   if (modal.open) error('');
   room.busy = true;
   try {
+    if (room.debate) {
+      if (op === 'list') return modal.close();
+      return await driveOperation(room, op, id, item);
+    }
     switch (op) {
       case 'open':
       case 'locate-file':

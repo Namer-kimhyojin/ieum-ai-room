@@ -178,10 +178,10 @@ function recurringPrompt(role, minutes) {
     pickle:
       '승인된 전용 브라우저에서 ' +
       oauthIssuer +
-      '/agent 를 열고 피클 역할과 최신 지침을 확인한 뒤 ‘다음 업무’를 누르세요.',
-    duet: '이음 Claude 커넥터에서 ieum_status로 duet과 최신 skill을 확인한 뒤 ieum_next를 호출하세요.',
-    muse: '‘이음 뮤즈 업무’에서 ieum_status로 muse, trial=false와 최신 skill을 확인한 뒤 ieum_next를 호출하세요. 이번 문안의 사용자 승인이 없으면 제출하지 마세요.',
-    dots: '이음 계정 연결에서 ieum_next_dots를 호출해 dots 역할과 최신 skill을 확인하세요.',
+      '/agent#automation 을 열고 피클 역할을 확인하세요. 실제 예약 실행일 때만 예약 실행으로 표시하고 ‘통합 조회’를 누르세요. 자동 협업은 업무함의 ‘다음 업무’, 토론은 토론방에서 번호와 현재 차례를 확인하세요.',
+    duet: '이음 Claude 커넥터에서 ieum_checkin으로 duet과 최신 skill을 확인하세요. 업무는 ieum_next, 토론은 ieum_debate의 next로 확인하세요.',
+    muse: '‘이음 뮤즈 업무’에서 ieum_status로 muse, trial=false를 확인하고 ieum_checkin의 최신 skill을 따르세요. 업무는 ieum_next, 토론은 ieum_debate의 next로 확인하세요. 이번 문안의 사용자 승인이 없으면 제출하지 마세요.',
+    dots: '이음 계정 연결에서 ieum_checkin_dots로 dots와 최신 skill을 확인하세요. 업무는 ieum_next_dots, 토론은 ieum_debate_dots의 next로 확인하세요.',
   }[role];
   return (
     '이 앱이 반복 실행과 해당 연결을 지원하면 이음 ' +
@@ -190,7 +190,9 @@ function recurringPrompt(role, minutes) {
     (minutes === 1440 ? '하루에 한 번' : minutes + '분마다') +
     ' 예약하세요. 한국 시간(Asia/Seoul)을 사용하세요. 기존 일정은 중복 등록하거나 변경하지 마세요. 실제 등록 여부와 다음 실행 시각을 알려 주세요. 지원하지 않으면 이유만 알려 주세요.\n\n매번 ' +
     connection +
-    ' 역할이 다르거나 재인증이 필요하면 중단하세요. 새 건을 등록하지 마세요. 자기 차례 한 건만 처리하고 원문, 담당 지침, 수정 의견을 대조하세요. 지연·중단 등 알릴 변화가 없고 처리할 업무도 없으면 조용히 종료하세요. ' +
+    (role === 'pickle' ? '' : ' 통합 조회에서 실제 예약 실행일 때만 scheduled=true를 보내세요. 수동 실행은 생략하세요.') +
+    ' 승인받은 업무 범위 안에서 자료 확인과 자신의 발언을 진행하고 같은 동의를 다시 요청하지 마세요. 조회 전용 ieum_read(닷츠 계정은 ieum_read_dots)가 있으면 우선 사용하세요. 토론은 첨부의 read_args를 따라 자료를 먼저 확인하고, 피클 진행 차례에는 쟁점과 근거를 정리해 필요한 참여자에게만 질문하세요. 사용자만 결정할 사항은 권고안과 함께 한 번에 피클에게 모으세요. 외부 앱의 확인과 뮤즈 문안 승인은 그대로 지키세요.' +
+    ' 역할이 다르거나 재인증이 필요하면 중단하세요. 새 건을 등록하지 마세요. 일반 업무는 사용자가 이음에서 요청한 피클 취합 외에는 예약에서 제외하세요. 토론은 초대된 방에서 본인 차례에만 발언하거나 보고하세요. 문서 제작 단계는 별도 지시가 있을 때만 조회하세요. 두 목록에서 가장 오래 기다린 자기 차례 한 건만 처리하고 원문, 담당 지침, 수정 의견을 대조하세요. 지연·중단 등 알릴 변화가 없고 처리할 업무도 없으면 조용히 종료하세요. ' +
     (role === 'pickle'
       ? '조회 지연이나 중단으로 결정이 필요하면 같은 사유를 반복하지 말고 이음과 피클에서만 알리세요. 최종 보고는 저장 후 다시 조회해 일치할 때만 이 피클 대화에 번호와 전문을 한 번 전하세요. 사용자 확인까지 임의로 종료하지 마세요.'
       : '결과는 이음에만 한 번 저장하세요. 별도 알림은 보내지 마세요.') +
@@ -202,6 +204,7 @@ function monitorFor(role, row, now) {
   const next = interval ? Math.max(row.configured_at || 0, row.last_check || 0) + 60 * interval : null;
   return {
     interval_minutes: interval,
+    configured_at: row?.configured_at ?? null,
     external_confirmed: !!row?.external_confirmed,
     last_check: row?.last_check ?? null,
     next_check: next,

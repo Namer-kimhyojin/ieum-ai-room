@@ -55,6 +55,8 @@ function roleTools(role, workOAuth = false) {
   const primary = role === 'pickle';
   const muse = role === 'muse';
   const defs = [
+    checkinTool(),
+    collaborationReadTool(),
     debateTool(role),
     projectTool(),
     fileTool(role),
@@ -177,6 +179,7 @@ async function nextFor(db, user) {
   result.skill = roleSkills[user.role];
   try {
     await recordCheck(db, user);
+    await legacyHistory(db, user, 'job', result.job);
     if (user.role === 'pickle') {
       const overdue = await overdueChecks(db, user.owner);
       if (overdue.length) result.overdue = overdue;
@@ -205,6 +208,8 @@ async function roleOperation(db, user, name, args, env) {
     400,
     '도구 입력 항목을 확인하세요.',
   );
+  if (name === 'ieum_read') return collaborationRead(env,user,args);
+  if (name === 'ieum_checkin') return automationCheck(db,user,args);
   if (name === 'ieum_debate') return debateAction(env,user,args);
   if (name === 'ieum_project') return projectAction(env,user,'step',args);
   if (name === 'ieum_files') return libraryAction(env, user, args);
@@ -214,6 +219,7 @@ async function roleOperation(db, user, name, args, env) {
       role,
       channel: user.channel,
       connected: true,
+      debate: { tool: 'ieum_debate', read_tool:'ieum_read', actions: roleTools(role, user.oauth === true).find(t=>t.name==='ieum_debate').inputSchema.properties.action.enum },
       ...(role === 'muse'
         ? { manual_submission: canSubmitMuseDraft(user) ? 'reviewed_only' : 'read_only' }
         : {}),

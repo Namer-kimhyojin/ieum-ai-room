@@ -1,0 +1,612 @@
+// Server observations and the owner's app-confirmation checklist are distinct.
+const automationCenter = (() => {
+  const status = {
+    ready: '처리 대기',
+    waiting: '순서 대기',
+    blocked: '진행 불가',
+    paused: '일시정지',
+    finalize: '피클 보고 대기',
+    review: '사용자 확인',
+    followup: '후속 업무 연결',
+    closed: '완료',
+    stopped: '중단',
+    final: '보고 완료',
+  };
+  const kind = { manual: '일반 업무', parallel: '병렬 협업', sequential: '순차 협업', debate: '토론' };
+  const channel = { browser: '브라우저', mcp: 'MCP', account: '계정 MCP', oauth: 'OAuth' };
+  const checks = { integrated: '통합', job: '업무', debate: '토론' };
+  const filters = {
+    all: '전체',
+    action: '처리할 일',
+    report: '피클 보고',
+    follow: '확인·후속',
+    delay: '지연·중단',
+    done: '종료',
+  };
+  const drafts = new Map();
+  let snapshot,
+    identity,
+    timerId,
+    busy,
+    scheduled,
+    batch,
+    category,
+    type,
+    query,
+    actor,
+    limit,
+    issue,
+    receipt,
+    confirmation;
+  let generation = 0;
+  const workspace = () => role + '/' + (state?.compose_workspace || '');
+  const live = () => mode === 'automation' && role && workspace() === identity;
+  const name = (k) => (labels.includes(k) || k === 'owner' ? names[k] : '');
+  const stamp = (t) => (t ? time(t) : '기록 없음');
+  const frequency = (n) => monitorIntervals.get(n) || '미설정';
+  const signature = (m) => m.interval_minutes + ':' + !!m.external_confirmed;
+  const command = (text, value, symbol = '', style = 'light', extra = '') =>
+    action(text, 'automation-op', symbol, style, `data-value="${value}" ${extra}`);
+  const panel = (k) => snapshot?.agents?.find((a) => a.role === k);
+  const periodOptions = (value) =>
+    [...monitorIntervals]
+      .map(([n, text]) => `<option value="${n}" ${n === value ? 'selected' : ''}>${h(text)}</option>`)
+      .join('');
+  const roleText = (arr) =>
+    arr
+      .map((v) => name(v.role || v))
+      .filter(Boolean)
+      .join(' · ');
+  const missed = (m) =>
+    m.interval_minutes && m.next_check && snapshot.now >= m.next_check
+      ? Math.floor((snapshot.now - m.next_check) / (60 * m.interval_minutes)) + 1
+      : 0;
+  function duration(seconds) {
+    const min = Math.floor(seconds / 60);
+    if (min < 1) return '1분 미만';
+    const days = Math.floor(min / 1440),
+      hours = Math.floor(min / 60) % 24;
+    return [days && days + '일', hours && hours + '시간', min % 60 && (min % 60) + '분']
+      .filter(Boolean)
+      .join(' ');
+  }
+  function reset() {
+    generation++;
+    clearTimeout(timerId);
+    drafts.clear();
+    expanded.clear();
+    snapshot = identity = batch = receipt = confirmation = null;
+    busy = scheduled = false;
+    category = type = actor = 'all';
+    query = issue = '';
+    limit = 12;
+  }
+  function ensure() {
+    if (identity !== workspace()) {
+      reset();
+      identity = workspace();
+    }
+  }
+  function matches(i, key) {
+    switch (key) {
+      case 'action':
+        return (
+          (['ready', 'finalize', 'review'].includes(i.status) || i.retry_due) &&
+          (isOwner() || i.actors.includes(role))
+        );
+      case 'report':
+        return i.status === 'finalize';
+      case 'follow':
+        return ['followup', 'review'].includes(i.status) || !!i.parent_id || !!i.followup_id || !!i.job_id;
+      case 'delay':
+        return i.stalled || ['blocked', 'paused', 'stopped'].includes(i.status);
+      case 'done':
+        return ['closed', 'final', 'stopped'].includes(i.status);
+      default:
+        return true;
+    }
+  }
+  const metric = (label, count, caption, value, warn = false) =>
+    command(
+      `<span>${label}</span><strong>${h(count)}</strong><small>${h(caption)}</small>`,
+      value,
+      '',
+      'ac-metric' + (warn ? ' ac-warn' : ''),
+    );
+  function summary() {
+    const { agents, items } = snapshot;
+    const planned = agents.filter((a) => a.monitor.interval_minutes);
+    const late = planned.filter((a) => a.monitor.overdue);
+    const gaps = late.reduce((n, a) => n + missed(a.monitor), 0);
+    const next = planned
+      .filter((a) => a.monitor.next_check && !a.monitor.overdue)
+      .sort((a, b) => a.monitor.next_check - b.monitor.next_check)[0];
+    const unconfirmed = planned.filter((a) => !a.monitor.external_confirmed);
+    const missing = planned.filter((a) => a.activity?.cadence?.total > a.activity?.cadence?.matched);
+    const attention = items.filter((i) => matches(i, 'delay')).length;
+    return `<div class="ac-metrics">
+      ${metric('목표 주기 설정', planned.length + ' / ' + agents.length, unconfirmed.length ? '앱 예약 미확인 ' + unconfirmed.length + '명' : planned.length ? '앱 예약 직접 확인함' : '비서별로 주기를 선택하세요.', 'agents')}
+      ${metric('조회 지연', late.length + '명', late.length ? '목표 시각 ' + gaps + '회 경과' : next ? '다음 ' + name(next.role) + ' · ' + stamp(next.monitor.next_check) : '다음 점검 목표 없음', late.length ? 'late' : 'agents', !!late.length)}
+      ${metric('피클 보고 대기', items.filter((i) => matches(i, 'report')).length + '건', '업무·토론 보고 모아보기', 'reports')}
+      ${metric('지연·중단 항목', attention + '건', '진행 불가·일시정지 포함', 'problems', !!attention)}
+    </div>
+    ${
+      late.length
+        ? `<div class="ac-warning" role="status">${icon('time')}<div><strong>${roleText(late)} 조회 지연</strong>
+       <div>예정 시각이 지났습니다. 앱의 예약과 연결을 확인하세요. 경과 횟수는 이음의 목표 주기로 계산합니다.</div></div></div>`
+        : ''
+    }
+    ${
+      missing.length
+        ? `<div class="ac-warning">${icon('time')}<div><strong>${roleText(missing)} 예약 실행 표시 누락</strong>
+      <div>최근 점검 구간 중 예약으로 표시된 통합 조회가 없는 구간이 있습니다. ‘설정·기록’에서 직접 조회와 구분해 확인하세요.</div></div></div>`
+        : ''
+    }`;
+  }
+  function history(a) {
+    const records = a.activity?.history || [];
+    const cadence = a.activity?.cadence;
+    return `<div class="ac-evidence"><h3>최근 조회 기록</h3>
+      <dl class="ac-log">
+      ${Object.entries(checks)
+        .map(([key, label]) => `<div><dt>${label}</dt><dd>${stamp(a.activity?.['last_' + key])}</dd></div>`)
+        .join('')}
+      </dl>
+      ${cadence?.total ? `<div class="ac-helper">최근 ${h(cadence.total)}개 점검 구간 중 ${h(cadence.matched)}개에서 예약 표시 통합 조회를 확인했습니다. <small>${stamp(cadence.started_at)}부터 종료된 구간 기준</small></div>` : ''}
+      ${
+        records.length
+          ? `<ol class="ac-history">${records
+              .map((r, index) => {
+                const earlier = records[index + 1],
+                  elapsed = earlier ? r.at - earlier.at : null;
+                return `<li><div><time>${stamp(r.at)}</time> <b>${h(checks[r.kind])} 조회</b>
+        <span>${h(channel[r.via])}${r.scheduled ? ' · 예약 실행 표시' : ''}</span></div>
+        <small>${elapsed !== null ? '직전 조회와 ' + duration(elapsed) + ' 간격 · ' : ''}${Number.isInteger(r.ready) ? '처리 대기 ' + r.ready + '건' : ''}${r.revision ? ' · 지침 ' + h(r.revision) : ''}</small></li>`;
+              })
+              .join('')}</ol>`
+          : '<p>서버에 기록된 조회가 없습니다.</p>'
+      }
+      <small>조회 시각은 이음이 기록합니다. 예약 실행 표시는 비서가 요청할 때 선택한 값입니다. 종류별 최근 24건까지 표시합니다.</small></div>`;
+  }
+  function settings(a) {
+    const k = a.role,
+      m = a.monitor,
+      d = drafts.get(k) || m;
+    const changed = d.interval_minutes !== m.interval_minutes;
+    const conflict = d.base && d.base !== signature(m);
+    return `<div class="ac-settings ac-stack">
+      <h3>${name(k)} 점검 설정</h3>
+      <label class="ac-between">목표 주기 <select id="ac-minutes-${k}" data-ac="minutes" data-role="${k}">${periodOptions(d.interval_minutes)}</select></label>
+      <label class="ac-check"><input id="ac-confirmed-${k}" type="checkbox" data-ac="verified" data-role="${k}"
+        ${d.external_confirmed ? 'checked' : ''} ${!d.interval_minutes ? 'disabled' : ''}>앱 예약 목록에서 이 주기를 직접 확인했습니다.</label>
+      <div id="ac-hint-${k}" class="ac-helper" ${changed ? '' : 'hidden'}>설정을 저장한 뒤 새 지침을 복사하세요. ‘끔’으로 바꿔도 앱 예약은 유지됩니다.</div>
+      ${conflict ? `<div class="ac-warning">다른 화면에서 설정이 변경되었습니다. 저장된 값을 확인한 뒤 다시 적용하세요.</div>` : ''}
+      <div class="ac-line">${command('설정 저장', 'save', 'check', 'primary', `data-role="${k}"`)}
+        ${command('저장값으로 되돌리기', 'undo', '', 'flat', `data-role="${k}" id="ac-undo-${k}" ${drafts.has(k) ? '' : 'hidden'}`)}</div>
+      <small>앱 예약의 등록, 변경, 취소는 해당 앱에서 진행하세요.</small>
+    </div>`;
+  }
+  function agent(a) {
+    const k = a.role,
+      m = a.monitor,
+      enabled = m.interval_minutes > 0;
+    const pending = drafts.get(k);
+    const warning = connectionWarning(a);
+    const cadence = a.activity?.cadence;
+    const copyId = 'ac-prompt-' + k;
+    const observed = !!m.last_check && m.last_check >= (m.configured_at || 0);
+    const badge = m.overdue
+      ? '조회 지연'
+      : !enabled
+        ? '점검 끔'
+        : !observed
+          ? '첫 조회 대기'
+          : '목표 내 조회';
+    const copy =
+      enabled && m.prompt
+        ? `<span id="ac-copy-${k}" ${pending && pending.interval_minutes !== m.interval_minutes ? 'hidden' : ''}>
+       ${action('반복 지침 복사', 'clip', 'copy', 'light', `data-target="${copyId}"`)}</span>`
+        : '';
+    return `<article class="ac-agent" id="ac-agent-${k}" tabindex="-1">
+      <div class="ac-agent-row">
+        <div class="ac-identity">${avatar(k)}<div><b>${name(k)}</b><span class="ac-badge ${m.overdue ? 'ac-bad' : enabled && observed ? 'ac-good' : ''}">${badge}</span></div></div>
+        <div class="ac-cell"><small>목표 주기</small><b>${frequency(m.interval_minutes)}</b><span>${!enabled ? '목표 미설정' : m.external_confirmed ? '앱 예약 직접 확인함' : '앱 예약 미확인'}</span></div>
+        <div class="ac-cell"><small>최근 통합 조회</small><b>${stamp(a.activity?.last_integrated)}</b><span>최근 점검 · ${stamp(m.last_check)}</span>
+        ${cadence?.total ? `<span class="${cadence.matched < cadence.total ? 'ac-gap' : ''}">예약 표시 ${h(cadence.matched)}/${h(cadence.total)}구간</span>` : ''}</div>
+        <div class="ac-cell ${m.overdue ? 'ac-late' : ''}"><small>다음 점검 목표</small><b>${enabled ? stamp(m.next_check) : '—'}</b><span>${m.overdue ? '목표 ' + missed(m) + '회 경과' : m.next_check ? duration(m.next_check - snapshot.now) + ' 후' : '주기를 먼저 정하세요.'}</span></div>
+        <div class="ac-line ac-agent-buttons">${copy}
+        ${command('설정·기록', 'toggle', '', 'light', `data-role="${k}" aria-controls="ac-detail-${k}" aria-expanded="false"`)}</div>
+      </div>
+      ${warning ? `<div class="ac-link-warning">${h(warning)} ${action('연결 관리', 'agents', 'link', 'flat')}</div>` : ''}
+      ${copy ? `<div class="ac-command" id="${copyId}" hidden>${h(m.prompt)}</div>` : ''}
+      <div id="ac-detail-${k}" class="ac-detail" hidden>${settings(a)}${history(a)}</div>
+    </article>`;
+  }
+  function monitors() {
+    return `<section class="ac-card" id="ac-agents" tabindex="-1">
+      <div class="ac-between ac-padding">
+       <div><h2>비서별 정기 점검</h2><p>목표 주기를 저장하고 반복 지침을 각 앱에 보내세요. 앱에서 실제 예약을 확인한 후 표시하세요.</p></div>
+       <div class="ac-line"><select data-ac="batch" id="ac-batch" aria-label="공통 목표 주기">
+        <option value="" ${batch == null ? 'selected' : ''}>공통 주기 선택</option>${periodOptions(batch)}</select>${command('모두 적용', 'intervals')}</div>
+      </div>
+      ${snapshot.agents
+        .filter((a) => labels.includes(a.role))
+        .map(agent)
+        .join('')}
+      <p class="ac-foot">최근 점검은 업무·통합 조회를 포함합니다. 예약 표시는 비서가 예약 실행으로 표시한 통합 조회만 집계합니다. 실제 예약은 해당 앱에서 확인하세요.</p>
+    </section>`;
+  }
+
+  function item(i) {
+    const identifier = (i.type === 'debate' ? '토론' : '업무') + ' #' + i.id;
+    const linked = [
+      i.parent_id && '원 업무 #' + i.parent_id,
+      i.followup_id && '후속 업무 #' + i.followup_id,
+      i.job_id && '연결 업무 #' + i.job_id,
+    ].filter(Boolean);
+    const signals = [
+      i.stalled && '진행 지연',
+      i.requires_approval && '뮤즈 승인 필요',
+      i.explicit_instruction && '직접 지시 필요',
+      i.retry_at && (i.retry_due ? '재시도 가능' : '재시도 ' + stamp(i.retry_at)),
+      i.due_at && '목표 ' + stamp(i.due_at),
+      ...linked,
+    ].filter(Boolean);
+    return command(
+      `<span class="ac-work">
+        <small>${h(identifier)} · ${h(kind[i.kind])}${i.automatic ? ' · 자동 협업' : ''}</small>
+        <strong>${h(i.title)}</strong>
+        ${signals.length ? `<span>${h(signals.join(' · '))}</span>` : ''}</span>
+      <span class="ac-actors">
+       <b>${roleText(i.actors)}</b><time>기록 ${stamp(i.updated)}</time>
+      </span>
+      <span class="ac-badge ${matches(i, 'delay') ? 'ac-bad' : matches(i, 'action') ? 'ac-current' : ''}">${h(status[i.status] || i.status)}</span>
+      ${icon('send')}`,
+      'open',
+      '',
+      'ac-item',
+      `data-id="${h(i.id)}" data-type="${h(i.type)}"`,
+    );
+  }
+  function results() {
+    const search = query.trim().toLocaleLowerCase();
+    const base = snapshot.items.filter(
+      (i) =>
+        (type === 'all' || type === i.type) &&
+        (actor === 'all' || i.actors.includes(actor)) &&
+        (!search || i.title.toLocaleLowerCase().includes(search) || ('#' + i.id).includes(search)),
+    );
+    const items = base.filter((i) => matches(i, category));
+    return `<div class="ac-line ac-tabs" aria-label="상태별 목록">
+      ${Object.entries(filters)
+        .map(([key, title]) =>
+          command(
+            `${title} <span>${base.filter((i) => matches(i, key)).length}</span>`,
+            'filter',
+            '',
+            'flat',
+            `data-filter="${key}" aria-pressed="${category === key}"`,
+          ),
+        )
+        .join('')}</div>
+      <div class="ac-rows">
+      ${
+        items.length
+          ? items.slice(0, limit).map(item).join('')
+          : `<div class="ac-empty">${snapshot.items.length ? '조건에 맞는 항목이 없습니다.' : '현재 표시할 업무와 토론이 없습니다.'}
+        ${snapshot.items.length ? command('필터 초기화', 'clear', 'refresh', 'flat') : ''}</div>`
+      }
+      ${items.length > limit ? `<div class="ac-more">${command('더 보기 (' + limit + ' / ' + items.length + ')', 'more', 'plus')}</div>` : ''}</div>`;
+  }
+  function queue() {
+    return `<section class="ac-card" id="ac-queue" tabindex="-1">
+      <div class="ac-between ac-padding">
+       <div><h2>통합 업무 목록</h2>
+       ${snapshot.truncated ? '<p>업무와 토론을 각각 최대 200건까지 표시합니다. 집계에는 표시된 항목만 포함됩니다.</p>' : ''}</div>
+       <div class="ac-line ac-tools">
+        <label class="ac-search">${icon('search')}<input type="search" data-ac="query" id="ac-query" placeholder="제목 또는 번호" aria-label="제목 또는 번호 검색" value="${h(query)}"></label>
+        <select data-ac="type" id="ac-type" aria-label="종류">
+        ${Object.entries({ all: '전체 종류', job: '업무', debate: '토론' })
+          .map(([k, v]) => `<option value="${k}" ${k === type ? 'selected' : ''}>${v}</option>`)
+          .join('')}</select>
+        <select data-ac="actor" id="ac-actor" aria-label="현재 담당">
+        ${['all', 'owner', ...labels].map((k) => `<option value="${k}" ${k === actor ? 'selected' : ''}>${k === 'all' ? '전체 담당' : name(k)}</option>`).join('')}</select>
+       </div>
+      </div>
+      <div id="ac-results">${results()}</div>
+    </section>`;
+  }
+  function rolePage() {
+    const choice = snapshot?.suggested_next;
+    const next = choice && snapshot.items.find((i) => i.id === choice.id && i.type === choice.scope);
+
+    return `<section class="ac-card ac-padding ac-stack">
+       <h2>${avatar(role)} ${name(role)} 통합 조회</h2>
+       <p>업무와 토론에서 내 차례를 확인합니다. 조회 시각과 대기 건수를 기록하며, 처리 결과는 각 항목에서 따로 제출합니다.</p>
+       <div class="ac-between">
+        <label class="ac-check"><input id="ac-scheduled" type="checkbox" data-ac="scheduled" ${scheduled ? 'checked' : ''}>현재 앱의 예약으로 실행 중입니다.</label>
+        ${command('통합 조회', 'check', 'refresh', 'primary')}</div>
+       ${
+         snapshot
+           ? `<div class="ac-helper" role="status">
+          <b>${stamp(snapshot.now)} · ${Number.isInteger(snapshot.ready) ? '자동 협업 대기 ' + snapshot.ready + '건 · ' : ''}${receipt ? '예약 실행 표시' : '일반 조회'}</b>
+          ${next ? '<div class="ac-line">' + command((next.type === 'debate' ? '토론' : '업무') + ' #' + h(next.id) + ' 열기', 'open', 'send', 'light', `data-id="${h(next.id)}" data-type="${h(next.type)}"`) + '<span>' + h(choice.next) + '</span></div>' : ''}
+          <div>${h(snapshot.guide)}</div>
+          ${snapshot.overdue?.length ? `<div>조회 지연 · ${roleText(snapshot.overdue)}</div>` : ''}
+       </div>`
+           : ''
+       }
+     </section>${snapshot ? roleSkill(role, snapshot.skill) + queue() : ''}`;
+  }
+  function page() {
+    ensure();
+    const refreshButton = isOwner() ? command('새로고침', 'refresh', 'refresh') : '';
+    return `<div id="automation" class="ac-stack">
+      <div class="ac-between ac-top">
+        <div><h1>자동화 관리센터</h1>
+        <p>${isOwner() ? '비서별 조회와 업무·토론의 진행 상태를 확인하세요.' : '현재 역할로 배정된 항목을 확인하세요.'}
+        ${snapshot ? `<time>한국 시간 ${stamp(snapshot.now)} 기준</time>` : ''}</p></div>
+        <div class="ac-line">${isOwner() && snapshot ? command('통합 업무 목록', 'queue', 'box', 'flat') : ''}${refreshButton}</div>
+      </div>
+      ${issue ? `<div class="ac-warning" role="alert">${h(issue)}</div>` : ''}
+      ${isOwner() ? (snapshot ? summary() + monitors() + queue() : issue ? '' : '<p role="status">조회 기록을 불러오는 중입니다.</p>') : rolePage()}
+    </div>`;
+  }
+  const expanded = new Set();
+  function draw() {
+    if (!live()) return;
+    const root = $('#automation');
+    if (root) root.outerHTML = page();
+    else render();
+    for (const k of expanded) {
+      const el = $('#ac-detail-' + k);
+      if (el) el.hidden = false;
+      $('#automation [data-value="toggle"][data-role="' + k + '"]')?.setAttribute('aria-expanded', 'true');
+    }
+  }
+  function jump(id) {
+    const el = $('#ac-' + id);
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: 'start' });
+  }
+  function filterTo(key) {
+    query = '';
+    type = actor = 'all';
+    category = key;
+    limit = 12;
+    draw();
+    jump('queue');
+  }
+  function input(el) {
+    const key = el.dataset?.ac;
+    if (!key || !live() || busy) return;
+    if (key === 'scheduled') {
+      scheduled = !!el.checked;
+      return;
+    }
+    if (key === 'batch') {
+      batch = el.value === '' ? null : Number(el.value);
+      return;
+    }
+    if (!snapshot) return;
+    if (['query', 'type', 'actor'].includes(key)) {
+      if (key === 'query') query = el.value;
+      if (key === 'type') type = el.value;
+      if (key === 'actor') actor = el.value;
+      limit = 12;
+      $('#ac-results').innerHTML = results();
+      return;
+    }
+    const k = el.dataset.role,
+      m = panel(k)?.monitor;
+    if (!m || !isOwner() || !['minutes', 'verified'].includes(key)) return;
+    const d = drafts.get(k) || {
+      base: signature(m),
+      interval_minutes: m.interval_minutes,
+      external_confirmed: m.external_confirmed,
+    };
+    const check = $('#ac-confirmed-' + k);
+    if (key === 'minutes' && +el.value !== d.interval_minutes) {
+      d.interval_minutes = +el.value;
+      check.disabled = !d.interval_minutes;
+      check.checked = d.external_confirmed = false;
+    }
+    if (key === 'verified') d.external_confirmed = !!d.interval_minutes && !!el.checked;
+    if (signature(m) === signature(d)) drafts.delete(k);
+    else drafts.set(k, d);
+    const changed = m.interval_minutes !== d.interval_minutes;
+    $('#ac-undo-' + k).hidden = !drafts.has(k);
+    $('#ac-hint-' + k).hidden = !changed;
+    const copy = $('#ac-copy-' + k);
+    if (copy) copy.hidden = changed;
+  }
+  function idle() {
+    return (
+      live() &&
+      isOwner() &&
+      !busy &&
+      !modal.open &&
+      !document.hidden &&
+      !drafts.size &&
+      !expanded.size &&
+      !$('#automation [data-ac]:focus') &&
+      !window.getSelection?.()?.toString()
+    );
+  }
+  function poll() {
+    clearTimeout(timerId);
+    if (live() && isOwner())
+      timerId = setTimeout(async () => {
+        if (idle()) await refresh(true);
+        poll();
+      }, 60000);
+  }
+  async function enter() {
+    ensure();
+    if (isOwner()) {
+      poll();
+      await refresh();
+    } else {
+      // Opening the tab is never a check, even after a previous scheduled execution.
+      reset();
+      ensure();
+      draw();
+    }
+  }
+  async function refresh(quiet = false) {
+    if (!live() || busy) return;
+    if (!isOwner()) {
+      toast('조회 기록을 남기려면 ‘통합 조회’를 눌러 주세요.');
+      return;
+    }
+    const token = ++generation;
+    try {
+      const result = await api('automation', { action: 'overview' });
+      if (!result || !live() || token !== generation || (quiet && !idle())) return;
+      issue = '';
+      snapshot = result;
+      if (state?.agents)
+        state.agents = state.agents.map((a) => ({ ...a, monitor: panel(a.role)?.monitor || a.monitor }));
+      draw();
+    } catch (e) {
+      if (!live() || token !== generation) return;
+      issue = '최신 기록을 가져오지 못했습니다. 새로고침해 주세요. ' + e.message;
+      draw();
+    }
+  }
+  function askBulk() {
+    if (batch == null || !monitorIntervals.has(batch)) throw Error('공통 목표 주기를 선택하세요.');
+    const affected = snapshot.agents.filter((a) => a.monitor.interval_minutes !== batch);
+    if (!affected.length) {
+      toast('모든 비서가 이미 같은 목표 주기입니다.');
+      return;
+    }
+    confirmation = { minutes: batch, roles: affected.map((a) => a.role) };
+    dialog(
+      '공통 점검 주기를 적용할까요?',
+      `<p>${roleText(affected)}의 목표 주기를 <b>${frequency(batch)}</b>으로 바꿉니다. 주기가 변경되는 비서의 예약 확인 표시${affected.some((a) => drafts.has(a.role)) ? '와 저장하지 않은 개별 설정' : ''}가 초기화됩니다.</p>
+       <p>기존 앱 예약은 그대로 유지됩니다. 앱에서 새 주기를 확인하세요.</p>
+       <div class="ac-line">${action('취소', 'close')}${command('적용 확인', 'confirm', 'check', 'primary')}</div>`,
+    );
+  }
+  async function submit(op, k) {
+    const owner = isOwner(),
+      bulk = op === 'confirm';
+    let path = 'automation',
+      body,
+      keys = [];
+    if (!owner && op === 'check') {
+      body = { action: 'check', scheduled: scheduled === true && $('#ac-scheduled')?.checked === true };
+      scheduled = false;
+      $('#ac-scheduled').checked = false;
+    } else if (owner && bulk && confirmation && modal.open) {
+      body = { action: 'intervals', minutes: confirmation.minutes };
+      keys = confirmation.roles;
+      confirmation = null;
+      modal.close();
+    } else if (owner && op === 'save' && labels.includes(k)) {
+      const m = panel(k)?.monitor,
+        d = drafts.get(k);
+      if (!m || !d) {
+        toast('변경된 설정이 없습니다.');
+        return;
+      }
+      if (d.base !== signature(m)) {
+        throw Error('설정이 변경되었습니다. 저장값으로 되돌린 뒤 다시 입력하세요.');
+      }
+      if (!monitorIntervals.has(d.interval_minutes)) throw Error('목표 주기를 다시 선택하세요.');
+      path = 'monitor';
+      keys = [k];
+      body = {
+        role: k,
+        interval_minutes: d.interval_minutes,
+        external_confirmed: !!d.interval_minutes && !!d.external_confirmed,
+      };
+    } else return;
+    const token = ++generation;
+    const container = $('#automation');
+    busy = container.inert = true;
+    try {
+      const result = await api(path, body);
+      if (!result || !live() || token !== generation) return;
+      if (!owner) {
+        if (result.role !== role) {
+          snapshot = null;
+          throw Error('조회한 역할이 다릅니다. 다시 로그인하세요.');
+        }
+        receipt = body.scheduled && result.scheduled !== false;
+        snapshot = result;
+        issue = '';
+        draw();
+        return;
+      }
+      for (const key of keys) {
+        drafts.delete(key);
+        monitorEdits.delete(key);
+      }
+      if (bulk) batch = null;
+    } catch (e) {
+      if (live() && token === generation) {
+        issue = owner
+          ? '저장 여부를 확인하지 못했습니다. 새로고침으로 먼저 확인하세요. ' + e.message
+          : '통합 조회를 확인할 수 없습니다. ' + e.message;
+        draw();
+        toast(issue);
+      }
+      return;
+    } finally {
+      container.inert = false;
+      if (token === generation) busy = false;
+    }
+    await refresh();
+    if (live() && !issue) toast('이음의 점검 목표를 저장했습니다.');
+  }
+  async function click(btn) {
+    if (!live() || busy) return;
+    const { value: op, role: k, id, type: source } = btn.dataset;
+    if (op === 'refresh') return refresh();
+    if (op === 'check' || op === 'save' || op === 'confirm') return submit(op, k);
+    if (!snapshot) return;
+    if (op === 'open') {
+      const row = snapshot.items.find((i) => i.type === source && i.id === Number(id));
+      if (row) return automationOpen(row);
+    }
+    if (op === 'clear' || op === 'queue') return filterTo('all');
+    if (op === 'reports') return filterTo('report');
+    if (op === 'problems') return filterTo('delay');
+    if (op === 'filter' || op === 'more') {
+      if (op === 'more') limit += 12;
+      else {
+        category = btn.dataset.filter;
+        limit = 12;
+      }
+      $('#ac-results').innerHTML = results();
+      if (op === 'filter') $('#ac-results [aria-pressed="true"]')?.focus({ preventScroll: true });
+      return;
+    }
+    if (!isOwner()) return;
+    if (op === 'agents') return jump('agents');
+    if (op === 'intervals') return askBulk();
+    if (op === 'late') {
+      const late = snapshot.agents.find((a) => a.monitor.overdue);
+      if (late) {
+        expanded.add(late.role);
+        draw();
+        jump('agent-' + late.role);
+      }
+    }
+    if (!labels.includes(k)) return;
+    if (op === 'toggle') {
+      const el = $('#ac-detail-' + k);
+      el.hidden = !el.hidden;
+      if (el.hidden) expanded.delete(k);
+      else expanded.add(k);
+      btn.setAttribute('aria-expanded', String(!el.hidden));
+    }
+    if (op === 'undo') {
+      drafts.delete(k);
+      draw();
+    }
+  }
+  return { page, enter, reset, input, refresh, click };
+})();

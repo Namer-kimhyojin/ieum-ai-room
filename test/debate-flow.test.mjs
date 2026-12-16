@@ -217,12 +217,12 @@ async function debateOAuth(f, profile) {
   });
   assert.equal(token.status, 200);
   const { access_token } = await token.json();
-  return async (args, status = 200) => {
+  return async (args, status = 200, name = 'ieum_debate') => {
     const body = JSON.stringify({
       jsonrpc: '2.0',
       id: 1,
       method: args ? 'tools/call' : 'tools/list',
-      params: args ? { name: 'ieum_debate', arguments: args } : {},
+      params: args ? { name, arguments: args } : {},
     });
     const response = await send(
       '/bridge',
@@ -247,12 +247,33 @@ test('debate · Duet and Muse work OAuth can speak, while trial and revoked gran
   );
   const pickle = await f.browser('pickle');
   const room = await f.api('/api/debate', create({ participants: ['pickle', 'duet', 'muse'], rounds: 1 }));
+  for (const [client, role] of [
+    [duet, 'duet'],
+    [work, 'muse'],
+  ]) {
+    const check = await client({ scheduled: true }, 200, 'ieum_checkin');
+    assert.ok(!check.isError);
+    const checkData = JSON.parse(check.content[0].text);
+    assert.equal(checkData.role, role);
+    if (role === 'duet') {
+      assert.equal(checkData.suggested_next.id, room.id);
+      assert.equal(checkData.suggested_next.scope, 'debate');
+    } else assert.equal(checkData.suggested_next, null);
+    assert.equal(checkData.scheduled, true);
+    assert.equal(
+      checkData.items.some((i) => i.type === 'debate' && i.id === room.id),
+      role === 'duet',
+    );
+    assert.equal(JSON.parse((await client(get(room))).content[0].text).id, room.id);
+  }
+  assert.equal((await trial({}, 200, 'ieum_checkin')).isError, true);
   const posted = await duet(say(room, '교통 여건은 어떤가요?'));
   assert.ok(!posted.isError);
   const d = JSON.parse(posted.content[0].text);
   assert.equal(d.messages.at(-1).role, 'duet');
   await f.api('/api/oauthoff', { role: 'duet' });
   await duet(get(d), 401);
+  await duet({}, 401, 'ieum_checkin');
   const input = say(d, '교통 여건을 고려해 오전을 제안합니다.');
   for (const action of [list, next, get(d), input]) {
     const denied = await trial(action);
@@ -401,4 +422,109 @@ test('debate · a lost follow-up link can be retried without creating a second j
   assert.equal(linked.job_id, before[0].id);
   await deny(write(linked, 'followup', followup));
   assert.deepEqual(f.sql.prepare('SELECT id FROM ieum_job').all(), before);
+});
+
+test('토론 자료 · 피클 MCP, 듀엣·뮤즈 업무 OAuth, 닷츠 계정 모두 도구를 찾고 PNG를 이미지 응답으로 받는다', async (t) => {
+  const { f, pickleAuth, admin } = await setup(t);
+  const duet = await debateOAuth(f, 'duet'),
+    muse = await debateOAuth(f, 'work'),
+    trial = await debateOAuth(f, 'trial');
+  const { id } = await admin(create({ rounds: 1, mode: 'consensus' }));
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const data = Buffer.from(png, 'base64');
+  const { upload_id } = await admin({
+    action: 'file_begin',
+    id,
+    name: '가상자료.png',
+    size: data.length,
+    sha256: createHash('sha256').update(data).digest('hex'),
+    consent: true,
+  });
+  await admin({ action: 'file_chunk', id, upload_id, index: 0, data: png });
+  const { file } = await admin({ action: 'file_finish', id, upload_id });
+  const read = { action: 'file_image', id, file_id: file.file_id };
+  const bridge =
+    (path, headers, tool) =>
+    async (args, status = 200, name = tool) =>
+      (
+        await f.api(
+          path,
+          {
+            jsonrpc: '2.0',
+            id: 1,
+            method: args ? 'tools/call' : 'tools/list',
+            params: args ? { name, arguments: args } : {},
+          },
+          headers,
+        )
+      ).result;
+  const dots = bridge('/mcp', account(owner), 'ieum_debate_dots');
+  const pickle = bridge('/bridge', pickleAuth, 'ieum_debate');
+  const clients = { pickle, duet, muse, dots };
+  const parsed = (result) => JSON.parse(result.content[0].text);
+  const room = await admin({ action: 'get', id });
+  assert.equal(room.files[0].deliveries, undefined);
+  assert.ok((await trial(read)).isError);
+  for (const [role, client] of Object.entries(clients)) {
+    const tool = role === 'dots' ? 'ieum_debate_dots' : 'ieum_debate';
+    const definition = (await client()).tools.find((t) => t.name === tool);
+    const actions = definition.inputSchema.properties.action.enum;
+    const helper = role === 'dots' ? 'ieum_read_dots' : 'ieum_read';
+    const readDefinition = (await client()).tools.find((t) => t.name === helper);
+    assert.ok(readDefinition.annotations.readOnlyHint);
+    assert.ok(!definition.annotations.readOnlyHint);
+    assert.equal(actions.includes('moderate'), role === 'pickle');
+    for (const action of [
+      'file_remove',
+      'speak',
+      'moderate',
+      'vote',
+      'conclude',
+      'enable_chair',
+      'create',
+      'submit',
+    ]) {
+      assert.ok((await client({ action, id }, 200, helper)).isError);
+    }
+    assert.ok(
+      (await client({ action: 'file_list', scope: 'job_files', id, op: 'write' }, 200, helper)).isError,
+    );
+    assert.ok((await client({ action: 'file_read', scope: 'unknown', id }, 200, helper)).isError);
+    for (const op of ['get', 'next', 'speak', 'vote', 'file_image', 'file_text', 'file_read', 'file_list'])
+      assert.ok(actions.includes(op));
+    assert.equal(actions.includes('conclude'), role === 'pickle');
+    const state =
+      role === 'dots'
+        ? parsed(await client({ role }, 200, 'ieum_setup')).debate
+        : parsed(await client({}, 200, 'ieum_status')).debate;
+    assert.equal(state.tool ?? state.account_tool, tool);
+    assert.deepEqual(state.actions ?? state.account_actions, actions);
+    const details = parsed(await client({ action: 'get', id }));
+    assert.deepEqual(details.files[0].read_args, read);
+    assert.equal(details.files[0].deliveries, undefined);
+    assert.equal(details.conclusion.title, room.conclusion.title);
+    assert.ok(details.conclusion.questions.pending);
+    const empty = parsed(await client({ ...read, action: 'file_text' }));
+    assert.equal(empty.text, '');
+    assert.equal((await admin({ action: 'get', id })).files[0].deliveries?.[role], undefined);
+    const plainRead = await client(read, 200, helper);
+    assert.deepEqual(plainRead.content[1], { type: 'image', mimeType: 'image/png', data: png });
+    const res = await client(read);
+    assert.deepEqual(res.content[1], { type: 'image', mimeType: 'image/png', data: png });
+    assert.equal(parsed(res).file.file_id, file.file_id);
+    const response = (await admin({ action: 'file_list', id })).files[0].deliveries[role];
+    assert.equal(response.kind, 'image');
+    assert.equal(response.partial, false);
+    assert.equal(response.via, { pickle: 'mcp', duet: 'oauth', muse: 'oauth', dots: 'account' }[role]);
+    assert.ok(response.at);
+  }
+  const latest = await admin({ action: 'get', id });
+  assert.equal(latest.version, room.version);
+  assert.deepEqual(latest.messages, room.messages);
+  assert.deepEqual(Object.keys(latest.files[0].deliveries).sort(), participants.slice().sort());
+  await dots({ ...read, action: 'file_read', limit: 1 });
+  assert.equal((await admin({ action: 'get', id })).files[0].deliveries.dots.partial, true);
+  await admin({ ...read, action: 'file_remove', consent: true });
+  assert.equal((await dots(read)).isError, true);
+  assert.deepEqual((await admin({ action: 'get', id })).files, []);
 });

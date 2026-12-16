@@ -15,7 +15,8 @@ const productionPilot = (() => {
   function panel() {
     const fmt = (t) => (t ? time(Date.parse(t) / 1000) : '기록 없음');
     return `<details data-panel="pilot" class="manual-entry pilot" ${expandedPanels.has('pilot') ? 'open' : ''}>
-    <summary>자동 협업 검증 · 문서 제작</summary>
+    <summary>자동 협업 검증 · 문서 제작 <span class="optional-check">선택 시험</span></summary>
+    <p class="optional-note"><b>시험을 건너뛰어도 업무·토론·문서 제작을 이용할 수 있습니다.</b> ‘시험 지침 복사’와 가상 업무 비교, 검증표 작성은 실제 실행 기록을 따로 점검하고 싶을 때만 사용하세요. ‘기록 없음’은 아직 해당 조회가 없다는 뜻입니다.</p>
     <p>최근 문서 제작 조회입니다. 일반 업무 조회와 별도로 집계하며 직접 연 경우도 포함합니다. 앱이 닫혀 있을 때 예약이 실행됐는지는 각 앱의 기록에서 확인하세요.</p>
     <div class="pilot-rows">${keys
       .map((k) => {
@@ -58,7 +59,7 @@ const productionPilot = (() => {
   function blank(records) {
     return {
       evidence_version: 3,
-      build: 'v1.5.0',
+      build: 'v1.6.0',
       apps: '',
       reviewer: '',
       refresh: { before: '', after: '' },
@@ -88,7 +89,7 @@ const productionPilot = (() => {
   };
   async function match() {
     const current = inspected;
-    if (!current) return show('먼저 1.5.0 검증표 10건을 모두 작성하고 파일을 선택하세요.');
+    if (!current) return show('먼저 1.6.0 검증표 10건을 모두 작성하고 파일을 선택하세요.');
     const input = $('#pilot-ids').value;
     const result = await fetchRecords();
     if (!result || current !== inspected || input !== $('#pilot-ids')?.value) return;

@@ -631,3 +631,32 @@ button.dt-quote {
     font-size: 13px;
   }
 }
+
+.dt-decision {
+  margin: 12px 0 4px;
+  padding: 13px 16px;
+  background: #f3f5ff;
+  color: #28397c;
+  border-radius: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.dt-decision b { font-size: 15px; }
+#discussion .dt-decision p { margin: 3px 0 0; font-size: 14px; }
+#discussion .dt-decision small { display: block; margin-top: 6px; color: #313f69; }
+#discussion .dt-decision .dt-advice { font-size: 13px; color: #465679; }
+.dt-decision ol {
+  display: flex;
+  flex-wrap: wrap;
+  list-style: none;
+  gap: 6px;
+  padding: 0;
+  margin: 9px 0 0;
+}
+.dt-decision li {
+  background: white;
+  border: 1px solid #dce2f9;
+  padding: 3px 8px;
+  font-size: 12px;
+  border-radius: 7px;
+}

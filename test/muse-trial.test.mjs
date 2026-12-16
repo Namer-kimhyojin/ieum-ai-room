@@ -505,12 +505,14 @@ test('Muse work DCR reads assigned tasks only and permits reviewed automatic sub
   const { key } = await json(await admin('key', { role: 'pickle' }));
   const listing = await json(await active.rpc(access_token, null));
   assert.deepEqual(listing.result.tools.map((tool) => tool.name).sort(), [
+    'ieum_checkin',
     'ieum_debate',
     'ieum_files',
     'ieum_get',
     'ieum_list',
     'ieum_next',
     'ieum_project',
+    'ieum_read',
     'ieum_skill',
     'ieum_status',
     'ieum_submit',

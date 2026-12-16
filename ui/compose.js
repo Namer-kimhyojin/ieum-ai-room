@@ -201,6 +201,7 @@ const composer = (() => {
     reset();
     u = {
       role,
+      workspace: state?.compose_workspace,
       page: isOwner() ? 'edit' : 'tasks',
       d: blank(),
       dirty: false,
@@ -216,12 +217,72 @@ const composer = (() => {
   function hasLocalDraft() {
     return hasDraft(u);
   }
-  // Only the reviewed fields enter a new local draft. Do not carry across
-  // confirmations, assignments, attachments or an existing project's ID.
-  function fromDebate(id, fields, discard) {
+  const debateTargets = ['purpose', 'audience', 'schedule', 'preparation', 'manager', 'notice', 'request'];
+  const debateSource = (d) => /(?:^| · )토론 #\d+/.test(d.sources?.title || '');
+  function checkDebate(id) {
     if (!isOwner() || DEMO || agentView || mode !== 'debate' || !Number.isSafeInteger(id) || id <= 0)
       throw Error('관리자가 토론방에서 문서 초안을 만들 수 있습니다.');
     if (u?.busy || suspended) throw Error('진행 중인 문서 작업을 먼저 마쳐 주세요.');
+    if (!state?.compose_workspace || (u && (u.role !== role || u.workspace !== state.compose_workspace)))
+      throw Error('문서를 작성한 계정으로 돌아가세요.');
+  }
+  // Keep references to the current editor private. The picker receives only
+  // the destination fields and a guard against a changed draft or account.
+  function debateDraft(id) {
+    checkDebate(id);
+    const session = u, workspace = state.compose_workspace;
+    const locked = u?.p?.status === 'final';
+    const editing = !locked && !!(u?.p || hasLocalDraft());
+    const draft = editing ? u.d : blank();
+    const before = JSON.stringify(u?.d);
+    const fields = Object.fromEntries(debateTargets.map((k) => [k, draft[k] ?? '']));
+    const targets = Object.fromEntries(debateTargets.map((k) => [k, labelsByKey[k]]));
+    const source = editing ? draft.sources.title : '';
+    function guard() {
+      checkDebate(id);
+      if (state.compose_workspace !== workspace || u !== session || before !== JSON.stringify(u?.d))
+        throw Error('작성 중인 문서가 바뀌었습니다. 창을 닫고 다시 선택하세요.');
+    }
+    function preview(pieces) {
+      const result = { ...fields };
+      const refs = new Set();
+      for (const { target, text, ref } of pieces) {
+        if (!debateTargets.includes(target) || !text?.trim() || !ref)
+          throw Error('발췌할 내용과 넣을 항목을 선택하세요.');
+        const value = result[target] + (result[target] ? '\n' : '') + text;
+        if (value.length > composeLimits[target])
+          throw Error(targets[target] + '에서 ' + (value.length - composeLimits[target]) + '자를 줄여 주세요. 기존 내용은 유지됩니다.');
+        result[target] = value;
+        refs.add(ref);
+      }
+      const trace = [source, '토론 #' + id + ' ' + [...refs].join('·')].filter(Boolean).join(' · ');
+      if (trace.length > 160)
+        throw Error('행사명 출처가 160자를 넘습니다. 선택한 항목을 줄이거나 문서 제작에서 기존 출처를 정리하세요.');
+      return { result, trace };
+    }
+    function append(pieces, title) {
+      guard();
+      if (!pieces.length) throw Error('먼저 발췌한 부분을 추가하세요.');
+      const { result, trace } = preview(pieces);
+      if (!editing) {
+        if (hasLocalDraft()) throw Error('먼저 문서 제작에서 작성 중인 내용을 확인하세요.');
+        if (!title?.trim() || title.length > composeLimits.title) throw Error('행사명을 1~90자로 입력하세요.');
+        start();
+        u.d.title = title;
+      }
+      Object.assign(u.d, result);
+      u.d.sources.title = trace;
+      u.d.confirmed.title = false;
+      u.pending = null;
+      u.page = 'edit';
+      markEdit();
+    }
+    return { editing, locked, fields, targets, title: draft.title, project: editing && u.p?.id, guard, preview, append };
+  }
+  // Only the reviewed fields enter a new local draft. Do not carry across
+  // confirmations, assignments, attachments or an existing project's ID.
+  function fromDebate(id, fields, discard) {
+    checkDebate(id);
     if (hasLocalDraft() && discard !== true) throw Error('저장하지 않은 문서를 버릴지 먼저 확인하세요.');
     const draft = blank();
     for (const key of ['title', 'purpose', 'preparation', 'request']) {
@@ -230,7 +291,8 @@ const composer = (() => {
         throw Error(labelsByKey[key] + ' 입력 내용을 확인하세요.');
       draft[key] = value;
     }
-    draft.sources.title = '토론 #' + id + ' 최종 보고';
+    const refs = [draft.purpose && '요약', draft.preparation && '미결', draft.request && '추천안'].filter(Boolean);
+    draft.sources.title = '토론 #' + id + ' 최종 보고' + (refs.length ? ' · ' + refs.join('·') : '');
     start();
     u.d = draft;
     u.dirty = true;
@@ -384,6 +446,7 @@ const composer = (() => {
       ['manager', '담당 부서와 역할'],
     ];
     return `<div class="cp-layout"><div class="cp-main">
+      ${debateSource(d) ? note('토론 내용을 가져왔습니다. 행사명 출처와 문안을 검토하고, 배정 전에 개인정보와 내부 의견을 제거하세요.', 'warn') : ''}
       ${adopted(p)}
       ${group(
         '공통 정보',
@@ -1026,6 +1089,7 @@ const composer = (() => {
       any = p.steps.length > 0,
       blocked = !!plan.conflicts?.length;
     return `<div class="cp-layout"><div class="cp-main">
+      ${debateSource(u.d) ? note('토론에서 가져온 항목에 개인정보나 내부 의견이 남아 있는지 먼저 확인하세요. 선택한 항목은 담당 비서에게 공유됩니다.', 'warn') : ''}
       ${
         any
           ? group(
@@ -1153,6 +1217,7 @@ const composer = (() => {
           : '공통 정보를 한 번 입력해 계획서와 예산표, 안내문부터 발표자료와 포스터까지 만드세요.'
       }</p></div>
       <div class="cp-actions">
+        ${!DEMO && !locked && tab === 'edit' ? button('토론에서 가져오기', 'from-debate', '', 'light', 'chat') : ''}
         ${!p && tab === 'edit' ? button('예시 채우기', 'sample', '', 'light', 'paper') : ''}
         ${tab === 'edit' ? button('저장·미리보기로 이동', 'tools', '', 'flat cp-mobile') : ''}
         ${tab !== 'list' ? button('저장한 제작', 'list', '', 'light', 'folder') : button('작성으로 돌아가기', 'back')}
@@ -1219,9 +1284,9 @@ const composer = (() => {
         u.d.confirmed[k] = false;
         const confirmed = $(`[data-cp="confirmed.${k}"]`);
         if (confirmed) confirmed.checked = false;
-        u.d.sources[k] = '직접 입력';
+        if (k !== 'title' || !debateSource(u.d)) u.d.sources[k] = '직접 입력';
         const field = $(`[data-cp="sources.${k}"]`);
-        if (field) field.value = '직접 입력';
+        if (field) field.value = u.d.sources[k];
       }
     } else if (type === 'sources') {
       u.d.sources[k] = val;
@@ -1768,6 +1833,9 @@ const composer = (() => {
     )
       throw Error('완료한 제작 건입니다. 새 제작으로 복사하세요.');
     switch (op) {
+      case 'from-debate':
+        if (!DEMO && !agentView && u.page === 'edit') return openDebateForCompose();
+        return;
       case 'formats': {
         const chosen = k === 'all' ? formats : basicFormats;
         if (!chosen.every(available))
@@ -2025,5 +2093,5 @@ const composer = (() => {
     event.preventDefault();
     event.returnValue = '';
   });
-  return { page, click, input, reset, refresh, suspend, resume, hasLocalDraft, fromDebate };
+  return { page, click, input, reset, refresh, suspend, resume, hasLocalDraft, fromDebate, debateDraft };
 })();
