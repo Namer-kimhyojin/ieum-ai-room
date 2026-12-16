@@ -262,3 +262,27 @@ async function recordCheck(db, { owner, role }) {
 function reviewStatusLabel(j) {
   return j.lifecycle === 'closed' ? '완료' : j.lifecycle === 'followup' ? '수정 요청' : '확인 대기';
 }
+
+// Owner-only projection. Reading this must never acknowledge a report for Pickle.
+async function pendingPickleReports(db,owner) {
+  const rows=await all(db,`SELECT j.id,a.at AS requested_at,a.seen AS checked_at,p.at AS accepted_at
+    FROM ieum_job j LEFT JOIN ieum_attention a ON a.owner=j.owner AND a.scope='job'
+      AND a.item_id=j.id AND a.role='pickle' AND a.kind='report' AND a.done IS NULL
+    LEFT JOIN ieum_progress p ON p.owner=j.owner AND p.scope='job' AND p.item_id=j.id
+      AND p.role='pickle' AND p.stage='accepted' AND p.at>=a.at
+    WHERE j.owner=? AND j.test_until IS NULL AND (j.automatic=1 OR j.report_requested=1)
+      AND ${threadActiveJob} AND ${autoReadySql}
+      AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='pickle'
+        AND NOT coalesce(json_extract(j.flow,'$.blocked'),0)))
+    ORDER BY a.at,j.id`,owner);
+  if (!rows.length) return [];
+  const {last_poll}=await first(db,`SELECT max(last_poll) AS last_poll FROM (
+    SELECT last_poll FROM ieum_rest_poll WHERE owner=? AND role='pickle'
+    UNION ALL SELECT last_poll FROM ieum_rest_native WHERE owner=? AND role='pickle')`,owner,owner);
+  return rows.map(row=>{
+    const stage=!row.requested_at?'preparing':row.accepted_at?'accepted':row.checked_at?'checked':
+      !last_poll||last_poll<row.requested_at?'awaiting_poll':'awaiting_check';
+    const since=row.accepted_at||row.checked_at||row.requested_at;
+    return {...row,last_poll,stage,late:!!since && stamp()-since>=360};
+  });
+}

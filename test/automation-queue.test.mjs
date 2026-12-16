@@ -10,7 +10,7 @@ const read = (path) => readFileSync(path, 'utf8');
 const beforeTools = read('worker/index.js').split('\nconst str =')[0];
 const now = 10000;
 const query = runInNewContext(
-  [beforeTools, read('worker/automation-queue.js'), 'automationQueue'].join('\n;\n'),
+  [beforeTools, read('worker/autonomy.js'), read('worker/automation-queue.js'), 'automationQueue'].join('\n;\n'),
   {
     Date: class extends Date {
       static now() {

@@ -156,7 +156,8 @@ async function restSignals(db, owner, role, scheduled) {
   const refresh = !!previous?.revision && previous.revision !== roleSkills[role].revision;
   const priorities = new Set(urgent.map((row) => row.event_id));
   const isTask = (e) => ['job', 'report', 'turn'].includes(e.kind);
-  const rank = (e) => (priorities.has(e.event_id) ? 0 : 3) + (e.kind === 'mention' ? 0 : isTask(e) ? 1 : 2);
+  const report = e => role==='pickle' && e?.scope==='job' && e.kind==='report';
+  const rank = (e) => (priorities.has(e.event_id) ? 0 : 4) + (report(e) ? 0 : e.kind === 'mention' ? 1 : isTask(e) ? 2 : 3);
   const firstEvent = events.sort((a, b) => rank(a) - rank(b) || a.at - b.at || a.id - b.id)[0];
   const ready = events.filter(isTask).length;
   const now = stamp();
@@ -170,6 +171,7 @@ async function restSignals(db, owner, role, scheduled) {
     mentions: events.filter((e) => e.kind === 'mention').length,
     signals: events.length,
     truncated: false,
+    ...(report(firstEvent) ? {action:'finalize'} : {}),
     next: firstEvent ? { scope: firstEvent.scope, id: firstEvent.id } : null,
     revision: roleSkills[role].revision,
   };

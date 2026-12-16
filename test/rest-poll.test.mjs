@@ -293,3 +293,33 @@ test('scheduled guidance update is separate from real work and clears after inte
     assert.equal(state.agents.find(a=>a.role===role).instructions.sent_revision,signal.revision);
   }
 });
+
+test('피클 · 조회 직후 생긴 보고 요청은 다음 예약까지 유지되고 최종 저장 후 사라진다',async t=>{
+  const f=setup(t), {token}=await issue(f,'pickle'), browser=await f.browser('pickle');
+  const {id}=await f.api('/role-api/jobs',job(['dots']),browser);
+  const view=async()=> (await f.api('/api/state')).pickle_reports;
+  const before=await poll(f,'pickle',token);
+  f.tick(17);
+  await f.api('/api/result',{id,role:'dots',text:'검토 완료'});
+  f.tick(620);
+  const [row]=await view();
+  assert.equal(row.stage,'awaiting_poll');
+  assert.equal(row.last_poll,before.checked_at);
+  assert.equal(row.late,true);
+  assert.deepEqual(await view(),[row]);
+  assert.deepEqual((await f.api('/api/state',undefined,account(other))).pickle_reports,[]);
+  assert.equal((await f.api('/role-api/state',undefined,browser)).pickle_reports,undefined);
+  const signal=await poll(f,'pickle',token);
+  assert.equal(signal.action,'finalize');
+  assert.deepEqual(signal.next,{scope:'job',id});
+  assert.equal((await view())[0].stage,'awaiting_check');
+  const check=await f.api('/role-api/automation',{action:'check',scheduled:true},browser);
+  assert.equal(check.suggested_next.id,id);
+  assert.equal((await view())[0].stage,'checked');
+  f.tick();
+  assert.equal((await poll(f,'pickle',token)).action,'finalize');
+  await f.api('/role-api/final',{id,text:'최종 보고'},browser);
+  assert.deepEqual(await view(),[]);
+  f.tick();
+  assert.equal((await poll(f,'pickle',token)).action,undefined);
+});

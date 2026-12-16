@@ -693,6 +693,7 @@ const automationCenter = (() => {
         ${routeButton(k,'access',accessSummary)}
         ${routeButton(k,'tracking',info)}
         <div class="ops-agent-status">
+          ${k==='pickle' && state.pickle_reports?.length ? '<small>최종 보고 대기 '+state.pickle_reports.length+'건 · 6분 이상 '+state.pickle_reports.filter(r=>r.late).length+'건</small>' : ''}
           ${waiting ? '<small class="ac-gap">브라우저 승인 요청</small>' : warning ? `<small class="ac-gap">${h(warning)}</small>` : ''}
           ${a.monitor.external_confirmed && late(a) ? '<small class="ac-gap">보조 통합 조회 지연</small>' : ''}
         </div>
@@ -817,11 +818,13 @@ const automationCenter = (() => {
     </section>`;
   }
   function rolePage() {
+    const pending=role==='pickle' && state.jobs?.find(j=>j.id===state.next_id && !j.final && (j.automatic||j.report_requested));
     const choice = snapshot?.suggested_next;
     const next = choice && snapshot.items.find((i) => i.id === choice.id && i.type === choice.scope);
 
     return `<section class="ac-card ac-padding ac-stack">
        <h2>${avatar(role)} ${name(role)} 통합 조회</h2>
+       ${pending && !snapshot ? '<div class="ac-helper">업무 #'+h(pending.id)+' 최종 보고 대기 · 통합 조회로 현재 차례를 확인하세요.</div>' : ''}
        <p>업무와 토론에서 내 차례를 확인합니다. 조회 시각과 대기 건수를 기록하며, 처리 결과는 각 항목에서 따로 제출합니다.</p>
        <div class="ac-between">
         <label class="ac-check"><input id="ac-scheduled" type="checkbox" data-ac="scheduled" ${scheduled ? 'checked' : ''}>현재 앱의 예약으로 실행 중입니다.</label>
