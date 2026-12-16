@@ -66,6 +66,7 @@ test('실시간 · 모드 만료와 소유자 권한을 확인하고 짧은 갱�
     { action: 'mode', mode: 'eco' },
     priority(key),
     { action: 'recover' },
+    { action: 'subscription_status' },
     { action: 'unsubscribe', confirm: true },
   ])
     await f.denied('/role-api/live', a, browser, 403);

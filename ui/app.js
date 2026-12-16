@@ -344,14 +344,14 @@ function recommendedSetup(k, area) {
   if (!p?.recommended || !p.method) return '';
   const id = 'recommend-' + area + '-' + k;
   const setup = k === 'dots' ? '/room#live' : '/room#automation';
-  const label = k === 'dots' ? '닷츠 이벤트 구독' : k === 'duet' ? '듀엣 호출 연결' : '5분 REST 조회 설정';
+  const label = k === 'dots' ? '닷츠 구독 상태 확인' : k === 'duet' ? '듀엣 호출 연결 →' : '5분 REST 조회 설정 →';
   const heading = area === 'schedule' ? avatar(k) + names[k] : '권장 방식';
   return `<section class="method-choice">
     <h3>${heading} · ${h(p.method)}</h3>
     <p>${h(p.support || '')}</p>
     <div class="actions">
       ${action('권장 문구 복사', 'clip', 'copy', 'light', `aria-label="${names[k]} 권장 문구 복사" data-target="${id}"`)}
-      <a class="inline-link" href="${setup}">${label} →</a>
+      <a class="inline-link" href="${setup}">${label}</a>
     </div>
     <div class="prose" id="${id}" hidden>${h(p.recommended)}</div>
   </section>`;
@@ -1685,6 +1685,9 @@ function agents() {
       })
       .join('')}</nav>
     <div class="manage-automation"><span><b>비서별 권장 방식</b>에서 피클·뮤즈의 5분 REST 조회, 듀엣의 API 트리거와 닷츠의 MCP Events를 확인하세요.</span>${action('자동화 관리센터', 'automation', 'time', 'light')}</div>
+    <div class="manage-automation"><div><b>현재 협업실</b> <code>${h(location.host)}</code>
+      ${personalSite ? '<p>외부 앱에서 이 주소에 접근할 수 있는지 확인하세요. 이미 승인한 커넥터는 등록된 협업실에서 확인할 수 있습니다.</p>' : ''}
+      </div>${action('뮤즈·듀엣 연결 점검', 'connectioncheck', 'refresh', 'light')}</div>
     <div class="manage-meta"><span role="status">${approvals ? '승인 요청 ' + approvals + '건 · 역할과 확인 번호를 대조하세요.' : '승인된 연결과 최근 도구 사용 기록을 표시합니다.'}</span><span>한국 시간 · 자동 새로고침</span></div>
     ${productionPilot.panel()}
     <div class="agent-grid">${order.map(agentCard).join('')}</div>
@@ -2039,6 +2042,9 @@ async function click(btn) {
       }
       break;
     }
+    case 'connectioncheck':
+      await showConnectionCheck();
+      break;
     case 'oauthsetup':
       duetOAuthDialog();
       break;

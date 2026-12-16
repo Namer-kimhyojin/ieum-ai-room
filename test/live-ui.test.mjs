@@ -71,7 +71,12 @@ async function workspace(role = 'owner', mode = 'normal') {
       done: 3,
       average_seconds: 80,
     })),
-    dots: { ready: true, active: 2, accepted: 2, pending: 0, failed: 0 },
+    dots: {
+      ready: true,
+      active: 2,
+      bridge_active: 1,
+      account: { active: 1, accepted: 2, pending: 0, failed: 0, last_verified: 4800, next_expiry: 5500 },
+    },
   };
   const thread = {
     role,
@@ -145,6 +150,7 @@ async function workspace(role = 'owner', mode = 'normal') {
       }
       if (path === 'live') {
         if (data.action === 'overview') return structuredClone(snapshot);
+        if (data.action === 'subscription_status') return { role, dots: structuredClone(snapshot.dots) };
         if (data.action === 'mode') snapshot.mode = data.mode;
         return { ok: true };
       }
@@ -189,7 +195,8 @@ test('실시간 협업은 대기 상태와 처리 시간을 구별하고 정기 
   assert.match(w.html(), /1분 20초/);
   assert.match(w.html(), /지연/);
   assert.match(w.html(), /댓글 요청/);
-  assert.match(w.html(), /구독 문구 복사/);
+  assert.match(w.html(), /활성 구독 1건/);
+  assert.doesNotMatch(w.html(), /설정 문구 복사/);
   assert.doesNotMatch(w.html(), /untrusted|토론 #3/);
   await w.click('filter', { tab: 'done' });
   assert.match(w.html(), /토론 #3/);
@@ -200,11 +207,11 @@ test('실시간 협업은 대기 상태와 처리 시간을 구별하고 정기 
   await w.click('copy', { index: '0' });
   assert.match(w.sent[0], /듀엣.*토론 #1.*투표/);
   await w.click('subscribe');
-  assert.match(w.sent[1], /ieum.attention/);
-  assert.equal(w.sent[1], JSON.parse(readFileSync('ui/prompts.json','utf8')).dots.recommended);
+  assert.equal(w.sent.length, 1);
   assert.equal(w.calls.length, 1);
   await w.click('unsubscribe');
   assert.equal(w.calls.length, 1);
+  assert.match(w.node('modal').innerHTML, /ChatGPT 계정 구독과 외부 MCP 구독을 모두 해제합니다/);
   await w.click('confirm-stop');
   assert.deepEqual(w.calls.at(-2), { path: 'live', action: 'unsubscribe', confirm: true });
   await w.click('priority', { index: '0' });
@@ -212,11 +219,37 @@ test('실시간 협업은 대기 상태와 처리 시간을 구별하고 정기 
   await w.click('recover');
   assert.equal(w.calls.at(-2).action, 'recover');
 });
+test('닷츠 구독은 계정별 등록, 전달 접수, 첫 실행을 구분하고 새로고침에 구독을 만들지 않는다', async () => {
+  const w = await workspace();
+  assert.match(w.html(), /수신 주소 확인 · 시각 4800/);
+  assert.match(w.html(), /가장 빠른 만료 · 시각 5500/);
+  assert.match(w.html(), /이음 이벤트 전달<\/dt><dd>접수 2건/);
+  assert.match(w.html(), /닷츠 첫 실행<\/dt><dd>앱에서 확인/);
+  w.snapshot.dots.active = 1;
+  w.snapshot.dots.account = { active: 0, inactive: 1, accepted: 0, pending: 0, failed: 1, last_failure: 4900 };
+  await w.click('subscription-status');
+  assert.match(w.html(), /설정 대기/);
+  assert.match(w.html(), /외부 MCP 활성 구독 1건/);
+  assert.match(w.html(), /종료된 구독 1건/);
+  assert.match(w.html(), /최근 실패 · 시각 4900/);
+  assert.match(w.html(), /설정 문구 복사/);
+  await w.click('subscribe');
+  assert.equal(w.sent[0], JSON.parse(readFileSync('ui/prompts.json','utf8')).dots.recommended);
+  w.fail = true;
+  await w.click('subscription-status');
+  assert.match(w.html(), /상태 확인 불가/);
+  assert.doesNotMatch(w.html(), /설정 대기|설정 문구 복사|이음 구독 해제/);
+  w.snapshot.dots.ready = false;
+  await w.click('subscription-status');
+  assert.match(w.html(), /전달 서버 준비 필요/);
+  assert.doesNotMatch(w.html(), /설정 문구 복사/);
+  assert.deepEqual(w.calls.map(c => c.action), ['overview', 'subscription_status', 'subscription_status', 'subscription_status']);
+});
 test('역할 화면에는 본인 차례만 보이며 구독 설정과 전체 제어를 허용하지 않는다', async () => {
   const w = await workspace('duet');
   assert.match(w.html(), /토론 #1/);
   assert.doesNotMatch(w.html(), /토론 #2|닷츠 이벤트 구독|긴급 지정|운영 모드|누락 점검/);
-  for (const lh of ['apply', 'priority', 'unsubscribe', 'subscribe', 'recover'])
+  for (const lh of ['apply', 'priority', 'unsubscribe', 'subscribe', 'recover', 'subscription-status'])
     await w.click(lh, { index: '0' });
   assert.equal(w.calls.length, 1);
   assert.deepEqual(w.sent, []);

@@ -147,17 +147,56 @@
 .lh-mode > small {
   width: 100%;
 }
-.lh-dots summary {
-  font-size: 15px;
-  font-weight: 650;
+.lh-dots-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
 }
-.lh-dots summary svg {
+.lh-dots-heading svg {
   color: var(--primary);
 }
-.lh-dots summary .lh-chip {
-  margin-left: 6px;
+.lh-dots-heading .lh-chip {
+  font-size: 14px;
 }
-.lh-dots .lh-row,
+.lh-dots-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+.lh-dots-steps > div {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f7f8fc;
+}
+.lh-dots-steps dt {
+  font-weight: 650;
+}
+.lh-dots-steps dd {
+  margin: 0;
+}
+.lh-dots-steps dd:first-of-type {
+  font-size: 17px;
+  font-weight: 650;
+}
+.lh-dots-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+.lh-dots-actions {
+  margin-top: 14px;
+}
+.lh-dots-actions .inline-link {
+  padding: 8px 4px;
+}
+#live.lh-stack .lh-dots-actions button {
+  font-size: 14px;
+}
 .lh-stream .lh-tabs {
   margin-top: 14px;
 }

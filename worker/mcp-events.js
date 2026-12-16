@@ -316,7 +316,7 @@ async function mcpEventsRpc(env, user, r) {
     }
     const box = await dotsEventBox(env, { id, owner, binding, scope, target }, config);
     const ttl = p.ttlMs === undefined ? 86400000 : (p.ttlMs ?? 604800000);
-    const until = stamp() + Math.max(60, Math.min(Math.floor(ttl / 1000), 604800));
+    let until = stamp() + Math.max(60, Math.min(Math.floor(ttl / 1000), 604800));
     // A refresh cannot reactivate a grant canceled during callback verification.
     const saved = active
       ? await first(
@@ -351,7 +351,23 @@ async function mcpEventsRpc(env, user, r) {
           owner,
           stamp(),
         );
-    if (!saved) return failure(-32000, '구독 상태가 바뀌었습니다. 구독 수와 활성 상태를 확인하세요.');
+    if (!saved) {
+      // A duplicate request can lose the insert/refresh race to an identical
+      // registration. Return only the winner's verified expiration. A cancel,
+      // stale binding, or different secret still requires a new request.
+      const current = await first(
+        db,
+        `SELECT s.* FROM ieum_dots_subscription s WHERE s.owner=? AND s.id=? AND ${dotsEventActive}`,
+        owner,
+        id,
+        stamp(),
+      );
+      const unchanged = current && Number.isSafeInteger(current.expires) &&
+        (await dotsEventBox(env, current, current.box, true)).secret === secret;
+      if (!unchanged || !(await dotsEventVisible(db, owner, scope, target)))
+        return failure(-32000, '구독 상태가 바뀌었습니다. 구독 수와 활성 상태를 확인하세요.');
+      until = current.expires;
+    }
     return {
       result: { id, refreshBefore: new Date(until * 1000).toISOString(), cursor: null, truncated: false },
     };
@@ -362,23 +378,32 @@ async function mcpEventsRpc(env, user, r) {
 
 // These are webhook delivery receipts, not model actions or proof of user review.
 async function dotsSubscriptionSummary(db, owner) {
-  const now = stamp();
-  return await first(
+  const [total, account] = await all(
     db,
-    `SELECT
-    count(DISTINCT s.id) AS active,
+    `WITH registrations AS (
+      SELECT s.*, (${dotsEventActive}) AS active FROM ieum_dots_subscription s WHERE s.owner=?
+    ), channels(channel) AS (VALUES ('all'), ('account'))
+    SELECT
+    count(DISTINCT CASE WHEN s.active THEN s.id END) AS active,
+    count(DISTINCT CASE WHEN NOT s.active THEN s.id END) AS inactive,
     count(CASE WHEN d.status='accepted' THEN 1 END) AS accepted,
-    count(CASE WHEN d.status IN ('sending','retry') AND EXISTS (
-      SELECT 1 FROM ieum_attention a WHERE a.owner=s.owner AND a.event_id=d.event_id AND a.done IS NULL
+    count(CASE WHEN s.active AND d.status IN ('sending','retry') AND EXISTS (
+      SELECT 1 FROM ieum_attention a WHERE a.owner=s.owner AND a.event_id=d.event_id
+        AND a.role='dots' AND a.done IS NULL
     ) THEN 1 END) AS pending,
     count(CASE WHEN d.status='failed' THEN 1 END) AS failed,
     max(CASE WHEN d.status='accepted' THEN d.updated END) AS last_accepted,
-    max(d.updated) AS last_attempt
-    FROM ieum_dots_subscription s LEFT JOIN ieum_dots_delivery d ON d.subscription=s.id
-    WHERE s.owner=? AND ${dotsEventActive}`,
+    max(d.updated) AS last_attempt,
+    max(CASE WHEN d.status='failed' THEN d.updated END) AS last_failure,
+    max(CASE WHEN s.active THEN s.verified END) AS last_verified,
+    min(CASE WHEN s.active THEN s.expires END) AS next_expiry
+    FROM channels c LEFT JOIN registrations s ON c.channel='all' OR s.binding='account'
+    LEFT JOIN ieum_dots_delivery d ON d.subscription=s.id
+    GROUP BY c.channel ORDER BY c.channel='account'`,
+    stamp(),
     owner,
-    now,
   );
+  return { ...total, account_active: account.active, bridge_active: total.active - account.active, account };
 }
 
 async function dispatchDotsEvent(env, s, item) {
@@ -388,8 +413,6 @@ async function dispatchDotsEvent(env, s, item) {
   const { id, scope, kind } = item,
     ref = item.ref ?? null;
   if (!(await dotsEventVisible(db, s.owner, scope, id))) return;
-  const config = await dotsEventBox(env, s, s.box, true);
-  if (!dotsEventURL(config.url)) return;
   // Claim atomically across simultaneous page loads and MCP calls. A lease
   // permits retry after worker interruption without creating a new event ID.
   const lease = await first(
@@ -425,15 +448,24 @@ async function dispatchDotsEvent(env, s, item) {
     data: { scope, id, kind, ref },
     cursor: null,
   };
-  let code = 0;
+  let config;
   try {
-    const res = await dotsWebhook(s.id, config, payload);
-    code = res.status;
-    await res.body?.cancel();
+    config = await dotsEventBox(env, s, s.box, true);
   } catch {
-    /* Failure category only; never persist callback bodies or secret URLs. */
+    // Unreadable callback configuration needs a fresh verified registration.
   }
-  const retry = lease.attempts < 4 && (code === 0 || code === 408 || code === 429 || code >= 500);
+  const unusable = !dotsEventURL(config?.url) || !dotsEventKey(config.secret);
+  let code = 0;
+  if (!unusable) {
+    try {
+      const res = await dotsWebhook(s.id, config, payload);
+      code = res.status;
+      await res.body?.cancel();
+    } catch {
+      /* Failure category only; never persist callback bodies or secret URLs. */
+    }
+  }
+  const retry = !unusable && lease.attempts < 4 && (code === 0 || code === 408 || code === 429 || code >= 500);
   const status = retry ? 'retry' : code >= 200 && code < 300 ? 'accepted' : 'failed';
   const then = stamp();
   await run(
@@ -447,8 +479,9 @@ async function dispatchDotsEvent(env, s, item) {
     event,
     lease.attempts,
   );
-  // A gone endpoint is retired; a client may subscribe again and re-verify.
-  if (code === 410)
+  // Retire a gone endpoint or unreadable registration. A current registration
+  // saved concurrently has a different sealed configuration and is preserved.
+  if (unusable || code === 410)
     await run(
       db,
       'UPDATE ieum_dots_subscription SET expires=0 WHERE owner=? AND id=? AND box=?',

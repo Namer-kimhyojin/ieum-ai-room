@@ -22,6 +22,8 @@ const liveHub = (() => {
   const valid = (scope, id) => ['debate', 'job'].includes(scope) && Number.isSafeInteger(id) && id > 0;
   const ref = (x) => (x.scope === 'debate' ? '토론' : '업무') + ' #' + x.id;
   const clock = (t) => (Number.isFinite(t) && t > 0 ? time(t) : '기록 없음');
+  const validCount = (n) => Number.isSafeInteger(n) && n >= 0;
+  const count = (n) => (validCount(n) ? n.toLocaleString('ko-KR') + '건' : '확인 불가');
   const key = () => role + '/' + (state?.compose_workspace || '');
   const onPage = () => mode === 'live' && !!role && key() === identity && !DEMO;
   const validRole = (x) => labels.includes(x) || x === 'owner';
@@ -47,19 +49,22 @@ const liveHub = (() => {
     issue,
     writing,
     draft,
-    subscribed;
+    dotsStatus,
+    readFailed;
   let generation = 0,
+    dotsSequence = 0,
     bound = false;
   function reset() {
     generation++;
+    dotsSequence++;
     clearTimeout(timerId);
     closeThread();
-    snapshot = identity = draft = null;
+    snapshot = identity = draft = dotsStatus = null;
     selected = 'pending';
     actor = 'all';
     limit = 15;
     issue = '';
-    writing = subscribed = false;
+    writing = readFailed = false;
   }
   function ensure() {
     if (key() !== identity) {
@@ -160,19 +165,63 @@ const liveHub = (() => {
       .join(' ');
   }
   function dotsBox() {
-    if (!isOwner() || !snapshot.dots) return '';
-    const d = snapshot.dots;
-    const status = !d.ready ? '서버 준비 필요' : d.active ? '활성 구독 ' + d.active + '건' : '구독 없음';
-    return `<details class="lh-panel lh-dots" ${subscribed ? 'open' : ''}>
-      <summary>${icon('dots')} 닷츠 이벤트 구독 ${chip(status, d.ready && d.active ? 'ok' : '')}</summary>
-      <p>지원되는 닷츠 대화에서 이음 구독을 요청하세요. 닷츠가 수신을 확인해도 실제 처리에는 시간이 걸릴 수 있습니다. 계정과 앱의 사용량 제한이 적용됩니다.</p>
-      <div class="lh-row">${chip('전달 접수 ' + d.accepted, 'ok')}${chip('전달 대기 ' + d.pending)}${chip('전달 실패 ' + d.failed, d.failed ? 'warn' : '')}
-       <small>최근 전달 시도 · ${clock(d.last_attempt)} / 접수 · ${clock(d.last_accepted)}</small></div>
-      <div class="lh-row lh-tools">
-        ${d.ready ? button('subscribe', '구독 문구 복사', 'copy') : '<small>이음 서버의 이벤트 전송 설정을 확인하세요.</small>'}
-        ${d.active ? button('unsubscribe', '구독 해제', '', 'flat') : ''}
+    if (!isOwner()) return '';
+    const d = readFailed ? null : dotsStatus;
+    const account = d?.account;
+    const active = account?.active ?? (d?.active === 0 ? 0 : null);
+    const known = validCount(active);
+    const ready = d?.ready === true;
+    const loading = !snapshot && !d && !readFailed;
+    let status = chip('상태 확인 불가', 'warn');
+    let next = '상태 새로고침을 눌러 최신 등록 상태를 확인하세요.';
+    if (loading) {
+      status = chip('상태 확인 중');
+      next = '이음의 구독 기록을 읽고 있습니다.';
+    } else if (d?.ready === false) {
+      status = chip('전달 서버 준비 필요', 'warn');
+      next = '이음의 이벤트 전달 설정이 필요합니다. 등록 기록은 아래에서 확인할 수 있습니다.';
+    } else if (ready && known && active > 0) {
+      status = chip('활성 구독 ' + count(active), 'ok');
+      next = '이 계정의 닷츠 구독이 등록되어 있습니다. 첫 실행은 닷츠 앱 기록에서 확인하세요.';
+    } else if (ready && known) {
+      status = chip('설정 대기', 'active');
+      next = account?.inactive > 0
+        ? '이전 구독이 종료됐습니다. 닷츠에서 현재 구독 상태를 확인하세요.'
+        : '이 계정의 활성 구독이 없습니다. MCP Events를 지원하는 닷츠 대화에 설정 문구를 붙여 넣으세요.';
+    }
+    const canCopy = ready && known && active === 0 && subscriptionPrompt;
+    return `<section class="lh-panel lh-dots" aria-labelledby="lh-dots-title">
+      <div class="lh-between lh-dots-heading">
+        <h2 id="lh-dots-title">${icon('dots')} 닷츠 이벤트 구독</h2>
+        ${status}
       </div>
-    </details>`;
+      <p>${h(next)}</p>
+      <dl class="lh-dots-steps">
+        <div><dt>ChatGPT 계정 구독</dt><dd>${loading ? '확인 중' : count(active)}</dd>
+          <dd class="lh-dots-note"><code>ieum.attention</code> · <code>dots</code></dd>
+          ${account?.last_verified ? `<dd class="lh-dots-note">수신 주소 확인 · ${clock(account.last_verified)}</dd>` : ''}
+          ${account?.next_expiry ? `<dd class="lh-dots-note">가장 빠른 만료 · ${clock(account.next_expiry)}</dd>` : ''}
+          ${account?.inactive > 0 ? `<dd class="lh-dots-note">종료된 구독 ${count(account.inactive)}</dd>` : ''}
+        </div>
+        <div><dt>이음 이벤트 전달</dt><dd>${account ? '접수 ' + count(account.accepted) : loading ? '확인 중' : '확인 불가'}</dd>
+          ${account ? `<dd class="lh-dots-note">대기 ${count(account.pending)} · 실패 ${count(account.failed)}</dd>
+          <dd class="lh-dots-note">최근 시도 · ${clock(account.last_attempt)}</dd>
+          ${account.last_accepted ? `<dd class="lh-dots-note">최근 접수 · ${clock(account.last_accepted)}</dd>` : ''}
+          ${account.last_failure ? `<dd class="lh-dots-note">최근 실패 · ${clock(account.last_failure)}</dd>` : ''}` : ''}
+        </div>
+        <div><dt>닷츠 첫 실행</dt><dd>앱에서 확인</dd>
+          <dd class="lh-dots-note">닷츠 실행 기록과 이음 처리 내역을 대조하세요.</dd>
+        </div>
+      </dl>
+      ${d?.bridge_active > 0 ? `<p class="lh-dots-note">외부 MCP 활성 구독 ${count(d.bridge_active)}</p>` : ''}
+      <div class="lh-row lh-dots-actions">
+        ${canCopy ? button('subscribe', '설정 문구 복사', 'copy', 'primary', 'id="lh-dots-copy"') : ''}
+        <a class="inline-link" id="lh-dots-app" href="https://chatgpt.com/dots" target="_blank" rel="noopener noreferrer">닷츠 열기</a>
+        ${button('subscription-status', '상태 새로고침', 'refresh', 'light', 'id="lh-dots-refresh"')}
+        ${d?.active > 0 ? button('unsubscribe', '이음 구독 해제', '', 'flat', 'id="lh-dots-unsubscribe"') : ''}
+      </div>
+      ${canCopy ? '<p class="lh-dots-note">플러그인 연결 권한과 이벤트 구독은 별도입니다. 닷츠에 MCP Events 기능이 없으면 설정 대기로 표시됩니다.</p>' : ''}
+    </section>`;
   }
   const subscriptionPrompt = typeof PROMPTS === 'undefined' ? '' : PROMPTS.dots?.recommended;
   function entry(e, i) {
@@ -237,7 +286,8 @@ const liveHub = (() => {
       <div class="lh-between"><div><h1>실시간 협업</h1><p>업무와 토론의 요청부터 처리까지 확인하세요.${snapshot ? ` <time>한국 시간 ${clock(snapshot.now)} 기준</time>` : ''}</p></div>
       <div class="lh-row">${isOwner() ? button('recover', '누락 점검', 'check') : ''}${button('refresh', '새로고침', 'refresh')}</div></div>
       ${issue ? `<p role="alert" class="lh-alert">${h(issue)}</p>` : ''}
-      ${snapshot ? stats() + modeBar() + dotsBox() + stream() : !issue ? '<p role="status">최근 요청을 확인하고 있습니다.</p>' : ''}
+      ${dotsBox()}
+      ${snapshot ? stats() + modeBar() + stream() : !issue ? '<p role="status">최근 요청을 확인하고 있습니다.</p>' : ''}
     </div>`;
   }
 
@@ -245,12 +295,14 @@ const liveHub = (() => {
     if (!onPage()) return;
     const root = $('#live');
     if (!root) return;
-    subscribed = !!root.querySelector?.('details[open]');
     const focus = document.activeElement;
     const restore =
       root.contains?.(focus) && (focus.id || (focus.dataset?.tab ? 'tab-' + focus.dataset.tab : ''));
     root.outerHTML = page();
-    if (restore && /^lh-(mode|span|agent)$/.test(restore)) $('#' + restore)?.focus({ preventScroll: true });
+    if (restore && /^lh-(mode|span|agent|dots-(copy|app|refresh|unsubscribe))$/.test(restore)) {
+      const target = $('#' + restore) || $('#lh-dots-refresh');
+      target?.focus({ preventScroll: true });
+    }
     else if (restore?.startsWith?.('tab-')) $('#live [aria-pressed="true"]')?.focus({ preventScroll: true });
   }
   function poll() {
@@ -269,6 +321,7 @@ const liveHub = (() => {
   async function refresh(quiet = false) {
     if (!onPage() || writing) return;
     const n = ++generation;
+    const dotsRead = ++dotsSequence;
     clearTimeout(timerId);
     try {
       const result = await api('live', { action: 'overview' });
@@ -286,16 +339,36 @@ const liveHub = (() => {
           Object.hasOwn(kinds, e.kind),
       );
       snapshot = { ...result, events };
+      if (dotsRead === dotsSequence) {
+        dotsStatus = result.dots;
+        readFailed = false;
+      }
       issue = '';
       draw();
     } catch (e) {
       if (onPage() && generation === n) {
+        if (dotsRead === dotsSequence) readFailed = true;
         issue = '새 기록을 확인하지 못했습니다. ' + e.message;
         draw();
       }
     } finally {
       if (n === generation) poll();
     }
+  }
+  async function refreshDots() {
+    if (!isOwner() || !onPage() || writing) return;
+    const n = ++dotsSequence;
+    try {
+      const result = await api('live', { action: 'subscription_status' });
+      if (!onPage() || n !== dotsSequence) return;
+      if (result?.role !== role || typeof result.dots?.ready !== 'boolean') throw Error();
+      dotsStatus = result.dots;
+      readFailed = false;
+    } catch {
+      if (!onPage() || n !== dotsSequence) return;
+      readFailed = true;
+    }
+    draw();
   }
   async function enter() {
     ensure();
@@ -320,7 +393,7 @@ const liveHub = (() => {
           mode: '운영 모드를 적용했습니다.',
           recover: '누락과 전달 대기 상태를 점검했습니다.',
           priority: '우선순위를 반영했습니다.',
-          unsubscribe: '현재 닷츠 구독을 해제했습니다.',
+          unsubscribe: '이음의 닷츠 구독을 해제했습니다.',
         }[body.action],
       );
     } catch (e) {
@@ -334,7 +407,10 @@ const liveHub = (() => {
       writing = false;
       if (n === generation) poll();
     }
-    if (n === generation) await refresh();
+    if (n === generation) {
+      if (body.action === 'unsubscribe') await refreshDots();
+      else await refresh();
+    }
   }
   async function copy(text) {
     try {
@@ -350,24 +426,27 @@ const liveHub = (() => {
     if (inThread() && btn.closest('#lh-thread')) return threadOp(thread, op, Number(btn.dataset.comment));
     if (!onPage() || writing) return;
     if (op === 'refresh') return refresh();
+    if (op === 'subscription-status') return refreshDots();
     if (op === 'recover' && isOwner()) return change({ action: 'recover' });
+    if (op === 'subscribe' && isOwner() && !readFailed && dotsStatus?.ready &&
+        (dotsStatus.account?.active ?? dotsStatus.active) === 0 && subscriptionPrompt)
+      return copy(subscriptionPrompt);
+    if (op === 'unsubscribe' && isOwner() && !readFailed && dotsStatus?.active) {
+      dialog(
+        '이음의 닷츠 이벤트 구독을 해제할까요?',
+        `<p>이 협업실에 등록된 ChatGPT 계정 구독과 외부 MCP 구독을 모두 해제합니다. 닷츠 앱의 이벤트 설정에서도 구독 상태를 확인하세요.</p><div class="lh-row">${action('취소', 'close')}${button('confirm-stop', '구독 해제 확인', '', 'primary')}</div>`,
+      );
+      return;
+    }
+    if (op === 'confirm-stop' && isOwner() && !readFailed && dotsStatus?.active && modal.open) {
+      modal.close();
+      return change({ action: 'unsubscribe', confirm: true });
+    }
     if (!snapshot) return;
     if (op === 'apply' && isOwner()) {
       const value = $('#lh-mode').value;
       const minutes = Number($('#lh-span').value);
       return change({ action: 'mode', mode: value, ...(timed(value) ? { minutes } : {}) });
-    }
-    if (op === 'subscribe' && isOwner() && snapshot.dots?.ready) return copy(subscriptionPrompt);
-    if (op === 'unsubscribe' && isOwner() && snapshot.dots?.active) {
-      dialog(
-        '닷츠 이벤트 구독을 해제할까요?',
-        `<p>이 협업실에서 닷츠로 보내는 새 이벤트 전달을 중단합니다. 이미 접수된 실행과 정기 예약은 유지됩니다. 닷츠의 모니터링 설정도 확인하세요.</p><div class="lh-row">${action('취소', 'close')}${button('confirm-stop', '구독 해제 확인', '', 'primary')}</div>`,
-      );
-      return;
-    }
-    if (op === 'confirm-stop' && isOwner() && modal.open) {
-      modal.close();
-      return change({ action: 'unsubscribe', confirm: true });
     }
     if (op === 'filter' && Object.hasOwn(tabs, tab)) {
       selected = tab;

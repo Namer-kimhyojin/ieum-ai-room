@@ -13,7 +13,7 @@ OUTPUT = ROOT / 'downloads/ieum-install.zip'
 FILES = (
     '.gitignore', 'package.json', 'package-lock.json', 'drizzle.config.ts', 'db/schema.ts',
     'scripts/build.mjs', 'scripts/materials.py', 'shared/classify.js', 'shared/guide.json',
-    'test/autonomy.test.mjs','test/autonomy-ui.test.mjs','test/auto-docs.test.mjs',
+    'test/connection-check.test.mjs','test/autonomy.test.mjs','test/autonomy-ui.test.mjs','test/auto-docs.test.mjs',
     'worker/autonomy.js','worker/claude-wake.js','worker/metrics.js','shared/auto-docs.js',
     'ui/autonomy.js','ui/autonomy.css','ui/auto-download.js','test/metrics.test.mjs','test/claude-wake.test.mjs',
     'worker/recovery.js','test/automation-recovery.test.mjs','test/automation-recovery-ui.test.mjs','worker/guidance.js','worker/live.js','ui/live.css','ui/live.js','ui/pulse.js',
@@ -40,7 +40,7 @@ FILES = (
     'worker/projects.js','worker/steps.js','ui/compose.js','ui/compose.css',
     'scripts/assess-pilot.mjs','test/pilot.test.mjs','test/compose-ui.test.mjs',
     'test/notice.test.mjs','test/plan.test.mjs','test/documents.test.mjs','test/projects.test.mjs','test/steps.test.mjs',
-    'ui/index.html', 'ui/style.css', 'ui/app.js', 'ui/prompts.json',
+    'ui/index.html', 'ui/style.css', 'ui/app.js', 'ui/prompts.json', 'ui/connection-check.js',
     'skills/ieum/SKILL.md', 'skills/ieum/agents/openai.yaml',
     'skills/ieum-pickle/SKILL.md', 'skills/ieum-duet/SKILL.md',
     'skills/ieum-muse/SKILL.md', 'skills/ieum-dots/SKILL.md',

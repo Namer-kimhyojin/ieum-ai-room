@@ -101,6 +101,11 @@ var autonomy = (() => {
   function routes(claude={},dots={}) {
     const connected = claude.connected === true;
     const ready = claude.ready === true;
+    const accountActive = dots.account?.active ?? (dots.active === 0 ? 0 : null);
+    const dotsStatus = dots.ready === false ? '전달 서버 준비 필요'
+      : dots.ready === true && Number.isSafeInteger(accountActive)
+        ? accountActive > 0 ? '활성 구독 '+count(accountActive)+'건' : '설정 대기'
+        : '상태 확인 불가';
     return `<section class="au-section">
       <div class="au-line"><h3>외부 앱 호출</h3><a class="inline-link" href="/room#live">실시간 협업 열기</a></div>
       <div class="au-channels">
@@ -111,8 +116,8 @@ var autonomy = (() => {
        ${connected ? btn('연결 확인 방법','review','check','light') + btn('듀엣 호출 해제','disconnect','','flat') : ready ? btn('듀엣 호출 연결','connect','link') : ''}
       </div>
       <div><div class="au-line"><b>${avatar('dots')}닷츠 · 이벤트</b>
-       ${badge(dots.active ? '활성 구독 '+count(dots.active)+'건' : '활성 구독 없음',dots.active ? 'ok' : '')}</div>
-       <p>실시간 협업에서 이벤트 구독과 전달 상태를 확인하세요.</p>
+       ${badge(dotsStatus,dots.ready && accountActive > 0 ? 'ok' : '')}</div>
+       <p>실시간 협업에서 ChatGPT 계정 구독과 이음의 전달 기록을 확인하세요.</p>
        <small>피클과 뮤즈는 5분 REST 조회에서 각 비서의 조회 기록을 확인하세요.</small>
       </div></div>
       <small>도구 연결만으로 외부 앱이 자동 실행되지는 않습니다. 호출 접수 후 실제 제출은 아래 기록에서 확인하세요.</small>

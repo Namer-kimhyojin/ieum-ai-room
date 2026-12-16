@@ -164,7 +164,12 @@ test('MCP Events · discovery, verified signed refresh, encryption, expiry and a
   dt.now += 121;
   item('expired');
   await pump();
-  assert.equal((await summary()).active, 0);
+  const expired = await summary();
+  assert.equal(expired.active, 0);
+  assert.equal(expired.account.inactive, 1);
+  assert.equal(expired.account.accepted, 1);
+  assert.equal(expired.account.last_verified, null);
+  assert.equal(expired.account.next_expiry, null);
   assert.equal(dt.requests.length, 3);
   for (let i = 0; i < 2; i++) assert.deepEqual((await unsubscribe(args)).result, {});
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ieum_dots_delivery').get().n, 0);
@@ -237,7 +242,12 @@ test('MCP Events · bounded exponential retry, stable IDs, permanent failures an
     await pump();
     assert.equal(dt.requests.length, before + 1);
   }
-  assert.equal((await summary()).active, 0);
+  const retired = await summary();
+  assert.equal(retired.active, 0);
+  assert.equal(retired.account.inactive, 1);
+  assert.equal(retired.account.failed, 4);
+  assert.equal(retired.account.pending, 0);
+  assert.equal(retired.account.last_failure, dt.now - 120);
   dt.status = 200;
   await subscribe();
   await api.revokeDotsSubscriptions(f.env.DB, owner);
@@ -269,6 +279,9 @@ test('MCP Events · Dots key rotation, assignment changes and ciphertext integri
   dt.queue.shift();
   await pump();
   assert.equal(dt.requests.length, 3);
+  assert.equal((await summary()).account.active, 0);
+  assert.equal((await summary()).account.inactive, 1);
+  assert.ok((await summary()).account.last_failure);
 });
 
 // End-to-end JSON-RPC against the bundled worker, including the key-bound
@@ -328,7 +341,16 @@ test('MCP Events · actual account and Dots bridge advertise, subscribe and unsu
     );
   const stats = await status();
   assert.equal(stats.live.subscriptions.active, 2);
+  assert.equal(stats.live.subscriptions.account_active, 1);
+  assert.equal(stats.live.subscriptions.bridge_active, 1);
+  assert.equal(stats.live.subscriptions.account.active, 1);
+  assert.ok(stats.live.subscriptions.account.last_verified);
+  assert.ok(stats.live.subscriptions.account.next_expiry > stats.live.subscriptions.account.last_verified);
   assert.ok(!JSON.stringify(stats).includes(delivery.url));
+  const auto = await f.api('/api/autonomy', { action: 'overview' });
+  assert.equal(auto.dots.ready, true);
+  assert.equal(auto.dots.account.active, 1);
+  assert.equal(auto.dots.bridge_active, 1);
   await f.api('/api/keyoff', { role: 'dots' });
   assert.equal((await status()).live.subscriptions.active, 1);
   assert.deepEqual((await account('events/unsubscribe', params)).result, {});
@@ -337,8 +359,10 @@ test('MCP Events · actual account and Dots bridge advertise, subscribe and unsu
 
 test('MCP Events · cancel during refresh, maximum subscriptions and bounded burst handling', async (t) => {
   const { dt, delivery, subscribe, unsubscribe, summary, job, item, pump, api, f } = setup(t);
-  const race = await subscribe();
+  const [race, duplicate] = await Promise.all([subscribe(), subscribe()]);
   assert.ok(race.result.id);
+  assert.deepEqual(duplicate.result, race.result);
+  assert.equal((await summary()).account.active, 1);
   dt.onverify = async () => {
     await unsubscribe();
   };
@@ -389,6 +413,7 @@ test('MCP Events · real job mutation notifies assigned Dots only, no duplicate 
     });
     const response = await worker.fetch(request, f.env, { waitUntil: (promise) => wait.push(promise) });
     assert.equal(response.status, 200, path);
+    if (data.action === 'subscription_status') assert.equal(wait.length, 0);
     await Promise.all(wait);
     return response.json();
   }
@@ -403,6 +428,12 @@ test('MCP Events · real job mutation notifies assigned Dots only, no duplicate 
     },
   });
   assert.ok(subscribe.result.id);
+  const status = await post('/api/live', { action: 'subscription_status' });
+  assert.equal(status.role, 'owner');
+  assert.equal(status.dots.ready, true);
+  assert.equal(status.dots.account.active, 1);
+  assert.equal(status.dots.account.accepted, 0);
+  assert.equal((await post('/api/live', { action: 'subscription_status' }, other)).dots.account.active, 0);
   const job = {
     title: '비공개 제목',
     source: '비공개 원문',

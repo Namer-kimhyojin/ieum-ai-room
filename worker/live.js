@@ -166,6 +166,9 @@ async function liveSync(db, owner) {
 async function pendingDotsEvents(db, owner) {
   return (await liveSync(db, owner)).filter((e) => e.role === 'dots');
 }
+async function liveDotsStatus(env, owner) {
+  return { ...(await dotsSubscriptionSummary(env.DB, owner)), ready: dotsEventsReady(env) };
+}
 async function liveOverview(env, user) {
   const db = env.DB,
     { owner, role } = user,
@@ -181,7 +184,7 @@ async function liveOverview(env, user) {
           owner,
         )
       : [],
-    admin ? dotsSubscriptionSummary(db, owner) : null,
+    admin ? liveDotsStatus(env, owner) : null,
     all(
       db,
       'SELECT role,max(at) AS checked FROM ieum_checkin WHERE owner=? AND kind=? GROUP BY role',
@@ -209,7 +212,7 @@ async function liveOverview(env, user) {
     ...mode,
     agents,
     events: [...list, ...recent.map((e) => ({ ...e, urgent: !!e.urgent }))],
-    dots: admin ? { ...dots, ready: dotsEventsReady(env) } : null,
+    dots,
   };
 }
 async function liveAction(env, user, a) {
@@ -245,6 +248,10 @@ async function liveAction(env, user, a) {
     return liveOverview(env, user);
   }
   if (role !== 'owner') throw permission();
+  if (a.action === 'subscription_status') {
+    check();
+    return { role, now: stamp(), dots: await liveDotsStatus(env, owner) };
+  }
   if (a.action === 'mode') {
     check('mode', 'minutes');
     const timed = ['focus', 'urgent', 'realtime'].includes(a.mode);

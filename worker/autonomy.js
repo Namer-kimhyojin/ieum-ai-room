@@ -478,7 +478,7 @@ async function autoOverview(env, user) {
       owner,
     ),
     claudeWakeConfig(env, user, { action: 'status' }),
-    dotsSubscriptionSummary(db, owner),
+    liveDotsStatus(env, owner),
     all(
       db,
       `SELECT a.scope,a.id,a.title,a.status,(o.digest IS NOT NULL AND o.kind=a.kind) AS compiled,
