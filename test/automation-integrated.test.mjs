@@ -366,7 +366,7 @@ test('REST handoff to an active legacy Pickle browser checks in without changing
   assert.equal(f.sql.prepare("SELECT browser_write FROM ieum_link WHERE owner=? AND role='pickle'").get(owner).browser_write, 0);
   assert.equal(readHistory(f).filter(r => r.role === 'pickle' && r.kind === 'integrated').length, 1);
   await f.denied('/role-api/automation', { action: 'intervals', minutes: 30 }, pickle, 403);
-  await f.denied('/role-api/debate', { action: 'list' }, pickle, 403);
+  assert.deepEqual((await f.api('/role-api/debate', { action: 'list' }, pickle)).rooms, []);
   await f.denied('/role-api/thread', { action: 'list', scope: 'job', id: job.id }, pickle, 403);
   await f.denied('/role-api/automation', { action: 'check' }, { Authorization: 'Bearer ' + token }, 401);
   await f.api('/api/browseroff', { role: 'pickle' });

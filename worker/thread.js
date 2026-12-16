@@ -19,12 +19,12 @@ function threadTool(account = false) {
     false,
   );
 }
-function threadActor(user) {
+function threadActor(user, scope) {
   if (
     !user?.owner ||
     (user.role !== 'owner' && !roles.includes(user.role)) ||
     user.trial ||
-    user.browser_write === 0 ||
+    (user.browser_write === 0 && !(scope === 'debate' && isLegacyPickleBrowser(user))) ||
     (user.role === 'muse' && !canSubmitMuseDraft(user))
   )
     throw permission();
@@ -82,12 +82,14 @@ async function threadAccess(db, user, scope, id) {
 // shows all active mentions, while a participant sees only their own. Invoking
 // this function does not mark a message as acknowledged or start a job.
 async function openMentions(db, user) {
-  threadActor(user);
+  const debateOnly = isLegacyPickleBrowser(user);
+  threadActor(user, debateOnly ? 'debate' : undefined);
   return all(
     db,
     `SELECT c.scope,c.item_id AS id,c.comment_id AS ref,c.target,c.at FROM ieum_comment c
      WHERE c.owner=? AND c.target IS NOT NULL AND c.resolved_at IS NULL
        ${user.role === 'owner' ? '' : 'AND c.target=?'}
+       ${debateOnly ? "AND c.scope='debate'" : ''}
        AND EXISTS (SELECT 1 FROM json_each(c.audience) a WHERE a.value=c.target)
        AND ((c.scope='debate' AND EXISTS (
          SELECT 1 FROM ieum_debate d WHERE d.owner=c.owner AND d.id=c.item_id AND ${threadActiveDebate}
@@ -107,10 +109,10 @@ async function openMentions(db, user) {
   );
 }
 async function threadAction(db, user, a) {
-  threadActor(user);
   const positive = (x) => Number.isSafeInteger(x) && x > 0;
   ensure(a && typeof a === 'object' && !Array.isArray(a));
   const { scope, id, action } = a;
+  threadActor(user, scope);
   ensure(['job', 'debate'].includes(scope) && positive(id) && ['list', 'post', 'resolve'].includes(action));
   const fields = ['scope', 'id', 'action'];
   if (action === 'post') fields.push('request_id', 'text', 'target', 'reply_to', 'reviewed');

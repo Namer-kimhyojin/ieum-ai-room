@@ -90,8 +90,14 @@ async function debateAction(env, user, a, duetSpeech = false) {
   const db = env.DB,
     { owner, role } = user,
     admin = role === 'owner';
-  if (!admin && (!roles.includes(role) || user.browser_write === 0)) throw permission();
   ensure(a && typeof a === 'object' && !Array.isArray(a) && typeof a.action === 'string');
+  // Older Pickle approvals still identify the room chair. Allow participation
+  // in existing rooms and enforce membership, turn and version below.
+  const legacyParticipation = isLegacyPickleBrowser(user) &&
+    ['list', 'next', 'get', 'file_list', 'file_text', 'file_image', 'file_read',
+      'moderate', 'speak', 'vote', 'conclude'].includes(a.action);
+  if (!admin && (!roles.includes(role) || user.trial || (user.browser_write === 0 && !legacyParticipation)))
+    throw permission();
   ensure(!['owner', 'role', 'actor'].some((k) => Object.hasOwn(a, k)));
   const { action, id } = a,
     positive = (x) => Number.isSafeInteger(x) && x > 0;

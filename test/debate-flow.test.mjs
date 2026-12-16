@@ -975,3 +975,55 @@ test('듀엣 기존 도구 · 첨부를 읽는 동안 일시정지하거나 자�
     }
   }
 });
+
+test('debate · the legacy Pickle browser opens its REST-assigned room and completes the chair turn', async (t) => {
+  const { f, admin, agents } = await setup(t);
+  const pickleBrowser = await f.browser('pickle');
+  const debate = (input) => f.api('/role-api/debate', input, pickleBrowser);
+  const discussion = create({ participants: ['pickle', 'duet'], moderated: true, rounds: 1 });
+  let room = await admin(discussion);
+  const otherRoom = await f.api('/api/debate', create(), account(other));
+  const fileId = await attachDebateSample(admin, room.id, '공유.txt', Buffer.from('자료 확인'));
+  await f.api('/api/thread', {
+    scope: 'debate', id: room.id, action: 'post', target: 'pickle',
+    request_id: crypto.randomUUID(), text: '공유 자료를 먼저 확인해 주세요.',
+  });
+  f.sql.prepare("UPDATE ieum_link SET browser_write=0 WHERE owner=? AND role='pickle'").run(owner);
+  const { token } = await f.api('/api/rest', { action: 'issue', role: 'pickle', revision: null });
+  const poll = await f.request('/api/v1/pickle/poll', undefined, { Authorization: 'Bearer ' + token });
+  assert.equal(poll.status, 200);
+  assert.deepEqual((await poll.json()).next, { scope: 'debate', id: room.id });
+  const check = await f.api('/role-api/automation', { action: 'check', scheduled: true }, pickleBrowser);
+  assert.equal(check.suggested_next.id, room.id);
+  assert.ok(check.mentions.some((m) => m.scope === 'debate' && m.id === room.id));
+  assert.ok(check.live.events.some((event) => event.kind === 'file' && event.id === room.id));
+
+  assert.deepEqual((await debate(list)).rooms.map((r) => r.id), [room.id]);
+  assert.equal((await debate(next)).room.id, room.id);
+  room = await debate(get(room));
+  assert.equal(room.files[0].file_id, fileId);
+  const preview = await debate({ action: 'file_text', id: room.id, file_id: fileId });
+  assert.equal(preview.text.trim(), '자료 확인');
+  const comments = await f.api('/role-api/thread', { scope: 'debate', id: room.id, action: 'list' }, pickleBrowser);
+  assert.equal(comments.comments.length, 1);
+
+  for (const action of ['create', 'pause', 'file_remove', 'followup']) {
+    await f.denied('/role-api/debate', { action, id: room.id, consent: true }, pickleBrowser, 403);
+  }
+  // Room numbers are global; changing the ID cannot access another account.
+  await f.denied('/role-api/debate', get(otherRoom), pickleBrowser, 404);
+  const opening = write(room, 'moderate', { text: '공유 자료를 기준으로 논의하겠습니다.' });
+  room = await debate(opening);
+  assert.equal((await debate(opening)).version, room.version);
+  room = await agents.duet(say(room, '두 시간대의 장단점을 검토했습니다.'));
+  assert.equal(room.turn, 'pickle');
+  assert.equal(room.chair_pending, true);
+  room = await debate(write(room, 'moderate', { text: '장단점과 미결 사항을 정리합니다.' }));
+  assert.equal(room.status, 'report');
+  room = await debate(write(room, 'conclude', report));
+  assert.equal(room.status, 'final');
+  assert.equal(room.report.summary, report.summary);
+  assert.equal(f.sql.prepare("SELECT browser_write FROM ieum_link WHERE owner=? AND role='pickle'").get(owner).browser_write, 0);
+  await f.api('/api/browseroff', { role: 'pickle' });
+  await f.denied('/role-api/debate', list, pickleBrowser, 401);
+});

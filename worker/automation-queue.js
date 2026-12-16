@@ -1,12 +1,6 @@
 // A check-in is a read-only projection of the current assignments. Never call
 // findNext here: it may commit a due retry. The write endpoints recheck access,
 // the current turn, workflow versions and any required approval.
-// Active Pickle sessions approved before browser write grants were added
-// can see their queue without receiving any additional write permissions.
-function isLegacyPickleBrowser(user) {
-  return user.role === 'pickle' && user.browser_write === 0 && !user.trial;
-}
-
 async function automationQueue(db, user) {
   const { owner, role } = user || {};
   const admin = role === 'owner',

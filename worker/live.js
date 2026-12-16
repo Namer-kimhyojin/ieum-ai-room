@@ -364,7 +364,10 @@ async function fileSeen(db, user, row, start = 0, end = row.size) {
 }
 async function liveInbox(db, user) {
   const mode = await liveMode(db, user.owner);
-  const current = (await liveSync(db, user.owner)).filter((e) => e.role === user.role);
+  const debateOnly = isLegacyPickleBrowser(user);
+  const current = (await liveSync(db, user.owner)).filter(
+    (event) => event.role === user.role && (!debateOnly || event.scope === 'debate'),
+  );
   const at = stamp();
   // Mark only the requests actually returned by this check-in.
   const top = current.slice(0, 100);
