@@ -109,6 +109,7 @@ async function liveSources(db, owner, targetRole = null) {
   return Promise.all(
     next.map(async ({ phase, ...e }) => ({
       ...e,
+      ...(e.scope==='job' && tasks.get(e.id)?.test_until?{delivery_test:true}:{}),
       ...(e.scope==="job" && e.role==="dots" && tasks.get(e.id)?.test_until && tasks.get(e.id).participants.length===1?{account_probe:true}:{}),
       event_id: await hash(JSON.stringify([owner, e.role, e.scope, e.id, e.kind, e.ref, phase])),
     })),
@@ -186,9 +187,10 @@ async function liveSync(db, owner) {
     `SELECT ${liveColumns} FROM ieum_attention WHERE owner=? AND scope!='guidance' AND done IS NULL ORDER BY urgent DESC,at,event_id`,
     owner,
   );
-  const tests=new Set(current.filter(e=>e.account_probe).map(e=>e.id));
+  const tests=new Map(current.filter(e=>e.delivery_test).map(e=>[e.event_id,e]));
   return active.filter((x) => wanted.has(x.event_id)).map((x) => ({ ...x, urgent: !!x.urgent,
-    ...(x.scope==='job' && tests.has(x.id)?{account_probe:true}:{}) }));
+    ...(tests.has(x.event_id)?{delivery_test:true}:{}),
+    ...(tests.get(x.event_id)?.account_probe?{account_probe:true}:{}) }));
 }
 async function pendingDotsEvents(db, owner) {
   return (await liveSync(db, owner)).filter((e) => e.role === 'dots');
@@ -199,6 +201,11 @@ async function liveDotsStatus(env, owner) {
   ]);
   return { ...summary, attempts, ready: dotsEventsReady(env) };
 }
+// Keep diagnostic receipts available to the delivery transports and the test dialog.
+// They are never outstanding work, completed work or samples of response time.
+const liveWorkOnly = `scope!='guidance' AND NOT EXISTS (
+  SELECT 1 FROM ieum_job probe WHERE ieum_attention.scope='job' AND probe.owner=ieum_attention.owner
+    AND probe.id=ieum_attention.item_id AND probe.test_until IS NOT NULL)`;
 async function liveOverview(env, user) {
   const db = env.DB,
     { owner, role } = user,
@@ -210,7 +217,7 @@ async function liveOverview(env, user) {
     admin
       ? all(
           db,
-          `SELECT ${liveColumns} FROM ieum_attention WHERE owner=? AND scope!='guidance' AND done IS NOT NULL ORDER BY done DESC,rowid DESC LIMIT 100`,
+          `SELECT ${liveColumns} FROM ieum_attention WHERE owner=? AND ${liveWorkOnly} AND done IS NOT NULL ORDER BY done DESC,rowid DESC LIMIT 100`,
           owner,
         )
       : [],
@@ -222,7 +229,7 @@ async function liveOverview(env, user) {
       'integrated',
     ),
   ]);
-  const list = admin ? current : current.filter((e) => e.role === role);
+  const list = current.filter(e=>!e.delivery_test && (admin || e.role===role));
   const agents = (admin ? roles : [role]).map((k) => {
     const complete = recent.filter((e) => e.role === k);
     return {
@@ -257,8 +264,8 @@ async function liveAction(env, user, a) {
     const row = await first(
       db,
       `SELECT count(*) AS active,max(rowid) AS last,sum(urgent) AS priority,
-      (SELECT count(*) FROM ieum_attention WHERE owner=? AND scope!='guidance' AND done IS NOT NULL AND (?='owner' OR role=?)) AS finished
-      FROM ieum_attention WHERE owner=? AND scope!='guidance' AND done IS NULL AND (?='owner' OR role=?)`,
+      (SELECT count(*) FROM ieum_attention WHERE owner=? AND ${liveWorkOnly} AND done IS NOT NULL AND (?='owner' OR role=?)) AS finished
+      FROM ieum_attention WHERE owner=? AND ${liveWorkOnly} AND done IS NULL AND (?='owner' OR role=?)`,
       owner,
       role,
       role,

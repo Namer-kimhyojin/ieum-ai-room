@@ -664,7 +664,11 @@ test('운영 카드 · 닷츠 시험은 앱 접수와 재조회를 구분하고 
   const id=f.sql.prepare('select id from ieum_job').get().id;
   assert.equal((await f.api('/api/state')).jobs.length,0);
   await f.denied('/api/result',{id,role:'dots',text:'불가'},account(owner),403);
-  await f.client('dots','/mcp','ieum_checkin_dots',account(owner))({});
+  const check=await f.client('dots','/mcp','ieum_checkin_dots',account(owner))({});
+  assert.equal(check.live.events[0].delivery_test,true);
+  assert.equal(check.live.events[0].next_args,undefined);
+  assert.equal(check.ready,0);
+  assert.equal((await f.api('/api/live',{action:'overview'})).events.length,0);
   const result=await f.api('/api/automation',{...body,send:false});
   assert.ok(result.test.seen);
   assert.equal(count,1);

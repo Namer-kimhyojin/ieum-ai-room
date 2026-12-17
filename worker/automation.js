@@ -222,7 +222,7 @@ async function automationCheck(db, user, params = {}) {
   const queue = await automationQueue(db, user);
   const live = await liveInbox(db, user);
   if(role==='dots' && user.channel==='ChatGPT') {
-    for(const e of live.events) if(e.scope==='job' && e.kind==='job')
+    for(const e of live.events) if(e.scope==='job' && e.kind==='job' && !e.delivery_test)
       e.next_args={id:e.id};
   }
   const rank = i => live.events.some(e=>e.scope===i.type && e.id===i.id && e.urgent)

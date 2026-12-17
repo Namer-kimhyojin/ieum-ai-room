@@ -400,10 +400,18 @@ test('Owner delivery test wakes both apps once without opening the auto submissi
   assert.equal(calls.length,2);
   assert.ok(calls.some(x=>x.data?.id===job.id));
   assert.doesNotMatch(JSON.stringify(calls),/가온홀|whsec_/);
+  const noTestWork=async()=>{
+    const board=await f.api('/api/live',{action:'overview'});
+    assert.deepEqual(board.events,[]);
+    for(const a of board.agents)assert.equal(a.pending+a.done,0);
+    assert.equal((await f.api('/api/live',{action:'pulse'})).active,0);
+  };
+  await noTestWork();
   const setup=f.client('owner','/mcp','ieum_setup');
   assert.equal((await setup({role:'duet'})).execution_status.last_outcome,'http_401');
   assert.equal((await setup({role:'dots'})).live.subscriptions.account.last_outcome,'accepted');
   f.sql.prepare('UPDATE ieum_job SET test_until=1 WHERE id=?').run(job.id);
+  await noTestWork();
   await create(sample);
   assert.equal(calls.length,2);
   assert.equal(f.sql.prepare('SELECT count(*) n FROM ieum_attention WHERE done IS NULL').get().n,0);
