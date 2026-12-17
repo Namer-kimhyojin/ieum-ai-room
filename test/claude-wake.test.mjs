@@ -417,12 +417,14 @@ test('Unrecognized HTTP 200 is inconclusive until a matching Duet check-in, neve
   await pump();
   const first=await status();
   assert.equal(first.last_outcome,'http_200_unverified');
+  assert.equal(first.matched||0,0);
   assert.equal(first.failed+first.accepted,0);
   run("UPDATE ieum_attention SET seen=? WHERE role='duet'",dt.at+301);
   assert.equal((await status()).last_outcome,'http_200_unverified');
   run("UPDATE ieum_attention SET seen=? WHERE role='duet'",dt.at+9);
   dt.at+=10;
   assert.equal((await status()).last_outcome,'http_200_seen');
+  assert.equal((await status()).matched,1);
   await pump();
   assert.equal(dt.requests.length,1);
 });

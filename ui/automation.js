@@ -1222,7 +1222,7 @@ const automationCenter = (() => {
       const running=test&&test.until_at>r.now;
       const failed=test?.status==='failed' && test.outcome!=='invalid_response';
       watch=running&&!test.seen&&!failed;
-      label=test?.seen?'시험 요청 조회 확인':failed?'전달 실패':test?.status==='accepted'?'앱 접수 확인 · 조회 미확인':
+      label=test?.status==='matched'?'HTTP 200 · 동일 시험 요청 조회 확인':test?.seen?'시험 요청 조회 확인':failed?'전달 실패':test?.status==='accepted'?'앱 접수 확인 · 조회 미확인':
         test?.outcome==='invalid_response'?'HTTP 200 · 접수 미확인':running?'전달 확인 중':test?'시험 종료 · 조회 미확인':r.ready?'시험 가능':'설정 확인 필요';
       tone=test?.seen?'ac-good':failed||!r.ready?'ac-bad':'';
       detail=test?'최근 시험 '+when(test.started)+' · '+(test.seen?'조회 '+when(test.seen):running?'5분간 확인':'종료'):'아직 시험 기록이 없습니다.';

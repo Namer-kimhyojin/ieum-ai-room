@@ -340,7 +340,8 @@ test('테스트 · 접근, 예약, 수동 시험 기록은 분리하고 소유�
   await poll(f,'pickle',token);
   assert.equal((await probe('pickle','tracking')).at,Date.now()/1000);
   assert.equal(f.sql.prepare('select count(*) n from ieum_checkin').get().n,0);
-  await f.client('dots','/mcp','ieum_setup',account(owner))({role:'dots'});
+  const setupResult=await f.client('dots','/mcp','ieum_setup',account(owner))({role:'dots'});
+  assert.equal(setupResult.access_status.account_seen,Date.now()/1000);
   assert.equal((await probe('dots')).at,Date.now()/1000);
   assert.equal(f.sql.prepare('select last_read from ieum_dots_activity').get().last_read,null);
 });

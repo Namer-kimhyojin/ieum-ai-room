@@ -367,5 +367,8 @@ async function routeProbe(env,user,{role,route,send=false}) {
         (SELECT id FROM ieum_dots_subscription WHERE owner=j.owner AND binding='account')`}
     WHERE j.owner=? AND j.roles=? AND j.test_until IS NOT NULL
     ORDER BY j.id DESC,(d.status='accepted') DESC,d.updated DESC LIMIT 1`,role,owner,assigned);
+  if(duet && row?.outcome==='invalid_response'){
+    row.status=row.seen>=row.updated && row.seen<=row.updated+300?'matched':'unverified';
+  }
   return {now:stamp(),ready,enabled,test:row||null};
 }

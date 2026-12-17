@@ -160,6 +160,10 @@ async function claudeWakeConfig(env, user, a) {
     db,
     `SELECT
     count(DISTINCT CASE WHEN d.status='accepted' THEN d.batch END) AS accepted,
+    count(DISTINCT CASE WHEN d.outcome='invalid_response' AND EXISTS (
+      SELECT 1 FROM ieum_attention a WHERE a.owner=d.owner AND a.role='duet'
+        AND a.event_id||':'||a.at=d.event_id AND a.seen BETWEEN d.updated AND d.updated+300
+    ) THEN d.batch END) AS matched,
     count(DISTINCT CASE WHEN d.status='failed' AND coalesce(d.outcome,'')!='invalid_response' OR (d.status='sending' AND d.due<=?) THEN d.batch END) AS failed,
     count(DISTINCT CASE WHEN (d.status IN ('retry','queued') OR (d.status='sending' AND d.due>?))
       AND EXISTS (SELECT 1 FROM ieum_attention a WHERE a.owner=d.owner AND a.role='duet'
@@ -177,6 +181,7 @@ async function claudeWakeConfig(env, user, a) {
         AND a.event_id||':'||a.at=d.event_id AND a.seen BETWEEN d.updated AND d.updated+300
       WHERE d.owner=? AND d.binding=? AND d.status!='meter' AND d.attempts>0
       ORDER BY d.updated DESC,a.seen DESC,d.rowid DESC LIMIT 1`, owner, binding);
+  if (!counts.matched) delete counts.matched;
   if (!latest) return { ...status, ...counts, connected: true };
   const uncertain = latest.outcome === 'invalid_response';
   return { ...status, ...counts, connected: true,
@@ -348,11 +353,12 @@ async function deliverClaudeWake(env, owner, queue) {
       db,
       `UPDATE ieum_claude_delivery SET
         status=CASE WHEN status='meter' THEN 'meter' WHEN ? THEN 'accepted'
-          WHEN ? IS NOT NULL AND attempts<3 THEN 'retry' ELSE 'failed' END,
+          WHEN ? IS NOT NULL AND attempts<3 THEN 'retry' WHEN ?='invalid_response' THEN 'unverified' ELSE 'failed' END,
         outcome=?,updated=?,due=CASE WHEN status='meter' OR attempts<3 THEN ? ELSE NULL END
       WHERE owner=? AND batch=? AND status IN ('sending','meter')`,
       Number(accepted),
       retryAfter,
+      outcome,
       outcome,
       now,
       retryAfter,
