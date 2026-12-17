@@ -45,7 +45,7 @@ function setup(t) {
   };
   const api = create(
     transport,
-    'https://ieum.example.invalid',
+    source('oauth').match(/const oauthIssuer = '([^']+)'/)[1],
     async (db, id) => (id === owner ? dt.queue : []),
     class extends Date {
       static now() {
@@ -648,4 +648,25 @@ test('Dots sends one recovery signal for an unclaimed automatic job despite conc
   dt.now+=1800;
   await pump();
   assert.equal(dt.requests.length,5);
+});
+
+test('운영 카드 · 닷츠 시험은 앱 접수와 재조회를 구분하고 중복 발송과 제출을 차단한다',async t=>{
+  const {f,subscribe}=setup(t);
+  const body={action:'route_probe',route:'tracking',role:'dots',send:true};
+  await f.denied('/api/automation',body,account(owner),409);
+  await subscribe();
+  let count=0;
+  t.mock.method(globalThis,'fetch',async()=>{count++;return Response.json({});});
+  const sent=await f.api('/api/automation',body);
+  assert.equal(sent.test.status,'accepted');
+  assert.equal(sent.test.seen,null);
+  await f.denied('/api/automation',body,account(owner),409);
+  const id=f.sql.prepare('select id from ieum_job').get().id;
+  assert.equal((await f.api('/api/state')).jobs.length,0);
+  await f.denied('/api/result',{id,role:'dots',text:'불가'},account(owner),403);
+  await f.client('dots','/mcp','ieum_checkin_dots',account(owner))({});
+  const result=await f.api('/api/automation',{...body,send:false});
+  assert.ok(result.test.seen);
+  assert.equal(count,1);
+  assert.equal((await f.api('/api/automation',{...body,send:false},account(other))).test,null);
 });

@@ -1,0 +1,1 @@
+ALTER TABLE `ieum_dots_activity` ADD `last_setup` integer;

@@ -179,7 +179,7 @@ async function connections(db, owner) {
   // The shared ChatGPT connection can perform Dots work without an ieum_link row.
   const account = await first(
     db,
-    'SELECT last_read,had_job,last_submit FROM ieum_dots_activity WHERE owner=?',
+    'SELECT last_read,had_job,last_submit,last_setup FROM ieum_dots_activity WHERE owner=?',
     owner,
   );
   const [oauth, trial, museWork, checks, production] = await Promise.all([
@@ -213,7 +213,8 @@ async function connections(db, owner) {
       ...(role === 'muse' ? { muse_oauth_trial: trial, muse_oauth_work: museWork } : {}),
       ...(role === 'dots'
         ? {
-            account: account
+            account_setup: account?.last_setup ?? null,
+            account: account?.last_read || account?.last_submit
               ? {
                   last_read: account.last_read,
                   had_job: account.last_read ? !!account.had_job : null,
@@ -801,6 +802,7 @@ async function invoke(db, req, name, a, env) {
     return out;
   }
   if (name === 'ieum_setup') {
+    if(a.role==='dots') await run(db,'INSERT INTO ieum_dots_activity(owner,last_setup) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET last_setup=excluded.last_setup',user.owner,stamp());
     if (a.role) ensure(roles.includes(a.role));
     // Inspect access and activation separately, without a poll or an agent check-in.
     const status = {};
@@ -834,12 +836,12 @@ async function invoke(db, req, name, a, env) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.10.5',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.10.6',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.10.5',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.10.6',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -848,11 +850,11 @@ async function invoke(db, req, name, a, env) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 연결·자동 실행 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.10.5',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.10.6',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.10.5',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.10.6',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},

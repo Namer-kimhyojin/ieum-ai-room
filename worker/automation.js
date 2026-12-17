@@ -292,6 +292,7 @@ async function automationAction(env, user, a) {
   const { action, ...params } = a;
   if (action === 'check') return automationCheck(db, user, params);
   if (user.role !== 'owner') throw permission();
+  if (action === 'route_probe') return routeProbe(env,user,params);
   if (action === 'overview') {
     ensure(!Object.keys(params).length);
     return automationOverview(env, user);
@@ -318,4 +319,53 @@ async function automationAction(env, user, a) {
     ),
   );
   return { ok: true, minutes: params.minutes };
+}
+// A dashboard read must never impersonate a role, acknowledge work or count as a poll.
+async function routeProbe(env,user,{role,route,send=false}) {
+  const db=env.DB, owner=user.owner, now=stamp();
+  ensure(roles.includes(role) && ['access','tracking'].includes(route) && typeof send==='boolean');
+  if(route==='access'){
+    ensure(!send);
+    const a=(await connections(db,owner)).find(x=>x.role===role);
+    const auth=role==='duet'?a.oauth:a.muse_oauth_work;
+    const at=role==='pickle'?a.last_seen:role==='dots'?
+      Math.max(a.account_setup||0,a.account?.last_read||0,a.account?.last_submit||0):auth?.last_tool_call;
+    const ready=role==='pickle'?a.connected:role==='dots'?true:
+      !!auth?.authorized_at && (!auth.access_expired||auth.refresh_available);
+    return {now,ready:!!ready,at:at||null,renew:!!auth?.access_expired && !!auth.refresh_available};
+  }
+  if(restRoles.includes(role)){
+    ensure(!send);
+    const row=(await restOverview(db,owner)).find(r=>r.role===role);
+    return {now,ready:true,at:Math.max(row.last_poll||0,row.native?.last_poll||0)||null};
+  }
+  const enabled=(await autoSettings(db,owner)).policy.enabled;
+  const duet=role==='duet';
+  const ready=enabled && !!(duet ? claudeWakeKey(env) && await claudeWakeRow(db,owner)
+    : dotsEventsReady(env) && await first(db,`SELECT 1 FROM ieum_dots_subscription s
+      WHERE s.owner=? AND s.binding='account' AND (s.scope IS NULL OR s.scope='job')
+      AND s.target IS NULL AND ${dotsEventActive} LIMIT 1`,owner,now));
+  const assigned=JSON.stringify([role]);
+  if(send){
+    ensure(ready,409,'자동 점검과 해당 앱의 업무용 호출 설정을 확인하세요.');
+    ensure(!(await liveSources(db,owner,role)).length,409,'처리할 요청이나 진행 중인 시험이 있습니다. 종료 후 시험하세요.');
+    // A single conditional insert also protects against simultaneous clicks in different tabs.
+    const inserted=await first(db,`INSERT INTO ieum_job(owner,request_id,title,source,created_at,roles,automatic,created_via,test_until)
+      SELECT ?,?,?,?,?,?,0,'관리자 · 연결 시험',? WHERE NOT EXISTS
+      (SELECT 1 FROM ieum_job WHERE owner=? AND roles=? AND test_until>?) RETURNING id`,
+      owner,'route-probe-'+random(),'자동 실행 전달 시험','연결 확인 전용입니다. 결과 제출이나 외부 작업을 하지 마세요.',
+      now,assigned,now+300,owner,assigned,now);
+    ensure(inserted,409,'이미 전달 시험을 진행 중입니다.');
+    const signal=(await liveSync(db,owner)).filter(e=>e.scope==='job' && e.role===role && e.id===inserted.id);
+    if(signal.length)await (duet?deliverClaudeWake:deliverDotsEvents)(env,owner,signal);
+  }
+  const row=await first(db,`SELECT j.created_at AS started,j.test_until AS until_at,a.seen,
+    d.status,d.outcome,d.updated FROM ieum_job j
+    LEFT JOIN ieum_attention a ON a.owner=j.owner AND a.scope='job' AND a.item_id=j.id AND a.role=?
+    ${duet?`LEFT JOIN ieum_claude_delivery d ON d.owner=j.owner AND d.event_id=a.event_id||':'||a.at`
+      :`LEFT JOIN ieum_dots_delivery d ON d.event_id=a.event_id AND d.subscription IN
+        (SELECT id FROM ieum_dots_subscription WHERE owner=j.owner AND binding='account')`}
+    WHERE j.owner=? AND j.roles=? AND j.test_until IS NOT NULL
+    ORDER BY j.id DESC,(d.status='accepted') DESC,d.updated DESC LIMIT 1`,role,owner,assigned);
+  return {now:stamp(),ready,enabled,test:row||null};
 }

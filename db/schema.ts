@@ -76,6 +76,7 @@ export const connections = sqliteTable(
 // Account MCP calls have no browser session or per-role key. Store only the
 // most recent successful operation of each type, not job IDs or contents.
 export const dotsActivity = sqliteTable('ieum_dots_activity', {
+  lastSetup: integer('last_setup'),
   owner: text('owner').primaryKey().notNull(),
   lastRead: integer('last_read'),
   hadJob: integer('had_job'),

@@ -109,6 +109,7 @@ async function liveSources(db, owner, targetRole = null) {
   return Promise.all(
     next.map(async ({ phase, ...e }) => ({
       ...e,
+      ...(e.scope==="job" && e.role==="dots" && tasks.get(e.id)?.test_until && tasks.get(e.id).participants.length===1?{account_probe:true}:{}),
       event_id: await hash(JSON.stringify([owner, e.role, e.scope, e.id, e.kind, e.ref, phase])),
     })),
   );
@@ -185,7 +186,9 @@ async function liveSync(db, owner) {
     `SELECT ${liveColumns} FROM ieum_attention WHERE owner=? AND scope!='guidance' AND done IS NULL ORDER BY urgent DESC,at,event_id`,
     owner,
   );
-  return active.filter((x) => wanted.has(x.event_id)).map((x) => ({ ...x, urgent: !!x.urgent }));
+  const tests=new Set(current.filter(e=>e.account_probe).map(e=>e.id));
+  return active.filter((x) => wanted.has(x.event_id)).map((x) => ({ ...x, urgent: !!x.urgent,
+    ...(x.scope==='job' && tests.has(x.id)?{account_probe:true}:{}) }));
 }
 async function pendingDotsEvents(db, owner) {
   return (await liveSync(db, owner)).filter((e) => e.role === 'dots');

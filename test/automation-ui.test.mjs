@@ -147,6 +147,7 @@ async function board(current = 'owner', integrated = false) {
         return Response.json({ ok: true });
       }
       assert.equal(path, owner ? '/api/automation' : '/role-api/automation');
+      if(body.action==='route_probe') return Response.json({now:clock,ready:false,enabled:true});
       if (body.action === 'overview') {
         const response = Response.json({ agents, now: clock, items, ...fixture.extra });
         if (fixture.holdNext) {
@@ -335,4 +336,15 @@ test('운영 카드에서 무기한 구독과 기한이 있는 구독 및 갱신
   await b.route('#operations-dots');
   assert.match(b.html(),/기존 구독 활성 · 최근 등록 실패/);
   assert.ok(b.calls.every(a=>a.action==='overview'));
+});
+
+test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호를 보내지 않는다',async()=>{
+  const b=await board('owner',true);
+  for(const role of ['pickle','duet','muse','dots']){
+    for(const route of ['access','tracking']){
+      assert.ok(b.html().includes('data-value="probe-'+route+'" data-role="'+role+'"'));
+      await b.click('probe-'+route,{role});
+      assert.deepEqual(b.calls.at(-1),{action:'route_probe',role,route,send:false});
+    }
+  }
 });

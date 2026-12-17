@@ -323,3 +323,24 @@ test('피클 · 조회 직후 생긴 보고 요청은 다음 예약까지 유지
   f.tick();
   assert.equal((await poll(f,'pickle',token)).action,undefined);
 });
+
+test('테스트 · 접근, 예약, 수동 시험 기록은 분리하고 소유자만 점검한다',async t=>{
+  const f=setup(t);
+  const probe=(role,route='access')=>f.api('/api/automation',{action:'route_probe',role,route});
+  for(const role of ['pickle','muse','duet','dots']){
+    assert.equal((await probe(role)).at,null);
+    assert.ok(!(await probe(role,'tracking')).at);
+  }
+  const browser=await f.browser('pickle');
+  await f.denied('/role-api/automation',{action:'route_probe',role:'pickle',route:'access'},browser,403);
+  const {token}=await issue(f,'pickle');
+  await poll(f,'pickle',token,'check');
+  assert.equal((await probe('pickle','tracking')).at,null);
+  f.tick();
+  await poll(f,'pickle',token);
+  assert.equal((await probe('pickle','tracking')).at,Date.now()/1000);
+  assert.equal(f.sql.prepare('select count(*) n from ieum_checkin').get().n,0);
+  await f.client('dots','/mcp','ieum_setup',account(owner))({role:'dots'});
+  assert.equal((await probe('dots')).at,Date.now()/1000);
+  assert.equal(f.sql.prepare('select last_read from ieum_dots_activity').get().last_read,null);
+});

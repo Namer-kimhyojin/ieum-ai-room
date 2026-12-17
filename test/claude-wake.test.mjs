@@ -465,3 +465,18 @@ test('guidance-only wake uses existing routes once per revision and never create
   assert.equal(calls.length,2);
   assert.equal(f.sql.prepare("SELECT count(*) n FROM ieum_attention WHERE scope='guidance' AND done IS NULL").get().n,0);
 });
+
+test('운영 카드 · 듀엣 시험은 루틴을 한 번 호출하고 저장한 접수를 조회한다',async t=>{
+  const f=fixture(t);
+  f.env.GOOGLE_DRIVE_TOKEN_KEY=serial();
+  await f.api('/api/key',{role:'duet'});
+  await f.api('/api/autonomy',{...input(),action:'claude',op:'connect'});
+  let count=0;
+  t.mock.method(globalThis,'fetch',async()=>{count++;return Response.json({type:'routine_fire',claude_code_session_id:'session_synthetic',claude_code_session_url:'https://claude.ai/code/session_synthetic'});});
+  const body={action:'route_probe',role:'duet',route:'tracking',send:true};
+  const sent=await f.api('/api/automation',body);
+  assert.equal(sent.test.status,'accepted');
+  assert.equal(sent.test.seen,null);
+  assert.equal((await f.api('/api/automation',{...body,send:false})).test.status,'accepted');
+  assert.equal(count,1);
+});

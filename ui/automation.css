@@ -875,3 +875,9 @@ button.ac-item {
 }
 .ops-agent-head a { margin-left:auto; font-size:.875rem; }
 .ops-diagnostics small { display:block; font-size:.875rem; }
+.ops-tests {display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:6px}
+#automation .ops-tests button {font-size:.82rem;padding:7px 3px;white-space:normal;min-height:40px;color:var(--primary)}
+#route-probe {overflow-wrap:anywhere;line-height:1.65}
+#route-probe .prose {padding:12px;background:#f4f6fc;border-radius:10px;margin-bottom:10px}
+#route-probe .ac-good {color:#086353}
+#route-probe .ac-bad {color:#a53516}

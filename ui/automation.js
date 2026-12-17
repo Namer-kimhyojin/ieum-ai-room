@@ -175,6 +175,7 @@ const automationCenter = (() => {
       .join(' ');
   }
   function reset() {
+    clearTimeout(probe?.timer); probe=null;
     if (typeof autonomy !== 'undefined') autonomy.reset();
     generation++;
     failures = 0;
@@ -557,8 +558,8 @@ const automationCenter = (() => {
   };
   function accessPath(k,a) {
     const oauth = k === 'muse' ? a.muse_oauth_work : a.oauth;
-    if (k === 'dots' && (a.account?.last_read || a.account?.last_submit))
-      return ['계정 호출 확인', Math.max(a.account.last_read || 0,a.account.last_submit || 0), 'ac-good'];
+    if (k === 'dots' && (a.account_setup || a.account?.last_read || a.account?.last_submit))
+      return ['계정 호출 확인', Math.max(a.account_setup || 0,a.account?.last_read || 0,a.account?.last_submit || 0), 'ac-good'];
     if (k === 'pickle' && a.connected) return ['브라우저 승인됨',a.last_seen,'ac-good'];
     if (oauth?.authorized_at) return oauth.access_expired
       ? [oauth.refresh_available ? '토큰 갱신 대기' : '재승인 필요',oauth.last_tool_call,oauth.refresh_available ? '' : 'ac-bad']
@@ -692,6 +693,10 @@ const automationCenter = (() => {
           ${state.skills?.[k] ? `<a class="inline-link" href="#operations-skills">지침 v${h(state.skills[k].version)}</a>` : ''}</div>
         ${routeButton(k,'access',accessSummary)}
         ${routeButton(k,'tracking',info)}
+        <div class="ops-tests">
+          ${command('연결 테스트','probe-access','','light',`data-role="${k}" aria-label="${name(k)} 이음 연결 테스트"`)}
+          ${command('자동 실행 테스트','probe-tracking','','light',`data-role="${k}" aria-label="${name(k)} 자동 실행 테스트"`)}
+        </div>
         <div class="ops-agent-status">
           ${k==='pickle' && state.pickle_reports?.length ? '<small>최종 보고 대기 '+state.pickle_reports.length+'건 · 6분 이상 '+state.pickle_reports.filter(r=>r.late).length+'건</small>' : ''}
           ${waiting ? '<small class="ac-gap">브라우저 승인 요청</small>' : warning ? `<small class="ac-gap">${h(warning)}</small>` : ''}
@@ -1189,10 +1194,76 @@ const automationCenter = (() => {
     await refresh();
     if (live() && !issue) toast('이음의 점검 목표를 저장했습니다.');
   }
+  let probe;
+  function probeView(p) {
+    const {k,route,result:r}=p, access=route==='access', rest=restRoles.includes(k);
+    const root=$('#route-probe');
+    if(!root || !r)return;
+    const started=p.start, test=r.test, fresh=r.at>started, expires=started+360;
+    const timed=r.now>=expires, title=routes[k][access?0:2];
+    const when=t=>t ? stamp(t)+':'+String(t%60).padStart(2,'0'):'기록 없음';
+    const btn=(label,value)=>command(label,value,'','light',`data-role="${k}"`);
+    let label='',detail='',more='',tone='',watch=false;
+    if(access||rest){
+      watch=r.ready&&!fresh&&!timed;
+      label=!r.ready?'연결 설정 필요':fresh?(access?'새 접근 확인':'새 REST 조회 확인'):timed?'시간 내 새 기록 없음':access?'새 접근 대기':'다음 5분 조회 대기';
+      tone=fresh&&r.ready?'ac-good':watch?'':'ac-bad';
+      detail=(access?'최근 접근 ':'최근 예약용 REST 조회 ')+when(r.at);
+      if(!r.ready) more='<p>카드의 이음 연결 설정에서 인증 상태를 확인하세요.</p>';
+      else if(access){
+        const prompt=k==='pickle'?'승인된 전용 브라우저에서 '+location.origin+'/agent 를 열어 피클 역할만 확인해 줘. 업무를 선택하거나 제출하지 마.':
+          k==='dots'?'ChatGPT 계정의 이음 플러그인에서 ieum_setup({role:"dots"})만 호출해 줘. 업무 조회나 제출은 하지 마.':
+          (k==='muse'?'이음 뮤즈 업무':'이음 듀엣')+' OAuth 커넥터에서 ieum_status만 한 번 호출해 '+k+' 역할을 확인해 줘. 업무 조회나 제출은 하지 마.';
+        more=fresh?'<p>시험 시작 후 이 경로로 인증된 접근이 있었습니다. 자동 실행 여부는 별도로 시험하세요.</p>':
+          `<p>${r.renew?'다음 호출 때 토큰 갱신이 필요합니다. ':''}${name(k)}에 아래 문구를 보내세요. 기존 앱의 새 접근도 감지합니다.</p>
+          <div class="prose" id="probe-text">${h(prompt)}</div>${action('시험 문구 복사','clip','copy','light','data-target="probe-text"')}`;
+      } else more='<p>'+(fresh?'예약용 주소에 인증된 요청이 도착했습니다. 실제 예약 실행 여부는 앱 기록에서 확인하세요.':timed?'앱의 5분 예약과 인증 오류를 확인하세요.':'기존 일정을 그대로 두고 다음 요청을 기다립니다. 수동 연결 시험은 집계하지 않습니다.')+'</p>';
+    }else{
+      const running=test&&test.until_at>r.now;
+      const failed=test?.status==='failed' && test.outcome!=='invalid_response';
+      watch=running&&!test.seen&&!failed;
+      label=test?.seen?'시험 요청 조회 확인':failed?'전달 실패':test?.status==='accepted'?'앱 접수 확인 · 조회 미확인':
+        test?.outcome==='invalid_response'?'HTTP 200 · 접수 미확인':running?'전달 확인 중':test?'시험 종료 · 조회 미확인':r.ready?'시험 가능':'설정 확인 필요';
+      tone=test?.seen?'ac-good':failed||!r.ready?'ac-bad':'';
+      detail=test?'최근 시험 '+when(test.started)+' · '+(test.seen?'조회 '+when(test.seen):running?'5분간 확인':'종료'):'아직 시험 기록이 없습니다.';
+      more=!r.ready?'<p>'+(r.enabled?(k==='dots'?'업무를 포함하는 계정 MCP Events 구독을 확인하세요.':'Claude Code 루틴의 API 트리거 연결을 확인하세요.'):'운영 설정에서 자동 점검을 확인하세요.')+'</p>':
+        running?'<p>같은 시험을 다시 보내지 않습니다. 앱 접수와 이음 조회를 구분해 표시합니다.</p>':
+        '<p>시험용 요청을 1건 보냅니다. 앱의 구독 사용량이 소모될 수 있으며 시험 기록이 남습니다. 업무함에 표시되지 않고 결과 제출은 차단됩니다. 대기 요청이 있으면 시험을 보류합니다.</p>'+btn('시험 신호 보내기','probe-send');
+    }
+    root.innerHTML=`<strong>${h(title)}</strong><p role="status"><span class="ac-badge ${tone}">${h(label)}</span></p>
+      <small>${h(detail)}</small>${more}
+      <p class="ops-muted">${watch?'15초마다 확인 · '+stamp(test?.until_at||expires)+'까지':'확인 시각 '+stamp(r.now)} · 한국 시간</p>
+      ${btn('결과 새로고침','probe-read')}`;
+    if(watch)p.timer=setTimeout(()=>readProbe(p),15000);
+  }
+  async function readProbe(p,send=false){
+    if(!p||probe!==p||!modal.open||p.loading||!live()||!$('#route-probe'))return;
+    clearTimeout(p.timer);
+    p.loading=true;
+    if(send)$('#route-probe').textContent='시험 신호를 보내는 중입니다.';
+    try{
+      const r=await api('automation',{action:'route_probe',role:p.k,route:p.route,send});
+      if(probe!==p||!modal.open||!r||!live())return;
+      p.start??=r.now;
+      p.result=r;
+      probeView(p);
+    }catch(e){
+      if(probe===p&&modal.open&&$('#route-probe'))$('#route-probe').innerHTML='<p role="alert">'+h(e.message)+'</p>'+command('기록 다시 확인','probe-read');
+    }finally{p.loading=false;}
+  }
   async function click(btn) {
     if (!live() || busy) return;
     const { value: op, role: k, id, type: source } = btn.dataset;
     if (op === 'refresh') return refresh();
+    if (isOwner() && op==='probe-read') return readProbe(probe);
+    if (isOwner() && op==='probe-send' && probe && probe.k===k && probe.route==='tracking') return readProbe(probe,true);
+    if (isOwner() && labels.includes(k) && ['probe-access','probe-tracking'].includes(op)) {
+      const route=op.slice(6);
+      clearTimeout(probe?.timer);
+      probe={k,route};
+      dialog(name(k)+(route==='access'?' · 이음 연결 테스트':' · 자동 실행 테스트'),'<section id="route-probe">최신 기록을 확인하고 있습니다.</section>');
+      return readProbe(probe);
+    }
     if (op === 'check' || op === 'save' || op === 'confirm') return submit(op, k);
     if (!snapshot && !['access','tracking','toggle'].includes(op)) return;
     if (op === 'open') {

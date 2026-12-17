@@ -624,7 +624,8 @@ async function deliverDotsEvents(env, owner, pending) {
   const reminders = new Map();
   let budget = 4;
   for (const item of candidates) {
-    for (const s of subs) {
+    const receivers=item.account_probe ? subs.filter(s=>s.binding==='account' && (!s.scope||s.scope==='job') && !s.target).slice(0,1) : subs;
+    for (const s of receivers) {
       if (item.at < s.created || (s.scope && s.scope !== item.scope) || (s.target && s.target !== item.id))
         continue;
       const prev = receipts.get(JSON.stringify([s.id, item.event_id]));
