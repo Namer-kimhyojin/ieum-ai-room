@@ -278,6 +278,15 @@ pub fn default_config_path() -> PathBuf {
 }
 
 /// 설정 파일과 같은 폴더의 부속 파일 경로
+/// 실행 중인 트레이에 "설정을 다시 읽어라" 신호: 내용은 두고 수정 시각만 지금으로 (트레이는 수정 시각 변화를 보고 다시 시작)
+pub fn signal_reload(config_path: &Path) -> bool {
+    std::fs::File::options()
+        .write(true)
+        .open(config_path)
+        .and_then(|f| f.set_modified(std::time::SystemTime::now()))
+        .is_ok()
+}
+
 pub fn sibling(config_path: &Path, name: &str) -> PathBuf {
     config_path
         .parent()
@@ -522,5 +531,27 @@ command = ["claude", "-p", "{prompt}", "--allowedTools", "mcp__ieum-duet"]
         for r in Role::ALL {
             assert_eq!(Role::parse(r.as_str()).unwrap(), r);
         }
+    }
+}
+
+#[cfg(test)]
+mod reload_tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn signal_reload_bumps_modified_time_without_changing_text() {
+        let dir = std::env::temp_dir().join(format!("ieum-reload-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("config.toml");
+        std::fs::write(&p, "origin = \"https://x.dev\"\n").unwrap();
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&p).unwrap().set_modified(old).unwrap();
+        assert!(signal_reload(&p));
+        let now = std::fs::metadata(&p).unwrap().modified().unwrap();
+        assert!(now > old + Duration::from_secs(3000), "수정 시각이 지금으로");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "origin = \"https://x.dev\"\n");
+        assert!(!signal_reload(&dir.join("없음.toml")), "없는 파일은 만들지 않음");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

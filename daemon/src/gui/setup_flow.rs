@@ -29,6 +29,12 @@ pub fn tray_args(args: &[String]) -> TrayMode {
     TrayMode::Setup { origin }
 }
 
+/// 설치 창을 닫은 뒤 트레이를 다시 띄울까: 창을 열 때 이미 설정이 있던 경우만
+/// (설치 명령이 기존 트레이를 멈췄을 수 있음). 첫 설치 중에 닫으면 키 없는 트레이를 띄우지 않는다.
+pub fn restart_tray_after_close(had_config_at_start: bool, has_config_now: bool) -> bool {
+    had_config_at_start && has_config_now
+}
+
 /// 뒤 스레드 설치 작업. `cancel()` 하면 다음 단계 전·승인 대기 중에 멈춘다.
 pub struct SetupJob {
     cancel: Arc<AtomicBool>,
@@ -84,6 +90,14 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn restart_tray_only_when_config_existed_before() {
+        assert!(!restart_tray_after_close(false, true), "첫 설치 중 ④ 뒤에 닫음 → 키 없는 트레이를 띄우지 않음");
+        assert!(restart_tray_after_close(true, true), "다시 설치하다 닫음 → 멈춘 트레이를 되살림");
+        assert!(!restart_tray_after_close(false, false));
+        assert!(!restart_tray_after_close(true, false));
     }
 
     #[test]

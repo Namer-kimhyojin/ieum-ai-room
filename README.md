@@ -2,7 +2,7 @@
 
 피클에 일을 한 번 맡기고 듀엣의 준비 목록, 뮤즈의 문안, 닷츠의 검토 결과를 한 업무 번호로 확인하세요. 피클이 원문과 결과를 대조해 최종 보고를 남깁니다. 필요한 앱만 골라 역할을 나눌 수도 있습니다.
 
-**[GitHub Pages에서 전체 설명서 읽기](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.12.0** · [Cloudflare 설치 스킬](downloads/ieum-install-cf.zip) · [ChatGPT Sites 설치 스킬](downloads/ieum-install.zip)
+**[GitHub Pages에서 전체 설명서 읽기](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.12.1** · [Cloudflare 설치 스킬](downloads/ieum-install-cf.zip) · [ChatGPT Sites 설치 스킬](downloads/ieum-install.zip)
 
 설치 방법과 앱별 설정 문구, 가상 예제는 모두 이 저장소에 있습니다. GitHub Pages에서는 로그인 없이 설명서를 읽을 수 있습니다. 실제 업무는 본인 계정에 설치한 비공개 협업실에 저장됩니다.
 
@@ -17,7 +17,7 @@
 | 요금 | 무료 요금제 · 카드 등록 없음 | Sites 계정 조건 |
 | 로그인 | 설정 코드로 등록한 패스키(지문·PIN) | ChatGPT 계정 |
 | 설치 스킬 | [ieum-install-cf](downloads/ieum-install-cf.zip) · Claude Code | [ieum-install](downloads/ieum-install.zip) · ZIP에 소스 포함 |
-| 소스 | GitHub 고정 태그 `v1.12.0` | 스킬 ZIP 안의 `assets/source.json` |
+| 소스 | GitHub 고정 태그 `v1.12.1` | 스킬 ZIP 안의 `assets/source.json` |
 | 저장소 | D1 2개(`ieum`, 파일용 `ieum-files`) | D1 + R2 |
 | 서버 자동 실행(5분) | 됨 | 안 됨 (앱 기본 방식 사용) |
 
@@ -30,7 +30,7 @@
 이음을 Cloudflare에 설치해 줘.
 ```
 
-- 스킬이 실행하는 소스 받기: `git clone --branch v1.12.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git`
+- 스킬이 실행하는 소스 받기: `git clone --branch v1.12.1 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git`
 - 설치가 끝나면 `node scripts/setup-code.mjs`로 받은 설정 코드로 패스키를 등록해 로그인합니다.
 - 협업실 주소 예: `https://ieum.내계정.workers.dev`
 - 자세한 순서·업데이트(0037 이후 마이그레이션)·비서 연결은 [Cloudflare 설치 안내](docs/cloudflare.md)
@@ -65,6 +65,8 @@ $ieum-install 내 ChatGPT 계정에 독립된 이음 AI 협업실을 설치해 �
 ```
 
 빌드와 비공개 배포에는 추가 시간이 걸릴 수 있습니다. 완료되면 개인 주소를 저장하고 [앱별 연결과 설정 문구](docs/connections.md)를 따라 한 앱씩 확인하세요. 같은 계정에서 다시 요청하면 기존 설치를 먼저 찾습니다.
+
+**1.12.1** · PC 연결 도구(선택 사항)에 설치 창과 상태 창(트레이)을 더했습니다. 연결 주소를 받으면 창에서 비서를 고르고 코드 하나로 연결하며, 오류는 알림과 아이콘 색으로 보여 줍니다. 협업 운영의 비서 카드는 가로형으로 바꿔 한 줄에 비서 한 명, 단계는 ① 이음 연결 → ② 자동 실행 → ③ 실제 처리 순서로 왼쪽에서 오른쪽으로 보입니다. 데이터베이스 구조는 1.12.0과 같습니다.
 
 **1.12.0** · 기본 정책을 화면에 반영했습니다. 협업 운영의 ‘비서별 자동 실행 · 방식 선택’이 ① 앱 기본 방식·REST(추천 · PC 불필요) → ② 서버 자동 실행 → ③ PC 연결 도구(선택 · PC 필요) 순서로 바뀌었습니다. 서버 자동 실행 패널(켜기·지금 실행·최근 기록), 연결된 PC 원격 관리, 역할별 CLI 직접 설정, 브라우저 승인 6자리 직접 입력, 키 복사 후 클립보드 정리를 추가했습니다. 닷츠 자동 실행 테스트는 실제 방식의 주기(ChatGPT 예약 1시간 · 클라우드 5분)로 표시합니다.
 

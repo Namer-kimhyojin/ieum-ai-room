@@ -1052,3 +1052,33 @@ button.ac-item {
 .ops-off-count { color: #5b6472; font-weight: 400; margin-left: 6px; }
 .role-off-note { display: block; margin-top: 4px; color: #5b6472; }
 .ops-agent-head a + .role-switch { margin-left: 12px; }
+
+/* 비서 카드 가로형: 한 줄에 비서 한 명, 단계는 왼쪽→오른쪽 (① 이음 연결 → ② 자동 실행 → ③ 실제 처리). */
+.ops-shell #automation .ops-agent-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.ops-shell #automation .ops-agent-grid .ops-agent {
+  grid-template-columns: 190px minmax(0, 1fr) 270px; grid-template-rows: none; grid-auto-rows: min-content;
+  align-items: start; align-content: start; column-gap: 22px; row-gap: 8px;
+}
+.ops-shell #automation .ops-agent-grid .ops-agent > * { grid-column: 3; min-width: 0; }
+.ops-shell #automation .ops-agent-grid .ops-agent > .ops-agent-head { grid-column: 1; grid-row: 1 / span 5; flex-wrap: wrap; align-self: start; row-gap: 8px; }
+.ops-shell #automation .ops-agent-grid .ops-agent > .ops-agent-head h3 { white-space: nowrap; }
+.ops-shell #automation .ops-agent-grid .ops-agent > .ops-agent-head a { margin-left: 0; flex-basis: 100%; order: 3; }
+.ops-shell #automation .ops-agent-grid .ops-agent > .ops-agent-head .role-switch { margin-left: auto; }
+.ops-shell #automation .ops-agent-grid .ops-agent > .ops-steps { grid-column: 2; grid-row: 1 / span 5; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 0; }
+.ops-shell #automation .ops-agent-grid .ops-agent > .ops-steps .ops-step { flex-direction: column; gap: 8px; padding: 0; }
+.ops-shell #automation .ops-agent-grid .ops-agent > .ops-steps .ops-step:not(:last-child)::before { left: 34px; right: -8px; top: 13px; bottom: auto; width: auto; height: 2px; }
+.ops-shell #automation .ops-agent-grid .ops-agent > .ops-steps .ops-step-top { justify-content: flex-start; }
+.ops-shell #automation .ops-agent-grid .ops-agent.is-off > .ops-next { grid-column: 2 / -1; grid-row: 1; }
+@media (max-width: 1100px) {
+  .ops-shell #automation .ops-agent-grid .ops-agent { grid-template-columns: minmax(0, 1fr); }
+  .ops-shell #automation .ops-agent-grid .ops-agent > *,
+  .ops-shell #automation .ops-agent-grid .ops-agent > .ops-agent-head,
+  .ops-shell #automation .ops-agent-grid .ops-agent > .ops-steps,
+  .ops-shell #automation .ops-agent-grid .ops-agent.is-off > .ops-next { grid-column: 1; grid-row: auto; }
+  .ops-shell #automation .ops-agent-grid .ops-agent > .ops-agent-head a { flex-basis: auto; order: 0; margin-left: 4px; }
+}
+@media (max-width: 600px) {
+  .ops-shell #automation .ops-agent-grid .ops-agent > .ops-steps { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .ops-shell #automation .ops-agent-grid .ops-agent > .ops-steps .ops-step { flex-direction: row; padding: 0 0 12px; }
+  .ops-shell #automation .ops-agent-grid .ops-agent > .ops-steps .ops-step:not(:last-child)::before { left: 13px; right: auto; top: 28px; bottom: 2px; width: 2px; height: auto; }
+}

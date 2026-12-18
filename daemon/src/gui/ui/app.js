@@ -24,7 +24,7 @@
       if (fix.fix === 'install_cli') send({ cmd: 'install', cli: fix.cli });
       else if (fix.fix === 'login') send({ cmd: 'login', cli: fix.cli });
       else if (fix.fix === 'open_room') send({ cmd: 'open_room' });
-      else send({ cmd: 'reconnect' });
+      else if (!(window.beforeReconnect && window.beforeReconnect())) send({ cmd: 'reconnect' });
     });
     return b;
   };

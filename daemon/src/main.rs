@@ -454,7 +454,9 @@ fn open_in_browser(url: &str) {
 /// 트레이(없으면 콘솔 상주 실행)를 지금 시작
 fn start_tray_now(exe: &Path, config_path: &Path, custom: Option<&Path>) -> Result<String, String> {
     if lock::is_held(&config::sibling(config_path, ieum_connect::tray_lock_file())) {
-        return Ok("트레이가 이미 실행 중입니다 · 바뀐 설정은 몇 초 안에 자동 반영".into());
+        // 키만 새로 받은 경우 설정 파일 내용이 같아 트레이가 모르므로 직접 알린다
+        config::signal_reload(config_path);
+        return Ok("트레이가 이미 실행 중입니다 · 새 설정·키를 몇 초 안에 다시 읽음".into());
     }
     let other = lock::is_held(&config::sibling(config_path, lock::LOCK_FILE));
     let tray = schedule::tray_exe_beside(exe);

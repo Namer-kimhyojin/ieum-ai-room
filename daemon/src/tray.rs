@@ -18,6 +18,7 @@ use crate::service::Service;
 use crate::state::{StateStore, STATE_FILE};
 use crate::trayinfo::{self, Look, Snapshot};
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
@@ -83,6 +84,8 @@ struct App {
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    /// 상태 창을 만드는 중 (WebView2 생성 중에도 메시지가 돌아 더블클릭이 중복으로 들어옴)
+    static OPENING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
@@ -316,7 +319,7 @@ fn open_setup_window() {
 }
 
 /// 상태 창 명령 처리 (트레이 메뉴와 같은 동작)
-fn on_status_cmd(cmd: UiCommand) {
+fn on_status_cmd(from: isize, cmd: UiCommand) {
     let Some(hwnd) = with_app(|a| a.hwnd) else { return };
     match cmd {
         UiCommand::Ready => {
@@ -337,15 +340,40 @@ fn on_status_cmd(cmd: UiCommand) {
                 a.push_status();
             });
         }
-        UiCommand::Pause | UiCommand::Resume => {
-            on_command(hwnd, ID_PAUSE);
-            with_app(|a| a.push_status());
+        // 화면 버튼은 뜻이 정해져 있어 뒤집지 않고 그대로 처리
+        UiCommand::Pause => {
+            with_app(|a| {
+                if !a.paused {
+                    a.paused = true;
+                    a.log("일시 중지 (상태 창)");
+                    a.stop();
+                }
+                a.refresh();
+                a.push_status();
+            });
+        }
+        UiCommand::Resume => {
+            with_app(|a| {
+                a.resume_remote_pause();
+                if a.paused {
+                    a.paused = false;
+                    a.log("다시 시작 (상태 창)");
+                    a.start();
+                }
+                a.refresh();
+                a.push_status();
+            });
         }
         UiCommand::OpenRoom => on_command(hwnd, ID_ROOM),
         UiCommand::OpenLogs => on_command(hwnd, ID_LOGS),
         UiCommand::Reconnect | UiCommand::Install { .. } | UiCommand::Login { .. } => open_setup_window(),
         UiCommand::Close => {
-            with_app(|a| a.status_win = None);
+            // 닫힌 그 창일 때만 비움
+            with_app(|a| {
+                if a.status_win.map(|w| w.hwnd()) == Some(from) {
+                    a.status_win = None;
+                }
+            });
         }
         _ => {}
     }
@@ -358,9 +386,17 @@ fn show_status(hwnd: HWND) {
         w.focus();
         return;
     }
+    if OPENING.with(|o| o.replace(true)) {
+        return;
+    }
     // 창 만들기는 메시지를 돌리므로 with_app 밖에서
-    match gwin::open("이음 PC 연결 도구", STATUS_HTML, (560, 420), Box::new(on_status_cmd)) {
+    let me: Rc<std::cell::Cell<isize>> = Rc::default();
+    let me2 = me.clone();
+    let opened = gwin::open("이음 PC 연결 도구", STATUS_HTML, (560, 420), Box::new(move |cmd| on_status_cmd(me2.get(), cmd)));
+    OPENING.with(|o| o.set(false));
+    match opened {
         Ok(w) => {
+            me.set(w.hwnd());
             with_app(|a| {
                 a.status_win = Some(w);
                 a.push_status();

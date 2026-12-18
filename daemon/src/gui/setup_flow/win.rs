@@ -1,5 +1,5 @@
 //! 설치 창 (Windows): 화면 명령을 받아 뒤 스레드에서 설치하고 진행을 화면으로 보낸다.
-use super::SetupJob;
+use super::{restart_tray_after_close, SetupJob};
 use crate::clis::{self, cli_of_command, Cli};
 use crate::config::{self, Role};
 use crate::gui::bridge::{choices, UiCommand};
@@ -45,7 +45,9 @@ fn wide(s: &str) -> Vec<u16> {
 /// 트레이 exe가 곧 이 프로그램이므로, 트레이가 없으면 자기 자신을 평소 모드로 띄운다
 fn start_tray_now(exe: &Path, config_path: &Path, custom: Option<&Path>) -> Result<String, String> {
     if lock::is_held(&config::sibling(config_path, crate::tray_lock_file())) {
-        return Ok("트레이가 이미 실행 중입니다 · 바뀐 설정은 몇 초 안에 자동 반영".into());
+        // 키만 새로 받은 경우 설정 파일 내용이 같아 트레이가 모르므로 직접 알린다
+        config::signal_reload(config_path);
+        return Ok("트레이가 이미 실행 중입니다 · 새 설정·키를 몇 초 안에 다시 읽음".into());
     }
     let mut cmd = std::process::Command::new(exe);
     if let Some(c) = custom {
@@ -277,6 +279,7 @@ pub fn run_setup_window(origin: Option<String>, config_path: PathBuf, custom: bo
             return 0;
         }
     };
+    let had_config = config_path.is_file();
     let (picked, cli) = existing_choices(&config_path);
     let ctx = Rc::new(RefCell::new(Ctx {
         origin: origin.clone(),
@@ -318,7 +321,7 @@ pub fn run_setup_window(origin: Option<String>, config_path: PathBuf, custom: bo
     }
     // 설치 명령이 트레이를 멈추고 교체했는데 중간에 닫았다면, 기존 설정으로 트레이를 다시 띄운다
     let c = ctx.borrow();
-    if c.config_path.is_file() {
+    if restart_tray_after_close(had_config, c.config_path.is_file()) {
         if let Ok(exe) = std::env::current_exe() {
             let _ = start_tray_now(&exe, &c.config_path, c.custom.as_deref());
         }

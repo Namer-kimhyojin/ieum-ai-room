@@ -1,6 +1,6 @@
 // 설치 창: ① 비서 고르기 → ② 협업실 승인 → ③ 완료
 (function () {
-  let page = 1, rows = [], timer = null, left = 0, results = [], doneOk = null, initial = null, failText = '';
+  let page = 1, rows = [], timer = null, left = 0, results = [], doneOk = null, initial = null, failText = '', waiting = false;
   const STEP_TEXT = { 4: '설정 저장', 5: '협업실과 연결', 6: '실행 도구에 이음 등록', 7: '연결 확인', 8: '자동 실행 등록', 9: '정리' };
 
   function show(n) {
@@ -109,8 +109,33 @@
 
   ieum.on('rows', (d) => { rows = d.rows || []; if (initial === null) initial = d.picked || []; renderRows(); });
   ieum.on('failed', (d) => { failText = (d && d.text) || ''; if (page === 3) renderResults(); });
-  ieum.on('busy', (d) => { $('#busy').textContent = (d && d.text) || ''; if (page === 2 && d && d.text) $('#left').textContent = d.text; });
+  ieum.on('busy', (d) => {
+    const t = (d && d.text) || '';
+    $('#busy').textContent = t;
+    if (page === 2 && t) $('#left').textContent = t;
+    if (page === 3 && t) $('#foot').textContent = t;
+  });
+  // 새 코드·다시 연결: 화면을 ②로 되돌리고, 새 작업이 ①부터 시작할 때까지 앞 작업의 늦은 결과는 버린다
+  function restart(cmd) {
+    results = [];
+    failText = '';
+    doneOk = null;
+    waiting = true;
+    left = 0;
+    clearInterval(timer);
+    $('#code').textContent = '····-····';
+    $('#code').classList.remove('expired');
+    $('#new-code').classList.add('hidden');
+    $('#left').textContent = '새 코드를 받는 중…';
+    show(2);
+    progress(4);
+    send({ cmd });
+  }
+  window.beforeReconnect = () => { restart('reconnect'); return true; };
+
   ieum.on('event', (e) => {
+    if (waiting && e.type === 'step' && e.n === 1) waiting = false;
+    if (waiting) return;
     if (e.type === 'step') {
       if (e.n >= 4 && page === 1) show(2);
       if (e.n === 3 && !left) $('#left').textContent = '실행 도구 확인 중… 로그인 창이 열리면 로그인을 마치세요';
@@ -155,12 +180,6 @@
   });
   $('#cancel').addEventListener('click', () => send({ cmd: 'close' }));
   $('#open-room').addEventListener('click', () => send({ cmd: 'open_room' }));
-  $('#new-code').addEventListener('click', () => {
-    results = [];
-    failText = '';
-    $('#new-code').classList.add('hidden');
-    $('#left').textContent = '새 코드를 받는 중…';
-    send({ cmd: 'new_code' });
-  });
+  $('#new-code').addEventListener('click', () => restart('new_code'));
   show(1);
 })();

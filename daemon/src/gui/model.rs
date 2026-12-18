@@ -172,7 +172,8 @@ pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
         title: format!("조회 중 {on}/{}", Role::ALL.len()),
         look: look_name(look),
         rows,
-        paused: snap.paused,
+        // 트레이 메뉴와 같은 기준: 협업실 일시 중지도 '다시 시작'으로 풀 수 있게
+        paused: snap.paused || !snap.state.remote_paused.is_empty(),
         notice: snap.state.notice.as_deref().map(mask_keys),
     }
 }
@@ -223,6 +224,15 @@ mod tests {
         assert_eq!(fix_for("꺼짐 · 협업실 협업 운영에서 이 비서를 켜면 다시 조회합니다", None), Fix::OpenRoom);
         assert_eq!(fix_for("PATH에서 'codex'을 찾을 수 없습니다.", Some(Cli::Codex)), Fix::InstallCli(Cli::Codex));
         assert_eq!(fix_for("HTTP 503 서버 오류", None), Fix::None);
+    }
+
+    #[test]
+    fn remote_pause_shows_resume_button() {
+        let mut s = snap_with(Role::Dots, RoleState::default());
+        s.state.remote_paused = vec!["*".into()];
+        let v = status_view(&s, None);
+        assert!(v.paused, "협업실 일시 중지도 일시 중지로 보여 '다시 시작' 버튼");
+        assert_eq!(v.rows[3].state, "paused");
     }
 
     #[test]
