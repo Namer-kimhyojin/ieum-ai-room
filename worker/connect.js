@@ -1,0 +1,832 @@
+// General MCP connection for any OAuth client (ChatGPT connectors, Claude, other
+// MCP apps): one resource (/mcp), dynamic client registration, and the owner
+// picks the role on the approval page. A token is bound to (owner, role).
+// The older pinned profiles (/bridge for Claude Duet, /muse*) keep working.
+const connectIssuer = oauthIssuer + '/connect';
+const connectResource = oauthIssuer + '/mcp';
+const connectScope = 'ieum.role';
+const connectScopes = [connectScope, 'offline_access'];
+const connectMethods = ['none', 'client_secret_basic', 'client_secret_post'];
+const connectProtectedPath = '/.well-known/oauth-protected-resource/mcp';
+const connectResourceMetadata = {
+  resource: connectResource,
+  resource_name: '이음 AI 협업실',
+  authorization_servers: [connectIssuer],
+  scopes_supported: [connectScope],
+  bearer_methods_supported: ['header'],
+  resource_documentation: oauthIssuer + '/guide',
+};
+const connectServerMetadata = {
+  issuer: connectIssuer,
+  authorization_endpoint: connectIssuer + '/authorize',
+  token_endpoint: connectIssuer + '/token',
+  registration_endpoint: connectIssuer + '/register',
+  revocation_endpoint: connectIssuer + '/revoke',
+  client_id_metadata_document_supported: true,
+  response_types_supported: ['code'],
+  response_modes_supported: ['query'],
+  grant_types_supported: ['authorization_code', 'refresh_token'],
+  token_endpoint_auth_methods_supported: connectMethods,
+  revocation_endpoint_auth_methods_supported: connectMethods,
+  code_challenge_methods_supported: ['S256'],
+  scopes_supported: connectScopes,
+  authorization_response_iss_parameter_supported: true,
+  service_documentation: oauthIssuer + '/guide',
+};
+const connectDiscovery = new Map([
+  [connectProtectedPath, connectResourceMetadata],
+  ['/.well-known/oauth-authorization-server/connect', connectServerMetadata],
+  ['/connect/.well-known/oauth-authorization-server', connectServerMetadata],
+  ['/.well-known/openid-configuration/connect', connectServerMetadata],
+  ['/connect/.well-known/openid-configuration', connectServerMetadata],
+]);
+const connectRoles = () => roles.filter((r) => Object.hasOwn(roleNames, r) && r !== 'owner');
+const connectAccessLifetime = 3600; // access-lifetime
+// What each role can do through an app connection, from its tools (bridge.js roleTools: thread,
+// files, project; index.js dotsAccountTools). The approval page shows exactly this; ui/app.js
+// permissions uses the same sentences.
+const connectRolePermissions = {
+  pickle: {
+    can: '모든 업무 원문·담당 결과·최종 보고 열람, 업무 등록·최종 보고 저장 (반려·재시도 포함), 댓글 작성, 파일 올리기, 문서 제작 단계 처리',
+    cannot: '연결 관리와 키 발급은 할 수 없습니다.',
+  },
+  duet: {
+    can: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표',
+    cannot: '다른 담당자 결과·최종 보고 열람, 업무 등록, 연결 관리는 할 수 없습니다.',
+  },
+  muse: {
+    can: '배정 업무 원문·내 결과 열람, 문안별 승인 없이 결과·파일 게시, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표',
+    cannot: '다른 담당자 결과·최종 보고 열람, 업무 등록, 연결 관리는 할 수 없습니다.',
+  },
+  dots: {
+    can: '배정 자료의 사실·수치 검토 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언',
+    cannot: '다른 담당자 결과·최종 보고 열람, 업무 등록, 연결 관리는 할 수 없습니다.',
+  },
+  gemini: {
+    can: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표·자료 등록',
+    cannot: '다른 담당자 결과·최종 보고 열람, 업무 등록, 연결 관리는 할 수 없습니다.',
+  },
+};
+// Unsigned dynamic registrations: at most 5 per network (ip_hash) in 10 minutes. Counted in the
+// security log under a name that is never an owner id, so no owner's log or alert shows them.
+const connectRegisterBucket = '#register';
+const connectRegisterPerIp = 5;
+async function connectRegisterAllowed(db, req) {
+  const meta = await reqMeta(req, db);
+  if (!meta.ip_hash) return true;
+  const t = stamp();
+  await run(db, 'DELETE FROM ieum_security_log WHERE owner=? AND at<?', connectRegisterBucket, t - 86400);
+  const seen = await first(
+    db,
+    "SELECT count(*) AS n FROM ieum_security_log WHERE owner=? AND event='app_register' AND ip_hash=? AND at>=?",
+    connectRegisterBucket,
+    meta.ip_hash,
+    t - 600,
+  );
+  if ((seen?.n || 0) >= connectRegisterPerIp) return false;
+  await run(
+    db,
+    "INSERT INTO ieum_security_log(owner,at,event,ip_hash,country) VALUES(?,?,'app_register',?,?)",
+    connectRegisterBucket,
+    t,
+    meta.ip_hash,
+    meta.country,
+  );
+  return true;
+}
+// Optional IEUM_CONNECT_ALLOWED_HOSTS="chatgpt.com,claude.ai": registered apps may only send
+// the owner back to these hosts. Unset: any HTTPS host (the approval page warns about new ones).
+function connectAllowedHosts(env) {
+  const raw = typeof env?.IEUM_CONNECT_ALLOWED_HOSTS === 'string' ? env.IEUM_CONNECT_ALLOWED_HOSTS : '';
+  const list = raw
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  return list.length ? new Set(list) : null;
+}
+const connectHostAllowed = (allowed, uri) => {
+  if (!allowed) return true;
+  try {
+    return allowed.has(new URL(uri).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+};
+// Destinations the approval page treats as known: OpenAI and Claude web apps, and this PC (loopback).
+function connectKnownDestination(uri) {
+  let u;
+  try {
+    u = new URL(uri);
+  } catch {
+    return false;
+  }
+  if (u.protocol === 'http:') return ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+  const h = u.hostname;
+  return (
+    u.protocol === 'https:' &&
+    (h === 'chatgpt.com' || h === 'chat.openai.com' || h.endsWith('.openai.com') ||
+      h === 'claude.ai' || h.endsWith('.claude.ai') || h === 'claude.com' || h.endsWith('.claude.com'))
+  );
+}
+// fixed: Claude's pinned client · document: app info published at an HTTPS address · dcr: self-registered.
+const connectClientType = (client) =>
+  client.client_id === claudeDocument.client_id ? 'fixed' : client.document || /^https:/.test(client.client_id) ? 'document' : 'dcr';
+// A destination is new when it is not a known app host and this owner has no live approval sending
+// codes there. New destinations need the host typed in, and an extra check for 피클.
+async function connectUnfamiliar(db, owner, redirect) {
+  if (connectKnownDestination(redirect)) return false;
+  const host = new URL(redirect).host;
+  const live = await all(db, 'SELECT redirect_uri FROM ieum_connect_grant WHERE owner=? AND issued IS NOT NULL', owner);
+  return !live.some((r) => {
+    try {
+      return new URL(r.redirect_uri).host === host;
+    } catch {
+      return false;
+    }
+  });
+}
+// Consent pages (connect, Duet, Muse) need a passkey check within 5 minutes before approving.
+// A sign-in that just happened counts: it was the same passkey check. Sites/Access: no passkey here.
+async function consentFresh(db, req) {
+  if (authMode !== 'passkey') return true;
+  const token = ownerToken(req);
+  if (!token) return false;
+  const row = await first(
+    db,
+    'SELECT created,stepup_at FROM ieum_owner_session WHERE hash=? AND expires>?',
+    await hash(token),
+    stamp(),
+  );
+  return !!row && (isStepUpFresh(row) || isStepUpFresh({ stepup_at: row.created }));
+}
+// Shown above the approve button when a passkey check is needed; /connect/consent.js runs it.
+const consentStepUpBlock = () =>
+  `<div class="oauth-stepup" id="stepup"><p><b>본인 확인이 필요합니다</b> · 지문/PIN으로 확인한 뒤 승인 버튼이 켜집니다.</p>
+ <button type="button" id="stepup-button" class="primary">지문/PIN으로 확인</button><p class="oauth-stepup-msg" id="stepup-msg" role="status" aria-live="polite"></p></div>`;
+const consentStepUpProblem = (page, back) =>
+  page(
+    '본인 확인이 필요합니다',
+    `<p>승인하려면 먼저 지문/PIN으로 본인 확인을 하세요.</p><ul><li>브라우저 ‘뒤로’ → 승인 화면</li><li>‘지문/PIN으로 확인’ → ‘연결 승인’</li></ul><a href="${back}" class="secondary">연결 안내</a>`,
+    403,
+  );
+// No inline script (CSP script-src 'self'): the consent pages load this file.
+const consentScript = `(() => {
+  const $ = (s) => document.querySelector(s);
+  const form = $('form[data-consent]');
+  if (!form) return;
+  const approve = form.querySelector('button[value="approve"]');
+  const typed = form.querySelector('input[name="confirm_host"]');
+  const box = $('#stepup');
+  let fresh = !box;
+  const sync = () => {
+    if (!approve) return;
+    const hostOk = !typed || typed.value.trim().toLowerCase() === (typed.dataset.host || '').toLowerCase();
+    approve.disabled = !(fresh && hostOk);
+  };
+  if (typed) typed.addEventListener('input', sync);
+  const bytes = (s) => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+  const text = (b) => { let s = ''; for (const v of new Uint8Array(b)) s += String.fromCharCode(v); return btoa(s).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, ''); };
+  async function post(path, body) {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || '잠시 후 다시 시도하세요.');
+    return data;
+  }
+  const button = $('#stepup-button'), msg = $('#stepup-msg');
+  if (button) button.addEventListener('click', async () => {
+    button.disabled = true;
+    msg.textContent = '';
+    try {
+      const { id, publicKey } = await post('/auth/stepup/options');
+      publicKey.challenge = bytes(publicKey.challenge);
+      publicKey.allowCredentials = publicKey.allowCredentials.map((c) => ({ ...c, id: bytes(c.id) }));
+      const cred = await navigator.credentials.get({ publicKey });
+      await post('/auth/stepup/verify', { id, credential: { id: cred.id,
+        clientDataJSON: text(cred.response.clientDataJSON), authenticatorData: text(cred.response.authenticatorData),
+        signature: text(cred.response.signature) } });
+      fresh = true;
+      box.hidden = true;
+      sync();
+      if (approve) approve.focus();
+    } catch (e) {
+      msg.textContent = e.name === 'NotAllowedError' ? '확인을 취소했거나 시간이 지났습니다. 다시 누르세요.' : e.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  sync();
+})();
+`;
+
+function connectChallenge(req) {
+  const invalid = req.headers.has('authorization') ? ', error="invalid_token"' : '';
+  return json({ error: '인증된 MCP 연결이 필요합니다.' }, 401, {
+    'WWW-Authenticate': `Bearer resource_metadata="${oauthIssuer + connectProtectedPath}", scope="${connectScope}"${invalid}`,
+  });
+}
+function connectScopeOf(value) {
+  if (value === null || value === undefined || value === '') return connectScope;
+  if (typeof value !== 'string') return null;
+  const parts = value.split(' ').filter(Boolean);
+  if (parts.some((s) => !connectScopes.includes(s))) return null;
+  return parts.includes('offline_access') ? connectScope + ' offline_access' : connectScope;
+}
+// Registered callbacks: HTTPS (or loopback http for desktop apps), no fragment,
+// no credentials. The approval page always shows the destination host.
+function connectCallbackOk(value) {
+  if (typeof value !== 'string' || value.length > 500) return false;
+  let u;
+  try {
+    u = new URL(value);
+  } catch {
+    return false;
+  }
+  if (u.hash || u.username || u.password) return false;
+  if (u.protocol === 'https:') return true;
+  return u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+}
+async function connectClean(db, t) {
+  await run(
+    db,
+    'DELETE FROM ieum_connect_grant WHERE (issued IS NULL AND pending_until<=?) OR (issued IS NOT NULL AND refresh_hash IS NULL AND access_until<=?)',
+    t,
+    t,
+  );
+  // Registrations that never led to a connection expire after a day.
+  await run(
+    db,
+    `DELETE FROM ieum_connect_client WHERE created<=? AND NOT EXISTS
+     (SELECT 1 FROM ieum_connect_grant g WHERE g.client_id=ieum_connect_client.client_id)`,
+    t - 86400,
+  );
+}
+async function connectRegister(db, body, req, env) {
+  const bad = (error = 'invalid_client_metadata', description) =>
+    json({ error, ...(description ? { error_description: description } : {}) }, 400, { Pragma: 'no-cache' });
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return bad();
+  const {
+    redirect_uris: uris,
+    token_endpoint_auth_method: method = 'client_secret_basic',
+    grant_types: grants = ['authorization_code'],
+    response_types: responses = ['code'],
+    client_name: name = '',
+  } = body;
+  if (!Array.isArray(uris) || !uris.length || uris.length > 5 || !uris.every(connectCallbackOk))
+    return bad('invalid_redirect_uri', 'Use HTTPS callback addresses without fragments.');
+  const allowed = connectAllowedHosts(env);
+  if (!uris.every((u) => connectHostAllowed(allowed, u)))
+    return bad('invalid_redirect_uri', 'This room accepts callbacks only on hosts its owner allowed (IEUM_CONNECT_ALLOWED_HOSTS).');
+  if (
+    !connectMethods.includes(method) ||
+    !connectScopeOf(body.scope) ||
+    !Array.isArray(grants) ||
+    !grants.includes('authorization_code') ||
+    !grants.every((g) => ['authorization_code', 'refresh_token'].includes(g)) ||
+    !Array.isArray(responses) ||
+    responses.some((r) => r !== 'code') ||
+    typeof name !== 'string' ||
+    name.length > 100
+  )
+    return bad();
+  if (!(await connectRegisterAllowed(db, req)))
+    return json(
+      { error: 'temporarily_unavailable', error_description: 'Too many registrations from this network. Try again in 10 minutes.' },
+      429,
+      { Pragma: 'no-cache', 'Retry-After': '600' },
+    );
+  const t = stamp();
+  await connectClean(db, t);
+  const count = await first(db, 'SELECT count(*) AS n FROM ieum_connect_client');
+  if (count.n >= 500) return bad('temporarily_unavailable', 'Too many pending registrations.');
+  const clientId = 'icc_' + random();
+  const secret = method === 'none' ? null : random() + random();
+  await run(
+    db,
+    'INSERT INTO ieum_connect_client(client_id,secret_hash,auth_method,name,redirect_uris,created) VALUES(?,?,?,?,?,?)',
+    clientId,
+    secret ? await hash(secret) : null,
+    method,
+    name.replace(/[\u0000-\u001f\u007f]/g, '').trim(),
+    JSON.stringify(uris),
+    t,
+  );
+  return json(
+    {
+      client_id: clientId,
+      ...(secret ? { client_secret: secret, client_secret_expires_at: 0 } : {}),
+      client_id_issued_at: t,
+      client_name: name || undefined,
+      redirect_uris: uris,
+      token_endpoint_auth_method: method,
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      scope: connectScopes.join(' '),
+    },
+    201,
+    { Pragma: 'no-cache' },
+  );
+}
+// Client ID Metadata Documents (CIMD): an HTTPS client_id names a JSON document
+// published by the app (e.g. Codex: https://chatgpt.com/oauth/codex/client.json).
+// Claude's document is pinned; others are fetched once and cached for a day.
+function connectDocumentId(id) {
+  if (typeof id !== 'string' || id.length > 500) return false;
+  let u;
+  try {
+    u = new URL(id);
+  } catch {
+    return false;
+  }
+  return (
+    u.protocol === 'https:' && u.pathname.length > 1 && !u.hash && !u.username && !u.password &&
+    u.hostname.includes('.') && !/^[\d.]+$/.test(u.hostname) && !u.hostname.startsWith('[')
+  );
+}
+async function connectFetchDocument(db, clientId) {
+  let doc;
+  try {
+    const r = await fetch(clientId, {
+      redirect: 'manual',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!r.ok || !(r.headers.get('content-type') || '').includes('json')) return null;
+    const text = await r.text();
+    if (text.length > 10000) return null;
+    doc = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const method = doc?.token_endpoint_auth_method ?? 'none';
+  if (
+    !doc ||
+    doc.client_id !== clientId ||
+    method !== 'none' ||
+    !Array.isArray(doc.redirect_uris) ||
+    !doc.redirect_uris.length ||
+    doc.redirect_uris.length > 10 ||
+    !doc.redirect_uris.every(connectCallbackOk)
+  )
+    return null;
+  const name = typeof doc.client_name === 'string' ? doc.client_name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 100) : '';
+  await run(
+    db,
+    `INSERT INTO ieum_connect_client(client_id,secret_hash,auth_method,name,redirect_uris,created) VALUES(?,NULL,'none',?,?,?)
+     ON CONFLICT(client_id) DO UPDATE SET name=excluded.name,redirect_uris=excluded.redirect_uris,created=excluded.created`,
+    clientId,
+    name,
+    JSON.stringify(doc.redirect_uris),
+    stamp(),
+  );
+  return { client_id: clientId, auth_method: 'none', name, redirect_uris: doc.redirect_uris, document: true };
+}
+async function connectClient(db, clientId, refresh = false) {
+  if (clientId === claudeDocument.client_id)
+    return { client_id: clientId, auth_method: 'none', name: 'Claude', redirect_uris: claudeDocument.redirect_uris, document: true };
+  if (connectDocumentId(clientId)) {
+    const row = await first(db, 'SELECT * FROM ieum_connect_client WHERE client_id=?', clientId);
+    if (row && !(refresh && row.created < stamp() - 86400))
+      return { ...row, redirect_uris: JSON.parse(row.redirect_uris), document: true };
+    return refresh ? connectFetchDocument(db, clientId) : null;
+  }
+  if (!/^icc_[a-f0-9]{40}$/.test(clientId || '')) return null;
+  const row = await first(db, 'SELECT * FROM ieum_connect_client WHERE client_id=?', clientId);
+  return row ? { ...row, redirect_uris: JSON.parse(row.redirect_uris) } : null;
+}
+// ChatGPT detection from verifiable addresses only, never from the app's free-text name:
+// - a client metadata document (HTTPS client_id) served by an OpenAI host, or
+// - DCR whose every callback is an OpenAI host (the code can only reach ChatGPT).
+// Codex (chatgpt.com/oauth/codex/...) is the same family but also serves the PC
+// connector for any role, so it is reported apart as 'codex'.
+function connectOpenAIAddress(value) {
+  if (typeof value !== 'string') return null;
+  let u;
+  try {
+    u = new URL(value);
+  } catch {
+    return null;
+  }
+  const h = u.hostname;
+  if (u.protocol !== 'https:' || u.port || u.username || u.password) return null;
+  return h === 'chatgpt.com' || h === 'chat.openai.com' || h.endsWith('.openai.com') ? u : null;
+}
+// A document on an OpenAI host counts as ChatGPT (web) only when every callback is
+// an OpenAI web address too; with loopback callbacks it is a native/PC app ('codex').
+function connectClientKind(client) {
+  if (!client || typeof client !== 'object') return null;
+  const uris = Array.isArray(client.redirect_uris) ? client.redirect_uris : [];
+  const web = uris.length > 0 && uris.every((r) => connectOpenAIAddress(r));
+  const id = typeof client.client_id === 'string' && client.client_id.startsWith('https://') ? connectOpenAIAddress(client.client_id) : null;
+  if (id) {
+    if (id.hostname === 'chatgpt.com' && id.pathname.startsWith('/oauth/codex/')) return 'codex';
+    if (web) return 'chatgpt';
+    const native = (r) => {
+      try {
+        const u = new URL(r);
+        return u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+      } catch {
+        return false;
+      }
+    };
+    return uris.length > 0 && uris.some(native) && uris.every((r) => native(r) || connectOpenAIAddress(r)) ? 'codex' : null;
+  }
+  return web ? 'chatgpt' : null;
+}
+// Approval page note and preselected role per detected client.
+const connectClientGuide = {
+  chatgpt: (host) =>
+    `<p class="oauth-hint"><b>ChatGPT에서 온 연결입니다</b> · 닷츠 전용 도구(ieum_*_dots)로 연결합니다.<br>예: 돌아갈 곳이 ${oauthEscape(host)} → 닷츠 자동 선택 · 필요하면 다른 역할로 바꿔 승인할 수 있습니다.</p>`,
+  codex: () =>
+    '<p class="oauth-hint"><b>Codex 등 PC 앱(ChatGPT 계열)에서 온 연결입니다</b> · 기본은 닷츠입니다.<br>예: PC 커넥터로 듀엣·뮤즈·피클 업무를 맡기면 해당 역할을 고르세요.</p>',
+};
+// Exact match, except loopback callbacks of native apps, which may use any port (RFC 8252 7.3).
+function connectRedirectAllowed(registered, requested) {
+  if (registered === requested) return true;
+  let a, b;
+  try {
+    a = new URL(registered);
+    b = new URL(requested);
+  } catch {
+    return false;
+  }
+  const loopback = (u) => u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+  return loopback(a) && loopback(b) && a.hostname === b.hostname && a.pathname === b.pathname && a.search === b.search && !b.hash;
+}
+function connectPage(title, body, status = 200, destination = '') {
+  const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · 이음</title><link rel="stylesheet" href="/style.css"><script src="/connect/consent.js" defer></script></head>
+ <body><main class="oauth-screen"><header><a href="/" class="brand"><b>이</b>이음<span>AI 협업실</span></a><span>OAuth 2.1</span></header>
+ <section class="panel"><h1>${title}</h1>${body}</section><p class="oauth-foot">본인이 직접 시작한 연결 요청만 승인하세요. 비밀번호나 연결 키를 입력할 필요가 없습니다.</p></main></body></html>`;
+  return new Response(html, {
+    status,
+    headers: {
+      ...head,
+      'Referrer-Policy': 'same-origin',
+      'Content-Type': 'text/html; charset=utf-8',
+      'X-Frame-Options': 'DENY',
+      'X-Robots-Tag': 'noindex, nofollow',
+      'Content-Security-Policy': `default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; base-uri 'none'; form-action 'self'${destination ? ' ' + destination + ' https:' : ''}; frame-ancestors 'none'`,
+    },
+  });
+}
+const connectProblem = () =>
+  connectPage(
+    '연결 요청을 확인할 수 없습니다',
+    '<p>요청이 만료됐거나 이미 처리됐습니다. 연결하려는 앱에서 이음 연결을 다시 시작하세요.</p><a href="/guide" class="secondary">연결 안내</a>',
+    400,
+  );
+async function connectAuthorize(db, req, url, env) {
+  const p = url.searchParams;
+  if (
+    url.search.length > 6000 ||
+    invalidFields(p) ||
+    p.get('response_type') !== 'code' ||
+    (p.has('response_mode') && p.get('response_mode') !== 'query') ||
+    p.get('code_challenge_method') !== 'S256' ||
+    !/^[\w-]{43}$/.test(p.get('code_challenge') || '') ||
+    !p.get('state') ||
+    p.get('state').length > 2048 ||
+    ['request', 'request_uri', 'access_token', 'client_secret', 'code_verifier'].some((k) => p.has(k))
+  )
+    return connectProblem();
+  const client = await connectClient(db, p.get('client_id'), true);
+  if (!client || !connectCallbackOk(p.get('redirect_uri')) || !client.redirect_uris.some((r) => connectRedirectAllowed(r, p.get('redirect_uri'))))
+    return connectProblem();
+  // Every app except the pinned Claude client is held to the list: self-registered apps (even
+  // those registered before IEUM_CONNECT_ALLOWED_HOSTS was set) and HTTPS client documents alike.
+  if (connectClientType(client) !== 'fixed' && !connectHostAllowed(connectAllowedHosts(env), p.get('redirect_uri')))
+    return connectProblem();
+  if (p.has('resource') && p.get('resource') !== connectResource) return connectProblem();
+  const scope = connectScopeOf(p.get('scope'));
+  if (!scope) return connectProblem();
+  if (!req.headers.get('oai-authenticated-user-id'))
+    return connectPage(
+      '이음에 앱 연결',
+      `<p>협업실 소유자로 로그인한 뒤 승인할 수 있습니다.</p><a class="cta" target="_top" href="/login?next=${encodeURIComponent(url.pathname + url.search)}">로그인</a>`,
+    );
+  const owner = viewer(req).owner;
+  const nonce = random() + random(),
+    t = stamp();
+  await connectClean(db, t);
+  await run(
+    db,
+    `INSERT INTO ieum_connect_grant(request_hash,owner,client_id,redirect_uri,scope,state,challenge,pending_until)
+     VALUES(?,?,?,?,?,?,?,?)`,
+    await hash(nonce),
+    owner,
+    client.client_id,
+    p.get('redirect_uri'),
+    scope,
+    p.get('state'),
+    p.get('code_challenge'),
+    t + 600,
+  );
+  const target = new URL(p.get('redirect_uri'));
+  const current = await all(
+    db,
+    'SELECT role FROM ieum_connect_grant WHERE owner=? AND issued IS NOT NULL GROUP BY role',
+    owner,
+  );
+  const busy = new Set(current.map((r) => r.role));
+  // ChatGPT and Codex start on 닷츠; the owner may still pick another role.
+  const kind = connectClientKind(client);
+  const preset = kind && connectRoles().includes('dots') ? 'dots' : null;
+  // A destination never approved before (not ChatGPT/Claude/this PC): type its name to approve,
+  // and 피클 (every job, job registration) needs one more tick.
+  const unfamiliar = await connectUnfamiliar(db, owner, p.get('redirect_uri'));
+  const options = connectRoles()
+    .map(
+      (r, i) =>
+        `<label class="oauth-role"><input type="radio" name="role" value="${r}"${i === 0 ? ' required' : ''}${r === preset ? ' checked' : ''}> <b>${roleNames[r]}</b>${busy.has(r) ? ' <span>기존 연결을 대체</span>' : ''}<small>${oauthEscape(connectRolePermissions[r]?.can || '')}</small></label>`,
+    )
+    .join('');
+  const guide = kind ? connectClientGuide[kind](target.host) : '';
+  const warning = unfamiliar
+    ? `<div class="oauth-warn" role="alert"><p><b>처음 보는 곳으로 돌아가는 연결입니다</b> · 승인하면 이 앱(${oauthEscape(target.host)})이 고른 역할의 권한을 갖습니다.</p>
+ <p>본인이 직접 연결을 시작한 앱이 아니면 거절하세요. 예: 메시지로 받은 링크, ‘지원 담당자’가 보낸 승인 요청</p>
+ <label>돌아갈 곳 이름을 그대로 입력 <input name="confirm_host" required autocomplete="off" spellcheck="false" data-host="${oauthEscape(target.host)}" placeholder="${oauthEscape(target.host)}"></label>
+ <label class="oauth-check"><input type="checkbox" name="pickle_ok" value="1"> 피클로 연결하면 모든 업무 열람·업무 등록 권한을 준다는 것을 확인했습니다 (피클 선택 시 필수)</label></div>`
+    : '';
+  const fresh = await consentFresh(db, req);
+  return connectPage(
+    '이 앱을 어떤 역할로 연결할까요?',
+    `<div class="oauth-identity"><b>${oauthEscape(client.name || '이름 없는 앱')}</b><span>${client.document ? oauthEscape(new URL(client.client_id).host) + '이 게시한 앱 정보입니다' : '앱이 밝힌 이름이며 확인되지 않았습니다'}</span><span>돌아갈 곳 &nbsp; <b>${oauthEscape(target.host)}</b></span></div>
+${guide}${warning}
+ <p>선택한 역할의 권한만 받습니다. 역할마다 연결은 하나이며, 새로 승인하면 같은 역할의 이전 연결은 끊깁니다.</p>
+ <form action="/connect/consent" method="post" target="_top" autocomplete="off" data-consent>
+ <input type="hidden" name="request" value="${nonce}">
+ <fieldset class="oauth-roles"><legend>역할 · 할 수 있는 일</legend>${options}</fieldset>
+ <p class="oauth-note">어느 역할도 연결 관리·키 발급은 할 수 없습니다. 피클 외 역할은 다른 담당자 결과·최종 보고를 볼 수 없습니다.</p>
+ ${fresh ? '' : consentStepUpBlock()}
+ <div class="actions"><button name="decision" value="deny" class="light" formnovalidate>거절</button><button name="decision" value="approve" class="primary">연결 승인</button></div></form>`,
+    200,
+    target.origin,
+  );
+}
+async function connectConsent(db, req, p) {
+  if (req.headers.get('origin') !== oauthIssuer || !req.headers.get('oai-authenticated-user-id'))
+    return oauthInvalid('access_denied', 403);
+  const nonce = p.get('request'),
+    decision = p.get('decision');
+  let role = p.get('role');
+  if (!/^[a-f0-9]{80}$/.test(nonce || '') || !['approve', 'deny'].includes(decision)) return connectProblem();
+  const owner = viewer(req).owner,
+    t = stamp(),
+    requestHash = await hash(nonce);
+  let client = null,
+    pending = null;
+  if (decision === 'approve') {
+    pending = await first(
+      db,
+      'SELECT client_id,redirect_uri FROM ieum_connect_grant WHERE request_hash=? AND owner=? AND issued IS NULL AND pending_until>?',
+      requestHash,
+      owner,
+      t,
+    );
+    if (!pending) return connectProblem();
+    // Approving gives an app this room's data: a passkey check within 5 minutes (deny never needs one).
+    if (!(await consentFresh(db, req))) return consentStepUpProblem(connectPage, '/guide');
+    client = await connectClient(db, pending.client_id);
+    // A ChatGPT (web) approval without any role field defaults to 닷츠. An explicit
+    // choice, even an invalid one, is never replaced. Codex and others must choose.
+    if (!p.has('role') && connectClientKind(client) === 'chatgpt') role = 'dots';
+    if (!connectRoles().includes(role)) return connectProblem();
+    if (await connectUnfamiliar(db, owner, pending.redirect_uri)) {
+      const host = new URL(pending.redirect_uri).host.toLowerCase();
+      if ((p.get('confirm_host') || '').trim().toLowerCase() !== host)
+        return connectPage(
+          '돌아갈 곳 이름이 다릅니다',
+          `<p>처음 보는 곳으로 돌아가는 연결은 그 이름을 그대로 입력해야 승인됩니다. 예: ${oauthEscape(host)}</p><p>브라우저 ‘뒤로’ → 이름 입력 → ‘연결 승인’. 본인이 시작한 연결이 아니면 거절하세요.</p>`,
+          400,
+        );
+      if (role === 'pickle' && p.get('pickle_ok') !== '1')
+        return connectPage(
+          '피클 권한 확인이 필요합니다',
+          '<p>처음 보는 앱을 피클로 연결하려면 ‘모든 업무 열람·업무 등록 권한’ 확인란을 체크하세요.</p><p>브라우저 ‘뒤로’ → 확인란 체크 → ‘연결 승인’. 잘 모르면 다른 역할을 고르세요.</p>',
+          400,
+        );
+    }
+  }
+  const code = 'ick_' + random() + random();
+  const match =
+    ' WHERE request_hash=? AND owner=? AND issued IS NULL AND pending_until>? RETURNING state,redirect_uri,client_id';
+  const grant =
+    decision === 'approve'
+      ? await first(db, 'UPDATE ieum_connect_grant SET code_hash=?,role=?,pending_until=?' + match, await hash(code), role, t + 90, requestHash, owner, t)
+      : await first(db, 'DELETE FROM ieum_connect_grant' + match, requestHash, owner, t);
+  if (!grant) return connectProblem();
+  const target = new URL(grant.redirect_uri);
+  if (decision === 'approve') {
+    await securityLog(db, owner, 'oauth_consent', req, {
+      via: 'connect',
+      role,
+      app: client?.name || '',
+      host: target.host,
+      kind: client ? connectClientType(client) : 'dcr',
+    });
+    target.searchParams.set('code', code);
+  } else target.searchParams.set('error', 'access_denied');
+  target.searchParams.set('state', grant.state);
+  target.searchParams.set('iss', connectIssuer);
+  return new Response(null, { status: 303, headers: { ...head, Location: target.href } });
+}
+// Client authentication at the token and revocation endpoints.
+async function connectAuthClient(db, req, p) {
+  const basic = req.headers.get('authorization')?.match(/^Basic ([A-Za-z0-9+/=]+)$/)?.[1];
+  let id = p.get('client_id'),
+    secret = p.get('client_secret');
+  if (basic) {
+    let pair;
+    try {
+      pair = atob(basic);
+    } catch {
+      return null;
+    }
+    const at = pair.indexOf(':');
+    if (at < 1 || (id && id !== decodeURIComponent(pair.slice(0, at))) || secret) return null;
+    id = decodeURIComponent(pair.slice(0, at));
+    secret = decodeURIComponent(pair.slice(at + 1));
+  } else if (req.headers.has('authorization')) return null;
+  const client = await connectClient(db, id);
+  if (!client) return null;
+  if (client.auth_method === 'none') return secret ? null : client;
+  if (!secret || !/^[a-f0-9]{80}$/.test(secret) || (await hash(secret)) !== client.secret_hash) return null;
+  return client;
+}
+async function connectTokens(family = random() + random()) {
+  const access = 'iga_' + random() + random(),
+    refresh = 'igr_' + family + '.' + random() + random();
+  return { access, refresh, values: await Promise.all([hash(access), hash(family), hash(refresh)]) };
+}
+async function connectExchange(db, client, p) {
+  const kind = p.get('grant_type'),
+    t = stamp();
+  if (!['authorization_code', 'refresh_token'].includes(kind)) return oauthInvalid('unsupported_grant_type');
+  if (p.has('resource') && p.get('resource') !== connectResource) return oauthInvalid('invalid_target');
+  if (p.has('scope') && !connectScopeOf(p.get('scope'))) return oauthInvalid('invalid_scope');
+  let grant, pair;
+  if (kind === 'authorization_code') {
+    const code = p.get('code'),
+      verifier = p.get('code_verifier');
+    if (!/^ick_[a-f0-9]{80}$/.test(code || '') || !/^[-A-Za-z0-9._~]{43,128}$/.test(verifier || ''))
+      return oauthInvalid('invalid_grant');
+    const codeHash = await hash(code);
+    pair = await connectTokens();
+    grant = await first(
+      db,
+      `UPDATE ieum_connect_grant SET access_hash=?,family_hash=?,refresh_hash=?,
+       access_until=?,issued=?,state=NULL
+       WHERE code_hash=? AND challenge=? AND client_id=? AND pending_until>? AND issued IS NULL
+       AND (? IS NULL OR redirect_uri=?) RETURNING owner,role,scope,request_hash`,
+      ...pair.values,
+      t + connectAccessLifetime,
+      t,
+      codeHash,
+      await s256(verifier),
+      client.client_id,
+      t,
+      p.get('redirect_uri'),
+      p.get('redirect_uri'),
+    );
+    if (!grant) {
+      await run(db, 'DELETE FROM ieum_connect_grant WHERE code_hash=? AND issued IS NOT NULL', codeHash);
+      return oauthInvalid('invalid_grant');
+    }
+    // One connection per role: the new approval replaces earlier ones.
+    await run(
+      db,
+      'DELETE FROM ieum_connect_grant WHERE owner=? AND role=? AND issued IS NOT NULL AND request_hash<>?',
+      grant.owner,
+      grant.role,
+      grant.request_hash,
+    );
+  } else {
+    const token = p.get('refresh_token');
+    const family = token?.match(/^igr_([a-f0-9]{80})\.[a-f0-9]{80}$/)?.[1];
+    if (!family) return oauthReconnect();
+    const old = await hash(token);
+    pair = await connectTokens(family);
+    grant = await first(
+      db,
+      `UPDATE ieum_connect_grant SET access_hash=?,family_hash=?,refresh_hash=?,access_until=?,refreshed=?
+       WHERE refresh_hash=? AND family_hash=? AND client_id=? AND issued IS NOT NULL AND ${refreshAlive} RETURNING scope`,
+      ...pair.values,
+      t + connectAccessLifetime,
+      t,
+      old,
+      pair.values[1],
+      client.client_id,
+      ...refreshAliveArgs(t),
+    );
+    if (!grant) {
+      // A replayed refresh token ends its whole family.
+      await run(db, 'DELETE FROM ieum_connect_grant WHERE family_hash=? AND refresh_hash<>?', pair.values[1], old);
+      return oauthReconnect();
+    }
+  }
+  return json(
+    {
+      access_token: pair.access,
+      token_type: 'Bearer',
+      expires_in: connectAccessLifetime,
+      refresh_token: pair.refresh,
+      scope: grant.scope,
+    },
+    200,
+    { Pragma: 'no-cache' },
+  );
+}
+async function connectEndpoint(db, req, url, env) {
+  const path = url.pathname;
+  if (url.origin !== oauthIssuer) return oauthInvalid('invalid_target', 404);
+  if (connectDiscovery.has(path)) {
+    if (!['GET', 'HEAD'].includes(req.method)) return oauthInvalid('invalid_request', 405);
+    const result = json(connectDiscovery.get(path), 200, { 'Access-Control-Allow-Origin': '*' });
+    return req.method === 'HEAD' ? new Response(null, { headers: result.headers }) : result;
+  }
+  if (path === '/connect/authorize')
+    return req.method === 'GET' ? connectAuthorize(db, req, url, env) : oauthInvalid('invalid_request', 405);
+  // Passkey check and destination typing on the consent pages (connect, Duet, Muse).
+  if (path === '/connect/consent.js')
+    return req.method === 'GET'
+      ? new Response(consentScript, { headers: { ...head, 'Cache-Control': 'no-cache', 'Content-Type': 'text/javascript; charset=utf-8' } })
+      : oauthInvalid('invalid_request', 405);
+  if (!['/connect/register', '/connect/consent', '/connect/token', '/connect/revoke'].includes(path))
+    return oauthInvalid('invalid_request', 404);
+  if (req.method !== 'POST') return oauthInvalid('invalid_request', 405);
+  const type = req.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if (url.search || Number(req.headers.get('content-length') || 0) > 12000) return oauthInvalid();
+  const text = await req.text();
+  if (text.length > 12000) return oauthInvalid();
+  if (path === '/connect/register') {
+    if (type !== 'application/json') return oauthInvalid('invalid_client_metadata');
+    let body;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return oauthInvalid('invalid_client_metadata');
+    }
+    return connectRegister(db, body, req, env);
+  }
+  if (type !== 'application/x-www-form-urlencoded') return oauthInvalid();
+  const p = new URLSearchParams(text);
+  if (invalidFields(p)) return oauthInvalid();
+  if (path === '/connect/consent') return connectConsent(db, req, p);
+  const client = await connectAuthClient(db, req, p);
+  if (!client) return oauthInvalid('invalid_client', 401);
+  if (path === '/connect/token') return connectExchange(db, client, p);
+  const token = p.get('token');
+  if (!token) return oauthInvalid();
+  const digest = await hash(token);
+  await run(
+    db,
+    'DELETE FROM ieum_connect_grant WHERE client_id=? AND (access_hash=? OR refresh_hash=?)',
+    client.client_id,
+    digest,
+    digest,
+  );
+  return new Response(null, { status: 200, headers: head });
+}
+async function connectIdentity(db, req, token) {
+  const u = new URL(req.url);
+  // The same token works on /mcp and on the REST mirror /api/v2/tools.
+  if (u.origin !== oauthIssuer || (u.pathname !== '/mcp' && !u.pathname.startsWith('/api/v2/'))) return null;
+  const row = await first(
+    db,
+    `SELECT owner,role,family_hash FROM ieum_connect_grant WHERE access_hash=? AND issued IS NOT NULL AND access_until>? AND ${accessCap}`,
+    await hash(token),
+    stamp(),
+    ...accessCapArg(connectAccessLifetime),
+  );
+  if (!row || !connectRoles().includes(row.role)) return null;
+  // Dots event callbacks stay limited to ChatGPT hosts, as with the account /mcp.
+  // Every 닷츠 grant (ChatGPT detected or chosen by the owner) takes this one path:
+  // channel 'ChatGPT' + connect → the ieum_*_dots account toolset in bridge.js.
+  return { owner: row.owner, role: row.role, channel: row.role === 'dots' ? 'ChatGPT' : 'MCP', oauth: true, connect: true };
+}
+// Owner view of app connections. host: where approval codes went · client_kind: fixed (Claude),
+// document (published app info) or dcr (self-registered) · approved_country: where it was approved from.
+async function connectSummary(db, owner) {
+  const rows = await all(
+    db,
+    `SELECT g.role, coalesce(c.name, CASE WHEN g.client_id=? THEN 'Claude' END) AS app, g.issued AS authorized_at,
+     g.seen AS last_tool_call, g.refreshed AS last_refresh, ${accessUntilSql(connectAccessLifetime)}<=? AS access_expired,
+     g.refresh_hash IS NOT NULL AS refresh_available, g.redirect_uri, g.client_id,
+     (SELECT s.country FROM ieum_security_log s WHERE s.owner=g.owner AND s.event='oauth_consent'
+       AND json_extract(s.detail,'$.via')='connect' AND json_extract(s.detail,'$.role')=g.role AND s.at<=g.issued
+       ORDER BY s.at DESC, s.id DESC LIMIT 1) AS approved_country
+     FROM ieum_connect_grant g LEFT JOIN ieum_connect_client c ON c.client_id=g.client_id
+     WHERE g.owner=? AND g.issued IS NOT NULL ORDER BY g.role`,
+    claudeDocument.client_id,
+    stamp(),
+    owner,
+  );
+  return rows.map(({ redirect_uri, client_id, ...row }) => {
+    let host = null;
+    try {
+      host = new URL(redirect_uri).host;
+    } catch {
+      host = null;
+    }
+    return { ...row, host, client_kind: connectClientType({ client_id, document: /^https:/.test(client_id || '') }) };
+  });
+}

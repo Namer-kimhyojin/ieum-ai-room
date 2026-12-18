@@ -134,14 +134,17 @@ async function commitStep(db, row, f, changes, event, receipt) {
         'duet',
         'muse',
         'dots',
+        'gemini',
         'final',
         'duet_via',
         'muse_via',
         'dots_via',
+        'gemini_via',
         'final_via',
         'duet_file',
         'muse_file',
         'dots_file',
+        'gemini_file',
         'final_file',
       ].includes(key),
       400,
@@ -314,7 +317,8 @@ async function findNext(db, user, requestedId) {
   const specific = requestedId !== undefined;
   if (specific) ensure(role==='dots' && Number.isSafeInteger(requestedId) && requestedId>0);
   const params = specific ? [owner,requestedId,role] : [owner,role];
-  const query = `SELECT * FROM ieum_job WHERE owner=? ${specific ? 'AND id=?' : ''} AND closed_at IS NULL
+  // 결과물 상태(deliverable_state)도 함께 읽어 brief에 넣습니다.
+  const query = `SELECT *, ${deliverableStateSql('ieum_job')} FROM ieum_job WHERE owner=? ${specific ? 'AND id=?' : ''} AND closed_at IS NULL
    AND test_until IS NULL AND NOT EXISTS (SELECT 1 FROM ieum_job child WHERE child.owner=ieum_job.owner AND child.parent_id=ieum_job.id)
    AND ${lead ? '(automatic=1 OR report_requested=1)' : 'automatic=1'} AND final IS NULL
    AND ((flow IS NULL AND (${legacy})) OR

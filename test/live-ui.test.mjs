@@ -211,7 +211,7 @@ test('실시간 협업은 대기 상태와 처리 시간을 구별하고 정기 
   assert.equal(w.calls.length, 1);
   await w.click('unsubscribe');
   assert.equal(w.calls.length, 1);
-  assert.match(w.node('modal').innerHTML, /ChatGPT 계정 구독과 외부 MCP 구독을 모두 해제합니다/);
+  assert.match(w.node('modal').innerHTML, /앱 연결 구독과 외부 MCP 구독을 모두 해제합니다/);
   await w.click('confirm-stop');
   assert.deepEqual(w.calls.at(-2), { path: 'live', action: 'unsubscribe', confirm: true });
   await w.click('priority', { index: '0' });
@@ -234,7 +234,7 @@ test('닷츠 구독은 계정별 등록, 전달 접수, 첫 실행을 구분하�
   assert.match(w.html(), /최근 실패 · 시각 4900/);
   assert.match(w.html(), /설정 문구 복사/);
   await w.click('subscribe');
-  assert.equal(w.sent[0], JSON.parse(readFileSync('ui/prompts.json','utf8')).dots.recommended);
+  assert.equal(w.sent[0], JSON.parse(readFileSync('ui/prompts.json','utf8')).dots.events);
   w.fail = true;
   await w.click('subscription-status');
   assert.match(w.html(), /상태 확인 불가/);
@@ -279,6 +279,54 @@ test('역할 화면에는 본인 차례만 보이며 구독 설정과 전체 제
     await w.click(lh, { index: '0' });
   assert.equal(w.calls.length, 1);
   assert.deepEqual(w.sent, []);
+});
+test('협업 운영 활동·보고서 머리줄은 지금 점검 1개와 모드 칩만 두고 운영 모드는 운영 설정 대화상자에서 바꾼다', async () => {
+  const w = await workspace();
+  w.ctx.mode = 'operations';
+  await w.hub.refresh();
+  const html = w.html();
+  assert.match(html, /<h2>활동·보고서<\/h2>/);
+  assert.equal((html.match(/지금 점검/g) || []).length, 1);
+  assert.match(html, /data-action="autonomy" data-auto="run"/);
+  assert.match(html, /data-action="opssettings"[^>]*>일반 모드 · 20초/);
+  assert.doesNotMatch(html, /누락·전달 점검|누락 점검|data-lh="recover"|id="lh-mode"/);
+  assert.match(html, /최근 요청/);
+  // 운영 설정 대화상자 안의 운영 모드: 적용하면 상자만 다시 그린다.
+  const box = w.hub.modeControls();
+  assert.match(box, /id="lh-mode-box"[\s\S]*id="lh-mode"[\s\S]*data-lh="apply"/);
+  w.input('lh-mode', 'urgent');
+  w.input('lh-span', '15');
+  await w.click('apply');
+  assert.deepEqual(w.calls.find((c) => c.action === 'mode'), { path: 'live', action: 'mode', mode: 'urgent', minutes: 15 });
+  assert.match(w.node('lh-mode-box').innerHTML, /value="urgent" selected/);
+  assert.equal(w.hub.modeName(), '긴급 업무');
+});
+test('운영 설정 대화상자 · 운영 모드는 h3, 적용 뒤 포커스는 적용 버튼에 남고 사용 안내 링크가 있다', async () => {
+  const w = await workspace();
+  w.ctx.mode = 'operations';
+  await w.hub.refresh();
+  assert.match(w.html(), /<h2>활동·보고서<\/h2>[\s\S]*?href="\/guide#automation">사용 안내/);
+  const box = w.hub.modeControls();
+  assert.match(box, /<h3>운영 모드<\/h3>/);
+  assert.match(box, /id="lh-mode-apply"/);
+  // 키보드로 적용: 포커스가 대화상자 안 적용 버튼에 있음
+  const apply = { id: 'lh-mode-apply' };
+  w.node('lh-mode-box').contains = (x) => x === apply;
+  w.ctx.document.activeElement = apply;
+  let focused = 0;
+  w.node('lh-mode-apply').focus = () => focused++;
+  w.input('lh-mode', 'urgent');
+  w.input('lh-span', '15');
+  await w.click('apply');
+  assert.match(w.node('lh-mode-box').innerHTML, /<h3>운영 모드<\/h3>/);
+  assert.ok(focused > 0);
+});
+test('비서 화면의 협업 운영 제목은 활동·보고서가 아니라 활동', async () => {
+  const w = await workspace('pickle');
+  w.ctx.mode = 'operations';
+  await w.hub.refresh();
+  assert.match(w.html(), /<h2>활동<\/h2>/);
+  assert.doesNotMatch(w.html(), /활동·보고서|guide#automation/);
 });
 test('집중 모드는 화면이 보일 때만 5초 간격으로 확인하고 입력 중인 설정을 유지한다', async () => {
   const w = await workspace();

@@ -4,7 +4,7 @@
 
 ## 공개 범위와 버전
 
-현재 설치 스킬 릴리스는 **1.10.8**입니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
+현재 설치 스킬 릴리스는 **1.12.0**입니다. Cloudflare 설치는 GitHub 태그 `v1.12.0`을 받습니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
 
 공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. `.openai/hosting.json`의 `YOUR_SITES_PROJECT_ID`는 새 환경에서 채울 예시값입니다.
 
@@ -74,7 +74,7 @@
 
 1.9.9에서는 `0024_dots_event_attempt` 다음에 `0025_dots_callback_policy`를 적용하세요. 기존 표에 열 두 개를 추가합니다. 등록·해제별 최근 요청의 시각, 연결 방식, 결과와 오류 코드, 검증 정책 버전을 보관합니다. 계정 등록이 `callback_origin`으로 거부되면 HTTPS 출처만 암호화합니다. 소유자가 상태 새로고침을 요청할 때만 복호화하며 다음 등록 기록이 덮어씁니다. 경로·쿼리·서명 키는 진단에 남기지 않습니다. 서버 로그와 MCP 응답에는 차단된 출처가 노출되지 않습니다.
 
-전달 실패 시 이후 요청 처리나 누락 점검 시점에 재시도합니다. 시도 횟수는 최초 전송을 포함해 최대 4회입니다. 수신 접수만 확인한 상태에서 외부 앱 실행이나 결과 저장을 완료로 표시하지 마세요.
+전달 실패 시 이후 요청 처리나 지금 점검(누락·전달 점검 포함) 시점에 재시도합니다. 시도 횟수는 최초 전송을 포함해 최대 4회입니다. 수신 접수만 확인한 상태에서 외부 앱 실행이나 결과 저장을 완료로 표시하지 마세요.
 
 ### 회귀 시험
 
@@ -167,7 +167,7 @@ python3 scripts/package-installer.py --check
 
 ### 역할별 지침과 보고 절차 확인
 
-1. `/room#operations`에서 네 역할을 확인하세요. 승인한 `/agent` 화면을 갱신해 `state.skill`을 확인하고, 역할별 원본·ZIP·MCP로 전달되는 지침이 같은지 대조하세요. 다른 역할로 바꿔 호출할 수 없는지, 뮤즈 시험용 연결은 상태 조회만 허용하는지 확인하세요.
+1. `/room#operations`에서 다섯 역할을 확인하세요. 승인한 `/agent` 화면을 갱신해 `state.skill`을 확인하고, 역할별 원본·ZIP·MCP로 전달되는 지침이 같은지 대조하세요. 다른 역할로 바꿔 호출할 수 없는지, 뮤즈 시험용 연결은 상태 조회만 허용하는지 확인하세요.
 2. 피클에게 가상 자료를 맡겨 담당 자동 추천과 명시 지정, 기본 병렬과 선택한 순차 방식을 구분하세요. `receipt`에 업무 번호·담당·순서가 맞는지 확인합니다. 역할별로 `job.brief`와 공유 가능한 자료만 보이는지 검사합니다.
 3. 기존 일반 업무와 새 업무에 담당자 결과를 모두 제출하세요. 소유자와 피클의 `report`, 저장된 `final`이 유지되는지 확인하세요. 취합 요청과 취소가 해당 건의 피클 조회에만 영향을 주고 일반 업무의 `automatic` 값이 유지돼야 합니다.
 4. 피클이 `ieum_finalize`로 저장한 뒤 재조회한 `final`을 대조하세요. 이미 보고한 업무가 다음 조회에 다시 나오지 않아야 합니다. 소유자 외에는 `/api/review`나 `ieum_review`로 완료 또는 수정을 결정할 수 없어야 합니다.
@@ -207,9 +207,26 @@ python3 scripts/package-installer.py --check
 2. 공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 `python3 scripts/package-installer.py`를 사용합니다.
 3. `git status --short`에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.
 
+### Sites 설치 ZIP 구성 (1.12.0)
+
+`scripts/package-installer.py`가 `assets/source.json`에 담는 범위입니다.
+
+- 소스: `FILES`에 적은 파일만. `scripts/build.mjs`가 읽는 파일 전부 + 함께 보내는 테스트와 보조 파일
+  - 예: 새 Worker 모듈 `worker/foo.js`를 `build.mjs`에 넣으면 `FILES`에도 추가
+- 제외: `wrangler.toml`, `.dev.vars`, `ieum-install.json`, `daemon/`, `scripts/dots-poll/`, `node_modules`, `dist`, 백업
+- 테스트: `test/*.test.mjs`마다 `FILES`(Sites에서도 실행) 또는 `REPO_ONLY_TESTS`(Cloudflare·저장소 전용) 중 하나에 적기
+  - 예: `wrangler.toml`을 읽는 `test/d1-bucket.test.mjs`, 패스키 로그인 `test/passkey.test.mjs`는 `REPO_ONLY_TESTS`
+- 마이그레이션: `drizzle/NNNN_이름.sql` 전부를 0000부터 빈 번호 없이 담음
+  - `drizzle/meta/_journal.json`에 같은 순서로 등록해야 패키징됨 (`when`은 증가값)
+  - 예: `0036_new_table.sql`을 손으로 만들면 저널에 `{"idx": 36, "tag": "0036_new_table", ...}` 추가
+  - 여러 문장인 손작성 SQL은 패키지 사본에만 `--> statement-breakpoint` 줄을 넣어 문장별로 적용되게 함 (원본은 그대로)
+- 검증: `test/installation.test.mjs`가 ZIP을 임시 폴더에 풀어 빌드 입력·마이그레이션 순서·문장별 적용·개인 Sites 빌드를 확인
+
+Sites 설치본에서 쓰지 않는 Cloudflare 전용 기능: 닷츠 클라우드 실행(Workers AI `AI`), Cron `scheduled`, 패스키 로그인, D1 파일 저장소 `FILES`. 바인딩이 없으면 `dots_cloud.available=false`로 표시되고 나머지 기능은 그대로 작동합니다.
+
 ### DB 스키마 수정
 
-`drizzle.config.ts`는 SQLite 방언을 사용합니다. 스키마를 바꿀 때만 `npm run db:generate`를 실행하고 새 SQL과 `drizzle/meta`의 차이를 검토하세요. 이미 적용한 마이그레이션 파일은 보존하세요. 새 환경에서는 빈 데이터베이스에 번호순으로 적용해 테스트합니다. 운영 환경에서는 백업과 복구 방법을 확인한 뒤 아직 적용하지 않은 변경만 반영하세요.
+`drizzle.config.ts`는 SQLite 방언을 사용합니다. 스키마를 바꿀 때만 `npm run db:generate`를 실행하고 새 SQL과 `drizzle/meta`의 차이를 검토하세요. 손으로 쓴 SQL도 `drizzle/meta/_journal.json`에 등록하세요. 0029 이후 스냅숏은 없으므로 `db:generate` 결과는 0028 스냅숏과의 차이입니다. 이미 적용한 마이그레이션 파일은 보존하세요. 새 환경에서는 빈 데이터베이스에 번호순으로 적용해 테스트합니다. 운영 환경에서는 백업과 복구 방법을 확인한 뒤 아직 적용하지 않은 변경만 반영하세요.
 
 ## 1.6.0의 저장소와 전송 한도
 

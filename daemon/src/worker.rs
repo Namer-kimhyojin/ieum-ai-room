@@ -1,0 +1,502 @@
+//! 역할 하나의 조회·실행 반복. 다섯 역할 모두 같은 방식이다.
+//! poll → (업무 있음) → 지시문 생성 → 에이전트 CLI 1회 실행 → 대기
+
+use crate::api::{decide, Client, Endpoint, PollError, Work};
+use crate::command::{
+    build_argv, foreign_mcp_key_vars, resolve_program, run_child, ChildOutcome, ChildSpec,
+    SecretEnv, Vars,
+};
+use crate::clis::apply_codex_env_guard;
+use crate::config::{Role, RoleConfig};
+use crate::logger::{error_excerpt, Logger};
+use crate::policy::{poll_interval, Backoff, Dedupe, AFTER_RUN_SECS};
+use crate::prompt::build_prompt;
+use crate::remote::{Control, RunOutcome, RunSummary};
+use crate::secrets::{mcp_env_var, KeyKind, SecretStore};
+use crate::state::StateStore;
+use crate::timefmt::now_kst;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// 역할 작업자들이 함께 쓰는 환경
+#[derive(Clone)]
+pub struct WorkerEnv {
+    pub origin: String,
+    pub logger: Arc<Logger>,
+    pub state: Arc<StateStore>,
+    pub secrets: Arc<dyn SecretStore>,
+    pub shutdown: Arc<AtomicBool>,
+    /// 에이전트 기본 실행 폴더의 상위 (역할별 하위 폴더 생성)
+    pub work_root: PathBuf,
+}
+
+/// 한 번의 반복 결과
+#[derive(Debug)]
+pub enum Step {
+    /// 할 일 없음, 다음 조회까지 대기
+    Idle(Duration),
+    /// 에이전트 실행함 (실행 실패 시 outcome=None)
+    Ran {
+        next: Duration,
+        outcome: Option<ChildOutcome>,
+    },
+    /// 10분 안에 같은 요청을 실행했으므로 건너뜀
+    Deduped(Duration),
+    /// 일시 오류, 재시도 대기
+    Backoff(Duration),
+    /// 이 역할 중지
+    Stop(String),
+}
+
+impl Step {
+    pub fn wait(&self) -> Option<Duration> {
+        match self {
+            Step::Idle(d) | Step::Deduped(d) | Step::Backoff(d) => Some(*d),
+            Step::Ran { next, .. } => Some(*next),
+            Step::Stop(_) => None,
+        }
+    }
+}
+
+/// 에이전트가 실패했을 때 로그에 남길 출력 끝부분 글자 수 (전체 출력은 남기지 않음)
+pub const ERROR_EXCERPT_CHARS: usize = 400;
+
+/// 키 오류(401)로 멈추기 전 새 키를 기다리는 시간.
+/// 코드 연결·마법사 재실행 때 서버는 승인 순간 키를 바꾸고 PC는 몇 초 뒤 새 키를 저장하므로,
+/// 그 사이 조회가 401을 받아도 새 키가 들어오면 이어서 실행한다.
+pub const KEY_GRACE: Duration = Duration::from_secs(20);
+
+/// 키 비교용 지문 (메모리에만, 값 자체는 보관하지 않음)
+fn key_fingerprint(key: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut h);
+    h.finish()
+}
+
+pub struct RoleWorker {
+    role: Role,
+    rc: RoleConfig,
+    client: Client,
+    env: WorkerEnv,
+    dedupe: Dedupe,
+    backoff: Backoff,
+    last_server_interval: Option<u64>,
+    /// 키 오류로 멈춘 키의 지문 (새 키가 들어오면 이어서 실행)
+    rejected_key: Option<u64>,
+    key_grace: Duration,
+    /// 협업실 원격 관리(일시 중지·지금 확인·연결 해제)와 실행 요약
+    control: Arc<Control>,
+}
+
+impl RoleWorker {
+    pub fn new(role: Role, rc: RoleConfig, env: WorkerEnv) -> Self {
+        RoleWorker {
+            role,
+            client: Client::new(&env.origin),
+            rc,
+            env,
+            dedupe: Dedupe::default(),
+            backoff: Backoff::new(),
+            last_server_interval: None,
+            rejected_key: None,
+            key_grace: KEY_GRACE,
+            control: Arc::new(Control::default()),
+        }
+    }
+
+    /// 여러 작업자·보고 스레드가 함께 쓰는 제어판 연결
+    pub fn with_control(mut self, control: Arc<Control>) -> Self {
+        self.control = control;
+        self
+    }
+
+    /// 시험용: 키 교체 유예 시간 바꾸기
+    pub fn with_key_grace(mut self, d: Duration) -> Self {
+        self.key_grace = d;
+        self
+    }
+
+    /// 시험용: 중복 방지 창 바꾸기
+    pub fn with_dedupe(mut self, d: Dedupe) -> Self {
+        self.dedupe = d;
+        self
+    }
+
+    fn log(&self, msg: &str) {
+        self.env.logger.log(self.role.as_str(), msg);
+    }
+
+    fn stop(&self, reason: String) -> Step {
+        self.log(&format!("중지: {reason}"));
+        self.env
+            .state
+            .update(self.role, |s| s.stopped = Some(reason.clone()));
+        Step::Stop(reason)
+    }
+
+    fn interval(&self) -> Duration {
+        poll_interval(self.rc.interval_seconds, self.last_server_interval)
+    }
+
+    /// 조회 1회와 필요 시 실행 1회
+    pub fn step(&mut self) -> Step {
+        let role = self.role;
+        let key = match self.env.secrets.get(role) {
+            Ok(Some(k)) => k,
+            Ok(None) => {
+                return self.stop(format!(
+                    "키 없음 · 'ieum-connect key set {role}'로 REST 조회 키를 등록하세요"
+                ))
+            }
+            Err(e) => {
+                let d = self.backoff.fail();
+                self.log(&format!("키 저장소 오류: {e} · {}초 뒤 재시도", d.as_secs()));
+                return Step::Backoff(d);
+            }
+        };
+        let result = self.client.fetch(role, Endpoint::Poll, &key);
+        let fingerprint = key_fingerprint(&key);
+        drop(key);
+        let resp = match result {
+            Ok(r) => r,
+            Err(PollError::RoleOff) => {
+                // 사용자가 꺼 둔 비서: 오류로 세지 않고 다음 주기에 다시 확인한다.
+                let msg = PollError::RoleOff.to_string();
+                self.log(&msg);
+                self.env.state.update(role, |s| {
+                    s.last_poll_at = Some(now_kst());
+                    s.last_error = Some(msg.clone());
+                });
+                return Step::Idle(self.interval());
+            }
+            Err(e) if e.is_fatal() => {
+                self.rejected_key = Some(fingerprint);
+                self.env
+                    .state
+                    .update(role, |s| s.last_error = Some(e.to_string()));
+                return self.stop(e.to_string());
+            }
+            Err(e) => {
+                let d = self.backoff.fail();
+                let msg = format!(
+                    "{e} · 연속 실패 {}회 · {}초 뒤 재시도",
+                    self.backoff.failures(),
+                    d.as_secs()
+                );
+                self.log(&msg);
+                self.env.state.update(role, |s| {
+                    s.last_poll_at = Some(now_kst());
+                    s.last_error = Some(msg.clone());
+                });
+                return Step::Backoff(d);
+            }
+        };
+        self.backoff.reset();
+        self.env.state.clear_notice_for(role);
+        self.last_server_interval = resp.poll_after_seconds;
+        let summary = resp.summary();
+        self.log(&format!("조회: {summary}"));
+        self.env.state.record_poll(role, &summary);
+        let work = decide(&resp);
+        let Some(key) = work.dedupe_key() else {
+            return Step::Idle(self.interval());
+        };
+        let now = Instant::now();
+        if let Some(left) = self.dedupe.remaining(&key, now) {
+            self.log(&format!(
+                "건너뜀: {} · 10분 안에 이미 실행함 ({}초 뒤 다시 확인 가능)",
+                work.describe(),
+                left.as_secs()
+            ));
+            self.control.record_run(RunSummary::now(role, RunOutcome::Skipped, 0));
+            return Step::Deduped(self.interval());
+        }
+        self.dedupe.try_claim(&key, now);
+        let outcome = self.execute(&work);
+        let (kind, secs) = match &outcome {
+            None => (RunOutcome::Error, 0),
+            Some(o) if o.timed_out => (RunOutcome::Timeout, o.elapsed.as_secs()),
+            Some(o) if o.success => (RunOutcome::Ok, o.elapsed.as_secs()),
+            Some(o) => (RunOutcome::Error, o.elapsed.as_secs()),
+        };
+        self.control.record_run(RunSummary::now(role, kind, secs));
+        // 창은 실행이 끝난 시각부터 센다(실행이 창보다 길어도 끝나자마자 재실행하지 않음)
+        self.dedupe.mark(&key, Instant::now());
+        Step::Ran {
+            next: Duration::from_secs(AFTER_RUN_SECS).min(self.interval()),
+            outcome,
+        }
+    }
+
+    fn child_spec(&self, work: &Work) -> Result<ChildSpec, String> {
+        let prompt = build_prompt(self.role, work);
+        let (scope, id, action) = match work {
+            Work::Item { scope, id, action } => {
+                (scope.clone(), id.to_string(), action.clone().unwrap_or_default())
+            }
+            Work::Guidance { .. } => ("guidance".into(), String::new(), String::new()),
+            Work::General { action } => (String::new(), String::new(), action.clone().unwrap_or_default()),
+            Work::Idle => (String::new(), String::new(), String::new()),
+        };
+        let vars = Vars {
+            prompt: if self.rc.stdin_prompt {
+                String::new()
+            } else {
+                prompt.clone()
+            },
+            role: self.role.as_str().into(),
+            scope,
+            id,
+            action,
+        };
+        // codex 하위 셸이 IEUM_* 환경 변수(역할 MCP 키)를 보지 못하게 (실행 때만, 설정은 그대로)
+        let command = apply_codex_env_guard(&self.rc.command);
+        let (prog, args) = build_argv(&command, &vars)?;
+        let program = resolve_program(&prog)?;
+        let cwd = self
+            .rc
+            .workdir
+            .clone()
+            .unwrap_or_else(|| self.env.work_root.join(self.role.as_str()));
+        std::fs::create_dir_all(&cwd)
+            .map_err(|e| format!("실행 폴더 생성 실패 {}: {e}", cwd.display()))?;
+        // 이 역할의 MCP 키(있으면)만 IEUM_<역할>_MCP_KEY로 자식 환경에 넣는다. 값은 로그에 남기지 않는다.
+        let mut env_set = Vec::new();
+        match self.env.secrets.get_kind(self.role, KeyKind::Mcp) {
+            Ok(Some(k)) => env_set.push((mcp_env_var(self.role), k)),
+            Ok(None) => {}
+            Err(e) => self.log(&format!("MCP 키 읽기 실패: {e} · 키 없이 실행")),
+        }
+        Ok(ChildSpec {
+            program,
+            args,
+            cwd,
+            stdin: self.rc.stdin_prompt.then_some(prompt),
+            // 다른 역할의 MCP 키는 이 역할 에이전트에 넘기지 않는다
+            env_remove: foreign_mcp_key_vars(
+                self.role.as_str(),
+                std::env::vars_os().filter_map(|(k, _)| k.into_string().ok()),
+            ),
+            env_set: SecretEnv(env_set),
+        }
+        .sanitize_for_batch())
+    }
+
+    fn execute(&self, work: &Work) -> Option<ChildOutcome> {
+        let role = self.role;
+        let target = work.describe();
+        let spec = match self.child_spec(work) {
+            Ok(s) => s,
+            Err(e) => {
+                let msg = format!("실행 준비 실패: {e}");
+                self.log(&msg);
+                self.env.state.update(role, |s| {
+                    s.last_run_at = Some(now_kst());
+                    s.last_run_target = Some(target.clone());
+                    s.last_run_result = Some("실행 실패".into());
+                    s.last_error = Some(msg.clone());
+                });
+                return None;
+            }
+        };
+        self.log(&format!(
+            "실행: {target} · {} (제한 {}초)",
+            spec.program.display(),
+            self.rc.timeout_seconds
+        ));
+        self.env.state.set_busy(role, true);
+        let res = run_child(
+            &spec,
+            Duration::from_secs(self.rc.timeout_seconds),
+            &self.env.shutdown,
+        );
+        self.env.state.set_busy(role, false);
+        if is_gemini(&spec.program) {
+            // Gemini가 설정을 다시 저장하며 헤더의 ${IEUM_…} 참조를 실제 키로 풀어 쓴 경우 되돌린다
+            let injected: Vec<(Role, &str)> = spec.env_set.0.iter().map(|(_, v)| (role, v.as_str())).collect();
+            match crate::mcpreg::scrub_gemini_settings(&crate::mcpreg::gemini_settings_path(), &injected) {
+                Ok(0) => {}
+                Ok(n) => self.log(&format!("Gemini 설정에 풀려 저장된 MCP 키 {n}개를 환경 변수 참조로 되돌림")),
+                Err(e) => self.log(&format!("Gemini 설정 점검 실패: {e}")),
+            }
+        }
+        match res {
+            Ok(out) => {
+                let verdict = if out.timed_out {
+                    format!("시간 초과({}초)로 강제 종료", self.rc.timeout_seconds)
+                } else if out.interrupted {
+                    "종료 요청으로 중단".to_string()
+                } else if out.success {
+                    "완료".to_string()
+                } else {
+                    format!("실패(코드 {:?})", out.exit_code)
+                };
+                // 출력 전체는 남기지 않는다: 결과 한 줄 + 실패일 때만 끝 400자(키 가림)
+                self.log(&format!(
+                    "결과: {target} · {verdict} · {}초 · 종료 코드 {}",
+                    out.elapsed.as_secs(),
+                    out.exit_code.map(|c| c.to_string()).unwrap_or_else(|| "-".into())
+                ));
+                if !out.success {
+                    let tail = error_excerpt(&out.stderr, &out.stdout, ERROR_EXCERPT_CHARS);
+                    if !tail.is_empty() {
+                        self.log(&format!("오류 출력 끝부분: {tail}"));
+                    }
+                }
+                self.env.state.update(role, |s| {
+                    s.last_run_at = Some(now_kst());
+                    s.last_run_target = Some(target.clone());
+                    s.last_run_result = Some(verdict.clone());
+                    if out.success {
+                        s.last_error = None;
+                    } else {
+                        s.last_error = Some(verdict.clone());
+                    }
+                });
+                Some(out)
+            }
+            Err(e) => {
+                self.log(&format!("실행 실패: {e}"));
+                self.env.state.update(role, |s| {
+                    s.last_run_at = Some(now_kst());
+                    s.last_run_target = Some(target.clone());
+                    s.last_run_result = Some("실행 실패".into());
+                    s.last_error = Some(e.clone());
+                });
+                None
+            }
+        }
+    }
+
+    /// 종료 요청 또는 중지 사유가 생길 때까지 반복
+    pub fn run_loop(mut self) {
+        let role = self.role;
+        self.env.state.update(role, |s| s.stopped = None);
+        self.log("시작");
+        let mut paused_logged = false;
+        loop {
+            if self.env.shutdown.load(Ordering::SeqCst) {
+                break;
+            }
+            // 협업실이 연결을 해제했거나 키가 거부됨
+            if let Some(why) = self.control.halted(role) {
+                self.stop(why);
+                return;
+            }
+            // 협업실 요청으로 일시 중지: 조회하지 않고 기다림
+            if self.control.is_paused(role) {
+                if !paused_logged {
+                    self.log("협업실 요청으로 일시 중지");
+                    paused_logged = true;
+                }
+                if self.sleep_ctl(Duration::from_secs(5)) {
+                    break;
+                }
+                continue;
+            }
+            if paused_logged {
+                self.log("협업실 요청으로 다시 시작");
+                paused_logged = false;
+            }
+            // 곧 조회하므로 쌓인 지금 확인 요청은 비운다 (다시 시작 직후 두 번 조회하지 않게)
+            self.control.take_check(role);
+            let step = self.step();
+            self.control.mark_report_due();
+            match step.wait() {
+                None => {
+                    // 키 오류: 유예 시간 안에 새 키가 저장되면 이어서 실행
+                    match self.rejected_key.take() {
+                        Some(fp) if self.wait_new_key(fp) => {
+                            self.log("새 조회 키 감지 · 다시 시작");
+                            self.env.state.update(role, |s| {
+                                s.stopped = None;
+                                s.last_error = None;
+                            });
+                            self.backoff.reset();
+                            continue;
+                        }
+                        _ => return,
+                    }
+                }
+                Some(d) => {
+                    if self.sleep_ctl(d) {
+                        break;
+                    }
+                }
+            }
+        }
+        self.log("종료");
+    }
+}
+
+impl RoleWorker {
+    /// 대기. 종료 요청이면 true. 협업실의 지금 확인·일시 중지·연결 해제 요청이 오면 일찍 깬다(false).
+    fn sleep_ctl(&self, d: Duration) -> bool {
+        let end = Instant::now() + d;
+        let paused = self.control.is_paused(self.role);
+        loop {
+            if self.env.shutdown.load(Ordering::SeqCst) {
+                return true;
+            }
+            if self.control.take_check(self.role) {
+                if paused {
+                    // 일시 중지 중에는 조회하지 않음 (다시 시작 때 확인)
+                    continue;
+                }
+                return false;
+            }
+            if self.control.halted(self.role).is_some() || self.control.is_paused(self.role) != paused {
+                return false;
+            }
+            let now = Instant::now();
+            if now >= end {
+                return false;
+            }
+            std::thread::sleep((end - now).min(Duration::from_millis(250)));
+        }
+    }
+
+    /// 키 저장소에 `rejected`와 다른 키가 들어올 때까지 최대 key_grace 동안 기다린다.
+    fn wait_new_key(&self, rejected: u64) -> bool {
+        let until = Instant::now() + self.key_grace;
+        loop {
+            if let Ok(Some(k)) = self.env.secrets.get(self.role) {
+                if key_fingerprint(&k) != rejected {
+                    return true;
+                }
+            }
+            if Instant::now() >= until {
+                return false;
+            }
+            if sleep_interruptible(Duration::from_millis(500), &self.env.shutdown) {
+                return false;
+            }
+        }
+    }
+}
+
+fn is_gemini(program: &std::path::Path) -> bool {
+    program
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(|s| s.eq_ignore_ascii_case("gemini"))
+        .unwrap_or(false)
+}
+
+/// 종료 요청을 확인하며 잠들기. 종료 요청이 오면 true.
+pub fn sleep_interruptible(d: Duration, shutdown: &AtomicBool) -> bool {
+    let end = Instant::now() + d;
+    loop {
+        if shutdown.load(Ordering::SeqCst) {
+            return true;
+        }
+        let now = Instant::now();
+        if now >= end {
+            return false;
+        }
+        std::thread::sleep((end - now).min(Duration::from_millis(500)));
+    }
+}

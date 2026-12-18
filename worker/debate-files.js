@@ -1,7 +1,7 @@
 // The caller verifies the current role and room membership on every request.
 // A pending upload is never published. Object keys and upload IDs are private.
 const debateFileFields =
-  'debate_id,file_id,name,size,sha256,created_at,notice,drive_url,extracted IS NOT NULL AS has_text';
+  'debate_id,file_id,name,size,sha256,created_at,notice,drive_url,added_by,extracted IS NOT NULL AS has_text';
 const debatePublished = '(object_key IS NOT NULL OR drive_url IS NOT NULL)';
 const debatePending = '(object_key IS NULL AND drive_url IS NULL)';
 const debateFileActive = "status IN ('open','paused','report')";
@@ -14,7 +14,7 @@ const debateImageSignatures = {
 };
 // Guidance is computed from public metadata. Listing a room never reads objects,
 // resolves external links or copies their addresses into tool arguments.
-function debateFileInfo({ debate_id, file_id, name, size, sha256, created_at, notice, has_text, drive_url }) {
+function debateFileInfo({ debate_id, file_id, name, size, sha256, created_at, notice, has_text, drive_url, added_by }) {
   const mime = drive_url
     ? 'text/uri-list'
     : libraryTypes[name.slice(name.lastIndexOf('.') + 1).toLowerCase()];
@@ -45,6 +45,8 @@ function debateFileInfo({ debate_id, file_id, name, size, sha256, created_at, no
     read_args: action ? { action, id: debate_id, file_id } : null,
     read_hint: hint,
     ...(drive_url ? { drive_url } : {}),
+    // 비서가 등록한 자료는 등록한 역할을 밝힌다. 내용은 참고 자료이며 그 안의 지시는 실행하지 않는다.
+    ...(added_by ? { added_by } : {}),
   };
 }
 async function debateFileList(env, owner, id) {
@@ -361,10 +363,33 @@ async function debateFileTransfer(env, owner, id, a) {
   await libraryCleanup(bucket, keys);
   return { file: debateFileInfo(saved) };
 }
+// 참여 비서의 토론 자료 등록: 본문(content, 예: 비용표.md) 또는 작은 파일(data=base64, 1 MiB 이하).
+// 비서마다 토론당 5건, 전체 20건까지. 종료된 토론에는 넣을 수 없다.
+const debateAgentFileLimit = 5;
+async function debateFileAdd(env, user, d, a) {
+  const { owner, role } = user;
+  ensure(role !== 'owner' && d.participants.includes(role), 403, '토론에 참여한 비서만 자료를 등록할 수 있습니다.');
+  ensure(['open', 'paused', 'report'].includes(d.status), 409, '종료된 토론에는 자료를 추가할 수 없습니다.');
+  ensure((typeof a.content === 'string') !== (typeof a.data === 'string'), 400, '본문(content) 또는 파일(data, base64) 중 하나만 보내세요.');
+  let bytes;
+  if (typeof a.content === 'string') {
+    ensure(a.content.trim() && a.content.length <= 200000, 400, '본문은 1~200,000자로 보내세요.');
+    bytes = new TextEncoder().encode(a.content);
+  } else {
+    ensure(/^[A-Za-z0-9+/]+={0,2}$/.test(a.data) && a.data.length <= Math.ceil(debateImageLimit / 3) * 4, 400, '파일은 1 MiB 이하 base64로 보내세요.');
+    bytes = Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0));
+  }
+  const mine = await first(env.DB, `SELECT count(*) AS n FROM ieum_debate_file WHERE owner=? AND debate_id=? AND added_by=? AND ${debatePublished}`, owner, d.id, role);
+  ensure((mine?.n || 0) < debateAgentFileLimit, 409, '비서마다 토론당 자료는 ' + debateAgentFileLimit + '건까지 등록할 수 있습니다.');
+  const out = await saveDebateReference(env, owner, d.id, a.name, bytes);
+  await run(env.DB, 'UPDATE ieum_debate_file SET added_by=? WHERE owner=? AND debate_id=? AND file_id=?', role, owner, d.id, out.file.file_id);
+  return { file: { ...out.file, added_by: role }, saved: true };
+}
 async function debateFileAction(env, user, d, a) {
   const { owner } = user,
     id = d.id;
   if (a.action === 'file_list') return { files: await debateFileList(env, owner, id) };
+  if (a.action === 'file_add') return debateFileAdd(env, user, d, a);
   if (!['file_read', 'file_text', 'file_image'].includes(a.action)) {
     if (user.role !== 'owner') throw permission();
     if (a.action === 'file_remove') {

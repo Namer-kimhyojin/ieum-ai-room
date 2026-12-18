@@ -227,13 +227,13 @@ test('비서별 맞춤 지침과 새 요청 감지는 별개로 표시되며 설
   const f=fixture(t);
   const status = f.client('owner','/mcp','ieum_setup',account(owner));
   await f.browser('pickle');
-  for (const [role,method] of Object.entries({pickle:'rest_poll',muse:'rest_poll',duet:'claude_code_api_trigger',dots:'mcp_events'})) {
+  for (const [role,method] of Object.entries({pickle:'rest_poll',muse:'rest_poll',duet:'claude_code_api_trigger',dots:'rest_poll'})) {
     const data = await status({role});
     assert.equal(data.access_status.browser,role==='pickle');
     assert.equal(data.execution_status.method,method);
     if (method==='rest_poll') assert.equal(data.execution_status.native_last_poll,null);
     if (role==='duet') assert.equal(data.execution_status.connected,false);
-    if (role==='dots') assert.equal(data.execution_status.active,0);
+    if (role==='dots') assert.equal(data.execution_status.events.active,0);
     assert.ok(data.skill.updated_at>0);
     for (const scope of ['job','debate']) assert.ok(data.skill.instructions.includes(data.skill.automation[scope]));
     assert.ok(data.agents.recommended.includes('자동 업무와 참여 토론'));

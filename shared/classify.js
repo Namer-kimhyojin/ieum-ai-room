@@ -1,19 +1,22 @@
 // Plain script shared by the client and Worker. This is a deterministic hint,
 // never an authorization decision. Only known terms are returned as evidence.
 function ieumRoleAnalysis(title, source = '', requestedRoles = [], excludedRoles = []) {
-  const labels = { duet: '듀엣', muse: '뮤즈', dots: '닷츠', pickle: '피클' };
-  const workers = ['duet', 'muse', 'dots'];
+  const labels = { duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', pickle: '피클' };
+  const workers = ['duet', 'muse', 'dots', 'gemini'];
   const allRoles = [...workers, 'pickle'];
   const names = {
     duet: /듀엣|\bduet\b/,
     muse: /뮤즈|\bmuse\b/,
     dots: /닷츠|\bdots\b/,
+    gemini: /제미나이|재미나이|제미니|\bgemini\b/i,
     pickle: /피클|\bpickle\b/,
   };
   const tasks = {
     duet: /기획|계획|준비|분석|일정|절차|할\s*일|체크\s*리스트|단계별|로드맵|업무\s*분장|분담표|진행표|순서도|시간표|차례표|구성안|업무\s*분담|실행안|실행|운영(?!\s*(?:시간|일자|기간|요일|비|자|팀|진))|프로젝트|회의(?!실|\s*(?:참석자|참가자|안내|공지|초대|장소|링크|비|수당))|목차|개요|진행안|배정안|배정표|시간\s*배분|큰\s*틀|정리|요약|비교|전략|안배|추진|진행\s*순서|순서|차례|역할\s*분담|배치|안건|우선순위|담당\s*분배|누가\s*무엇을|docx|\b(?:plans?|planning|agenda|checklist|summar\w*)\b/,
     muse: /홍보|문안|(?:안내|공지|초대|환영|소개|모집|감사|짧은|독려하는|알림)\s*(?:메시지|글|편지|문자|메일)|안내\s*문(?!의)|공지\s*문(?!의)|공고문|사과문|해명문|축사|축하\s*인사|홍보물|초청장|뉴스레터|게시물|캡션|카피|글쓰기|초대장|포스터|보도자료|초안|콘텐츠|소셜|sns|블로그|광고|카드뉴스|문구|한\s*줄|인사말|감사\s*인사|환영사|개회사|폐회사|축하사|격려사|전단|알리기|슬로건|pdf|\b(?:copywriting|draft|promotion|caption|invitation)\b/,
     dots: /검토|점검|검증|확인|팩트|사실|대조|검수|교정|오탈자|오타|맞춤법|띄어쓰기|오류|산출(?!물)|재계산|과다\s*청구|잔액|잔돈|평균값|할인액|누락|모순|엇갈리|상충|틀린\s*(?:점|곳|부분|대목|수|내용|표기)|불일치|정확|수치|숫자|계산|검산|(?:비용|가격|금액|요금|단가)\s*차이|차액|예산|비용|금액|장부|정산|영수증|합계|총액|더해|맞는지|맞을까|맞을지|틀렸는지|맞나|일치|(?:회계|재무|내부|외부|세무|행정|정기|국정|업무|특별)\s*감사|감사\s*(?:의견|결과|보고서|대상|증빙|실시|기준|대비)|감사를\s*(?:진행|실시)|xlsx|\b(?:review|audit|check|verify|validat\w*)\b/,
+    // 제미나이는 이름으로 지정하거나 피클이 고를 때만 배정합니다(키워드 자동 추천 없음).
+    gemini: /(?!)/,
   };
   // A comparison of prices is a calculation. Other comparisons can still
   // be planning work, even when requested alongside a financial comparison.
@@ -521,7 +524,50 @@ function suggestRoles(title, source = '') {
   // recipient for a request that allows only selected fields.
   if (analysis.conflicts.length || analysis.forbiddenFields.length) return [];
   const workers = analysis.roles.filter((r) => r !== 'pickle');
+  // 결과물 단서(이미지·음성·조사·대본)는 역량표의 1순위 담당을 더합니다. 지정·제외한 담당은 그대로 지킵니다.
+  // 예) '홍보 포스터 이미지 만들어 줘' → 뮤즈(문안) + 닷츠(이미지).
+  if (!analysis.requested.length)
+    for (const role of ieumDeliverableRoles(title, source))
+      if (!workers.includes(role) && !analysis.forbiddenRoles.includes(role)) workers.push(role);
   // Preserve the legacy fallback for unspecified tasks, never for an exclusion.
   if (!workers.length && !analysis.requested.length && !analysis.forbiddenRoles.length) return ['duet'];
-  return workers;
+  return ['duet', 'muse', 'dots', 'gemini'].filter((r) => workers.includes(r));
+}
+// 결과물 종류 단서. 권한 결정이 아니라 추천용 힌트입니다.
+// 예) '포스터 이미지' → image, '10분 팟캐스트' → script·audio, '그림 말고 문안만' → 없음, '팟캐스트 대본만' → script.
+const ieumDeliverableCues = [
+  ['image_edit', /(?:이미지|사진|그림)\s*(?:을|를)?\s*(?:편집|보정|합성|배경\s*제거)|누끼/],
+  // '그림자', '브랜드·기업 이미지(개선)', '참고 이미지 첨부'는 만들 결과물이 아니므로 뺍니다.
+  ['image', /(?<!(?:브랜드|기업|회사|기관|도시|국가|대외|참고|첨부)\s*)이미지(?!\s*(?:(?:을|를)\s*)?(?:개선|제고|관리|전략|쇄신|첨부|참고|참조))|그림(?!자)|일러스트|삽화|썸네일|배너|포스터(?!\s*(?:문안|문구|카피|글|원고|검토))|\b(?:image|illustration|thumbnail)\b/],
+  ['audio', /팟캐스트|음성\s*파일|오디오|녹음\s*파일|mp3|m4a|나레이션\s*(?:파일|녹음)|\b(?:podcast|audio)\b/],
+  ['script', /대본|팟캐스트|나레이션|\b(?:podcast|script)\b/],
+  // '출처'만으로는 조사로 보지 않습니다(예: '출처: 내부 회의 메모'). '출처를 붙여·달아·찾아'처럼 요청할 때만.
+  ['research', /리서치|출처\s*(?:(?:을|를)\s*)?(?:붙|달|찾|조사|밝|표기|명시|확인)|(?:자료|시장|사례|현황|동향|웹)\s*조사|조사해|조사\s*(?:보고서|자료)|최신\s*동향|\bresearch\b/],
+  ['slides', /발표\s*자료|슬라이드|pptx?\b|프레젠테이션/],
+  ['sheet', /엑셀|xlsx|스프레드\s*시트|표로\s*정리/],
+  ['video', /(?:영상|동영상|비디오|숏폼|릴스)\s*(?:을|를)?\s*(?:제작|만들|편집|생성)|\bvideo\b/],
+];
+function ieumDeliverableHints(title, source = '') {
+  const text = [title, source].join(' ').normalize('NFKC').toLowerCase();
+  const negation = '\\s*(?:은|는|이|가|을|를|도)?\\s*(?:말고|빼고|제외|없이|필요\\s*없|생략)';
+  const kinds = [];
+  for (const [kind, cue] of ieumDeliverableCues) {
+    if (!cue.test(text)) continue;
+    // 모든 언급이 부정이면 뺍니다. 예) '그림 말고 문안만'
+    const all = text.match(new RegExp(cue.source, 'g')) || [];
+    const denied = text.match(new RegExp('(?:' + cue.source + ')' + negation, 'g')) || [];
+    if (denied.length >= all.length) continue;
+    if (kind === 'audio' && /대본\s*만|음성\s*(?:은|는)?\s*(?:말고|빼고|없이)/.test(text) && !/음성\s*파일|mp3|m4a|오디오/.test(text)) continue;
+    if (kind === 'image' && kinds.includes('image_edit')) continue;
+    kinds.push(kind);
+  }
+  return kinds;
+}
+// 추천 담당을 더하는 결과물: 이미지·이미지 편집·음성·대본·조사. 역량표(CAPABILITIES)가 없으면 더하지 않습니다.
+function ieumDeliverableRoles(title, source = '') {
+  if (typeof CAPABILITIES === 'undefined') return [];
+  return ieumDeliverableHints(title, source)
+    .filter((kind) => ['image', 'image_edit', 'audio', 'script', 'research'].includes(kind))
+    .map((kind) => CAPABILITIES.kinds[kind].rank.find((r) => r !== 'pickle'))
+    .filter(Boolean);
 }

@@ -7,20 +7,24 @@ var autonomy = (() => {
     returned: '반려', closed: '종료', compiled: '취합', reviewed: '검토',
   };
   const channels = {
-    mcp: 'MCP', oauth: 'OAuth', account: '계정 MCP', browser: '브라우저',
+    mcp: 'MCP', oauth: 'OAuth', account: '앱 연결(/mcp)', browser: '브라우저',
     owner: '관리자', system: '이음', auto: '자동 처리', manual: '직접 점검',
     scheduled: '서버 예약', webhook: '이벤트 수신', event: '변경 후 점검', request: '요청 시 점검',
   };
   const settings = {
-    enabled: ['자동 점검 사용', '이음의 자동 취합과 순차 업무 재시도, 듀엣 호출을 허용합니다. 별도 닷츠 구독과 각 앱의 예약은 그대로 유지됩니다.'],
+    enabled: ['자율 협업 사용', '주 스위치입니다. 끄면 취합·재개·보고서 파일·지연 알림·듀엣 호출이 함께 멈춥니다. 별도 닷츠 구독과 각 앱의 예약은 그대로 유지됩니다.'],
     compile: ['결과 취합', '배정된 비서의 결과가 모두 모이면 이음이 원문을 그대로 취합합니다.'],
     documents: ['보고서 파일 제공', '보고서가 준비되면 DOCX를 생성하고 원하는 형식으로 내려받을 수 있습니다.'],
-    escalate: ['지연 알림', '아래 대기 시간이 지난 업무·발언·댓글·보고 요청을 활동 내역에서 긴급으로 표시합니다.'],
+    escalate: ['지연 알림', '아래 대기 시간이 지난 업무·발언·댓글·보고 요청을 활동·보고서에서 긴급으로 표시합니다.'],
     auto_finalize: ['이음 자동 취합 보고 허용', '대기 시간이 지나면 적격 업무의 취합본을 이음 내부 보고로 등록합니다.'],
   };
   let identity, snapshot, expanded, notice, issue, pending, current;
   let sequence = 0, viewId = 0;
   const allowed = () => !DEMO && !!role && isOwner();
+  // 협업 운영에서는 탭과 상관없이 늘 불러온다(머리줄 정책 요약·운영 설정·활동·보고서가 함께 쓴다).
+  const wanted = () => expanded || mode === 'operations';
+  const panelOpen = (id) => typeof expandedPanels !== 'undefined' && expandedPanels.has(id);
+  const runOutcome = { ok: '처리', error: '오류', timeout: '시간 초과', skipped: '건너뜀', idle: '대기 없음' };
   const key = () => role + '/' + (state?.compose_workspace || '');
   const active = () => allowed() && identity === key() && ['automation', 'operations'].includes(mode);
   const valid = (scope, id) => ['job','debate'].includes(scope) && Number.isSafeInteger(id) && id > 0;
@@ -56,7 +60,7 @@ var autonomy = (() => {
     return btn('진행·보고서', 'detail', 'paper', 'light', `data-scope="${scope}" data-id="${id}" aria-label="${ref(scope,id)} 진행·보고서"`);
   }
 
-  function metrics(data) {
+  function metrics(data, heading = true) {
     if (!data) return '';
     const j = data.jobs || {}, r = data.recovery || {};
     const totals = [
@@ -78,7 +82,7 @@ var autonomy = (() => {
       ['전달 / 공유 파일', a=>pair(a.received,a.files)],
     ];
     return `<section class="au-section">
-      <h3>담당별 기록</h3>
+      ${heading ? '<h3>담당별 기록</h3>' : ''}
       <dl class="au-totals">${totals.map(([title,n])=>`<div><dt>${title}</dt><dd>${n}</dd></div>`).join('')}</dl>
       <div class="au-roles">${list(data.roles).filter(a=>labels.includes(a.role)).map(a=>`<article>
         <b>${avatar(a.role)}${label(a.role)}</b>
@@ -104,6 +108,40 @@ var autonomy = (() => {
       <small>서버 점검 시각과 각 앱의 실행 시각은 다를 수 있습니다. 무인 실행 여부는 각 앱의 실행 내역에서 확인하세요.</small>
     </section>`;
   }
+  // 활동·보고서 > 서버 실행 기록: 서버 점검(cycle)과 서버 자동 실행(autorun_log)을 시간순 한 목록으로.
+  // 예: '14:05 서버 점검 · 서버 예약 · … 실패 1' · '14:05 듀엣 자동 실행 · 오류 · HTTP 401'
+  function serverLog(data) {
+    const runs = typeof automationCenter !== 'undefined' ? automationCenter.autorunLog?.() || [] : [];
+    const rows = [
+      ...list(data).filter(c=>Number.isFinite(c?.at)).map(c=>({at:c.at,warn:c.failed>0,title:'서버 점검 · '+source(c.via),text:cycleCounts(c)})),
+      ...runs.filter(e=>Number.isFinite(e?.at)).map(e=>({at:e.at,warn:['error','timeout'].includes(e.outcome),
+        title:label(e.role)+' 자동 실행',text:(runOutcome[e.outcome]||'기록')+(e.detail?' · '+e.detail:'')})),
+    ].sort((a,b)=>b.at-a.at).slice(0,40);
+    return `<section class="au-section">
+      ${rows.length ? `<ol class="au-ledger">${rows.map(r=>`<li>
+        <time>${date(r.at)}</time><b>${h(r.title)}</b>
+        <span class="${r.warn ? 'au-warn' : ''}">${h(r.text)}</span>
+      </li>`).join('')}</ol>` : '<p>아직 서버 실행 기록이 없습니다.</p>'}
+      <small>서버 점검 시각과 각 앱의 실행 시각은 다를 수 있습니다. 무인 실행 여부는 각 앱의 실행 내역에서 확인하세요.</small>
+    </section>`;
+  }
+  function fold(id, title, caption, body) {
+    return `<details class="ac-card ac-padding au-fold" data-panel="${id}" id="${id}" ${panelOpen(id) ? 'open' : ''}>
+      <summary><h2>${title}</h2>${caption}</summary>${body}</details>`;
+  }
+  // 협업 운영 > 활동·보고서 아래쪽: 담당별 기록(접힘) → 서버 실행 기록(접힘). 운영 설정은 머리줄 '운영 설정' 대화상자로.
+  function opsBody() {
+    const cycles = list(snapshot?.cycles);
+    const latest = Math.max(0,...cycles.filter(c=>c.via==='scheduled').map(c=>c.at));
+    const failed = cycles.filter(c=>c.failed>0).length;
+    return `<div class="au-area" id="au-body">
+      ${notice ? `<div class="au-info" role="status">${h(notice)}</div>` : ''}
+      ${issue ? `<div class="au-alert" role="alert">${h(issue)}</div>` : ''}
+      ${!snapshot?.policy ? (!issue ? '<p role="status">자율 협업 기록을 불러오는 중입니다.</p>' : '') :
+        fold('au-metrics','담당별 기록',`<small>${date(snapshot.metrics?.as_of)} 기준 · 접수·제출·발언·파일 전달</small>`,metrics(snapshot.metrics,false)) +
+        fold('au-server-log','서버 실행 기록',`${badge(latest ? '최근 서버 예약 · '+date(latest) : '최근 서버 예약 기록 없음',latest ? 'ok' : '')}${failed ? badge('실패 포함 '+count(failed)+'건','warn') : ''}`,serverLog(snapshot.cycles))}
+    </div>`;
+  }
   function routes(claude={},dots={}) {
     const connected = claude.connected === true;
     const ready = claude.ready === true;
@@ -123,7 +161,7 @@ var autonomy = (() => {
       </div>
       <div><div class="au-line"><b>${avatar('dots')}닷츠 · 이벤트</b>
        ${badge(dotsStatus,dots.ready && accountActive > 0 ? 'ok' : '')}</div>
-       <p>실시간 협업에서 ChatGPT 계정 구독과 이음의 전달 기록을 확인하세요.</p>
+       <p>실시간 협업에서 앱 연결 구독과 이음의 전달 기록을 확인하세요.</p>
        <small>피클과 뮤즈는 5분 REST 조회에서 각 비서의 조회 기록을 확인하세요.</small>
       </div></div>
       <small>도구 연결만으로 외부 앱이 자동 실행되지는 않습니다. 호출 접수 후 실제 제출은 아래 기록에서 확인하세요.</small>
@@ -137,7 +175,7 @@ var autonomy = (() => {
         <div><dt>접수 · 대기 · 실패</dt><dd>${count(c.accepted)} · ${count(c.pending)} · ${count(c.failed)}</dd></div></dl>
       ${c.last_outcome ? '<p>최근 전달 결과 · '+h(c.last_outcome === 'http_200_seen' ? 'HTTP 200 · 동일 배정 조회 확인 '+date(c.last_matched_check) : c.last_outcome === 'http_200_unverified' ? 'HTTP 200 · 세션 응답 미확인' : c.last_outcome === 'accepted' ? '접수 완료' : c.last_outcome === 'failed' ? '이전 실패 · 사유 기록 없음' : c.last_outcome)+'</p>' : ''}
       ${c.last_outcome?.startsWith('http_200_') ? '<small>세션 번호 미확인 후 5분 안에 동일 요청 조회 '+count(c.matched || 0)+'건. 접수·실패 합계에서 제외합니다.</small>' : ''}
-      ${c.connected && !c.enabled ? '<p>이음 운영 설정의 자동 점검을 켜면 새 요청을 전달합니다.</p>' : ''}
+      ${typeof c.enabled === 'boolean' ? `<p class="au-line">자율 협업: ${c.enabled ? '켬' : '끔 · 듀엣 호출 멈춤'} ${action('운영 설정','opssettings','','flat')}</p>` : ''}
       <div class="au-actions">${c.ready ? c.connected
         ? btn('호출 확인 방법', 'review', 'check') + btn('호출 해제', 'disconnect', '', 'flat')
         : btn('호출 연결', 'connect', 'link', 'primary') : ''}</div>
@@ -162,30 +200,27 @@ var autonomy = (() => {
   function body() {
     const p = snapshot?.policy;
     return `<div class="au-area" id="au-body" ${expanded ? '' : 'hidden'}>
-      <div class="au-line"><p><b>운영 설정·보고서</b> · ${date(snapshot?.metrics?.as_of)} <a class="inline-link" href="/guide#automation">사용 안내</a></p>
+      <div class="au-line"><p><b>자율 협업·보고서</b> · ${date(snapshot?.metrics?.as_of)} <a class="inline-link" href="/guide#automation">사용 안내</a></p>
         ${btn('새로고침','refresh','refresh','flat')}</div>
       ${notice ? `<div class="au-info" role="status">${h(notice)}</div>` : ''}
       ${issue ? `<div class="au-alert" role="alert">${h(issue)}</div>` : ''}
       ${!p ? (!issue ? '<p role="status">자율 협업 기록을 불러오는 중입니다.</p>' : '') :
         `<div class="au-policy">
         <div><div class="au-actions">
-          ${badge(p.enabled ? '자동 점검 사용' : '자동 점검 끔',p.enabled ? 'ok' : '')}
+          ${badge(p.enabled ? '자율 협업 사용' : '자율 협업 끔',p.enabled ? 'ok' : '')}
           ${badge(p.enabled && p.auto_finalize ? '이음 자동 취합 보고 · '+waitText(p.delay)+' 대기' : '자동 보고 끔')}
         </div><small>${['compile','documents','escalate'].map(k=>settings[k][0]+' '+(p[k]?'켬':'끔')).join(' · ')}</small></div>
         <div class="au-actions">${btn('운영 설정','settings') }${btn('지금 점검','run','check','primary')}</div></div>
-        ${mode === 'operations' ? `<p>자동 점검은 이음의 취합·재시도와 듀엣 호출에 적용됩니다. REST API 폴링과 MCP Events 구독은 각각 관리합니다. 토론 결론은 피클이 보고합니다. <a class="inline-link" href="#operations">연결·자동 실행 확인</a></p>` : routes(snapshot.claude||{},snapshot.dots||{})}
+        ${routes(snapshot.claude||{},snapshot.dots||{})}
         ${metrics(snapshot.metrics)}${reports(snapshot.items)}${cycles(snapshot.cycles)}`}
     </div>`;
   }
   function panel() {
     if (!allowed()) return '';
     ensure();
-    if (mode === 'operations') {
-      expanded = location.hash === '#operations-report';
-      return `<section id="au-panel" class="ac-card">${expanded ? body() : ''}</section>`;
-    }
+    if (mode === 'operations') return `<section id="au-panel" class="au-ops">${opsBody()}</section>`;
     return `<section id="au-panel" class="ac-card">
-      ${action(`<span>${icon('pulse')}운영 설정·보고서</span><span>${expanded ? '접기' : '열기'}</span>`,
+      ${action(`<span>${icon('pulse')}자율 협업·보고서</span><span>${expanded ? '접기' : '열기'}</span>`,
         'autonomy','','au-heading',`data-auto="toggle" aria-expanded="${expanded}" aria-controls="au-body"`)}
       ${expanded ? body() : '<div id="au-body" hidden></div>'}
     </section>`;
@@ -194,18 +229,19 @@ var autonomy = (() => {
     if (!active()) return;
     const container = $('#au-panel');
     if (container) container.outerHTML = panel();
+    if (typeof paintOperationPolicy === 'function') paintOperationPolicy();
   }
   async function enter(forRoute = false) {
-    if (!active() || (!expanded && !forRoute) || pending || modal.open || document.hidden) return;
+    if (!active() || (!wanted() && !forRoute) || pending || modal.open || document.hidden) return;
     const token = ++sequence;
     try {
       const result = await api('autonomy',{action:'overview'});
-      if (!active() || (!expanded && !forRoute) || token !== sequence || modal.open) return;
+      if (!active() || (!wanted() && !forRoute) || token !== sequence || modal.open) return;
       if (!result?.policy) throw Error();
       snapshot = result;
       issue = '';
     } catch {
-      if (!active() || (!expanded && !forRoute) || token !== sequence || modal.open) return;
+      if (!active() || (!wanted() && !forRoute) || token !== sequence || modal.open) return;
       issue = '최신 기록을 확인하지 못했습니다. 새로고침으로 다시 확인하세요.';
     }
     if (token === sequence) draw();
@@ -227,7 +263,11 @@ var autonomy = (() => {
     const field = k => `<label class="au-setting">
       <input type="checkbox" id="au-${k}" ${p[k] ? 'checked' : ''}>
       <span><b>${settings[k][0]}</b><small>${settings[k][1]}</small></span></label>`;
-    show('settings','자율 협업 운영 설정',`
+    // 운영 설정 = 운영 모드(바로 적용) + 자율 협업 정책(설정 저장). 자율 협업 주 스위치는 듀엣 스위치와 따로 둔다.
+    const modeBox = mode === 'operations' && typeof liveHub !== 'undefined' && liveHub.modeControls ? liveHub.modeControls() : '';
+    show('settings','운영 설정',`
+      ${modeBox ? `<section class="au-settings-mode">${modeBox}</section><h3 class="au-settings-title">자율 협업 정책</h3>` : ''}
+      <p class="au-info">듀엣 5분 점검 = 자율 협업 + 서버 자동 실행 둘 다 켬. 예: 자율 협업을 끄면 서버 자동 실행이 켜져 있어도 듀엣을 부르지 않습니다. <a class="inline-link" href="/guide#automation">사용 안내</a></p>
       ${['enabled','compile','documents','escalate'].map(field).join('')}
       <div class="au-consent">
         ${field('auto_finalize')}
@@ -282,7 +322,7 @@ var autonomy = (() => {
         </li>
         <li>
           <h3>연결 승인</h3>
-          ${snapshot?.policy?.enabled === false ? '<p class="au-alert">연결 후 이음의 <b>운영 설정 → 자동 점검 사용</b>을 켜야 요청이 전달됩니다.</p>' : ''}
+          ${snapshot?.policy?.enabled === false ? '<p class="au-alert">연결 후 이음의 <b>협업 운영 → 운영 설정 → 자율 협업 사용</b>을 켜야 요청이 전달됩니다.</p>' : ''}
           <label class="au-setting au-consent"><input type="checkbox" id="au-approved" aria-describedby="au-approval-error">
             <span>Claude Code의 유료 추가 사용이 꺼져 있음을 확인했습니다. Claude 구독 사용량으로 이 루틴의 호출을 허용합니다.</span>
           </label>
@@ -299,7 +339,7 @@ var autonomy = (() => {
         <li>
           <h3>새 요청 한 건으로 시험</h3>
           <p>루틴에 조회 시험 문구를 적용한 뒤, 듀엣을 새 자동 업무에 배정하거나 토론에서 듀엣 차례를 만드세요.</p>
-          ${snapshot?.policy?.enabled === false ? '<p class="au-alert">시험 전에 이음의 <b>운영 설정 → 자동 점검 사용</b>을 켜세요.</p>' : ''}
+          ${snapshot?.policy?.enabled === false ? '<p class="au-alert">시험 전에 이음의 <b>협업 운영 → 운영 설정 → 자율 협업 사용</b>을 켜세요.</p>' : ''}
           <div class="au-actions">${routinesLink()}${copySetupText('au-duet-review-prompt', prompt.routineCheck, '조회 시험 문구 복사')}</div>
         </li>
         <li>
@@ -400,7 +440,10 @@ var autonomy = (() => {
       const response = await api('autonomy', body);
       if (!showing(view)) return;
       if (!response?.ok && !(body.action==='run' && response?.failed > 0)) throw Error();
-      if (body.action === 'run') notice = (response.failed ? '일부 처리 실패 · ' : '점검 결과 · ')+cycleCounts(response);
+      if (body.action === 'run') {
+        notice = (response.failed ? '일부 처리 실패 · ' : '점검 결과 · ')+cycleCounts(response);
+        if (mode === 'operations') toast(notice);
+      }
       else if (body.action === 'policy') notice = '자율 협업 운영 설정을 저장했습니다.';
       else notice = body.op==='connect' ? '듀엣 호출을 연결했습니다. 새 요청부터 적용됩니다.' : '듀엣 호출을 해제했습니다.';
       snapshot = null;
@@ -419,6 +462,8 @@ var autonomy = (() => {
     }
     await enter(mode === 'operations' && body.action === 'claude');
     if (mode === 'operations' && active()) await automationCenter.refresh();
+    // '지금 점검'은 누락·전달 점검(요청 큐 재점검)도 함께 한다. 최근 요청 목록도 새로 읽는다.
+    if (mode === 'operations' && active() && body.action === 'run' && typeof liveHub !== 'undefined') await liveHub.refresh?.();
     if (body.action === 'claude' && body.op === 'connect' && active() && !modal.open) connectionReviewDialog();
   }
   async function click(button) {
@@ -463,7 +508,7 @@ var autonomy = (() => {
       return;
     }
     const routeAction = mode === 'operations' && ['connect', 'review', 'disconnect'].includes(op);
-    if (!expanded && !routeAction) return;
+    if (!wanted() && !routeAction) return;
     if (routeAction) await enter(true);
     if (op==='refresh') {
       notice = '';
@@ -492,5 +537,23 @@ var autonomy = (() => {
     node?.focus({preventScroll:true});
     node?.scrollIntoView({block:'center'});
   }
-  return { panel, item, enter, reset, click, openDuet, duetControls };
+  // 머리줄 '운영 설정' 버튼·활동 탭 모드 칩·'조치 필요' 띠가 연다.
+  async function openSettings() {
+    if (!active() || pending || modal.open) return;
+    await enter(true);
+    if (!active() || modal.open) return;
+    if (!snapshot?.policy) {
+      error('운영 설정을 불러오지 못했습니다. 새로고침한 뒤 다시 여세요.');
+      return;
+    }
+    policyDialog(snapshot.policy);
+  }
+  const policy = () => (allowed() && identity === key() ? snapshot?.policy || null : null);
+  // 통합 업무 목록의 '보고 등록' 필터와 행 표시. 예: reportOf('job', 9) → { reported: true, compiled: true }
+  function reportOf(scope, id) {
+    if (!allowed() || identity !== key()) return null;
+    const row = list(snapshot?.items).find((i) => i.scope === scope && i.id === id);
+    return row ? { reported: !!row.reported, compiled: !!row.compiled } : null;
+  }
+  return { panel, item, enter, reset, click, openDuet, duetControls, openSettings, policy, reportOf, redraw: draw };
 })();

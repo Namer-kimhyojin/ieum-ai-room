@@ -299,7 +299,8 @@ async function verifyAudit(f, runs, expectedLists) {
   assert.equal(setup.production.automated, false);
   const { agents, jobs } = await f.api('/api/state');
   assert.deepEqual(jobs, []);
-  for (const { role, production, monitor } of agents) {
+  // 리허설은 기존 네 비서로 진행합니다(제미나이는 참여하지 않음).
+  for (const { role, production, monitor } of agents.filter((a) => a.role !== 'gemini')) {
     assert.equal(monitor.external_confirmed, false);
     assert.deepEqual(production, setup.project_activity[role]);
     assert.equal(production.lists, expectedLists);

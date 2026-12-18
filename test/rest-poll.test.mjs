@@ -36,7 +36,7 @@ async function poll(f, role, token, action = 'poll', custom = false) {
   assert.equal(data.role, role);
   assert.equal(data.scheduled, action === 'poll');
   assert.equal(data.checked_at, Date.now() / 1000);
-  assert.equal(data.poll_after_seconds, 300);
+  assert.equal(data.poll_after_seconds, role === 'dots' ? 3600 : 300);
   assert.equal(typeof data.needs_attention, 'boolean');
   assert.equal(typeof data.truncated, 'boolean');
   for (const key of ['ready', 'mentions', 'signals'])
@@ -56,12 +56,13 @@ test('REST · 수동 시험과 5분 경과 후 두 번의 예약 조회가 기�
   const monitor = () => f.sql.prepare('SELECT * FROM ieum_monitor').all();
   const before = monitor();
   const initial = await overview(f);
-  assert.deepEqual(initial.map((r) => r.role).sort(), ['muse', 'pickle']);
-  for (const r of initial) {
+  assert.deepEqual(initial.map((r) => r.role).sort(), ['dots', 'duet', 'gemini', 'muse', 'pickle']);
+  for (const r of initial.filter((x) => !['duet', 'gemini'].includes(x.role))) {
     assert.equal(r.revision, null);
     assert.equal(r.polls, 0);
     assert.ok(r.url.endsWith(path(r.role)));
-    assert.match(r.prompt, /5분/);
+    // 앱 예약 주기: 닷츠 ChatGPT 1시간 · 피클 앱 매일(5분 불가) · 뮤즈 5분(가능한 가장 짧은 간격)
+    assert.match(r.prompt, { dots: /1시간/, pickle: /매일/, muse: /5분/ }[r.role]);
   }
   const { token, revision } = await issue(f, 'pickle');
   assert.ok(token && revision);
@@ -128,7 +129,7 @@ test('REST · 접근 경로·역할·헤더를 엄격히 구분하고 거절된 
     assert.ok(!(await response.text()).includes(token));
   }
   await f.denied('/api/rest', { action: 'issue', role: 'pickle', revision: null }, browser, 401);
-  await f.denied('/api/rest', { action: 'issue', role: 'duet', revision: null }, account(owner), 400);
+  await f.denied('/api/rest', { action: 'issue', role: 'owner', revision: null }, account(owner), 400);
   await f.denied('/role-api/rest', { action: 'issue', role: 'pickle', revision: null }, browser, 403);
   await f.denied('/api/automation', { action: 'overview' }, auth, 401);
   await f.denied('/api/result', { id: 1, role: 'muse', text: '가상 비공개 결과', reviewed: true }, auth, 401);
@@ -344,4 +345,28 @@ test('테스트 · 접근, 예약, 수동 시험 기록은 분리하고 소유�
   assert.equal(setupResult.access_status.account_seen,Date.now()/1000);
   assert.equal((await probe('dots')).at,Date.now()/1000);
   assert.equal(f.sql.prepare('select last_read from ieum_dots_activity').get().last_read,null);
+});
+
+test('닷츠 · 전용 키로 1시간 REST 조회를 쓰고 새 업무가 생기면 needs_attention으로 알린다', async (t) => {
+  const f = setup(t);
+  const { token } = await issue(f, 'dots');
+  const muse = (await issue(f, 'muse')).token;
+  const check = await poll(f, 'dots', token, 'check');
+  assert.deepEqual([check.needs_attention, check.ready, check.next], [false, 0, null]);
+  // A key only works for its own role.
+  assert.equal((await request(f, path('dots', 'check'), header(muse))).status, 401);
+  assert.equal((await request(f, path('muse', 'check'), header(token))).status, 401);
+  const browser = await f.browser('pickle');
+  const { id } = await f.api('/role-api/jobs', job(['dots']), browser);
+  f.tick();
+  const signal = await poll(f, 'dots', token);
+  assert.equal(signal.needs_attention, true);
+  assert.equal(signal.ready, 1);
+  assert.deepEqual(signal.next, { scope: 'job', id });
+  const row = await status(f, 'dots');
+  assert.equal(row.polls, 1);
+  assert.ok(row.url.endsWith('/api/v1/dots/poll'));
+  // 닷츠 기본 메시지는 키 없이 앱 연결 조회(ChatGPT 예약은 헤더 GET 미지원). 키 주소는 설정 순서의 대체 수단에만.
+  assert.match(row.prompt, /ieum_checkin_dots\(\{scheduled:true\}\)/);
+  assert.doesNotMatch(row.prompt, /X-Ieum-Key|Authorization/);
 });

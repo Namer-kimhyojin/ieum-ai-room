@@ -1,0 +1,54 @@
+[package]
+name = "ieum-connect"
+version = "0.3.0"
+edition = "2021"
+description = "이음 AI 협업실 통합 PC 연결 도구: 역할별 REST 조회 후 업무가 있을 때만 로컬 AI 에이전트 CLI를 실행"
+license = "UNLICENSED"
+publish = false
+
+[[bin]]
+name = "ieum-connect"
+path = "src/main.rs"
+
+[[bin]]
+name = "ieum-connect-tray"
+path = "src/bin/ieum-connect-tray.rs"
+
+[lib]
+name = "ieum_connect"
+path = "src/lib.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+toml = "0.8"
+toml_edit = "0.22"
+ureq = { version = "2", default-features = false, features = ["tls"] }
+rpassword = "7"
+ctrlc = { version = "3", features = ["termination"] }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["linux-native"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

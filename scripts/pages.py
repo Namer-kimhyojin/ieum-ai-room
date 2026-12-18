@@ -24,6 +24,7 @@ REPO = 'https://github.com/Namer-kimhyojin/ieum-ai-room'
 files = {n:(WWW/n).read_bytes() for n in ('flow.svg','icon.svg','guide.css','guide.js')}
 files['.nojekyll'] = b''
 files['downloads/ieum-install.zip'] = (ROOT/'downloads/ieum-install.zip').read_bytes()
+files['downloads/ieum-install-cf.zip'] = (ROOT/'downloads/ieum-install-cf.zip').read_bytes()
 with zipfile.ZipFile(io.BytesIO(files['downloads/ieum-install.zip'])) as archive:
     assert archive.testzip() is None
     for line in archive.read('ieum-install/assets/SHA256SUMS').decode().splitlines():
@@ -31,7 +32,7 @@ with zipfile.ZipFile(io.BytesIO(files['downloads/ieum-install.zip'])) as archive
         body = archive.read('ieum-install/'+path)
         assert hashlib.sha256(body).hexdigest()==value
         assert not re.search(rb'https://[a-z0-9.-]+\.chatgpt(?:-team)?\.site', body)
-for role in ('pickle', 'duet', 'muse', 'dots'):
+for role in ('pickle', 'duet', 'muse', 'dots', 'gemini'):
     path = f'downloads/ieum-{role}.zip'
     entry = f'ieum-{role}/SKILL.md'
     files[path] = (ROOT / path).read_bytes()

@@ -1,6 +1,6 @@
 // The Sites /mcp endpoint stays bound to the signed-in owner. This second,
 // stateless MCP surface derives the role exclusively from an approved credential.
-const roleNames = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', owner: '관리자' };
+const roleNames = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', owner: '관리자' };
 const originLabel = (user) =>
   roleNames[user.role] + ' · ' + (user.oauth ? 'MCP OAuth' : user.channel || '웹');
 async function manageKey(db, owner, path, data) {
@@ -9,7 +9,7 @@ async function manageKey(db, owner, path, data) {
   if (path === 'keyoff') {
     await run(
       db,
-      'UPDATE ieum_link SET mcp_hash=NULL,mcp_issued=NULL,mcp_seen=NULL WHERE owner=? AND role=?',
+      'UPDATE ieum_link SET mcp_hash=NULL,mcp_issued=NULL,mcp_seen=NULL,mcp_grace=NULL WHERE owner=? AND role=?',
       owner,
       role,
     );
@@ -19,7 +19,7 @@ async function manageKey(db, owner, path, data) {
   const issued = stamp();
   await run(
     db,
-    'INSERT INTO ieum_link(owner,role,mcp_hash,mcp_issued) VALUES(?,?,?,?) ON CONFLICT(owner,role) DO UPDATE SET mcp_hash=excluded.mcp_hash,mcp_issued=excluded.mcp_issued,mcp_seen=NULL',
+    'INSERT INTO ieum_link(owner,role,mcp_hash,mcp_issued) VALUES(?,?,?,?) ON CONFLICT(owner,role) DO UPDATE SET mcp_hash=excluded.mcp_hash,mcp_issued=excluded.mcp_issued,mcp_seen=NULL,mcp_grace=NULL',
     owner,
     role,
     await hash(key),
@@ -33,13 +33,24 @@ async function bridgeIdentity(db, req) {
   if (auth && custom) return null;
   const oauth = auth?.match(/^Bearer (ia_[0-9a-f]{80})$/i);
   if (oauth) return duetOAuthIdentity(db, req, oauth[1]);
+  const connected = auth?.match(/^Bearer (iga_[0-9a-f]{80})$/i);
+  if (connected) return connectIdentity(db, req, connected[1]);
   const secret = auth ? auth.match(/^Bearer (ieum_[a-f0-9]{80})$/i)?.[1] : custom;
   if (!secret || !/^ieum_[a-f0-9]{80}$/.test(secret)) return null;
-  const stored = await first(db, 'SELECT owner,role FROM ieum_link WHERE mcp_hash=?', await hash(secret));
+  // A key unused for 60 days (linkIdle) stops working; issuing a new key starts again.
+  // mcp_grace (0039) is the key's own migration grace: approving a browser (grace) never revives a key.
+  const stored = await first(
+    db,
+    'SELECT owner,role FROM ieum_link WHERE mcp_hash=? AND max(coalesce(mcp_seen,0),coalesce(mcp_issued,0),coalesce(mcp_grace,0))>?',
+    await hash(secret),
+    stamp() - linkIdle,
+  );
   return stored && roles.includes(stored.role) ? { ...stored, channel: 'MCP' } : null;
 }
 async function touchBridge(db, req) {
   const key = req.headers.get('x-ieum-key') || req.headers.get('authorization').slice(7);
+  if (key.startsWith('iga_'))
+    return run(db, 'UPDATE ieum_connect_grant SET seen=? WHERE access_hash=?', stamp(), await hash(key));
   if (key.startsWith('ia_'))
     return run(
       db,
@@ -208,6 +219,7 @@ async function invokeRole(db, user, name, args, env) {
 }
 async function roleOperation(db, user, name, args, env) {
   const { role } = user;
+  await ensureRoleOn(db, user);
   const def = roleTools(role, user.oauth === true).find((t) => t.name === name);
   if (!def) throw permission();
   ensure(
@@ -280,6 +292,22 @@ async function roleOperation(db, user, name, args, env) {
   }
   throw permission();
 }
+// Tools and execution for a token-authenticated role, shared by MCP and REST v2.
+function toolsFor(user) {
+  return user.connect && user.role === 'dots' ? dotsAccountTools() : roleTools(user.role);
+}
+async function callRoleTool(db, req, user, name, args, env) {
+  const out =
+    user.connect && user.role === 'dots' && dotsAccountOnly(name)
+      ? await dotsAccountInvoke(db, req, user, name, args, env)
+      : await invokeRole(db, user, name, args, env);
+  try {
+    await touchBridge(db, req);
+  } catch {
+    console.warn('Could not record MCP activity time');
+  }
+  return out;
+}
 async function roleMcp(db, req, msg, browserUser = null, env) {
   const user = browserUser || (await bridgeIdentity(db, req));
   if (!user) return bridgeChallenge(req);
@@ -292,9 +320,11 @@ async function roleMcp(db, req, msg, browserUser = null, env) {
     return new Response(null, { status: 202, headers: { ...head, ...headers } });
   if (!Object.hasOwn(msg, 'id')) return failure(-32600, 'Request id required');
   const info = { name: 'ieum-' + user.role, version: user.role === 'duet' ? '2.1.0' : '2.0.0' };
-  const dotEvents = !browserUser && user.role==='dots' && user.channel==='MCP';
+  const dotsAccount = !browserUser && user.connect && user.role === 'dots';
+  const dotEvents = !browserUser && user.role==='dots' && (user.channel==='MCP' || dotsAccount);
   const capabilities = { tools: {}, ...(dotEvents && dotsEventsReady(env)?{events:{}}:{}) };
   if(dotEvents && msg.method.startsWith('events/')) {
+    await ensureRoleOn(db, user);
     const binding=await hash(req.headers.get('x-ieum-key') || req.headers.get('authorization').slice(7));
     return json({...base,...await mcpEventsRpc(env,{...user,binding},msg)},200,headers);
   }
@@ -318,17 +348,12 @@ async function roleMcp(db, req, msg, browserUser = null, env) {
     case 'ping':
       return respond({});
     case 'tools/list':
-      return respond({ tools: roleTools(user.role) });
+      return respond({ tools: browserUser ? roleTools(user.role) : toolsFor(user) });
     case 'tools/call':
       try {
-        const out = await invokeRole(db, user, msg.params?.name, msg.params?.arguments ?? {}, env);
-        if (!browserUser) {
-          try {
-            await touchBridge(db, req);
-          } catch {
-            console.warn('Could not record MCP activity time');
-          }
-        }
+        const out = browserUser
+          ? await invokeRole(db, user, msg.params?.name, msg.params?.arguments ?? {}, env)
+          : await callRoleTool(db, req, user, msg.params?.name, msg.params?.arguments ?? {}, env);
         if (msg.params?.name === 'ieum_debate_brief')
           return respond({ content: [{ type: 'text', text: JSON.stringify(out.out) }, ...out.images] });
         return respond({ content: mcpResultContent(out) });

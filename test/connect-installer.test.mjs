@@ -1,0 +1,315 @@
+// PC 연결 도구 설치: `irm <origin>/connect.ps1 | iex` 한 줄 설치 스크립트와 협업 운영의 코드 입력 상자.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import { fixture, origin, worker } from './project-fixture.mjs';
+
+const read = (path) => readFileSync(path, 'utf8');
+const downloads = 'dist/public/downloads';
+const sums = existsSync(downloads + '/ieum-connect.sha256')
+  ? read(downloads + '/ieum-connect.sha256').trim().split('\n').map((line) => line.split('  '))
+  : null;
+// The installer script builder alone, without the rest of the Worker.
+const connectScript = new Function(read('worker/rest-poll.js') + '\n;return connectScript;')();
+const secret = /(?:ieum_|irp_|iga_|ia_)[a-f0-9]{20,}|Authorization|Bearer/i;
+
+test('connect.ps1 · 로그인 없이 받으며, 이 협업실 주소와 실행 파일 해시만 담는다', async (t) => {
+  const f = fixture(t);
+  // ChatGPT Sites(IEUM_AUTH 없음)는 정적 내려받기가 없어 항상 안내 스크립트.
+  for (const [env, served] of [[f.env, false], [{ ...f.env, IEUM_AUTH: 'passkey' }, !!sums], [{ ...f.env, IEUM_AUTH: 'access' }, !!sums]]) {
+    const r = await worker.fetch(new Request(origin + '/connect.ps1'), env);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('content-type'), 'text/plain; charset=utf-8');
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    const body = await r.text();
+    assert.ok(body.includes('irm ' + origin + '/connect.ps1 | iex'));
+    assert.doesNotMatch(body, secret);
+    // 관리자 권한, 다른 프로그램 실행, 창 닫기(exit)는 없다.
+    assert.doesNotMatch(body, /RunAs|Set-ExecutionPolicy|\bexit\b|iex\s*\(|Invoke-Expression/i);
+    if (!served) {
+      assert.match(body, /실행 파일이 아직 배포되지 않았습니다/);
+      assert.doesNotMatch(body, /Invoke-WebRequest|Start-Process/);
+      continue;
+    }
+    assert.ok(body.includes("$origin = '" + origin + "'"));
+    for (const [sum, name] of sums) {
+      assert.match(sum, /^[a-f0-9]{64}$/);
+      assert.equal(createHash('sha256').update(readFileSync(join(downloads, name))).digest('hex'), sum);
+      assert.ok(body.includes("@{ Name = '" + name + "'; Sha256 = '" + sum + "' }"), name);
+    }
+    assert.match(body, /Tls12/);
+    assert.match(body, /Invoke-WebRequest -UseBasicParsing -Uri \(\$origin \+ '\/downloads\/' \+ \$f\.Name\)/);
+    assert.match(body, /Join-Path \$env:LOCALAPPDATA 'Programs\\ieum-connect'/);
+    assert.match(body, /Get-FileHash -Algorithm SHA256/);
+    assert.match(body, /SHA256 불일치/);
+    assert.match(body, /Unblock-File/);
+    assert.equal(body.match(/Start-Process/g).length, 1);
+    // 트레이 exe가 있으면 설치 창(--setup), 없으면 콘솔 마법사
+    assert.match(body, /\$tray = Join-Path \$dir 'ieum-connect-tray\.exe'/);
+    assert.match(body, /if \(Test-Path -LiteralPath \$tray\) \{ \$run = \$tray; \$runArgs = @\('--setup', '--origin', \$origin\) \}/);
+    assert.match(body, /else \{ \$run = Join-Path \$dir 'ieum-connect\.exe'; \$runArgs = @\('setup', '--origin', \$origin\) \}/);
+    assert.match(body, /Start-Process -FilePath \$run -ArgumentList \$runArgs/);
+  }
+  // ChatGPT Sites는 내려받기가 없으므로 화면에도 설치 명령을 보이지 않는다.
+  const rest = (await f.api('/api/automation', { action: 'overview' })).rest;
+  assert.equal(rest.length, 5);
+  assert.ok(rest.every((r) => r.connect_ready === false));
+  // 앱 경로는 그대로 Worker가 처리한다.
+  assert.equal((await worker.fetch(new Request(origin + '/connect.ps1', { method: 'POST' }), f.env)).status, 404);
+});
+
+test('connect.ps1 · 실행 파일이 없거나 해시·주소가 이상하면 설치 대신 안내만 한다', () => {
+  const sha = 'a'.repeat(64);
+  const good = connectScript('https://ieum.example.workers.dev', { 'ieum-connect.exe': sha });
+  assert.match(good, /Invoke-WebRequest/);
+  assert.doesNotMatch(good, /ieum-connect-tray\.exe/);
+  const both = connectScript('http://localhost:8787', { 'ieum-connect.exe': sha, 'ieum-connect-tray.exe': 'b'.repeat(64) });
+  assert.match(both, /ieum-connect-tray\.exe'; Sha256 = 'b{64}'/);
+  for (const [at, files] of [
+    ['https://ieum.example.workers.dev', null],
+    ['https://ieum.example.workers.dev', {}],
+    ['https://ieum.example.workers.dev', { 'ieum-connect-tray.exe': sha }],
+    ['https://ieum.example.workers.dev', { 'ieum-connect.exe': 'not-a-hash' }],
+    ["https://x.example/'; Remove-Item C:\\", { 'ieum-connect.exe': sha }],
+  ]) {
+    const body = connectScript(at, files);
+    assert.match(body, /실행 파일이 아직 배포되지 않았습니다/);
+    assert.doesNotMatch(body, /Invoke-WebRequest|Start-Process|Remove-Item/);
+  }
+});
+
+test('connect.ps1 · 둥근 따옴표가 없어 PowerShell 작은따옴표 문자열이 끊기지 않는다', () => {
+  // PowerShell은 ‘ ’ ‚ ‛ 를 작은따옴표로, “ ” „ 를 큰따옴표로 취급한다.
+  const sha = 'a'.repeat(64);
+  for (const body of [
+    connectScript('https://ieum.example.workers.dev', null),
+    connectScript('https://ieum.example.workers.dev', { 'ieum-connect.exe': sha, 'ieum-connect-tray.exe': sha }),
+    connectScript('bad origin', null),
+  ]) assert.doesNotMatch(body, /[\u2018\u2019\u201a\u201b\u201c\u201d\u201e]/);
+  assert.match(connectScript('https://ieum.example.workers.dev', null), /\[앱 자체 방식\]/);
+});
+
+test('정적 내려받기 · setup 마법사가 없는 실행 파일은 배포하지 않는다', () => {
+  const build = read('scripts/build.mjs');
+  assert.match(build, /\['setup', '--help'\]/);
+  assert.match(build, /!connectWizard\(source\)/);
+  const exe = join(downloads, 'ieum-connect.exe');
+  if (!existsSync(exe) || process.platform !== 'win32') return;
+  // 배포본은 `setup --origin`을 받아야 한다(connect.ps1이 그대로 실행). 임시 프로필로 도움말만 확인.
+  const home = mkdtempSync(join(tmpdir(), 'ieum-connect-test-'));
+  try {
+    const r = spawnSync(exe, ['setup', '--help'], { encoding: 'utf8', timeout: 20000, windowsHide: true,
+      env: { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /--origin/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('정적 내려받기 · dist/public 에는 /downloads/ 파일만 있어 앱 경로를 가리지 않는다', () => {
+  if (existsSync('wrangler.toml')) assert.match(read('wrangler.toml'), /^\[assets\]\ndirectory = "dist\/public"$/m);
+  if (!existsSync('dist/public')) return;
+  const walk = (dir) => readdirSync(dir, { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name).replaceAll('\\', '/')]));
+  const files = walk('dist/public');
+  assert.ok(files.every((p) => /^dist\/public\/downloads\/ieum-connect(-tray\.exe|\.exe|\.sha256)$/.test(p)), files.join());
+  // 내려받기가 있으면 본 실행 파일이 먼저이고, 해시 목록과 파일이 정확히 일치한다(Sites 설치본은 실행 파일 없음).
+  if (existsSync('ieum-install.json')) assert.equal(sums, null);
+  if (sums) {
+    assert.equal(sums[0][1], 'ieum-connect.exe');
+    assert.deepEqual(files.filter((p) => p.endsWith('.exe')).map((p) => p.split('/').pop()).sort(), sums.map(([, n]) => n).sort());
+  }
+});
+
+// --- 협업 운영 화면: PC 한 대에 하나의 코드 입력 상자 ---
+const src = [
+  'const GUIDE=' + read('shared/guide.json') + ',PROMPTS=' + read('ui/prompts.json') + ';',
+  'const liveHub = { reset() {}, page: () => "", enter() {}, dotsControls: () => "", guidanceControls: () => "" }; const autonomy = { panel: () => "", enter() {}, reset() {}, duetControls: () => "" };',
+  read('ui/automation.js'),
+  read('ui/app.js'),
+].join('\n;\n');
+const clock = 100_000;
+async function room({ ready = true } = {}) {
+  const agents = ['pickle', 'duet', 'muse', 'dots'].map((role) => ({
+    role, connected: true,
+    monitor: { interval_minutes: 0, external_confirmed: false, next_check: null, overdue: false, last_check: null, configured_at: null, prompt: '' },
+    activity: { last_integrated: null, last_job: null, last_debate: null, cadence: { total: 0, matched: 0, started_at: clock }, history: [] },
+  }));
+  const rest = ['pickle', 'muse', 'dots', 'duet'].map((role) => ({
+    role, url: 'https://example.test/api/v1/' + role + '/poll', prompt: '', polls: role === 'dots' ? 3 : 0,
+    revision: role === 'dots' ? 'r1' : null, issued_at: null, last_test: null,
+    last_poll: role === 'dots' ? clock - 60 : null, previous_poll: null, last_ready: role === 'dots' ? 0 : null,
+    native: { last_poll: null, previous_poll: null, last_test: null, polls: 0, last_ready: null },
+    connect_ready: ready,
+  }));
+  const state = { role: 'owner', jobs: [], agents, compose_workspace: 'a' };
+  const calls = [], nodes = new Map(), toasts = [], handlers = {};
+  const node = (id) => {
+    if (!nodes.has(id))
+      nodes.set(id, {
+        innerHTML: '', outerHTML: '', dataset: {}, open: false, hidden: true,
+        addEventListener() {}, removeAttribute() {}, setAttribute() {}, focus() {}, scrollIntoView() {},
+        showModal() { this.open = true; }, close() { this.open = false; },
+      });
+    return nodes.get(id);
+  };
+  // 닷츠만 PC 연결 도구로 보고 중인 PC 한 대 (devices 계약: device·host·version·roles·cli·paused·last_seen·country·runs·pending).
+  const devices = [{ device: 'a'.repeat(32), host: 'DESKTOP-1', version: '0.3.0', roles: ['dots'], cli: { dots: 'codex' },
+    paused: false, last_seen: clock - 60, country: 'KR', runs: [], pending: [] }];
+  const b = { calls, node, toasts, devices, peek: { roles: ['pickle', 'dots'], mcp: true, host: 'DESKTOP-<ABC>', created: clock,
+    from: { country: 'KR', org: 'Example <Net>', asn: 1, at: clock }, here: { country: 'KR' }, country_mismatch: false } };
+  const ctx = {
+    crypto, URLSearchParams, Response,
+    location: new URL('/room#operations', 'https://example.test'),
+    document: {
+      querySelector: (s) => (s.includes(':focus') ? null : node(s)),
+      querySelectorAll: () => [],
+      addEventListener(k, fn) {
+        handlers[k] = fn;
+      },
+    },
+    window: { addEventListener() {} },
+    setInterval() {}, clearTimeout() {}, setTimeout() {},
+    fetch: async (path, options) => {
+      if (path === '/api/state') return Response.json(state);
+      const body = JSON.parse(options.body);
+      calls.push({ path, ...body });
+      if (path === '/api/autorun') return Response.json({ roles: {} });
+      if (path === '/api/devices') return Response.json({ devices: b.devices || [] });
+      if (path === '/api/automation') return Response.json({ agents, now: clock, items: [], rest });
+      if (path === '/api/pairpeek')
+        return body.code === 'ABCD-2345' ? Response.json(b.peek) : Response.json({ error: '확인 코드가 없거나 만료됐습니다.' }, { status: 404 });
+      if (path === '/api/pairconnect') return Response.json({ ok: true, role: body.roles[0], roles: body.roles, mcp: body.mcp });
+      throw Error('unexpected ' + path);
+    },
+  };
+  await runInNewContext(src, ctx);
+  ctx.toast = (text) => toasts.push(text);
+  b.html = () => node('#automation').outerHTML || node('#root').innerHTML;
+  b.click = (value, extra = {}) => ctx.click({ dataset: { action: 'automation-op', value, ...extra }, setAttribute() {} });
+  b.type = (id, ac, value, extra = {}) => {
+    const el = node(id);
+    el.dataset = { ac, ...extra };
+    el.closest = () => true;
+    el.value = value;
+    if (typeof value === 'boolean') el.checked = value;
+    handlers.input({ target: el });
+  };
+  return b;
+}
+
+test('협업 운영 · 설치 한 줄, PC 전체에 코드 입력 하나, 역할별 상태와 접힌 수동 설정', async () => {
+  const b = await room();
+  const html = b.html();
+  assert.match(html, /id="ops-pc"/);
+  assert.ok(html.includes('irm https://example.test/connect.ps1 | iex'));
+  assert.match(html, /href="\/downloads\/ieum-connect\.exe"/);
+  assert.match(html, /추가 정보 → 실행/);
+  // 입력 상자는 하나뿐이고, 역할별 코드 입력란은 없다.
+  assert.equal(html.match(/data-ac="paircode"/g).length, 1);
+  assert.doesNotMatch(html, /ac-pair-code-(pickle|duet|muse|dots)/);
+  // PC 연결 도구는 선택 사항: 비서 카드와 앱 기본 방식 뒤, 맨 끝에 접힌 채로 둔다.
+  assert.ok(html.indexOf('id="ops-pc"') > html.indexOf('id="ac-agents"'));
+  assert.ok(html.indexOf('id="ops-way-app"') < html.indexOf('id="ops-way-server"'));
+  assert.ok(html.indexOf('id="ops-way-server"') < html.indexOf('id="ops-way-pc"'));
+  assert.match(html, /<details class="ops-way" data-way="pc" data-panel="ops-way-pc" id="ops-way-pc" >/);
+  for (const k of ['pickle', 'duet', 'muse', 'dots']) assert.match(html, new RegExp('id="ac-pc-role-' + k + '"'));
+  assert.match(html, /id="ac-pc-role-dots"[\s\S]*?조회 중/);
+  assert.match(html, /id="ac-pc-role-pickle"[\s\S]*?미연결/);
+  // 수동 설정은 접혀 있고 계약 B의 이름·주소를 쓴다.
+  assert.match(html, /<details class="ops-pc-manual"[^>]*>\s*<summary>직접 설정<\/summary>/);
+  assert.ok(html.includes('codex mcp add ieum_dots --url https://example.test/bridge --bearer-token-env-var IEUM_DOTS_MCP_KEY'));
+  // 키 값은 설정 파일에 남기지 않고 환경 변수 참조만 등록한다(마법사와 같은 항목).
+  assert.ok(html.includes("claude mcp add --transport http --scope user ieum-duet https://example.test/bridge --header &#39;Authorization: Bearer ${IEUM_DUET_MCP_KEY}&#39;"));
+  assert.ok(html.includes('{&quot;ieum-muse&quot;:{&quot;url&quot;:&quot;https://example.test/bridge&quot;,&quot;type&quot;:&quot;http&quot;,&quot;headers&quot;:{&quot;Authorization&quot;:&quot;Bearer ${IEUM_MUSE_MCP_KEY}&quot;}}}'));
+  assert.doesNotMatch(html, /gemini mcp add --|MCP 키&gt;|Bearer &lt;|Bearer ieum_/);
+  assert.match(html, /키 값은 붙여 넣지 않음/);
+  assert.ok(html.includes('mcp__ieum-duet'));
+  // 예전 PC 도구가 안내하는 경로(역할 카드)에서도 코드 입력 위치를 알려 준다.
+  if (html.includes('id="ac-connector-dots"')) assert.match(html, /id="ac-connector-dots"[\s\S]*?② 코드 입력[\s\S]*?PC 연결 도구로 이동/);
+});
+
+test('협업 운영 · 실행 파일을 배포하지 않는 협업실은 설치 명령 대신 앱 자체 방식을 안내한다', async () => {
+  const b = await room({ ready: false });
+  const html = b.html();
+  assert.match(html, /id="ops-pc"/);
+  assert.doesNotMatch(html, /connect\.ps1|\/downloads\/ieum-connect\.exe|id="ops-pc-install"/);
+  assert.match(html, /이 협업실은 PC 연결 도구를 배포하지 않습니다/);
+  assert.match(html, /앱 기본 방식/);
+  // 코드 입력과 역할별 상태는 그대로(다른 곳에서 받은 PC 도구도 연결 가능).
+  assert.equal(html.match(/data-ac="paircode"/g).length, 1);
+});
+
+test('협업 운영 · 코드 확인 → 요청 내용 표시 → MCP 선택 → 연결 승인', async () => {
+  const b = await room();
+  await b.click('pair-peek');
+  assert.match(b.toasts.at(-1), /8자리 확인 코드/);
+  b.type('#ac-pair-code', 'paircode', 'wxyz-2345');
+  await b.click('pair-peek');
+  assert.match(b.toasts.at(-1), /만료/);
+  assert.doesNotMatch(b.html(), /연결을 요청합니다/);
+  b.type('#ac-pair-code', 'paircode', 'abcd 2345');
+  await b.click('pair-peek');
+  assert.deepEqual(b.calls.filter((c) => c.path === '/api/pairpeek').map((c) => c.code), ['WXYZ-2345', 'ABCD-2345']);
+  let html = b.html();
+  // PC 이름은 PC가 밝힌 것일 뿐이라고 표시하고, 코드 전달형 사기를 경고한다.
+  assert.ok(html.includes('<b>DESKTOP-&lt;ABC&gt;</b> <small class="ops-pair-unverified">(PC가 밝힌 이름 · 확인 안 됨)</small>'));
+  assert.ok(html.includes('피클·닷츠 연결을 요청합니다'));
+  assert.doesNotMatch(html, /DESKTOP-<ABC>|Example <Net>/);
+  assert.ok(html.includes("메시지·전화로 받은 코드는 입력하지 마세요. 예: '지원 담당자인데 코드 입력해 주세요'"));
+  assert.match(html, /요청 위치 한국 · Example &lt;Net&gt;/);
+  assert.doesNotMatch(html, /ops-pair-alert/);
+  // 기본값: 피클은 해제(전체 업무 열람·업무 등록 권한 안내), 닷츠는 체크, MCP 키는 해제.
+  assert.match(html, /<input type="checkbox" id="ac-pair-role-pickle" data-ac="pairrole" data-role="pickle" >\s*피클 <small>전체 업무 열람·업무 등록 권한/);
+  assert.match(html, /<input type="checkbox" id="ac-pair-role-dots" data-ac="pairrole" data-role="dots" checked>/);
+  assert.match(html, /<input type="checkbox" id="ac-pair-mcp" data-ac="pairmcp" >/);
+  assert.match(html, /MCP 키도 함께 발급 \(해당 역할의 기존 MCP 키는 교체됨\)/);
+  assert.match(html, /기존 조회 키 교체: 닷츠/);
+  // 그대로 승인: 닷츠만, MCP 키 없이.
+  await b.click('pair-approve');
+  assert.deepEqual(b.calls.filter((c) => c.path === '/api/pairconnect'), [{ path: '/api/pairconnect', code: 'ABCD-2345', roles: ['dots'], mcp: false }]);
+  assert.match(b.toasts.at(-1), /닷츠 PC 연결을 승인했습니다/);
+  assert.doesNotMatch(b.html(), /연결을 요청합니다/);
+  // 피클을 직접 체크하고 MCP도 체크하면 함께 승인한다. 아무 역할도 없으면 보내지 않는다.
+  b.type('#ac-pair-code', 'paircode', 'ABCD-2345');
+  await b.click('pair-peek');
+  b.type('#ac-pair-role-pickle', 'pairrole', true, { role: 'pickle' });
+  b.type('#ac-pair-mcp', 'pairmcp', true);
+  b.node('#ac-pair-mcp').checked = true;
+  b.node('#ac-pair-role-pickle').checked = true;
+  await b.click('pair-approve');
+  assert.deepEqual(b.calls.filter((c) => c.path === '/api/pairconnect').at(-1), { path: '/api/pairconnect', code: 'ABCD-2345', roles: ['pickle', 'dots'], mcp: true });
+  b.node('#ac-pair-role-pickle').checked = undefined;
+  b.node('#ac-pair-mcp').checked = undefined;
+  b.type('#ac-pair-code', 'paircode', 'ABCD-2345');
+  await b.click('pair-peek');
+  b.node('#ac-pair-role-dots').checked = false;
+  const before = b.calls.filter((c) => c.path === '/api/pairconnect').length;
+  await b.click('pair-approve');
+  assert.equal(b.calls.filter((c) => c.path === '/api/pairconnect').length, before);
+  assert.match(b.toasts.at(-1), /하나 이상 체크/);
+  b.node('#ac-pair-role-dots').checked = undefined;
+  await b.click('pair-cancel');
+  // 다른 나라에서 온 요청은 빨간 경고: "요청 위치 미국 · 지금 브라우저 한국".
+  b.peek = { ...b.peek, from: { country: 'US', org: '', asn: null, at: clock }, country_mismatch: true };
+  b.type('#ac-pair-code', 'paircode', 'ABCD-2345');
+  await b.click('pair-peek');
+  assert.match(b.html(), /class="ops-pair-alert" role="alert"><b>요청 위치 미국 · 지금 브라우저 한국<\/b>/);
+  await b.click('pair-cancel');
+  // PC가 MCP를 요청하지 않으면 체크 상자 없이 조회 키만 발급한다고 알린다.
+  b.peek = { roles: ['muse'], mcp: false, host: '', created: clock };
+  b.type('#ac-pair-code', 'paircode', 'ABCD-2345');
+  await b.click('pair-peek');
+  html = b.html();
+  assert.match(html, /이름 없는 PC<\/b>[\s\S]*?뮤즈 연결을 요청합니다/);
+  assert.doesNotMatch(html, /id="ac-pair-mcp"/);
+  b.node('#ac-pair-mcp').checked = true;
+  await b.click('pair-approve');
+  assert.equal(b.calls.filter((c) => c.path === '/api/pairconnect').at(-1).mcp, false);
+});

@@ -88,7 +88,8 @@ const liveHub = (() => {
     }
   }
 
-  function modeBar() {
+  // 운영 설정 대화상자(제목 h2) 안에서는 h3로 그린다. 예: 운영 설정 > 운영 모드(h3) · 자율 협업 정책(h3)
+  function modeBar(level = 'h2') {
     const current = snapshot.mode;
     const choice = draft?.mode || current;
     const expires = snapshot.until ? ` · ${clock(snapshot.until)}까지` : '';
@@ -96,7 +97,7 @@ const liveHub = (() => {
     if (!isOwner())
       return `<div class="lh-tip">${description} · 이 화면을 열어도 비서가 실행되거나 접수 처리되지 않습니다.</div>`;
     return `<section class="lh-panel lh-mode">
-      <div><h2>운영 모드</h2><p>${description}</p></div>
+      <div><${level}>운영 모드</${level}><p>${description}</p></div>
       <div class="lh-row lh-mode-inputs">
       <select id="lh-mode" aria-label="운영 모드">${Object.entries(modes)
         .map(
@@ -105,10 +106,16 @@ const liveHub = (() => {
         )
         .join('')}</select>
       <select id="lh-span" aria-label="적용 시간" ${timed(choice) ? '' : 'hidden'}>${[15, 30, 60].map((n) => `<option value="${n}" ${n === (draft?.minutes || 30) ? 'selected' : ''}>${n}분</option>`).join('')}</select>
-      ${button('apply', '적용', 'check', 'primary')}
+      ${button('apply', '적용', 'check', 'primary', 'id="lh-mode-apply"')}
       </div>
       <small>이 탭이 보이는 동안 상태를 갱신합니다. 화면에서 대기 중인 앱을 깨울 수는 없습니다. 앱의 예약 주기와 실행 권한은 그대로 유지됩니다.</small>
     </section>`;
+  }
+  const modeName = () => modes[snapshot?.mode] || '';
+  // 운영 설정 대화상자 위쪽의 운영 모드. 적용하면 대화상자를 연 채로 이 상자만 다시 그린다.
+  function modeControls() {
+    if (!isOwner()) return '';
+    return `<div id="lh-mode-box">${snapshot ? modeBar('h3') : '<p role="status">운영 모드를 확인하고 있습니다. 활동·보고서를 연 뒤 다시 여세요.</p>'}</div>`;
   }
   function guidance(record, roleKey) {
     if (!isOwner() || !record) return '';
@@ -119,7 +126,7 @@ const liveHub = (() => {
       : delivered
         ? chip('다음 접속 때 갱신', 'warn')
         : chip('전달 기록 없음');
-    const via = { browser: '브라우저', account: '계정 MCP', mcp: 'MCP', oauth: 'OAuth' };
+    const via = { browser: '브라우저', account: '앱 연결(/mcp)', mcp: 'MCP', oauth: 'OAuth' };
     if (mode === 'operations') {
       const channels = record.channels || (delivered ? [{via:record.via, sent_at:record.sent_at, revision:record.sent_revision}] : []);
       const currentRev = record.revision || state.skills?.[roleKey]?.revision;
@@ -246,7 +253,7 @@ const liveHub = (() => {
       </div>
       <p>${h(next)}</p>
       <dl class="lh-dots-steps">
-        <div><dt>ChatGPT 계정 구독</dt><dd>${loading ? '확인 중' : count(active)}</dd>
+        <div><dt>앱 연결 구독</dt><dd>${loading ? '확인 중' : count(active)}</dd>
           <dd class="lh-dots-note"><code>ieum.attention</code> · <code>dots</code></dd>
           ${account?.last_verified ? `<dd class="lh-dots-note">수신 주소 확인 · ${clock(account.last_verified)}</dd>` : ''}
           ${account?.non_expiring ? `<dd class="lh-dots-note">무기한 유지 · ${count(account.non_expiring)}</dd>` : ''}
@@ -290,7 +297,7 @@ const liveHub = (() => {
     return `<div id="ops-signals-${k}" class="ops-signals">${!own || issue ? '요청 기록 확인 중' :
       ['job','debate'].map(scope=>`<span>${scope === 'job' ? '업무' : '토론'} 대기 <b>${own.filter(e=>e.scope===scope).length}</b></span>`).join('')}</div>`;
   }
-  const subscriptionPrompt = typeof PROMPTS === 'undefined' ? '' : PROMPTS.dots?.recommended;
+  const subscriptionPrompt = typeof PROMPTS === 'undefined' ? '' : (PROMPTS.dots?.events || PROMPTS.dots?.recommended);
   function entry(e, i) {
     const age = (e.done || snapshot.now) - e.at;
     const delayed = !e.done && age > 900;
@@ -350,11 +357,15 @@ const liveHub = (() => {
   }
   function page() {
     ensure();
+    // 협업 운영 > 활동·보고서 머리줄: 기준 시각 · 현재 모드 칩(누르면 운영 설정) · 지금 점검 1개 · 새로고침.
+    // '지금 점검'은 서버 점검(취합·재시도·듀엣 호출)과 누락·전달 점검을 함께 한다. 운영 모드는 운영 설정 대화상자에서 바꾼다.
     if (mode === 'operations') return `<div id="live" class="lh-stack ops-activity">
-      <div class="lh-between"><div><h2>활동 내역</h2>${snapshot ? `<small>한국 시간 ${clock(snapshot.now)} 기준</small>` : ''}</div>
-        <div class="lh-row">${isOwner() ? button('recover', '누락·전달 점검', 'check') : ''}</div></div>
+      <div class="lh-between"><div><h2>${isOwner() ? '활동·보고서' : '활동'}</h2>${snapshot ? `<small>한국 시간 ${clock(snapshot.now)} 기준</small>` : ''}${isOwner() ? ' <a class="inline-link" href="/guide#automation">사용 안내</a>' : ''}</div>
+        <div class="lh-row">${isOwner() ? `${snapshot ? `<button type="button" class="flat lh-mode-chip" data-action="opssettings" title="운영 설정 열기">${h(modeName())} 모드 · ${seconds(snapshot.mode)}초</button>` : ''}
+          <button type="button" class="primary" data-action="autonomy" data-auto="run">${icon('check')}지금 점검</button>
+          <button type="button" class="light" data-action="opsrefresh">${icon('refresh')}새로고침</button>` : ''}</div></div>
       ${issue ? `<p role="alert" class="lh-alert">${h(issue)}</p>` : ''}
-      ${snapshot ? modeBar() + stream() : !issue ? '<p role="status">최근 요청을 확인하고 있습니다.</p>' : ''}
+      ${snapshot ? (isOwner() ? '' : modeBar()) + stream() : !issue ? '<p role="status">최근 요청을 확인하고 있습니다.</p>' : ''}
     </div>`;
     return `<div id="live" class="lh-stack">
       <div class="lh-between"><div><h1>실시간 협업</h1><p>업무와 토론의 요청부터 처리까지 확인하세요.${snapshot ? ` <time>한국 시간 ${clock(snapshot.now)} 기준</time>` : ''}</p></div>
@@ -371,9 +382,13 @@ const liveHub = (() => {
     if (!root) return;
     const focus = document.activeElement;
     const dots = $('#ops-dots-control');
-    const restore = (root.contains?.(focus) || dots?.contains?.(focus)) &&
+    // 운영 설정 대화상자의 운영 모드 상자 안 포커스(적용 버튼 등)도 다시 그린 뒤 되돌린다.
+    const box = mode === 'operations' && isOwner() && snapshot && $('#lh-mode-box');
+    const restore = (root.contains?.(focus) || dots?.contains?.(focus) || (box && box.contains?.(focus))) &&
       (focus.id || (focus.dataset?.tab ? 'tab-' + focus.dataset.tab : ''));
     if (dots) dots.innerHTML = dotsBox(true);
+    if (box) box.innerHTML = modeBar('h3');
+    if (mode === 'operations' && typeof paintOperationPolicy === 'function') paintOperationPolicy();
     if (mode === 'operations' && isOwner() && snapshot) {
       for (const k of labels) {
         const sign = $('#ops-signals-' + k);
@@ -390,7 +405,7 @@ const liveHub = (() => {
       }
     }
     root.outerHTML = page();
-    if (restore && /^lh-(mode|span|agent|dots-(copy|app|refresh|unsubscribe))$/.test(restore)) {
+    if (restore && /^lh-(mode|mode-apply|span|agent|dots-(copy|app|refresh|unsubscribe))$/.test(restore)) {
       const target = $('#' + restore) || $('#lh-dots-refresh');
       target?.focus({ preventScroll: true });
     }
@@ -526,7 +541,7 @@ const liveHub = (() => {
     if (op === 'unsubscribe' && isOwner() && !readFailed && dotsStatus?.active) {
       dialog(
         '이음의 닷츠 이벤트 구독을 해제할까요?',
-        `<p>이 협업실에 등록된 ChatGPT 계정 구독과 외부 MCP 구독을 모두 해제합니다. 닷츠 앱의 이벤트 설정에서도 구독 상태를 확인하세요.</p><div class="lh-row">${action('취소', 'close')}${button('confirm-stop', '구독 해제 확인', '', 'primary')}</div>`,
+        `<p>이 협업실에 등록된 앱 연결 구독과 외부 MCP 구독을 모두 해제합니다. 닷츠 앱의 이벤트 설정에서도 구독 상태를 확인하세요.</p><div class="lh-row">${action('취소', 'close')}${button('confirm-stop', '구독 해제 확인', '', 'primary')}</div>`,
       );
       return;
     }
@@ -790,5 +805,5 @@ const liveHub = (() => {
       if (inThread(t)) threadPoll(t);
     }
   }
-  return { page, render: page, enter, reset, refresh, open, dotsControls, guidanceControls, signals, dotsAttempts };
+  return { page, render: page, enter, reset, refresh, open, dotsControls, guidanceControls, signals, dotsAttempts, modeControls, modeName };
 })();

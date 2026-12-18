@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
+// 협업 운영 머리줄의 'N / 4 연결 확인'은 없앴다. 대신 ① 이음 연결 상태(연결됨 표시) 개수를 센다.
+const linked = (html) => (html.match(/class="pair-status enabled"/g) || []).length;
 import worker from '../dist/server/index.js';
 const site = 'https://room.example';
 function setup() {
@@ -211,7 +213,8 @@ test('owner approval activates exactly the requesting browser for each role', as
     const { ticket, mark } = approval;
     const before = await agent(role);
     assert.equal(before.connected, false);
-    assert.deepEqual(before.pair, { ticket, mark, until });
+    // The room never receives the confirmation number, only that a request is waiting.
+    assert.deepEqual(before.pair, { ticket, until, waiting: true });
     assert.equal((await agent(role, 'b')).pair, null);
     await call('/role-api/state', null, cookie, 401);
     assert.deepEqual(await call('/role-api/check', {}, cookie), { status: 'pending', role, mark, until });
@@ -237,7 +240,7 @@ test('pending approval is scoped to the owner, role, ticket and mark', async () 
   await call('/api/start', { role: 'dots' }, null, 401);
   await call('/api/start', { role: 'dots' }, 'a', 403, 'https://foreign.example');
   const first = await start('duet');
-  assert.deepEqual((await agent('duet')).pair, { ticket: first.ticket, mark: null, until: first.until });
+  assert.deepEqual((await agent('duet')).pair, { ticket: first.ticket, until: first.until, waiting: false });
   const { approval, cookie } = await request('duet');
   await call('/role-api/request', { ticket: first.ticket }, null, 409);
   await call('/api/approve', approval, 'b', 409);
@@ -317,7 +320,7 @@ test('preview does not claim an invitation and cannot disclose approval or owner
   const report = JSON.parse((await mcp('ieum_list', {})).content[0].text);
   assert.deepEqual(report.agents[0], { role, connected: false, last_seen: null });
   const pending = (await call('/api/connections', {}, 'a')).agents[0].pair;
-  assert.deepEqual(pending, { ticket, until, mark });
+  assert.deepEqual(pending, { ticket, until, waiting: true });
   await call('/api/approve', { role, ticket, mark }, 'a');
   await call('/role-api/connections', {}, cookie, 403);
   await call('/role-api/approve', { role, ticket, mark }, cookie, 403);
@@ -364,6 +367,9 @@ test('the migration retains existing jobs, sessions and their owner', async () =
       automatic: 0,
       test_until: null,
       auto_started: null,
+      directive: null,
+      tasks: null,
+      deliverables: null,
       created_via: null,
       duet_via: null,
       muse_via: null,
@@ -377,6 +383,9 @@ test('the migration retains existing jobs, sessions and their owner', async () =
       duet_file: null,
       muse_file: null,
       dots_file: null,
+      gemini: null,
+      gemini_via: null,
+      gemini_file: null,
       final_file: null,
     },
   );
@@ -463,7 +472,10 @@ test('manager and role views agree on request label and switch to assigned work 
     const mark = agent.html().match(/dir="ltr">(\d{6})</)[1];
     assert.doesNotMatch(agent.html(), /가상 예시/);
     await owner.refresh();
-    assert.ok(owner.html().includes(mark));
+    // 소유자 화면은 번호를 보여 주지 않고, 비서 화면의 6자리를 직접 입력받는다.
+    assert.ok(owner.html().includes('id="pair-mark-' + value + '"'));
+    assert.doesNotMatch(owner.html(), new RegExp('dir="ltr">' + mark + '<'));
+    owner.querySelector('#pair-mark-' + value).value = mark;
     await owner.click({ action: 'review', value, ticket });
     const dialog = owner.querySelector('#modal');
     assert.ok(dialog.open && dialog.innerHTML.includes(mark));
@@ -472,8 +484,8 @@ test('manager and role views agree on request label and switch to assigned work 
     assert.match(agent.querySelector('#list').innerHTML, /가상 예시/);
     await owner.refresh();
   }
-  assert.match(owner.html(), /4 \/ 4 연결 확인/);
-  assert.match(owner.html(), /자동 만료 없음/);
+  assert.equal(linked(owner.html()), 4);
+  assert.match(owner.html(), /미사용 시 [^<]*만료/);
 });
 
 test('approved grants and one-time logins have no server deadline and refresh client cookies on use', async () => {
@@ -1071,7 +1083,7 @@ test('entering a role board selects its next assignment once and refresh preserv
   assert.ok(!role.rpc.some((p) => p.name === 'ieum_next'));
 });
 
-test('Pickle registration and owner handoff default to classification while ordinary entry keeps manual roles', async () => {
+test('Pickle registration defaults to classification, owner handoff passes all candidates, ordinary entry keeps manual roles', async () => {
   const fixture = setup();
   const owner = await viewModel('/room', 'a', fixture);
   const auto = /<input(?=[^>]*name="auto_assign")(?=[^>]*\bchecked\b)[^>]*>/;
@@ -1079,7 +1091,9 @@ test('Pickle registration and owner handoff default to classification while ordi
   assert.doesNotMatch(owner.html('#modal'), auto);
   await owner.click('close');
   await owner.click('handoff');
-  assert.match(owner.html('#modal'), auto);
+  // 맡기기는 후보 전원을 넘기고 피클이 담당을 고른다.
+  assert.doesNotMatch(owner.html('#modal'), auto);
+  assert.match(owner.html('#modal'), /name="roles" value="muse" checked/);
   const pickle = await viewModel('/agent', await fixture.connect('pickle'), fixture);
   await pickle.click('new');
   assert.match(pickle.html('#modal'), auto);
@@ -1220,7 +1234,7 @@ test('account activity refreshes independently of browser sessions, pending cred
   const fixture = setup();
   await fixture.call('/api/key', { role: 'dots' }, 'a');
   const ui = await viewModel('/room#agents', 'a', fixture);
-  assert.match(ui.html(), /0 \/ 4 연결 확인/);
+  assert.equal(linked(ui.html()), 0);
   assert.match(ui.html(), /발급됨 · 첫 호출 대기/);
   assert.match(ui.html(), /조회 문구 복사/);
   assert.doesNotMatch(ui.html(), /계정 조회 성공/);
@@ -1228,21 +1242,22 @@ test('account activity refreshes independently of browser sessions, pending cred
   await ui.loadConnectionSummary();
   assert.match(ui.html(), /계정 조회 성공/);
   assert.match(ui.html(), /조회 당시 대기 없음/);
-  assert.match(ui.html(), /1 \/ 4 연결 확인/);
+  assert.equal(linked(ui.html()), 1);
   await fixture.connect('dots');
   await ui.loadConnectionSummary();
-  assert.match(ui.html(), /1 \/ 4 연결 확인/);
+  assert.equal(linked(ui.html()), 1);
   assert.match(ui.html(), /브라우저만 해제/);
   assert.match(ui.html(), /브라우저와 키 함께 해제/);
   await ui.click('askbrowseroff', 'dots');
-  assert.match(ui.html('#modal'), /MCP 키와 ChatGPT 계정 연결/);
+  assert.match(ui.html('#modal'), /MCP 키와 앱 연결\(\/mcp\)/);
   assert.doesNotMatch((await viewModel('/room#agents', 'b', fixture)).html(), /계정 조회 성공/);
 });
 test('job filters, actionable status and title or number search reflect the selected role', async () => {
   const { html, ctx, handlers, click } = await viewModel('/demo');
-  assert.match(html('#tabs'), /취합 대기/);
+  assert.match(html('#tabs'), /확인 필요/);
+  assert.equal([...html('#tabs').matchAll(/data-value=/g)].length, 4);
   assert.match(html('#list'), /닷츠 결과 대기/);
-  await click('filter', '취합 대기');
+  await click('filter', '확인 필요');
   assert.match(html('#list'), /시민 강연/);
   assert.doesNotMatch(html('#list'), /교류회|워크숍/);
   await click('filter', '완료');
@@ -1259,29 +1274,19 @@ test('job filters, actionable status and title or number search reflect the sele
   assert.doesNotMatch(html('#tabs'), /취합 대기/);
   assert.doesNotMatch(html(), /피클에 맡기기/);
 });
-test('handoff preview does not register jobs, escapes the source and includes only the selected roles', async () => {
+test('피클에 맡기기는 업무를 직접 등록하지 않고 선택한 후보·요청 사항으로 배정 요청만 저장한다', async () => {
   const { html, click, requests, handlers } = await viewModel('/room', 'a');
   await click('handoff');
-  assert.match(html('#modal'), /요청문 만들기/);
-  const before = requests.slice();
-  const data = new URLSearchParams({ title: '행사', source: '<script>test</script>', roles: 'dots' });
+  assert.match(html('#modal'), /피클에게 맡기기/);
+  assert.match(html('#modal'), /name="directive"/);
+  const before = requests.length;
+  const data = new URLSearchParams({ title: '행사', source: '<script>test</script>', roles: 'dots', directive: '수치만 확인', plan_workflow: '' });
   const btn = { disabled: false };
-  let preview = '';
-  const target = {
-    data,
-    id: 'new',
-    dataset: { req: 'idem1', handoff: 'yes' },
-    querySelector: () => btn,
-    insertAdjacentHTML: (where, text) => {
-      preview = text;
-    },
-  };
+  const target = { data, id: 'new', dataset: { req: 'idem1', handoff: 'yes' }, querySelector: () => btn, insertAdjacentHTML() {} };
   await handlers.submit({ preventDefault() {}, target });
-  assert.match(preview, /idem1/);
-  assert.match(preview, /&lt;script&gt;test/);
-  assert.match(preview, /닷츠/);
-  assert.doesNotMatch(preview, /<script>|뮤즈|듀엣/);
-  assert.deepEqual(requests, before);
+  const sent = requests.slice(before);
+  assert.ok(sent.includes('/api/pickleplan'));
+  assert.ok(!sent.includes('/api/jobs'));
 });
 test('public guide deep links choose the correct workflow with independent copy targets', async () => {
   const guide = await viewModel('/guide#dots');
@@ -1339,7 +1344,7 @@ test('Muse trial guide and controls distinguish consent, success and renewal fro
   await ui.loadConnectionSummary();
   assert.match(ui.html(), /ieum_status 성공/);
   assert.match(ui.html(), /토큰 갱신/);
-  assert.match(ui.html(), /0 \/ 4 연결 확인/);
+  assert.equal(linked(ui.html()), 0);
   await ui.click('askmuseoauthoff');
   assert.match(ui.html('#modal'), /시험만 해제/);
   await ui.click('museoauthoff');
@@ -1370,11 +1375,11 @@ test('Muse work OAuth UI offers separate approval, read-only verification and in
   );
   await ui.loadConnectionSummary();
   assert.match(ui.html(), /업무 승인 완료 · 첫 호출 대기/);
-  assert.match(ui.html(), /0 \/ 4 연결 확인/);
+  assert.equal(linked(ui.html()), 0);
   fixture.sql.exec('UPDATE ieum_muse_work SET seen=120, last_status=120');
   await ui.loadConnectionSummary();
   assert.match(ui.html(), /업무 OAuth 호출 확인/);
-  assert.match(ui.html(), /1 \/ 4 연결 확인/);
+  assert.equal(linked(ui.html()), 1);
   fixture.sql.exec('UPDATE ieum_muse_work SET seen=300, last_read=140,last_submit=250,refreshed=280');
   await ui.loadConnectionSummary();
   assert.match(ui.html(), /업무 OAuth 제출 확인/);
@@ -1385,7 +1390,7 @@ test('Muse work OAuth UI offers separate approval, read-only verification and in
   await ui.click('museworkoff');
   assert.ok(ui.requests.includes('/api/museworkoff'));
   assert.doesNotMatch(ui.html(), /업무 OAuth 제출 확인/);
-  assert.match(ui.html(), /0 \/ 4 연결 확인/);
+  assert.equal(linked(ui.html()), 0);
   for (const op of ['key', 'keyoff', 'revoke', 'museoauthoff', 'oauthoff', 'browseroff'])
     assert.ok(!ui.requests.includes('/api/' + op));
 });
@@ -1400,9 +1405,13 @@ test('Sequential board shows the active role, scoped corrections, delayed steps 
   assert.match(start.html('#detail'), /업무 연결을 아직 확인하지 못했습니다/);
   assert.doesNotMatch(start.html('#detail'), /이전 단계로 반려/);
   await start.click('handoff');
-  assert.match(start.html('#modal'), /담당 추천/);
-  assert.match(start.html('#modal'), /name="workflow" value="sequential"/);
-  assert.match(start.html('#modal'), /name="delay_minutes"/);
+  // 새 업무는 기본이 '피클이 배정'. 담당 추천은 직접 배정에서만 보인다.
+  assert.match(start.html('#modal'), /<h2>새 업무<\/h2>/);
+  assert.match(start.html('#modal'), /name="assign_mode" value="pickle" checked/);
+  assert.match(start.html('#modal'), /name="assign_mode" value="owner"/);
+  assert.doesNotMatch(start.html('#modal'), /담당 추천/);
+  assert.match(start.html('#modal'), /name="plan_workflow"[\s\S]*value="sequential"/);
+  assert.match(start.html('#modal'), /name="roles_locked"/);
   await fixture.call(
     '/api/result',
     { id, version: 1, role: 'duet', text: '<img src=x>', handoff: '<b>검토</b>' },
@@ -1425,7 +1434,8 @@ test('Sequential board shows the active role, scoped corrections, delayed steps 
   await fixture.call('/api/flow', { id, version: 3, action: 'issue', reason: 'problem' }, 'a');
   const issue = await board();
   assert.match(issue.html('#detail'), /다시 시도/);
-  assert.match(issue.html('#tabs'), /문제 발생/);
+  assert.match(issue.html('#tabs'), /stage-alert/);
+  assert.match(issue.html('#list'), /문제 발생/);
   await issue.click('retry');
   assert.match(issue.html('#modal'), /data-operation="retry"/);
 });
@@ -1435,7 +1445,7 @@ test('An expired access token with a refresh credential is distinguished from a 
     "INSERT INTO ieum_duet_oauth(request_hash,owner,client_id,resource,scope,challenge,pending_until,issued,access_until,refresh_hash,seen) VALUES('x','a','x','local','scope','abc',0,100,150,'never-expose-token',120)",
   );
   const ui = await viewModel('/room#agents', 'a', fixture);
-  assert.match(ui.html(), /접근 토큰 만료 · 다음 호출에서 갱신/);
+  assert.doesNotMatch(ui.html(), /접근 토큰 만료/); // refreshable: no owner action needed
   const summary = await fixture.call('/api/connections', {}, 'a');
   assert.doesNotMatch(JSON.stringify(summary), /never-expose-token/);
   const token = summary.agents.find((a) => a.role === 'duet').oauth;
@@ -1519,7 +1529,8 @@ test('Public navigation, role copy targets and the downloaded manual stay in syn
 test('Primary guidance and alternative keys remain separate across the owner connection panel and MCP setup', async () => {
   const fixture = setup();
   const room = await viewModel('/room', 'a', fixture);
-  assert.match(room.html(), /등록 방식 비교/);
+  assert.match(room.html(), /배정 방식 비교/);
+  assert.match(room.html(), /새 업무는 기본으로 <b>피클이 배정<\/b>/);
   const managed = await viewModel('/room#agents', 'a', fixture);
   const prompts = JSON.parse(fs.readFileSync('ui/prompts.json', 'utf8'));
   for (const role of ['pickle', 'duet', 'muse', 'dots']) {
@@ -1639,19 +1650,23 @@ test('협업 운영 · 접근과 자동 실행을 따로 열고 각 메뉴를 �
     return ui.html();
   };
   const first = await settle();
-  assert.equal((first.match(/data-value="access"/g)||[]).length,4);
-  assert.equal((first.match(/data-value="tracking"/g)||[]).length,4);
-  for (const method of ['전용 브라우저','REST API 폴링','Claude Code API 트리거','MCP Events 구독','OAuth 2.1'])
+  // 카드마다 단계별 설정 버튼이 있다(다음 할 일·요약 버튼은 추가).
+  assert.equal((first.match(/aria-label="[^"]+ 이음 연결 설정"/g)||[]).length >= 4, true);
+  assert.equal((first.match(/aria-label="[^"]+ 자동 실행 설정"/g)||[]).length >= 4, true);
+  assert.match(first, /연결 준비 \d \/ 5/);
+  assert.match(first, /다음 할 일 · 1단계 이음 연결/);
+  for (const method of ['전용 브라우저','REST API 폴링','Claude Code API 트리거','앱 연결(/mcp)','OAuth 2.1'])
     assert.ok(first.includes(method),method);
   for (const op of ['access','tracking']) {
     await ui.ctx.click({dataset:{action:'automation-op',value:op,role:'duet'}});
     assert.ok((await settle()).includes('id="ac-detail-duet" class="ac-card ac-padding ops-detail" '));
   }
+  // 협업 운영 3탭: 연결·자동 실행 → 활동·보고서 → 맞춤 지침. 오류 점검·운영 설정·보고서 탭은 없다.
+  assert.match(first, /조치 필요 \d+건|이상 없음/);
+  assert.doesNotMatch(first, /오류 점검|운영 설정·보고서|OAuth 연결 점검/);
   for (const [key, expected] of Object.entries({
     skills:['지침만 복사','경로별 최근 전달','지침 개정','자동 업무와 참여 토론'],
-    activity:['실제 처리 기록','통합 업무 목록','활동 내역'],
-    errors:['조치 필요','설정·확인 대기','전달 실패 이력'],
-    report:['토론 보고 대기','업무·토론별 보고서','투표한 토론'],
+    activity:['실제 처리 기록','통합 업무 목록','활동·보고서','지금 점검','담당별 기록','투표한 토론','서버 실행 기록'],
   })) {
     ui.ctx.location.hash = '#operations-'+key;
     await ui.ctx.switchBoard(ui.ctx.boardForUrl());
@@ -1659,6 +1674,14 @@ test('협업 운영 · 접근과 자동 실행을 따로 열고 각 메뉴를 �
     assert.ok(view.includes('data-section="'+key+'"'),key);
     assert.ok(view.includes('href="#operations-'+key+'" aria-current="page"'),key);
     for (const token of expected) assert.ok(view.includes(token),key+' '+token);
+  }
+  // 옛 주소는 새 탭으로 넘어간다.
+  for (const [old, section] of [['errors','connect'],['report','activity']]) {
+    ui.ctx.location.hash = '#operations-'+old;
+    await ui.ctx.switchBoard(ui.ctx.boardForUrl());
+    const view = await settle();
+    assert.ok(view.includes('data-section="'+section+'"'),old);
+    assert.ok(!view.includes('#operations-'+old+'" aria-current'),old);
   }
   assert.ok(!ui.requests.some(s=>s.includes('/role-api/')));
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ieum_checkin').get().n,0);

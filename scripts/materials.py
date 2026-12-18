@@ -11,7 +11,7 @@ BASE = 'https://ieum.example.invalid'
 GUIDE = json.loads((ROOT / 'shared/guide.json').read_text())
 PROMPTS = json.loads((ROOT / 'ui/prompts.json').read_text())
 SKILL = ROOT / 'skills/ieum'
-ROLES = ('pickle', 'duet', 'muse', 'dots')
+ROLES = ('pickle', 'duet', 'muse', 'dots', 'gemini')
 
 
 def manual():
@@ -43,6 +43,9 @@ def manual():
     section('업무 배정과 최종 보고', g['workflow'])
     add('### 순차 협업 예시', '피클 대화에 보내면 실제 업무함에 등록될 수 있습니다. 체험만 하려면 웹 체험판을 이용하세요.',
         '```text\n' + g['example'] + '\n```', g['run'],
+        '## 비서별 설정 순서', g.get('setupFlow', {}).get('intro', ''), g.get('setupFlow', {}).get('secret', ''),
+        '\n'.join(f"- **{g['roles'][r]['name']} · {g['setupFlow']['roles'][r]['way']}**  " +
+                  ' → '.join(s['title'] for s in g['setupFlow']['roles'][r]['steps']) for r in ROLES if r in g.get('setupFlow', {}).get('roles', {})),
         '## 비서별 권장 방식', f'[협업 운영]({BASE}/room#operations)에서 **맞춤 지침 → 지침 전문 → 지침 복사**를 한 번 보내세요. 설정만 다시 요청할 때는 앱별 권장 문구를 사용하세요. 설정 요청은 앱의 권한 범위에서만 실행됩니다.',
         '\n'.join(f"- **{g['roles'][r]['name']} · {p[r]['method']}**  {p[r]['support']}" for r in ROLES),
         '## 대안 · 정기 통합 조회', g['timing'],
@@ -57,6 +60,13 @@ def manual():
         '필요한 문구만 해당 앱에 한 번씩 보내세요. 이미 설정한 연결이나 예약은 중복 등록하지 마세요.')
     for role, r in g['roles'].items():
         add(f"### [{r['name']} · {r['method']}]({BASE}/guide#{role})", numbered(r['steps']), r['verification'])
+        flow = g.get('setupFlow', {}).get('roles', {}).get(role)
+        if flow:
+            # 화면의 ‘설정 순서’와 같은 단계: 준비물 → 단계(할 일 · 예) → 안 될 때
+            add(f"#### {r['name']} 설정 순서 · {flow['way']}", '**준비물** ' + flow['ready'],
+                numbered(f"**{s['title']}** {s['do']}  \n   {s['example']}" for s in flow['steps']),
+                '안 될 때 · 대안\n' + '\n'.join('- ' + a for a in flow['alt']),
+                f"[공식 안내]({flow['help']})")
         if role == 'duet':
             add('[Claude 맞춤 커넥터](https://claude.ai/customize/connectors)')
         if role == 'dots':
@@ -67,6 +77,12 @@ def manual():
         else:
             snippet(role, 'checkMcp')
         snippet(role, 'recommended')
+        if role == 'duet':
+            # 설정 순서 2단계(루틴 만들기) · 5단계(업무 지침으로 교체)에 붙여 넣는 원문
+            snippet(role, 'routineCheck', '시험 문구')
+            snippet(role, 'routineWork', '업무 처리 문구')
+        if role in ('pickle', 'dots'):
+            snippet(role, 'recommendedKey', '키 경로 메시지(전용 조회 키를 쓸 때만)')
         snippet(role, 'workMcp')
         if role == 'muse':
             snippet(role, 'runManual')
@@ -79,7 +95,7 @@ def manual():
     add('## 다른 연결 방법', '### 뮤즈 상태 조회 시험', g['trial'])
     snippet('muse', 'oauthTrial')
     add('### 외부 MCP 키', g['key'], BASE + '/bridge')
-    for role in ('duet', 'muse', 'dots'):
+    for role in ('duet', 'muse', 'dots', 'gemini'):
         add('#### ' + g['roles'][role]['name'], p[role]['setupExternal'])
         snippet(role, 'checkExternal', '전용 키 연결 확인')
         snippet(role, 'workExternal')
@@ -120,6 +136,11 @@ def contents():
         name = 'ieum-' + role
         source = (ROOT / 'skills' / name / 'SKILL.md').read_bytes()
         result[ROOT / 'downloads' / (name + '.zip')] = skill_archive(name, {'SKILL.md': source})
+    # Cloudflare install skill (Claude Code): /guide, README and /skills/ieum-install-cf.zip serve this file.
+    cf = ROOT / 'skills/ieum-install-cf'
+    if (cf / 'SKILL.md').exists():
+        files = {p.relative_to(cf).as_posix(): p.read_bytes() for p in sorted(cf.rglob('*')) if p.is_file()}
+        result[ROOT / 'downloads/ieum-install-cf.zip'] = skill_archive('ieum-install-cf', files)
     return result
 
 

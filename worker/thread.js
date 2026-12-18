@@ -43,7 +43,7 @@ async function threadAccess(db, user, scope, id) {
       db,
       `SELECT j.roles,json_extract(j.flow,'$.active') AS active,
        COALESCE(json_extract(j.flow,'$.version'),0) AS revision,
-       j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,
+       j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,j.gemini IS NOT NULL AS gemini,
        (${threadActiveJob}) AS writable FROM ieum_job j WHERE owner=? AND id=?`,
       owner,
       id,
@@ -102,7 +102,7 @@ async function openMentions(db, user) {
            EXISTS (SELECT 1 FROM json_each(j.roles) a WHERE a.value=c.target)
            AND (j.flow IS NULL OR json_extract(j.flow,'$.active')=c.target
              OR CASE c.target WHEN 'duet' THEN j.duet IS NOT NULL WHEN 'muse' THEN j.muse IS NOT NULL
-             WHEN 'dots' THEN j.dots IS NOT NULL ELSE 0 END))))))
+             WHEN 'dots' THEN j.dots IS NOT NULL WHEN 'gemini' THEN j.gemini IS NOT NULL ELSE 0 END))))))
        ORDER BY c.comment_id ${user.role === 'owner' ? '' : 'LIMIT 200'}`,
     user.owner,
     ...(user.role === 'owner' ? [] : [user.role]),

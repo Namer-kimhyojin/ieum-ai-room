@@ -68,6 +68,27 @@ function fixture(t) {
       for (const key of [keys].flat()) objects.delete(key);
     },
   };
+  // IEUM_TEST_FILES=d1 runs the same suite on the D1 file store (binding FILES) instead of R2.
+  let bindings = { DB, BUCKET };
+  if (process.env.IEUM_TEST_FILES === 'd1') {
+    const files = new DatabaseSync(':memory:');
+    t.after(() => files.close());
+    for (const file of readdirSync('drizzle-files').filter((f) => f.endsWith('.sql')).sort())
+      files.exec(readFileSync('drizzle-files/' + file, 'utf8'));
+    const FILES = {
+      prepare(query) {
+        const stmt = files.prepare(query);
+        return {
+          bind: (...args) => ({
+            first: () => stmt.get(...args),
+            all: () => ({ results: stmt.all(...args) }),
+            run: () => stmt.run(...args),
+          }),
+        };
+      },
+    };
+    bindings = { DB, FILES };
+  }
   function request(path, data, credentials = {}) {
     const body = JSON.stringify(data);
     const headers = {
@@ -76,7 +97,7 @@ function fixture(t) {
       'Content-Length': String(Buffer.byteLength(body)),
       ...credentials,
     };
-    return worker.fetch(new Request(origin + path, { method: 'POST', headers, body }), { DB, BUCKET });
+    return worker.fetch(new Request(origin + path, { method: 'POST', headers, body }), bindings);
   }
   async function api(path, data, credentials = identity(account), denied = false) {
     const response = await request(path, data, credentials);

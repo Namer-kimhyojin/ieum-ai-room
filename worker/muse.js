@@ -163,7 +163,7 @@ function createMuseOAuth(work) {
     );
   }
   function musePage(title, body, status = 200, destination = '') {
-    const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · 이음</title><link rel="stylesheet" href="/style.css"></head>
+    const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · 이음</title><link rel="stylesheet" href="/style.css"><script src="/connect/consent.js" defer></script></head>
  <body><main class="oauth-screen"><header><a href="/" class="brand"><b>이</b>이음<span>AI 협업실</span></a><span>${work ? 'OAuth 2.1 · 업무' : 'OAuth 시험'}</span></header>
  <section class="panel"><h1>${title}</h1>${body}</section><p class="oauth-foot">뮤즈에서 본인이 시작한 요청만 승인하세요. 이음 키를 입력할 필요가 없습니다.</p></main></body></html>`;
     return new Response(html, {
@@ -175,8 +175,9 @@ function createMuseOAuth(work) {
         'X-Frame-Options': 'DENY',
         'X-Robots-Tag': 'noindex, nofollow',
         'Content-Security-Policy':
-          "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'self' " +
+          "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; base-uri 'none'; form-action 'self' " +
           destination +
+          (destination ? ' https:' : '') +
           "; frame-ancestors 'none'",
       },
     });
@@ -225,7 +226,7 @@ function createMuseOAuth(work) {
       const back = encodeURIComponent(url.pathname + url.search);
       return musePage(
         work ? '뮤즈 업무 연결' : '뮤즈 상태 조회 시험',
-        `<p>이음 협업실의 ChatGPT 계정으로 로그인한 후 돌아갈 도메인과 권한을 확인하세요.</p><a class="cta" target="_top" href="/signin-with-chatgpt?return_to=${back}">ChatGPT로 로그인</a>`,
+        `<p>이음 협업실에 로그인한 후 돌아갈 도메인과 권한을 확인하세요.</p><a class="cta" target="_top" href="/signin-with-chatgpt?return_to=${back}">ChatGPT로 로그인</a>`,
       );
     }
     const { owner } = viewer(req),
@@ -255,8 +256,9 @@ function createMuseOAuth(work) {
  <div class="oauth-identity"><b>돌아갈 도메인</b><span dir="ltr">${oauthEscape(destination.hostname)}</span>${email ? '<span>이음 계정 &nbsp; ' + oauthEscape(email) + '</span>' : ''}</div>
  <p>돌아갈 도메인과 이음 계정을 확인한 뒤 승인하세요. 기존 뮤즈 전용 키와 듀엣 연결은 유지됩니다.</p>
  <p>${registered.can_refresh ? '뮤즈가 연결을 갱신할 수 있습니다.' : '접근 권한은 한 시간 후 종료됩니다.'} 이음의 ‘연결 관리’에서 시험 연결과 업무 연결을 따로 해제할 수 있습니다.</p>
- <form action="${basePath}/consent" method="post" target="_top" autocomplete="off">
+ <form action="${basePath}/consent" method="post" target="_top" autocomplete="off" data-consent>
  <input type="hidden" name="request" value="${nonce}">
+ ${(await consentFresh(db, req)) ? '' : consentStepUpBlock()}
  <div class="actions"><button name="decision" value="deny" class="light">거절</button><button name="decision" value="approve" class="primary">${work ? '뮤즈 업무 연결 승인' : '뮤즈 상태 조회 승인'}</button></div></form>`,
       200,
       destination.origin,
@@ -268,11 +270,13 @@ function createMuseOAuth(work) {
     const nonce = p.get('request'),
       decision = p.get('decision');
     if (!/^[a-f0-9]{80}$/.test(nonce || '') || !['approve', 'deny'].includes(decision)) return museProblem();
+    // Approving needs a passkey check within 5 minutes (connect.js consentFresh); denying never does.
+    if (decision === 'approve' && !(await consentFresh(db, req))) return consentStepUpProblem(musePage, '/guide#muse');
     const t = stamp(),
       code = prefix + 'k_' + random() + random(),
       match = [await hash(nonce), viewer(req).owner, t];
     const where =
-      ' WHERE request_hash=? AND owner=? AND pending_until>? AND issued IS NULL AND code_hash IS NULL RETURNING state,redirect_uri';
+      ' WHERE request_hash=? AND owner=? AND pending_until>? AND issued IS NULL RETURNING state,redirect_uri';
     const grant =
       decision === 'approve'
         ? await first(
@@ -284,6 +288,8 @@ function createMuseOAuth(work) {
           )
         : await first(db, `DELETE FROM ${grantTable}` + where, ...match);
     if (!grant || !museCallback(grant.redirect_uri)) return museProblem();
+    if (decision === 'approve')
+      await securityLog(db, match[1], 'oauth_consent', req, { role: 'muse', kind: work ? 'work' : 'trial' });
     // Preserve the exact registered URI, including its pre-existing query encoding.
     const params = new URLSearchParams({
       ...(decision === 'approve' ? { code } : { error: 'access_denied' }),
@@ -381,7 +387,7 @@ function createMuseOAuth(work) {
       grant = await first(
         db,
         `UPDATE ${grantTable} SET access_hash=?,access_until=?,refresh_hash=?,refreshed=?
-   WHERE client_id=? AND family_hash=? AND refresh_hash=? AND issued IS NOT NULL AND (? IS NULL OR scope=?) RETURNING scope`,
+   WHERE client_id=? AND family_hash=? AND refresh_hash=? AND issued IS NOT NULL AND (? IS NULL OR scope=?) AND ${refreshAlive} RETURNING scope`,
         digest,
         t + accessLifetime,
         await hash(refresh),
@@ -389,6 +395,7 @@ function createMuseOAuth(work) {
         ...match,
         scope,
         scope,
+        ...refreshAliveArgs(t),
       );
       if (!grant) {
         // A used refresh token only invalidates its own client and grant family.
@@ -416,7 +423,7 @@ function createMuseOAuth(work) {
     // Never attribute a previous connector's status call to a newly approved connection.
     const row = await first(
       db,
-      `SELECT count(*) OVER () AS connections,issued AS authorized_at,seen AS last_tool_call,access_until,refresh_hash IS NOT NULL AS renewable,refreshed AS last_refresh${work ? ',last_status,last_read,last_submit' : ''}
+      `SELECT count(*) OVER () AS connections,issued AS authorized_at,seen AS last_tool_call,${accessUntilSql(accessLifetime)} AS access_until,refresh_hash IS NOT NULL AS renewable,refreshed AS last_refresh${work ? ',last_status,last_read,last_submit' : ''}
  FROM ${grantTable} WHERE owner=? AND issued IS NOT NULL AND (refresh_hash IS NOT NULL OR access_until>?) ORDER BY issued DESC,rowid DESC LIMIT 1`,
       owner,
       stamp(),
@@ -439,8 +446,8 @@ function createMuseOAuth(work) {
     const token = req.headers.get('authorization')?.match(accessPattern)?.[1];
     if (!token || req.headers.has('x-ieum-key')) return museChallenge(req);
     const digest = await hash(token);
-    const where = ' WHERE access_hash=? AND issued IS NOT NULL AND access_until>? AND scope IN (?,?)';
-    const match = () => [digest, stamp(), museScope, museScope + ' offline_access'];
+    const where = ' WHERE access_hash=? AND issued IS NOT NULL AND access_until>? AND ' + accessCap + ' AND scope IN (?,?)';
+    const match = () => [digest, stamp(), ...accessCapArg(accessLifetime), museScope, museScope + ' offline_access'];
     const grant = await first(
       db,
       `SELECT ${work ? 'owner' : '1 AS verified'} FROM ${grantTable}` + where,

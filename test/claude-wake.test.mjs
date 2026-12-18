@@ -490,3 +490,10 @@ test('운영 카드 · 듀엣 시험은 루틴을 한 번 호출하고 저장한
   assert.equal((await f.api('/api/automation',{...body,send:false})).test.status,'accepted');
   assert.equal(count,1);
 });
+
+test('연결 시험 · 호출 준비가 안 되면 화면에 있는 설정 이름(운영 설정의 자율 협업 사용)으로 안내한다',async t=>{
+  const f=fixture(t);
+  const error=await f.denied('/api/automation',{action:'route_probe',role:'duet',route:'tracking',send:true},undefined,409);
+  assert.match(error,/협업 운영 > 운영 설정의 자율 협업 사용/);
+  assert.doesNotMatch(error,/자동 점검/);
+});

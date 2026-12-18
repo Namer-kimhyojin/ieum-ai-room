@@ -1,0 +1,673 @@
+//! 통합 시험: 127.0.0.1의 가짜 이음 서버 + 가짜 에이전트(이 시험 실행 파일 자신)
+//! - needs_attention=false면 실행 안 함
+//! - true면 정확히 1회 실행
+//! - 같은 요청은 중복 방지로 다시 실행 안 함
+//! - 401이면 그 역할 중지 ("키 확인 필요")
+//!
+//! 실제 자격 증명 저장소와 운영 서버는 건드리지 않는다.
+
+use ieum_connect::config::{Role, RoleConfig};
+use ieum_connect::logger::Logger;
+use ieum_connect::policy::Dedupe;
+use ieum_connect::remote::Control;
+use ieum_connect::secrets::{KeyKind, MemoryStore, SecretStore};
+use ieum_connect::state::StateStore;
+use ieum_connect::worker::{RoleWorker, Step, WorkerEnv};
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const TEST_KEY: &str = "irp_0123456789abcdef0123456789abcdef01234567";
+const FAKE_OUT_PREFIX: &str = "FAKEOUT=";
+const FAKE_SLEEP_PREFIX: &str = "FAKESLEEPMS=";
+const FAKE_EXPECT_PREFIX: &str = "FAKEEXPECT=";
+const FAKE_FAIL: &str = "FAKEFAIL";
+/// 가짜 에이전트가 실패할 때 stderr에 찍는 키 모양 문자열 (로그에서 가려져야 함)
+const LEAKY_KEY: &str = "irp_9999888877776666555544443333222211110000";
+
+/// 가짜 에이전트: 부모 시험이 이 실행 파일을 다시 띄울 때만 동작한다(평소엔 ignore).
+/// 인자 중 FAKEOUT=<경로>에 실행 기록 한 줄을 덧붙인다.
+#[test]
+#[ignore]
+fn fake_agent_child() {
+    let args: Vec<String> = std::env::args().collect();
+    let Some(out) = args
+        .iter()
+        .find_map(|a| a.strip_prefix(FAKE_OUT_PREFIX).map(PathBuf::from))
+    else {
+        return;
+    };
+    let prompt = args.last().cloned().unwrap_or_default();
+    if args.iter().any(|a| a == FAKE_FAIL) {
+        // 실패: 긴 출력 끝에 키 모양 문자열 (로그 보호 시험)
+        // 시험 하네스의 출력 가로채기를 피해 실제 핸들에 직접 쓴다
+        let _ = std::io::stdout().write_all("stdout 작업 내용: 비밀 계획서 본문\n".as_bytes());
+        let _ = std::io::stderr().write_all(format!("{}\nauth failed for {LEAKY_KEY}\n마지막 줄\n", "x".repeat(2000)).as_bytes());
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stderr().flush();
+        std::process::exit(3);
+    }
+    if let Some(ms) = args
+        .iter()
+        .find_map(|a| a.strip_prefix(FAKE_SLEEP_PREFIX).and_then(|v| v.parse::<u64>().ok()))
+    {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+    // 역할별 MCP 키 환경 변수가 보이는지(값은 기록하지 않음)
+    let seen = |name: &str| u8::from(std::env::var_os(name).is_some());
+    let keys = format!(
+        "dots_key={} muse_key={} pickle_key={} duet_key={} extra_key={}",
+        seen("IEUM_DOTS_MCP_KEY"),
+        seen("IEUM_MUSE_MCP_KEY"),
+        seen("IEUM_PICKLE_MCP_KEY"),
+        seen("IEUM_DUET_MCP_KEY"),
+        seen("IEUM_ITEXTRA_MCP_KEY"),
+    );
+    // FAKEEXPECT=<변수>:<값> → 그 변수 값이 정확히 같은지 (시험용 가짜 값)
+    let expect = args
+        .iter()
+        .find_map(|a| a.strip_prefix(FAKE_EXPECT_PREFIX))
+        .map(|e| {
+            let (name, want) = e.split_once(':').unwrap_or((e, ""));
+            format!(" expect={}", u8::from(std::env::var(name).ok().as_deref() == Some(want)))
+        })
+        .unwrap_or_default();
+    let keys = format!("{keys}{expect}");
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(out)
+        .unwrap();
+    // 한 실행 = 한 줄. 프롬프트의 줄바꿈은 \n으로 표시해 한 원소였는지 확인할 수 있게 한다.
+    writeln!(
+        f,
+        "argc={} {keys} prompt={}",
+        args.len(),
+        prompt.replace('\r', "\\r").replace('\n', "\\n")
+    )
+    .unwrap();
+}
+
+#[derive(Clone)]
+struct Reply {
+    status: u16,
+    body: String,
+}
+
+struct MockServer {
+    origin: String,
+    reply: Arc<Mutex<Reply>>,
+    requests: Arc<Mutex<Vec<String>>>,
+}
+
+impl MockServer {
+    fn start() -> MockServer {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let reply = Arc::new(Mutex::new(Reply {
+            status: 200,
+            body: "{}".into(),
+        }));
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let (r2, q2) = (reply.clone(), requests.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { continue };
+                handle(stream, &r2, &q2);
+            }
+        });
+        MockServer {
+            origin,
+            reply,
+            requests,
+        }
+    }
+
+    fn set(&self, status: u16, body: &str) {
+        *self.reply.lock().unwrap() = Reply {
+            status,
+            body: body.to_string(),
+        };
+    }
+
+    fn requests(&self) -> Vec<String> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+fn handle(mut stream: TcpStream, reply: &Mutex<Reply>, log: &Mutex<Vec<String>>) {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut head = Vec::new();
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+            break;
+        }
+        if line == "\r\n" || line == "\n" {
+            break;
+        }
+        head.push(line.trim_end().to_string());
+    }
+    log.lock().unwrap().push(head.join("\n"));
+    let r = reply.lock().unwrap().clone();
+    let reason = match r.status {
+        200 => "OK",
+        401 => "Unauthorized",
+        _ => "Other",
+    };
+    let resp = format!(
+        "HTTP/1.1 {} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        r.status,
+        r.body.len(),
+        r.body
+    );
+    let _ = stream.write_all(resp.as_bytes());
+    let _ = stream.flush();
+}
+
+fn temp_dir(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ieum-connect-it-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn fake_command(out: &Path) -> Vec<String> {
+    let exe = std::env::current_exe().unwrap();
+    vec![
+        exe.to_string_lossy().into_owned(),
+        "fake_agent_child".into(),
+        "--exact".into(),
+        "--ignored".into(),
+        "--test-threads=1".into(),
+        "--quiet".into(),
+        format!("{FAKE_OUT_PREFIX}{}", out.display()),
+        "{prompt}".into(),
+    ]
+}
+
+fn worker(role: Role, origin: &str, dir: &Path, out: &Path) -> RoleWorker {
+    let env = WorkerEnv {
+        origin: origin.to_string(),
+        logger: Arc::new(Logger::new(dir.join("test.log"), 5 * 1024 * 1024, false)),
+        state: Arc::new(StateStore::load(dir.join("state.json"))),
+        secrets: Arc::new(MemoryStore::with(role, TEST_KEY)),
+        shutdown: Arc::new(AtomicBool::new(false)),
+        work_root: dir.join("work"),
+    };
+    let rc = RoleConfig {
+        enabled: true,
+        interval_seconds: None,
+        command: fake_command(out),
+        timeout_seconds: 120,
+        stdin_prompt: false,
+        workdir: None,
+    };
+    RoleWorker::new(role, rc, env)
+}
+
+fn runs(out: &Path) -> Vec<String> {
+    std::fs::read_to_string(out)
+        .map(|s| s.lines().map(|l| l.to_string()).collect())
+        .unwrap_or_default()
+}
+
+const IDLE: &str = r#"{"role":"dots","checked_at":1734500000000,"poll_after_seconds":3600,"needs_attention":false,"scheduled":true,"ready":0,"mentions":0,"signals":0,"truncated":false,"next":null,"revision":"rev1"}"#;
+const BUSY: &str = r#"{"role":"dots","checked_at":1734500000000,"poll_after_seconds":3600,"needs_attention":true,"scheduled":true,"ready":1,"mentions":0,"signals":1,"truncated":false,"next":{"scope":"job","id":7},"revision":"rev1"}"#;
+
+#[test]
+fn poll_run_dedupe_and_unauthorized() {
+    let server = MockServer::start();
+    let dir = temp_dir("flow");
+    let out = dir.join("runs.txt");
+    let mut w = worker(Role::Dots, &server.origin, &dir, &out);
+
+    // 1) 업무 없음 → 실행 안 함, 서버 권장 간격(3600초) 대기
+    server.set(200, IDLE);
+    let s = w.step();
+    assert!(matches!(s, Step::Idle(d) if d.as_secs() == 3600), "{s:?}");
+    assert!(runs(&out).is_empty());
+
+    // 요청 형식: GET /api/v1/dots/poll, Bearer 키, 쿼리 없음
+    let reqs = server.requests();
+    let first = &reqs[0];
+    assert!(first.starts_with("GET /api/v1/dots/poll HTTP/1.1"), "{first}");
+    assert!(
+        first
+            .lines()
+            .any(|l| l.eq_ignore_ascii_case(&format!("authorization: Bearer {TEST_KEY}"))),
+        "{first}"
+    );
+    assert!(!first.lines().next().unwrap().contains('?'));
+
+    // 2) 업무 있음 → 정확히 1회 실행
+    server.set(200, BUSY);
+    let s = w.step();
+    match &s {
+        Step::Ran { outcome, .. } => {
+            let o = outcome.as_ref().expect("실행 결과");
+            assert!(o.success, "{o:?}");
+        }
+        other => panic!("실행되어야 함: {other:?}"),
+    }
+    let r = runs(&out);
+    assert_eq!(r.len(), 1, "{r:?}");
+    // 프롬프트(줄바꿈 포함)가 argv 한 원소로 전달됨: argc = 프로그램 + 인자 7개
+    assert!(r[0].starts_with("argc=8 "), "{}", r[0]);
+    assert!(r[0].contains("job #7 한 건만"), "{}", r[0]);
+    assert!(r[0].contains("\\n"), "줄바꿈이 한 원소 안에 있어야 함");
+    assert!(!r[0].contains(TEST_KEY), "키가 에이전트에 전달되면 안 됨");
+
+    // 3) 같은 요청이 계속 보여도 10분 안에는 다시 실행 안 함
+    let s = w.step();
+    assert!(matches!(s, Step::Deduped(_)), "{s:?}");
+    assert_eq!(runs(&out).len(), 1);
+
+    // 4) 401 → 역할 중지, "키 확인 필요"
+    server.set(401, r#"{"error":"이 역할의 REST 조회 키를 확인하세요."}"#);
+    let s = w.step();
+    match s {
+        Step::Stop(reason) => assert!(reason.contains("키 확인 필요"), "{reason}"),
+        other => panic!("중지되어야 함: {other:?}"),
+    }
+    assert_eq!(runs(&out).len(), 1);
+
+    // 로그·상태 파일에 키가 남지 않음
+    let log = std::fs::read_to_string(dir.join("test.log")).unwrap();
+    assert!(log.contains("키 확인 필요"));
+    assert!(!log.contains(TEST_KEY));
+    let state = std::fs::read_to_string(dir.join("state.json")).unwrap();
+    assert!(!state.contains(TEST_KEY));
+    assert!(state.contains("stopped"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn role_mismatch_stops_without_running() {
+    let server = MockServer::start();
+    let dir = temp_dir("mismatch");
+    let out = dir.join("runs.txt");
+    let mut w = worker(Role::Dots, &server.origin, &dir, &out);
+    server.set(200, &BUSY.replace("\"role\":\"dots\"", "\"role\":\"muse\""));
+    match w.step() {
+        Step::Stop(reason) => assert!(reason.contains("역할 불일치"), "{reason}"),
+        other => panic!("중지되어야 함: {other:?}"),
+    }
+    assert!(runs(&out).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn server_error_backs_off_then_recovers() {
+    let server = MockServer::start();
+    let dir = temp_dir("backoff");
+    let out = dir.join("runs.txt");
+    let mut w = worker(Role::Dots, &server.origin, &dir, &out);
+    server.set(503, "{}");
+    assert!(matches!(w.step(), Step::Backoff(d) if d.as_secs() == 60));
+    assert!(matches!(w.step(), Step::Backoff(d) if d.as_secs() == 120));
+    // 리디렉션은 따라가지 않고 오류로 처리
+    server.set(302, "{}");
+    assert!(matches!(w.step(), Step::Backoff(d) if d.as_secs() == 240));
+    server.set(200, IDLE);
+    assert!(matches!(w.step(), Step::Idle(_)));
+    server.set(503, "{}");
+    assert!(matches!(w.step(), Step::Backoff(d) if d.as_secs() == 60));
+    assert!(runs(&out).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn missing_key_stops_role() {
+    let server = MockServer::start();
+    let dir = temp_dir("nokey");
+    let out = dir.join("runs.txt");
+    let mut w = {
+        let env = WorkerEnv {
+            origin: server.origin.clone(),
+            logger: Arc::new(Logger::new(dir.join("test.log"), 1 << 20, false)),
+            state: Arc::new(StateStore::load(dir.join("state.json"))),
+            secrets: Arc::new(MemoryStore::new()),
+            shutdown: Arc::new(AtomicBool::new(false)),
+            work_root: dir.join("work"),
+        };
+        RoleWorker::new(
+            Role::Duet,
+            RoleConfig {
+                enabled: true,
+                interval_seconds: Some(120),
+                command: fake_command(&out),
+                timeout_seconds: 60,
+                stdin_prompt: false,
+                workdir: None,
+            },
+            env,
+        )
+    };
+    match w.step() {
+        Step::Stop(reason) => assert!(reason.contains("key set duet"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(server.requests().is_empty(), "키 없으면 서버 호출 안 함");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn guidance_only_runs_once_per_revision() {
+    let server = MockServer::start();
+    let dir = temp_dir("guidance");
+    let out = dir.join("runs.txt");
+    let mut w = worker(Role::Dots, &server.origin, &dir, &out);
+    let g = r#"{"role":"dots","poll_after_seconds":300,"needs_attention":true,"guidance_update":true,"ready":0,"mentions":0,"signals":0,"next":null,"revision":"rev2"}"#;
+    server.set(200, g);
+    assert!(matches!(w.step(), Step::Ran { .. }));
+    assert!(matches!(w.step(), Step::Deduped(_)));
+    let r = runs(&out);
+    assert_eq!(r.len(), 1);
+    assert!(r[0].contains("지침만 갱신"), "{}", r[0]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 다른 역할의 MCP 키 환경 변수는 이 역할 에이전트에 전달되지 않는다.
+/// (데몬 프로세스에는 세 역할 키가 모두 있어도 닷츠 자식에는 닷츠 키만)
+#[test]
+fn child_sees_only_own_role_mcp_key() {
+    std::env::set_var("IEUM_DOTS_MCP_KEY", "it-dots-placeholder");
+    std::env::set_var("IEUM_MUSE_MCP_KEY", "it-muse-placeholder");
+    std::env::set_var("IEUM_PICKLE_MCP_KEY", "it-pickle-placeholder");
+    std::env::set_var("IEUM_DUET_MCP_KEY", "it-duet-placeholder");
+    std::env::set_var("IEUM_ITEXTRA_MCP_KEY", "it-extra-placeholder");
+    let server = MockServer::start();
+    let dir = temp_dir("envkeys");
+    let out = dir.join("runs.txt");
+    let mut w = worker(Role::Dots, &server.origin, &dir, &out);
+    server.set(200, BUSY);
+    assert!(matches!(w.step(), Step::Ran { .. }));
+    let r = runs(&out);
+    assert_eq!(r.len(), 1, "{r:?}");
+    assert!(r[0].contains("dots_key=1"), "자기 역할 키는 전달: {}", r[0]);
+    for other in ["muse_key=0", "pickle_key=0", "duet_key=0", "extra_key=0"] {
+        assert!(r[0].contains(other), "{other} 기대: {}", r[0]);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 실행이 중복 방지 창보다 오래 걸려도, 끝난 직후 같은 항목을 다시 실행하지 않는다.
+#[test]
+fn long_run_does_not_rerun_right_after_finish() {
+    let server = MockServer::start();
+    let dir = temp_dir("longrun");
+    let out = dir.join("runs.txt");
+    let env = WorkerEnv {
+        origin: server.origin.clone(),
+        logger: Arc::new(Logger::new(dir.join("test.log"), 1 << 20, false)),
+        state: Arc::new(StateStore::load(dir.join("state.json"))),
+        secrets: Arc::new(MemoryStore::with(Role::Dots, TEST_KEY)),
+        shutdown: Arc::new(AtomicBool::new(false)),
+        work_root: dir.join("work"),
+    };
+    let mut command = fake_command(&out);
+    // 창(1.5초)보다 긴 2.5초 실행
+    let last = command.len() - 1;
+    command.insert(last, format!("{FAKE_SLEEP_PREFIX}2500"));
+    let rc = RoleConfig {
+        enabled: true,
+        interval_seconds: None,
+        command,
+        timeout_seconds: 120,
+        stdin_prompt: false,
+        workdir: None,
+    };
+    let mut w = RoleWorker::new(Role::Dots, rc, env).with_dedupe(Dedupe::new(Duration::from_millis(1500)));
+    server.set(200, BUSY);
+    match w.step() {
+        Step::Ran { outcome, .. } => assert!(outcome.expect("실행 결과").success),
+        other => panic!("실행되어야 함: {other:?}"),
+    }
+    // 끝나자마자 다시 조회: 창은 완료 시각부터 세므로 건너뜀
+    assert!(matches!(w.step(), Step::Deduped(_)));
+    assert_eq!(runs(&out).len(), 1);
+    // 창이 지나고도 서버가 계속 알리면 다시 실행
+    std::thread::sleep(Duration::from_millis(1700));
+    assert!(matches!(w.step(), Step::Ran { .. }));
+    assert_eq!(runs(&out).len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 자격 증명 저장소의 역할 MCP 키는 그 역할 에이전트에만 IEUM_<역할>_MCP_KEY로 들어간다.
+/// (다른 역할 MCP 키는 저장소에 있어도 넣지 않고, 프로세스 환경에 있어도 지운다)
+#[test]
+fn stored_mcp_key_is_injected_only_for_own_role() {
+    let server = MockServer::start();
+    let dir = temp_dir("mcpinject");
+    let out = dir.join("runs.txt");
+    let muse_key = format!("ieum_{}", "1c".repeat(40));
+    let dots_key = format!("ieum_{}", "2d".repeat(40));
+    let store = MemoryStore::with(Role::Muse, TEST_KEY);
+    store.set_kind(Role::Muse, KeyKind::Mcp, &muse_key).unwrap();
+    store.set_kind(Role::Dots, KeyKind::Mcp, &dots_key).unwrap();
+    let env = WorkerEnv {
+        origin: server.origin.clone(),
+        logger: Arc::new(Logger::new(dir.join("test.log"), 1 << 20, false)),
+        state: Arc::new(StateStore::load(dir.join("state.json"))),
+        secrets: Arc::new(store),
+        shutdown: Arc::new(AtomicBool::new(false)),
+        work_root: dir.join("work"),
+    };
+    let mut command = fake_command(&out);
+    let last = command.len() - 1;
+    command.insert(last, format!("{FAKE_EXPECT_PREFIX}IEUM_MUSE_MCP_KEY:{muse_key}"));
+    let rc = RoleConfig {
+        enabled: true,
+        interval_seconds: None,
+        command,
+        timeout_seconds: 120,
+        stdin_prompt: false,
+        workdir: None,
+    };
+    let mut w = RoleWorker::new(Role::Muse, rc, env);
+    server.set(200, &BUSY.replace("\"role\":\"dots\"", "\"role\":\"muse\""));
+    assert!(matches!(w.step(), Step::Ran { .. }));
+    let r = runs(&out);
+    assert_eq!(r.len(), 1, "{r:?}");
+    assert!(r[0].contains("muse_key=1"), "{}", r[0]);
+    assert!(r[0].contains("expect=1"), "저장소의 뮤즈 키가 그대로 전달: {}", r[0]);
+    assert!(r[0].contains("dots_key=0"), "닷츠 키는 전달 안 됨: {}", r[0]);
+    // 로그·상태에 MCP 키 없음
+    let log = std::fs::read_to_string(dir.join("test.log")).unwrap();
+    assert!(!log.contains(&muse_key) && !log.contains(&dots_key));
+    let state = std::fs::read_to_string(dir.join("state.json")).unwrap();
+    assert!(!state.contains(&muse_key));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn stopped(state: &StateStore) -> Option<String> {
+    state.snapshot().roles.get("dots").and_then(|r| r.stopped.clone())
+}
+
+/// 키 교체 공백: 서버가 키를 바꾼 직후 옛 키로 401을 받아도,
+/// 유예 시간 안에 새 키가 저장되면 역할을 멈추지 않고 새 키로 이어서 조회한다.
+#[test]
+fn unauthorized_waits_for_rotated_key() {
+    let server = MockServer::start();
+    let dir = temp_dir("rotate");
+    let out = dir.join("runs.txt");
+    let store = Arc::new(MemoryStore::with(Role::Dots, TEST_KEY));
+    let state = Arc::new(StateStore::load(dir.join("state.json")));
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let make = |grace: Duration| {
+        let env = WorkerEnv {
+            origin: server.origin.clone(),
+            logger: Arc::new(Logger::new(dir.join("test.log"), 5 * 1024 * 1024, false)),
+            state: state.clone(),
+            secrets: store.clone(),
+            shutdown: shutdown.clone(),
+            work_root: dir.join("work"),
+        };
+        let rc = RoleConfig {
+            enabled: true,
+            interval_seconds: None,
+            command: fake_command(&out),
+            timeout_seconds: 120,
+            stdin_prompt: false,
+            workdir: None,
+        };
+        RoleWorker::new(Role::Dots, rc, env).with_key_grace(grace)
+    };
+
+    // 1) 새 키가 들어오면 이어서 실행
+    server.set(401, r#"{"error":"key"}"#);
+    let w = make(Duration::from_secs(10));
+    let h = std::thread::spawn(move || w.run_loop());
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(stopped(&state).is_some(), "401로 일단 중지 표시");
+    let new_key = "irp_fedcba9876543210fedcba9876543210fedcba98";
+    server.set(200, IDLE);
+    store.set(Role::Dots, new_key).unwrap();
+    let mut resumed = false;
+    for _ in 0..40 {
+        std::thread::sleep(Duration::from_millis(100));
+        if server
+            .requests()
+            .iter()
+            .any(|r| r.lines().any(|l| l.eq_ignore_ascii_case(&format!("authorization: Bearer {new_key}"))))
+        {
+            resumed = true;
+            break;
+        }
+    }
+    assert!(resumed, "새 키로 다시 조회해야 함");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(stopped(&state).is_none(), "중지 표시 해제");
+    shutdown.store(true, std::sync::atomic::Ordering::SeqCst);
+    h.join().unwrap();
+
+    // 2) 키가 그대로면 유예 뒤 중지 (작업자 종료)
+    shutdown.store(false, std::sync::atomic::Ordering::SeqCst);
+    server.set(401, r#"{"error":"key"}"#);
+    let w = make(Duration::from_millis(600));
+    let t = std::time::Instant::now();
+    w.run_loop();
+    assert!(t.elapsed() < Duration::from_secs(5));
+    assert!(stopped(&state).unwrap_or_default().contains("키 확인 필요"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 로그 보호: 성공하면 결과 한 줄만, 실패하면 끝 400자만(키는 [키 삭제됨]), 에이전트 출력 전체는 남기지 않음
+#[test]
+fn agent_output_is_not_logged_in_full() {
+    let server = MockServer::start();
+    let dir = temp_dir("logguard");
+    let out = dir.join("runs.txt");
+    let mut w = worker(Role::Dots, &server.origin, &dir, &out);
+    server.set(200, BUSY);
+    assert!(matches!(w.step(), Step::Ran { .. }));
+    let log = std::fs::read_to_string(dir.join("test.log")).unwrap();
+    assert!(log.contains("결과: job #7 · 완료") && log.contains("종료 코드 0"), "{log}");
+    assert!(!log.contains("stdout:") && !log.contains("running 1 test") && !log.contains("오류 출력"), "{log}");
+
+    // 실패하는 에이전트
+    let dir2 = temp_dir("logguard2");
+    let env = WorkerEnv {
+        origin: server.origin.clone(),
+        logger: Arc::new(Logger::new(dir2.join("test.log"), 1 << 20, false)),
+        state: Arc::new(StateStore::load(dir2.join("state.json"))),
+        secrets: Arc::new(MemoryStore::with(Role::Dots, TEST_KEY)),
+        shutdown: Arc::new(AtomicBool::new(false)),
+        work_root: dir2.join("work"),
+    };
+    let mut command = fake_command(&dir2.join("runs.txt"));
+    let last = command.len() - 1;
+    command.insert(last, FAKE_FAIL.into());
+    let rc = RoleConfig { enabled: true, interval_seconds: None, command, timeout_seconds: 120, stdin_prompt: false, workdir: None };
+    let mut w2 = RoleWorker::new(Role::Dots, rc, env);
+    match w2.step() {
+        Step::Ran { outcome: Some(o), .. } => assert!(!o.success && o.exit_code == Some(3), "{o:?}"),
+        other => panic!("{other:?}"),
+    }
+    let log = std::fs::read_to_string(dir2.join("test.log")).unwrap();
+    assert!(log.contains("실패(코드 Some(3))") && log.contains("종료 코드 3"), "{log}");
+    let line = log.lines().find(|l| l.contains("오류 출력 끝부분:")).expect("오류 끝부분 한 줄");
+    let tail = line.split("오류 출력 끝부분: ").nth(1).unwrap();
+    assert!(tail.chars().count() <= 401, "{}", tail.chars().count());
+    assert!(tail.contains("[키 삭제됨]") && tail.ends_with("마지막 줄"), "{tail}");
+    assert!(!log.contains(LEAKY_KEY) && !log.contains("99998888"), "키 조각 없음");
+    assert!(!log.contains("비밀 계획서"), "작업 내용(stdout) 남기지 않음");
+    assert!(!log.contains(&"x".repeat(500)), "출력 전체를 남기지 않음");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&dir2);
+}
+
+fn polls(server: &MockServer) -> usize {
+    server.requests().iter().filter(|r| r.starts_with("GET /api/v1/dots/poll")).count()
+}
+
+fn wait_until(mut f: impl FnMut() -> bool, ms: u64) -> bool {
+    let end = std::time::Instant::now() + Duration::from_millis(ms);
+    while std::time::Instant::now() < end {
+        if f() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    f()
+}
+
+/// 협업실 명령이 작업자에 반영된다: 지금 확인 → 바로 조회, 일시 중지 → 조회 안 함, 다시 시작 → 조회, 연결 해제 → 중지
+#[test]
+fn worker_follows_remote_commands() {
+    let server = MockServer::start();
+    let dir = temp_dir("remotecmd");
+    let out = dir.join("runs.txt");
+    let control = Arc::new(Control::default());
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let state = Arc::new(StateStore::load(dir.join("state.json")));
+    let env = WorkerEnv {
+        origin: server.origin.clone(),
+        logger: Arc::new(Logger::new(dir.join("test.log"), 1 << 20, false)),
+        state: state.clone(),
+        secrets: Arc::new(MemoryStore::with(Role::Dots, TEST_KEY)),
+        shutdown: shutdown.clone(),
+        work_root: dir.join("work"),
+    };
+    let rc = RoleConfig { enabled: true, interval_seconds: None, command: fake_command(&out), timeout_seconds: 120, stdin_prompt: false, workdir: None };
+    server.set(200, IDLE); // 다음 조회는 3600초 뒤
+    let w = RoleWorker::new(Role::Dots, rc, env).with_control(control.clone());
+    let h = std::thread::spawn(move || w.run_loop());
+    assert!(wait_until(|| polls(&server) == 1, 3000));
+    assert!(control.take_report_due(), "조회 뒤 보고 예약");
+
+    // 지금 확인 → 3600초를 기다리지 않고 바로 조회
+    control.request_check(Some(&[Role::Dots]));
+    assert!(wait_until(|| polls(&server) == 2, 3000), "지금 확인");
+
+    // 일시 중지 → 지금 확인을 눌러도 조회 안 함
+    control.set_paused(None, true);
+    std::thread::sleep(Duration::from_millis(400));
+    control.request_check(None);
+    std::thread::sleep(Duration::from_millis(1000));
+    assert_eq!(polls(&server), 2, "일시 중지 중 조회 안 함");
+
+    // 다시 시작 → 한 번 조회 (두 번 아님)
+    control.set_paused(None, false);
+    control.request_check(None);
+    assert!(wait_until(|| polls(&server) == 3, 7000), "다시 시작 후 조회");
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(polls(&server), 3);
+
+    // 연결 해제 → 작업자 끝, 상태에 이유
+    control.halt(Role::Dots, "협업실에서 연결을 해제했습니다");
+    assert!(wait_until(|| h.is_finished(), 3000), "연결 해제로 종료");
+    h.join().unwrap();
+    assert_eq!(
+        state.snapshot().roles["dots"].stopped.as_deref(),
+        Some("협업실에서 연결을 해제했습니다")
+    );
+    let log = std::fs::read_to_string(dir.join("test.log")).unwrap();
+    assert!(log.contains("협업실 요청으로 일시 중지") && log.contains("협업실 요청으로 다시 시작"), "{log}");
+    assert!(runs(&out).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}

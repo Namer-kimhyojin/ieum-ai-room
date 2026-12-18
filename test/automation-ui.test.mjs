@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
+import { runInContext, runInNewContext } from 'node:vm';
 
 const read = (path) => readFileSync(path, 'utf8');
 const src = [
@@ -138,6 +138,9 @@ async function board(current = 'owner', integrated = false) {
       if (path === '/role-api/check') return Response.json({ status: 'approved' });
       if (path === '/role-api/rpc')
         return Response.json({ result: { content: [{ text: JSON.stringify(state) }] } });
+      // 서버 자동 실행·연결된 PC 목록은 별도 테스트(automation-ways-ui)에서 확인한다.
+      if (path === '/api/autorun') return Response.json(fixture.autorun ?? { roles: {} });
+      if (path === '/api/devices') return Response.json({ devices: fixture.devices ?? [] });
       const body = JSON.parse(options.body);
       calls.push(body);
       if (path === '/api/monitor') {
@@ -210,7 +213,7 @@ test('old owner addresses share one operations tab with per-role settings and no
   const b = await board('owner', true);
   assert.match(b.node('#root').innerHTML, /class="nav active" data-action="operations"/);
   assert.doesNotMatch(b.node('#root').innerHTML, /class="nav[^"]*" data-action="(automation|live|agents)"/);
-  assert.match(b.html(), /피클 설정·기록/);
+  assert.match(b.html(), /피클 세부 설정·기록/);
   assert.match(b.html(), /정기 통합 조회 · 보조 일정/);
   assert.doesNotMatch(b.html(), /자동 협업 검증|담당 추천 비교|모두 적용/);
   assert.deepEqual(b.calls, [{ action: 'overview' }]);
@@ -309,21 +312,6 @@ test('recent manual observations cannot fill missing scheduled windows or be rep
   assert.equal(b.html(), latest);
 });
 
-test('오류 점검은 지연, 등록 대기와 전달 실패 이력을 분리한다',async()=>{
-  const b = await board('owner',true);
-  b.extra = {
-    rest:[{role:'pickle',revision:'local',last_poll:clock-700,last_ready:0}],
-    preferred:{duet:{ready:true,connected:true,enabled:true,failed:2,last_attempt:clock-30},
-      dots:{ready:true,account:{active:0,failed:0},attempts:[]}},
-  };
-  await b.route('#operations-errors');
-  assert.match(b.html(),/피클 · REST 조회 지연/);
-  assert.match(b.html(),/설정·확인 대기[\s\S]*닷츠 · 이벤트 구독 대기/);
-  assert.match(b.html(),/전달 실패 이력[\s\S]*듀엣 · 전달 실패 기록 2건/);
-  assert.doesNotMatch(b.html(),/닷츠 · 최근 구독 등록 실패/);
-  assert.ok(b.calls.every(a=>a.action==='overview'));
-});
-
 test('운영 카드에서 무기한 구독과 기한이 있는 구독 및 갱신 실패를 구분한다',async()=>{
   const b=await board('owner',true);
   const dots={ready:true,account:{active:2,non_expiring:1,next_expiry:clock+3600},attempts:[]};
@@ -348,3 +336,590 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     }
   }
 });
+
+// ---- 1.12.0 · 비서별 자동 실행 방식 선택(기본: PC 없이 동작, PC 연결 도구는 선택 사항), 서버 자동 실행·연결된 PC,
+// 자동 실행 테스트 주기, 브라우저 확인 번호 직접 입력, 키 복사 후 클립보드 정리, 안내 페이지 핵심 문구 ----
+{
+  const src = [
+    'const GUIDE=' + read('shared/guide.json') + ',PROMPTS=' + read('ui/prompts.json') + ';',
+    'const liveHub = { reset() {}, page: () => "", enter() {}, dotsControls: () => "<p>닷츠 앱 연결 구독</p>", guidanceControls: () => "" }; const autonomy = { panel: () => "", enter() {}, reset() {}, duetControls: () => "<p>듀엣 루틴</p>" };',
+    read('ui/automation.js'),
+    read('ui/connection-check.js'),
+    read('ui/app.js'),
+  ].join('\n;\n');
+  const clock = 100_000;
+  const hexId = (c) => c.repeat(32);
+
+  function autorunFixture() {
+    return {
+      roles: {
+        pickle: { mode: 'app_poll', available: false, enabled: true, last_run: clock - 300, next_run: clock + 300, late: false, interval_seconds: 300, note: '앱 예약이 조회합니다', log: [{ at: clock - 300, outcome: 'ok', detail: '대기 없음' }] },
+        duet: { mode: 'routine', available: true, enabled: true, last_run: clock - 600, next_run: clock + 300, note: '', log: [{ at: clock - 600, outcome: 'ok', detail: '처리 1건' }, { at: clock - 900, outcome: 'error', detail: 'HTTP 401 <x>' }] },
+        muse: { mode: 'app_poll', available: false, enabled: false, last_run: null, next_run: null, late: false, interval_seconds: 300, note: '뮤즈 앱의 조회 기록이 아직 없습니다.', log: [] },
+        dots: { mode: 'app_poll', available: true, enabled: false, last_run: clock - 60, next_run: clock + 3540, late: false, interval_seconds: 3600, model: '@cf/x/model', events: { ready: true, active: 0 }, note: '닷츠 앱이 1시간마다 직접 조회합니다. 클라우드 실행을 켜면 PC 없이 서버가 처리합니다.', log: [] },
+      },
+    };
+  }
+  function deviceFixture() {
+    const runs = Array.from({ length: 12 }, (_, i) => ({ role: i % 2 ? 'dots' : 'duet', at: new Date((clock - i * 60) * 1000).toISOString(), outcome: ['ok', 'error', 'timeout', 'skipped'][i % 4], seconds: 10 + i }));
+    return [
+      { device: hexId('a'), host: 'DESKTOP-<A>', version: '0.3.0', roles: ['duet', 'dots'], cli: { duet: 'claude', dots: 'codex' }, paused: false, last_seen: clock - 60, country: 'KR', runs, pending: [] },
+      { device: hexId('b'), host: '', version: '0.2.9', roles: ['muse'], cli: { muse: 'gemini' }, paused: true, last_seen: clock - 120, country: 'US', runs: [], pending: [{ id: 'c1', type: 'resume' }] },
+      { device: hexId('c'), host: 'OLD-PC', version: '0.2.0', roles: ['pickle'], cli: { pickle: 'gemini' }, paused: false, last_seen: clock - 1000, country: null, runs: [], pending: [] },
+    ];
+  }
+
+  async function room({ path = '/room#operations', devices = deviceFixture(), autorun = autorunFixture(), cloud = false, agents: extraAgents, extra = {}, reach = null, items = [], overview = true } = {}) {
+    const agents = ['pickle', 'duet', 'muse', 'dots'].map((role) => ({
+      role, connected: false,
+      monitor: { interval_minutes: 0, external_confirmed: false, next_check: null, overdue: false, last_check: null, configured_at: null, prompt: '' },
+      activity: { last_integrated: null, last_job: null, last_debate: null, cadence: { total: 0, matched: 0, started_at: clock }, history: [] },
+      ...(extraAgents?.[role] || {}),
+    }));
+    const rest = ['pickle', 'muse', 'dots', 'duet'].map((role) => ({
+      role, url: 'https://example.test/api/v1/' + role + '/poll', prompt: '', polls: 0, revision: role === 'dots' ? 'r1' : null,
+      issued_at: null, last_test: null, last_poll: role === 'dots' ? clock - 60 : null, previous_poll: null, last_ready: null,
+      native: { last_poll: null, previous_poll: null, last_test: null, polls: 0, last_ready: null }, connect_ready: true,
+    }));
+    const state = { role: 'owner', jobs: [], agents, compose_workspace: 'a' };
+    const calls = [], nodes = new Map(), toasts = [], handlers = {}, timers = [];
+    const node = (id) => {
+      if (!nodes.has(id))
+        nodes.set(id, {
+          innerHTML: '', outerHTML: '', dataset: {}, open: false, hidden: true, value: '',
+          addEventListener() {}, removeAttribute() {}, setAttribute() {}, focus() {}, scrollIntoView() {},
+          showModal() { this.open = true; }, close() { this.open = false; },
+        });
+      return nodes.get(id);
+    };
+    const clip = { text: '', denied: false };
+    const f = { calls, node, toasts, timers, clip, devices, autorun, probe: { now: clock, ready: true, at: clock - 4000 }, refuse: null, replaced: [] };
+    const ctx = {
+      crypto, URL, URLSearchParams, Response,
+      location: new URL(path, 'https://example.test'),
+      navigator: {
+        clipboard: {
+          async writeText(t) { clip.text = t; },
+          async readText() { if (clip.denied) throw Error('denied'); return clip.text; },
+        },
+      },
+      document: {
+        querySelector: (s) => (s.includes(':focus') ? null : node(s)),
+        querySelectorAll: () => [],
+        addEventListener(k, fn) { handlers[k] = fn; },
+      },
+      window: { addEventListener() {} },
+      history: { replaceState(_, __, url) { f.replaced.push(url); ctx.location = new URL(url, ctx.location); } },
+      setInterval() {}, clearTimeout() {},
+      setTimeout(fn, ms) { timers.push({ fn, ms }); return timers.length; },
+      fetch: async (url, options) => {
+        // 외부 OAuth 주소 도달 확인(백그라운드). 예: 비공개 사이트 로그인 화면 → 401 HTML
+        if (String(url).includes('/.well-known/oauth-protected-resource'))
+          return reach === 'blocked' ? new Response('<html>Sign in</html>', { status: 401, headers: { 'content-type': 'text/html' } })
+            : Response.json({}, { status: 404 });
+        if (url === '/api/state') return Response.json(state);
+        const body = JSON.parse(options.body);
+        calls.push({ path: url, ...body });
+        if (url === '/api/automation' && body.action === 'route_probe') return Response.json(f.probe);
+        // overview=false: 자동 실행 개요 조회 실패(연결 목록만 있음)
+        if (url === '/api/automation' && !overview) return Response.json({ error: '일시 오류' }, { status: 503 });
+        if (url === '/api/automation')
+          return Response.json({ agents, now: clock, items, rest, dots_cloud: { enabled: cloud, available: true, models: ['@cf/x/model'], model: '@cf/x/model', runs: 0, last_check: cloud ? clock - 30 : null }, ...extra });
+        if (url === '/api/autorun') return Response.json(f.autorun);
+        if (url === '/api/devices') return Response.json({ devices: f.devices });
+        if (f.refuse?.[url]) return Response.json({ error: f.refuse[url] }, { status: 409 });
+        if (['/api/autorunset', '/api/autorunnow', '/api/devicecommand', '/api/devicedelete', '/api/approve', '/api/deny'].includes(url))
+          return Response.json({ ok: true, id: 'cmd1' });
+        if (url === '/api/connections') return Response.json({ agents });
+        throw Error('unexpected ' + url);
+      },
+    };
+    await runInNewContext(src, ctx);
+    ctx.toast = (text) => toasts.push(text);
+    f.ctx = ctx;
+    f.html = () => node('#automation').outerHTML || node('#root').innerHTML;
+    f.click = (value, extra = {}) => ctx.click({ dataset: { action: 'automation-op', value, ...extra }, setAttribute() {} });
+    f.input = (id, ac, value, extra = {}) => {
+      const el = node(id);
+      el.dataset = { ac, ...extra };
+      el.closest = () => true;
+      if (typeof value === 'boolean') el.checked = value;
+      else el.value = value;
+      handlers.input({ target: el });
+    };
+    f.settle = () => new Promise((r) => setImmediate(r));
+    return f;
+  }
+
+  test('방식 선택 · ① 앱 기본 방식(추천, 펼침) → ② 서버 자동 실행 → ③ PC 연결 도구(선택, 맨 뒤, 접힘)', async () => {
+    const f = await room();
+    const html = f.html();
+    assert.ok(html.includes('기본은 PC 없이 동작합니다. PC 연결 도구는 편의를 위한 선택 사항입니다.'));
+    const ways = [...html.matchAll(/<details class="ops-way" data-way="(\w+)"[^>]*?( open)?>/g)].map((m) => [m[1], !!m[2]]);
+    assert.deepEqual(ways.map(([id]) => id), ['app', 'server', 'pc'], 'PC 연결 도구가 첫 번째면 안 됨');
+    assert.deepEqual(ways.find(([id]) => id === 'app'), ['app', true]);
+    assert.deepEqual(ways.find(([id]) => id === 'pc'), ['pc', false], 'PC 연결 도구는 기본 접힘');
+    assert.match(html, /id="ops-way-app"[\s\S]*?추천 · PC 불필요/);
+    assert.match(html, /id="ops-way-server"[\s\S]*?>PC 불필요</);
+    assert.match(html, /id="ops-way-pc"[\s\S]*?선택 · PC 필요/);
+    // PC 연결 도구 안에: 설치 한 줄·실행 파일, 코드 입력 상자(하나), 연결된 PC 목록.
+    const pc = html.slice(html.indexOf('id="ops-way-pc"'));
+    assert.ok(pc.includes('irm https://example.test/connect.ps1 | iex'));
+    assert.ok(pc.includes('href="/downloads/ieum-connect.exe"'));
+    assert.equal(html.match(/data-ac="paircode"/g).length, 1);
+    assert.ok(pc.includes('data-ac="paircode"') && pc.includes('id="ac-devices"'));
+    // 비서 카드·세부 설정이 PC 영역보다 앞에 있다.
+    assert.ok(html.indexOf('id="ac-agents"') < html.indexOf('id="ops-ways"'));
+    // 아무것도 연결 안 된 역할: 단계 카드도 앱 기본 방식을 먼저 안내한다(PC 연결 도구 아님).
+    const bare = (await room({ devices: [] })).html();
+    // 피클 앱 예약은 1회·매일·매주·매월만 된다 → 앱 기본 방식은 매일.
+    assert.match(bare, /피클<\/h3>[\s\S]*?REST API 폴링 · 매일 · 피클 앱 예약/);
+    assert.doesNotMatch(bare.slice(0, bare.indexOf('id="ops-ways"')), /PC 연결 도구 · /);
+  });
+
+  test('방식 선택 · 역할 세부 설정도 앱 기본 방식이 먼저이고 PC 연결 도구는 사용 중이어도 저절로 펼치지 않는다', async () => {
+    const f = await room();
+    await f.click('toggle', { role: 'dots' });
+    const html = f.html();
+    const detail = html.slice(html.indexOf('id="ac-detail-dots"'));
+    const choices = [...detail.matchAll(/<details class="ops-choice[^"]*" role="listitem" data-panel="ops-choice-dots-(\w+)" data-way="\w+" ?(open)?>/g)].map((m) => [m[1], !!m[2]]);
+    assert.deepEqual(choices.map(([id]) => id), ['app', 'cloud', 'pc']);
+    assert.equal(choices.find(([id]) => id === 'pc')[1], false);
+    assert.equal(choices[0][1], true);
+  });
+
+  test('서버 자동 실행 · 역할별 방식·켜기·지금 실행·최근/다음·기록, autorunset·autorunnow 호출과 409 이유', async () => {
+    const f = await room();
+    let html = f.html();
+    // 예: "듀엣 · Claude 루틴 · 켜짐 · 최근 10:05 처리 1건 · 다음 예상 10:10"
+    assert.match(html, /듀엣 · Claude 루틴 · 켜짐 · 최근 [^<·]+ 처리 1건 · 다음 예상 [^<·]+</);
+    assert.match(html, /피클 · 앱 예약 조회 · 앱이 조회 중 · 최근 [^<·]+ 대기 없음 · 다음 예상 [^<·]+</);
+    assert.ok(html.includes('뮤즈 · 앱 예약 조회 · 조회 기록 없음 · 실행 기록 없음'));
+    // 닷츠: ChatGPT가 조회 중이면 '꺼짐'이 아니다. 스위치·버튼은 클라우드 실행이라고 밝힌다.
+    assert.match(html, /닷츠 · 앱 예약 조회 · 앱이 조회 중 · 클라우드 실행 꺼짐 · 최근 [^<·]+ · 다음 예상 [^<·]+</);
+    assert.match(html, /aria-label="닷츠 클라우드 실행 켜기">클라우드 실행 켜기<\/label>/);
+    assert.match(html, /data-value="autorun-now" data-role="dots" aria-label="닷츠 클라우드로 지금 실행"/);
+    assert.doesNotMatch(html, /닷츠 · 앱 예약 조회 · 꺼짐/);
+    assert.match(html, /id="ac-autorun-row-duet"[\s\S]*?data-value="autorun-now" data-role="duet"/);
+    assert.doesNotMatch(html, /data-value="autorun-now" data-role="pickle"/);
+    assert.match(html, /<input type="checkbox" role="switch" id="ac-autorun-duet" data-ac="autorun" data-role="duet" checked\s+aria-label="듀엣 Claude 루틴 켜기">/);
+    assert.match(html, /id="ac-autorun-dots" data-ac="autorun" data-role="dots"\s+aria-label/);
+    assert.doesNotMatch(html, /id="ac-autorun-muse"/);
+    assert.match(html, /최근 기록 2건[\s\S]*?HTTP 401 &lt;x&gt;/);
+    f.input('#ac-autorun-dots', 'autorun', true, { role: 'dots' });
+    await f.settle();
+    await f.settle();
+    assert.deepEqual(f.calls.find((c) => c.path === '/api/autorunset'), { path: '/api/autorunset', role: 'dots', enabled: true });
+    await f.click('autorun-now', { role: 'duet' });
+    assert.deepEqual(f.calls.find((c) => c.path === '/api/autorunnow'), { path: '/api/autorunnow', role: 'duet' });
+    f.refuse = { '/api/autorunnow': '피클은 앱 예약으로 실행합니다. 앱에서 실행하세요.' };
+    await f.click('autorun-now', { role: 'dots' });
+    assert.equal(f.toasts.at(-1), '피클은 앱 예약으로 실행합니다. 앱에서 실행하세요.');
+    // 서버가 아직 autorun을 모르면(404) 안내와 기존 닷츠 클라우드 카드로 대신한다.
+    f.autorun = null;
+    await f.click('refresh');
+    html = f.html();
+    assert.match(html, /서버 자동 실행 상태를 불러오지 못했습니다/);
+  });
+
+  test('연결된 PC · 이름(확인 안 됨)·역할·CLI·버전·국가·상태·명령·최근 실행 10건, 명령은 다음 확인 때 적용', async () => {
+    const f = await room();
+    const html = f.html();
+    const card = (c) => html.slice(html.indexOf('id="ac-device-' + hexId(c) + '"')).split('</article>')[0];
+    const a = card('a'), b = card('b'), c = card('c');
+    assert.match(a, /<b>DESKTOP-&lt;A&gt;<\/b> <small class="ops-pair-unverified">\(PC가 밝힌 이름 · 확인 안 됨\)<\/small>/);
+    assert.match(a, /듀엣 claude · 닷츠 codex/);
+    assert.match(a, /0\.3\.0/);
+    assert.match(a, /한국/);
+    assert.match(a, /실행 중/);
+    assert.match(a, /data-type="pause"/);
+    assert.equal((a.match(/<tr>\s*<td>/g) || []).length, 10, '최근 실행은 10건까지');
+    assert.match(a, /<td>듀엣<\/td><td>완료<\/td><td>10초<\/td>/);
+    assert.match(b, /이름 없는 PC/);
+    assert.match(b, /일시 중지/);
+    assert.match(b, /data-type="resume"/);
+    assert.match(b, /대기 명령 · 다시 시작 · 다음 확인 때 적용됩니다\(1~5분\)/);
+    assert.match(c, /연락 없음 15분\+/);
+    for (const t of ['check_now', 'disconnect', 'delete']) assert.match(a, new RegExp('data-type="' + t + '"'));
+    // 지금 확인 → devicecommand, 안내 토스트.
+    await f.click('device-cmd', { device: hexId('a'), type: 'check_now' });
+    assert.deepEqual(f.calls.find((x) => x.path === '/api/devicecommand'), { path: '/api/devicecommand', device: hexId('a'), type: 'check_now' });
+    assert.match(f.toasts.at(-1), /다음 확인 때 적용됩니다\(1~5분\)/);
+    // 연결 해제는 확인 창을 거친다(서버에서 재확인). 확인 전에는 보내지 않는다.
+    const before = f.calls.filter((x) => x.path === '/api/devicecommand').length;
+    await f.click('device-ask', { device: hexId('a'), type: 'disconnect' });
+    assert.equal(f.calls.filter((x) => x.path === '/api/devicecommand').length, before);
+    assert.match(f.node('#modal').innerHTML, /10분 안에 PC 응답이 없으면 서버가 해당 역할의 REST 조회 키를 폐기합니다/);
+    await f.click('device-confirm');
+    assert.deepEqual(f.calls.filter((x) => x.path === '/api/devicecommand').at(-1), { path: '/api/devicecommand', device: hexId('a'), type: 'disconnect' });
+    await f.click('device-ask', { device: hexId('c'), type: 'delete' });
+    await f.click('device-confirm');
+    assert.deepEqual(f.calls.find((x) => x.path === '/api/devicedelete'), { path: '/api/devicedelete', device: hexId('c') });
+    // 목록에 없는 기기·잘못된 명령은 보내지 않는다.
+    const n = f.calls.length;
+    await f.click('device-cmd', { device: hexId('d'), type: 'check_now' });
+    await f.click('device-cmd', { device: hexId('a'), type: 'shell' });
+    assert.equal(f.calls.length, n);
+  });
+
+  test('직접 설정 · CLI 설치·로그인·MCP 등록·시험 명령이 PC 도구(daemon)의 실제 명령과 같다', async () => {
+    const f = await room();
+    const html = f.html();
+    // 역할별 기본 CLI(듀엣 claude · 닷츠 codex · 피클·뮤즈 gemini)와 같은 명령.
+    assert.ok(html.includes('npm install -g @openai/codex'));
+    assert.ok(html.includes('npm install -g @anthropic-ai/claude-code'));
+    assert.ok(html.includes('npm install -g @google/gemini-cli'));
+    assert.ok(html.includes('codex login'));
+    assert.ok(html.includes('claude auth login'));
+    assert.ok(html.includes('codex mcp add ieum_dots --url https://example.test/bridge --bearer-token-env-var IEUM_DOTS_MCP_KEY'));
+    assert.ok(html.includes("claude mcp add --transport http --scope user ieum-duet https://example.test/bridge --header &#39;Authorization: Bearer ${IEUM_DUET_MCP_KEY}&#39;") ||
+      html.includes("claude mcp add --transport http --scope user ieum-duet https://example.test/bridge --header 'Authorization: Bearer ${IEUM_DUET_MCP_KEY}'"));
+    assert.ok(html.includes('ieum-connect check dots'));
+    assert.match(html, /data-target="ac-cli-dots-install"/);
+    // CLI를 바꾸면 그 역할 명령이 바뀐다.
+    f.input('#clipick-dots', 'clipick', 'claude', { role: 'dots' });
+    assert.ok(f.html().includes('claude mcp add --transport http --scope user ieum-dots'));
+  });
+
+  test('자동 실행 테스트 · 닷츠 대화상자의 제목·배지·안내가 실제 방식의 같은 주기를 말한다', async () => {
+    const label = async (opts) => {
+      const f = await room(opts);
+      await f.click('probe-tracking', { role: 'dots' });
+      await f.settle();
+      return f.node('#route-probe').innerHTML;
+    };
+    // ChatGPT 예약(이음 앱 연결 조회, PC 없음) → 1시간.
+    let html = await label({ devices: [] });
+    assert.match(html, /<strong>ChatGPT 예약 · 1시간 · 이음 앱 연결 조회<\/strong>/);
+    assert.match(html, /다음 1시간 조회 대기/);
+    assert.doesNotMatch(html, /5분/);
+    // 클라우드 실행을 켜면 → 5분.
+    html = await label({ devices: [], cloud: true, autorun: { roles: { dots: { mode: 'cloud', enabled: true, available: true, log: [] } } } });
+    assert.match(html, /<strong>클라우드 실행 · 5분<\/strong>/);
+    assert.doesNotMatch(html, /1시간/);
+    // PC 연결 도구가 닷츠를 조회하면 → 서버 권장 주기(닷츠 1시간).
+    html = await label();
+    assert.match(html, /<strong>PC 연결 도구 · 1시간<\/strong>/);
+    assert.match(html, /다음 1시간 조회 대기/);
+    // 피클 앱 예약은 매일(5분 간격 예약 불가).
+    const f = await room({ devices: [] });
+    await f.click('probe-tracking', { role: 'pickle' });
+    await f.settle();
+    const pickle = f.node('#route-probe').innerHTML;
+    assert.match(pickle, /<strong>REST API 폴링 · 매일 · 피클 앱 예약<\/strong>/);
+    assert.match(pickle, /다음 하루 조회 대기/);
+    assert.match(pickle, /피클이 매일 이음에 스스로 확인하러 오는지 봅니다/);
+  });
+
+  test('자동 실행 테스트 창 · 상태 한 줄, 진행 막대, 3단계, 빨리 확인하는 방법을 보여 준다', async () => {
+    const f = await room({ devices: [] });
+    await f.click('probe-tracking', { role: 'dots' });
+    await f.settle();
+    let html = f.node('#route-probe').innerHTML;
+    assert.match(html, /class="pr-status pr-wait"[\s\S]*?기다리는 중/);
+    assert.match(html, /<progress class="pr-bar"/);
+    assert.doesNotMatch(html, /style="/);
+    assert.match(html, /시험 시작[\s\S]*?닷츠가 확인하러 옴[\s\S]*?이음에 기록됨/);
+    assert.match(html, /빨리 확인하려면 ChatGPT 예약 작업을 지금 한 번 실행하세요/);
+    assert.match(html, /지금 다시 확인/);
+    // 기록이 도착하면 성공 표시와 단계 완료.
+    f.probe = { now: clock + 120, ready: true, at: clock + 60 };
+    await f.click('probe-read', { role: 'dots' });
+    await f.settle();
+    html = f.node('#route-probe').innerHTML;
+    assert.match(html, /class="pr-status pr-ok"[\s\S]*?됐습니다/);
+    assert.doesNotMatch(html, /<progress class="pr-bar"/);
+    assert.equal((html.match(/class="pr-done"/g) || []).length, 3);
+    // 설정이 안 되어 있으면 단계 없이 설정 안내만.
+    f.probe = { now: clock, ready: false };
+    await f.click('probe-tracking', { role: 'dots' });
+    await f.settle();
+    html = f.node('#route-probe').innerHTML;
+    assert.match(html, /pr-setup[\s\S]*?먼저 연결 설정이 필요합니다/);
+    assert.doesNotMatch(html, /pr-steps/);
+  });
+
+  test('브라우저 연결 승인 · 서버는 번호를 보내지 않고 소유자가 비서 화면의 6자리를 직접 입력한다', async () => {
+    const pair = { ticket: 't1', until: clock + 900, waiting: true };
+    const f = await room({ agents: { pickle: { pair } } });
+    await f.click('toggle', { role: 'pickle' });
+    const html = f.html();
+    assert.match(html, /<input id="pair-mark-pickle" class="pair-mark-input" data-ac="pairmark" inputmode="numeric" pattern="\[0-9\]\{6\}" maxlength="6"/);
+    assert.match(html, /비서 화면의 6자리 확인 번호/);
+    assert.match(html, /메시지로 받은 번호는 입력하지 마세요/);
+    // 번호 없이 승인하면 막는다.
+    await assert.rejects(f.ctx.click({ dataset: { action: 'review', value: 'pickle', ticket: 't1' } }), /6자리 확인 번호/);
+    f.node('#pair-mark-pickle').value = '48 29 15';
+    await f.ctx.click({ dataset: { action: 'review', value: 'pickle', ticket: 't1' } });
+    assert.match(f.node('#modal').innerHTML, /data-mark="482915"/);
+    await f.ctx.click({ dataset: { action: 'approve', value: 'pickle', ticket: 't1', mark: '482915' } });
+    assert.deepEqual(f.calls.find((c) => c.path === '/api/approve'), { path: '/api/approve', role: 'pickle', ticket: 't1', mark: '482915' });
+    // 거절에는 번호를 보내지 않는다.
+    await f.ctx.click({ dataset: { action: 'deny', value: 'pickle', ticket: 't1' } });
+    assert.deepEqual(f.calls.find((c) => c.path === '/api/deny'), { path: '/api/deny', role: 'pickle', ticket: 't1' });
+    // 이전 서버가 번호(mark)를 보내도 화면에는 표시하지 않고 입력 칸만 보여 준다.
+    const old = await room({ agents: { pickle: { pair: { ticket: 't2', until: clock + 900, mark: '731846' } } } });
+    await old.click('toggle', { role: 'pickle' });
+    assert.match(old.html(), /id="pair-mark-pickle"/);
+    assert.doesNotMatch(old.html(), /731846/);
+  });
+
+  test('닷츠 미설정 줄은 미설정을 한 번만 말한다', async () => {
+    const autorun = autorunFixture();
+    autorun.roles.dots = { mode: 'none', available: true, enabled: false, last_run: null, next_run: null, late: false, note: '클라우드 실행을 켜면 PC 없이 서버가 닷츠 요청을 처리합니다.', log: [] };
+    const html = (await room({ autorun })).html();
+    assert.ok(html.includes('닷츠 · 미설정 · 클라우드 실행 꺼짐 · 실행 기록 없음'));
+    assert.doesNotMatch(html, /미설정 · 미설정/);
+  });
+
+  // 단계 카드 '② 자동 실행'은 실제로 도는 방식(cadence)의 기록으로 배지·안내를 만든다.
+  const stepTwo = (html, k) => {
+    const card = html.slice(html.indexOf('id="ac-agent-' + k + '"')).split('</article>')[0];
+    return { card, badge: /<b>자동 실행<\/b><span class="ac-badge ([^"]*)">([^<]*)</.exec(card) };
+  };
+  test('단계 카드 · 닷츠 클라우드 실행이면 REST 키 배지·ChatGPT 1시간 안내 대신 클라우드 기록을 보여 준다', async () => {
+    const autorun = autorunFixture();
+    autorun.roles.dots = { ...autorun.roles.dots, mode: 'cloud', enabled: true, last_run: clock - 30 };
+    const html = (await room({ devices: [], cloud: true, autorun })).html();
+    const { card, badge } = stepTwo(html, 'dots');
+    assert.match(card, /클라우드 실행 · 5분/);
+    assert.equal(badge[1], 'ac-good');
+    assert.match(badge[2], /^클라우드 확인 /);
+    assert.doesNotMatch(card, /키 미발급|전용 조회 키로 1시간마다/);
+  });
+  test('단계 카드 · 닷츠를 PC 도구가 돌리면 PC 상태를, 듀엣 ① 앱 기본 방식은 PC가 아닌 루틴 상태를 보여 준다', async () => {
+    const extra = { preferred: { duet: { ready: true, connected: false } } };
+    const f = await room({ extra });
+    const html = f.html();
+    const { badge } = stepTwo(html, 'dots');
+    assert.equal(badge[2], 'PC 조회 중');
+    assert.match(stepTwo(html, 'dots').card, /PC 연결 도구 · 1시간 · 최근 보고 /);
+    // 듀엣도 PC(기기 a)가 돌리지만 ① 앱 기본 방식 줄은 루틴 상태(미등록)를 그대로 보여 준다.
+    const way = html.slice(html.indexOf('id="ac-way-duet"')).split('</li>')[0];
+    assert.match(way, /API 트리거 미등록/);
+    assert.match(way, /지금은 PC 연결 도구 · 5분/);
+    assert.doesNotMatch(html, /PC 연결 도구 조회 확인/);
+  });
+  test('승인 대기 · 서버가 mark만 보내도 비서 카드에 승인 요청을 표시한다(app.js와 같은 판정)', async () => {
+    const f = await room({ agents: { pickle: { pair: { ticket: 't3', until: clock + 900, mark: '731846' } } } });
+    const card = f.html().slice(f.html().indexOf('id="ac-agent-pickle"')).split('</article>')[0];
+    assert.match(card, /브라우저 승인 요청 · 비서 화면의 6자리 번호 입력/);
+    assert.doesNotMatch(card, /731846/);
+  });
+  test('PC 연결 도구 설정 예시 · interval_seconds를 넣지 않아 서버 권장 주기(닷츠 1시간)를 따른다', async () => {
+    const f = await room();
+    const toml = f.html().match(/id="ac-connector-dots-toml">([^<]*)</)[1];
+    assert.doesNotMatch(toml, /^interval_seconds/m);
+    assert.match(toml, /# interval_seconds 생략 = 서버 권장\(1시간\)/);
+  });
+
+  test('키 복사 · 60초 뒤 클립보드가 복사한 값 그대로일 때만 비운다', async () => {
+    const f = await room();
+    f.node('#bridge-key').value = 'ieum_SECRET';
+    await f.ctx.click({ dataset: { action: 'copykey' }, set textContent(v) {} });
+    assert.equal(f.clip.text, 'ieum_SECRET');
+    assert.equal(f.toasts.at(-1), '복사했습니다. 60초 뒤 클립보드에서 지웁니다.');
+    const wipe = f.timers.filter((t) => t.ms === 60000).at(-1);
+    assert.ok(wipe, '60초 타이머');
+    await wipe.fn();
+    assert.equal(f.clip.text, '');
+    // 그 사이 다른 내용을 복사했으면 건드리지 않는다.
+    f.ctx.scheduleClipboardWipe('irp_KEY');
+    f.clip.text = '다른 메모';
+    await f.timers.at(-1).fn();
+    assert.equal(f.clip.text, '다른 메모');
+    // 읽기가 막히면(권한 거부) 건드리지 않는다.
+    f.ctx.scheduleClipboardWipe('다른 메모');
+    f.clip.denied = true;
+    await f.timers.at(-1).fn();
+    assert.equal(f.clip.text, '다른 메모');
+    // 일회용 로그인 코드 복사도 같은 정리를 쓴다.
+    f.clip.denied = false;
+    f.node('#onecode').textContent = 'CODE-1';
+    await f.ctx.click({ dataset: { action: 'copy', target: 'onecode' }, set textContent(v) {} });
+    assert.equal(f.timers.at(-1).ms, 60000);
+  });
+
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.12.0', async () => {
+    const f = await room({ path: '/guide' });
+    const html = f.node('#root').innerHTML;
+    const version = JSON.parse(read('package.json')).version;
+    assert.equal(version, '1.12.0');
+    assert.equal(JSON.parse(read('shared/guide.json')).version, version);
+    assert.ok(html.includes('버전 ' + version));
+    for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
+    // 설치 두 가지.
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?ieum-install-cf[\s\S]*?v1\.12\.0[\s\S]*?ChatGPT Sites에 설치[\s\S]*?ieum-install/);
+    assert.match(html, /패스키/);
+    // 비서별 자동 실행: 앱 기본 방식 → 서버 자동 실행 → PC 연결 도구(선택).
+    const schedule = html.slice(html.indexOf('id="schedule"'));
+    assert.ok(schedule.indexOf('① 앱 기본 방식') < schedule.indexOf('② 서버 자동 실행'));
+    assert.ok(schedule.indexOf('② 서버 자동 실행') < schedule.indexOf('③ PC 연결 도구'));
+    assert.ok(html.includes('기본은 PC 없이 동작합니다. PC 연결 도구는 편의를 위한 선택 사항입니다.'));
+    assert.match(html, /PC 연결 도구 \(ieum-connect\) · 선택 사항/);
+    for (const t of ['한 줄 설치', '설정 마법사', '트레이', '코드 하나로 여러 비서', 'CLI 설치·로그인', '웹에서 원격 관리', '로그 보호']) assert.ok(html.includes(t), t);
+    for (const t of ['지문 재확인', '14일', '90일', '모든 기기 로그아웃', '보안 화면', '모두 끊기', '메시지로 받은 코드는 입력하지 마세요', '60일']) assert.ok(html.includes(t), t);
+    // 예전 문구는 현재 구성으로 바뀌었다.
+    for (const old of ['내 계정에 독립된 이음 설치하기', '이 협업실에서 사용할 스킬', '역할별 스킬 받기 · 선택 사항', '비공개 사이트에서는 외부 앱의 접속이 제한될 수 있습니다'])
+      assert.doesNotMatch(html, new RegExp(old));
+    // 운영 주소나 개인 정보를 쓰지 않는다.
+    assert.doesNotMatch(html + read('shared/guide.json'), /ieum\.[a-z0-9][a-z0-9-]*\.workers\.dev/);
+  });
+
+  // ---- 협업 운영 통폐합: 5탭 → 3탭 + 운영 설정 대화상자, '조치 필요' 띠, OAuth 점검 버튼 제거 ----
+  const issueIds = (html) => [...html.matchAll(/data-issue="([^"]+)"/g)].map((m) => m[1]);
+  const band = (html) => {
+    const at = html.indexOf('id="ops-issues"');
+    return at < 0 ? '' : html.slice(html.lastIndexOf('<', at), html.indexOf(html.includes('<details class="ops-issues') ? '</details>' : '</section>', at));
+  };
+  const cardsOf = (html) => html.slice(html.indexOf('class="ops-agent-grid"'), html.indexOf('id="ac-detail-'));
+
+  test('협업 운영 · 탭 3개(연결·자동 실행 → 활동·보고서 → 맞춤 지침)와 운영 설정 버튼, OAuth 연결 점검 버튼 없음', async () => {
+    const f = await room();
+    const root = f.node('#root').innerHTML;
+    const tabs = [...root.matchAll(/<nav class="ops-nav"[\s\S]*?<\/nav>/g)][0][0];
+    assert.deepEqual([...tabs.matchAll(/href="([^"]+)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]]),
+      [['#operations', '연결·자동 실행'], ['#operations-activity', '활동·보고서'], ['#operations-skills', '맞춤 지침']]);
+    assert.doesNotMatch(root, /오류 점검|운영 설정·보고서|OAuth 연결 점검|data-action="connectioncheck"|id="ops-count"|\/ 4 연결 확인/);
+    assert.match(root, /<small id="ops-policy">[^<]+<\/small>[\s\S]*?data-action="opssettings"[^>]*>[\s\S]*?운영 설정/);
+    // 브라우저 로그인 코드는 ① 이음 연결 고급 안으로 옮겼다.
+    assert.doesNotMatch(root, /data-panel="manual"/);
+    await f.click('toggle', { role: 'pickle' });
+    assert.match(f.html(), /id="ops-connection-pickle"[\s\S]*?다른 연결 방식 \(고급\)[\s\S]*?브라우저 로그인 코드[\s\S]*?data-action="invite"/);
+    assert.match(f.html(), /data-sec="open"[^>]*>[\s\S]*?전체 연결·모두 끊기 → 보안/);
+  });
+
+  test('조치 필요 띠 · 카드 빨간 배지와 같은 판정(재승인·조회 지연·자율 협업 꺼짐·서버 점검 실패·지연 업무·PC 연락 없음)', async () => {
+    const agents = {
+      // 앱 연결(/mcp) 만료 + 갱신 불가 → 카드 ① '재승인 필요'(옛 오류 점검은 a.app을 빠뜨렸다)
+      muse: { app: { app: 'ChatGPT', authorized_at: clock - 9000, access_expired: true, refresh_available: false, last_tool_call: clock - 8000 } },
+      pickle: { pair: { ticket: 't9', until: clock + 900, waiting: true } },
+    };
+    const extra = {
+      preferred: { duet: { ready: true, connected: true, enabled: false }, dots: { ready: true, account: { active: 0 }, attempts: [] } },
+      cycle: { at: clock - 120, failed: 2 },
+      recovery: { at: clock - 60, ok: false },
+    };
+    const items = [{ type: 'job', kind: 'manual', id: 3, title: '멈춘 업무', actors: ['muse'], status: 'blocked', updated: clock - 5 }];
+    const f = await room({ agents, extra, items });
+    const html = f.html();
+    const strip = band(html);
+    assert.match(strip, /조치 필요 \d+건/);
+    const inBand = issueIds(strip), inCards = issueIds(cardsOf(html));
+    // 카드에 보이는 조치 필요 항목은 모두 띠에 있고, 띠의 비서 항목은 모두 카드에 있다.
+    assert.deepEqual([...inCards].sort(), inBand.filter((id) => !id.startsWith('site:')).sort());
+    for (const id of ['pickle:approval', 'muse:access', 'duet:policy', 'site:cycle', 'site:recovery', 'site:delay', 'site:pc'])
+      assert.ok(inBand.includes(id), id);
+    // 카드 ① 빨간 배지 '재승인 필요'가 띠에도 같은 이름으로 있다.
+    assert.match(cardsOf(html), /data-issue="muse:access"[\s\S]*?ac-badge ac-bad">재승인 필요/);
+    assert.match(strip, /뮤즈 · 재승인 필요/);
+    assert.match(strip, /듀엣 · 자율 협업 꺼짐 · 듀엣 호출 멈춤[\s\S]*?data-action="opssettings"/);
+    assert.match(strip, /OLD-PC · 연락 없음 15분\+/);
+    assert.equal(Number(strip.match(/data-count="(\d+)"/)[1]), inBand.length);
+    assert.equal(Number(strip.match(/조치 필요 (\d+)건/)[1]), inBand.length);
+    // 표시 순서: 승인 요청 → 재승인 → … → 지연·진행 불가
+    assert.ok(inBand.indexOf('pickle:approval') < inBand.indexOf('muse:access'));
+    assert.ok(inBand.indexOf('muse:access') < inBand.indexOf('site:delay'));
+    // 고치기 → 활동·보고서(지연·중단 필터)
+    f.ctx.location.hash = '#operations';
+    await f.click('go-activity', { filter: 'delay' });
+    assert.equal(f.ctx.location.hash, '#operations-activity');
+    // 이상이 없으면 한 줄만.
+    const ok = await room({ devices: [], autorun: { roles: {} } });
+    assert.match(band(ok.html()), /이상 없음<\/b> · [^<]+ 기준/);
+    assert.doesNotMatch(ok.html(), /조치 필요 \d+건/);
+  });
+
+  test('옛 주소 · #operations-errors는 연결 탭(띠 펼침)으로, #operations-report는 활동·보고서(담당별 기록 펼침)로 넘어간다', async () => {
+    const errors = await room({ path: '/room#operations-errors', items: [{ type: 'job', kind: 'manual', id: 4, title: 'x', actors: ['duet'], status: 'blocked', updated: clock }] });
+    assert.deepEqual(errors.replaced, ['/room#operations']);
+    assert.equal(errors.ctx.operationSection(), 'connect');
+    assert.match(errors.node('#root').innerHTML, /data-section="connect"/);
+    assert.match(band(errors.html()), /<details class="ops-issues ac-card"[^>]* open>/);
+    const report = await room({ path: '/room#operations-report' });
+    assert.deepEqual(report.replaced, ['/room#operations-activity']);
+    assert.equal(report.ctx.operationSection(), 'activity');
+    assert.match(report.node('#root').innerHTML, /data-section="activity"/);
+    assert.equal(runInContext('expandedPanels.has("au-metrics")', report.ctx), true);
+    // 새 주소는 그대로 둔다.
+    const now = await room({ path: '/room#operations-activity' });
+    assert.deepEqual(now.replaced, []);
+  });
+
+  test('외부 OAuth 주소가 막히면 협업 운영을 열 때 백그라운드로 확인해 해당 비서 카드와 띠에 경고 한 줄', async () => {
+    const f = await room({ reach: 'blocked', devices: [], autorun: { roles: {} } });
+    for (let i = 0; i < 4; i++) await f.settle();
+    const html = f.html();
+    const text = '뮤즈 · 사이트 로그인 화면이 외부 OAuth 요청을 막고 있습니다 · 공개 범위 확인 필요';
+    assert.ok(band(html).includes(text));
+    assert.ok(band(html).includes('듀엣 · 사이트 로그인 화면이 외부 OAuth 요청을 막고 있습니다'));
+    const muse = html.slice(html.indexOf('id="ac-agent-muse"')).split('</article>')[0];
+    assert.match(muse, /data-issue="muse:reach">사이트 로그인 화면이 외부 OAuth 요청을 막고 있습니다 · 공개 범위 확인 필요/);
+    // 대화상자를 열지 않고, 승인 기록 API도 부르지 않는다.
+    assert.equal(f.node('#modal').open, false);
+    assert.ok(!f.calls.some((c) => c.path === '/api/connectioncheck'));
+    // 열려 있으면(도달 가능·응답 없음) 경고를 띄우지 않는다.
+    const open = await room({ devices: [], autorun: { roles: {} } });
+    for (let i = 0; i < 4; i++) await open.settle();
+    assert.doesNotMatch(open.html(), /외부 OAuth 요청을 막고/);
+  });
+
+  test('활동·보고서 탭 · 통합 업무 목록과 실제 처리 기록(접힘)만, 보고 등록 필터', async () => {
+    const items = [{ type: 'job', kind: 'manual', id: 5, title: '보고 업무', actors: ['pickle'], status: 'closed', updated: clock }];
+    const f = await room({ path: '/room#operations-activity', items });
+    const html = f.html();
+    assert.match(html, /id="ac-queue"[\s\S]*?<details class="ac-card ac-padding ops-journal ops-fold" data-panel="ops-journal" >/);
+    assert.match(html, /data-filter="reported"[^>]*>보고 등록/);
+    assert.doesNotMatch(html, /data-filter="report"|피클 보고 <span>|id="ops-issues"|ops-agent-grid/);
+  });
+
+  test('연결 목록이 바뀌면(세부 설정을 연 채) 띠와 비서 카드도 같은 판정으로 다시 그린다', async () => {
+    const agents = { muse: { app: { app: 'ChatGPT', authorized_at: clock - 9000, access_expired: false, refresh_available: true, last_tool_call: clock - 8000 } } };
+    const f = await room({ agents, devices: [], autorun: { roles: {} } });
+    await f.click('toggle', { role: 'pickle' });
+    assert.doesNotMatch(f.html(), /pickle:approval/);
+    // 피클 브라우저 승인 요청 도착 + 뮤즈 앱 연결 만료(갱신 불가)
+    const live = runInContext('state.agents', f.ctx);
+    const next = JSON.parse(JSON.stringify(live));
+    next.find((a) => a.role === 'pickle').pair = { ticket: 't1', until: clock + 900, waiting: true };
+    Object.assign(next.find((a) => a.role === 'muse').app, { access_expired: true, refresh_available: false });
+    f.ctx.fetch = ((base) => async (url, options) => url === '/api/connections' ? Response.json({ agents: next }) : base(url, options))(f.ctx.fetch);
+    await runInContext('watchConnections()', f.ctx);
+    const strip = f.node('#ops-issues').outerHTML;
+    const cards = ['pickle', 'duet', 'muse', 'dots'].map((k) => f.node('#ac-agent-' + k).outerHTML).join('');
+    assert.match(strip, /조치 필요 2건/);
+    assert.deepEqual(issueIds(strip).sort(), ['muse:access', 'pickle:approval']);
+    assert.deepEqual(issueIds(cards).sort(), issueIds(strip).sort());
+    assert.match(cards, /브라우저 승인 요청 · 비서 화면의 6자리 번호 입력/);
+    assert.match(f.node('#ac-agents .ops-summary').outerHTML, /연결 준비/);
+    // 쓰이지 않던 갱신 함수는 없다.
+    assert.equal(runInContext('typeof automationCenter.updatePaths', f.ctx), 'undefined');
+  });
+
+  test('자동 실행 개요를 못 받아도 카드에 보이는 조치 필요 항목은 띠에도 있다', async () => {
+    const agents = { muse: { app: { app: 'ChatGPT', authorized_at: clock - 9000, access_expired: true, refresh_available: false, last_tool_call: clock - 8000 } } };
+    const f = await room({ agents, overview: false, devices: [], autorun: { roles: {} } });
+    const html = f.html();
+    assert.match(html, /최신 기록을 가져오지 못했습니다/);
+    const strip = band(html);
+    assert.match(strip, /조치 필요 1건[\s\S]*?연결 기록 기준 · 실행 기록 확인 못 함/);
+    assert.deepEqual(issueIds(strip), ['muse:access']);
+    assert.deepEqual(issueIds(cardsOf(html)), ['muse:access']);
+  });
+
+  test('자율 협업 개요가 늦게 와도 통합 업무 목록의 보고 등록 건수를 다시 계산한다', async () => {
+    const items = [{ type: 'job', kind: 'manual', id: 5, title: '보고 업무', actors: ['pickle'], status: 'closed', updated: clock }];
+    const f = await room({ path: '/room#operations-activity', items });
+    let release;
+    f.ctx.lateWait = new Promise((r) => { release = r; });
+    f.ctx.lateReports = {};
+    runInContext('autonomy.enter = () => lateWait; autonomy.reportOf = (t, id) => lateReports[t + id] || null;', f.ctx);
+    const pending = runInContext('automationCenter.refresh()', f.ctx);
+    for (let i = 0; i < 6; i++) await f.settle();
+    assert.match(f.html(), /data-filter="reported"[^>]*>보고 등록 <span>0<\/span>/);
+    f.ctx.lateReports.job5 = { reported: true, compiled: true };
+    release();
+    await pending;
+    assert.match(f.node('#ac-results').innerHTML, /data-filter="reported"[^>]*>보고 등록 <span>1<\/span>/);
+  });
+}

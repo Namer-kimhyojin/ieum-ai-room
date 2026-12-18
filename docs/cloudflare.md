@@ -1,0 +1,164 @@
+# Cloudflare에 이음 설치하기 (P0 · 시험 단계)
+
+> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.12.0** · [설계안](design-cloudflare-unified.md)
+
+> **기본 정책** · 이음은 피클 중심 협업입니다. 기본은 REST API와 각 앱의 기본 기능으로 **PC 없이** 동작합니다. PC 연결 도구는 편의를 위한 **선택 사항**입니다.
+
+## 설치 두 가지
+
+| 방법 | 언제 | 시작 |
+|---|---|---|
+| 스킬로 설치 (추천) | Claude Code가 있을 때 | [ieum-install-cf.zip](../downloads/ieum-install-cf.zip) 추가 → `이음을 Cloudflare에 설치해 줘.` |
+| 직접 설치 | 명령을 직접 실행할 때 | 아래 1~5단계 |
+
+## 이 단계에서 되는 것과 안 되는 것
+
+| 구분 | 내용 |
+|---|---|
+| 됨 | 소유자 웹 화면 `/room`: 업무, 토론, 문서 제작, 공동 자료실, 협업 운영 |
+| 됨 | 피클 브라우저 연결(`/agent`), 듀엣 Claude OAuth, **앱 연결 `/mcp`(OAuth·역할 선택, 닷츠 포함)**, 역할 키 `/bridge`, REST v2 |
+| 됨 | 서버 자동 실행(5분 Cron): 듀엣 루틴 호출, 닷츠 클라우드 실행(Workers AI) · 협업 운영에서 역할별 켜기 |
+| 선택 | PC 연결 도구(ieum-connect): Windows PC에서 CLI 실행 · 없어도 모든 기능 동작 |
+
+## 준비
+
+- Cloudflare 계정 (무료 요금제 가능, 카드 등록 불필요)
+- Node.js 24 이상, Python 3.9 이상, Git
+- Windows에서는 빌드 전에 `PYTHONUTF8=1` 설정 (한글 파일 인코딩 오류 방지)
+
+## 1. 저장소 받기와 로그인
+
+```sh
+git clone --branch v1.12.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+cd ieum-ai-room
+npm ci
+npx wrangler login
+```
+
+## 2. 저장소(D1 2개) 만들기
+
+```sh
+npx wrangler d1 create ieum          # 업무 DB → REPLACE_WITH_D1_DATABASE_ID 자리에
+npx wrangler d1 create ieum-files    # 파일 DB → REPLACE_WITH_FILES_DATABASE_ID 자리에
+npx wrangler d1 migrations apply ieum --remote
+npx wrangler d1 migrations apply ieum-files --remote
+```
+
+- 파일은 R2 대신 파일 전용 D1(`FILES`)에 512KiB 조각으로 저장 → **카드 등록 없이 무료 요금제로 사용 가능**
+- 무료 한도: DB 하나당 500MB, 계정 전체 5GB. 파일 DB가 차면 업로드가 실패하므로 오래된 자료를 정리하거나 유료 요금제(DB당 10GB)로 전환
+- R2를 쓰고 싶으면 `wrangler.toml`의 `FILES` 블록 대신 `[[r2_buckets]] binding = "BUCKET"`을 넣으면 그대로 동작
+
+## 3. 첫 배포로 주소 확인
+
+```sh
+npx wrangler deploy
+```
+
+- 출력 예: `https://ieum.내계정.workers.dev`
+- 이 주소가 협업실 주소. OAuth와 Drive 콜백에 들어가므로 바로 다시 빌드해야 함
+
+```sh
+IEUM_ORIGIN=https://ieum.내계정.workers.dev npx wrangler deploy
+```
+
+- PowerShell: `$env:IEUM_ORIGIN="https://ieum.내계정.workers.dev"; npx wrangler deploy`
+- 이후 배포할 때마다 같은 `IEUM_ORIGIN`을 지정 (빠지면 기본 주소 `ieum.example.invalid`로 빌드됨)
+
+## 4. 소유자 로그인 (내장 · 설정 코드 + 패스키)
+
+```sh
+npx wrangler d1 migrations apply ieum --remote   # 로그인 테이블 포함
+node scripts/setup-code.mjs                      # 설정 코드 발급
+```
+
+- `ieum-setup-code.txt`에 한 번만 쓰는 설정 코드가 저장됨 (Cloudflare에는 코드의 해시만 등록)
+- 브라우저로 `https://{내 협업실}/room` → 로그인 화면 → 설정 코드 입력 → **패스키 등록**(지문·얼굴·PIN·휴대폰)
+- 이후 로그인: "패스키로 로그인" 한 번
+- 새 기기 추가·패스키 분실: `node scripts/setup-code.mjs` 다시 실행 → 새 코드로 등록 (기존 업무함 그대로)
+- 로그인 유지: 14일 동안 쓰지 않으면 끝남, 최대 90일. 로그아웃 / 모든 기기 로그아웃은 보안 화면(`/room#security`)
+- 대시보드 설정, 카드 등록, 비밀값 직접 입력 **필요 없음**
+
+### 선택 · Cloudflare Access로 로그인
+
+- `wrangler.toml`에서 `IEUM_AUTH = "access"`로 바꾸고 아래를 설정
+- Zero Trust → Access → Self-hosted 앱: 소유자 페이지(`/room*`, `/api/*`, `/oauth/authorize` 등)는 Allow, 외부 AI 경로(`/mcp`, `/bridge`, `/oauth/token`, `/agent`, `/role-api/*` 등)는 Bypass
+- `npx wrangler secret put ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `IEUM_OWNER_EMAIL`
+- 이음은 Access JWT의 서명·발급자·AUD·만료·이메일을 검증하고, 외부에서 넣은 로그인 헤더는 항상 지움
+
+## 5. 확인
+
+- 패스키 등록 후 빈 업무함이 보이면 성공
+- 로그인 없이 `/room` → `/login` 으로 이동, `/api/state` → `401 소유자 계정으로 로그인하세요.`
+
+## 6. 비서 연결
+
+| 비서 | 권장 연결 (1개) | 입력 예 |
+|---|---|---|
+| 피클 | 전용 브라우저 `/agent` | 협업 운영 → 피클 → 연결 시작 → 피클 화면의 6자리 번호 직접 입력 → 승인 |
+| 듀엣 | Claude 맞춤 커넥터 `/bridge` (OAuth) | claude.ai → 설정 → 커넥터 → 맞춤 커넥터 추가 → `https://{내 협업실}/bridge` |
+| 뮤즈 | 앱 연결 `/mcp` (OAuth, 역할 선택) | 앱의 커넥터 추가 → `https://{내 협업실}/mcp` → 이음 승인 화면에서 ‘뮤즈’ |
+| 닷츠 | 앱 연결 `/mcp` (OAuth, 역할 선택) | ChatGPT → 설정 → 앱·커넥터 → 고급 설정에서 개발자 모드 → 커넥터 만들기 → `https://{내 협업실}/mcp` → ‘닷츠’ |
+| 제미나이 | 앱 연결 `/mcp` (OAuth, 역할 선택) | Gemini → 설정 → 앱(커넥터) → 맞춤 앱 추가 → `https://{내 협업실}/mcp` → ‘제미나이’ · 메뉴가 없으면 Gemini CLI |
+
+- 나머지 방식(전용 키 `/bridge`, Meta 전용 OAuth, 브라우저)은 협업 운영의 ‘다른 연결 방식 (고급)’에 있습니다.
+- 같은 역할로 새 앱을 승인하면 이전 연결은 끊깁니다. 해제: 협업 운영 → 비서 카드 ‘세부 설정·기록’ → ① 이음 연결 → 앱 연결 ‘해제’ (전체 목록: 보안 → 연결 한눈에 보기)
+- MCP를 못 쓰는 환경(GPT Actions, 스크립트, 루틴)은 REST v2를 씁니다. 같은 토큰·같은 도구입니다.
+
+```sh
+# 역할 키(협업 운영 → 다른 연결 방식 → MCP 설정) 또는 앱 연결 토큰
+curl -X POST https://{내 협업실}/api/v2/tools/ieum_checkin \
+  -H "Authorization: Bearer $IEUM_KEY" -H "Content-Type: application/json" -d '{}'
+```
+
+- 도구 목록: `GET /api/v2/tools` · OpenAPI(GPT Actions 가져오기용): `GET /api/v2/openapi.json?role=dots`
+
+## 7. 자동 실행 · 방식 선택
+
+협업 운영 → **비서별 자동 실행 · 방식 선택**에서 이 순서로 고릅니다.
+
+1. **앱 기본 방식 · REST** (추천 · PC 불필요): 피클·뮤즈 REST 5분, 듀엣 Claude 루틴, 닷츠 ChatGPT 예약 1시간
+2. **서버 자동 실행** (PC 불필요): 듀엣 Claude 루틴, 닷츠 클라우드 실행 · 역할별 켜기·지금 실행·최근 기록
+3. **PC 연결 도구** (선택 · PC 필요): `irm https://ieum.내계정.workers.dev/connect.ps1 | iex` → 코드 하나로 연결 → 연결된 PC에서 지금 확인·일시 중지·연결 해제
+
+- 자세한 사용법: [협업 운영 안내](connections.md#비서별-자동-실행--방식-선택)
+
+## 보안
+
+- 중요한 작업(키 발급, PC·브라우저 연결 승인, 모두 끊기, PC 연결 해제)은 지문 재확인
+- 보안 화면: 로그인 세션·패스키·보안 기록, 문제 시 **모두 끊기**
+- 승인 화면 경고: 메시지로 받은 코드는 입력하지 마세요
+- 키 60일 미사용 시 만료 · 앱 연결 90일마다 재승인 · 키 복사 60초 뒤 클립보드 정리
+
+## 업데이트 (1.11.x → 1.12.0)
+
+```sh
+git clone --branch v1.12.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.12.0
+cd ieum-1.12.0
+npm ci
+# 기존 wrangler.toml의 database_id 두 개(DB, FILES)와 Worker 이름을 옮겨 적기
+npx wrangler d1 migrations apply ieum --remote        # 0037 이후: 보안 강화·세션·키 유예·연결된 PC
+npx wrangler d1 migrations apply ieum-files --remote
+IEUM_ORIGIN=https://ieum.내계정.workers.dev npx wrangler deploy
+```
+
+- `ieum-files`가 없던 설치는 2단계대로 먼저 만들기
+- 업무·토론·파일은 그대로 유지
+
+## 선택 · Google Drive, 닷츠 이벤트
+
+```sh
+npx wrangler secret put GOOGLE_DRIVE_TOKEN_KEY   # 무작위 32바이트 16진수 64자
+npx wrangler secret put IEUM_EVENTS_KEY          # 무작위 32바이트 16진수 64자
+```
+
+- 값 만들기 예: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+- Drive OAuth 리디렉션 URI: `https://{내 협업실}/api/drive/callback`
+
+## 기존 ChatGPT Sites 설치
+
+- 바뀐 것 없음. `IEUM_AUTH`가 없으면 기존처럼 ChatGPT 로그인 헤더를 사용
+- Sites 자료를 Cloudflare로 옮기는 방법은 아직 정해지지 않음 (설계안 §9)
+
+## 확인 필요
+
+- `workers.dev` 주소에서 Access **경로별 Bypass**가 되는지. 안 되면 Cloudflare에 연결한 내 도메인(예: `ieum.내도메인.com`)을 Worker 사용자 지정 도메인으로 연결해 사용

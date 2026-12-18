@@ -1,0 +1,99 @@
+:root {
+  --text: #1a2436;
+  --muted: #637083;
+  --line: #e0e5ed;
+  --primary: #4a49c9;
+  --bg: #f5f6fa;
+  --shade: #f0f1ff;
+  --ok: #1f9d6b;
+  --busy: #2563eb;
+  --bad: #dc2626;
+  --off: #808080;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 'Malgun Gothic', 'Segoe UI', sans-serif;
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+}
+main { flex: 1; overflow: auto; padding: 16px 24px; }
+footer {
+  display: flex; gap: 8px; justify-content: flex-end; align-items: center;
+  padding: 12px 24px; border-top: 1px solid var(--line); background: #fff;
+}
+footer .grow { flex: 1; color: var(--muted); font-size: 13px; }
+h1 { font-size: 16px; margin: 0; }
+p { margin: 0 0 8px; }
+.muted { color: var(--muted); font-size: 13px; }
+button {
+  font: inherit; cursor: pointer; border: 1px solid var(--line); background: #fff;
+  color: var(--text); border-radius: 8px; padding: 6px 14px; min-height: 32px;
+}
+button:hover { border-color: #c6ccd8; }
+button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+button.small { padding: 2px 10px; min-height: 26px; font-size: 13px; }
+select { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; background: #fff; }
+
+/* 단계 표시줄 */
+.steps { display: flex; gap: 0; padding: 16px 24px 0; }
+.steps li {
+  list-style: none; flex: 1; padding: 0 0 10px; color: var(--muted);
+  border-bottom: 3px solid var(--line); font-size: 13px;
+}
+.steps li.on { color: var(--primary); border-color: var(--primary); font-weight: 700; }
+.steps li.done { color: var(--text); border-color: #b9bdf0; }
+.steps ol { display: contents; }
+
+/* 비서 목록 */
+.rows { background: #fff; border: 1px solid var(--line); border-radius: 10px; margin: 0; padding: 0; }
+.row {
+  list-style: none; display: grid; grid-template-columns: 24px 72px 1fr auto; gap: 8px;
+  align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); min-height: 48px;
+}
+.row:first-child { border-top: 0; }
+.row .name { font-weight: 700; }
+.row .note { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.off .name, .row.none .name { color: var(--muted); }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--off); justify-self: center; }
+.dot.ok { background: var(--ok); }
+.dot.busy { background: var(--busy); }
+.dot.error { background: var(--bad); }
+.dot.paused, .dot.off, .dot.none { background: var(--off); }
+.dot.none { background: transparent; border: 1px solid var(--line); }
+.chip { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--shade); color: var(--primary); }
+.chip.bad { background: #fdecec; color: var(--bad); }
+.chip.ok { background: #e7f6ef; color: var(--ok); }
+.side { display: flex; gap: 6px; align-items: center; }
+
+/* 확인 코드 */
+.code-box { text-align: center; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px 16px; }
+.code { font: 700 40px/1.2 Consolas, 'Malgun Gothic', monospace; letter-spacing: 4px; margin: 8px 0; }
+.code.expired { color: var(--off); text-decoration: line-through; }
+.left { font-size: 13px; color: var(--muted); }
+.how { margin: 12px 0 0; padding-left: 20px; color: var(--muted); font-size: 13px; text-align: left; }
+.progress { margin: 14px 0 0; padding: 0; }
+.progress li { list-style: none; font-size: 13px; color: var(--muted); padding: 2px 0; }
+.progress li.now { color: var(--text); font-weight: 700; }
+.progress li.done::before { content: '✓ '; color: var(--ok); }
+
+/* 결과 */
+.result { font-weight: 700; margin: 0 0 12px; }
+.result.ok { color: var(--ok); }
+.result.bad { color: var(--bad); }
+.mark { font-weight: 700; justify-self: center; }
+.mark.ok { color: var(--ok); }
+.mark.bad { color: var(--bad); }
+
+/* 상태 창 머리 */
+.head { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+.head .dot { width: 12px; height: 12px; }
+.notice { background: #fff7e6; border: 1px solid #f3dfb0; border-radius: 8px; padding: 8px 12px; margin: 0 0 12px; font-size: 13px; }
+.hidden { display: none !important; }
+.wait { color: var(--muted); padding: 24px 0; text-align: center; }
+.code-box .side { justify-content: center; margin: 4px 0 0; }

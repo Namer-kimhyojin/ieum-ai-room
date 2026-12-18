@@ -12,7 +12,7 @@ async function liveSources(db, owner, targetRole = null) {
     all(
       db,
       `SELECT j.id,j.roles,j.automatic,j.auto_started,j.test_until,j.report_requested,j.created_at,
-      j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,
+      j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,j.gemini IS NOT NULL AS gemini,
       json_extract(j.flow,'$.version') AS version,json_extract(j.flow,'$.active') AS active,
       json_extract(j.flow,'$.blocked') AS blocked,json_extract(j.flow,'$.retry_at') AS retry_at,
       json_extract(j.flow,'$.updated_at') AS updated

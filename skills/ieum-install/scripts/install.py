@@ -15,8 +15,8 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 KIND = 'ieum-personal/v1'
-VERSION = '1.10.8'
-ROLES = ('pickle', 'duet', 'muse', 'dots')
+VERSION = '1.12.0'
+ROLES = ('pickle', 'duet', 'muse', 'dots', 'gemini')
 SOURCE_SHA256 = '__SOURCE_SHA256__'
 HOME = Path(__file__).resolve().parents[1]
 UPSTREAM = 'https://ieum.example.invalid'
@@ -24,6 +24,8 @@ TITLE = '이음 · 내 AI 협업실'
 SLUG = re.compile(r'ieum-personal-[a-f0-9]{12}')
 ID = re.compile(r'appgprj_[a-zA-Z0-9_-]{12,100}')
 SAFE_NAME = re.compile(r'^[a-zA-Z0-9_./-]+$')
+MIGRATION = re.compile(r'drizzle/\d{4}_[a-z0-9_]+\.sql')
+LATEST_MIGRATION = 'drizzle/0043_gemini_role.sql'
 
 
 def check(value, message):
@@ -69,13 +71,20 @@ def source():
            'worker/projects.js','worker/steps.js','shared/plan.js','shared/documents.js',
            'ui/compose.js','ui/compose.css','shared/compose.js','shared/notice.js','shared/hangul.js','shared/presentation.js','shared/poster.js','shared/pilot.mjs','ui/pilot.js','test/projects.test.mjs',
            'test/files.test.mjs', 'test/extract.test.mjs', 'test/drive.test.mjs',
+           'worker/access-auth.js','worker/d1-bucket.js','worker/passkey.js','worker/login-page.js','worker/connect.js',
+           'worker/rest-v2.js','worker/dots-cloud.js','worker/plan.js','test/plan.test.mjs','test/connect-pair.test.mjs',
+           'shared/capabilities.json','shared/capabilities.js','worker/deliverables.js','test/deliverables.test.mjs',
            *(f'skills/ieum-{role}/SKILL.md' for role in ROLES),
            'ui/prompts.json', 'shared/guide.json', 'skills/ieum/SKILL.md'}.issubset(tree),
           'Application template incomplete')
     check(json.loads(tree['package.json'])['version'] == VERSION, 'Unexpected installation package version')
-    check({'drizzle/0010_shared_files.sql', 'drizzle/0011_project_revisions.sql',
-           'drizzle/0018_live_collaboration.sql','drizzle/0019_guidance_delivery.sql','drizzle/0020_automation_windows.sql','drizzle/0021_autonomy.sql','drizzle/0022_rest_poll.sql','drizzle/0023_rest_native.sql','drizzle/0024_dots_event_attempt.sql','drizzle/0025_dots_callback_policy.sql','drizzle/0026_delivery_diagnostics.sql','drizzle/0027_parallel_dispatch.sql'}.issubset(tree)
-          and len([x for x in tree if x.endswith('.sql')]) >= 12,
+    # Sites applies drizzle/ in order on a fresh D1. Every NNNN_name.sql must be present without gaps,
+    # listed in the journal in the same order, up to the latest schema this release needs.
+    sql = sorted(x for x in tree if x.startswith('drizzle/') and x.endswith('.sql'))
+    journal = json.loads(tree.get('drizzle/meta/_journal.json', '{}')).get('entries', [])
+    check(all(MIGRATION.fullmatch(name) and int(name[8:12]) == index for index, name in enumerate(sql))
+          and LATEST_MIGRATION in tree
+          and [(e['idx'], 'drizzle/' + e['tag'] + '.sql') for e in journal] == list(enumerate(sql)),
           'Missing schema migrations')
     return tree, hashlib.sha256(raw).hexdigest()
 
@@ -153,7 +162,7 @@ def materialize(root, project, origin):
     # Do not adopt or update another checkout, even if the name happens to match.
     if any(root.iterdir()):
         receipt = root / ('worker/index.js' if origin=='pending' else 'ieum-install.json')
-        check(receipt.is_file() and receipt.read_text() == tree[receipt.relative_to(root).as_posix()],
+        check(receipt.is_file() and receipt.read_text(encoding='utf-8') == tree[receipt.relative_to(root).as_posix()],
               'Another installation or a nonempty checkout exists here')
     for name, body in tree.items():
         dest = root / name
@@ -165,7 +174,7 @@ def materialize(root, project, origin):
         dest = root / name
         if not dest.exists():
             dest.parent.mkdir(exist_ok=True, parents=True)
-            with dest.open('x', encoding='utf-8') as handle:
+            with dest.open('x', encoding='utf-8', newline='') as handle:
                 handle.write(tree[name])
     return tree
 
@@ -182,7 +191,9 @@ def build(root, project, origin):
         return package(root, project, origin, ['.openai/hosting.json','dist/server/index.js'], dest.read_text(), '')
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
     # Optional Drive credentials belong only to a user's deployed Worker.
-    for key in ('GOOGLE_DRIVE_CLIENT_ID', 'GOOGLE_DRIVE_CLIENT_SECRET', 'GOOGLE_DRIVE_TOKEN_KEY'):
+    # Cloudflare build settings must not leak into a Sites build.
+    for key in ('GOOGLE_DRIVE_CLIENT_ID', 'GOOGLE_DRIVE_CLIENT_SECRET', 'GOOGLE_DRIVE_TOKEN_KEY',
+                'IEUM_ORIGIN', 'IEUM_ACCESS_SECONDS', 'IEUM_TEST_FILES'):
         env.pop(key, None)
     # Build and test use only the Node/Python standard libraries. No dependency install or npm hooks.
     run(['node', 'scripts/build.mjs'], root, env, 'Worker build failed. Check node scripts/build.mjs.')

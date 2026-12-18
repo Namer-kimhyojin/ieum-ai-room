@@ -51,7 +51,7 @@ test('통합 점검 · 대시보드와 상태 열람은 실행 기록이나 예�
     .run(Math.floor(Date.now() / 1000) + 500, owner);
   for (let i = 0; i < 2; i++) {
     const view = await overview(f);
-    assert.equal(view.agents.length, 4);
+    assert.equal(view.agents.length, 5);
     assert.equal(view.items.length, 0);
     assert.doesNotMatch(JSON.stringify(view), /sensitive-ticket|private-mark|pair_ticket|pair_hash|mcp_hash/);
     for (const a of view.agents) {

@@ -16,3 +16,6 @@ dist/
 *.log
 __pycache__/
 .DS_Store
+
+# Owner setup code (local only)
+ieum-setup-code.txt

@@ -672,5 +672,5 @@ test('운영 카드 · 닷츠 시험은 앱 접수와 재조회를 구분하고 
   const result=await f.api('/api/automation',{...body,send:false});
   assert.ok(result.test.seen);
   assert.equal(count,1);
-  assert.equal((await f.api('/api/automation',{...body,send:false},account(other))).test,null);
+  assert.equal((await f.api('/api/automation',{...body,send:false},account(other))).test ?? null,null); // no subscription: REST status, no event test
 });

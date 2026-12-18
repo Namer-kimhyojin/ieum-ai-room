@@ -12,6 +12,7 @@ export const jobs = sqliteTable(
     duet: text('duet'),
     muse: text('muse'),
     dots: text('dots'),
+    gemini: text('gemini'),
     final: text('final'),
     testUntil: integer('test_until'),
     autoStarted: integer('auto_started'),
@@ -20,6 +21,7 @@ export const jobs = sqliteTable(
     duetVia: text('duet_via'),
     museVia: text('muse_via'),
     dotsVia: text('dots_via'),
+    geminiVia: text('gemini_via'),
     finalVia: text('final_via'),
     // Null keeps pre-existing jobs, parallel work and their access rules unchanged.
     flow: text('flow'),
@@ -30,7 +32,13 @@ export const jobs = sqliteTable(
     duetFile: integer('duet_file'),
     museFile: integer('muse_file'),
     dotsFile: integer('dots_file'),
+    geminiFile: integer('gemini_file'),
     finalFile: integer('final_file'),
+    // 피클 배정(0033): 사용자 요청 사항과 역할별 지시
+    directive: text('directive'),
+    tasks: text('tasks'),
+    // 파일 제작 의뢰(0041): 결과물 요청 목록 JSON. 진행 상태는 ieum_deliverable
+    deliverables: text('deliverables'),
   },
   (t) => [
     uniqueIndex('unique_request').on(t.owner, t.request),
@@ -477,3 +485,42 @@ export const nativePoll = sqliteTable('ieum_rest_native',{
   last:integer('last_poll'), previous:integer('previous_poll'),
   polls:integer('polls').notNull().default(0), ready:integer('last_ready'),
 },t=>[primaryKey({columns:[t.owner,t.role]})]);
+
+// 피클 배정 요청(0033·0034·0041). 소유자가 고정한 담당·진행 방식·순서·결과물은 서버가 지킵니다.
+export const planRequest = sqliteTable('ieum_plan_request',{
+  id:integer('id').primaryKey({autoIncrement:true}), owner:text('owner').notNull(),
+  request:text('request_id').notNull(), title:text('title').notNull(), source:text('source').notNull(),
+  directive:text('directive'), roles:text('roles').notNull(), rolesLocked:integer('roles_locked').notNull().default(0),
+  workflow:text('workflow'), delay:integer('delay_minutes'), dispatch:integer('dispatch').notNull().default(1),
+  created:integer('created_at').notNull(), job:integer('job_id'), cancelled:integer('cancelled_at'),
+  order:text('flow_order'), deliverables:text('deliverables'),
+},t=>[uniqueIndex('ieum_plan_request_owner_request_id_unique').on(t.owner,t.request)]);
+
+// 파일 제작 의뢰(0041): 결과물별 담당과 상태. requested → accepted → submitted → confirmed | revision.
+// file_id는 ieum_file, uploaded_by는 역할 이름 또는 owner(사용자가 대신 올림).
+export const deliverable = sqliteTable('ieum_deliverable',{
+  id:integer('id').primaryKey({autoIncrement:true}), owner:text('owner').notNull(), job:integer('job_id').notNull(),
+  position:integer('position').notNull(), kind:text('kind').notNull(), format:text('format').notNull(),
+  options:text('options').notNull().default('{}'), role:text('role').notNull(), status:text('status').notNull().default('requested'),
+  eta:integer('eta'), file:integer('file_id'), fallback:text('fallback_text'), uploadedBy:text('uploaded_by'),
+  note:text('note'), revision:integer('revision').notNull().default(0),
+  created:integer('created_at').notNull(), updated:integer('updated_at').notNull(),
+},t=>[uniqueIndex('ieum_deliverable_owner_job_id_position_unique').on(t.owner,t.job,t.position),
+  index('ieum_deliverable_role').on(t.owner,t.role,t.status)]);
+
+// 직접 업로드 주소의 시도 시각(역할별 속도 제한). 파일·키는 저장하지 않습니다.
+export const deliverableUpload = sqliteTable('ieum_deliverable_upload',{
+  id:integer('id').primaryKey({autoIncrement:true}), owner:text('owner').notNull(), actor:text('actor').notNull(), at:integer('at').notNull(),
+},t=>[index('ieum_deliverable_upload_recent').on(t.owner,t.actor,t.at)]);
+
+// 비서별 사용 켜기·끄기(0042). 행이 없으면 켜짐. 피클은 끌 수 없습니다.
+export const ieumRoleSwitch = sqliteTable(
+  'ieum_role_switch',
+  {
+    owner: text('owner').notNull(),
+    role: text('role').notNull(),
+    enabled: integer('enabled').notNull().default(1),
+    updated: integer('updated').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.role] })],
+);

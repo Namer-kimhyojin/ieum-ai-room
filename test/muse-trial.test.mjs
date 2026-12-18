@@ -389,7 +389,7 @@ test('Hosted public ID pins the exact Muse callback, PKCE, signed-in owner and s
   const page = await authorize();
   assert.equal(page.status, 200);
   assert.match(await page.text(), /agent\.meta\.ai/);
-  assert.match(page.headers.get('content-security-policy'), /form-action 'self' https:\/\/agent\.meta\.ai;/);
+  assert.match(page.headers.get('content-security-policy'), /form-action 'self' https:\/\/agent\.meta\.ai https:;/);
   const next = await pending();
   await denied(await consent(next, other));
   assert.equal(await summary(), null);

@@ -288,8 +288,15 @@ test('Consent is short-lived and single-use, access expiry leaves refresh availa
   sql.prepare('UPDATE ieum_duet_oauth SET pending_until=0').run();
   await noGrant(await consent(first, owner));
   const active = await consentPage();
-  assert.equal((await consent(active, owner)).status, 303);
-  await noGrant(await consent(active, owner));
+  const firstApproval = await consent(active, owner);
+  assert.equal(firstApproval.status, 303);
+  // Approving the same request again issues a new code; the earlier one stops working.
+  const secondApproval = await consent(active, owner);
+  assert.equal(secondApproval.status, 303);
+  const codeOf = (r) => new URL(r.headers.get('Location')).searchParams.get('code');
+  assert.notEqual(codeOf(firstApproval), codeOf(secondApproval));
+  await invalidGrant(await token(codeOf(firstApproval))); // replaced
+  assert.equal((await token(codeOf(secondApproval))).status, 200);
   const expired = await issueCode();
   sql.prepare('UPDATE ieum_duet_oauth SET pending_until=0 WHERE issued IS NULL').run();
   await invalidGrant(await token(expired));

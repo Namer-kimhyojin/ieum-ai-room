@@ -1,0 +1,237 @@
+// 서버 자동 실행(PC 없이). 역할별로 서버가 할 수 있는 것만:
+// - 듀엣: 등록된 Claude 루틴(worker/claude-wake.js)을 5분 cron에서 듀엣 차례가 있을 때만 호출.
+//   이 켜기·끄기는 5분 점검만 다룬다. 새 요청 때의 즉시 호출(autonomy.js → deliverClaudeWake)은 루틴 연결 설정을 따른다.
+//   같은 건 중복 호출 방지·시간당 한도는 deliverClaudeWake의 기존 규칙을 그대로 쓰고, cron 호출은 최소 15분 간격.
+// - 닷츠: 기존 클라우드 실행(worker/dots-cloud.js, Workers AI) 켜기·끄기·지금 실행, MCP 이벤트 구독 상태 표시.
+// - 피클·뮤즈: 서버가 앱을 깨울 수 없음 → 마지막 REST 조회와 예상 다음 조회, 지연 여부만.
+// 소유자 API: autorun · autorunset {role,enabled} · autorunnow {role}
+const autorunRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini'];
+const autorunPaths = ['autorun', 'autorunset', 'autorunnow'];
+const autorunNames = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠' };
+// Expected app poll interval (restSignals poll_after_seconds).
+const autorunPoll = { pickle: 300, duet: 300, muse: 300, dots: 3600 };
+const autorunTick = 300;
+const autorunDuetGap = 900;
+const autorunLogKeep = 20;
+const autorunOutcomes = ['ok', 'error', 'timeout', 'skipped'];
+
+// Records one run (latest 20 per role). Logging never fails the run it describes.
+async function autorunLog(db, owner, role, outcome, detail) {
+  try {
+    if (!autorunRoles.includes(role) || !autorunOutcomes.includes(outcome)) return;
+    await db.batch([
+      q(db, 'INSERT INTO ieum_autorun_log(owner,role,at,outcome,detail) VALUES(?,?,?,?,?)',
+        owner, role, stamp(), outcome, detail ? String(detail).slice(0, 300) : null),
+      q(db, `DELETE FROM ieum_autorun_log WHERE owner=? AND role=? AND id NOT IN
+        (SELECT id FROM ieum_autorun_log WHERE owner=? AND role=? ORDER BY at DESC,id DESC LIMIT ${autorunLogKeep})`,
+      owner, role, owner, role),
+    ]);
+  } catch {
+    console.warn('Autorun log skipped');
+  }
+}
+const autorunNextTick = (now) => Math.floor(now / autorunTick) * autorunTick + autorunTick;
+async function autorunDuetRoutine(env, owner) {
+  if (!claudeWakeKey(env)) return null;
+  return await claudeWakeRow(env.DB, owner);
+}
+// Last time any duet routine call went out (event-driven or cron): its per-attempt meter row.
+async function autorunDuetLast(db, owner) {
+  return (await first(db, "SELECT max(updated) AS at FROM ieum_claude_delivery WHERE owner=? AND status='meter'", owner))?.at ?? null;
+}
+// deliverClaudeWake's call cap (claudeWakeClaim): 30 seconds apart, 12 an hour, and a 429 Retry-After.
+async function autorunDuetCapped(db, owner, now = stamp()) {
+  const row = await first(db, `SELECT (count(*)<12 AND COALESCE(max(updated),0)<=? AND COALESCE(max(due),0)<=?) AS ok
+    FROM ieum_claude_delivery WHERE owner=? AND status='meter' AND (updated>? OR due>?)`, now - 30, now, owner, now - 3600, now);
+  if (row?.ok) return false;
+  return !!(await first(db, "SELECT 1 AS x FROM ieum_claude_delivery WHERE owner=? AND status IN ('queued','retry') LIMIT 1", owner));
+}
+// Routine call result in Korean. Only the HTTP status number is kept, never a body.
+function autorunDuetFailure(outcome) {
+  const code = /^http_(\d{3})$/.exec(outcome || '')?.[1];
+  if (outcome === 'network') return '네트워크 오류';
+  if (outcome === 'invalid_response') return '응답 형식 확인 불가';
+  if (code === '401' || code === '403') return `토큰 거부(${code}) · 루틴 토큰 확인`;
+  if (code === '404') return '루틴 없음(404) · Fire URL 확인';
+  if (code === '429') return '호출 한도(429)';
+  if (code?.startsWith('5')) return `Claude 서버 오류(${code})`;
+  if (code) return `응답 오류(${code})`;
+  return '알 수 없는 오류';
+}
+// One duet routine call through deliverClaudeWake: only eligible duet turns and assignments,
+// never an event already sent. cron (manual=false) also waits 15 minutes after the last call.
+async function autorunDuet(env, owner, manual) {
+  const db = env.DB, start = stamp();
+  if (await roleIsOff(db, owner, 'duet')) return manual ? { outcome: 'skipped', detail: '듀엣이 꺼져 있어 부르지 않았습니다. 협업 운영에서 켜세요.' } : null;
+  if (!manual && ((await autorunDuetLast(db, owner)) || 0) > start - autorunDuetGap) return null;
+  let result;
+  try {
+    await deliverClaudeWake(env, owner);
+    const fired = await first(db, `SELECT batch FROM ieum_claude_delivery WHERE owner=? AND status='meter' AND updated>=?
+      ORDER BY updated DESC LIMIT 1`, owner, start);
+    if (!fired) {
+      if (!manual) return null;
+      result = (await autorunDuetCapped(db, owner))
+        ? { outcome: 'skipped', detail: '호출 한도(30초 간격·시간당 12회) 때문에 잠시 미뤘습니다. 예: 1분 뒤 다시 실행' }
+        : { outcome: 'skipped', detail: '부를 듀엣 차례가 없습니다. 이미 부른 건은 다시 부르지 않습니다.' };
+    } else {
+      const rows = await all(db, `SELECT status,outcome FROM ieum_claude_delivery WHERE owner=? AND batch=? AND status!='meter'`,
+        owner, fired.batch);
+      const top = rows[0] || {};
+      const n = rows.length + '건';
+      result = top.status === 'accepted' ? { outcome: 'ok', detail: '루틴 호출 접수 · ' + n }
+        : top.status === 'unverified' ? { outcome: 'ok', detail: '루틴 호출 · 응답 확인 불가 · ' + n }
+        : top.outcome === 'timeout' ? { outcome: 'timeout', detail: '루틴 응답 없음(15초) · ' + n }
+        : top.status === 'retry' ? { outcome: 'error', detail: '호출 한도 초과 · 나중에 다시 부름 · ' + n }
+        : { outcome: 'error', detail: '루틴 호출 실패 · ' + autorunDuetFailure(top.outcome) + ' · ' + n };
+    }
+  } catch {
+    result = { outcome: 'error', detail: '루틴 호출 준비 실패 · 다음 점검에서 다시 확인' };
+  }
+  await autorunLog(db, owner, 'duet', result.outcome, result.detail);
+  return result;
+}
+async function autorunStatus(env, owner) {
+  const db = env.DB, now = stamp();
+  const [polls, natives, settings, logs, routine, policy, cloud, account, events, duetLast] = await Promise.all([
+    all(db, 'SELECT role,last_poll FROM ieum_rest_poll WHERE owner=?', owner),
+    all(db, 'SELECT role,last_poll FROM ieum_rest_native WHERE owner=?', owner),
+    all(db, 'SELECT role,enabled FROM ieum_autorun WHERE owner=?', owner),
+    all(db, 'SELECT role,at,outcome,detail FROM ieum_autorun_log WHERE owner=? ORDER BY at DESC,id DESC', owner)
+      .then((rows) => rows.map((r) => (r.role === 'dots' && r.detail ? { ...r, detail: dotsCloudReason(r.detail) } : r))),
+    autorunDuetRoutine(env, owner),
+    autoSettings(db, owner),
+    dotsCloudRow(db, owner),
+    first(db, 'SELECT last_read FROM ieum_dots_activity WHERE owner=?', owner),
+    dotsEventsReady(env)
+      ? first(db, `SELECT count(*) AS n FROM ieum_dots_subscription s WHERE s.owner=? AND ${dotsEventActive}`, owner, now)
+      : null,
+    autorunDuetLast(db, owner),
+  ]);
+  const lastPoll = (role) =>
+    Math.max(polls.find((r) => r.role === role)?.last_poll || 0, natives.find((r) => r.role === role)?.last_poll || 0) || null;
+  const log = (role) => logs.filter((r) => r.role === role).slice(0, autorunLogKeep).map(({ role: _, ...r }) => r);
+  // An app that polls by itself: the server only shows when it last asked and when it should ask next.
+  const appPoll = (role, extra = {}) => {
+    const last = lastPoll(role), every = autorunPoll[role], name = autorunNames[role];
+    const next = last ? last + every : null;
+    const late = !!next && now > next + every;
+    const minutes = every >= 3600 ? every / 3600 + '시간' : every / 60 + '분';
+    return {
+      mode: 'app_poll', available: false, enabled: !!last, last_run: last, next_run: next, late, interval_seconds: every,
+      note: !last
+        ? `${name} 앱의 조회 기록이 아직 없습니다. 예: ${name} 앱 예약 작업에 "${minutes}마다 이음 조회" 등록`
+        : late
+          ? `예상 조회 시각이 지났습니다. ${name} 앱의 예약 작업이 멈췄는지 확인하세요.`
+          : `${name} 앱이 ${minutes}마다 직접 조회합니다. 서버가 앱을 깨울 수는 없습니다.`,
+      log: log(role),
+      ...extra,
+    };
+  };
+  const policyOn = policy.policy.enabled !== false;
+  const duetSaved = settings.find((r) => r.role === 'duet');
+  const duetOn = duetSaved ? !!duetSaved.enabled : true;
+  const duet = routine
+    ? {
+        mode: 'routine', available: true, enabled: duetOn, last_run: duetLast,
+        next_run: duetOn && policyOn ? Math.max(autorunNextTick(now), (duetLast || 0) + autorunDuetGap) : null,
+        late: false,
+        note: !duetOn
+          ? '5분 점검이 꺼져 있습니다. 새 요청이 생길 때의 즉시 호출은 계속됩니다. 모두 멈추려면 듀엣 자동 실행에서 루틴 연결을 해제하세요.'
+          : !policyOn
+            ? '자율 협업이 꺼져 있어 부르지 않습니다. 협업 운영 > 운영 설정에서 자율 협업을 켜세요.'
+            : '새 요청이 생기면 바로 부르고, 놓친 차례는 5분 점검으로 다시 확인합니다(점검 호출은 최소 15분 간격). 같은 건은 다시 부르지 않습니다.',
+        log: log('duet'),
+      }
+    : lastPoll('duet')
+      ? appPoll('duet', { note: '듀엣 앱이 직접 조회합니다. Claude 루틴(Fire URL)을 등록하면 PC 없이 서버가 깨웁니다.' })
+      : {
+          mode: 'none', available: false, enabled: false, last_run: null, next_run: null, late: false,
+          note: claudeWakeKey(env)
+            ? 'Claude 루틴을 등록하면 PC 없이 서버가 듀엣을 깨웁니다. 예: Claude Code 루틴 → API 트리거의 Fire URL·토큰 등록'
+            : '서버 암호화 설정이 없어 Claude 루틴을 쓸 수 없습니다. 듀엣 앱의 조회를 쓰세요.',
+          log: log('duet'),
+        };
+  const ai = !!env.AI, active = events?.n || 0;
+  const eventsInfo = { ready: dotsEventsReady(env), active };
+  const eventsNote = active ? ` · MCP 이벤트 구독 ${active}건 사용 중` : '';
+  const dotsBase = { available: ai, enabled: !!cloud?.enabled, model: cloud?.model || dotsCloudModels[0], events: eventsInfo, log: log('dots') };
+  const dotsPoll = Math.max(lastPoll('dots') || 0, account?.last_read || 0) || null;
+  const dots = ai && cloud?.enabled
+    ? { ...dotsBase, mode: 'cloud', last_run: cloud.last_run ?? null, next_run: autorunNextTick(now), late: false,
+        note: '5분마다 닷츠 대기 건을 확인해 Workers AI로 처리합니다.' + eventsNote }
+    : active
+      ? { ...dotsBase, mode: 'events', last_run: dotsPoll, next_run: null, late: false,
+          note: `MCP 이벤트 구독 ${active}건으로 새 요청을 바로 알립니다.` + (ai ? ' 클라우드 실행을 켜면 서버가 직접 처리합니다.' : '') }
+      : dotsPoll
+        ? { ...appPoll('dots'), ...dotsBase, last_run: dotsPoll, next_run: dotsPoll + autorunPoll.dots,
+            late: now > dotsPoll + 2 * autorunPoll.dots,
+            note: '닷츠 앱이 1시간마다 직접 조회합니다.' + (ai ? ' 클라우드 실행을 켜면 PC 없이 서버가 처리합니다.' : ''), mode: 'app_poll' }
+        : { ...dotsBase, mode: 'none', last_run: null, next_run: null, late: false,
+            note: ai ? '클라우드 실행을 켜면 PC 없이 서버가 닷츠 요청을 처리합니다.'
+              : '닷츠 앱의 조회 기록이 아직 없습니다. 예: 닷츠 앱 예약 작업에 "1시간마다 이음 조회" 등록' };
+  if (!ai && dots.mode !== 'none') dots.note += ' Workers AI 연결이 없어 클라우드 실행은 쓸 수 없습니다.';
+  return { checked_at: now, roles: { pickle: appPoll('pickle'), duet, muse: appPoll('muse'), dots } };
+}
+const autorunAppOnly = (role) =>
+  `${autorunNames[role]}는 앱이 직접 조회합니다. 서버가 앱을 깨우거나 켜고 끌 수 없습니다. 예: ${autorunNames[role]} 앱에서 "이음 확인" 실행`;
+async function autorunAction(env, owner, path, data) {
+  const db = env.DB;
+  ensure(data && typeof data === 'object' && !Array.isArray(data), 400, '요청 형식을 확인하세요.');
+  if (path === 'autorun') {
+    ensure(!Object.keys(data).length, 400, '요청 형식을 확인하세요.');
+    return autorunStatus(env, owner);
+  }
+  const fields = path === 'autorunset' ? ['role', 'enabled'] : ['role'];
+  ensure(Object.keys(data).length === fields.length && fields.every((k) => Object.hasOwn(data, k)), 400, '요청 형식을 확인하세요.');
+  ensure(autorunRoles.includes(data.role), 400, '역할을 확인하세요. 예: duet, dots');
+  const { role } = data;
+  ensure(role !== 'pickle' && role !== 'muse', 409, autorunAppOnly(role));
+  if (path === 'autorunset') {
+    ensure(typeof data.enabled === 'boolean', 400, 'enabled는 true 또는 false입니다.');
+    if (role === 'duet') {
+      ensure(!data.enabled || (await autorunDuetRoutine(env, owner)), 409,
+        '듀엣 Claude 루틴이 등록되지 않았습니다. 예: 협업 운영 > 듀엣 자동 실행에서 Fire URL·토큰 등록');
+      await run(db, `INSERT INTO ieum_autorun(owner,role,enabled,updated) VALUES(?,?,?,?)
+        ON CONFLICT(owner,role) DO UPDATE SET enabled=excluded.enabled,updated=excluded.updated`,
+      owner, role, Number(data.enabled), stamp());
+    } else {
+      ensure(!data.enabled || env.AI, 409, 'Workers AI 연결이 없어 닷츠 클라우드 실행을 켤 수 없습니다.');
+      const saved = await dotsCloudRow(db, owner);
+      await dotsCloudManage(env, owner, {
+        action: 'set', enabled: data.enabled,
+        ...(dotsCloudModels.includes(saved?.model) ? { model: saved.model } : {}),
+      });
+    }
+    return autorunStatus(env, owner);
+  }
+  ensure(path === 'autorunnow', 404, '경로를 확인하세요.');
+  let result;
+  if (role === 'duet') {
+    ensure(await autorunDuetRoutine(env, owner), 409,
+      '듀엣 Claude 루틴이 등록되지 않아 지금 실행할 수 없습니다. 예: 협업 운영 > 듀엣 자동 실행에서 Fire URL·토큰 등록');
+    ensure((await autoSettings(db, owner)).policy.enabled !== false, 409,
+      '자율 협업이 꺼져 있어 듀엣 루틴을 부를 수 없습니다. 협업 운영 > 운영 설정에서 자율 협업을 켜세요.');
+    result = await autorunDuet(env, owner, true);
+  } else {
+    ensure(env.AI, 409, 'Workers AI 연결이 없어 닷츠 클라우드 실행을 할 수 없습니다. 닷츠 앱의 조회를 쓰세요.');
+    const saved = await dotsCloudRow(db, owner);
+    result = await dotsCloudRun(env, owner, dotsCloudModels.includes(saved?.model) ? saved.model : dotsCloudModels[0], true);
+  }
+  return { ok: true, run: result, ...(await autorunStatus(env, owner)) };
+}
+// Cron: duet routine for owners who registered one and did not turn autorun off.
+async function autorunCron(env) {
+  const db = env.DB;
+  if (!db || !claudeWakeKey(env)) return;
+  const owners = await all(db, `SELECT s.owner FROM ieum_claude_wake s WHERE coalesce(
+    (SELECT enabled FROM ieum_autorun a WHERE a.owner=s.owner AND a.role='duet'),1)=1`);
+  for (const { owner } of owners) {
+    try {
+      if ((await autoSettings(db, owner)).policy.enabled === false) continue;
+      await autorunDuet(env, owner, false);
+    } catch {
+      console.warn('Duet autorun skipped');
+    }
+  }
+}

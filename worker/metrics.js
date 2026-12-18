@@ -82,7 +82,7 @@ const metricFiles = `WITH deliveries(role,received) AS (
       EXISTS (SELECT 1 FROM json_each(j.roles) p WHERE p.value=a.value)
       AND (j.flow IS NULL OR json_extract(j.flow,'$.active')=a.value OR
         CASE a.value WHEN 'duet' THEN j.duet IS NOT NULL WHEN 'muse' THEN j.muse IS NOT NULL
-        WHEN 'dots' THEN j.dots IS NOT NULL ELSE 0 END)))
+        WHEN 'dots' THEN j.dots IS NOT NULL WHEN 'gemini' THEN j.gemini IS NOT NULL ELSE 0 END)))
   UNION ALL
   SELECT a.value, CASE WHEN a.value='duet' THEN (${duetDelivered})
     ELSE coalesce(json_extract(f.deliveries,'$.'||a.value||'.full_delivery')=1 OR
@@ -121,8 +121,8 @@ async function autoMetrics(db, owner) {
     all(
       db,
       `SELECT j.id,j.roles,j.final IS NOT NULL AS reported,j.closed_at IS NOT NULL AS closed,
-      j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,
-      j.duet_via,j.muse_via,j.dots_via,j.final_via,
+      j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,j.gemini IS NOT NULL AS gemini,
+      j.duet_via,j.muse_via,j.dots_via,j.gemini_via,j.final_via,
       (j.flow IS NULL OR (json_extract(j.flow,'$.active')='pickle' AND json_extract(j.flow,'$.blocked')=0)) AS can_report,
       EXISTS(SELECT 1 FROM json_each(j.flow,'$.history') h
         WHERE json_extract(h.value,'$.role')='owner' AND json_extract(h.value,'$.action') IN ('issue','retry','return')) AS owner_step

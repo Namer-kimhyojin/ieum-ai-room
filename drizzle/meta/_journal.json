@@ -204,6 +204,111 @@
       "when": 1797466490630,
       "tag": "0028_account_setup_seen",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1797501206004,
+      "tag": "0029_owner_passkey",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1797501929084,
+      "tag": "0030_owner_session_no_expiry",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797504161831,
+      "tag": "0031_connect_oauth",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797519626535,
+      "tag": "0032_dots_cloud",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797520957711,
+      "tag": "0033_pickle_plan",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1797523807504,
+      "tag": "0034_plan_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1797527823053,
+      "tag": "0035_connect_pair",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1797531423053,
+      "tag": "0036_connect_pair_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1797535023053,
+      "tag": "0037_security_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1797538623053,
+      "tag": "0038_owner_session_passkey",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1797542223053,
+      "tag": "0039_mcp_key_grace",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1797545823053,
+      "tag": "0040_connect_devices",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1797549423053,
+      "tag": "0041_deliverables",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1797580000000,
+      "tag": "0042_role_switch_debate",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1797590000000,
+      "tag": "0043_gemini_role",
+      "breakpoints": true
     }
   ]
 }

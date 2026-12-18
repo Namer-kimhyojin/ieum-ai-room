@@ -674,3 +674,18 @@ button.dt-quote {
 .dt-parallel .dt-line {
   flex-wrap: wrap;
 }
+
+/* 기본 피클이 정함 · 사용자가 고르면 그대로 */
+.dt-auto { background: #f4f4ff; border: 1px solid #e0e0fb; border-radius: 12px; padding: 12px 14px; color: #454878; font-size: 13px; line-height: 1.6; }
+.dt-auto b { color: #2f2f86; font-size: 14px; }
+.dt-auto p { margin: 4px 0 0; }
+.dt-auto .dt-auto-off { color: #8a4a0c; background: #fff4e6; border-radius: 8px; padding: 7px 10px; margin-top: 8px; }
+.dt-auto-pick span { border-style: dashed; }
+.dt-auto-pick input:checked + span { border-style: solid; }
+.dt-pick { margin: 10px 0 4px; }
+.dt-pick span { display: grid; gap: 2px; }
+.dt-pick small { color: var(--muted); font-weight: 400; }
+/* 라운드별 답변 패스 */
+.dt-pass { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dt-pass button { padding: 4px 10px; font-size: 12px; }
+.dt-pass .dt-pass-on { border-color: #8d8bec; color: #3937b0; }

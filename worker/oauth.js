@@ -8,7 +8,35 @@ const duetClient = claudeDocument.client_id;
 const duetCallback = claudeDocument.redirect_uris[0];
 const duetScope = 'ieum.duet';
 const oauthScopes = [duetScope, 'offline_access'];
-const accessLifetime = 3600;
+const accessLifetime = 3600; // access-lifetime
+// Every app connection (Duet, Muse, /connect apps) refreshes its one-hour access token.
+// A refresh token family ends 90 days after approval or after 30 days without a refresh.
+// refresh_floor is the day migration 0037 ran, so earlier approvals count from then.
+const refreshMaxAge = 90 * 86400,
+  refreshIdle = 30 * 86400;
+const refreshAlive =
+  'max(issued,coalesce(refresh_floor,0))>? AND max(coalesce(refreshed,issued),coalesce(refresh_floor,0))>?';
+const refreshAliveArgs = (t) => [t - refreshMaxAge, t - refreshIdle];
+// Access tokens live `lifetime` seconds after issue or refresh. Tokens minted before migration 0037
+// (refresh_floor; up to 10 years) keep working for legacyAccessGrace after it, so a connected app
+// (e.g. Codex for Dots) is not cut at deploy; its first refresh moves it to the one-hour rule.
+// legacyAccessGrace < refreshIdle, so an app that refreshes on the final 401 still can.
+// Connections without refresh end refreshMaxAge after approval (or after 0037).
+const legacyAccessGrace = 14 * 86400;
+const accessCap =
+  '((refresh_hash IS NULL AND max(issued,coalesce(refresh_floor,0))>?) OR coalesce(refreshed,issued)>?' +
+  ' OR (coalesce(refreshed,issued)<refresh_floor AND refresh_floor>?))';
+const accessCapArg = (lifetime, t = stamp()) => [t - refreshMaxAge, t - lifetime, t - legacyAccessGrace];
+const accessUntilSql = (lifetime) =>
+  'CASE WHEN refresh_hash IS NULL THEN min(access_until,max(issued,coalesce(refresh_floor,0))+' +
+  refreshMaxAge +
+  ') WHEN coalesce(refreshed,issued)<refresh_floor THEN min(access_until,max(refresh_floor+' +
+  legacyAccessGrace +
+  ',coalesce(refreshed,issued)+' +
+  Number(lifetime) +
+  ')) ELSE min(access_until,coalesce(refreshed,issued)+' +
+  Number(lifetime) +
+  ') END';
 const protectedPath = '/.well-known/oauth-protected-resource/bridge';
 const duetMetadata = {
   resource: duetResource,
@@ -80,7 +108,7 @@ const oauthEscape = (val) =>
     (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[c],
   );
 function approvalPage(title, body, status = 200) {
-  const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · 이음</title><link rel="stylesheet" href="/style.css"></head>
+  const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · 이음</title><link rel="stylesheet" href="/style.css"><script src="/connect/consent.js" defer></script></head>
  <body><main class="oauth-screen"><header><a href="/" class="brand"><b>이</b>이음<span>AI 협업실</span></a><span>OAuth 2.1</span></header>
  <section class="panel"><h1>${title}</h1>${body}</section><p class="oauth-foot">본인이 Claude에서 시작한 요청만 승인하세요. 비밀번호나 연결 키를 입력할 필요가 없습니다.</p></main></body></html>`;
   return new Response(html, {
@@ -92,7 +120,7 @@ function approvalPage(title, body, status = 200) {
       'X-Frame-Options': 'DENY',
       'X-Robots-Tag': 'noindex, nofollow',
       'Content-Security-Policy':
-        "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'self' https://claude.ai; frame-ancestors 'none'",
+        "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; base-uri 'none'; form-action 'self' https://claude.ai https:; frame-ancestors 'none'",
     },
   });
 }
@@ -126,7 +154,7 @@ async function beginDuetConsent(db, req, url) {
     const back = encodeURIComponent(url.pathname + url.search);
     return approvalPage(
       '듀엣을 이음에 연결',
-      '<p>듀엣에 연결할 협업실의 ChatGPT 계정으로 로그인하세요. 로그인 후 권한을 확인하고 승인할 수 있습니다.</p><a class="cta" target="_top" href="/signin-with-chatgpt?return_to=' +
+      '<p>듀엣에 연결할 협업실에 로그인하세요. 로그인 후 권한을 확인하고 승인할 수 있습니다.</p><a class="cta" target="_top" href="/signin-with-chatgpt?return_to=' +
         back +
         '">ChatGPT로 로그인</a>',
     );
@@ -150,15 +178,17 @@ async function beginDuetConsent(db, req, url) {
     params.get('code_challenge'),
     t + 600,
   );
+  const fresh = await consentFresh(db, req);
   return approvalPage(
     '듀엣에 권한을 허용할까요?',
     `<p>Claude에서 듀엣이 내 협업실의 배정 업무를 처리할 수 있습니다.</p>
  <div class="oauth-identity"><b>Claude · 듀엣</b><span>돌아갈 곳 &nbsp; claude.ai</span>${email ? '<span>이음 계정 &nbsp; ' + oauthEscape(email) + '</span>' : ''}</div>
  <ul><li>배정된 업무의 제목, 원문, 진행 상태와 듀엣이 제출한 결과 조회</li><li>준비 사항과 검토 결과 제출</li><li>순차 협업에서 이후 담당자에게 검토 자료 전달, 문제 기록과 재시도 시각 이후 조회 시 재개</li><li>참여자로 지정된 토론의 자료와 발언, 최종 보고 조회 및 본인 발언·투표 등록</li></ul>
  <p>순차 협업은 듀엣 차례부터 보입니다. 업무함의 다른 담당자 제출 결과와 업무 최종 보고는 볼 수 없으며, 업무 등록과 연결 관리 권한도 없습니다.</p>
- <p>Claude는 연결을 갱신할 수 있습니다. 이음의 ‘연결 관리’에서 언제든 해제할 수 있습니다. 반복 실행은 Claude에서 따로 설정하세요.</p>
- <form action="/oauth/consent" method="post" target="_top" autocomplete="off">
+ <p>Claude는 연결을 갱신할 수 있습니다. 새로 승인하면 이전 듀엣 OAuth 연결은 끊깁니다. 이음의 ‘연결 관리’에서 언제든 해제할 수 있습니다. 반복 실행은 Claude에서 따로 설정하세요.</p>
+ <form action="/oauth/consent" method="post" target="_top" autocomplete="off" data-consent>
  <input type="hidden" name="request" value="${nonce}">
+ ${fresh ? '' : consentStepUpBlock()}
  <div class="actions"><button name="decision" value="deny" class="light">거절</button><button name="decision" value="approve" class="primary">듀엣 연결 승인</button></div></form>`,
   );
 }
@@ -171,9 +201,11 @@ async function completeConsent(db, req, p) {
   const owner = viewer(req).owner,
     requestHash = await hash(nonce),
     t = stamp();
+  // Approving needs a passkey check within 5 minutes (connect.js consentFresh); denying never does.
+  if (decision === 'approve' && !(await consentFresh(db, req))) return consentStepUpProblem(approvalPage, '/guide#duet');
   const code = 'ic_' + random() + random();
   const match =
-    ' WHERE request_hash=? AND owner=? AND code_hash IS NULL AND issued IS NULL AND pending_until>? RETURNING state';
+    ' WHERE request_hash=? AND owner=? AND issued IS NULL AND pending_until>? RETURNING state';
   const grant =
     decision === 'approve'
       ? await first(
@@ -187,6 +219,7 @@ async function completeConsent(db, req, p) {
         )
       : await first(db, 'DELETE FROM ieum_duet_oauth' + match, requestHash, owner, t);
   if (!grant) return oauthProblem();
+  if (decision === 'approve') await securityLog(db, owner, 'oauth_consent', req, { role: 'duet', app: 'Claude' });
   const target = new URL(duetCallback);
   if (decision === 'approve') target.searchParams.set('code', code);
   else target.searchParams.set('error', 'access_denied');
@@ -234,7 +267,7 @@ async function duetExchange(db, p) {
       db,
       `UPDATE ieum_duet_oauth SET access_hash=?,family_hash=?,refresh_hash=?,access_until=?,issued=?,state=NULL
     WHERE code_hash=? AND challenge=? AND client_id=? AND resource=? AND pending_until>? AND issued IS NULL
-    AND (? IS NULL OR scope=?) RETURNING scope`,
+    AND (? IS NULL OR scope=?) RETURNING scope,owner,request_hash`,
       ...pair.values,
       t + accessLifetime,
       t,
@@ -256,6 +289,13 @@ async function duetExchange(db, p) {
       );
       return oauthInvalid('invalid_grant');
     }
+    // One Duet OAuth connection per room: a new approval ends the earlier ones.
+    await run(
+      db,
+      'DELETE FROM ieum_duet_oauth WHERE owner=? AND issued IS NOT NULL AND request_hash<>?',
+      grant.owner,
+      grant.request_hash,
+    );
   } else {
     const token = p.get('refresh_token');
     const family = token?.match(/^ir_([a-f0-9]{80})\.[a-f0-9]{80}$/)?.[1];
@@ -266,7 +306,7 @@ async function duetExchange(db, p) {
       db,
       `UPDATE ieum_duet_oauth SET access_hash=?,family_hash=?,refresh_hash=?,access_until=?,refreshed=?
      WHERE refresh_hash=? AND family_hash=? AND client_id=? AND resource=? AND issued IS NOT NULL
-     AND (? IS NULL OR scope=?) RETURNING scope`,
+     AND (? IS NULL OR scope=?) AND ${refreshAlive} RETURNING scope`,
       ...pair.values,
       t + accessLifetime,
       t,
@@ -276,6 +316,7 @@ async function duetExchange(db, p) {
       duetResource,
       p.has('scope') ? scope : null,
       scope,
+      ...refreshAliveArgs(t),
     );
     if (!grant) {
       const reused = await first(
@@ -361,11 +402,12 @@ async function duetOAuthIdentity(db, req, token) {
   const access = await hash(token);
   const result = await first(
     db,
-    `SELECT owner,scope FROM ieum_duet_oauth WHERE access_hash=? AND client_id=? AND resource=? AND issued IS NOT NULL AND access_until>?`,
+    `SELECT owner,scope FROM ieum_duet_oauth WHERE access_hash=? AND client_id=? AND resource=? AND issued IS NOT NULL AND access_until>? AND ${accessCap}`,
     access,
     duetClient,
     duetResource,
     stamp(),
+    ...accessCapArg(accessLifetime),
   );
   if (!result || !result.scope.split(' ').includes(duetScope)) return null;
   return { owner: result.owner, role: 'duet', channel: 'MCP', oauth: true };
@@ -373,7 +415,7 @@ async function duetOAuthIdentity(db, req, token) {
 async function duetOAuthSummary(db, owner) {
   const row = await first(
     db,
-    `SELECT count(*) OVER () AS connections,issued AS authorized_at,seen AS last_tool_call,refreshed AS last_refresh,access_until,refresh_hash IS NOT NULL AS renewable FROM ieum_duet_oauth WHERE owner=? AND issued IS NOT NULL ORDER BY issued DESC,rowid DESC LIMIT 1`,
+    `SELECT count(*) OVER () AS connections,issued AS authorized_at,seen AS last_tool_call,refreshed AS last_refresh,${accessUntilSql(accessLifetime)} AS access_until,refresh_hash IS NOT NULL AS renewable FROM ieum_duet_oauth WHERE owner=? AND issued IS NOT NULL ORDER BY issued DESC,rowid DESC LIMIT 1`,
     owner,
   );
   return oauthHealth(row);

@@ -1,0 +1,170 @@
+/* 보안 화면 · 모든 에이전트 연결 끊기 · 새 연결 알림 배지 (ui/security.js) */
+#modal:has(.sec-panel) {
+  width: min(860px, 96vw);
+}
+.sec-panel {
+  display: grid;
+  gap: 18px;
+}
+.sec-panel section {
+  display: grid;
+  gap: 8px;
+}
+.sec-panel h3 {
+  font-size: 1rem;
+}
+.sec-panel h4 {
+  margin: 0 0 4px;
+  font-size: 0.92rem;
+}
+.sec-panel h4 small,
+.sec-panel li small {
+  color: var(--muted);
+  font-weight: 500;
+}
+.sec-roles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+.sec-role {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafbfd;
+}
+.sec-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.sec-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 0.88rem;
+}
+.sec-meta {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.sec-row-action {
+  margin-left: auto;
+}
+.sec-empty,
+.sec-note {
+  color: var(--muted);
+  font-size: 0.84rem;
+  margin: 0;
+}
+.sec-warn {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff7e6;
+  color: #92400e;
+  font-size: 0.85rem;
+}
+.sec-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--shade);
+  color: var(--primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.sec-bullets {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.88rem;
+  display: grid;
+  gap: 3px;
+}
+.sec-danger-zone {
+  padding: 12px 14px;
+  border: 1px solid #f3c6c2;
+  border-radius: 12px;
+  background: #fff6f5;
+}
+button.sec-danger {
+  justify-self: start;
+  background: #b42318;
+  color: #fff;
+}
+button.sec-danger:hover {
+  background: #912018;
+}
+.sec-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+.sec-pc {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: 600;
+}
+.sec-panel .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.sec-log summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.sec-table-wrap {
+  max-height: 320px;
+  overflow: auto;
+  margin-top: 8px;
+}
+.sec-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+.sec-table th,
+.sec-table td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.sec-table th {
+  position: sticky;
+  top: 0;
+  background: #fff;
+  color: var(--muted);
+}
+.security-badge button {
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
+  background: none;
+}
+.security-badge .sec-badge-ack {
+  margin-left: 6px;
+  text-decoration: underline;
+  font-weight: 500;
+}
+.sec-open {
+  gap: 4px;
+}
+@media (max-width: 640px) {
+  .sec-open {
+    font-size: 0;
+  }
+  .security-badge .sec-badge-open {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

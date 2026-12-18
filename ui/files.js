@@ -502,7 +502,7 @@ function drivePending(d, login) {
     ${login ? `<p>자동으로 이동하지 않으면 아래 링크를 눌러 이 탭에서 계속하세요.</p>
       <p><a id="drive-login" class="cta" href="${h(login)}" target="_self" rel="noreferrer" referrerpolicy="no-referrer">Google 로그인 열기</a></p>` : ''}
     <p>승인 요청은 10분 동안 유효합니다.${end ? ' 한국 시간 ' + h(end) + '까지 승인해 주세요.' : ''}</p>
-    <p>앱에서 열리지 않으면 Chrome이나 Safari로 이음에 접속하세요. 같은 ChatGPT 계정으로 로그인하고 업무나 토론의 자료실에서 Google Drive를 여세요.</p>
+    <p>앱에서 열리지 않으면 Chrome이나 Safari로 이음에 접속하세요. 패스키로 로그인하고 업무나 토론의 자료실에서 Google Drive를 여세요.</p>
     <p class="file-warning">로그인을 다시 시작하면 이전 승인 요청은 무효가 됩니다. 로그인 주소는 공유하지 마세요.</p>`;
 }
 async function drivePanel(room, notice = '') {

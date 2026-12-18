@@ -10,7 +10,7 @@ const dotsEventShape = {
 const dotsEventSpec = {
   name: dotsEventName,
   description:
-    '닷츠에게 배정된 새 업무, 토론 차례, 질문과 자료 변경을 알립니다. 필터 없는 계정 구독에는 지침 개정도 알립니다. scope=guidance는 ieum_checkin_dots로 최신 지침만 적용하고 종료하세요. 수신 후 해당 번호의 최신 권한과 처리 상태를 확인하세요.',
+    '닷츠에게 배정된 새 업무, 토론 차례, 질문과 자료 변경을 알립니다. 필터 없는 앱 연결 구독에는 지침 개정도 알립니다. scope=guidance는 ieum_checkin_dots로 최신 지침만 적용하고 종료하세요. 수신 후 해당 번호의 최신 권한과 처리 상태를 확인하세요.',
   delivery: ['webhook'],
   inputSchema: { type: 'object', properties: dotsEventShape, additionalProperties: false },
   payloadSchema: {

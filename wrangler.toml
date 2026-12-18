@@ -1,0 +1,48 @@
+# 이음 · Cloudflare 배포 설정
+# 순서와 비밀값 등록 방법은 docs/cloudflare.md 를 따르세요.
+name = "ieum"
+main = "dist/server/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# 배포 전에 Worker를 빌드합니다. IEUM_ORIGIN 환경 변수에 배포 주소를 넣고 실행하세요.
+[build]
+command = "node scripts/build.mjs"
+
+# PC 연결 도구 내려받기: 빌드가 dist/public/downloads/ 에 ieum-connect.exe·해시만 넣습니다.
+# 그 밖의 경로는 모두 Worker가 처리합니다(앱 경로를 가리지 않음).
+[assets]
+directory = "dist/public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ieum"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "drizzle"
+
+# 파일 저장: R2 대신 D1 (무료 요금제 DB당 500MB). R2를 쓰려면 아래 FILES 블록 대신
+# [[r2_buckets]] binding = "BUCKET", bucket_name = "ieum-files" 를 넣으세요.
+[[d1_databases]]
+binding = "FILES"
+database_name = "ieum-files"
+database_id = "REPLACE_WITH_FILES_DATABASE_ID"
+migrations_dir = "drizzle-files"
+
+# 닷츠 클라우드 실행(선택): 켠 소유자만 5분마다 대기 건 확인, 있을 때만 Workers AI 사용
+[triggers]
+crons = ["*/5 * * * *"]
+
+[ai]
+binding = "AI"
+
+[vars]
+# passkey: 내장 로그인(설정 코드 + 패스키) · access: Cloudflare Access JWT · sites: ChatGPT Sites
+IEUM_AUTH = "passkey"
+
+# 다음 값은 wrangler secret put 으로 등록합니다. 이 파일에 적지 마세요.
+#   IEUM_SETUP_HASH     설정 코드의 SHA-256 (node scripts/setup-code.mjs 가 등록)
+#   --- IEUM_AUTH=access 일 때만 ---
+#   ACCESS_TEAM_DOMAIN  예: myteam.cloudflareaccess.com
+#   ACCESS_AUD          Access 애플리케이션의 AUD 태그 (16진수 64자)
+#   IEUM_OWNER_EMAIL    소유자 이메일 (여러 명이면 쉼표로 구분)
+#   GOOGLE_DRIVE_TOKEN_KEY, IEUM_EVENTS_KEY  (선택)

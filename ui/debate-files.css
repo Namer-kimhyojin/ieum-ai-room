@@ -364,3 +364,4 @@
 @container (max-width: 250px) {
   .dbf .dbf-item-row { grid-template-columns: minmax(0, 1fr); }
 }
+.dbf-by { color: #3937b0; font-weight: 600; }

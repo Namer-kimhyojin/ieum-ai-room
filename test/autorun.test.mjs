@@ -1,0 +1,254 @@
+// 서버 자동 실행(PC 없이): 역할별 상태·켜기/끄기·지금 실행(가능/불가 409), 듀엣 루틴 cron 중복 방지.
+// 외부 호출은 가짜 fetch만 쓴다(실제 Claude 루틴·토큰·네트워크 없음).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import worker from '../dist/server/index.js';
+
+const site = 'https://ieum.example.invalid';
+const sha = (s) => createHash('sha256').update(s).digest('hex');
+const hex = (n) => randomBytes(n).toString('hex');
+const now = () => Math.floor(Date.now() / 1000);
+const owner = 'pk:owner';
+
+function setup(t) {
+  const sql = new DatabaseSync(':memory:');
+  t.after(() => sql.close());
+  for (const f of fs.readdirSync('drizzle').filter((n) => n.endsWith('.sql')).sort())
+    sql.exec(fs.readFileSync('drizzle/' + f, 'utf8'));
+  const DB = {
+    prepare(s) {
+      const st = sql.prepare(s);
+      const bind = (...a) => ({
+        first: () => st.get(...a) ?? null,
+        all: () => ({ results: st.all(...a) }),
+        run: () => st.run(...a),
+      });
+      return { bind };
+    },
+    batch(list) {
+      sql.exec('BEGIN');
+      try {
+        const out = list.map((s) => s.all());
+        sql.exec('COMMIT');
+        return out.map((r) => ({ ...r, success: true }));
+      } catch (e) {
+        sql.exec('ROLLBACK');
+        throw e;
+      }
+    },
+  };
+  const env = { DB, IEUM_AUTH: 'passkey' };
+  const token = hex(40);
+  sql.prepare('INSERT INTO ieum_owner(id,owner) VALUES(1,?)').run(owner);
+  sql.prepare('INSERT INTO ieum_owner_session(hash,created,expires,seen,stepup_at) VALUES(?,?,?,?,?)')
+    .run(sha(token), now(), now() + 86400, now(), now());
+  const call = (p, data) =>
+    worker.fetch(new Request(site + '/api/' + p, {
+      method: 'POST',
+      headers: { Origin: site, 'Content-Type': 'application/json', Cookie: '__Host-ieum-owner=' + token },
+      body: JSON.stringify(data),
+    }), env);
+  const api = async (p, data) => {
+    const r = await call(p, data);
+    const body = await r.json();
+    assert.equal(r.status, 200, p + ' ' + JSON.stringify(body));
+    return body;
+  };
+  const refused = async (p, data, pattern) => {
+    const r = await call(p, data);
+    const body = await r.json();
+    assert.equal(r.status, 409, p + ' ' + JSON.stringify(body));
+    if (pattern) assert.match(body.error, pattern);
+    return body.error;
+  };
+  const tick = () => worker.scheduled({ cron: '*/5 * * * *' }, env, null);
+  const count = (table, where = '1') => sql.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${where}`).get().n;
+  return { sql, env, call, api, refused, tick, count };
+}
+
+test('자동 실행 상태 · 피클·뮤즈는 앱 조회(마지막·다음·지연), 서버에서 켜기·지금 실행은 409와 한국어 이유', async (t) => {
+  const f = setup(t);
+  const { roles } = await f.api('autorun', {});
+  assert.deepEqual(Object.keys(roles), ['pickle', 'duet', 'muse', 'dots']);
+  for (const role of ['pickle', 'muse']) {
+    assert.equal(roles[role].mode, 'app_poll');
+    assert.equal(roles[role].available, false);
+    assert.equal(roles[role].last_run, null);
+    assert.match(roles[role].note, /조회 기록이 아직 없습니다\. 예:/);
+    assert.deepEqual(roles[role].log, []);
+  }
+  assert.equal(roles.duet.mode, 'none');
+  assert.equal(roles.dots.mode, 'none');
+  assert.equal(roles.dots.available, false);
+
+  // 피클: 최근 조회 → 다음 조회 = 마지막 + 5분, 지연 아님. 오래 전 조회 → 지연
+  const at = now() - 100;
+  f.sql.prepare('INSERT INTO ieum_rest_poll(owner,role,digest,revision,issued_at,last_poll) VALUES(?,?,?,?,?,?)')
+    .run(owner, 'pickle', hex(32), hex(20), at - 1000, at);
+  let pickle = (await f.api('autorun', {})).roles.pickle;
+  assert.deepEqual([pickle.enabled, pickle.last_run, pickle.next_run, pickle.late], [true, at, at + 300, false]);
+  f.sql.prepare("INSERT INTO ieum_rest_native(owner,role,last_poll) VALUES(?,'muse',?)").run(owner, now() - 3600);
+  const muse = (await f.api('autorun', {})).roles.muse;
+  assert.equal(muse.late, true);
+  assert.match(muse.note, /예상 조회 시각이 지났습니다/);
+
+  for (const role of ['pickle', 'muse']) {
+    await f.refused('autorunset', { role, enabled: false }, /앱이 직접 조회합니다/);
+    await f.refused('autorunnow', { role }, /서버가 앱을 깨우거나/);
+  }
+  await f.refused('autorunnow', { role: 'duet' }, /루틴이 등록되지 않아/);
+  await f.refused('autorunset', { role: 'duet', enabled: true }, /루틴이 등록되지 않았습니다/);
+  await f.refused('autorunnow', { role: 'dots' }, /Workers AI 연결이 없어/);
+  await f.refused('autorunset', { role: 'dots', enabled: true }, /Workers AI/);
+  assert.equal((await f.call('autorunset', { role: 'owner', enabled: true })).status, 400);
+  assert.equal((await f.call('autorunset', { role: 'dots', enabled: 'yes' })).status, 400);
+  assert.equal((await f.call('autorun', { role: 'dots' })).status, 400);
+});
+
+test('닷츠 클라우드 · 켜기·끄기는 기존 클라우드 설정과 같고, 지금 실행은 기록에 남는다', async (t) => {
+  const f = setup(t);
+  const calls = [];
+  f.env.AI = { async run(model) { calls.push(model); return { response: '처리할 것 없음' }; } };
+  let dots = (await f.api('autorun', {})).roles.dots;
+  assert.deepEqual([dots.available, dots.enabled], [true, false]);
+  dots = (await f.api('autorunset', { role: 'dots', enabled: true })).roles.dots;
+  assert.deepEqual([dots.mode, dots.enabled], ['cloud', true]);
+  assert.equal((await f.api('dotscloud', { action: 'status' })).enabled, true, '기존 닷츠 클라우드 설정과 같은 값');
+  assert.ok(dots.next_run > now() && dots.next_run <= now() + 300);
+
+  // 대기 건이 없으면 AI를 부르지 않고 '처리할 요청 없음'만 기록
+  const out = await f.api('autorunnow', { role: 'dots' });
+  assert.deepEqual(out.run, { outcome: 'skipped', detail: '처리할 닷츠 요청이 없습니다.' });
+  assert.equal(calls.length, 0);
+  assert.equal(out.roles.dots.log.length, 1);
+  assert.equal(out.roles.dots.log[0].outcome, 'skipped');
+  // cron의 빈 점검은 기록하지 않는다(5분마다 쌓이지 않게)
+  await f.tick();
+  assert.equal(f.count('ieum_autorun_log'), 1);
+  // 기록은 역할당 최근 20건
+  for (let i = 0; i < 25; i++) await f.api('autorunnow', { role: 'dots' });
+  assert.equal(f.count('ieum_autorun_log', "role='dots'"), 20);
+
+  dots = (await f.api('autorunset', { role: 'dots', enabled: false })).roles.dots;
+  assert.equal(dots.enabled, false);
+  assert.equal(f.sql.prepare('SELECT enabled FROM ieum_dots_cloud').get().enabled, 0);
+  assert.notEqual(dots.mode, 'cloud');
+});
+
+test('듀엣 루틴 · cron은 듀엣 차례가 있을 때만 부르고, 같은 건은 다시 부르지 않으며, 끄면 부르지 않는다', async (t) => {
+  const f = setup(t);
+  f.env.IEUM_EVENTS_KEY = hex(32);
+  const fired = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    assert.match(String(url), /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_/);
+    fired.push(init.body);
+    return Response.json({ type: 'routine_fire', claude_code_session_id: 'session_synthetic' });
+  };
+  t.after(() => { globalThis.fetch = original; });
+  // 듀엣 MCP 키 → 루틴 등록(Fire URL·토큰)
+  const key = await f.call('key', { role: 'duet' });
+  assert.equal(key.status, 200);
+  await f.api('autonomy', {
+    action: 'claude', op: 'connect', confirm: true,
+    url: 'https://api.anthropic.com/v1/claude_code/routines/trig_' + hex(12) + '/fire',
+    token: ['sk', 'ant', 'oat01', hex(24)].join('-'),
+  });
+  let duet = (await f.api('autorun', {})).roles.duet;
+  assert.deepEqual([duet.mode, duet.available, duet.enabled], ['routine', true, true]);
+  assert.match(duet.note, /최소 15분 간격/);
+
+  // 듀엣 차례가 없으면 부르지 않는다
+  await f.tick();
+  assert.equal(fired.length, 0);
+  assert.equal(f.count('ieum_autorun_log'), 0);
+  const job = (id) =>
+    f.sql.prepare(`INSERT INTO ieum_job(id,owner,title,source,request_id,created_at,roles,automatic)
+      VALUES(?,?,'가상 업무','가상 자료',?,?,'["duet"]',1)`).run(id, owner, hex(8), now() + 1);
+  // 루틴 등록과 같은 초에 생긴 요청은 이미 있던 것으로 볼 수 있어 1초 뒤 요청으로 만든다
+  job(1);
+  await new Promise((r) => setTimeout(r, 1100));
+  await f.tick();
+  assert.equal(fired.length, 1, '듀엣 차례가 생기면 한 번');
+  assert.equal(fired[0], '{}', '업무 내용·키를 보내지 않음');
+  duet = (await f.api('autorun', {})).roles.duet;
+  assert.equal(duet.log[0].outcome, 'ok');
+  assert.ok(duet.last_run >= now() - 5);
+  assert.ok(duet.next_run >= duet.last_run + 900, '최소 15분 간격');
+  // 15분 안에는 다시 부르지 않는다
+  await f.tick();
+  assert.equal(fired.length, 1);
+  // 15분이 지나도 이미 부른 같은 건으로는 다시 부르지 않는다
+  f.sql.prepare("UPDATE ieum_claude_delivery SET updated=updated-1000 WHERE status='meter'").run();
+  await f.tick();
+  assert.equal(fired.length, 1);
+  // 지금 실행: 부를 건이 없으면 기록만
+  const idle = await f.api('autorunnow', { role: 'duet' });
+  assert.equal(idle.run.outcome, 'skipped');
+  assert.equal(fired.length, 1);
+
+  // 끄면 새 차례가 있어도 cron은 부르지 않는다
+  duet = (await f.api('autorunset', { role: 'duet', enabled: false })).roles.duet;
+  assert.equal(duet.enabled, false);
+  // 끄는 것은 5분 점검뿐: 안내가 실제 동작(새 요청 때 즉시 호출은 계속)과 같아야 한다
+  assert.match(duet.note, /5분 점검이 꺼져/);
+  assert.match(duet.note, /즉시 호출은 계속/);
+  job(2);
+  await new Promise((r) => setTimeout(r, 1100));
+  f.sql.prepare("UPDATE ieum_claude_delivery SET updated=updated-1000 WHERE status='meter'").run();
+  await f.tick();
+  assert.equal(fired.length, 1);
+  // 꺼져 있어도 지금 실행은 된다(새 건 한 번)
+  const now2 = await f.api('autorunnow', { role: 'duet' });
+  assert.equal(now2.run.outcome, 'ok');
+  assert.equal(fired.length, 2);
+  // 호출 한도(30초 간격)에 걸리면 '차례 없음'이 아니라 한도 안내
+  job(3);
+  await new Promise((r) => setTimeout(r, 1100));
+  const capped = await f.api('autorunnow', { role: 'duet' });
+  assert.equal(capped.run.outcome, 'skipped');
+  assert.match(capped.run.detail, /호출 한도/);
+  assert.doesNotMatch(capped.run.detail, /차례가 없습니다/);
+  assert.equal(fired.length, 2);
+  // 실패 기록은 한국어(내부 코드 network·http_500 노출 없음)
+  f.sql.prepare("UPDATE ieum_claude_delivery SET updated=updated-4000 WHERE status='meter'").run();
+  globalThis.fetch = async (url, init) => {
+    fired.push(init.body);
+    return new Response('down', { status: 503 });
+  };
+  const failed = await f.api('autorunnow', { role: 'duet' });
+  assert.equal(failed.run.outcome, 'error');
+  assert.match(failed.run.detail, /Claude 서버 오류\(503\)/);
+  assert.doesNotMatch(failed.run.detail, /http_|network/);
+  assert.equal(fired.length, 3);
+  // 자율 협업이 꺼져 있으면 지금 실행도 409
+  f.sql.prepare("INSERT INTO ieum_policy(owner,settings,changed,revision) VALUES(?,?,?,?)")
+    .run(owner, JSON.stringify({ enabled: false, compile: true, documents: true, escalate: true, auto_finalize: false, delay: 30 }), now(), hex(8));
+  await f.refused('autorunnow', { role: 'duet' }, /자율 협업이 꺼져/);
+});
+
+test('닷츠 클라우드 · 무료 사용량을 다 쓰면 한국어로 알리고, 다음 충전(한국 시간 오전 9시)까지 5분 반복을 쉰다', async (t) => {
+  const f = setup(t);
+  f.env.AI = { async run() { throw new Error('4006: you have used up your daily free allocation of 10,000 neurons'); } };
+  const at = now() - 60;
+  f.sql.prepare('INSERT INTO ieum_dots_cloud(owner,enabled,model,updated,last_check,last_run,last_result,last_ok,runs) VALUES(?,?,?,?,?,?,?,?,?)')
+    .run(owner, 1, '@cf/openai/gpt-oss-120b', at, at, at, '실패 · 4006: you have used up your daily free allocation of 10,000 neurons, please upgrade', 0, 3);
+  f.sql.prepare("INSERT INTO ieum_autorun_log(owner,role,at,outcome,detail) VALUES(?,'dots',?,'error',?)")
+    .run(owner, at, '실패 · 4006: you have used up your daily free allocation of 10,000 neurons');
+  const status = await f.api('dotscloud', { action: 'status' });
+  assert.match(status.last_result, /오늘 무료 사용량\(하루 1만 뉴런\)을 다 썼습니다/);
+  assert.doesNotMatch(status.last_result, /neurons|allocation/);
+  assert.equal(status.paused_until, (Math.floor(at / 86400) + 1) * 86400);
+  const dots = (await f.api('autorun', {})).roles.dots;
+  assert.match(dots.log[0].detail, /오늘 무료 사용량/);
+  // 쉬는 동안 cron은 이 소유자를 건너뛴다(last_check가 그대로).
+  await f.tick();
+  assert.equal(f.sql.prepare('SELECT last_check FROM ieum_dots_cloud').get().last_check, at);
+  // 충전 시각이 지나면 다시 확인한다.
+  f.sql.prepare('UPDATE ieum_dots_cloud SET last_run=?, last_check=?').run(at - 86400 * 2, at - 86400 * 2);
+  await f.tick();
+  assert.ok(f.sql.prepare('SELECT last_check FROM ieum_dots_cloud').get().last_check > at - 86400);
+});

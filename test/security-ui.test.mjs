@@ -1,0 +1,175 @@
+// 보안 화면(ui/security.js): 연결 한눈에 보기, 모두 끊기 확인·결과, 세션·패스키·기록, 새 연결 배지.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const source = readFileSync('ui/security.js', 'utf8');
+const ui = runInNewContext(
+  source +
+    '\n({ secConnectionRows, secLockdownMessage, secBadge, secPanelHtml, secLockdownConfirmHtml, secLockdownResultHtml, secLogDetail, secPasskeysHtml, secPasskeyDeletedMessage })',
+  { Intl, Date, Math, JSON, Number, Array, Object, Set, String },
+);
+const day = 86400;
+const t0 = 1797500000;
+
+test('연결 한눈에 보기 · 역할별 연결 종류·마지막 사용·만료 예정을 모은다', () => {
+  const agents = [
+    { role: 'pickle', connected: true, last_seen: t0, browser_expires: t0 + 60 * day },
+    { role: 'duet', connected: false, mcp_issued: t0, mcp_seen: t0 + 5, mcp_expires: t0 + 60 * day, oauth: { authorized_at: t0, last_tool_call: t0 + 9 } },
+    { role: 'muse', connected: false, muse_oauth_work: { authorized_at: t0 }, pair: { until: t0 + 900, ticket: 'x', mark: '123456' } },
+    { role: 'dots', connected: false, app: { app: 'Codex', authorized_at: t0, last_tool_call: null, last_refresh: t0 + 1 } },
+  ];
+  const overview = {
+    rest: [{ role: 'dots', issued_at: t0, last_poll: t0 + 50, expires_at: t0 + 61 * day }, { role: 'muse', issued_at: null }],
+    preferred: { duet: { connected: true }, dots: { active: 2 } },
+    dots_cloud: { enabled: true, model: '@cf/openai/gpt-oss-20b' },
+  };
+  const rows = ui.secConnectionRows(agents, overview);
+  const kinds = (role) => [...rows.filter((r) => r.role === role).map((r) => r.kind)].sort();
+  assert.deepEqual(kinds('pickle'), ['browser']);
+  assert.deepEqual(kinds('duet'), ['mcp', 'oauth', 'trigger']);
+  assert.deepEqual(kinds('muse'), ['muse_work', 'pending']);
+  assert.deepEqual(kinds('dots'), ['app', 'cloud', 'events', 'rest']);
+  const app = rows.find((r) => r.kind === 'app');
+  assert.equal(app.detail, 'Codex');
+  assert.equal(app.expires, t0 + 90 * day);
+  assert.equal(rows.find((r) => r.kind === 'rest').last, t0 + 50);
+  // 서버 문자열은 이스케이프한다.
+  const html = ui.secPanelHtml({ rows: [{ role: 'dots', kind: 'app', detail: '<img src=x>', last: t0, expires: null }], auth: 'passkey', sessions: [], passkeys: [], log: [] });
+  assert.ok(!html.includes('<img'));
+  assert.ok(html.includes('&lt;img src=x&gt;'));
+});
+
+test('보안 화면 마크업 · 빨간 모두 끊기 버튼, 세션·패스키 관리, 보안 기록', () => {
+  const view = {
+    rows: [],
+    auth: 'passkey',
+    sessions: [
+      { id: 'a'.repeat(16), browser: 'Windows · Chrome', country: 'KR', created: t0, last_used: t0, expires: t0 + 14 * day, current: true },
+      { id: 'b'.repeat(16), browser: 'iPhone·iPad · Safari', country: 'US', created: t0, last_used: t0, expires: t0 + 14 * day, current: false },
+    ],
+    passkeys: [{ id: 'pk1', label: '회사 PC', created: t0, last_used: null }],
+    log: [{ at: t0, event: 'pair_approve', country: 'US', device: 'Windows · Chrome', detail: { roles: ['dots', 'duet'], mcp: true } }],
+  };
+  const html = ui.secPanelHtml(view);
+  assert.match(html, /class="sec-danger" data-sec="lockdown"[^>]*>.*모든 에이전트 연결 끊기/);
+  assert.match(html, /연결 한눈에 보기/);
+  assert.match(html, /피클 <small>0개<\/small>/);
+  assert.match(html, /현재 기기/);
+  // 현재 기기에는 끊기 버튼이 없고, 다른 기기에만 있다.
+  assert.equal((html.match(/data-sec="session-revoke"/g) || []).length, 1);
+  assert.match(html, new RegExp('data-id="' + 'b'.repeat(16) + '"'));
+  assert.match(html, /data-action="owner-logoutall"/);
+  // 마지막 패스키는 삭제 버튼이 잠긴다.
+  assert.match(html, /data-sec="passkey-delete" data-id="pk1" disabled/);
+  assert.match(html, /마지막 패스키 1개는 지울 수 없습니다/);
+  assert.match(html, /PC 연결 승인/);
+  assert.match(html, /닷츠·듀엣 · MCP 키 포함/);
+  assert.match(html, /보안 기록 \(최근 1건/);
+  // 패스키 로그인이 아니면 세션·패스키 목록 대신 안내
+  const sites = ui.secPanelHtml({ ...view, auth: 'sites' });
+  assert.ok(!sites.includes('session-revoke'));
+  assert.match(sites, /패스키 로그인\(IEUM_AUTH=passkey\)에서만/);
+});
+
+test('모두 끊기 · 확인 대화상자와 결과 문구', () => {
+  const rows = [
+    { role: 'pickle', kind: 'browser' },
+    { role: 'dots', kind: 'rest' },
+  ];
+  const confirm = ui.secLockdownConfirmHtml({ rows, auth: 'passkey' });
+  assert.match(confirm, /<b>피클<\/b> 비서 브라우저/);
+  assert.match(confirm, /<b>듀엣<\/b> 연결 없음/);
+  assert.match(confirm, /PC 연결 도구/);
+  assert.match(confirm, /id="sec-sessions"/);
+  assert.match(confirm, /다른 기기 로그인도 끊기/);
+  assert.match(confirm, /data-sec="lockdown-run"/);
+  assert.match(confirm, /업무·토론·파일·지침은 그대로/);
+  assert.ok(!ui.secLockdownConfirmHtml({ rows, auth: 'access' }).includes('sec-sessions'));
+
+  const out = {
+    counts: { pickle: 3, duet: 2, muse: 0, dots: 1 },
+    roles: { pickle: { browser: 1, mcp: 1, rest: 1 }, duet: { oauth: 1, trigger: 1 }, muse: {}, dots: { cloud: 1 } },
+    pc: { approved: 0, waiting: 1 },
+    sessions: 2,
+    kept: '업무·토론·파일·지침은 그대로입니다.',
+    pc_notice: 'PC 연결 도구는 마법사로 다시 연결하세요.',
+    pc_command: 'irm https://ieum.example.invalid/connect.ps1 | iex',
+  };
+  assert.equal(ui.secLockdownMessage(out), '피클 3개·듀엣 2개·닷츠 1개·PC 연결 요청 1개 연결을 끊었습니다.');
+  assert.equal(ui.secLockdownMessage({ counts: { pickle: 0 }, pc: { approved: 0, waiting: 0 } }), '끊을 연결이 없었습니다.');
+  const result = ui.secLockdownResultHtml(out);
+  assert.match(result, /PC 연결 도구는 마법사로 다시 연결하세요/);
+  assert.match(result, /irm https:\/\/ieum\.example\.invalid\/connect\.ps1 \| iex/);
+  assert.match(result, /다른 기기 로그인<\/b> 2곳 종료/);
+  assert.match(result, /<b>듀엣<\/b> Claude 연결\(OAuth\) 1, 듀엣 루틴 트리거 1/);
+});
+
+test('보안 기록 · PC 연결 도구 기록도 한국어 이름과 명령·PC 이름으로 보여 준다', () => {
+  const at = t0;
+  const log = [
+    { at, event: 'device_new', country: 'KR', detail: { host: 'DESKTOP-<1>', roles: ['duet', 'dots'], version: '0.3.0' } },
+    { at, event: 'device_command', country: 'KR', detail: { type: 'disconnect', roles: ['dots'], host: 'DESKTOP-1' } },
+    { at, event: 'device_command', country: 'KR', detail: { type: 'pause', roles: ['duet'], host: 'DESKTOP-1' } },
+    { at, event: 'device_delete', country: 'KR', detail: { host: 'OLD-PC' } },
+    { at, event: 'device_revoke', country: null, detail: { roles: ['dots'] } },
+  ];
+  const html = ui.secPanelHtml({ rows: [], auth: 'passkey', sessions: [], passkeys: [], log });
+  for (const name of ['새 PC 보고', 'PC 원격 명령', 'PC 목록에서 삭제', 'PC 연결 해제로 키 폐기']) assert.ok(html.includes(name), name);
+  assert.doesNotMatch(html, />device_(new|command|delete|revoke)</);
+  assert.equal(ui.secLogDetail(log[1].detail), '연결 해제 · 닷츠 · DESKTOP-1 (PC가 밝힌 이름)');
+  assert.equal(ui.secLogDetail(log[2].detail), '일시 중지 · 듀엣 · DESKTOP-1 (PC가 밝힌 이름)');
+  assert.ok(html.includes('DESKTOP-&lt;1&gt; (PC가 밝힌 이름)'));
+});
+
+test('모두 끊기 · 서버(worker/lockdown.js)처럼 PC 목록·대기 명령도 지운다고 안내한다', () => {
+  const confirm = ui.secLockdownConfirmHtml({ rows: [], auth: 'passkey' });
+  const out = { counts: {}, roles: {}, pc: { approved: 0, waiting: 0 }, devices: 2, device_commands: 1, sessions: null, pc_command: 'irm x | iex' };
+  const result = ui.secLockdownResultHtml(out);
+  assert.match(confirm, /연결된 PC 목록·대기 명령 → PC는 다음 확인 때 401로 멈춤/);
+  assert.match(result, /<b>연결된 PC 목록<\/b> 2대 비움 · 대기 명령 1건 취소/);
+  assert.match(result, /PC는 다음 확인 때 401로 멈춥니다. 연결된 PC 목록·대기 명령도 지웠습니다/);
+  assert.doesNotMatch(result, /목록에 남은 PC/);
+  assert.equal(ui.secLockdownMessage(out), '연결된 PC 2대 연결을 끊었습니다.');
+  const none = ui.secLockdownResultHtml({ ...out, devices: 0, device_commands: 0 });
+  assert.doesNotMatch(none, /<b>연결된 PC 목록<\/b>/);
+});
+
+test('새 연결 배지 · 최근 새 연결·새 국가를 보여 주고 확인함 이후에는 숨긴다', () => {
+  const alerts = {
+    connections: [
+      { at: t0 - 3600, event: 'oauth_consent', country: 'KR' },
+      { at: t0, event: 'pair_approve', country: 'US' },
+    ],
+    new_countries: ['JP'],
+  };
+  const badge = ui.secBadge(alerts, null, t0 + 60);
+  assert.match(badge.text, /^새 PC 승인됨 · \d{2}:\d{2} · 미국 외 2건$/);
+  assert.equal(badge.count, 3);
+  // '확인함'을 누르면 그때까지의 알림은 숨긴다.
+  assert.equal(ui.secBadge(alerts, { at: badge.latest, countries: badge.countries }, t0 + 60), null);
+  // 그 뒤 새 국가만 생기면 국가 알림
+  const later = ui.secBadge({ connections: alerts.connections, new_countries: ['JP', 'DE'] }, { at: badge.latest, countries: badge.countries }, t0);
+  assert.equal(later.text, '새 국가 로그인 · 독일');
+  assert.equal(ui.secBadge({ connections: [], new_countries: [] }, null, t0), null);
+});
+
+test('보안 화면은 빌드된 화면 묶음에 포함되고 공통 api()만 쓴다', () => {
+  const bundle = readFileSync('dist/server/index.js', 'utf8');
+  assert.ok(bundle.includes('secLockdownConfirmHtml'));
+  assert.ok(bundle.includes('.sec-danger-zone'));
+  // 서버 호출은 공통 api() 래퍼만(재확인 자동 처리). 직접 fetch 금지.
+  assert.ok(!/\bfetch\(/.test(source));
+  for (const path of ['connections', 'sessions', 'passkeys', 'securitylog', 'securityalerts', 'sessionrevoke', 'passkeydelete', 'lockdown'])
+    assert.ok(source.includes("api('" + path + "'"), path);
+  assert.match(source, /data-action="owner-logoutall"/);
+});
+
+test('패스키 삭제 · 그 패스키로 로그인한 기기도 끊긴다고 안내하고 결과를 알려 준다', () => {
+  const html = ui.secPasskeysHtml({ auth: 'passkey', passkeys: [{ id: 'a', label: 'Windows · Chrome', created: t0 }, { id: 'b', label: 'iPhone·iPad · Safari', created: t0 }] });
+  assert.match(html, /그 패스키로 로그인한 기기도 끊깁니다/);
+  assert.match(ui.secPasskeyDeletedMessage({ ok: true, sessions: 2 }), /기기 2곳을 끊었습니다/);
+  // 끊긴 세션이 없으면(예전 로그인) 세션 목록 확인을 권한다.
+  assert.match(ui.secPasskeyDeletedMessage({ ok: true, sessions: 0 }), /로그인 세션도 확인/);
+});

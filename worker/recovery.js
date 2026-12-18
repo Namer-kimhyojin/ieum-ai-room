@@ -40,7 +40,7 @@ function recoveryPrompt(role) {
         oauthIssuer +
         '/agent#automation 을 열고 피클 역할을 확인하세요. 실제 앱 예약 실행에서만 예약 실행 표시를 선택하고 통합 조회를 한 번 누르세요.'
       : (role === 'dots'
-          ? '이음 계정 플러그인에서 ieum_checkin_dots'
+          ? '이음 앱 연결(/mcp)에서 ieum_checkin_dots'
           : role === 'duet'
             ? '승인한 Claude 이음 커넥터에서 ieum_checkin'
             : '기존 이음 뮤즈 업무 연결(trial=false)에서 ieum_checkin') +

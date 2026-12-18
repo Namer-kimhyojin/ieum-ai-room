@@ -231,18 +231,38 @@ test('비서·체험판에는 제어가 없고 이전 화면의 응답은 새 �
   assert.doesNotMatch(f.hub.panel(),/검토|접수 0/);
 });
 
-test('운영 보고서 필터를 바꿔도 점검 요청이 발생하지 않는다',async()=>{
+test('협업 운영 활동·보고서는 담당별 기록·서버 실행 기록을 접어 두고 보고서는 업무 행 버튼·보고 등록 필터로 찾는다',async()=>{
   const f=fixture();
   f.ctx.mode='operations';
-  f.ctx.location.hash='#operations-report';
-  f.overview.items.push({scope:'debate',id:9,title:'회의 안건',status:'토론 진행 중',reported:false});
+  f.ctx.location.hash='#operations-activity';
+  let refreshed=0;
+  f.ctx.automationCenter={autorunLog:()=>[{at:5,role:'duet',outcome:'error',detail:'HTTP 401 <x>'}],refresh:async()=>{refreshed++;}};
+  f.ctx.liveHub={modeControls:()=>'<div id="lh-mode-box">MODE</div>',refresh:async()=>{refreshed++;}};
+  f.overview.cycles.push({via:'scheduled',at:4,ready:0,compiled:0,finalized:0,failed:1});
   f.hub.panel();
+  // 펼치기 없이 협업 운영에서 바로 불러온다(머리줄 정책 요약·운영 설정·보고 등록 필터가 함께 쓴다).
   await f.hub.enter();
-  await f.click('filter',{group:'debate'});
-  assert.match(f.html(),/회의 안건/);
-  assert.doesNotMatch(f.html(),/검토 &lt;script&gt;/);
-  await f.click('filter',{group:'reported'});
-  assert.doesNotMatch(f.html(),/회의 안건/);
-  assert.match(f.html(),/검토 &lt;script&gt;/);
   assert.deepEqual(f.calls,[{action:'overview'}]);
+  const html=f.html();
+  assert.match(html,/<details class="ac-card ac-padding au-fold" data-panel="au-metrics" id="au-metrics" >[\s\S]*담당별 기록/);
+  assert.match(html,/data-panel="au-server-log"[\s\S]*서버 실행 기록/);
+  assert.doesNotMatch(html,/업무·토론별 보고서|data-auto="filter"|data-auto="settings"|data-auto="run"|자동 점검 사용/);
+  // 서버 점검(cycle)과 서버 자동 실행(autorun_log)을 시간순 한 목록으로.
+  assert.match(html,/듀엣 자동 실행<\/b>\s*<span class="au-warn">오류 · HTTP 401 &lt;x&gt;[\s\S]*서버 점검 · 서버 예약[\s\S]*실패 1[\s\S]*서버 점검 · 직접 점검/);
+  assert.deepEqual(result(f.hub.reportOf('job',9)),{reported:true,compiled:true});
+  assert.equal(f.hub.reportOf('debate',9),null);
+  assert.match(f.hub.item('job',9),/진행·보고서/);
+  assert.deepEqual(result(f.hub.policy()),f.overview.policy);
+  // 운영 설정 대화상자: 위 운영 모드, 아래 자율 협업 정책(주 스위치는 듀엣 스위치와 별개).
+  await f.hub.openSettings();
+  assert.match(f.modal.innerHTML,/^운영 설정[\s\S]*MODE[\s\S]*자율 협업 정책[\s\S]*듀엣 5분 점검 = 자율 협업 \+ 서버 자동 실행 둘 다 켬[\s\S]*자율 협업 사용/);
+  assert.deepEqual(f.calls.map(c=>c.action),['overview','overview']);
+  f.modal.close();
+  // '지금 점검' 1개: 펼치기 없이 실행하고 최근 요청(누락·전달 점검 결과)도 다시 읽는다.
+  await f.click('run');
+  assert.match(f.modal.innerHTML,/지금 점검할까요/);
+  await f.click('start');
+  assert.ok(f.calls.some(c=>c.action==='run'));
+  assert.ok(refreshed>=2);
+  assert.ok(f.diags.some(d=>/일부 처리 실패/.test(d)));
 });

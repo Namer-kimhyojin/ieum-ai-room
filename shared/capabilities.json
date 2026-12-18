@@ -1,0 +1,690 @@
+{
+  "schema": 1,
+  "checked": "2026-12-18",
+  "review_days": 90,
+  "levels": {
+    "●": "공식 지원",
+    "◐": "조건부·부분 지원",
+    "○": "미지원",
+    "?": "미확인"
+  },
+  "roles": {
+    "pickle": {
+      "name": "피클",
+      "app": "Pickle (pickle.com 모바일 앱)",
+      "duty": "업무 접수·분장·최종 보고",
+      "focus": "접수·분장·취합",
+      "strengths": [
+        "업무 접수·분장·최종 보고 (예: '포스터랑 팟캐스트' → 요구사항 정리 후 배정)",
+        "전화로만 되는 일 (예: 병원 예약, 고객센터 문의)",
+        "예약·신청 같은 웹 작업 (네이버·쿠팡·코레일은 차단돼 제외)"
+      ],
+      "outputs": {
+        "doc": {
+          "level": "●",
+          "how": "앱 보관함 '문서'에서 워드·PDF 작성",
+          "fallback": "본문을 이음에 텍스트로 제출"
+        },
+        "research": {
+          "level": "◐",
+          "how": "전용 브라우저로 사이트 조회, 출처 표기 방식 미확인",
+          "fallback": "조회한 주소 목록과 요약"
+        },
+        "sheet": {
+          "level": "●",
+          "how": "앱 보관함 '문서'에서 엑셀 작성",
+          "fallback": "md 표"
+        },
+        "slides": {
+          "level": "●",
+          "how": "앱 보관함 '문서'에서 PPT 작성",
+          "fallback": "장표별 구성안"
+        },
+        "image": {
+          "level": "●",
+          "how": "앱 보관함 '이미지'에서 생성 → 휴대폰 저장 → 사용자가 대신 올리기",
+          "fallback": "생성 프롬프트 3안"
+        },
+        "image_edit": {
+          "level": "?",
+          "how": "기존 이미지 수정 기능 공식 문서 없음",
+          "fallback": "편집 지시서"
+        },
+        "audio": {
+          "level": "○",
+          "how": "실시간 통화 음성만 있고 파일 내보내기 없음",
+          "fallback": "화자별 대본 + 낭독 지시"
+        },
+        "script": {
+          "level": "●",
+          "how": "대화로 대본 작성",
+          "fallback": "구성안"
+        },
+        "video": {
+          "level": "○",
+          "how": "영상 생성 기능 없음",
+          "fallback": "스토리보드"
+        },
+        "code": {
+          "level": "◐",
+          "how": "내부 실행 환경은 있으나 기능으로 안내하지 않음",
+          "fallback": "요구사항 정리"
+        }
+      },
+      "limits": [
+        "MCP·공개 API 없음: 이음 연동은 전용 브라우저와 REST 조회뿐",
+        "만든 파일을 이음에 직접 올릴 수 있는지 미확인 → 사용자 대신 올리기",
+        "음성 파일·영상 생성 없음",
+        "한국 일일 한도(새벽 4시 초기화)"
+      ],
+      "checked": "2026-12-18",
+      "sources": [
+        "https://pickle.com/help/tasks/delegate",
+        "https://pickle.com/help/chat/archive",
+        "https://pickle.com/help/chat/voice-call"
+      ]
+    },
+    "duet": {
+      "name": "듀엣",
+      "app": "Claude",
+      "duty": "기획·장문 문서·대본·음성 파일",
+      "focus": "계획·장문·대본·음성",
+      "task": "원문에서 목표와 제약을 정리하고 실행 순서와 확인할 사항을 제안하세요.",
+      "strengths": [
+        "긴 한국어 문서·기획서·팟캐스트 대본 (예: 10분 2인 대화체 대본)",
+        "팟캐스트 음성 파일 (예: 코드 실행으로 mp3 생성)",
+        "PDF·자료 검토와 준비 사항 정리 (예: 1,000쪽 PDF 요약)"
+      ],
+      "outputs": {
+        "doc": {
+          "level": "●",
+          "how": "장문 작성·구조화, docx·pdf·md 생성",
+          "fallback": "md 본문"
+        },
+        "research": {
+          "level": "●",
+          "how": "웹 검색 + 출처 인용 (조사 결과물이 있는 업무에서만)",
+          "fallback": "기존 자료 기반 정리"
+        },
+        "sheet": {
+          "level": "●",
+          "how": "코드 실행으로 xlsx·csv 생성",
+          "fallback": "md 표"
+        },
+        "slides": {
+          "level": "●",
+          "how": "pptx 생성, 장표 구성·발표 멘트",
+          "fallback": "장표별 구성안"
+        },
+        "image": {
+          "level": "◐",
+          "how": "SVG·차트 PNG만, 사진·일러스트 생성 없음",
+          "fallback": "생성 프롬프트 3안"
+        },
+        "image_edit": {
+          "level": "◐",
+          "how": "코드로 자르기·크기 조정만",
+          "fallback": "편집 지시서"
+        },
+        "audio": {
+          "level": "●",
+          "how": "코드 실행으로 mp3 생성 (사용자 확인 2026-12-18)",
+          "fallback": "화자별 대본 + 낭독 지시"
+        },
+        "script": {
+          "level": "●",
+          "how": "2인 대화체·분량·톤 조절이 강점",
+          "fallback": "구성안"
+        },
+        "video": {
+          "level": "○",
+          "how": "영상 생성 없음",
+          "fallback": "스토리보드 + 장면별 프롬프트"
+        },
+        "code": {
+          "level": "●",
+          "how": "코드 작성·실행",
+          "fallback": "코드 텍스트"
+        }
+      },
+      "limits": [
+        "자체 이미지·영상 생성 없음",
+        "커스텀 MCP로는 base64 조각만 → 큰 파일은 직접 업로드 주소 사용",
+        "Claude in Chrome·Cowork는 PC 필요(선택)"
+      ],
+      "checked": "2026-12-18",
+      "sources": [
+        "https://support.claude.com/en/articles/10684626-enabling-and-using-web-search",
+        "https://platform.claude.com/docs/en/about-claude/models/overview",
+        "사용자 확인 2026-12-18: 듀엣이 코드 실행으로 mp3를 만듦"
+      ]
+    },
+    "muse": {
+      "name": "뮤즈",
+      "app": "Meta Muse",
+      "duty": "문안·SNS 게시·웹 조회",
+      "focus": "문안·게시",
+      "task": "확정된 사실로 문안을 만들고 권한과 차례를 확인해 이음에 바로 게시하세요.",
+      "strengths": [
+        "홍보 문안·SNS 게시글 (예: 인스타 문안 3안 + 해시태그 10개)",
+        "가격·일정 비교, 장바구니 담기 (결제는 사용자)",
+        "정기 모니터링 (예: 매주 월요일 지원사업 공고 요약)"
+      ],
+      "outputs": {
+        "doc": {
+          "level": "●",
+          "how": "PDF·DOCX·MD 작성",
+          "fallback": "md 본문"
+        },
+        "research": {
+          "level": "◐",
+          "how": "클라우드 브라우저로 조회, 출처 자동 표기 근거 없음 → URL 명시 요청",
+          "fallback": "조회 요약 + 주소"
+        },
+        "sheet": {
+          "level": "●",
+          "how": "VM 코드로 xlsx·csv",
+          "fallback": "md 표"
+        },
+        "slides": {
+          "level": "◐",
+          "how": "PPTX 근거 없음 → PDF로 대체",
+          "fallback": "장표별 구성안"
+        },
+        "image": {
+          "level": "?",
+          "how": "Muse Image는 Meta AI 앱 기능, 에이전트 안 생성 미확인",
+          "fallback": "생성 프롬프트·카드뉴스 문구"
+        },
+        "image_edit": {
+          "level": "◐",
+          "how": "Meta AI 마크업 편집",
+          "fallback": "편집 지시서"
+        },
+        "audio": {
+          "level": "?",
+          "how": "공식 TTS·내보내기 발표 없음 (시험 필요)",
+          "fallback": "대본·진행 큐시트"
+        },
+        "script": {
+          "level": "●",
+          "how": "대본·큐시트 작성",
+          "fallback": "구성안"
+        },
+        "video": {
+          "level": "○",
+          "how": "Muse Video는 개발 중 프리뷰",
+          "fallback": "스토리보드"
+        },
+        "code": {
+          "level": "●",
+          "how": "VM에서 코드 작성·실행",
+          "fallback": "코드 텍스트"
+        }
+      },
+      "limits": [
+        "외부 전송은 앱 승인창에서 사용자가 눌러야 함 → 무인 실행이 멈출 수 있음",
+        "한국어 품질·음성 기능 미확인",
+        "만든 파일을 이음에 올리는 경로 미확인 → 사용자 대신 올리기"
+      ],
+      "checked": "2026-12-18",
+      "sources": [
+        "https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/",
+        "https://about.fb.com/news/2026/07/introducing-muse-image-meta-ai/",
+        "https://podnews.net/update/fake-shows-muse-podcasting"
+      ]
+    },
+    "dots": {
+      "name": "닷츠",
+      "app": "ChatGPT",
+      "duty": "사실 검증·웹 조사·이미지",
+      "focus": "사실 검증·조사·이미지",
+      "task": "주장과 수치를 원문에 대조해 오류, 근거, 확인할 항목을 구분하세요.",
+      "strengths": [
+        "이미지 생성·편집 (예: 포스터, 썸네일, 삽화)",
+        "웹 조사 + 출처 정리, 사실·수치 검증 (예: 지원사업 공고 3건 대조)",
+        "표 분석·발표자료 (예: CSV → 요약 표, Slides pptx)"
+      ],
+      "outputs": {
+        "doc": {
+          "level": "●",
+          "how": "문서 생성·편집",
+          "fallback": "md 본문"
+        },
+        "research": {
+          "level": "●",
+          "how": "웹 검색 + 인용, 심층 조사",
+          "fallback": "기존 자료 기반 정리"
+        },
+        "sheet": {
+          "level": "●",
+          "how": "CSV·xlsx 분석",
+          "fallback": "md 표"
+        },
+        "slides": {
+          "level": "●",
+          "how": "ChatGPT Slides(pptx·pdf, Plus 이상)",
+          "fallback": "장표별 구성안"
+        },
+        "image": {
+          "level": "●",
+          "how": "ChatGPT Images 2.6 → 내려받아 사용자가 대신 올리기",
+          "fallback": "생성 프롬프트 3안"
+        },
+        "image_edit": {
+          "level": "●",
+          "how": "영역 지정 편집",
+          "fallback": "편집 지시서"
+        },
+        "audio": {
+          "level": "○",
+          "how": "Read Aloud 낭독만, TTS API 2027-01-06 종료",
+          "fallback": "화자별 대본"
+        },
+        "script": {
+          "level": "●",
+          "how": "화자별 대본·구성안",
+          "fallback": "구성안"
+        },
+        "video": {
+          "level": "○",
+          "how": "Sora 종료, GIF만",
+          "fallback": "스토리보드"
+        },
+        "code": {
+          "level": "●",
+          "how": "Codex·데이터 분석",
+          "fallback": "코드 텍스트"
+        }
+      },
+      "limits": [
+        "생성 이미지를 MCP로 넘기는 공식 경로 없음 → 사용자 대신 올리기",
+        "쓰기 도구마다 확인 요청 → 무인 제출이 멈출 수 있음",
+        "영상·음성 파일 생성 없음"
+      ],
+      "checked": "2026-12-18",
+      "sources": [
+        "https://help.openai.com/en/articles/11084440",
+        "https://help.openai.com/en/articles/9237897-searching-the-web-with-chatgpt",
+        "https://developers.openai.com/api/docs/guides/text-to-speech"
+      ]
+    },
+    "gemini": {
+      "name": "제미나이",
+      "app": "Gemini",
+      "duty": "최신 자료 조사·다른 관점·구글 서비스 연계",
+      "focus": "최신 조사·다른 관점",
+      "task": "최신 자료와 다른 관점의 사례를 찾아 출처와 함께 정리하세요.",
+      "strengths": [
+        "심층 조사 + 출처 정리 (예: 지원사업 사례 5건 비교)",
+        "긴 자료 요약·비교 (예: 보고서 3건 → 쟁점 표)",
+        "이미지 생성·편집, 오디오 개요 (예: 표지 시안, 요약 낭독)"
+      ],
+      "outputs": {
+        "doc": {
+          "level": "●",
+          "how": "Canvas 문서 작성",
+          "fallback": "md 본문"
+        },
+        "research": {
+          "level": "●",
+          "how": "Deep Research + 출처",
+          "fallback": "기존 자료 기반 정리"
+        },
+        "sheet": {
+          "level": "◐",
+          "how": "표 정리·CSV 분석",
+          "fallback": "md 표"
+        },
+        "slides": {
+          "level": "◐",
+          "how": "장표 구성안",
+          "fallback": "장표별 구성안"
+        },
+        "image": {
+          "level": "●",
+          "how": "Gemini 이미지 생성 → 내려받아 사용자가 대신 올리기",
+          "fallback": "생성 프롬프트 3안"
+        },
+        "image_edit": {
+          "level": "●",
+          "how": "대화형 이미지 편집",
+          "fallback": "편집 지시서"
+        },
+        "audio": {
+          "level": "◐",
+          "how": "오디오 개요(요약 낭독)",
+          "fallback": "화자별 대본"
+        },
+        "script": {
+          "level": "●",
+          "how": "화자별 대본·구성안",
+          "fallback": "구성안"
+        },
+        "video": {
+          "level": "◐",
+          "how": "요금제에 따라 짧은 영상 생성",
+          "fallback": "스토리보드"
+        },
+        "code": {
+          "level": "●",
+          "how": "Canvas 코드 작성",
+          "fallback": "코드 텍스트"
+        }
+      },
+      "limits": [
+        "생성 이미지·영상을 MCP로 넘기는 공식 경로 없음 → 사용자 대신 올리기",
+        "맞춤 커넥터는 계정·국가·요금제에 따라 쓸 수 없을 수 있음",
+        "예약 작업에서 커넥터 호출 여부는 사용 전 시험 필요"
+      ],
+      "checked": "2026-12-18",
+      "sources": [
+        "https://support.google.com/gemini/answer/16316416",
+        "https://blog.google/products/gemini/scheduled-actions-gemini-app/"
+      ]
+    }
+  },
+  "kinds": {
+    "doc": {
+      "label": "보고서·기획서",
+      "chip": "보고서",
+      "rank": [
+        "duet",
+        "dots"
+      ],
+      "formats": [
+        "docx",
+        "md",
+        "pdf"
+      ],
+      "fallback": "md 본문 (이음에서 docx로 정리)",
+      "quality": "제목·요약·본문·남은 결정 순서",
+      "options": {
+        "pages": {
+          "type": "int",
+          "min": 1,
+          "max": 50,
+          "label": "분량(쪽)"
+        }
+      }
+    },
+    "research": {
+      "label": "조사·출처",
+      "chip": "조사",
+      "rank": [
+        "dots",
+        "duet"
+      ],
+      "formats": [
+        "md",
+        "docx",
+        "pdf"
+      ],
+      "fallback": "기존 자료 기반 정리 + 확인 못 한 항목",
+      "quality": "항목마다 출처 URL과 확인일",
+      "search": true,
+      "options": {
+        "sources": {
+          "type": "int",
+          "min": 1,
+          "max": 20,
+          "label": "최소 출처 수"
+        }
+      }
+    },
+    "sheet": {
+      "label": "표·분석",
+      "chip": "표",
+      "rank": [
+        "dots",
+        "duet"
+      ],
+      "formats": [
+        "xlsx",
+        "md"
+      ],
+      "fallback": "md 표",
+      "quality": "합계·단위 표기",
+      "options": {}
+    },
+    "slides": {
+      "label": "발표자료",
+      "chip": "발표자료",
+      "rank": [
+        "duet",
+        "dots"
+      ],
+      "formats": [
+        "pptx",
+        "pdf"
+      ],
+      "fallback": "장표별 구성안 (md)",
+      "quality": "장표마다 결론형 제목",
+      "options": {
+        "slides": {
+          "type": "int",
+          "min": 3,
+          "max": 40,
+          "label": "장 수"
+        }
+      }
+    },
+    "image": {
+      "label": "이미지·포스터",
+      "chip": "이미지",
+      "rank": [
+        "dots",
+        "pickle"
+      ],
+      "formats": [
+        "png",
+        "jpg",
+        "webp"
+      ],
+      "fallback": "생성 프롬프트 3안 (md)",
+      "quality": "실존 인물·로고 금지, 글자 오탈자 확인",
+      "options": {
+        "ratio": {
+          "enum": [
+            "1:1",
+            "4:5",
+            "3:4",
+            "16:9",
+            "9:16"
+          ],
+          "label": "비율"
+        },
+        "style": {
+          "enum": [
+            "사진풍",
+            "일러스트",
+            "플랫"
+          ],
+          "label": "스타일"
+        },
+        "purpose": {
+          "enum": [
+            "포스터",
+            "썸네일",
+            "삽화",
+            "카드뉴스"
+          ],
+          "label": "용도"
+        },
+        "text": {
+          "type": "text",
+          "max": 60,
+          "label": "이미지에 넣을 글자"
+        },
+        "count": {
+          "type": "int",
+          "min": 1,
+          "max": 4,
+          "label": "장수"
+        }
+      }
+    },
+    "image_edit": {
+      "label": "이미지 편집",
+      "chip": "이미지 편집",
+      "rank": [
+        "dots",
+        "muse"
+      ],
+      "formats": [
+        "png",
+        "jpg",
+        "webp"
+      ],
+      "fallback": "편집 지시서 (md)",
+      "quality": "원본 비율 유지, 바꾼 곳만 수정",
+      "options": {
+        "ratio": {
+          "enum": [
+            "1:1",
+            "4:5",
+            "3:4",
+            "16:9",
+            "9:16"
+          ],
+          "label": "비율"
+        }
+      }
+    },
+    "audio": {
+      "label": "팟캐스트 음성",
+      "chip": "팟캐스트",
+      "rank": [
+        "duet"
+      ],
+      "formats": [
+        "mp3",
+        "m4a",
+        "wav"
+      ],
+      "fallback": "화자별 대본 + 낭독 지시 (톤·속도·쉼)",
+      "quality": "mono 64kbps mp3 권장 (10분 ≈ 4.8MB, 8MiB 이하)",
+      "options": {
+        "minutes": {
+          "enum": [
+            5,
+            10,
+            20
+          ],
+          "label": "길이(분)"
+        },
+        "hosts": {
+          "enum": [
+            1,
+            2
+          ],
+          "label": "진행자 수"
+        },
+        "tone": {
+          "enum": [
+            "친근",
+            "뉴스",
+            "강의"
+          ],
+          "label": "톤"
+        }
+      }
+    },
+    "script": {
+      "label": "대본",
+      "chip": "대본",
+      "rank": [
+        "duet",
+        "dots"
+      ],
+      "formats": [
+        "md",
+        "docx"
+      ],
+      "fallback": "구성안 (md)",
+      "quality": "화자 표기 A/B, 구간마다 [쉼]",
+      "options": {
+        "minutes": {
+          "enum": [
+            5,
+            10,
+            20
+          ],
+          "label": "길이(분)"
+        },
+        "hosts": {
+          "enum": [
+            1,
+            2
+          ],
+          "label": "진행자 수"
+        },
+        "tone": {
+          "enum": [
+            "친근",
+            "뉴스",
+            "강의"
+          ],
+          "label": "톤"
+        }
+      }
+    },
+    "video": {
+      "label": "영상 (대본만)",
+      "chip": "영상",
+      "rank": [],
+      "fallback_role": "duet",
+      "formats": [
+        "md"
+      ],
+      "fallback": "스토리보드 + 장면별 프롬프트 (md)",
+      "quality": "장면 번호·길이·화면·자막",
+      "unsupported": "영상 파일은 기본으로 만들지 않고 스토리보드로 받습니다. 제미나이는 요금제에 따라 짧은 영상만 만들 수 있습니다.",
+      "options": {
+        "minutes": {
+          "enum": [
+            1,
+            3,
+            5
+          ],
+          "label": "길이(분)"
+        }
+      }
+    },
+    "code": {
+      "label": "코드·웹 시제품",
+      "chip": "코드",
+      "rank": [
+        "dots",
+        "duet"
+      ],
+      "formats": [
+        "md"
+      ],
+      "fallback": "코드 텍스트 (md)",
+      "quality": "실행 방법 3줄 포함",
+      "options": {}
+    }
+  },
+  "upload": {
+    "max_bytes": 8388608,
+    "formats": [
+      "png",
+      "jpg",
+      "webp",
+      "mp3",
+      "m4a",
+      "wav",
+      "docx",
+      "pptx",
+      "xlsx",
+      "pdf",
+      "md"
+    ],
+    "direct_path": "/api/v1/files/upload",
+    "rate": {
+      "count": 10,
+      "seconds": 600
+    }
+  }
+}

@@ -10,8 +10,8 @@ const roomLogin =
 const $ = (sel) => document.querySelector(sel);
 const root = $('#root'),
   modal = $('#modal');
-const workers = ['duet', 'muse', 'dots'];
-const names = { owner: '관리자', pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠' };
+const workers = ['duet', 'muse', 'dots', 'gemini'];
+const names = { owner: '관리자', pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이' };
 const duties = Object.fromEntries(Object.entries(GUIDE.roles).map(([key, r]) => [key, r.purpose]));
 const labels = ['pickle', ...workers];
 const h = (value) =>
@@ -43,6 +43,7 @@ const paths = {
   duet: '<path stroke-width="3" d="M6 12V7m4 11V5m4 13V8m4 6v-4"/>',
   muse: '<path stroke-width="2.3" d="M3 16c0-5 3-10 5-10 4 0 6 12 10 12 5 0 2-12-2-12S9 18 6 18q-3 0-3-2Z"/>',
   dots: '<g fill="currentColor" stroke="none"><circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><circle cx="12" cy="16" r="3"/></g>',
+  gemini: '<path stroke-width="2.2" d="M12 3c.8 4.6 4.4 8.2 9 9-4.6.8-8.2 4.4-9 9-.8-4.6-4.4-8.2-9-9 4.6-.8 8.2-4.4 9-9Z"/>',
   owner: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
 };
 const icon = (key) =>
@@ -111,6 +112,12 @@ function stage(j) {
       : role === 'muse'
         ? '검토 대기'
         : '진행 중';
+}
+// 업무함 탭은 네 묶음만 둔다. 세부 상태는 각 업무의 표시로 보여 준다.
+function group(j) {
+  const s = stage(j);
+  if (s === '완료') return '완료';
+  return ['취합 대기', '확인 대기', '문제 발생', '지연'].includes(s) ? '확인 필요' : '진행 중';
 }
 function tag(j) {
   const label = stage(j);
@@ -320,7 +327,7 @@ function mcpSetup(k) {
       permissions[k] +
       '</p>' +
       (k === 'dots'
-        ? '<p class="account-hint">ChatGPT 계정으로 닷츠를 사용한다면 이 키는 필요 없습니다. 별도 키로 연결할 때만 진행하세요.</p>'
+        ? '<p class="account-hint">앱 연결(/mcp)로 닷츠를 사용한다면 이 키는 필요 없습니다. 별도 키로 연결할 때만 진행하세요.</p>'
         : '') +
       '<h3>외부 MCP 연결</h3><p>원격 MCP와 인증 헤더를 지원하는 앱에서 Streamable HTTP를 선택하세요. 별도 모델 API 키는 필요 없습니다.</p>' +
       '<div class="token" id="endpoint">' +
@@ -330,7 +337,11 @@ function mcpSetup(k) {
       action('주소 복사', 'copy', 'copy', 'light', 'data-target="endpoint"') +
       action(item.mcp_issued ? '키 교체' : '키 발급', 'issuekey', 'lock', 'primary', props) +
       '</div>' +
-      '<p>인증은 Bearer 또는 X-Ieum-Key 헤더 중 하나를 선택하세요. 키는 해당 앱의 보안 설정에만 입력하세요. OAuth나 계정 MCP를 사용한다면 별도 키를 발급할 필요가 없습니다.</p>' +
+      '<p>인증은 Bearer 또는 X-Ieum-Key 헤더 중 하나를 선택하세요. 키는 해당 앱의 보안 설정에만 입력하세요. OAuth나 앱 연결(/mcp)을 사용한다면 별도 키를 발급할 필요가 없습니다.</p>' +
+      '<h3>REST로 사용 (MCP를 못 쓰는 환경)</h3><p>같은 키로 같은 도구를 REST로 실행할 수 있습니다. 예: GPT Actions는 아래 OpenAPI 주소를 가져오고 인증을 API Key · Bearer로 설정하세요.</p>' +
+      '<div class="token" id="openapi">' + h(location.origin + '/api/v2/openapi.json?role=' + k) + '</div>' +
+      '<div class="actions">' + action('OpenAPI 주소 복사', 'copy', 'copy', 'light', 'data-target="openapi"') + '</div>' +
+      '<pre class="prose">' + h('curl -X POST ' + location.origin + '/api/v2/tools/ieum_checkin \\\n  -H "Authorization: Bearer $IEUM_KEY" -H "Content-Type: application/json" -d \'{}\'') + '</pre>' +
       (item.mcp_issued ? action('MCP 해제', 'askoff', null, 'light', props) : '') +
       '<h3>승인한 브라우저에서 사용</h3><p>헤더를 설정할 수 없는 앱에서는 협업 운영의 브라우저 연결을 사용하세요. 승인한 비서 화면에서도 같은 업무 도구를 사용합니다.</p>' +
       '<a class="inline-link" href="/guide#' +
@@ -345,7 +356,7 @@ function recommendedSetup(k, area) {
   if (!p?.recommended || !p.method) return '';
   const id = 'recommend-' + area + '-' + k;
   const setup = '/room#operations-' + k;
-  const label = k === 'dots' ? '닷츠 구독 상태 확인' : k === 'duet' ? '듀엣 호출 연결 →' : '5분 REST 조회 설정 →';
+  const label = k === 'dots' ? '닷츠 예약 설정 →' : k === 'duet' ? '듀엣 호출 연결 →' : '자동 조회 설정 →';
   const heading = area === 'schedule' ? avatar(k) + names[k] : '권장 방식';
   return `<section class="method-choice">
     <h3>${heading} · ${h(p.method)}</h3>
@@ -355,6 +366,26 @@ function recommendedSetup(k, area) {
       <a class="inline-link" href="${setup}">${label}</a>
     </div>
     <div class="prose" id="${id}" hidden>${h(p.recommended)}</div>
+  </section>`;
+}
+// /guide 설정 순서: 협업 운영의 ‘설정 순서’와 같은 단계(GUIDE.setupFlow). 상태 표시 없이 할 일·예시와 그 단계의 복사만.
+// 예: 닷츠 1 이음 연결 → 2 메시지 [메시지 복사] → 3 시험 도착 → 4 ChatGPT 예약 → 5 예약 조회 도착
+function guideFlow(k) {
+  const f = GUIDE.setupFlow?.roles?.[k];
+  if (!f) return '';
+  const p = PROMPTS[k] || {};
+  const copy = (title, key) => {
+    if (!p[key]) return '';
+    const id = 'guide-flow-' + k + '-' + key;
+    return action(title, 'clip', 'copy', 'light', `aria-label="${names[k]} ${h(title)}" data-target="${id}"`) + `<div class="prose" id="${id}" hidden>${h(p[key])}</div>`;
+  };
+  const extra = { message: copy('메시지 복사', 'recommended'), routine: copy('시험 문구 복사', 'routineCheck'), work: copy('업무 처리 문구 복사', 'routineWork') };
+  return `<section class="guide-flow" id="guide-flow-${k}"><h3>설정 순서 · ${h(f.way)}</h3>
+    <p>${h(GUIDE.setupFlow.intro)}</p><p class="account-hint"><b>준비물</b> ${h(f.ready)}</p>
+    <ol>${f.steps.map((s) => `<li><b>${h(s.title)}</b> ${h(s.do)}<br><small>${h(s.example)}</small>${extra[s.id] ? '<div class="actions">' + extra[s.id] + '</div>' : ''}</li>`).join('')}</ol>
+    <p class="account-hint">${h(GUIDE.setupFlow.secret)}</p>
+    <details class="guide-extra"><summary>안 될 때 · 대안</summary><ul>${f.alt.map((a) => '<li>' + h(a) + '</li>').join('')}</ul></details>
+    <p><a class="inline-link" href="/room#operations-${k}">협업 운영에서 진행 상태 보기 →</a> · <a class="inline-link" href="${h(f.help)}" target="_blank" rel="noopener noreferrer">공식 안내 ↗</a></p>
   </section>`;
 }
 function planSetup(k) {
@@ -456,7 +487,92 @@ async function resumeCompose() {
   render();
   toast('작성 내용을 복구했습니다. 변경 사항을 확인한 뒤 직접 저장하세요.');
 }
-async function api(path, body) {
+// Sensitive owner work (key issue, PC approval, invite, sign-out everywhere…) answers
+// 403 stepup_required until the owner confirms with a passkey. Every screen calls api(),
+// so the check dialog and the single retry happen here.
+const b64uBytes = (s) =>
+  Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+function bytesB64u(buf) {
+  let s = '';
+  for (const v of new Uint8Array(buf)) s += String.fromCharCode(v);
+  return btoa(s).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+async function authPost(path, body) {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Error(data.error || '잠시 후 다시 시도하세요.');
+  return data;
+}
+async function passkeyStepUp() {
+  if (!window.PublicKeyCredential) throw Error('이 브라우저는 패스키를 지원하지 않습니다. 최신 Chrome, Edge, Safari를 사용하세요.');
+  const { id, publicKey } = await authPost('/auth/stepup/options');
+  publicKey.challenge = b64uBytes(publicKey.challenge);
+  publicKey.allowCredentials = publicKey.allowCredentials.map((c) => ({ ...c, id: b64uBytes(c.id) }));
+  const cred = await navigator.credentials.get({ publicKey });
+  await authPost('/auth/stepup/verify', {
+    id,
+    credential: {
+      id: cred.id,
+      clientDataJSON: bytesB64u(cred.response.clientDataJSON),
+      authenticatorData: bytesB64u(cred.response.authenticatorData),
+      signature: bytesB64u(cred.response.signature),
+    },
+  });
+}
+let stepUpWait = null;
+// Resolves true after a passkey check, false if the owner cancels.
+function stepUp() {
+  if (stepUpWait) return stepUpWait;
+  let box = document.getElementById('stepup');
+  if (!box) {
+    box = document.createElement('dialog');
+    box.id = 'stepup';
+    box.className = 'stepup';
+    document.body.append(box);
+  }
+  box.innerHTML =
+    '<div class="dialog-head"><h2>본인 확인이 필요합니다</h2></div>' +
+    '<p>중요한 작업이라 한 번 더 확인합니다. 예: 전용 키 발급, PC 연결 승인, 모든 기기 로그아웃</p>' +
+    '<p>지문/PIN으로 확인하면 5분 동안 다시 묻지 않습니다.</p>' +
+    '<div class="actions"><button type="button" class="light" data-step="cancel">취소</button>' +
+    '<button type="button" class="primary" data-step="go">' + icon('lock') + '지문/PIN으로 확인</button></div>' +
+    '<div class="error" role="alert"></div>';
+  stepUpWait = new Promise((resolve) => {
+    const finish = (ok) => {
+      box.onclick = box.oncancel = null;
+      if (box.open) box.close();
+      resolve(ok);
+    };
+    box.oncancel = (e) => {
+      e.preventDefault();
+      finish(false);
+    };
+    box.onclick = async (e) => {
+      const b = e.target.closest('button[data-step]');
+      if (!b || b.disabled) return;
+      if (b.dataset.step === 'cancel') return finish(false);
+      b.disabled = true;
+      box.querySelector('.error').textContent = '';
+      try {
+        await passkeyStepUp();
+        finish(true);
+      } catch (err) {
+        box.querySelector('.error').textContent =
+          err.name === 'NotAllowedError' ? '확인을 취소했거나 시간이 지났습니다. 다시 누르세요.' : err.message;
+        b.disabled = false;
+      }
+    };
+    box.showModal();
+  }).finally(() => {
+    stepUpWait = null;
+  });
+  return stepUpWait;
+}
+async function api(path, body, retried = false) {
   if (agentView) {
     if (path === 'state') return agentCall('ieum_list', { details: true });
     if (path === 'jobs') return agentCall('ieum_create', body);
@@ -474,6 +590,13 @@ async function api(path, body) {
   if (res.status === 401 && path !== 'login') {
     requireLogin();
     return null;
+  }
+  if (res.status === 403 && !agentView && !retried) {
+    const info = await res.clone().json().catch(() => null);
+    if (info?.error === 'stepup_required') {
+      if (await stepUp()) return api(path, body, true);
+      throw Error('본인 확인을 취소했습니다. 다시 누르면 확인 창이 열립니다.');
+    }
   }
   if (lockedDraft) return null;
   const data = await res.json();
@@ -497,9 +620,9 @@ function login() {
     root.innerHTML =
       '<main class="login">' +
       brand +
-      '<section class="panel"><h1>내 협업실</h1><p>업무를 등록한 ChatGPT 계정으로 로그인하세요. 계정마다 업무함과 비서 연결이 분리됩니다.</p><a class="cta" href="' +
+      '<section class="panel"><h1>내 협업실</h1><p>협업실 소유자의 패스키로 로그인하세요.</p><a class="cta" href="' +
       roomLogin +
-      '" target="_top">ChatGPT로 로그인</a><div role="alert" class="error"></div></section><a href="/">이음 홈</a></main>';
+      '" target="_top">로그인</a><div role="alert" class="error"></div></section><a href="/">이음 홈</a></main>';
     return;
   }
   agentScreen(
@@ -534,7 +657,7 @@ function waitForDecision(data) {
       '<h1>' +
       names[data.role] +
       ' · 승인 대기</h1>' +
-      '<p>사용자에게 역할과 아래 확인 번호를 알려 주세요.</p>' +
+      '<p>사용자에게 역할과 아래 6자리 확인 번호를 알려 주세요. 사용자가 협업실에 이 번호를 직접 입력해야 승인됩니다.</p>' +
       markText(data.mark) +
       '<small>' +
       expiry(data.until) +
@@ -706,11 +829,22 @@ function checkNotice() {
       '</b> 목표 주기 안에 업무 또는 통합 조회가 없었습니다. 앱의 예약과 연결 상태를 확인하세요.</p>'
     : '';
 }
+function planList() {
+  const list = (state.plans || []).filter((p) => p.status === 'pending');
+  if (DEMO || !list.length || !(isOwner() || role === 'pickle')) return '';
+  return `<section class="plan-queue" aria-label="피클 배정 대기"><h2>피클 배정 대기 <small>${list.length}건</small></h2>
+    ${list.map((p) => `<article class="plan-item"><div><b>${h(p.title)}</b>
+      <small>후보 ${p.roles.map((k) => names[k]).join('·')}${p.roles_locked ? ' (고정)' : ''} · ${p.workflow ? (p.workflow === 'sequential' ? '순차 (지정)' : '병렬 (지정)') : '진행 방식 피클 결정'}${p.order ? ' · 순서 ' + p.order.map((k) => names[k]).join(' → ') + ' (지정)' : p.workflow !== 'parallel' ? ' · 순서 피클 결정' : ''}</small>
+      ${p.directive ? `<p>요청 사항: ${h(p.directive)}</p>` : ''}</div>
+      ${role === 'pickle' ? action('역할 배분해 등록', 'plan-assign', 'pickle', 'primary', 'data-plan="' + p.id + '"') : action('취소', 'plan-cancel', null, 'flat', 'data-plan="' + p.id + '"')}</article>`).join('')}
+  </section>`;
+}
 function boardHeading() {
   if (!canPost()) return '';
   return `<div class="board-top ${mobileDetail ? 'hide-small' : ''}"><div class="row"><h1>${isOwner() ? '내 협업실' : '피클 업무함'}</h1>
- <div class="actions">${isOwner() && !DEMO ? action('피클에 맡기기', 'handoff', 'pickle', 'primary') : ''}${action('자료 등록', 'new', 'plus', isOwner() && !DEMO ? 'light' : 'primary')}</div></div>
- ${isOwner() && !DEMO ? '<div class="board-guide">두 등록 방식 모두 순차 협업을 선택할 수 있습니다. <a class="inline-link" href="/guide#workflow">등록 방식 비교</a></div>' : ''}
+ <div class="actions">${isOwner() && !DEMO ? action('새 업무', 'handoff', 'plus', 'primary') : action('자료 등록', 'new', 'plus', 'primary')}</div></div>
+ ${isOwner() && !DEMO ? '<div class="board-guide">새 업무는 기본으로 <b>피클이 배정</b>합니다. 요청 사항을 먼저 반영해 담당·진행 방식·담당별 지시를 정합니다. 직접 정하려면 창에서 ‘직접 배정’을 고르세요. <a class="inline-link" href="/guide#workflow">배정 방식 비교</a></div>' : ''}
+ ${planList()}
  <div id="tabs" class="stage-switch" aria-label="상태별 업무 보기"></div></div>`;
 }
 function render() {
@@ -744,7 +878,15 @@ function render() {
     '</b>' +
     action('', 'refresh', 'refresh', 'icon', 'aria-label="새로고침" title="새로고침"') +
     (isOwner()
-      ? '<a href="/" class="flat">홈</a>'
+      ? // Slot for the security badge (new connections, new sign-in countries).
+        '<span id="security-badge" class="security-badge" hidden></span>' +
+        '<a href="/" class="flat">홈</a>' +
+        (state?.auth === 'passkey'
+          ? '<details class="owner-menu"><summary class="flat">계정</summary><div class="owner-menu-list">' +
+            action('로그아웃', 'owner-logout', null, 'flat') +
+            action('모든 기기에서 로그아웃', 'owner-logoutall', null, 'flat') +
+            '</div></details>'
+          : '')
       : action('', 'leave', 'leave', 'icon', 'aria-label="로그아웃" title="로그아웃"')) +
     '</div></div></header>' +
     '<main class="wrap">' +
@@ -781,21 +923,13 @@ function draw() {
   const items = state.jobs.filter(
     (j) => j.title.toLowerCase().includes(q) || (/^#?\d+$/.test(q) && Number(q.replace('#', '')) === j.id),
   );
-  const stages = canPost() ? ['전체', '진행 중', '취합 대기', '완료'] : ['전체', '진행 중', '완료'];
-  if (canPost() && state.jobs.some((j) => j.lifecycle)) stages.push('확인 대기', '수정 요청');
-  if (state.jobs.some((j) => j.flow)) stages.push('문제 발생', '지연');
+  const stages = ['전체', '진행 중', '확인 필요', '완료'];
   if (!stages.includes(filter)) filter = '전체';
-  const candidates = (f) =>
-    items.filter((j) => {
-      if (f === '전체') return true;
-      if (flowAlert(j) || canPost()) return stage(j) === f;
-      return f === '완료' ? complete(j) : f === '진행 중' && !complete(j);
-    });
+  const candidates = (f) => items.filter((j) => f === '전체' || group(j) === f);
   const shown = candidates(filter);
   if (!shown.some((j) => j.id === pick)) pick = shown[0]?.id;
   const symbols = {
-    전체: 'box', '진행 중': 'time', '취합 대기': 'paper', 완료: 'check',
-    '확인 대기': 'time', '수정 요청': 'paper', '문제 발생': 'lock', 지연: 'time',
+    전체: 'box', '진행 중': 'time', '확인 필요': 'paper', 완료: 'check',
   };
   $('#tabs').innerHTML = stages
     .map((f) => {
@@ -809,7 +943,7 @@ function draw() {
         null,
         (canPost() ? 'stage-btn' : 'chip') +
           (filter === f ? ' on' : '') +
-          ((f === '지연' || f === '문제 발생') && count ? ' stage-alert' : ''),
+          (f === '확인 필요' && candidates(f).some((j) => flowAlert(j)) ? ' stage-alert' : ''),
         `aria-pressed="${f === filter}" data-value="${f}"`,
       );
     })
@@ -938,10 +1072,7 @@ function flowNextStep(j) {
 }
 function connectionWarning(a) {
   const token = a?.muse_oauth_work || a?.oauth;
-  if (token?.access_expired)
-    return token.refresh_available
-      ? '접근 토큰 만료 · 다음 호출에서 갱신을 확인하세요.'
-      : '접근 토큰 만료 · 앱에서 다시 승인하세요.';
+  if (token?.access_expired && !token.refresh_available) return '접근 토큰 만료 · 앱에서 다시 승인하세요.';
   if (!hasPath(a)) return '업무 연결을 아직 확인하지 못했습니다.';
   return '';
 }
@@ -1080,8 +1211,9 @@ function jobBrief(j) {
     ? (b.assignments || []).filter((a) => workers.includes(a.role) && Object.hasOwn(j.results, a.role))
     : [];
   return `<section class="job-brief"><h3>${canPost() ? '피클 지침과 담당별 업무' : names[role] + ' 담당 업무'}</h3>
+    ${b.request ? '<p class="plan-directive"><b>사용자 요청 사항 (가장 우선)</b><br>' + h(b.request) + '</p>' : ''}
     <p>${h(b.task)}</p>
-    ${tasks.length ? '<dl>' + tasks.map((a) => '<dt>' + names[a.role] + '</dt><dd>' + h(a.task) + '</dd>').join('') + '</dl>' : ''}
+    ${tasks.length ? '<dl>' + tasks.map((a) => '<dt>' + names[a.role] + (a.by === 'pickle' ? ' <small>피클 지시</small>' : '') + '</dt><dd>' + h(a.task) + '</dd>').join('') + '</dl>' : ''}
   </section>`;
 }
 function canRequestReport(j) {
@@ -1293,18 +1425,33 @@ function details(j) {
     flowRecords(j)
   );
 }
+// Same sentences as the app approval page (worker/connect.js connectRolePermissions).
 const permissions = {
-  pickle: '전체 업무와 결과 조회, 배정·반려·재시도와 최종 보고',
-  duet: '배정된 자료를 읽고 준비 사항을 정리해 제출',
-  muse: '배정 자료 조회 및 이음 내부 결과 자동 게시',
-  dots: '배정 자료의 사실과 수치 검토, 결과 제출 또는 순차 업무 반려',
+  pickle: '모든 업무 원문·담당 결과·최종 보고 열람, 업무 등록·최종 보고 저장 (반려·재시도 포함), 댓글 작성, 파일 올리기, 문서 제작 단계 처리',
+  duet: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표',
+  muse: '배정 업무 원문·내 결과 열람, 문안별 승인 없이 결과·파일 게시, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표',
+  dots: '배정 자료의 사실·수치 검토 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언',
+  gemini: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표·자료 등록',
 };
 const forRole = (k) => 'data-value="' + k + '"';
+// A browser asked to connect (pair.waiting). The server never sends the number: the owner reads the 6 digits on
+// the assistant's screen and types them here. Example: 피클 화면 482915 → 입력 482915 → 승인.
+// 서버는 `waiting`만 보낸다. 이전 서버가 보낸 `mark`는 대기 여부로만 쓰고 화면에 표시하지 않는다.
+const pairWaiting = (pair) => pair?.waiting === true || Boolean(pair?.mark);
+const markInput = (k) =>
+  '<label class="pair-mark-field">비서 화면의 6자리 확인 번호<input id="pair-mark-' +
+  k +
+  '" class="pair-mark-input" data-ac="pairmark" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" spellcheck="false" placeholder="예: 482915" aria-describedby="pair-mark-help-' +
+  k +
+  '"></label><small id="pair-mark-help-' +
+  k +
+  '">메시지로 받은 번호가 아니라 비서 화면에 보이는 번호를 직접 확인해 입력하세요.</small>';
+const markValue = (k) => String($('#pair-mark-' + k)?.value || '').replace(/\D/g, '');
 function pairBox(k, pair) {
   if (!pair) return '';
   const opts = forRole(k) + ' data-ticket="' + h(pair.ticket) + '"';
   const status = '<small>' + expiry(pair.until) + '</small>';
-  if (!pair.mark) {
+  if (!pairWaiting(pair)) {
     const link = location.origin + '/agent?join=' + encodeURIComponent(pair.ticket);
     const prompt = PROMPTS[k].entry.replace('[요청 링크]', link);
     return (
@@ -1330,15 +1477,15 @@ function pairBox(k, pair) {
     '의 연결 요청</b>' +
     status +
     '</div>' +
-    '<div class="row"><div><span>확인 번호</span>' +
-    markText(pair.mark) +
+    '<div class="row"><div>' +
+    markInput(k) +
     '</div><div class="actions">' +
     action('거절', 'deny', null, 'light', opts) +
-    action('승인', 'review', 'check', 'primary', opts) +
+    action('번호 확인 · 승인', 'review', 'check', 'primary', opts) +
     '</div></div>' +
     '<p>' +
     names[k] +
-    ' 대화의 역할과 번호가 일치할 때만 승인하세요. 잘 모르는 요청은 거절하세요.</p></div>'
+    ' 화면의 역할과 번호를 직접 확인한 뒤 입력하세요. 메시지로 받은 번호는 입력하지 마세요. 잘 모르는 요청은 거절하세요.</p></div>'
   );
 }
 function accountSignal(a) {
@@ -1360,6 +1507,7 @@ function hasPath(a) {
     a?.connected ||
     a?.oauth?.authorized_at ||
     a?.muse_oauth_work?.last_tool_call ||
+    a?.app?.last_tool_call ||
     a?.mcp_seen ||
     a?.account?.last_read ||
     a?.account?.last_submit
@@ -1367,6 +1515,23 @@ function hasPath(a) {
 }
 function connectRow(title, desc, actions, style = '') {
   return `<div class="connection-line ${style}"><div><strong>${title}</strong><div>${desc}</div></div><div class="actions">${actions}</div></div>`;
+}
+const appBridge = 'https://ieum.example.invalid/mcp';
+// Any MCP app (ChatGPT connector, Claude, others) can take a role through /mcp.
+function appConnection(k, a, primary = false) {
+  const app = a?.app;
+  const status = app
+    ? h(app.app || '앱') + ' 연결됨 · ' + (app.last_tool_call ? '최근 호출 ' + time(app.last_tool_call) : '첫 호출 대기') +
+      (app.access_expired && !app.refresh_available ? ' · 재승인 필요' : '')
+    : '앱의 커넥터 추가 화면에 아래 주소를 넣고, 이음 승인 화면에서 역할로 ‘' + names[k] + '’를 고르세요.';
+  return connectRow(
+    '앱 연결 <code>/mcp</code> <span class="no-key">OAuth · 키 입력 불필요</span>',
+    status + `<span hidden id="app-url-${k}">${appBridge}</span>` + (k === 'dots' && accountSignal(a) ? '<br>' + accountSignal(a) : ''),
+    action('주소 복사', 'clip', 'copy', primary && !app ? 'primary' : 'light', `data-target="app-url-${k}"`) +
+      (k === 'dots' ? `<span hidden id="dots-probe">${h(PROMPTS.dots.checkMcp)}</span>` + action('조회 문구 복사', 'clip', 'copy', app ? 'primary' : 'light', 'data-target="dots-probe"') : '') +
+      (app ? action('해제', 'connectoff', null, 'flat', forRole(k)) : ''),
+    'account-method',
+  );
 }
 function dotsLink() {
   return '<a href="https://chatgpt.com/dots" target="_blank" rel="noopener noreferrer" class="dots-link">닷츠 열기</a>';
@@ -1380,7 +1545,7 @@ function duetInstructions() {
  <div class="token" id="duet-url">${duetBridge}</div>
  <div class="actions">${action('주소 복사', 'copy', 'copy', 'primary', 'data-target="duet-url"')}${claudeSettings()}</div>
  <ol><li>인증은 <b>OAuth</b>, 클라이언트는 <b>Claude의 OAuth 클라이언트(CIMD)</b>를 선택하세요. OAuth 2.1 연결에는 별도 키가 필요 없습니다.</li>
- <li>같은 ChatGPT 계정으로 이음에 로그인하고 대상이 <b>Claude · 듀엣</b>인지 확인한 뒤 ‘듀엣 연결 승인’을 누르세요.</li>
+ <li>이음 화면이 열리면 패스키로 로그인하고 대상이 <b>Claude · 듀엣</b>인지 확인한 뒤 ‘듀엣 연결 승인’을 누르세요. 승인 후 ‘연결 요청을 확인할 수 없습니다’가 한 번 더 보이면 이미 승인된 것이니 Claude로 돌아가세요.</li>
  <li>연결 확인 문구를 듀엣에 보내고 이음에서 최근 호출 시각을 확인하세요. 자동 실행은 Claude Code 루틴의 API 트리거를 별도로 연결할 수 있습니다.</li></ol></div>`;
 }
 function oauthExpiry(o) {
@@ -1395,12 +1560,11 @@ function duetConnection(a) {
     : o
       ? '승인 완료 · 첫 호출 대기'
       : 'Claude에서 승인하면 앱이 다음 호출 때 토큰을 갱신할 수 있습니다.';
+  // '확인 문구 복사'는 여기(① 이음 연결 세부)에만 둔다. 옛 'OAuth 연결 점검' 대화상자에서 옮김.
   const buttons =
     action(o ? '연결 방법' : 'OAuth 연결 안내', 'oauthsetup', 'link', o ? 'light' : 'primary') +
-    (o
-      ? action('확인 문구 복사', 'clip', 'copy', 'light', 'data-target="duet-probe"') +
-        action('OAuth 해제', 'askoauthoff', null, 'flat')
-      : '');
+    action('확인 문구 복사', 'clip', 'copy', 'light', 'data-target="duet-probe"') +
+    (o ? action('OAuth 해제', 'askoauthoff', null, 'flat') : '');
   return connectRow(
     'Claude OAuth 2.1 <span class="no-key">키 입력 불필요</span>',
     status + oauthExpiry(o) + '<span hidden id="duet-probe">' + h(PROMPTS.duet.checkMcp) + '</span>',
@@ -1526,8 +1690,12 @@ function operationConnection(k) {
   const opts = forRole(k);
   const channel = DEMO
     ? '예시 역할'
-    : pair?.mark
+    : pairWaiting(pair)
       ? '승인 요청'
+      : a?.app && !a?.oauth?.authorized_at
+        ? a.app.last_tool_call
+          ? '앱 연결 사용 확인'
+          : '앱 연결 승인됨'
       : a?.oauth?.authorized_at
         ? a.oauth.last_tool_call
           ? 'OAuth 사용 확인'
@@ -1547,11 +1715,12 @@ function operationConnection(k) {
                   : a?.mcp_issued
                     ? '호출 대기'
                     : '연결 전';
-  const label = (!pair?.mark && museWorkLabel(a)) || channel;
+  const label = (!pairWaiting(pair) && museWorkLabel(a)) || channel;
   const browser = connectRow(
     '전용 브라우저',
     a?.connected
-      ? '서버 자동 만료 없음' + (a.last_seen ? ' · 최근 접속 ' + time(a.last_seen) : ' · 첫 접속 대기')
+      ? (a.browser_expires ? '미사용 시 ' + time(a.browser_expires) + ' 만료' : '60일 미사용 시 만료') +
+        (a.last_seen ? ' · 최근 접속 ' + time(a.last_seen) : ' · 첫 접속 대기')
       : pair
         ? '아래에서 요청을 확인하세요.'
         : '관리자 승인 후 사용',
@@ -1571,66 +1740,118 @@ function operationConnection(k) {
       ? '최근 도구 호출 ' + time(a.mcp_seen)
       : a?.mcp_issued
         ? '발급됨 · 첫 호출 대기'
-        : '원격 MCP를 지원하는 앱에서 사용',
+        : 'OAuth를 못 쓰는 앱용 · MCP(/bridge)와 REST(/api/v2)에서 같은 키 사용',
     action('MCP 설정', 'mcpconfig', null, 'light', opts) +
       (a?.mcp_issued ? action('MCP 해제', 'askoff', null, 'flat', opts) : ''),
   );
-  const account = dots
-    ? connectRow(
-        'ChatGPT 계정 MCP <span class="no-key">키 입력 불필요</span>',
-        accountSignal(a) || '조회 문구를 닷츠에 보내면 여기에 기록됩니다.',
-        `<span hidden id="dots-probe">${h(PROMPTS.dots.checkMcp)}</span>` +
-          action('조회 문구 복사', 'clip', 'copy', 'primary', 'data-target="dots-probe"') +
-          dotsLink(),
-        'account-method',
-      )
-    : '';
+  // 브라우저 로그인 코드: 비서 브라우저에 직접 입력할 때만 쓰는 고급 수단(옛 협업 운영 맨 아래 접힌 상자에서 옮김).
+  const code = DEMO ? '' : connectRow('브라우저 로그인 코드', '비서 브라우저에 직접 입력할 때만 발급하세요.',
+    action(names[k] + ' 코드 발급', 'invite', null, 'light', opts));
   const allOff =
     a?.connected && a?.mcp_issued
       ? action(['pickle','muse'].includes(k) ? '브라우저와 MCP 키 함께 해제' : '브라우저와 키 함께 해제', 'revoke', null, 'flat remove-both', opts)
       : '';
+  // One recommended path per assistant; every other path sits under ‘다른 연결 방식(고급)’.
+  const appRow = appConnection(k, a, k === 'dots' || k === 'muse');
+  const advanced = (title, body) =>
+    `<details data-panel="extra-${k}" ${expandedPanels.has('extra-' + k) || pair ? 'open' : ''}><summary>${title}</summary>${body}</details>`;
+  const account = '';
+  const reach = typeof oauthReachWarning === 'function' ? oauthReachWarning(k) : '';
   const more =
     k === 'duet'
-      ? duetConnection(a) +
-        `<details data-panel="extra-duet" ${expandedPanels.has('extra-duet') || pair ? 'open' : ''}><summary>브라우저 및 전용 키 관리</summary>${browser}${key}${allOff}</details>`
-      : dots
-        ? `<p class="account-hint">‘이음 · AI 협업실’의 닷츠 도구 사용 기록입니다. ChatGPT에서 조회해도 갱신됩니다. 계정 권한은 ChatGPT 설정에서 관리하세요.</p>
-  <details data-panel="extra-dots" ${expandedPanels.has('extra-dots') || pair ? 'open' : ''}><summary>다른 연결 방식${a?.connected || a?.mcp_issued ? ' 관리' : ''}</summary>${browser}${key}${allOff}</details>`
+      ? duetConnection(a) + advanced('다른 연결 방식 (고급) · 다른 앱·브라우저·전용 키', appRow + browser + code + key + allOff)
+      : k === 'dots'
+        ? appRow + advanced('다른 연결 방식 (고급) · 브라우저·전용 키', browser + code + key + allOff)
         : k === 'muse'
-          ? museWorkConnection(a?.muse_oauth_work) +
-            `<details data-panel="extra-muse" ${expandedPanels.has('extra-muse') || pair ? 'open' : ''}><summary>기존 custom.ieum 키 및 브라우저 관리</summary>${key}${browser}${allOff}</details>
-            ${a?.muse_oauth_trial?.authorized_at ? `<details data-panel="trial-muse" ${expandedPanels.has('trial-muse') ? 'open' : ''}><summary>기존 뮤즈 상태 조회 시험</summary>${museTrialConnection(a.muse_oauth_trial)}</details>` : ''}`
-          : browser + key + allOff;
+          ? appRow +
+            advanced(
+              '다른 연결 방식 (고급) · Meta 전용 OAuth·전용 키·브라우저',
+              museWorkConnection(a?.muse_oauth_work) + key + browser + code + allOff,
+            ) +
+            (a?.muse_oauth_trial?.authorized_at
+              ? `<details data-panel="trial-muse" ${expandedPanels.has('trial-muse') ? 'open' : ''}><summary>기존 뮤즈 상태 조회 시험</summary>${museTrialConnection(a.muse_oauth_trial)}</details>`
+              : '')
+          : browser + advanced('다른 연결 방식 (고급) · 앱 연결·로그인 코드·전용 키', appRow + code + key + allOff);
   return `<div class="ops-connection" tabindex="-1" id="ops-connection-${k}">
-    <div class="ac-between"><h3>업무·토론 접근 권한</h3><span class="pair-status ${pair?.mark ? 'holding' : primary ? 'enabled' : ''}">${h(label)}</span></div>
-    <p>${h(automationCenter.accessHelp?.(k) || '')}</p><p>${h(permissions[k])}</p>${pairBox(k, pair)}${account}${more}
+    <div class="ac-between"><h3><span class="ops-step-num">1</span>이음 연결 · 업무·토론 접근 권한</h3><span class="pair-status ${pairWaiting(pair) ? 'holding' : primary ? 'enabled' : ''}">${h(label)}</span></div>
+    <p>${h(automationCenter.accessHelp?.(k) || '')}</p><p>${h(permissions[k])}</p>${reach ? `<p class="ops-reach-warn" role="status">${h(names[k] + ' · ' + reach)}</p>` : ''}${pairBox(k, pair)}${account}${more}
   </div>`;
 }
 const expandedPanels = new Set();
+// Panels that start open (for example ① 앱 기본 방식) remember an explicit close here.
+const collapsedPanels = new Set();
 document.addEventListener(
   'toggle',
   (event) => {
     const id = event.target.dataset?.panel;
-    if (id && event.target.isConnected)
-      event.target.open ? expandedPanels.add(id) : expandedPanels.delete(id);
+    if (!id || !event.target.isConnected) return;
+    if (event.target.open) {
+      expandedPanels.add(id);
+      collapsedPanels.delete(id);
+    } else {
+      expandedPanels.delete(id);
+      collapsedPanels.add(id);
+    }
   },
   true,
 );
+// Key copy buttons: clear the clipboard 60 s later, but only while it still holds the copied value.
+// Example: copy key → paste in the app within 60 s → the key is no longer on the clipboard.
+// If the clipboard was emptied or replaced (another copy), or the browser denies reading it, nothing changes.
+const clipboardWipeMs = 60000;
+function scheduleClipboardWipe(value, wait = clipboardWipeMs) {
+  if (!value) return;
+  setTimeout(async () => {
+    try {
+      if ((await navigator.clipboard.readText()) === value) await navigator.clipboard.writeText('');
+    } catch {}
+  }, wait);
+}
+async function copySecret(value) {
+  await navigator.clipboard.writeText(value);
+  scheduleClipboardWipe(value);
+  toast('복사했습니다. 60초 뒤 클립보드에서 지웁니다.');
+}
 function approvalText(n) {
-  return n ? '승인 요청 ' + n + '건 · 해당 비서의 설정에서 역할과 확인 번호를 대조하세요.' : '';
+  return n ? '승인 요청 ' + n + '건 · 해당 비서 화면의 6자리 확인 번호를 입력해 승인하세요.' : '';
+}
+// 협업 운영 3탭(자주 쓰는 순): 연결·자동 실행 → 활동·보고서 → 맞춤 지침. 운영 설정은 머리줄 버튼의 대화상자.
+// 옛 주소는 새 탭으로 넘긴다. 예: #operations-errors → #operations('조치 필요' 띠 펼침),
+// #operations-report → #operations-activity(담당별 기록 펼침)
+const legacyOperationHash = { '#operations-errors': ['#operations', 'ops-issues'], '#operations-report': ['#operations-activity', 'au-metrics'] };
+function migrateOperationHash() {
+  const legacy = legacyOperationHash[location.hash];
+  if (!legacy) return;
+  const [next, panel] = legacy;
+  expandedPanels.add(panel);
+  collapsedPanels.delete(panel);
+  history.replaceState(null, '', location.pathname + location.search + next);
 }
 function operationSection() {
   if (!isOwner()) return 'agent';
-  if (['#live', '#operations-activity'].includes(location.hash)) return 'activity';
-  if (location.hash === '#operations-errors') return 'errors';
-  if (location.hash === '#operations-report') return 'report';
+  if (['#live', '#operations-activity', '#operations-report'].includes(location.hash)) return 'activity';
   if (location.hash === '#operations-skills') return 'skills';
   return 'connect';
 }
 function operationNavigation(section) {
-  const sections = { connect: '연결·자동 실행', skills: '맞춤 지침', activity: '활동 내역', errors: '오류 점검', report: '운영 설정·보고서' };
+  const sections = { connect: '연결·자동 실행', activity: '활동·보고서', skills: '맞춤 지침' };
   return `<nav class="ops-nav" aria-label="협업 운영 메뉴">${Object.entries(sections).map(([key,title]) =>
     `<a href="#operations${key === 'connect' ? '' : '-' + key}" ${section === key ? 'aria-current="page"' : ''}>${title}</a>`).join('')}</nav>`;
+}
+// 머리줄 정책 요약 한 줄. 예: '자율 협업 켬 · 일반 모드 · 자동 보고 30분'
+function operationPolicyText() {
+  const p = typeof autonomy !== 'undefined' ? autonomy.policy?.() : null;
+  const m = typeof liveHub !== 'undefined' ? liveHub.modeName?.() : '';
+  const parts = [
+    p ? '자율 협업 ' + (p.enabled ? '켬' : '끔') : '',
+    m ? m + ' 모드' : '',
+    p ? (p.enabled && p.auto_finalize ? '자동 보고 ' + p.delay + '분' : '자동 보고 끔') : '',
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : '운영 설정 확인 중';
+}
+function paintOperationPolicy() {
+  const el = mode === 'operations' && isOwner() ? $('#ops-policy') : null;
+  if (el) el.textContent = operationPolicyText();
 }
 function guidanceDate(t) {
   if (!Number.isFinite(t) || t <= 0) return '기록 없음';
@@ -1652,26 +1873,27 @@ function manualCard(k) {
 }
 function operations() {
   const section = operationSection();
-  const approvals = isOwner() ? state.agents.filter((a) => a.pair?.mark).length : 0;
+  const approvals = isOwner() ? state.agents.filter((a) => pairWaiting(a.pair)).length : 0;
   return `<section class="ops-shell" data-section="${section}">
     <div class="ac-between ops-header">
       <div><h1>협업 운영</h1><p>${isOwner() ? '이음 연결은 업무·토론 접근 권한을, 자동 실행은 새 참여 요청을 확인하는 방식을 보여 줍니다.' : '배정된 업무와 토론 차례를 확인합니다.'}</p></div>
-      ${isOwner() ? `<div class="ac-line"><small id="ops-count">${state.agents.filter(hasPath).length} / 4 연결 확인</small>
-        ${action('OAuth 연결 점검', 'connectioncheck', 'check', 'light')}</div>` : ''}
+      ${isOwner() ? `<div class="ac-line ops-policy-line"><small id="ops-policy">${h(operationPolicyText())}</small>
+        ${action('운영 설정', 'opssettings', 'pulse', 'light')}</div>` : ''}
     </div>
     <p id="ops-approvals" class="check-notice" role="status" ${approvals ? '' : 'hidden'}>${approvalText(approvals)}</p>
      ${isOwner() ? operationNavigation(section) : ''}
+    <div class="ops-live" ${isOwner() && section !== 'activity' ? 'hidden' : ''}>${liveHub.page()}</div>
     ${automationCenter.page()}
     ${isOwner() ? `<section class="ops-manuals" ${section === 'skills' ? '' : 'hidden'}>
       <h2>업무·토론 맞춤 지침</h2>
-      <p>한국 시간 기준입니다. 개정은 지침을 수정한 시각이고, 전달은 이음이 지침을 응답에 포함한 시각입니다. 앱에서 실제로 적용했는지는 활동 내역과 대조하세요.</p>
+      <p>한국 시간 기준입니다. 개정은 지침을 수정한 시각이고, 전달은 이음이 지침을 응답에 포함한 시각입니다. 앱에서 실제로 적용했는지는 활동·보고서와 대조하세요.</p>
       <div class="ops-manual-grid">${labels.map(manualCard).join('')}</div></section>` : ''}
-    <div class="ops-live" ${isOwner() && section !== 'activity' ? 'hidden' : ''}>${liveHub.page()}</div>
-    ${isOwner() ? `<div ${section === 'report' ? '' : 'hidden'}>${autonomy.panel()}</div>` : ''}
-    ${isOwner() ? `<details ${section === 'connect' ? '' : 'hidden'} class="ac-card ac-padding ops-tools" data-panel="manual" ${expandedPanels.has('manual') ? 'open' : ''}><summary>브라우저 로그인 코드</summary><p>비서 브라우저에 직접 입력할 때만 코드를 발급하세요.</p><div class="actions">${labels.map((k) => action(names[k] + ' 코드 발급', 'invite', null, 'light', forRole(k))).join('')}</div></details>` : ''}
+    ${isOwner() ? `<div ${section === 'activity' ? '' : 'hidden'}>${autonomy.panel()}</div>` : ''}
   </section>`;
 }
 async function enterOperations() {
+  // 외부 OAuth 주소 도달 확인은 백그라운드로만(대화상자 없음). 막혔을 때만 비서 카드와 '조치 필요' 띠에 한 줄.
+  if (typeof checkOAuthReach === 'function') checkOAuthReach().catch(() => {});
   const hash = location.hash;
   const k = hash.match(/^#operations-(pickle|duet|muse|dots)$/)?.[1];
   if (k && isOwner()) automationCenter.openRole(k);
@@ -1708,8 +1930,8 @@ async function watchConnections() {
     if (snapshot(data.agents) !== snapshot(state.agents) || (data.skills && changedSkills(state.skills, data.skills))) {
       const opened = data.agents.find(
         (a) =>
-          a.pair?.mark &&
-          a.pair.ticket !== state.agents.find((v) => v.role === a.role && v.pair?.mark)?.pair?.ticket,
+          pairWaiting(a.pair) &&
+          a.pair.ticket !== state.agents.find((v) => v.role === a.role && pairWaiting(v.pair))?.pair?.ticket,
       );
       const changed = data.skills && changedSkills(state.skills, data.skills);
       state = { ...state, agents: data.agents, skills: data.skills || state.skills };
@@ -1717,18 +1939,17 @@ async function watchConnections() {
         const el = $('#ops-manual-' + k);
         if (el) el.outerHTML = manualCard(k);
       }
-      const connected = $('#ops-count');
-      if (connected) connected.textContent = data.agents.filter(hasPath).length + ' / 4 연결 확인';
       const approvals = $('#ops-approvals');
       if (approvals) {
-        approvals.textContent = approvalText(data.agents.filter((a) => a.pair?.mark).length);
+        approvals.textContent = approvalText(data.agents.filter((a) => pairWaiting(a.pair)).length);
         approvals.hidden = !approvals.textContent;
       }
       for (const k of labels) {
         const panel = $('#ops-connection-' + k);
         if (panel && !panel.contains?.(document.activeElement)) panel.outerHTML = operationConnection(k);
       }
-      if (operationSection() === 'connect') automationCenter.updatePaths?.();
+      // 띠·카드도 같은 판정으로 다시 그린다. 예: 승인 요청 도착 → 띠 '피클 · 브라우저 승인 요청'
+      if (operationSection() === 'connect') automationCenter.repaintStatus?.();
       if (opened) toast(names[opened.role] + '의 연결 요청이 도착했습니다.');
     }
   } catch {
@@ -1791,11 +2012,14 @@ function switchBoard(next) {
   render();
   if (mode === 'operations') return enterOperations();
   else if (mode === 'automation') automationCenter.enter();
-  else if (mode === 'debate') discussion.enter();
+  else if (mode === 'debate') discussion.enter({ list: true });
   else if (!DEMO) syncOpenBoard();
 }
 function boardForUrl() {
-  if (!DEMO && operationHash.test(location.hash)) return agentView && location.hash === '#automation' ? 'automation' : 'operations';
+  if (!DEMO && operationHash.test(location.hash)) {
+    if (!agentView) migrateOperationHash();
+    return agentView && location.hash === '#automation' ? 'automation' : 'operations';
+  }
   if (!DEMO && location.hash === '#debate') return 'debate';
   if (location.hash === '#compose') return 'compose';
   return 'jobs';
@@ -1816,14 +2040,15 @@ if (agentView) {
   });
 }
 function refreshAssignment(form = $('#new')) {
-  if (!form || DEMO) return;
+  // '피클이 배정' 창에는 순차 협업 선택이 없다.
+  if (!form || DEMO || !form.elements.workflow) return;
   const sequential = form.elements.workflow.checked;
   const selected = [...form.querySelectorAll('[name="roles"]:checked')].map((el) => el.value);
   $('#flow-options').hidden = !sequential;
   $('#flow-options input').disabled = !sequential;
   $('#ordinary-note').hidden = sequential;
   $('#flow-preview').textContent = selected.length
-    ? [...selected, 'pickle'].map((k) => names[k]).join(' → ')
+    ? [...(orderPick(form.elements.order?.value, selected) || selected), 'pickle'].map((k) => names[k]).join(' → ')
     : '담당 비서를 한 명 이상 선택하세요.';
   $('#recommend-note').textContent = form.elements.auto_assign?.checked
     ? selected.length
@@ -1846,6 +2071,15 @@ function recommendAssignment(f = $('#new'), live = false) {
   if (!live) error('');
   refreshAssignment(f);
 }
+// 순차 처리 순서: 담당 전원의 모든 순서를 고를 수 있고, 선택한 담당만 남긴다.
+// 담당 순서 후보: 비서 전원의 순열(4명이면 24가지). 예) ['duet','muse','dots','gemini'].
+const orderChoices = (function permute(list) { return list.length <= 1 ? [list] : list.flatMap((k, i) => permute(list.filter((_, j) => j !== i)).map((rest) => [k, ...rest])); })(workers);
+function orderOptions(first) {
+  return `<option value="">${first}</option>` + orderChoices.map((o) => `<option value="${o.join(',')}">${o.map((k) => names[k]).join(' → ')}</option>`).join('');
+}
+function orderPick(value, roles) {
+  return value ? value.split(',').filter((k) => roles.includes(k)) : null;
+}
 function flowSetup(handoff) {
   const modeNote = handoff
     ? '피클에 보낼 요청문만 만듭니다. 요청문을 전달하고 피클이 등록해야 순차 협업에 들어갑니다.'
@@ -1855,55 +2089,84 @@ function flowSetup(handoff) {
       <b>순차 협업</b><small>담당 순서에 따라 한 단계씩</small></label>
     <div id="flow-options" hidden>
       <b id="flow-preview" aria-live="polite"></b>
+      <label>처리 순서<select name="order">${orderOptions(role === 'pickle' ? '기본 (듀엣 → 뮤즈 → 닷츠 → 제미나이) · 업무에 맞게 바꾸세요' : '기본 (듀엣 → 뮤즈 → 닷츠 → 제미나이)')}</select></label>
       <p>각 담당은 차례가 오면 원문과 앞 단계에서 공유한 검토 자료를 받습니다. 뮤즈는 수정본도 직접 게시합니다.</p>
       <label class="delay-field">단계별 지연 기준<input name="delay_minutes" type="number" min="5" max="10080" step="1" value="120" required disabled>분</label>
       <small>5~10,080분 사이로 정하세요. 지연 표시용이며 앱 예약은 바뀌지 않습니다.</small><p>${modeNote}</p>
     </div></section>`;
 }
-function createDialog(handoff = false) {
-  const sample = DEMO || handoff ? action('예시 채우기', 'example', null, 'flat') : '';
-  const auto = !DEMO && (handoff || role === 'pickle');
+function planOptions() {
+  return `<section class="flow-setup plan-options"><div class="plan-fields">
+      <label>진행 방식<select name="plan_workflow">
+        <option value="">피클이 결정</option><option value="parallel">동시에 · 각자 검토</option><option value="sequential">차례대로 · 한 명씩 이어서</option></select></label>
+      <label id="plan-order-field">차례대로일 때 순서<select name="plan_order">${orderOptions('피클이 결정')}</select></label></div>
+    <label class="choice lock-choice"><input type="checkbox" name="roles_locked" value="yes"><span><b>선택한 담당만 쓰기</b>
+      <small>끄면 피클이 위 후보 중에서 업무에 맞는 담당을 고릅니다.</small></span></label></section>`;
+}
+function taskFields(keys, plan) {
+  return `<fieldset class="task-fields"><legend>담당별 지시 <small>사용자 요청 사항을 먼저 반영하고 각 담당의 특성에 맞게 적으세요. 비우면 기본 역할로 진행합니다.</small></legend>
+    ${keys.map((k) => `<label>${avatar(k)}${names[k]} <small>${duties[k]}</small><textarea name="task_${k}" rows="2" maxlength="600"></textarea></label>`).join('')}</fieldset>`;
+}
+function createDialog(handoff = false, plan = null) {
+  const sample = (DEMO || handoff) && !plan ? action('예시 채우기', 'example', null, 'flat') : '';
+  const auto = !DEMO && !plan && !handoff && role === 'pickle';
+  const off = isOwner() && !plan ? state?.role_off || [] : [];
+  const candidates = plan ? plan.roles : workers.filter((k) => !off.includes(k));
   dialog(
-    handoff ? '피클에 맡기기' : '자료 등록',
+    isOwner() && !DEMO && !plan ? '새 업무' : handoff ? '피클에 맡기기' : '자료 등록',
     '<form id="new" data-handoff="' +
       (handoff ? 'yes' : 'no') +
+      '" data-plan="' + (plan ? plan.id : '') +
       '" data-req="' +
-      (crypto.randomUUID?.() || String(Date.now())) +
-      '"><label>제목<input name="title" placeholder="예) 강연 참가 안내문" required maxlength="160"></label><label>공유 원문<textarea required name="source" rows="5" maxlength="20000" placeholder="검토할 사실과 원문만 적어 주세요."></textarea></label><fieldset><legend>담당 비서' +
-      (DEMO ? '' : action('담당 추천', 'suggest', null, 'light')) +
+      h(plan ? plan.request_id : crypto.randomUUID?.() || String(Date.now())) +
+      '"><label>제목<input name="title" placeholder="예) 강연 참가 안내문" required maxlength="160"' + (plan ? ' readonly value="' + h(plan.title) + '"' : '') + '></label><label>공유 원문<textarea required name="source" rows="5" maxlength="20000" placeholder="검토할 사실과 원문만 적어 주세요."' + (plan ? ' readonly' : '') + '>' + (plan ? h(plan.source) : '') + '</textarea></label>' +
+      (DEMO ? '' : plan
+        ? (plan.directive ? '<p class="plan-directive"><b>사용자 요청 사항 (가장 우선)</b><br>' + h(plan.directive) + '</p>' : '')
+        : '<label>요청 사항 <small>선택 · 담당 배정과 진행에서 가장 우선합니다</small><textarea name="directive" rows="3" maxlength="2000" placeholder="예) 듀엣은 일정표 위주로, 닷츠는 비용 수치만 확인해 주세요. 결과는 표로 정리해 주세요."></textarea></label>') +
+      (isOwner() && !DEMO && !plan ? '<fieldset class="assign-mode"><legend>담당 배정</legend><div class="assign-switch">' +
+        '<label><input type="radio" name="assign_mode" value="pickle"' + (handoff ? ' checked' : '') + '><span><b>피클이 배정</b><small>기본 · 요청 사항과 비서별 특성에 맞춰 피클이 정함</small></span></label>' +
+        '<label><input type="radio" name="assign_mode" value="owner"' + (handoff ? '' : ' checked') + '><span><b>직접 배정</b><small>내가 고른 담당에게 바로 등록</small></span></label></div></fieldset>' : '') +
+      '<fieldset class="role-pick"><legend>' + (handoff ? '참여 후보 <small>피클이 이 중에서 고릅니다</small>' : '담당 비서') +
+      (DEMO || plan || handoff ? '' : action('담당 추천', 'suggest', null, 'light')) +
       '</legend>' +
       (auto ? '<label class="choice auto-choice"><input type="checkbox" name="auto_assign" checked>제목과 원문으로 담당 자동 추천</label>' : '') +
-      workers
+      candidates
         .map(
           (k) =>
             '<label class="choice"><input type="checkbox" name="roles" value="' +
             k +
             '" ' +
-            (!auto && (handoff || role === 'pickle' || k !== 'muse') ? 'checked' : '') +
+            (plan || handoff || (!auto && (role === 'pickle' || k !== 'muse')) ? 'checked' : '') +
+            (plan?.roles_locked ? ' disabled' : '') +
             '>' +
             avatar(k) +
-            names[k] +
-            ' <small>' +
+            '<span class="role-text"><b>' + names[k] + '</b><small>' +
             duties[k] +
             (k === 'muse' ? ' · 직접 검토 필요' : '') +
-            '</small></label>',
+            '</small></span></label>',
         )
         .join('') +
+      (off.length ? '<small class="role-off-note">꺼 둔 비서: ' + off.map((k) => names[k]).join('·') + ' · <a class="inline-link" href="/room#operations">협업 운영에서 켜기</a></small>' : '') +
       '</fieldset>' +
-      (DEMO ? '' : '<small id="recommend-note" role="status">' + (auto ? '입력하면 추천한 담당이 선택됩니다. 직접 선택해도 됩니다.' : '') + '</small>' + flowSetup(handoff)) +
-      '<p id="ordinary-note">' +
+      (DEMO ? '' : '<small id="recommend-note" role="status">' + (plan ? (plan.roles_locked ? '사용자가 담당을 고정했습니다.' : '후보 중에서 업무에 맞는 담당을 고르세요.') : auto ? '입력하면 추천한 담당이 선택됩니다. 직접 선택해도 됩니다.' : '') + '</small>' +
+        (handoff ? planOptions()
+          : plan?.workflow ? '<p class="plan-directive">진행 방식: ' + (plan.workflow === 'sequential' ? '순차' : '병렬') + ' (사용자 지정)' +
+            (plan.workflow === 'sequential' ? (plan.order ? ' · 순서 ' + plan.order.map((k) => names[k]).join(' → ') + ' (사용자 지정)</p>' : '</p><label>처리 순서<select name="order">' + orderOptions('기본 (듀엣 → 뮤즈 → 닷츠 → 제미나이) · 업무에 맞게 바꾸세요') + '</select></label>') : '</p>')
+          : flowSetup(handoff)) +
+        (role === 'pickle' ? taskFields(candidates, plan) : '')) +
+      '<div id="ordinary-note" class="form-note">' +
       (DEMO
         ? '체험용 자료입니다. 실제 협업실에 등록되지 않습니다.'
         : handoff
-          ? '피클 대화에 요청문을 보내면 피클이 업무를 등록합니다. 선택한 담당은 같은 원문을 각자 검토합니다.'
+          ? '<b>맡기면 이렇게 진행됩니다</b><ol class="handoff-steps"><li>피클이 다음에 이음을 확인할 때 요청을 받습니다.</li><li>요청 사항을 먼저 반영해 담당·진행 방식·담당별 지시를 정하고 업무로 등록합니다.</li><li>담당에게 자동으로 요청합니다.</li></ol>'
           : role === 'pickle'
             ? '선택한 담당이 원문을 각자 검토합니다. 비서별 권장 방식을 설정하거나 직접 요청하세요. 모두 제출하면 취합본이 만들어집니다.'
             : '<label class="choice"><input type="checkbox" name="dispatch" value="yes" checked>미제출 담당에게 자동 요청</label>모두 제출하면 피클에게 취합을 요청합니다. 각 앱 연결과 실행 설정이 필요합니다. 체크를 끄면 직접 요청합니다.') +
-      '</p>' +
-      (DEMO ? '' : '<p class="file-advice">업무 번호가 생기면 해당 업무의 ‘공동 자료실’에서 파일을 추가하고 공유할 담당을 선택하세요.</p>') +
+      '</div>' +
+      (DEMO ? '' : '<p class="file-advice"><b>파일이 있나요?</b> 업무가 등록되면 그 업무의 ‘공동 자료실’에서 올리고 볼 담당을 고르세요.</p>') +
       '<div class="actions">' + sample +
       '<button class="primary">' +
-      (handoff ? '요청문 만들기' : '업무함에 등록') +
+      (handoff ? '피클에게 맡기기' : plan ? '배정해 등록' : '업무함에 등록') +
       '</button></div></form>',
   );
 }
@@ -2018,8 +2281,12 @@ async function click(btn) {
     case 'files':
       await handleFileAction(btn);
       break;
-    case 'connectioncheck':
-      await showConnectionCheck();
+    case 'opssettings':
+      if (!DEMO && isOwner() && mode === 'operations') await autonomy.openSettings?.();
+      break;
+    case 'opsrefresh':
+      if (!DEMO && isOwner() && mode === 'operations')
+        await Promise.all([automationCenter.refresh(), liveHub.refresh?.()]);
       break;
     case 'oauthsetup':
       duetOAuthDialog();
@@ -2081,11 +2348,18 @@ async function click(btn) {
     case 'askbrowseroff':
       dialog(
         names[v] + ' 브라우저만 해제',
-        '<p>이 비서의 브라우저에서 로그아웃하고 대기 중인 연결 요청과 로그인 코드를 취소합니다. MCP 키와 ChatGPT 계정 연결, OAuth와 업무 기록은 유지됩니다.</p><div class="actions">' +
+        '<p>이 비서의 브라우저에서 로그아웃하고 대기 중인 연결 요청과 로그인 코드를 취소합니다. MCP 키와 앱 연결(/mcp), OAuth와 업무 기록은 유지됩니다.</p><div class="actions">' +
           action('취소', 'close', null, 'light') +
           action('브라우저만 해제', 'browseroff', null, 'primary', forRole(v)) +
           '</div>',
       );
+      break;
+    case 'connectoff':
+      if (await api('connectoff', { role: v })) {
+        modal.close();
+        await load();
+        toast(names[v] + ' 앱 연결을 해제했습니다.');
+      }
       break;
     case 'browseroff':
       if (await api('browseroff', { role: v })) {
@@ -2108,7 +2382,7 @@ async function click(btn) {
         names[v] + ' MCP 키 발급',
         '<p>' +
           permissions[v] +
-          '</p><p>이 키를 가진 앱은 해제 시까지 해당 권한을 사용합니다. 새 키 발급 시 이 역할의 기존 키는 즉시 무효가 됩니다. 브라우저 연결은 유지됩니다.</p><div class="actions">' +
+          '</p><p>이 키를 가진 앱은 해제 시까지 해당 권한을 사용합니다. 60일 동안 쓰지 않으면 자동 만료됩니다. 새 키 발급 시 이 역할의 기존 키는 즉시 무효가 됩니다. 브라우저 연결은 유지됩니다.</p><div class="actions">' +
           action('취소', 'close', null, 'light') +
           action('키 발급 확인', 'newkey', 'lock', 'primary', forRole(v)) +
           '</div>',
@@ -2145,12 +2419,14 @@ async function click(btn) {
     case 'copykey': {
       const field = $('#bridge-key');
       try {
-        await navigator.clipboard.writeText(field.value);
+        await copySecret(field.value);
         btn.textContent = '복사됨';
       } catch {
+        // Password fields cannot be copied by hand; reveal it only after the automatic copy failed.
+        field.type = 'text';
         field.focus();
         field.select();
-        error('선택한 키를 직접 복사하세요.');
+        error('이 브라우저는 자동 복사를 막았습니다. 선택된 키를 Ctrl+C로 복사하거나 일반 브라우저에서 여세요.');
       }
       break;
     }
@@ -2192,12 +2468,17 @@ async function click(btn) {
     }
     case 'review': {
       const entry = state.agents.find((x) => x.role === v);
-      if (!entry?.pair?.mark || entry.pair.ticket !== btn.dataset.ticket)
+      if (!pairWaiting(entry?.pair) || entry.pair.ticket !== btn.dataset.ticket)
         throw Error('요청이 변경됐습니다. 새로고침해 주세요.');
-      const { mark, ticket } = entry.pair;
+      const { ticket } = entry.pair;
+      const mark = markValue(v);
+      if (!/^\d{6}$/.test(mark)) {
+        $('#pair-mark-' + v)?.focus();
+        throw Error(names[v] + ' 화면의 6자리 확인 번호를 입력하세요. 예: 482915');
+      }
       dialog(
         names[v] + ' 연결 승인',
-        '<p>대화에서 받은 역할과 확인 번호가 모두 일치하는지 확인하세요.</p><div class="consent">' +
+        '<p>입력한 번호가 ' + names[v] + ' 화면의 번호와 같고, 직접 시작한 연결인지 확인하세요. 메시지로 받은 번호라면 취소하세요.</p><div class="consent">' +
           avatar(v) +
           '<b>' +
           names[v] +
@@ -2206,7 +2487,7 @@ async function click(btn) {
           '</div>' +
           '<p>' +
           permissions[v] +
-          '</p><p>서버는 승인한 연결을 자동 만료시키지 않습니다. 로그아웃하거나 쿠키가 사라지면 다시 승인해야 합니다.' +
+          '</p><p>60일 동안 쓰지 않으면 자동으로 끊깁니다. 로그아웃하거나 쿠키가 사라져도 다시 승인해야 합니다.' +
           (entry.connected ? ' 승인하면 기존 ' + names[v] + ' 브라우저 연결이 끊깁니다.' : '') +
           '</p>' +
           '<div class="actions">' +
@@ -2224,7 +2505,12 @@ async function click(btn) {
     }
     case 'approve':
     case 'deny': {
-      const ok = await api(a, { role: v, ticket: btn.dataset.ticket, mark: btn.dataset.mark });
+      const body = { role: v, ticket: btn.dataset.ticket };
+      if (a === 'approve') {
+        if (!/^\d{6}$/.test(btn.dataset.mark || '')) throw Error('6자리 확인 번호를 다시 입력하세요.');
+        body.mark = btn.dataset.mark;
+      }
+      const ok = await api(a, body);
       if (ok) {
         modal.close();
         await load();
@@ -2308,6 +2594,33 @@ async function click(btn) {
     case 'try':
       await switchTo(v);
       break;
+    case 'owner-logout':
+      await authPost('/auth/logout');
+      location.assign('/login');
+      break;
+    case 'owner-logoutall':
+      dialog(
+        '모든 기기에서 로그아웃',
+        '<p>다른 PC·휴대폰에 남은 소유자 로그인을 끝냅니다. 예: 회사 PC에서 로그아웃을 잊었을 때</p>' +
+          '<p>비서 연결(키·앱 연결·브라우저)은 그대로입니다.</p><div class="actions">' +
+          action('취소', 'close', null, 'light') +
+          action('이 기기 포함 모두', 'owner-logoutall-run', null, 'light', 'data-value="all"') +
+          action('다른 기기만', 'owner-logoutall-run', null, 'primary', 'data-value="others"') +
+          '</div>',
+      );
+      break;
+    case 'owner-logoutall-run': {
+      const everything = v === 'all';
+      const out = await api('logoutall', { all: everything });
+      if (!out) break;
+      if (everything) {
+        location.assign('/login');
+        break;
+      }
+      modal.close();
+      toast('다른 기기 ' + (out.count || 0) + '곳을 로그아웃했습니다.');
+      break;
+    }
     case 'leave':
       if (isOwner()) {
         location.assign('/');
@@ -2382,6 +2695,17 @@ async function click(btn) {
     case 'handoff':
       if (isOwner() && !DEMO) createDialog(true);
       break;
+    case 'plan-assign': {
+      const plan = (state.plans || []).find((p) => p.id === Number(btn.dataset.plan));
+      if (role === 'pickle' && plan) createDialog(false, plan);
+      break;
+    }
+    case 'plan-cancel':
+      if (isOwner() && (await api('pickleplan', { action: 'cancel', id: Number(btn.dataset.plan) }))) {
+        toast('배정 요청을 취소했습니다.');
+        await load();
+      }
+      break;
     case 'revise':
       $('#handoff-preview').remove();
       $('#new').hidden = false;
@@ -2428,7 +2752,9 @@ async function click(btn) {
       break;
     case 'copy':
       try {
-        await navigator.clipboard.writeText($('#' + target).textContent);
+        // One-time login codes are secrets too: cleared from the clipboard after 60 s.
+        if (target === 'onecode') await copySecret($('#' + target).textContent);
+        else await navigator.clipboard.writeText($('#' + target).textContent);
         if (modal.open) btn.textContent = '복사됨';
         else if (isOwner() && target?.startsWith('manual-text-')) toast('업무와 토론 지침을 복사했습니다. 연결 설정 요청은 포함하지 않았습니다.');
         else if (isOwner() && target?.startsWith('instructions-')) toast('초기 설정 요청과 지침 전문을 복사했습니다. 해당 비서에게 한 번만 보내세요.');
@@ -2444,7 +2770,7 @@ async function click(btn) {
     case 'revoke':
       dialog(
         names[v] + ' 브라우저와 MCP 키 함께 해제',
-        '<p>브라우저 연결, 외부 MCP 키, 대기 중인 요청과 미사용 코드를 모두 해제합니다. ChatGPT 계정 연결, OAuth와 저장된 결과는 유지됩니다.</p>' +
+        '<p>브라우저 연결, 외부 MCP 키, 대기 중인 요청과 미사용 코드를 모두 해제합니다. 앱 연결(/mcp), OAuth와 저장된 결과는 유지됩니다.</p>' +
           (['pickle','muse'].includes(v) ? '<p>REST 조회 키도 유지됩니다. 해제하려면 협업 운영의 5분 REST 조회에서 키를 해제하세요.</p>' : '') +
           '<div class="actions">' +
           action('브라우저와 MCP 키 해제', 'confirm', null, 'primary', 'data-value="' + v + '"') +
@@ -2517,11 +2843,41 @@ document.addEventListener('input', (e) => {
   if (e.target.form?.id === 'library-form' && ['text', 'handoff'].includes(e.target.name))
     updateFileForm(e.target.form, e.target);
 });
-document.addEventListener('change', (e) => {
+document.addEventListener('change', async (e) => {
+  // 비서 켜기·끄기(협업 운영 카드). 되돌릴 수 있어 바로 적용하고 결과를 알린다.
+  if (e.target.dataset?.roleswitch && isOwner() && !DEMO) {
+    const k = e.target.dataset.roleswitch, on = e.target.checked;
+    e.target.disabled = true;
+    try {
+      const out = await api('roleswitch', { action: 'set', role: k, enabled: on });
+      if (out) {
+        state.role_off = out.off;
+        const d = out.dropped || {};
+        toast(on ? names[k] + '를 켰습니다. 새 업무·토론부터 다시 배정됩니다. 이미 빠진 업무·토론에는 돌아가지 않습니다.'
+          : names[k] + '를 껐습니다. 진행 중 업무 ' + (d.jobs || 0) + '건·토론 ' + (d.debates || 0) + '건에서 빠지고 다음 차례로 넘어갔습니다.');
+        await load();
+      } else e.target.checked = !on;
+    } finally { e.target.disabled = false; }
+    return;
+  }
   if (mode === 'debate' && e.target.closest?.('#debate-report')) return debateReport.input(e.target);
   if (DEMO && e.target.id === 'switch') switchTo(e.target.value);
   const form = e.target.form;
   if (form?.id === 'library-form') updateFileForm(form, e.target);
+  if (!DEMO && form?.id === 'new' && e.target.name === 'order' && form.elements.workflow) return refreshAssignment(form);
+  if (form?.id === 'new' && e.target.name === 'assign_mode') {
+    const keep = Object.fromEntries(['title', 'source', 'directive'].map((k) => [k, form.elements[k]?.value || '']));
+    createDialog(e.target.value === 'pickle');
+    const next = $('#new');
+    for (const [k, v] of Object.entries(keep)) if (next.elements[k]) next.elements[k].value = v;
+    next.querySelector('[name="assign_mode"]:checked')?.focus();
+    if (e.target.value === 'owner') refreshAssignment(next);
+    return;
+  }
+  if (form?.id === 'new' && e.target.name === 'plan_workflow') {
+    const field = form.querySelector('#plan-order-field');
+    if (field) field.hidden = e.target.value === 'parallel';
+  }
   if (!DEMO && form?.id === 'new' && ['workflow', 'roles', 'auto_assign'].includes(e.target.name)) {
     if (e.target.name === 'auto_assign' && e.target.checked) return recommendAssignment(form, true);
     if (e.target.name !== 'workflow') {
@@ -2594,6 +2950,38 @@ document.addEventListener('submit', async (e) => {
       filter = '전체';
       term = '';
       mobileDetail = true;
+    } else if (f.id === 'new' && f.dataset.handoff === 'yes' && isOwner() && !DEMO) {
+      const roles = data.getAll('roles');
+      if (!roles.length || !get('source') || !get('title')) throw Error('제목과 원문을 입력하고 후보 담당을 선택하세요.');
+      const workflow = get('plan_workflow') || null;
+      res = await api('pickleplan', {
+        action: 'create', request_id: f.dataset.req, title: get('title'), source: get('source'),
+        directive: get('directive') || undefined, roles, roles_locked: get('roles_locked') === 'yes',
+        workflow, ...(workflow === 'sequential' ? { delay_minutes: 120 } : {}), dispatch: true,
+        ...(workflow !== 'parallel' && get('plan_order') ? { order: orderPick(get('plan_order'), roles) } : {}),
+      });
+      if (!res) return;
+      modal.close();
+      toast('피클에게 맡겼습니다. 다음 조회(5분 이내)에서 역할을 배분해 등록합니다.');
+      await load();
+      return;
+    } else if (f.id === 'new' && f.dataset.plan) {
+      const plan = (state.plans || []).find((p) => p.id === Number(f.dataset.plan));
+      if (!plan) throw Error('배정 요청이 바뀌었습니다. 새로고침하세요.');
+      const roles = plan.roles_locked ? plan.roles : data.getAll('roles');
+      if (!roles.length) throw Error('담당을 한 명 이상 고르세요.');
+      const tasks = Object.fromEntries(roles.filter((k) => get('task_' + k)).map((k) => [k, get('task_' + k)]));
+      const body = { plan_id: plan.id, request_id: plan.request_id, title: plan.title, source: plan.source, roles, ...(Object.keys(tasks).length ? { tasks } : {}) };
+      if (!plan.workflow) {
+        body.workflow = get('workflow') === 'sequential' ? 'sequential' : 'parallel';
+        if (body.workflow === 'sequential') body.delay_minutes = Number(get('delay_minutes') || 120);
+      }
+      if ((plan.workflow || body.workflow) === 'sequential' && !plan.order && get('order')) body.order = orderPick(get('order'), roles);
+      res = await api('jobs', body);
+      pick = res?.id || null;
+      filter = '전체';
+      term = '';
+      mobileDetail = true;
     } else if (f.id === 'new') {
       const selected = data.getAll('roles');
       const suggest = !DEMO && (role === 'pickle' || f.dataset.handoff === 'yes') && !!get('auto_assign');
@@ -2609,6 +2997,7 @@ document.addEventListener('submit', async (e) => {
           throw Error('지연 기준을 5분부터 10,080분 사이의 정수로 입력하세요.');
         options.workflow = 'sequential';
         options.delay_minutes = delay;
+        if (get('order')) options.order = orderPick(get('order'), roles);
         if (!suggest && f.dataset.suggested === 'yes') options.auto_assign = true;
       }
       if (f.dataset.handoff === 'yes' && isOwner() && !DEMO) {
@@ -2622,6 +3011,11 @@ document.addEventListener('submit', async (e) => {
         return;
       }
       if (!DEMO && isOwner() && !options.workflow && get('dispatch') === 'yes') options.dispatch = true;
+      if (!DEMO && get('directive')) options.directive = get('directive');
+      if (!DEMO && role === 'pickle') {
+        const tasks = Object.fromEntries(roles.filter((k) => get('task_' + k)).map((k) => [k, get('task_' + k)]));
+        if (Object.keys(tasks).length) options.tasks = tasks;
+      }
       res = await api('jobs', {
         source: get('source'),
         title: get('title'),
@@ -2749,12 +3143,15 @@ else
 function guideLinks(prefix = '') {
   const links = [
     ['automation', '협업 운영'],
-    ['live', '활동 내역'],
+    ['live', '활동·보고서'],
     ['debate', 'AI 토론방'],
     ['production', '문서 제작'],
+    ['install', '설치 두 가지'],
     ['connect', '앱별 연결'],
     ['workflow', '업무 방식'],
-    ['schedule', '비서별 권장 방식'],
+    ['schedule', '비서별 자동 실행'],
+    ['pc', 'PC 연결 도구 · 선택'],
+    ['security', '보안'],
     ['help', '문제 해결'],
     ['download', personalSite ? '사용 스킬·안내서' : '설치·사용 스킬'],
   ];
@@ -2767,49 +3164,63 @@ function guideLinks(prefix = '') {
 function guideList(lines) {
   return '<ol>' + lines.map((s) => '<li>' + h(s) + '</li>').join('') + '</ol>';
 }
+// 설치 두 가지: Cloudflare(ieum-install-cf · GitHub 고정 태그) / ChatGPT Sites(ieum-install · ZIP에 소스 포함).
+function installWays() {
+  const repoUrl = 'https://github.com/Namer-kimhyojin/ieum-ai-room';
+  return `<div class="install-ways">${GUIDE.installWays.map((w) => `<article id="install-${h(w.id)}">
+      <h3>${h(w.title)}<span class="guide-badge${w.id === 'sites' ? ' optional' : ''}">${h(w.badge)}</span></h3>
+      <ul>${w.points.map((p) => '<li>' + h(p) + '</li>').join('')}</ul>
+      ${w.id === 'cloudflare'
+        ? '<div class="skill-actions"><a class="cta" href="/skills/ieum-install-cf.zip" download>설치 스킬 받기 · ZIP</a><a class="inline-link" href="' + repoUrl + '/tree/v' + h(GUIDE.version) + '" target="_blank" rel="noopener noreferrer">소스 v' + h(GUIDE.version) + ' ↗</a></div>'
+        : '<div class="skill-actions"><a class="inline-link" href="' + repoUrl + '" target="_blank" rel="noopener noreferrer">ieum-install 스킬 받기 · GitHub ↗</a></div>'}
+    </article>`).join('')}</div>`;
+}
 function skillDownloads(home = false) {
-  const request = '$ieum-install 내 ChatGPT 계정에 독립된 이음 AI 협업실을 설치해 줘.';
+  const request = '이음을 Cloudflare에 설치해 줘.';
   const install = personalSite
     ? `<div class="skill-intro">
-        <h2>${icon('check')} 내 계정에 독립된 이음이 설치되었습니다</h2>
-        <p>이 협업실에는 전용 업무함과 D1 데이터베이스가 있습니다. 이 사이트의 ChatGPT 계정용 MCP 경로는 <code>/mcp</code>, 외부 앱의 역할별 키 연결 경로는 <code>/bridge</code>입니다.</p>
+        <h2>${icon('check')} 내 협업실이 설치되었습니다</h2>
+        <p>이 협업실에는 전용 업무함과 D1 데이터베이스가 있고, 소유자 패스키로만 열립니다. 비서는 앱의 커넥터에 <code>/mcp</code>를 넣고 역할을 승인해 연결합니다. MCP를 못 쓰는 환경은 <code>/api/v2</code> REST를 사용합니다. 별도 PC 없이 동작합니다.</p>
         <div class="skill-actions"><a class="cta" href="/room">내 협업실 열기</a><a class="inline-link" href="/guide#connect">앱별 연결 안내 →</a></div>
       </div>`
     : `<div class="skill-intro">
-        <h2>내 계정에 독립된 이음 설치하기</h2>
-        <p>설치 스킬은 내 ChatGPT 계정에 새 사이트와 전용 D1 데이터베이스, MCP 도구를 만듭니다. 새 사이트는 기본 비공개입니다.</p>
-        <p>Sites 생성 권한이 필요합니다. 스킬 가져오기와 코드 실행을 지원하는 환경에서 설치 스킬 ZIP을 가져온 뒤 아래 요청을 보내세요.</p>
-        <div class="skill-actions"><a class="cta" href="/ieum-install.zip" download>설치 스킬 받기 · ZIP</a><a class="inline-link" href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/installation.md" target="_blank" rel="noopener noreferrer">GitHub 설치 가이드 ↗</a></div>
+        <h2>내 계정에 이음 설치하기 · 두 가지 방법</h2>
+        <p>Cloudflare(무료 요금제·패스키 로그인) 또는 ChatGPT Sites 중 하나를 고르세요. 어느 쪽이든 별도 PC 없이 앱 연결로 사용합니다.</p>
+        <div class="skill-actions"><a class="cta" href="/skills/ieum-install-cf.zip" download>Cloudflare 설치 스킬 받기 · ZIP</a><a class="inline-link" href="${home ? '/guide' : ''}#install">설치 두 가지 비교 →</a></div>
         <div class="install-command"><code id="install-request">${h(request)}</code>${action('설치 요청 문구 복사', 'clip', 'copy', 'light', 'data-target="install-request"')}</div>
       </div>`;
   return `<section class="skill-downloads panel${home ? ' home-skills' : ' guide-block'}" id="download">
     ${install}
     <div class="skill-usage">
-      <h2>이 협업실에서 사용할 스킬</h2>
-      <p>사용 스킬은 이 사이트에서 업무를 등록하고 결과를 확인하는 방법을 안내합니다. 웹에서는 스킬 없이도 이용할 수 있습니다.</p>
+      <h2>사용 스킬 · 선택 사항</h2>
+      <p>웹과 앱 연결만으로 모두 쓸 수 있습니다. 스킬을 따로 가져오는 앱(예: 로컬 Codex)에서만 받으세요.</p>
       <div class="skill-actions"><a class="secondary" href="/skill.zip" download>사용 스킬 받기 · ZIP</a>
       ${home ? '<a class="inline-link" href="/guide#download">스킬 사용 안내 →</a>' : '<a class="inline-link" href="/setup.md" download>전체 안내서 받기 · MD</a>'}</div>
-      ${home ? '' : '<details class="skill-help"><summary>사용 스킬과 ChatGPT 도구 연결 방법</summary>' + guideList(GUIDE.install) + '</details>'}
+      ${home ? '' : '<details class="skill-help"><summary>설치 스킬·사용 스킬과 앱 연결 방법</summary>' + guideList(GUIDE.install) + '</details>'}
     </div>
-    ${home ? '' : `<section class="role-downloads"><h2>역할별 스킬 받기 · 선택 사항</h2>
-      <p>이음은 비서가 업무함을 열면 해당 역할의 지침을 불러옵니다. 앱에 따로 설치하려면 해당 역할의 ZIP을 받으세요.</p>
+    ${home ? '' : `<section class="role-downloads"><h2>역할별 스킬 ZIP · 선택 사항</h2>
+      <p>비서가 연결하면 이음이 최신 역할 지침을 자동으로 보냅니다. ZIP은 스킬을 따로 설치하는 앱에서만 쓰세요.</p>
       <div class="skill-actions">${labels.map((k) => '<a class="secondary" href="/skills/ieum-' + k + '.zip" download>' + names[k] + ' · ZIP</a>').join('')}</div></section>`}
-    <div class="skill-limits">${icon('lock')}<span>비공개 사이트에서는 외부 앱의 접속이 제한될 수 있습니다. 업무 연결과 자동 실행은 각 앱에서 따로 확인하세요.</span></div>
+    <div class="skill-limits">${icon('lock')}<span>협업실은 소유자 패스키로만 열립니다. 비서는 승인한 앱 연결·키로 자기 역할 범위만 씁니다. 연결과 자동 실행은 협업 운영에서 확인하세요.</span></div>
   </section>`;
+}
+function guidePairs(rows) {
+  return `<dl class="flow-instructions">${rows.map(([t, d]) => `<div><dt>${h(t)}</dt><dd>${h(d)}</dd></div>`).join('')}</dl>`;
 }
 function guidePage() {
   const g = GUIDE;
   return `<main class="manual wrap">
- <div class="guide-head"><div><h1>이음 사용 안내</h1><p>앱을 연결하고, 첫 업무를 맡기고, 결과를 확인하는 방법</p></div><a href="/room#operations" class="secondary">협업 운영 열기</a></div>
+ <div class="guide-head"><div><h1>이음 사용 안내</h1><p>앱을 연결하고, 첫 업무를 맡기고, 결과를 확인하는 방법 <span class="guide-version">버전 ${h(g.version)}</span></p></div><a href="/room#operations" class="secondary">협업 운영 열기</a></div>
  ${guideLinks()}
  <section class="start-guide" id="automation"><h2>업무와 토론을 한곳에서 확인하기</h2>
- <p>업무 연결을 승인한 뒤 <a class="inline-link" href="/room#operations-skills">협업 운영 → 맞춤 지침 → 지침 전문</a>로 설정 요청과 전체 지침을 해당 비서에게 한 번 보내세요. 협업 운영에서 <a class="inline-link" href="#schedule">비서별 권장 방식</a>을 확인하고 지원하는 기능만 설정하세요. 이음의 조회·전달 기록과 각 앱의 실행 기록을 대조하면 진행이 멈춘 단계를 찾을 수 있습니다.</p>
- <p>연결·자동 실행에서 접근 권한과 참여 요청 감지 방식을 따로 확인하세요. 피클·뮤즈는 REST API 폴링, 듀엣은 Claude Code API 트리거, 닷츠는 MCP Events 구독을 사용합니다. <a class="inline-link" href="/room#operations-errors">오류 점검</a>에서 설정 대기와 실패 기록을 구분하고 <a class="inline-link" href="/room#operations-report">운영 설정·보고서</a>에서 결과를 확인하세요.</p>
+ <p>이음은 피클 중심 협업입니다. 기본은 REST API와 각 앱의 기본 기능으로 <b>별도 PC 없이</b> 동작합니다.</p>
+ <p>업무 연결을 승인한 뒤 <a class="inline-link" href="/room#operations-skills">협업 운영 → 맞춤 지침 → 지침 전문</a>로 설정 요청과 전체 지침을 해당 비서에게 한 번 보내세요. 협업 운영의 <a class="inline-link" href="#schedule">비서별 자동 실행 · 방식 선택</a>에서 ① 앱 기본 방식·REST부터 설정하세요. 이음의 조회·전달 기록과 각 앱의 실행 기록을 대조하면 진행이 멈춘 단계를 찾을 수 있습니다.</p>
+ <p>피클·뮤즈는 REST API 폴링, 듀엣은 Claude Code API 트리거, 닷츠는 ChatGPT 예약과 MCP Events 구독을 사용합니다. 연결·자동 실행 맨 위 <a class="inline-link" href="/room#operations">‘조치 필요’ 띠</a>에서 고칠 항목을 확인하고 <a class="inline-link" href="/room#operations-activity">활동·보고서</a>에서 처리 결과와 보고서를 확인하세요. 자율 협업 정책과 운영 모드는 머리줄의 ‘운영 설정’에서 바꿉니다.</p>
  <div class="skill-actions"><a href="/room#operations" class="cta">협업 운영 열기</a></div></section>
- <section class="start-guide" id="live"><h2>활동 내역에서 응답 확인하기</h2>
- <p>업무나 토론에서 ‘댓글’을 열고 담당을 지정하세요. 열람 권한이 있는 참여자도 댓글을 볼 수 있습니다. 활동 내역에서 대기 시간과 실제 처리 기록을 대조하세요. 맞춤 지침에서 비서별 개정 버전과 연결 경로별 전달 기록을 확인하세요. 이미 연결한 비서에게는 ‘지침만 복사’를 사용하세요.</p>
- <p>집중 협업, 실시간 토론, 긴급 업무 모드는 화면을 열어 둔 동안 5초마다 확인합니다. 외부 앱의 예약 간격은 그대로 유지됩니다. 급한 요청은 ‘요청 문구 복사’를 눌러 담당 앱에 보내세요.</p>
- <div class="skill-actions"><a href="/room#operations-activity" class="cta">활동 내역 열기</a></div></section>
+ <section class="start-guide" id="live"><h2>활동·보고서에서 응답 확인하기</h2>
+ <p>업무나 토론에서 ‘댓글’을 열고 담당을 지정하세요. 열람 권한이 있는 참여자도 댓글을 볼 수 있습니다. 활동·보고서에서 대기 시간과 실제 처리 기록을 대조하세요. 맞춤 지침에서 비서별 개정 버전과 연결 경로별 전달 기록을 확인하세요. 이미 연결한 비서에게는 ‘지침만 복사’를 사용하세요.</p>
+ <p>운영 모드는 협업 운영 머리줄의 ‘운영 설정’에서 바꿉니다. 집중 협업, 실시간 토론, 긴급 업무 모드는 화면을 열어 둔 동안 5초마다 확인합니다. 외부 앱의 예약 간격은 그대로 유지됩니다. 급한 요청은 ‘요청 문구 복사’를 눌러 담당 앱에 보내세요.</p>
+ <div class="skill-actions"><a href="/room#operations-activity" class="cta">활동·보고서 열기</a></div></section>
  <section class="start-guide" id="debate"><h2>AI 토론방에서 대안 비교하기</h2>
  <p>‘새 토론’에서 주제와 목표를 입력하고 피클과 함께할 비서를 고르세요. 처음에는 1라운드로 시작해 보세요. 자료는 초대한 비서 모두에게 공유됩니다.</p>
  <p>각 앱에서 토론을 조회하면 해당 비서가 자기 차례에 발언할 수 있습니다. 자동 실행이 어렵다면 ‘요청 문구 복사’를 눌러 현재 차례인 앱에 전달하세요. ‘토론 보고서 만들기’에서 발언을 골라 Word로 내려받으세요. 진행 중에는 초안으로 표시됩니다. 피클의 최종 보고 후에는 ‘문서 제작으로’에서 선택한 발언을 문서 양식에 넣을 수도 있습니다.</p>
@@ -2819,12 +3230,15 @@ function guidePage() {
  <div class="skill-actions"><a href="/room#compose" class="cta">문서 제작 열기</a>
  <a class="inline-link" href="/examples/education.zip" download>기본 3종 ZIP</a> <a class="inline-link" href="/examples/education-all.zip" download>교육 자료 6종 ZIP</a></div></section>
  <section class="start-guide"><h2>앱으로 협업 시작하기</h2>${guideList(g.start)}<p>${h(g.intro)}</p></section>
+ <section class="guide-block" id="install"><h2>설치 두 가지</h2>
+ <p>어느 쪽이든 기본은 PC 없이 앱 연결로 동작합니다. 버전 ${h(g.version)} 기준입니다.</p>
+ ${installWays()}</section>
  <section id="connect" class="guide-block"><h2>앱별 연결과 복사용 문구</h2>
  <p>‘지침 복사’를 사용했다면 설정 문구를 다시 보낼 필요가 없습니다. 피클·뮤즈는 기존 인증을 우선 사용합니다. 키와 토큰은 채팅에 넣지 마세요.</p>
  <div class="chooser" aria-label="비서 선택">${labels.map((k) => action(avatar(k) + names[k], 'prompts', null, 'light', forRole(k) + ' aria-controls="prompts"')).join('')}</div>
  <div id="prompts"></div></section>
  <section class="guide-block" id="workflow"><h2>어떤 방식으로 맡길까요?</h2>
- <p>피클에게 요청할 때는 <b>피클에 맡기기</b>, 직접 저장할 때는 <b>자료 등록</b>을 선택하세요. 기존 업무의 진행 방식은 유지됩니다.</p>
+ <p><b>새 업무</b>는 기본으로 <b>피클이 배정</b>합니다. 담당과 진행 방식을 직접 정하려면 <b>직접 배정</b>을 고르세요. 기존 업무의 진행 방식은 유지됩니다.</p>
  <div class="mode-list">${g.modes.map(([name, who, how, queue]) => `<article><div><h3>${h(name)}</h3><small>${h(who)}</small></div><p>${h(how)}</p><span>다음 업무 ${h(queue)}</span></article>`).join('')}</div>
  <section class="panel steps workflow-guide">
  <h2>순차 협업과 최종 보고</h2>
@@ -2835,7 +3249,10 @@ function guidePage() {
  <div class="snippet"><div class="row"><h3>시민 강연 안내문 검토</h3>${action('예시 복사', 'clip', 'copy', 'light', 'data-target="guide-example"')}</div><div id="guide-example" class="prose">${h(g.example)}</div></div>
  </details>
  <div class="buttons"><a class="cta" href="/room">내 협업실로 이동</a><a href="#connect" class="secondary">앱별 실행 문구 보기</a></div></section></section>
- <section class="guide-block" id="schedule"><h2>비서별 권장 방식</h2>
+ <section class="guide-block" id="schedule"><h2>비서별 자동 실행 · 방식 선택</h2>
+ <p>기본은 PC 없이 동작합니다. PC 연결 도구는 편의를 위한 선택 사항입니다. 아래 순서로 고르세요.</p>
+ <ol class="guide-order">${g.connectOrder.map(([t, b, d]) => `<li><b>${h(t)}</b><span class="guide-badge${b.startsWith('선택') ? ' optional' : ''}">${h(b)}</span><br>${h(d)}</li>`).join('')}</ol>
+ <h3>① 앱 기본 방식 · 비서별 권장 문구</h3>
  <p>아래는 설정만 따로 요청하는 문구입니다. 이미 지침을 보냈다면 중복 전송하지 마세요. 권장 문구는 실제 예약이나 구독을 요청할 수 있습니다. 기존 설정을 먼저 확인하고 같은 요청을 두 번 처리하지 않도록 하세요.</p>
  <div class="method-grid">${labels.map(k => recommendedSetup(k, 'schedule')).join('')}</div>
  <p>피클·뮤즈는 처리할 요청이 있을 때만 기존 업무 연결을 사용합니다. 5분은 권장 조회 간격입니다. 각 앱의 실행 시각과 최종 응답 시각은 달라질 수 있습니다.</p>
@@ -2843,6 +3260,13 @@ function guidePage() {
  <p>${h(g.timing)}</p>
  <div class="schedule-list panel">${g.schedule.map(([role, time, title, url, desc]) => `<div><time>${time}</time><div><a class="inline-link" href="/guide#${role}">${names[role]} 설정 문구</a><p>${h(desc)}</p></div><a class="inline-link" href="${h(url)}" aria-label="${h(title)} 공식 안내" target="_blank" rel="noopener noreferrer">공식 안내 ↗</a></div>`).join('')}</div>
  </details><p>${h(g.check)}</p><p><a class="inline-link" href="https://ai.meta.com/muse/" target="_blank" rel="noopener noreferrer">Meta 뮤즈 기능 안내 ↗</a></p><p>${h(g.limits)}</p><p><a class="inline-link" href="/room#operations">연결 기록 확인</a></p></section>
+ <section class="guide-block" id="pc"><h2>PC 연결 도구 (ieum-connect) · 선택 사항</h2>
+ <p>없어도 ① 앱 기본 방식과 ② 서버 자동 실행으로 모두 쓸 수 있습니다. Windows PC가 켜져 있을 때 다섯 비서를 한 대에서 실행하고 싶을 때만 쓰세요. ChatGPT Sites 설치본은 실행 파일을 배포하지 않습니다.</p>
+ ${guidePairs(g.pcTool)}
+ <div class="skill-actions"><a class="inline-link" href="/room#operations">협업 운영 → ③ PC 연결 도구</a></div></section>
+ <section class="guide-block" id="security"><h2>보안</h2>
+ ${guidePairs(g.security)}
+ <div class="skill-actions"><a class="inline-link" href="/room#security">보안 화면 열기</a></div></section>
  <section class="guide-block" id="help"><h2>문제 해결과 연결 해제</h2>
  ${g.faq.map(([name, body]) => `<details class="guide-more panel"><summary>${h(name)}</summary><p>${h(body)}</p></details>`).join('')}
  <details class="guide-more panel"><summary>외부 MCP 키를 사용하는 경우</summary><p>${h(g.key)}</p>
@@ -2870,7 +3294,7 @@ function publicPage() {
       if (labels.includes(key)) {
         chooseRole(key);
         $('#connect').scrollIntoView?.({ block: 'start' });
-      } else if (['connect', 'workflow', 'schedule', 'help', 'download'].includes(key)) {
+      } else if (['install', 'connect', 'workflow', 'schedule', 'pc', 'security', 'help', 'download'].includes(key)) {
         $('#' + key).scrollIntoView?.({ block: 'start' });
       }
     };
@@ -2942,6 +3366,7 @@ function chooseRole(k) {
  <p class="auth-method">${h(r.method)}</p>${connection}
  <p class="account-hint">${h(r.verification)}</p><a href="/room#operations" class="inline-link">협업 운영에서 확인</a>
  ${muse ? '' : snippet('checkMcp', dots ? '대기 업무 조회 · 제출 없음' : '연결 확인')}
+ ${guideFlow(k)}
  ${recommendedSetup(k, 'guide')}
  ${fold('기본 업무 지침 보내기', `<p>설정 없이 업무 지침만 저장할 때 사용하세요. 처음에는 협업 운영에서 ‘지침 복사’ 하나로 시작할 수 있습니다.</p>${snippet('workMcp')}`)}
  ${muse ? fold('일반 업무 한 건 · 번호 지정', `<p>[업무 번호]를 뮤즈에게 배정한 번호로 바꾸세요. 협업실에서 ‘뮤즈 요청 복사’를 누르면 번호가 자동으로 들어갑니다. 수정본은 미제출 상태인지 확인하세요.</p>${snippet('runManual')}`) : ''}

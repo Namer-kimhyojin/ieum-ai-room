@@ -1,0 +1,727 @@
+//! AI 에이전트 CLI(claude·codex·gemini) 설치·로그인 도우미.
+//!
+//! 확인한 사실(2026-12, 추측 아님):
+//! - npm 패키지: `npm view <패키지> name version`
+//!   claude → @anthropic-ai/claude-code (Node 18+), codex → @openai/codex (Node 16+),
+//!   gemini → @google/gemini-cli (Node 20+)
+//! - Node.js 설치: `winget install -e --id OpenJS.NodeJS.LTS` (`winget show --id OpenJS.NodeJS.LTS -e`로 확인)
+//! - 로그인 명령(--help로 확인):
+//!   codex → `codex login` / 상태 `codex login status` ("Not logged in"이면 종료 코드 1)
+//!   claude → `claude auth login` / 상태 `claude auth status --json` ({"loggedIn": true|false})
+//!   gemini → 로그인 명령 없음, 첫 실행(`gemini`)에서 인증. 상태 명령도 없어 ~/.gemini/oauth_creds.json·API 키 변수로 추정
+//!
+//! 전역 설치·로그인은 항목마다 동의를 받은 뒤에만 실행한다. 프로그램은 주어진 PATH 폴더에서만 찾는다(시험은 가짜 .cmd).
+
+use crate::clis::{self, parse_version, Cli, Detected};
+use crate::command::{foreign_mcp_key_vars, resolve_program_in, run_capture};
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// 로그인 창 실행 함수 (프로그램, 인자) → 정상 종료 여부
+pub type LoginFn<'a> = dyn Fn(&Path, &[String]) -> Result<bool, String> + 'a;
+
+/// Node.js winget 패키지 ID
+pub const NODE_WINGET_ID: &str = "OpenJS.NodeJS.LTS";
+/// winget이 없을 때 안내 주소
+pub const NODE_URL: &str = "https://nodejs.org";
+/// 짧은 확인 명령 제한 시간
+const QUICK: Duration = Duration::from_secs(20);
+/// 출력을 모아 실행하는 설치 명령 제한 시간 (시험·숨김 실행)
+const INSTALL_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+
+pub fn npm_package(cli: Cli) -> &'static str {
+    match cli {
+        Cli::Claude => "@anthropic-ai/claude-code",
+        Cli::Codex => "@openai/codex",
+        Cli::Gemini => "@google/gemini-cli",
+    }
+}
+
+/// 패키지가 요구하는 Node.js 최소 주 버전 (package.json engines)
+pub fn min_node_major(cli: Cli) -> u32 {
+    match cli {
+        Cli::Claude => 18,
+        Cli::Codex => 16,
+        Cli::Gemini => 20,
+    }
+}
+
+pub fn install_args(cli: Cli) -> Vec<String> {
+    vec!["install".into(), "-g".into(), npm_package(cli).into()]
+}
+
+/// 화면에 보일 설치 명령 (예: npm install -g @openai/codex)
+pub fn install_text(cli: Cli) -> String {
+    format!("npm {}", install_args(cli).join(" "))
+}
+
+pub fn winget_node_args() -> Vec<String> {
+    vec!["install".into(), "-e".into(), "--id".into(), NODE_WINGET_ID.into()]
+}
+
+pub fn winget_node_text() -> String {
+    format!("winget {}", winget_node_args().join(" "))
+}
+
+/// 로그인 상태 추정
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Login {
+    Yes,
+    No,
+    /// 확인할 방법이 없거나 결과를 해석하지 못함
+    Unknown,
+}
+
+impl Login {
+    pub fn label(self) -> &'static str {
+        match self {
+            Login::Yes => "로그인됨",
+            Login::No => "로그인 필요",
+            Login::Unknown => "확인 불가",
+        }
+    }
+}
+
+/// `claude --help`에 auth 하위 명령이 있는가 (없으면 예전 버전: 첫 실행 로그인)
+pub fn claude_has_auth(help: Option<&str>) -> bool {
+    help.map(|h| h.lines().any(|l| {
+        let t = l.trim_start();
+        t == "auth" || t.starts_with("auth ") || t.starts_with("auth\t")
+    }))
+    .unwrap_or(true)
+}
+
+/// 로그인 명령 인자와 안내 한 줄
+pub fn login_args(cli: Cli, help: Option<&str>) -> (Vec<String>, &'static str) {
+    match cli {
+        Cli::Codex => (vec!["login".into()], "브라우저에서 로그인을 마치면 창이 저절로 닫힙니다"),
+        Cli::Claude if claude_has_auth(help) => (
+            vec!["auth".into(), "login".into()],
+            "브라우저에서 로그인을 마치면 창이 저절로 닫힙니다",
+        ),
+        Cli::Claude => (Vec::new(), "로그인을 마친 뒤 /exit 를 입력해 창을 닫으세요"),
+        Cli::Gemini => (Vec::new(), "'Sign in with Google'로 로그인을 마친 뒤 /quit 를 입력해 창을 닫으세요"),
+    }
+}
+
+/// 화면에 보일 로그인 명령 (예: codex login, gemini)
+pub fn login_text(cli: Cli, help: Option<&str>) -> String {
+    let (args, _) = login_args(cli, help);
+    std::iter::once(cli.name().to_string()).chain(args).collect::<Vec<_>>().join(" ")
+}
+
+/// 로그인 상태 확인 명령 인자 (없으면 None)
+pub fn login_status_args(cli: Cli, help: Option<&str>) -> Option<Vec<String>> {
+    match cli {
+        Cli::Codex => Some(vec!["login".into(), "status".into()]),
+        Cli::Claude if claude_has_auth(help) => Some(vec!["auth".into(), "status".into(), "--json".into()]),
+        Cli::Claude | Cli::Gemini => None,
+    }
+}
+
+/// 상태 명령 결과 해석
+/// - codex: "Not logged in" → No, 성공 + "Logged in" → Yes
+/// - claude: JSON {"loggedIn": bool}
+pub fn parse_login_status(cli: Cli, ok: bool, stdout: &str, stderr: &str) -> Login {
+    let text = format!("{stdout}\n{stderr}");
+    match cli {
+        Cli::Codex => {
+            if text.contains("Not logged in") {
+                Login::No
+            } else if ok && text.contains("Logged in") {
+                Login::Yes
+            } else {
+                Login::Unknown
+            }
+        }
+        Cli::Claude => {
+            let start = stdout.find('{');
+            let end = stdout.rfind('}');
+            if let (Some(a), Some(b)) = (start, end) {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&stdout[a..=b]) {
+                    if let Some(b) = v.get("loggedIn").and_then(|x| x.as_bool()) {
+                        return if b { Login::Yes } else { Login::No };
+                    }
+                }
+            }
+            if text.contains("Not logged in") {
+                Login::No
+            } else {
+                Login::Unknown
+            }
+        }
+        Cli::Gemini => Login::Unknown,
+    }
+}
+
+/// Gemini 로그인 추정: OAuth 자격 파일이 있거나 API 키 변수가 있으면 로그인됨
+pub fn gemini_login_guess(gemini_dir: &Path, has_env: &dyn Fn(&str) -> bool) -> Login {
+    if gemini_dir.join("oauth_creds.json").is_file()
+        || ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"].iter().any(|v| has_env(v))
+    {
+        Login::Yes
+    } else {
+        Login::No
+    }
+}
+
+fn env_set(name: &str) -> bool {
+    std::env::var_os(name).map(|v| !v.is_empty()).unwrap_or(false)
+}
+
+/// "v20.11.1" → 20
+pub fn node_major(version: &str) -> Option<u32> {
+    version.trim().trim_start_matches('v').split('.').next()?.parse().ok()
+}
+
+/// 새 콘솔 창에서 로그인 명령을 실행하고 끝날 때까지 기다린다 (실제 사용)
+pub fn open_login_window(program: &Path, args: &[String]) -> Result<bool, String> {
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args);
+    for name in foreign_mcp_key_vars("", std::env::vars_os().filter_map(|(k, _)| k.into_string().ok())) {
+        cmd.env_remove(name);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+        cmd.creation_flags(CREATE_NEW_CONSOLE);
+    }
+    cmd.status()
+        .map(|s| s.success())
+        .map_err(|e| format!("로그인 창을 열지 못했습니다: {e}"))
+}
+
+/// 바깥 세계와의 접점 (시험에서 바꿔 끼움)
+pub struct ToolEnv<'a> {
+    /// 프로그램을 찾을 폴더 (PATH)
+    pub path_dirs: Vec<PathBuf>,
+    pub pathext: String,
+    /// Gemini 설정 폴더 (~/.gemini)
+    pub gemini_dir: PathBuf,
+    /// winget으로 Node.js를 설치한 뒤 PATH에 더할 폴더 (실제: %ProgramFiles%\nodejs)
+    pub node_dirs: Vec<PathBuf>,
+    /// true: 설치 출력을 화면에 그대로 보이고, 새 PATH를 이 프로세스 환경에도 반영 (실제 사용)
+    /// false: 출력을 모아 결과만 표시, 프로세스 환경은 건드리지 않음 (시험)
+    pub live: bool,
+    /// 로그인 창 실행 (새 콘솔, 끝날 때까지 대기)
+    pub open_login: &'a LoginFn<'a>,
+    /// 환경 변수 확인 (Gemini API 키 추정용)
+    pub has_env: &'a dyn Fn(&str) -> bool,
+}
+
+/// 설치·로그인에서 바깥 세계와 닿는 부분 (마법사 SetupEnv에 넣어 시험에서 바꿔 끼움)
+pub struct InstallHooks<'a> {
+    /// true: 설치 출력을 화면에 그대로, 새 PATH를 이 프로세스에도 반영 (실제 사용)
+    pub live: bool,
+    /// winget으로 Node.js를 설치한 뒤 PATH에 더할 폴더
+    pub node_dirs: Vec<PathBuf>,
+    /// 로그인 창 실행 (새 콘솔, 끝날 때까지 대기)
+    pub open_login: &'a LoginFn<'a>,
+    /// 환경 변수 확인 (Gemini API 키 추정용)
+    pub has_env: &'a dyn Fn(&str) -> bool,
+}
+
+impl InstallHooks<'static> {
+    /// 실제 사용: 화면 출력, %ProgramFiles%\nodejs, 새 콘솔 로그인 창, 프로세스 환경 변수
+    pub fn from_process() -> Self {
+        InstallHooks {
+            live: true,
+            node_dirs: ["ProgramFiles", "ProgramW6432"]
+                .iter()
+                .filter_map(std::env::var_os)
+                .map(|pf| PathBuf::from(pf).join("nodejs"))
+                .collect(),
+            open_login: &open_login_window,
+            has_env: &env_set,
+        }
+    }
+}
+
+impl<'a> InstallHooks<'a> {
+    pub fn tool_env(&self, path_dirs: Vec<PathBuf>, pathext: String, gemini_dir: PathBuf) -> ToolEnv<'a> {
+        ToolEnv {
+            path_dirs,
+            pathext,
+            gemini_dir,
+            node_dirs: self.node_dirs.clone(),
+            live: self.live,
+            open_login: self.open_login,
+            has_env: self.has_env,
+        }
+    }
+}
+
+impl<'a> ToolEnv<'a> {
+    /// 현재 프로세스 환경 기준
+    pub fn from_process() -> ToolEnv<'static> {
+        InstallHooks::from_process().tool_env(
+            std::env::var_os("PATH")
+                .map(|p| std::env::split_paths(&p).collect())
+                .unwrap_or_default(),
+            std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into()),
+            crate::mcpreg::gemini_settings_path()
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_default(),
+        )
+    }
+
+    pub fn find(&self, name: &str) -> Option<PathBuf> {
+        resolve_program_in(name, &self.path_dirs, &self.pathext, cfg!(windows)).ok()
+    }
+
+    /// PATH 맨 앞에 폴더 추가 (이미 있으면 그대로). live면 이 프로세스 PATH에도 반영해
+    /// 이후 실행하는 트레이·에이전트가 새 CLI를 찾게 한다.
+    pub fn add_path_dir(&mut self, dir: &Path) {
+        let same = |p: &PathBuf| {
+            p.as_os_str().to_string_lossy().trim_end_matches(['\\', '/']).eq_ignore_ascii_case(
+                dir.as_os_str().to_string_lossy().trim_end_matches(['\\', '/']),
+            )
+        };
+        if self.path_dirs.iter().any(same) {
+            return;
+        }
+        self.path_dirs.insert(0, dir.to_path_buf());
+        if self.live {
+            if let Ok(joined) = std::env::join_paths(&self.path_dirs) {
+                std::env::set_var("PATH", joined);
+            }
+        }
+    }
+
+    /// 설치 명령 실행. live면 화면에 그대로 (사용자가 진행 상황·동의 질문을 봄), 아니면 출력을 모음
+    fn run_install(&self, program: &Path, args: &[String]) -> Result<(bool, String), String> {
+        if self.live {
+            let mut cmd = std::process::Command::new(program);
+            cmd.args(args);
+            for name in foreign_mcp_key_vars("", std::env::vars_os().filter_map(|(k, _)| k.into_string().ok())) {
+                cmd.env_remove(name);
+            }
+            let st = cmd.status().map_err(|e| format!("실행 실패 {}: {e}", program.display()))?;
+            Ok((st.success(), st.code().map(|c| format!("종료 코드 {c}")).unwrap_or_default()))
+        } else {
+            let (ok, out, err) = run_capture(program, args, INSTALL_TIMEOUT)?;
+            let last = format!("{err}\n{out}")
+                .lines()
+                .map(str::trim)
+                .rfind(|l| !l.is_empty())
+                .unwrap_or("")
+                .chars()
+                .take(160)
+                .collect();
+            Ok((ok, last))
+        }
+    }
+
+    fn version_of(&self, program: &Path) -> Option<String> {
+        let (_, out, err) = run_capture(program, &["--version".to_string()], QUICK).ok()?;
+        parse_version(&out).or_else(|| parse_version(&err))
+    }
+}
+
+/// 입출력과 동의 방식
+pub struct Ask<'a> {
+    pub out: &'a mut dyn Write,
+    pub input: &'a mut dyn BufRead,
+    /// 묻지 않고 동의 (--yes)
+    pub yes: bool,
+}
+
+impl Ask<'_> {
+    pub fn say(&mut self, text: &str) {
+        let _ = writeln!(self.out, "{text}");
+    }
+
+    /// "[Y/n]" 질문. Enter·y·예 → 동의, n·아니오 → 거절, 입력 끝(EOF) → 거절. yes면 묻지 않고 동의.
+    pub fn confirm(&mut self, question: &str) -> bool {
+        if self.yes {
+            let _ = writeln!(self.out, "{question} [Y/n]: Y  (자동)");
+            return true;
+        }
+        let _ = write!(self.out, "{question} [Y/n]: ");
+        let _ = self.out.flush();
+        let mut line = String::new();
+        match self.input.read_line(&mut line) {
+            Ok(0) | Err(_) => {
+                let _ = writeln!(self.out);
+                false
+            }
+            Ok(_) => is_yes(&line),
+        }
+    }
+}
+
+/// 동의 입력 해석 (빈 입력 = 동의)
+pub fn is_yes(answer: &str) -> bool {
+    !matches!(
+        answer.trim().to_lowercase().as_str(),
+        "n" | "no" | "아니오" | "아니요" | "아니" | "ㄴ"
+    )
+}
+
+/// CLI 하나의 상태
+#[derive(Debug, Clone)]
+pub struct CliState {
+    pub cli: Cli,
+    pub detected: Detected,
+    pub login: Login,
+}
+
+/// 도구 전체 상태
+#[derive(Debug, Clone, Default)]
+pub struct ToolStatus {
+    pub node: Option<(PathBuf, Option<String>)>,
+    pub npm: Option<(PathBuf, Option<String>)>,
+    pub winget: Option<PathBuf>,
+    pub clis: Vec<CliState>,
+}
+
+impl ToolStatus {
+    pub fn cli(&self, cli: Cli) -> Option<&CliState> {
+        self.clis.iter().find(|c| c.cli == cli)
+    }
+}
+
+/// 설치된 CLI의 로그인 상태 추정
+pub fn login_state(cli: Cli, d: &Detected, env: &ToolEnv) -> Login {
+    let Some(path) = &d.path else {
+        return Login::Unknown;
+    };
+    if cli == Cli::Gemini {
+        return gemini_login_guess(&env.gemini_dir, env.has_env);
+    }
+    match login_status_args(cli, d.help.as_deref()) {
+        Some(args) => match run_capture(path, &args, QUICK) {
+            Ok((ok, out, err)) => parse_login_status(cli, ok, &out, &err),
+            Err(_) => Login::Unknown,
+        },
+        None => Login::Unknown,
+    }
+}
+
+/// node·npm·winget·세 CLI 상태 (설치 여부·버전·로그인 추정)
+pub fn status(env: &ToolEnv) -> ToolStatus {
+    let detected = clis::detect_all(&env.path_dirs, &env.pathext);
+    let tool = |name: &str| env.find(name).map(|p| {
+        let v = env.version_of(&p);
+        (p, v)
+    });
+    ToolStatus {
+        node: tool("node"),
+        npm: tool("npm"),
+        winget: env.find("winget"),
+        clis: detected
+            .into_iter()
+            .map(|(cli, d)| {
+                let login = login_state(cli, &d, env);
+                CliState { cli, detected: d, login }
+            })
+            .collect(),
+    }
+}
+
+/// `ieum-connect cli status` 표
+pub fn format_status(st: &ToolStatus) -> String {
+    let mut s = String::new();
+    let line = |name: &str, t: &Option<(PathBuf, Option<String>)>, hint: &str| match t {
+        Some((p, v)) => format!("  {name:<8} 있음  {:<10} {}\n", v.as_deref().unwrap_or("-"), p.display()),
+        None => format!("  {name:<8} 없음  {:<10} {hint}\n", "-"),
+    };
+    s.push_str("도구\n");
+    s.push_str(&line("Node.js", &st.node, &format!("설치: {}", winget_node_text())));
+    s.push_str(&line("npm", &st.npm, "Node.js와 함께 설치됨"));
+    s.push_str(&match &st.winget {
+        Some(p) => format!("  {:<8} 있음  {:<10} {}\n", "winget", "-", p.display()),
+        None => format!("  {:<8} 없음  {:<10} Node.js는 {NODE_URL} 에서 설치\n", "winget", "-"),
+    });
+    s.push_str("\nAI CLI\n");
+    for c in &st.clis {
+        let d = &c.detected;
+        match &d.path {
+            Some(p) => {
+                let login = match c.login {
+                    Login::Yes => "로그인됨".to_string(),
+                    Login::No => format!("로그인 필요 → ieum-connect cli login {}", c.cli),
+                    Login::Unknown => format!("로그인 확인 불가 → 필요하면 ieum-connect cli login {}", c.cli),
+                };
+                s.push_str(&format!(
+                    "  {:<8} 있음  {:<10} {login}\n           {}\n",
+                    c.cli.name(),
+                    d.version.as_deref().unwrap_or("-"),
+                    p.display()
+                ));
+            }
+            None => {
+                let why = if d.ps1_only { ".ps1만 있음 · " } else { "" };
+                s.push_str(&format!(
+                    "  {:<8} 없음  {:<10} {why}설치 → ieum-connect cli install {}  ({})\n",
+                    c.cli.name(),
+                    "-",
+                    c.cli,
+                    install_text(c.cli)
+                ));
+            }
+        }
+    }
+    s
+}
+
+/// 설치 결과
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstallResult {
+    /// 이미 있었음
+    Present(PathBuf),
+    /// 새로 설치함
+    Installed(PathBuf),
+    /// 사용자가 거절
+    Declined,
+    Failed(String),
+}
+
+impl InstallResult {
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            InstallResult::Present(p) | InstallResult::Installed(p) => Some(p),
+            _ => None,
+        }
+    }
+}
+
+/// winget으로 Node.js 설치 후 PATH 보완. 설치했으면 npm 경로
+fn install_node(env: &mut ToolEnv, ask: &mut Ask, question: &str) -> Result<Option<PathBuf>, InstallResult> {
+    let Some(winget) = env.find("winget") else {
+        ask.say(&format!("  Node.js가 필요합니다 → {NODE_URL} 에서 LTS 버전 설치 후 다시 실행하세요"));
+        return Err(InstallResult::Failed("Node.js 없음 (winget도 없음)".into()));
+    };
+    if !ask.confirm(&format!("  {question} ({})", winget_node_text())) {
+        return Err(InstallResult::Declined);
+    }
+    match env.run_install(&winget, &winget_node_args()) {
+        Ok((true, _)) => {}
+        Ok((false, m)) => return Err(InstallResult::Failed(format!("Node.js 설치 실패 {m}").trim().to_string())),
+        Err(e) => return Err(InstallResult::Failed(e)),
+    }
+    // winget 설치 위치 (새 PATH는 새 창부터 반영되므로 이 프로세스에 직접 추가)
+    for d in env.node_dirs.clone() {
+        env.add_path_dir(&d);
+    }
+    Ok(env.find("npm"))
+}
+
+/// npm 전역 설치 폴더를 PATH에 반영 (`npm prefix -g`, Windows는 그 폴더, 그 밖은 bin)
+fn refresh_npm_bin(env: &mut ToolEnv, npm: &Path) {
+    let dir = run_capture(npm, &["prefix".to_string(), "-g".to_string()], QUICK)
+        .ok()
+        .filter(|(ok, _, _)| *ok)
+        .and_then(|(_, out, _)| out.lines().map(str::trim).find(|l| !l.is_empty()).map(PathBuf::from));
+    // npm prefix 실패 시 Windows 기본 위치 (실제 사용 때만)
+    let dir = dir.or_else(|| {
+        env.live
+            .then(|| std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("npm")))
+            .flatten()
+    });
+    if let Some(d) = dir {
+        let bin = if cfg!(windows) { d } else { d.join("bin") };
+        env.add_path_dir(&bin);
+    }
+}
+
+/// CLI가 없으면 동의를 받아 설치한다 (Node.js가 없으면 winget 설치도 제안).
+/// 예: "Codex CLI가 없습니다. 지금 설치할까요? (npm install -g @openai/codex) [Y/n]"
+pub fn ensure_cli(cli: Cli, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
+    if let Some(p) = env.find(cli.name()) {
+        return InstallResult::Present(p);
+    }
+    if !ask.confirm(&format!("  {}가 없습니다. 지금 설치할까요? ({})", cli.product(), install_text(cli))) {
+        return InstallResult::Declined;
+    }
+    // Node.js·npm 준비
+    let mut npm = env.find("npm");
+    if npm.is_none() {
+        match install_node(env, ask, "Node.js(npm)가 없습니다. 먼저 설치할까요?") {
+            Ok(p) => npm = p,
+            Err(r) => return r,
+        }
+    }
+    let Some(npm) = npm else {
+        ask.say("  Node.js를 설치했지만 npm을 찾지 못했습니다 → 창을 닫고 새로 열어 다시 실행하세요");
+        return InstallResult::Failed("npm 없음".into());
+    };
+    if let Some(node) = env.find("node") {
+        if let Some(major) = env.version_of(&node).as_deref().and_then(node_major) {
+            let need = min_node_major(cli);
+            if major < need {
+                let q = format!("{}는 Node.js {need} 이상이 필요합니다(현재 {major}). Node.js를 업데이트할까요?", cli.product());
+                if let Err(r) = install_node(env, ask, &q) {
+                    return r;
+                }
+            }
+        }
+    }
+    ask.say(&format!("  설치 중: {} (몇 분 걸릴 수 있음)", install_text(cli)));
+    match env.run_install(&npm, &install_args(cli)) {
+        Ok((true, _)) => {}
+        Ok((false, m)) => {
+            let msg = format!("{} 실패 {m}", install_text(cli)).trim().to_string();
+            ask.say(&format!("  {msg}"));
+            return InstallResult::Failed(msg);
+        }
+        Err(e) => {
+            ask.say(&format!("  {e}"));
+            return InstallResult::Failed(e);
+        }
+    }
+    refresh_npm_bin(env, &npm);
+    match env.find(cli.name()) {
+        Some(p) => {
+            ask.say(&format!("  설치됨: {}", p.display()));
+            InstallResult::Installed(p)
+        }
+        None => {
+            let m = format!("{}를 설치했지만 PATH에서 찾지 못했습니다 → 창을 닫고 새로 열어 다시 실행하세요", cli.name());
+            ask.say(&format!("  {m}"));
+            InstallResult::Failed(m)
+        }
+    }
+}
+
+/// 로그인 필요하면 동의를 받아 새 콘솔 창에서 로그인 명령을 실행하고 끝날 때까지 기다린다.
+/// - yes(무인 실행)면 창을 열지 않고 명령만 안내 (사람이 브라우저에서 로그인해야 하므로)
+/// - always: 이미 로그인돼 있어도 묻지 않고 바로 연다 (`ieum-connect cli login <cli>`)
+pub fn ensure_login(cli: Cli, d: &Detected, env: &ToolEnv, ask: &mut Ask, always: bool) -> Login {
+    let Some(path) = d.path.clone() else {
+        ask.say(&format!("  {}가 설치되어 있지 않습니다 → ieum-connect cli install {cli}", cli.name()));
+        return Login::Unknown;
+    };
+    let before = login_state(cli, d, env);
+    let cmd_text = login_text(cli, d.help.as_deref());
+    if !always {
+        match before {
+            Login::Yes => {
+                ask.say(&format!("  {:<7} 로그인됨", cli.name()));
+                return Login::Yes;
+            }
+            Login::Unknown => {
+                ask.say(&format!("  {:<7} 로그인 확인 불가 → 필요하면: ieum-connect cli login {cli}", cli.name()));
+                return Login::Unknown;
+            }
+            Login::No => {}
+        }
+        if ask.yes {
+            ask.say(&format!("  {:<7} 로그인 필요 → 새 창에서 직접: {cmd_text}  (또는 ieum-connect cli login {cli})", cli.name()));
+            return Login::No;
+        }
+        if !ask.confirm(&format!("  {} 로그인이 필요합니다. 로그인 창을 열까요? ({cmd_text})", cli.product())) {
+            ask.say(&format!("  나중에: ieum-connect cli login {cli}"));
+            return Login::No;
+        }
+    } else if before == Login::Yes {
+        ask.say(&format!("  {}는 이미 로그인되어 있습니다 · 다른 계정으로 바꾸려면 창에서 다시 로그인하세요", cli.product()));
+    }
+    let (args, note) = login_args(cli, d.help.as_deref());
+    ask.say(&format!("  새 창에서 '{cmd_text}' 실행 · {note} (창이 닫힐 때까지 기다림)"));
+    let _ = ask.out.flush();
+    if let Err(e) = (env.open_login)(&path, &args) {
+        ask.say(&format!("  {e} → 직접 실행: {cmd_text}"));
+        return before;
+    }
+    let after = login_state(cli, d, env);
+    ask.say(&format!("  {:<7} {}", cli.name(), after.label()));
+    after
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn package_and_commands() {
+        assert_eq!(install_text(Cli::Codex), "npm install -g @openai/codex");
+        assert_eq!(install_text(Cli::Claude), "npm install -g @anthropic-ai/claude-code");
+        assert_eq!(install_text(Cli::Gemini), "npm install -g @google/gemini-cli");
+        assert_eq!(winget_node_text(), "winget install -e --id OpenJS.NodeJS.LTS");
+        for c in Cli::ALL {
+            assert_eq!(c.install_hint(), install_text(c));
+        }
+        assert_eq!(node_major("v26.13.0"), Some(26));
+        assert_eq!(node_major("18.0.1"), Some(18));
+        assert_eq!(node_major("x"), None);
+    }
+
+    #[test]
+    fn login_command_choice() {
+        let new_help = "Commands:\n  auth                                  Manage authentication\n  doctor";
+        let old_help = "Options:\n  -p, --print\n  --allowedTools";
+        assert_eq!(login_text(Cli::Codex, None), "codex login");
+        assert_eq!(login_text(Cli::Claude, Some(new_help)), "claude auth login");
+        assert_eq!(login_text(Cli::Claude, Some(old_help)), "claude", "auth 명령 없으면 첫 실행 로그인");
+        assert_eq!(login_text(Cli::Gemini, None), "gemini");
+        assert_eq!(login_status_args(Cli::Codex, None).unwrap(), ["login", "status"]);
+        assert_eq!(login_status_args(Cli::Claude, Some(new_help)).unwrap(), ["auth", "status", "--json"]);
+        assert!(login_status_args(Cli::Claude, Some(old_help)).is_none());
+        assert!(login_status_args(Cli::Gemini, None).is_none());
+    }
+
+    #[test]
+    fn login_status_parsing() {
+        assert_eq!(parse_login_status(Cli::Codex, false, "", "WARNING: x\nNot logged in"), Login::No);
+        assert_eq!(parse_login_status(Cli::Codex, true, "Logged in using ChatGPT", ""), Login::Yes);
+        assert_eq!(parse_login_status(Cli::Codex, false, "", "error"), Login::Unknown);
+        let no = "{\n  \"loggedIn\": false,\n  \"authMethod\": \"none\"\n}";
+        assert_eq!(parse_login_status(Cli::Claude, false, no, ""), Login::No);
+        assert_eq!(parse_login_status(Cli::Claude, true, "{\"loggedIn\": true}", ""), Login::Yes);
+        assert_eq!(parse_login_status(Cli::Claude, false, "", "boom"), Login::Unknown);
+        let d = std::env::temp_dir().join(format!("ieum-connect-gem-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let none = |_: &str| false;
+        assert_eq!(gemini_login_guess(&d, &none), Login::No);
+        assert_eq!(gemini_login_guess(&d, &|v: &str| v == "GEMINI_API_KEY"), Login::Yes);
+        std::fs::write(d.join("oauth_creds.json"), "{}").unwrap();
+        assert_eq!(gemini_login_guess(&d, &none), Login::Yes);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn consent_answers() {
+        for y in ["", "y", "Y", "yes", "예", "  \r\n"] {
+            assert!(is_yes(y), "{y:?}");
+        }
+        for n in ["n", "N", "no", "아니오", "ㄴ"] {
+            assert!(!is_yes(n), "{n:?}");
+        }
+        let mut out = Vec::new();
+        let mut input = std::io::Cursor::new(b"n\n\n".to_vec());
+        let mut ask = Ask { out: &mut out, input: &mut input, yes: false };
+        assert!(!ask.confirm("Q"));
+        assert!(ask.confirm("Q"));
+        assert!(!ask.confirm("Q"), "입력 끝 → 거절");
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("Q [Y/n]: "));
+    }
+
+    #[test]
+    fn status_table_text() {
+        let st = ToolStatus {
+            node: Some((PathBuf::from(r"C:\nodejs\node.exe"), Some("26.13.0".into()))),
+            npm: None,
+            winget: None,
+            clis: vec![
+                CliState {
+                    cli: Cli::Codex,
+                    detected: Detected { path: Some(PathBuf::from("codex.cmd")), version: Some("0.172.0".into()), ..Default::default() },
+                    login: Login::No,
+                },
+                CliState { cli: Cli::Gemini, detected: Detected::default(), login: Login::Unknown },
+            ],
+        };
+        let t = format_status(&st);
+        assert!(t.contains("Node.js  있음  26.13.0"), "{t}");
+        assert!(t.contains("npm      없음"), "{t}");
+        assert!(t.contains("nodejs.org"), "{t}");
+        assert!(t.contains("codex    있음  0.172.0    로그인 필요 → ieum-connect cli login codex"), "{t}");
+        assert!(t.contains("gemini   없음") && t.contains("ieum-connect cli install gemini") && t.contains("npm install -g @google/gemini-cli"), "{t}");
+    }
+}

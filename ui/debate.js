@@ -28,6 +28,7 @@ const discussion = (() => {
     </div>`;
   }
   const hints = {
+    auto: '피클이 주제와 요청 사항에 맞는 방식을 고릅니다.',
     free: '각자 관점을 제안하고 서로의 의견을 보완합니다.',
     pros: '찬성·반대 근거와 각 선택의 영향을 비교합니다.',
     ideas: '다양한 아이디어를 제안하고 실행할 방법을 찾습니다.',
@@ -36,6 +37,8 @@ const discussion = (() => {
     consensus: '의견이 갈리는 조건을 조정해 합의점을 찾습니다.',
     jury: '공통 기준으로 후보를 비교하고 선택 근거를 남깁니다.',
   };
+  // 관리자 패스 버튼이 고른 대상(payload에서 씀).
+  let passArgs = {};
   let listing,
     room,
     creating,
@@ -139,11 +142,15 @@ const discussion = (() => {
         ? '직장인과 학생의 참여를 늘리려고 합니다. 평일 저녁과 토요일 오후의 접근성, 준비 부담, 예상 위험을 비교하고 한 가지를 추천해 주세요.'
         : '',
       options: sample ? '평일 저녁\n토요일 오후' : '',
-      mode: sample ? 'pros' : 'free',
-      rounds: '3',
+      // 'auto' = 피클이 정함(기본). 사용자가 고른 값은 그대로 따른다.
+      mode: sample ? 'pros' : 'auto',
+      rounds: 'auto',
+      speak: 'auto',
+      order: 'auto',
+      pick: true,
       moderated: true,
-      parallel: false,
-      ...Object.fromEntries(labels.map((k) => ['include-' + k, true])),
+      directive: '',
+      ...Object.fromEntries(labels.map((k) => ['include-' + k, !(state?.role_off || []).includes(k)])),
     };
   }
   function setup() {
@@ -153,26 +160,32 @@ const discussion = (() => {
       <h2>무엇을 결정할까요?</h2>
       ${field('title', '주제', 100, '한 문장으로 주제를 적어 주세요.', f.title)}
       ${field('goal', '논의할 내용', 4000, '배경, 비교할 기준, 필요한 결론을 알려 주세요.', f.goal, 5)}
+      ${field('directive', '요청 사항 (선택 · 가장 우선)', 2000, '예) 닷츠는 예산 수치만 검증하고, 결론은 3줄로 정리해 주세요.', f.directive || '', 3)}
+      <div class="dt-auto">
+        <b>참여자·역할·진행 방식은 기본으로 피클이 정합니다.</b>
+        <p>요청 사항과 비서별 특성(듀엣 계획·절차, 뮤즈 표현·대안, 닷츠 사실·근거 검증)에 맞춰 정합니다. 아래에서 직접 고른 항목은 피클이 바꾸지 않고 그대로 따릅니다.</p>
+        <p class="dt-auto-off" id="dt-auto-off" ${f.moderated ? 'hidden' : ''}>피클 진행이 꺼져 있어 피클이 정할 수 없습니다. ‘피클이 정함’ 항목은 기본값(자유 토론 · 차례대로 · 3회 · 기본 역할)으로 시작합니다.</p>
+      </div>
       <fieldset><legend>토론 방식</legend>
-      <div class="dt-group">${Object.entries(debateRules.modes)
+      <div class="dt-group">${[['auto', '피클이 정함'], ...Object.entries(debateRules.modes)]
         .map(
           ([key, title]) =>
-            `<label><input type="radio" name="dt-mode" value="${h(key)}" data-draft="mode" ${f.mode === key ? 'checked' : ''}><span>${h(title)}</span></label>`,
+            `<label class="${key === 'auto' ? 'dt-auto-pick' : ''}"><input type="radio" name="dt-mode" value="${h(key)}" data-draft="mode" ${f.mode === key ? 'checked' : ''}><span>${h(title)}</span></label>`,
         )
         .join('')}</div>
       <p class="dt-tip" id="dt-mode-hint">${hints[f.mode]}</p>
-      <div id="dt-decision-preview" aria-live="polite">${decisionPanel(f,true)}</div></fieldset>
+      <div id="dt-decision-preview" aria-live="polite">${f.mode === 'auto' ? '' : decisionPanel(f,true)}</div></fieldset>
+      <fieldset><legend>발언 방식</legend>
+        <div class="dt-group">${[['auto', '피클이 정함'], ['turn', '차례대로'], ['together', '같은 라운드 동시 발언']]
+          .map(([v, t]) => `<label class="${v === 'auto' ? 'dt-auto-pick' : ''}"><input type="radio" name="dt-speak" value="${v}" data-draft="speak" ${f.speak === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+        <p class="dt-tip">동시 발언은 순서를 기다리지 않고 각자 한 번씩 발언한 뒤 다음 단계로 넘어갑니다. 지정 질문에는 지목된 비서가 먼저 답합니다.</p></fieldset>
+      <fieldset><legend>라운드</legend>
+        <div class="dt-group">${[['auto', '피클이 정함'], ...[1, 2, 3, 4, 5].map((n) => [String(n), n + '회'])].map(([v, t]) => `<label class="${v === 'auto' ? 'dt-auto-pick' : ''}"><input type="radio" name="dt-rounds" value="${v}" data-draft="rounds" ${String(f.rounds) === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+        <p class="dt-tip" id="dt-round-hint">${roundHint(f)}</p></fieldset>
       <div class="dt-info">
         <label class="dt-consent"><input type="checkbox" id="dt-moderated" data-draft="moderated" ${f.moderated ? 'checked' : ''}><b>피클이 토론 진행</b></label>
-        <p class="dt-tip">피클이 쟁점을 소개하고 각 라운드가 끝날 때 의견을 정리합니다. 해제하면 참여자가 먼저 발언하고 피클은 마지막에 보고합니다.</p>
+        <p class="dt-tip">피클이 쟁점을 소개하고 각 라운드가 끝날 때 의견을 정리합니다. 해제하면 참여자가 먼저 발언하고 피클은 마지막에 보고하며, 피클이 정하는 항목은 기본값으로 시작합니다.</p>
       </div>
-      <div class="dt-info">
-        <label class="dt-consent"><input type="checkbox" id="dt-parallel" data-draft="parallel" ${f.parallel ? 'checked' : ''}><b>같은 라운드 동시 발언</b></label>
-        <p class="dt-tip">참여자가 순서를 기다리지 않고 각자 한 번씩 발언합니다. 모두 발언하면 다음 단계로 넘어갑니다. 지정 질문에는 지목된 비서가 먼저 답합니다.</p>
-      </div>
-      <fieldset><legend>라운드</legend>
-        <div class="dt-group">${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="dt-rounds" value="${n}" data-draft="rounds" ${+f.rounds === n ? 'checked' : ''}><span>${n}회</span></label>`).join('')}</div>
-        <p class="dt-tip" id="dt-round-hint">${roundHint(f)}</p></fieldset>
       <details class="dt-extra" id="dt-agenda" ${f.options || f.mode === 'jury' ? 'open' : ''}><summary>투표 안건 <small>선택 사항</small></summary>
         ${field('options', '선택지를 한 줄에 하나씩 입력하세요.', 605, '평일 저녁\n토요일 오후', f.options, 3)}
         <p class="dt-tip">2~6개 · 각 100자 이내. 참여자는 한 가지를 고르고 1~5점과 이유를 남길 수 있습니다.</p>
@@ -180,28 +193,47 @@ const discussion = (() => {
     </section>
     <div class="dt-stack"><section class="dt-card dt-stack">
       <h2>참여자</h2>
+      <p class="dt-tip">참여 후보를 고르세요. 피클은 항상 참여합니다.</p>
       <div>${labels
         .map((k) => {
           const a = state?.agents?.find((x) => x.role === k);
           return `<label class="dt-person">${face(k)}<b>${who(k)}</b>
-        <small ${k === 'pickle' ? 'id="dt-chair-role"' : ''}>${k === 'pickle' ? (f.moderated ? '진행·보고' : '최종 보고') : a && !hasPath(a) ? '연결 확인 필요' : '토론'}</small>
-        <input type="checkbox" id="dt-include-${k}" data-draft="include-${k}" ${f['include-' + k] ? 'checked' : ''} ${k === 'pickle' ? 'disabled' : ''}></label>`;
+        <small ${k === 'pickle' ? 'id="dt-chair-role"' : ''}>${k === 'pickle' ? (f.moderated ? '진행·보고' : '최종 보고') : (state?.role_off || []).includes(k) ? '꺼짐 · 협업 운영에서 켜기' : a && !hasPath(a) ? '연결 확인 필요' : '토론'}</small>
+        <input type="checkbox" id="dt-include-${k}" data-draft="include-${k}" ${f['include-' + k] && !(state?.role_off || []).includes(k) ? 'checked' : ''} ${k === 'pickle' || (state?.role_off || []).includes(k) ? 'disabled' : ''}></label>`;
         })
         .join('')}</div>
-      <details class="dt-extra" id="dt-mandates"><summary>역할 조정 <small>선택 사항</small></summary>
-        ${labels.map((k) => `<div id="dt-duty-${k}" ${f['include-' + k] ? '' : 'hidden'}>${field('role-' + k, who(k), 200, debateRules.defaults[k], f['role-' + k], 2)}</div>`).join('')}
+      <label class="dt-consent dt-pick"><input type="checkbox" id="dt-pick" data-draft="pick" ${f.pick ? 'checked' : ''}><span><b>피클이 후보 중에서 참여자 고르기</b><small>끄면 고른 후보가 모두 참여합니다. 역할을 직접 적은 비서는 항상 참여합니다.</small></span></label>
+      <fieldset><legend>발언 순서</legend>
+        <div class="dt-group">${[['auto', '피클이 정함'], ['fixed', '듀엣 → 뮤즈 → 닷츠']].map(([v, t]) => `<label class="${v === 'auto' ? 'dt-auto-pick' : ''}"><input type="radio" name="dt-order" value="${v}" data-draft="order" ${f.order === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
+      <fieldset><legend>답변 패스 허용 <small>선택</small></legend>
+        <div class="dt-group">${workers.map((k) => `<label><input type="checkbox" data-draft="passok-${k}" ${f['passok-' + k] ? 'checked' : ''}><span>${who(k)}</span></label>`).join('')}</div>
+        <p class="dt-tip">허용한 비서는 역할 밖이거나 보탤 내용이 없을 때 이유를 남기고 그 라운드 차례를 넘깁니다. 관리자는 허용과 상관없이 토론 중 언제든 현재 차례를 넘길 수 있습니다.</p></fieldset>
+      <details class="dt-extra" id="dt-mandates"><summary>역할 직접 정하기 <small>비우면 피클이 정함</small></summary>
+        ${labels.map((k) => `<div id="dt-duty-${k}" ${f['include-' + k] ? '' : 'hidden'}>${field('role-' + k, who(k), 200, '비우면 피클이 정함 · 기본: ' + debateRules.defaults[k], f['role-' + k], 2)}</div>`).join('')}
       </details>
       <div class="dt-info">${hint} 일정은 각 앱에서 설정해 주세요.</div>
       <label class="dt-consent"><input type="checkbox" id="dt-consent" data-draft="consent" ${f.consent ? 'checked' : ''}>선택한 참여자에게 주제, 발언, 투표 내역과 공유 자료를 공개하는 데 동의합니다.</label>
       ${op('토론 시작', 'create', 'send', 'primary dt-wide')}
     </section></div></div>`;
   }
+  // 피클이 정하는 항목과 사용자가 정한 항목을 한 줄로.
+  function delegateNote(d) {
+    const label = { participants: '참여자', mode: '토론 방식', order: '발언 순서', parallel: '발언 방식', rounds: '라운드 수' };
+    const left = (d.delegated || ['mode']).map((k) => label[k]);
+    const free = d.participants.slice(1).filter((r) => !(d.role_locks || []).includes(r));
+    if (free.length) left.push('역할(' + free.map(who).join('·') + ')');
+    const locked = (d.role_locks || []).filter((r) => r !== 'pickle');
+    return '피클이 정함: ' + (left.join(' · ') || '없음') + (locked.length ? ' · 사용자가 정한 역할: ' + locked.map(who).join('·') : '') + '. 사용자가 정한 항목은 그대로 따릅니다.';
+  }
   function roundHint(f) {
     const count = workers.filter((k) => f['include-' + k]).length;
-    return count
-      ? `${f.parallel ? '라운드마다 ' + count + '명 동시 참여 · ' : ''}정규 발언 ${count * Number(f.rounds)}회${f.moderated ? ' + 피클 진행 ' + (Number(f.rounds) + 1) + '회' : ''} · ${['의견 제시', '반론', '보완', '추가 검토', '최종 검토'].slice(0, +f.rounds).join(' → ')} 후 피클이 정리합니다.`
-      : '피클 외에 참여자를 한 명 이상 선택하세요.';
+    if (!count) return '피클과 함께할 비서를 한 명 이상 선택하세요.';
+    const who = f.pick && f.moderated && count > 1 ? '후보 ' + count + '명 중 피클이 고른 참여자' : count + '명';
+    if (f.rounds === 'auto' && f.moderated) return `${who}가 참여합니다. 라운드 수(1~5회)는 피클이 정하고 마지막에 정리합니다.`;
+    const rounds = f.rounds === 'auto' ? 3 : Number(f.rounds);
+    return `${f.speak === 'together' ? '라운드마다 동시 참여 · ' : ''}${who} · ${rounds}회 · ${['의견 제시', '반론', '보완', '추가 검토', '최종 검토'].slice(0, rounds).join(' → ')} 후 피클이 정리합니다.`;
   }
+
 
   const label = (m) => {
     if (m.kind === 'answer') return '지목 답변 · 정규 발언 제외';
@@ -263,6 +295,17 @@ const discussion = (() => {
       <div class="dt-row"><h3>${title}</h3><small>${isOwner() ? 10 - noteCount(d) + '회 남음 · ' : ''}최대 3,000자</small></div>
       ${!focused && !isOwner() && d.messages.some(m => m.kind !== 'system') ? '<p class="dt-tip">앞선 의견을 짚을 때는 해당 발언의 ‘답글’을 누르세요. 추가 답변이 필요하면 질문할 상대를 선택하세요.</p>' : ''}
       ${reply ? `<div class="dt-reply">${quote(d, reply)}${focused ? '' : op('취소', 'unreply', 'close', 'flat')}</div>` : ''}
+      ${chair && d.delegate && !d.messages.some((m) => m.kind === 'moderation') ? `<fieldset class="dt-assign"><legend>역할 배분·토론 방식 (사용자가 맡김)</legend>
+        ${d.directive ? `<p class="dt-tip">사용자 요청 사항: ${h(d.directive)}</p>` : ''}
+        ${d.participants.filter((k) => k !== 'pickle').map((k) => (d.role_locks || []).includes(k)
+          ? `<p>${who(k)} · ${h(d.roles[k])} <small>(사용자 지정)</small></p>`
+          : `<label class="dt-field">${who(k)} 역할<input type="text" data-draft="assign-${k}" maxlength="200" value="${h(f['assign-' + k] ?? d.roles[k])}"></label>`).join('')}
+        ${(d.delegated || []).includes('participants') ? `<fieldset class="dt-field"><legend>참여자 <small>후보 중에서 고르기</small></legend>${d.participants.slice(1).map((k) => `<label class="dt-consent"><input type="checkbox" data-draft="assign-in-${k}" ${(f['assign-in-' + k] ?? true) ? 'checked' : ''} ${(d.role_locks || []).includes(k) ? 'disabled' : ''}>${who(k)}</label>`).join('')}</fieldset>` : ''}
+        ${(d.delegated || ['mode']).includes('mode') ? `<label class="dt-field">토론 방식<select data-draft="assign-mode">${Object.entries(debateRules.modes).map(([key, t]) => `<option value="${h(key)}" ${(f['assign-mode'] ?? d.mode) === key ? 'selected' : ''}>${h(t)}</option>`).join('')}</select></label>` : ''}
+        ${(d.delegated || []).includes('order') ? `<label class="dt-field">발언 순서 <small>피클 다음 순서대로 비서 이름을 쉼표로</small><input type="text" data-draft="assign-order" value="${h(f['assign-order'] ?? d.participants.slice(1).map(who).join(', '))}"></label>` : ''}
+        ${(d.delegated || []).includes('parallel') ? `<label class="dt-field">발언 방식<select data-draft="assign-parallel"><option value="no" ${(f['assign-parallel'] ?? (d.parallel ? 'yes' : 'no')) === 'no' ? 'selected' : ''}>차례대로</option><option value="yes" ${(f['assign-parallel'] ?? (d.parallel ? 'yes' : 'no')) === 'yes' ? 'selected' : ''}>같은 라운드 동시 발언</option></select></label>` : ''}
+        ${(d.delegated || []).includes('rounds') ? `<label class="dt-field">라운드 수<select data-draft="assign-rounds">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${Number(f['assign-rounds'] ?? d.rounds) === n ? 'selected' : ''}>${n}회</option>`).join('')}</select></label>` : ''}
+      </fieldset>` : ''}
       <textarea id="dt-text" data-draft="text" aria-label="${title}" rows="4" maxlength="3000" placeholder="${focused ? '지정된 질문에 답해 주세요.' : '의견과 근거를 적거나, 답변을 받을 상대를 선택해 질문하세요.'}">${h(f.text)}</textarea>
       <div class="dt-row">
       ${
@@ -395,8 +438,16 @@ const discussion = (() => {
       </section>
       <div class="dt-grid"><div class="dt-stack">${d.report ? report(d) : ''}${thread(d)}${d.report ? '' : report(d)}</div>
       <div class="dt-stack">
+        ${d.directive ? `<section class="dt-card dt-stack"><h2>사용자 요청 사항 <small>가장 우선</small></h2><p>${h(d.directive)}</p>${d.delegate ? `<p class="dt-tip">${delegateNote(d)}</p>` : ''}</section>` : d.delegate ? `<section class="dt-card"><p class="dt-tip">${delegateNote(d)}</p></section>` : ''}
         <section class="dt-card dt-stack"><h2>참여자 <small>${d.participants.length}명</small></h2>
-          ${d.participants.map((k) => `<div class="dt-speaker">${face(k)}<div><b>${who(k)}</b> ${eligible(d, k) ? '<span>현재 차례</span>' : ''}<div>${h(d.roles[k])}</div></div></div>`).join('')}
+          ${d.participants.map((k) => {
+            const allowed = (d.pass_allowed || []).includes(k);
+            const canPass = isOwner() && k !== 'pickle' && d.status === 'open' && !d.chair_pending && !d.focus && eligible(d, k);
+            const controls = isOwner() && k !== 'pickle' && (active(d) || d.status === 'paused')
+              ? `<div class="dt-pass">${canPass ? op('이번 차례 패스', 'pass', '', 'flat', `data-target="${k}"`) : ''}${op(allowed ? '스스로 패스 · 허용됨' : '스스로 패스 · 허용 안 함', 'pass_set', '', allowed ? 'light dt-pass-on' : 'flat', `data-target="${k}" data-allowed="${allowed ? 'no' : 'yes'}" aria-pressed="${allowed}" title="${allowed ? '누르면 허용을 해제합니다' : '허용하면 이 비서가 역할 밖일 때 차례를 넘길 수 있습니다'}"`)}</div>`
+              : allowed && k !== 'pickle' ? '<small class="dt-tip">스스로 패스 허용</small>' : '';
+            return `<div class="dt-speaker">${face(k)}<div><b>${who(k)}</b> ${eligible(d, k) ? '<span>현재 차례</span>' : ''}<div>${h(d.roles[k])}</div>${controls}</div></div>`;
+          }).join('')}
           ${
             isOwner() && (active(d) || d.status === 'paused')
               ? `<div class="dt-row dt-controls">
@@ -524,7 +575,7 @@ const discussion = (() => {
     ].join('\n');
   }
   async function copyPrompt(d, step, recipient = d.turn) {
-    const tool = recipient === 'dots' ? '계정 연결은 ieum_debate_dots, 전용 MCP는 ieum_debate' : 'ieum_debate';
+    const tool = recipient === 'dots' ? '앱 연결(/mcp)은 ieum_debate_dots, 전용 키 연결은 ieum_debate' : 'ieum_debate';
     const task = d.status === 'report'
       ? '피클이 합의와 이견, 남은 쟁점을 구분해 conclude로 최종 보고를 한 번 등록해 줘.'
       : chairTurn(d)
@@ -534,7 +585,7 @@ const discussion = (() => {
           : '앞선 의견을 검토하고 speak로 내 발언 한 건만 등록해 줘.';
     const text = step === 'duet-vote' ? duetVotePrompt(d) : step ? duetStep(d, step) : recipient === 'duet' ? duetPrompt(d) : [
       recipient === 'dots'
-        ? `이음 토론 #${d.id}을 기존 닷츠 연결 한 곳에서 확인해 줘. 계정 연결이면 ieum_read_dots(action="get", id=${d.id}), 닷츠 전용 MCP면 ieum_read(action="get", id=${d.id})를 사용해 줘. 조회 전용 도구가 없으면 같은 연결의 토론 도구로 조회해 줘.`
+        ? `이음 토론 #${d.id}을 기존 닷츠 연결 한 곳에서 확인해 줘. 앱 연결(/mcp)이면 ieum_read_dots(action="get", id=${d.id}), 닷츠 전용 MCP면 ieum_read(action="get", id=${d.id})를 사용해 줘. 조회 전용 도구가 없으면 같은 연결의 토론 도구로 조회해 줘.`
         : `이음 토론 #${d.id}을 조회 전용 ieum_read(action="get", id=${d.id})로 확인해 줘. 이 도구가 없으면 ${tool}의 같은 조회 기능이나 승인된 토론방을 사용해 줘.`,
       `인증된 역할이 ${who(recipient)}이고 지금도 ${d.round}라운드의 ${simultaneous(d) ? '동시 발언 단계에서 focus가 없고 pending에 본인 역할(' + recipient + ')이 포함되어 있을 때만' : turn(d) + '일 때만'} 진행해 줘. 다른 비서의 역할이나 발언을 대신하지 마.`,
       '최신 guide와 conclusion.questions를 읽고 관련 자료는 각 file.read_args로 확인해 줘. 확인하지 못한 자료는 미확인으로 표시해 줘.',
@@ -582,10 +633,13 @@ const discussion = (() => {
     const f = creating ? createDraft : drafts.get(room.id) || {};
     f[k] = el.type === 'checkbox' ? el.checked : el.value;
     if (creating) {
-      if (k === 'moderated') $('#dt-chair-role').textContent = f.moderated ? '진행·보고' : '최종 보고';
+      if (k === 'moderated') {
+        $('#dt-chair-role').textContent = f.moderated ? '진행·보고' : '최종 보고';
+        $('#dt-auto-off').hidden = f.moderated;
+      }
       if (k === 'mode') {
         $('#dt-mode-hint').textContent = hints[f.mode];
-        $('#dt-decision-preview').innerHTML = decisionPanel(f,true);
+        $('#dt-decision-preview').innerHTML = f.mode === 'auto' ? '' : decisionPanel(f,true);
         if (f.mode === 'jury') $('#dt-agenda').open = true;
       }
       if (k.startsWith('include-')) {
@@ -703,8 +757,11 @@ const discussion = (() => {
     }
     await read(room ? 'get' : 'list', room?.id, false, afterFile);
   }
-  async function enter() {
+  // Entering from the top menu always starts at the debate list. Drafts (opinions,
+  // a new debate being written) stay in memory and come back when reopened.
+  async function enter(opts = {}) {
     ensureWorkspace();
+    if (opts.list) room = creating = null;
     poll();
     try {
       if (!creating) await refresh();
@@ -745,10 +802,42 @@ const discussion = (() => {
       const roles = Object.fromEntries(
         participants.filter((k) => f['role-' + k]?.trim()).map((k) => [k, f['role-' + k].trim()]),
       );
-      return { title, goal, participants, roles, options, mode: f.mode, rounds: +f.rounds, moderated: f.moderated, ...(f.parallel ? { parallel: true } : {}), consent: true };
+      const directive = (f.directive || '').trim();
+      // 기본은 피클이 정함. 사용자가 고른 항목과 직접 적은 역할은 그대로 따른다(피클 진행이 꺼져 있으면 기본값).
+      const items = f.moderated ? [
+        f.mode === 'auto' && 'mode',
+        f.order === 'auto' && participants.length > 2 && 'order',
+        f.speak === 'auto' && 'parallel',
+        f.rounds === 'auto' && 'rounds',
+        f.pick && participants.length > 2 && 'participants',
+      ].filter(Boolean) : [];
+      const delegate = f.moderated && (items.length > 0 || participants.some((k) => k !== 'pickle' && !roles[k]));
+      return { title, goal, participants, roles, options, mode: f.mode === 'auto' ? 'free' : f.mode, rounds: f.rounds === 'auto' ? 3 : +f.rounds,
+        moderated: f.moderated, ...(f.speak === 'together' ? { parallel: true } : {}),
+        ...(directive ? { directive } : {}),
+        ...(delegate ? { delegate: true, delegate_items: items } : {}),
+        ...(participants.some((k) => k !== 'pickle' && f['passok-' + k]) ? { pass_allowed: participants.filter((k) => k !== 'pickle' && f['passok-' + k]) } : {}),
+        consent: true };
     }
+    if (action === 'pass' || action === 'pass_set') return passArgs;
     if (['note', 'speak', 'moderate'].includes(action)) {
+      const opening = action === 'moderate' && d.delegate && !d.messages.some((m) => m.kind === 'moderation');
+      const assigned = opening ? Object.fromEntries(d.participants
+        .filter((k) => k !== 'pickle' && !(d.role_locks || []).includes(k) && f['assign-' + k]?.trim() && f['assign-' + k].trim() !== d.roles[k])
+        .map((k) => [k, f['assign-' + k].trim()])) : {};
       return {
+        ...(opening && (d.delegated || []).includes('participants') && d.participants.slice(1).some((k) => f['assign-in-' + k] === false)
+          ? { participants: d.participants.filter((k) => k === 'pickle' || f['assign-in-' + k] !== false) } : {}),
+        ...(Object.keys(assigned).length ? { roles: assigned } : {}),
+        ...(opening && f['assign-mode'] && f['assign-mode'] !== d.mode ? { mode: f['assign-mode'] } : {}),
+        ...(opening && (d.delegated || []).includes('order') && f['assign-order'] ? { order: (() => {
+          const byName = Object.fromEntries(d.participants.slice(1).map((k) => [who(k).replace(/<[^>]*>/g, '').trim(), k]));
+          const list = f['assign-order'].split(/[,→>\s]+/).filter(Boolean).map((t) => byName[t] || t);
+          if (list.join() === d.participants.slice(1).join()) return undefined;
+          return list;
+        })() } : {}),
+        ...(opening && (d.delegated || []).includes('parallel') && f['assign-parallel'] && (f['assign-parallel'] === 'yes') !== !!d.parallel ? { parallel: f['assign-parallel'] === 'yes' } : {}),
+        ...(opening && (d.delegated || []).includes('rounds') && f['assign-rounds'] && Number(f['assign-rounds']) !== d.rounds ? { rounds: Number(f['assign-rounds']) } : {}),
         text: requireValue('text', '내용을 입력하세요.'),
         ...(f.reply && !answer(d) ? { reply_to: f.reply } : {}),
         ...(!d.focus && f.target ? { target: f.target } : {}),
@@ -797,6 +886,8 @@ const discussion = (() => {
       toast(
         {
           create: '토론을 시작했습니다.',
+          pass: '이번 차례를 넘겼습니다. 다음 차례로 진행합니다.',
+          pass_set: '스스로 패스 허용을 바꿨습니다.',
           enable_chair: '피클 진행을 켰습니다. 현재 차례는 유지됩니다.',
           moderate: '피클의 진행 발언을 등록했습니다.',
           vote: '투표를 저장했습니다.',
@@ -865,6 +956,10 @@ const discussion = (() => {
          <p>현재 발언 순서와 기록은 그대로 유지됩니다. 이번 라운드가 끝나면 피클이 의견을 정리합니다. 진행 방식은 되돌릴 수 없습니다.</p>
          <div class="dt-line">${action('취소','close')}${op('진행 방식 변경 확인', 'confirm-enable_chair', 'check', 'primary', `data-id="${h(d.id)}" data-version="${h(d.version)}"`)}</div>`);
       return;
+    }
+    if (opName === 'pass' || opName === 'pass_set') {
+      passArgs = { target: btn.dataset.target, ...(opName === 'pass_set' ? { allowed: btn.dataset.allowed === 'yes' } : {}) };
+      return mutate(opName);
     }
     if (opName === 'stop' || opName === 'conclude') {
       if (opName === 'conclude') payload('conclude', d);

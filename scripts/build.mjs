@@ -1,15 +1,25 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
 const personal = fs.existsSync('ieum-install.json');
-const hosting = JSON.parse(fs.readFileSync('.openai/hosting.json', 'utf8'));
-assert.equal(hosting.d1, 'DB');
-assert.equal(hosting.r2, 'BUCKET');
-assert.ok(hosting.capabilities.includes('mcp'));
+// ChatGPT Sites builds carry .openai/hosting.json. Cloudflare builds use wrangler.toml instead.
+const sitesHosting = fs.existsSync('.openai/hosting.json');
+const hosting = sitesHosting ? JSON.parse(fs.readFileSync('.openai/hosting.json', 'utf8')) : null;
+if (hosting) {
+  assert.equal(hosting.d1, 'DB');
+  assert.equal(hosting.r2, 'BUCKET');
+  assert.ok(hosting.capabilities.includes('mcp'));
+} else {
+  const wrangler = fs.readFileSync('wrangler.toml', 'utf8');
+  assert.match(wrangler, /binding\s*=\s*"DB"/);
+  assert.match(wrangler, /binding\s*=\s*"(BUCKET|FILES)"/);
+}
 if (personal) {
   const config = JSON.parse(fs.readFileSync('ieum-install.json', 'utf8'));
-  assert.equal(config.project_id,hosting.project_id);
+  assert.equal(config.project_id,hosting?.project_id);
   assert.equal(config.kind,'ieum-personal/v1');
   assert.equal(new URL(config.origin).origin,config.origin);
   assert.ok(fs.readFileSync('worker/oauth.js','utf8').includes("'"+config.origin+"'"));
@@ -20,13 +30,12 @@ execFileSync('python3', ['scripts/materials.py'], { stdio: 'inherit' });
 const read = (p) => fs.readFileSync(p, 'utf8');
 const dir = 'dist/server';
 fs.mkdirSync(dir, { recursive: true });
-fs.mkdirSync('dist/.openai', { recursive: true });
 const prompts = JSON.parse(read('ui/prompts.json'));
 const guide = JSON.parse(read('shared/guide.json'));
 const { version } = JSON.parse(read('package.json'));
 const roleSkills = {};
 const skillZips = {};
-for (const role of ['pickle', 'duet', 'muse', 'dots']) {
+for (const role of ['pickle', 'duet', 'muse', 'dots', 'gemini']) {
   const name = 'ieum-' + role;
   const source = read('skills/' + name + '/SKILL.md');
   const parts = /^---\nname: ([\w-]+)\ndescription: (".*")\n---\n([\s\S]+)$/.exec(source.replaceAll('\r\n', '\n'));
@@ -42,6 +51,8 @@ for (const role of ['pickle', 'duet', 'muse', 'dots']) {
     updated_at: Date.parse(meta[1]) / 1000, automation: { job: meta[2], debate: meta[3] } };
   skillZips['/skills/' + name + '.zip'] = fs.readFileSync('downloads/' + name + '.zip').toString('base64');
 }
+if (fs.existsSync('downloads/ieum-install-cf.zip'))
+  skillZips['/skills/ieum-install-cf.zip'] = fs.readFileSync('downloads/ieum-install-cf.zip').toString('base64');
 const page = read('ui/index.html').replace(
   '<!-- page-description -->',
   '<meta name="description" content="' +
@@ -59,7 +70,23 @@ assert(
   claudeDocument.response_types.includes('code') &&
     ['authorization_code', 'refresh_token'].every((k) => claudeDocument.grant_types.includes(k)),
 );
-const classifier = ['classify','plan','compose','documents','notice','hangul','presentation','poster','debate'].map(name=>read('shared/'+name+'.js')).join('\n;\n') + '\n';
+// 역량표 단일 출처: 역할 특장·결과물 담당 순위·대체 결과. 서버와 화면이 같은 표를 씁니다.
+const capabilities = JSON.parse(read('shared/capabilities.json'));
+{
+  const roleKeys = ['pickle', 'duet', 'muse', 'dots', 'gemini'];
+  assert.deepEqual(Object.keys(capabilities.roles), roleKeys, 'capabilities.json roles');
+  for (const [kind, k] of Object.entries(capabilities.kinds)) {
+    assert.ok(k.label && k.chip && k.fallback && k.quality && Array.isArray(k.rank) && k.formats.length, 'capabilities.json kind ' + kind);
+    assert.ok(k.rank.every((r) => roleKeys.includes(r)) && (k.rank.length || roleKeys.includes(k.fallback_role)), 'capabilities.json rank ' + kind);
+    assert.ok(k.formats.every((f) => capabilities.upload.formats.includes(f)), 'capabilities.json formats ' + kind);
+    for (const role of roleKeys) assert.ok(['●', '◐', '○', '?'].includes(capabilities.roles[role].outputs[kind]?.level), 'capabilities.json ' + role + '.' + kind);
+  }
+  for (const role of roleKeys) {
+    const r = capabilities.roles[role];
+    assert.ok(r.name && r.app && r.duty && r.focus && r.strengths.length === 3 && Number.isFinite(Date.parse(r.checked)), 'capabilities.json role ' + role);
+  }
+}
+const classifier = 'const CAPABILITIES = ' + JSON.stringify(capabilities) + ';\n' + read('shared/capabilities.js') + '\n;\n' + ['classify','plan','compose','documents','notice','hangul','presentation','poster','debate'].map(name=>read('shared/'+name+'.js')).join('\n;\n') + '\n';
 const js =
   'const PERSONAL_INSTALL = '+JSON.stringify(personal)+';\n'+classifier +
   'const GUIDE = ' +
@@ -67,15 +94,68 @@ const js =
   ';\nconst PROMPTS = ' +
   JSON.stringify(prompts) +
   ';\n' +
-  '\n;\n'+['debate-files','debate-handoff','debate-report','debate','automation','autonomy','auto-download','live','connection-check','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
+  '\n;\n'+['debate-files','debate-handoff','debate-report','debate','automation','autonomy','auto-download','live','connection-check','security','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
   (fs.existsSync('ui/files.js') ? '\n;\n' + read('ui/files.js') : '');
 const assets = {
-  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/autonomy.css')+'\n'+read('ui/live.css')],
+  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/autonomy.css')+'\n'+read('ui/live.css')+'\n'+read('ui/security.css')],
   '/app.js': ['text/javascript', js],
   '/setup.md': ['text/markdown', read('skills/ieum/references/setup.md')],
 };
 for (const url of ['/', '/room', '/guide', '/agent', '/demo']) assets[url] = ['text/html', page];
-const result =
+// PC connector (ieum-connect) downloads: Cloudflare serves dist/public as static assets (wrangler.toml [assets]),
+// so only /downloads/* files live there and no app route is shadowed. Personal Sites installs ship no
+// executables, and Sites (IEUM_AUTH unset) serves no static files: /connect.ps1 then answers with a short
+// Korean error script instead of an installer.
+const publicDir = 'dist/public';
+fs.rmSync(publicDir, { recursive: true, force: true });
+fs.mkdirSync(publicDir + '/downloads', { recursive: true });
+const connectFiles = {};
+// /connect.ps1 runs `ieum-connect.exe setup --origin <origin>`, so only an exe that has the setup wizard is
+// published. An older build (no `setup`) would open a console that shows a clap error and closes at once.
+// `setup --help` only prints help; it runs with a throwaway profile so no real config or keyring is touched.
+function connectWizard(source) {
+  if (process.platform !== 'win32') return false;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ieum-connect-check-'));
+  try {
+    const r = spawnSync(path.resolve(source), ['setup', '--help'], {
+      encoding: 'utf8', timeout: 20000, windowsHide: true,
+      env: { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, HOME: home, USERPROFILE: home,
+        APPDATA: home, LOCALAPPDATA: home, TEMP: home, TMP: home },
+    });
+    return r.status === 0 && /--origin/.test(r.stdout || '');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+if (!personal) {
+  for (const name of ['ieum-connect.exe', 'ieum-connect-tray.exe']) {
+    const source = 'daemon/target/release/' + name;
+    if (!fs.existsSync(source)) continue;
+    if (name === 'ieum-connect.exe' && !connectWizard(source)) {
+      console.warn('Skipped ' + name + ': no `setup` wizard (rebuild daemon: cargo build --release)');
+      continue;
+    }
+    const bytes = fs.readFileSync(source);
+    // Workers static assets accept files up to 25 MiB.
+    if (bytes.length > 25 * 1024 * 1024) {
+      console.warn('Skipped ' + name + ': larger than 25 MiB');
+      continue;
+    }
+    fs.writeFileSync(publicDir + '/downloads/' + name, bytes);
+    connectFiles[name] = createHash('sha256').update(bytes).digest('hex');
+  }
+  // The tray is optional; the installer needs the main executable.
+  if (!connectFiles['ieum-connect.exe']) for (const name of Object.keys(connectFiles)) {
+    fs.rmSync(publicDir + '/downloads/' + name);
+    delete connectFiles[name];
+  }
+  if (connectFiles['ieum-connect.exe'])
+    fs.writeFileSync(publicDir + '/downloads/ieum-connect.sha256',
+      Object.entries(connectFiles).map(([name, sum]) => sum + '  ' + name + '\n').join(''));
+}
+const connectReady = !!connectFiles['ieum-connect.exe'];
+let result =
+  'const connectFiles=' + JSON.stringify(connectReady ? connectFiles : null) + ';\n' +
   'const installerZip=' + JSON.stringify(personal ? null : fs.readFileSync('downloads/ieum-install.zip').toString('base64')) + ';\n' +
   'const assets=' +
   JSON.stringify(assets) +
@@ -108,9 +188,37 @@ const result =
   ';\n' +
   read('worker/oauth.js') +
   '\n' +
-  read('worker/muse.js')+'\n'+read('worker/metrics.js')+'\n'+read('worker/claude-wake.js')+'\n'+read('worker/autonomy.js');
+  read('worker/muse.js')+'\n'+read('worker/metrics.js')+'\n'+read('worker/claude-wake.js')+'\n'+read('worker/autonomy.js')+'\n'+read('worker/access-auth.js')+'\n'+read('worker/d1-bucket.js')+'\n'+read('worker/passkey.js')+'\n'+read('worker/security.js')+'\n'+read('worker/lockdown.js')+'\n'+read('worker/login-page.js')+'\n'+read('worker/connect.js')+'\n'+read('worker/rest-v2.js')+'\n'+read('worker/dots-cloud.js')+'\n'+read('worker/plan.js')+'\n'+read('worker/deliverables.js')+'\n'+read('worker/devices.js')+'\n'+read('worker/autorun.js')+'\n'+read('worker/role-switch.js');
+// Cloudflare builds receive the deployed origin at build time, as install.py does for Sites installs.
+const upstream = 'https://ieum.example.invalid';
+const origin = process.env.IEUM_ORIGIN?.trim();
+if (origin) {
+  assert(!personal, 'IEUM_ORIGIN is for Cloudflare builds, not personal Sites installs.');
+  const parsed = new URL(origin);
+  assert(parsed.protocol === 'https:' && parsed.origin === origin && origin !== upstream, 'IEUM_ORIGIN must be an https origin without a path.');
+  result = result.replaceAll(upstream, origin);
+  assert(!result.includes(upstream));
+  // A Cloudflare room signs its owner in itself: the Sites login headers would be client-controlled.
+  // Refuse to build one whose wrangler.toml [vars] leaves IEUM_AUTH empty or set to sites.
+  const vars = /^\[vars\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(fs.readFileSync('wrangler.toml', 'utf8'))?.[1] || '';
+  const auth = /^\s*IEUM_AUTH\s*=\s*"([^"]*)"/m.exec(vars)?.[1];
+  assert(['passkey', 'access'].includes(auth),
+    'wrangler.toml [vars] IEUM_AUTH must be "passkey" or "access" for a Cloudflare build (found: ' + JSON.stringify(auth ?? null) + ').');
+  assert.equal(result.split('const cloudflareBuild = false; // cloudflare-build').length, 2);
+  result = result.replace('const cloudflareBuild = false; // cloudflare-build', 'const cloudflareBuild = true; // cloudflare-build');
+  // App access tokens live one hour; apps keep working by refreshing (refresh tokens: at most
+  // 90 days, 30 days without use). IEUM_ACCESS_SECONDS overrides the access token lifetime.
+  const seconds = Number(process.env.IEUM_ACCESS_SECONDS || 3600);
+  assert(Number.isInteger(seconds) && seconds >= 300, 'IEUM_ACCESS_SECONDS must be an integer >= 300.');
+  assert.equal(result.split('= 3600; // access-lifetime').length, 3);
+  result = result.replaceAll('= 3600; // access-lifetime', '= ' + seconds + '; // access-lifetime');
+}
 fs.writeFileSync(dir + '/index.js', result);
-fs.copyFileSync('.openai/hosting.json', 'dist/.openai/hosting.json');
+if (sitesHosting) {
+  fs.mkdirSync('dist/.openai', { recursive: true });
+  fs.copyFileSync('.openai/hosting.json', 'dist/.openai/hosting.json');
+}
 fs.cpSync('drizzle', 'dist/drizzle', { recursive: true });
 assert(typeof (await import('../dist/server/index.js')).default.fetch === 'function');
 console.log('Worker ' + Buffer.byteLength(result) + ' bytes');
+console.log(connectReady ? 'PC connector downloads: ' + Object.keys(connectFiles).join(', ') : 'PC connector downloads: none (connect.ps1 serves an error script)');

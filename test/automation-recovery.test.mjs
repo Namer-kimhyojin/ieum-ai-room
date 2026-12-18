@@ -141,7 +141,7 @@ test('점검 복구 · 대기열 복원 실패 후 안전하게 재조회하며 
 
 test('점검 복구 · 기존 실행 지침과 사용자 점검용 복구 문구를 분리한다', async (t) => {
   const { f, settings, overview } = await room(t);
-  for (const role of ['duet', 'pickle', 'muse']) await settings(15, true, role);
+  for (const role of ['duet', 'pickle', 'muse', 'gemini']) await settings(15, true, role);
   for (const a of (await overview()).agents) {
     assert.match(a.activity.health.prompt, /예약을 생성·변경하지/);
     assert.match(a.activity.health.prompt, /실제/);

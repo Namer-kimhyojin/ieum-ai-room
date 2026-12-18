@@ -75,7 +75,7 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
          'A similar owner Site already exists. Verify the existing installation first.');
     const check=await run(['python3',script,'preflight']);
     need(check.kind===kind&&check.title===title&&/^ieum-personal-[0-9a-f]{12}$/.test(check.slug),'Unexpected installation profile');
-    const description='['+kind+'] 피클·듀엣·뮤즈·닷츠를 연결하는 독립된 개인 협업실';
+    const description='['+kind+'] 피클·듀엣·뮤즈·닷츠·제미나이를 연결하는 독립된 개인 협업실';
     site=await call('create_site',{title,description,slug:check.slug,creation_intent:'user_requested'});
     need(site.id&&site.slug===check.slug,'Confirm the new owner Site before retrying');
     progress({stage:'registered',project_id:site.id,slug:site.slug});
@@ -117,7 +117,10 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
         const expected=['ieum_job','ieum_link','ieum_duet_oauth','ieum_muse_work',
           'ieum_monitor','ieum_file','ieum_upload','ieum_drive','ieum_project','ieum_revision','ieum_event','ieum_approval','ieum_artifact','ieum_project_check','ieum_step_read','ieum_debate','ieum_debate_file','ieum_checkin',
           'ieum_attention','ieum_live','ieum_comment','ieum_file_read','ieum_guidance','ieum_dots_subscription','ieum_dots_delivery','ieum_automation_window',
-          'ieum_progress','ieum_cycle','ieum_policy','ieum_auto_output','ieum_claude_wake','ieum_claude_delivery','ieum_rest_poll','ieum_rest_native'];
+          'ieum_progress','ieum_cycle','ieum_policy','ieum_auto_output','ieum_claude_wake','ieum_claude_delivery','ieum_rest_poll','ieum_rest_native',
+          'ieum_connect_client','ieum_connect_grant','ieum_dots_cloud','ieum_plan_request','ieum_connect_pair',
+          'ieum_connect_device','ieum_connect_command','ieum_connect_run','ieum_autorun','ieum_autorun_log',
+          'ieum_deliverable','ieum_deliverable_upload'];
         schema=db.selected_binding_name==='DB'&&expected.every(t=>db.tables.includes(t));
       }catch{/* Some accounts restrict database inspection. Report this separately. */}
     }

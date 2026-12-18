@@ -24,7 +24,7 @@ const debateFiles = (() => {
   const fileCaption = (file) => (file ? file.name + ' · ' + fileSize(file.size) : '선택한 파일 없음');
   function deliveries(d, file) {
     if (!isOwner() || file.drive_url) return '';
-    const via = { browser: '브라우저', mcp: 'MCP', oauth: 'OAuth', account: '계정 MCP' };
+    const via = { browser: '브라우저', mcp: 'MCP', oauth: 'OAuth', account: '앱 연결(/mcp)' };
     const kind = { text: '추출 텍스트', image: '이미지', file: '원본' };
     const read = file.read_args;
     const canAsk =
@@ -67,7 +67,7 @@ const debateFiles = (() => {
     return `<li class="library-item dbf-item">
       <div class="dbf-item-row">
         <div class="dbf-item-info">
-          <small>#${h(n)} · ${h(kind)} · ${h(meta)} · ${time(file.created_at)}</small>
+          <small>#${h(n)} · ${h(kind)} · ${h(meta)} · ${time(file.created_at)}${file.added_by ? ' · <b class="dbf-by">' + h(names[file.added_by] || file.added_by) + ' 등록</b>' : ''}</small>
           <h4>${h(file.name)}</h4>
         </div>
         <div class="dbf-item-primary">${primary}</div>

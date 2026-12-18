@@ -29,6 +29,20 @@ test('external OAuth discovery omits credentials and detects a private site logi
   assert.equal(await probe(async () => ({ type: 'opaqueredirect' }), site, path), 'redirect');
 });
 
+test('OAuth 연결 점검 대화상자는 없고 백그라운드 도달 확인만 남는다(막힘·이동일 때만 경고)', () => {
+  assert.doesNotMatch(source, /dialog\(|showConnectionCheck|api\('connectioncheck'/);
+  const reach = runInNewContext(source + '\n({ oauthReach, oauthReachWarning })', { URL, role: 'owner', state: { compose_workspace: 'w' } });
+  reach.oauthReach.key = 'owner/w';
+  reach.oauthReach.roles = { muse: 'blocked', duet: 'reachable' };
+  assert.equal(reach.oauthReachWarning('muse'), '사이트 로그인 화면이 외부 OAuth 요청을 막고 있습니다 · 공개 범위 확인 필요');
+  assert.equal(reach.oauthReachWarning('duet'), '');
+  reach.oauthReach.roles = { muse: 'error' };
+  assert.equal(reach.oauthReachWarning('muse'), '', '일시 오류는 경고하지 않음');
+  reach.oauthReach.key = 'owner/other';
+  reach.oauthReach.roles = { muse: 'blocked' };
+  assert.equal(reach.oauthReachWarning('muse'), '', '다른 협업실 결과는 쓰지 않음');
+});
+
 test('connection diagnostics reads only this owner’s grant and REST timing without saving activity', async (t) => {
   const f = fixture(t);
   const cookie = await f.browser('duet');

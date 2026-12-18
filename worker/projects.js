@@ -111,6 +111,13 @@ async function projectConnections(db, owner) {
     );
     bound[role].push(...grants.map((g) => g.request_hash));
   }
+  for (const g of await all(
+    db,
+    'SELECT role,request_hash FROM ieum_connect_grant WHERE owner=? AND issued IS NOT NULL AND (access_until>? OR refresh_hash IS NOT NULL) ORDER BY request_hash',
+    owner,
+    stamp(),
+  ))
+    if (roles.includes(g.role)) bound[g.role].push(g.request_hash);
   if (
     await first(
       db,

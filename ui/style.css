@@ -301,6 +301,10 @@ nav {
   color: #9a46c7;
   background: #f1e5ff;
 }
+.gemini {
+  color: #8a6a00;
+  background: #fff3c4;
+}
 .row {
   justify-content: space-between;
   gap: 8px;
@@ -3858,41 +3862,207 @@ header .bar nav:has([data-action='live']) .nav {
 }
 .role-skill .setup-notice p { margin: 4px 0 0; }
 
-.manage-automation code,
-.connection-check code {
+.manage-automation code {
   overflow-wrap: anywhere;
 }
 .manage-automation p {
   margin: 4px 0 0;
   color: var(--muted);
 }
-.connection-check {
-  display: grid;
-  gap: 12px;
+
+/* 피클 배정: 사용자 요청 사항, 배정 대기, 담당별 지시 */
+.plan-directive { margin: 8px 0; padding: 10px 12px; border-radius: 10px; background: var(--soft, #f4f3ff); line-height: 1.5; }
+.plan-queue { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line, #e4e4ee); border-radius: 12px; }
+.plan-queue h2 { font-size: 15px; margin: 0 0 8px; }
+.plan-item { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line, #e4e4ee); }
+.plan-item:first-of-type { border-top: 0; }
+.plan-item small { display: block; color: var(--muted, #667); margin-top: 2px; }
+.plan-item p { margin: 4px 0 0; }
+.task-fields label { display: block; margin: 8px 0; }
+.task-fields textarea { width: 100%; }
+.dt-assign { display: grid; gap: 8px; margin: 0 0 10px; }
+
+/* 연결 현황 ↔ 세부 설정: ① 이음 연결 → ② 자동 실행 → ③ 실제 처리 */
+.ops-summary { display: grid; gap: 10px; padding: 16px 18px; margin-bottom: 14px; }
+.ops-summary > div > b { font-size: 1.05rem; }
+.ops-summary p { margin: 2px 0 0; color: var(--muted); font-size: 0.9rem; }
+.ops-summary ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.ops-summary li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.ops-summary li > span { display: grid; flex: 1; min-width: 0; }
+.ops-summary li small { color: var(--muted); }
+.ops-summary li.done { border-color: #bfe6d6; background: #f3fbf7; }
+.ops-summary li.bad { border-color: #f2c4c4; background: #fff6f6; }
+.ops-summary-ok { color: #11735b !important; font-weight: 600; }
+.ops-steps { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 0; }
+.ops-step { position: relative; display: flex; gap: 10px; padding: 0 0 12px; }
+.ops-step:not(:last-child)::before { content: ''; position: absolute; left: 13px; top: 28px; bottom: 2px; width: 2px; background: var(--line); }
+.ops-step.done:not(:last-child)::before { background: #9fd8c2; }
+.ops-step-mark { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 0.85rem; background: #eef0f6; color: #5a6680; z-index: 1; }
+.ops-step-mark.done { background: #11735b; color: #fff; }
+.ops-step-mark.bad { background: #c0392b; color: #fff; }
+.ops-step-body { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.ops-step-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.ops-step-body small { color: var(--muted); }
+.ops-step-actions { display: flex; gap: 2px; margin-left: -8px; }
+.ops-step-actions button { padding: 4px 8px; font-size: 0.82rem; color: var(--primary); }
+.ops-step-actions .inline-link { padding: 4px 8px; font-size: 0.82rem; }
+.ops-steps.compact { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+.ops-steps.compact .ops-step { padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
+.ops-steps.compact .ops-step::before { display: none; }
+.ops-next { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--shade); }
+.ops-next p { margin: 0; }
+.ops-next small { color: var(--muted); }
+.ops-next.done { background: #f3fbf7; }
+.ops-next.bad { background: #fff6f6; }
+.ops-next button { justify-self: start; }
+.ops-step-num { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 0.78rem; vertical-align: 2px; }
+@media (max-width: 720px) { .ops-steps.compact { grid-template-columns: 1fr; } }
+.ops-summary li .avatar { flex: none; width: 34px; height: 34px; }
+.ops-agent .ops-next { align-self: start; align-content: start; }
+.ops-agent .ops-next > button { align-self: start; height: auto; min-height: 0; }
+.ops-choices { display: grid; gap: 10px; margin-top: 10px; }
+.ops-choice { border: 1px solid var(--line, #e3e5ee); border-radius: 12px; background: var(--panel, #fff); }
+.ops-choice.on { border-color: var(--good, #2f9e6b); }
+.ops-choice > summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; list-style: none; }
+.ops-choice > summary::-webkit-details-marker { display: none; }
+.ops-choice > summary > span:first-child { display: grid; gap: 2px; }
+.ops-choice > summary small { color: var(--muted, #6b7080); }
+.ops-choice[open] > summary { border-bottom: 1px solid var(--line, #e3e5ee); }
+.ops-choice > .ac-rest-role, .ops-choice > div, .ops-choice > article { margin: 12px 14px 14px; }
+.ops-connector-steps { display: grid; gap: 12px; padding-left: 20px; margin: 10px 0; }
+.ops-connector-steps li { line-height: 1.5; }
+.ops-connector-steps .ac-command { margin: 6px 0; font-size: 12px; }
+.ops-connector-steps code { font-size: 12px; }
+.ops-pair { align-items: end; gap: 8px; }
+.ops-pair input { width: 130px; font-family: ui-monospace, monospace; letter-spacing: 1px; text-transform: uppercase; }
+.ops-pc { display: grid; gap: 10px; margin-bottom: 16px; }
+.ops-pc h2 { margin: 0; font-size: 1.05rem; }
+.ops-pc > p { margin: 0; color: var(--muted, #6b7080); }
+.ops-pc-steps { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.ops-pc-steps > li { display: grid; gap: 6px; line-height: 1.5; }
+.ops-pc-steps > li > small { color: var(--muted, #6b7080); }
+.ops-pc-steps .ac-command { margin: 0; font-size: 13px; }
+.ops-pc-steps code { font-size: 12px; }
+.ops-pair-request { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--primary, #4f5bd5); border-radius: 12px; background: var(--panel, #fff); }
+.ops-pair-request p { margin: 0; }
+.ops-pair-request small { color: var(--muted, #6b7080); }
+.ops-pair-note { margin: 0; color: var(--muted, #6b7080); }
+.ops-pair-mcp { display: flex; align-items: center; gap: 8px; }
+.ops-pc-roles { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ops-pc-role { padding: 10px 12px; border: 1px solid var(--line, #e3e5ee); border-radius: 10px; }
+.ops-pc-role .avatar { width: 22px; height: 22px; vertical-align: middle; }
+.ops-pc-role small { color: var(--muted, #6b7080); }
+.ops-pc-manual { margin-top: 6px; }
+.ops-pc-manual > summary { cursor: pointer; color: var(--muted, #6b7080); font-size: 0.85rem; }
+.ops-pc-manual[open] { display: grid; gap: 6px; }
+.ops-pc-manual .ac-command { margin: 0; font-size: 12px; white-space: pre-wrap; }
+
+/* 소유자 계정 메뉴 · 본인 확인(재확인) 창 · 보안 배지 자리 */
+.owner-menu {
+  position: relative;
 }
-.connection-check > p,
-.connection-check article > * {
-  margin: 0;
+.owner-menu summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 6px 10px;
+  border-radius: 8px;
 }
-.connection-check article {
+.owner-menu summary::-webkit-details-marker {
+  display: none;
+}
+.owner-menu[open] summary {
+  background: #f2f4f8;
+}
+.owner-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
   display: grid;
-  gap: 8px;
-  padding: 14px;
+  min-width: 190px;
+  padding: 6px;
+  background: white;
   border: 1px solid var(--line);
   border-radius: 10px;
+  box-shadow: 0 12px 30px #16183e1f;
 }
-.connection-check dl > div {
-  display: grid;
-  grid-template-columns: minmax(110px, .7fr) minmax(0, 1.3fr);
+.owner-menu-list button {
+  justify-content: flex-start;
+  text-align: left;
+  width: 100%;
+}
+dialog.stepup {
+  width: min(420px, 96%);
+}
+dialog.stepup .actions {
+  display: flex;
+  justify-content: flex-end;
   gap: 8px;
-  padding: 4px 0;
 }
-.connection-check dt { color: var(--muted); }
-.connection-check dd { margin: 0; }
-.connection-check .connection-check-warn {
-  background: #fff4e7;
-  color: #7c371c;
-  padding: 12px;
-  border-radius: 10px;
+dialog.stepup .error {
+  margin-top: 10px;
+  color: #b42318;
+  font-size: 0.88rem;
 }
-.connection-check-copy { white-space: pre-wrap; overflow-wrap: anywhere; }
+.security-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  color: #9a3412;
+  background: #fff1e6;
+}
+.security-badge[hidden] {
+  display: none;
+}
+
+/* 브라우저 연결 승인: 비서 화면의 6자리 번호를 소유자가 직접 입력 */
+.pair-mark-field { display: grid; gap: 4px; font-size: .9rem; }
+.pair-mark-input { width: 9ch; font-family: ui-monospace, monospace; font-size: 1.1rem; letter-spacing: 2px; }
+.pair-box.pending small[id^="pair-mark-help"] { color: var(--muted, #6b7080); }
+/* 안내 페이지: 설치 두 가지 · PC 연결 도구(선택) · 보안 */
+.install-ways { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.install-ways > article { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--line, #e3e5ee); border-radius: 12px; background: var(--panel, #fff); }
+.install-ways h3 { margin: 0; }
+.install-ways ul, .guide-points { margin: 0; padding-left: 18px; line-height: 1.6; }
+.guide-order { margin: 0; padding-left: 20px; line-height: 1.7; }
+.guide-badge { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: .8rem; background: #eef6f1; color: #1f5c3f; }
+.guide-badge.optional { background: #f3f4f8; color: var(--muted, #6b7080); }
+.guide-version { color: var(--muted, #6b7080); font-size: .875rem; }
+
+/* 피클에게 맡기기 · 자료 등록 화면 다듬기 */
+#new .role-pick legend { display: flex; align-items: center; justify-content: space-between; width: 100%; font-weight: 700; padding-bottom: 8px; }
+#new .role-pick .choice { margin: 0 0 8px; padding: 10px 12px; border: 1px solid #e1e5ee; border-radius: 12px; background: #fff; transition: border-color .15s, background .15s; }
+#new .role-pick .choice:has(:checked) { border-color: #8f93ea; background: #f6f6ff; }
+#new .role-pick .choice:has(:disabled) { cursor: default; opacity: .8; }
+#new .role-text { display: grid; gap: 1px; min-width: 0; }
+#new .role-text b { font-weight: 700; }
+#new .role-text small { color: #5b6472; font-weight: 400; }
+#new .plan-options { display: grid; gap: 14px; }
+#new .plan-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#new .plan-fields label { margin: 0; font-weight: 600; font-size: .88rem; color: #373890; }
+#new .flow-setup select { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; border: 1px solid #d5dce7; border-radius: 9px; background: #fff; font-size: .9rem; font-weight: 400; color: #1d2433; }
+#new .lock-choice { align-items: flex-start; margin: 0; }
+#new .lock-choice input { margin-top: 3px; }
+#new .lock-choice span { display: grid; gap: 2px; }
+#new .lock-choice b { color: #373890; }
+#new .lock-choice small { color: #5b6472; font-weight: 400; }
+#new .form-note { margin: 16px 0 0; font-size: .9rem; color: #44536d; line-height: 1.55; }
+#new .form-note > b { display: block; color: #1d2433; margin-bottom: 4px; }
+#new .handoff-steps { margin: 0; padding-left: 20px; display: grid; gap: 2px; }
+#new .file-advice b { color: #1d2433; margin-right: 4px; }
+@media (max-width: 560px) { #new .plan-fields { grid-template-columns: 1fr; } }
+
+/* 새 업무 · 담당 배정 방식(기본 피클이 배정) */
+#new .assign-mode legend { font-weight: 700; padding-bottom: 8px; }
+#new .assign-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#new .assign-switch label { display: flex; align-items: flex-start; gap: 9px; margin: 0; padding: 11px 12px; border: 1px solid #e1e5ee; border-radius: 12px; background: #fff; cursor: pointer; }
+#new .assign-switch label:has(:checked) { border-color: #5b5fd6; background: #f3f3ff; box-shadow: 0 0 0 1px #5b5fd6 inset; }
+#new .assign-switch input { margin-top: 3px; accent-color: var(--primary); }
+#new .assign-switch span { display: grid; gap: 2px; }
+#new .assign-switch b { color: #1d2433; }
+#new .assign-switch small { color: #5b6472; font-weight: 400; font-size: .82rem; }
+#new .role-pick legend small { font-weight: 400; color: #5b6472; margin-left: 6px; }
+@media (max-width: 560px) { #new .assign-switch { grid-template-columns: 1fr; } }

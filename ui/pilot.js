@@ -1,6 +1,6 @@
 // This panel never starts tasks. Assess a local file without uploading it.
 const productionPilot = (() => {
-  const keys = ['pickle', 'duet', 'muse', 'dots'];
+  const keys = ['pickle', 'duet', 'muse', 'dots', 'gemini'];
   let inspected = null;
   let message = '',
     ids = '';

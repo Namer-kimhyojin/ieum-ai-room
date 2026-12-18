@@ -1,0 +1,327 @@
+//! 설치 창 (Windows): 화면 명령을 받아 뒤 스레드에서 설치하고 진행을 화면으로 보낸다.
+use super::SetupJob;
+use crate::clis::{self, cli_of_command, Cli};
+use crate::config::{self, Role};
+use crate::gui::bridge::{choices, UiCommand};
+use crate::gui::model::{fix_for, setup_rows};
+use crate::gui::window::{self, post_from_thread, GuiWindow};
+use crate::gui::SETUP_HTML;
+use crate::install::{self, Ask, ToolEnv, ToolStatus};
+use crate::secrets::KeyringStore;
+use crate::setup::{self, Io, SetupEnv, SetupEvent, SetupOptions};
+use crate::{lock, merge, pair, schedule};
+use serde_json::json;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, FindWindowW, GetMessageW, PostQuitMessage, SetForegroundWindow, ShowWindow, TranslateMessage,
+    MSG, SW_RESTORE,
+};
+
+const TITLE: &str = "이음 PC 연결 도구 · 설치";
+const SETUP_LOCK: &str = "ieum-connect-setup.lock";
+
+struct Ctx {
+    origin: String,
+    config_path: PathBuf,
+    custom: Option<PathBuf>,
+    roles: Vec<Role>,
+    cli: BTreeMap<Role, Cli>,
+    picked: Vec<Role>,
+    status: Arc<Mutex<Option<ToolStatus>>>,
+    job: Option<SetupJob>,
+    tool_busy: Arc<AtomicBool>,
+    closing: bool,
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// 트레이 exe가 곧 이 프로그램이므로, 트레이가 없으면 자기 자신을 평소 모드로 띄운다
+fn start_tray_now(exe: &Path, config_path: &Path, custom: Option<&Path>) -> Result<String, String> {
+    if lock::is_held(&config::sibling(config_path, crate::tray_lock_file())) {
+        return Ok("트레이가 이미 실행 중입니다 · 바뀐 설정은 몇 초 안에 자동 반영".into());
+    }
+    let mut cmd = std::process::Command::new(exe);
+    if let Some(c) = custom {
+        cmd.arg("--config").arg(c);
+    }
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| "트레이를 시작했습니다".to_string())
+        .map_err(|e| format!("트레이 시작 실패: {e}"))
+}
+
+fn send_rows(hwnd: isize, status: &ToolStatus, cli: &BTreeMap<Role, Cli>, picked: &[Role]) {
+    let picked: Vec<&str> = picked.iter().map(|r| r.as_str()).collect();
+    post_from_thread(hwnd, "rows", &json!({ "rows": setup_rows(status, cli), "picked": picked }));
+}
+
+fn busy(hwnd: isize, text: &str) {
+    post_from_thread(hwnd, "busy", &json!({ "text": text }));
+}
+
+/// 실행 도구를 다시 찾아 목록 보내기 (몇 초 걸릴 수 있어 뒤 스레드)
+fn detect(ctx: &Ctx, hwnd: isize) {
+    let (cache, cli, picked) = (ctx.status.clone(), ctx.cli.clone(), ctx.picked.clone());
+    std::thread::spawn(move || {
+        let st = install::status(&ToolEnv::from_process());
+        send_rows(hwnd, &st, &cli, &picked);
+        if let Ok(mut c) = cache.lock() {
+            *c = Some(st);
+        }
+    });
+}
+
+/// 실행 도구 설치·로그인 (콘솔 창에서 진행이 보이고, 끝나면 목록 갱신)
+fn tool_action(ctx: &Ctx, hwnd: isize, cli: Cli, login: bool) {
+    if ctx.tool_busy.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let (flag, cache, map, picked) = (ctx.tool_busy.clone(), ctx.status.clone(), ctx.cli.clone(), ctx.picked.clone());
+    busy(hwnd, &format!("{} {} 중… 열린 창의 안내를 따르세요", cli.product(), if login { "로그인" } else { "설치" }));
+    std::thread::spawn(move || {
+        let mut env = ToolEnv::from_process();
+        let (mut out, mut input) = (std::io::sink(), std::io::empty());
+        let mut ask = Ask { out: &mut out, input: &mut input, yes: true };
+        let result = if login {
+            match clis::detect_all(&env.path_dirs, &env.pathext).into_iter().find(|(c, _)| *c == cli) {
+                Some((_, d)) => {
+                    install::ensure_login(cli, &d, &env, &mut ask, true);
+                    String::new()
+                }
+                None => format!("{}가 설치되어 있지 않습니다", cli.product()),
+            }
+        } else {
+            match install::ensure_cli(cli, &mut env, &mut ask) {
+                install::InstallResult::Failed(m) => m,
+                _ => String::new(),
+            }
+        };
+        let st = install::status(&env);
+        send_rows(hwnd, &st, &map, &picked);
+        if let Ok(mut c) = cache.lock() {
+            *c = Some(st);
+        }
+        busy(hwnd, &result);
+        flag.store(false, Ordering::SeqCst);
+    });
+}
+
+/// 연결 시작 (확인 코드 받기부터 끝까지). 앞 작업이 있으면 취소하고 끝난 뒤 시작
+fn start_job(ctx: &mut Ctx, hwnd: isize) {
+    if ctx.roles.is_empty() {
+        return;
+    }
+    let opts = SetupOptions {
+        config_path: ctx.config_path.clone(),
+        origin: Some(ctx.origin.clone()),
+        roles: Some(ctx.roles.clone()),
+        yes: true,
+        skip_autostart: false,
+        cli: ctx.cli.clone(),
+    };
+    let custom = ctx.custom.clone();
+    let Ok(exe) = std::env::current_exe() else {
+        busy(hwnd, "실행 파일 위치를 알 수 없습니다");
+        return;
+    };
+    ctx.job = Some(SetupJob::spawn(ctx.job.take(), move |cancelled| {
+        let store = KeyringStore;
+        let open = |u: &str| crate::tray::open_url(u);
+        let autostart = || schedule::install_tray(&exe, custom.as_deref());
+        let start_tray = || start_tray_now(&exe, &opts.config_path, custom.as_deref());
+        let results: Mutex<Vec<(Role, bool, String)>> = Mutex::new(Vec::new());
+        let events = |e: SetupEvent| {
+            if let SetupEvent::Role { role, ok, detail } = &e {
+                if let Ok(mut r) = results.lock() {
+                    r.push((*role, *ok, detail.clone()));
+                }
+            }
+            post_from_thread(hwnd, "event", &e);
+        };
+        let mut env = SetupEnv::from_process(&store, &open, &autostart, &start_tray);
+        env.events = &events;
+        env.cancelled = cancelled;
+        let (mut out, mut input) = (std::io::sink(), std::io::empty());
+        let mut io = Io { out: &mut out, input: &mut input };
+        let r = setup::run_setup(&opts, &env, &mut io);
+        let fixes: BTreeMap<&str, _> = results
+            .lock()
+            .map(|v| {
+                v.iter()
+                    .filter(|(_, ok, _)| !ok)
+                    .map(|(role, _, d)| (role.as_str(), fix_for(d, opts.cli.get(role).copied())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        post_from_thread(hwnd, "results_fix", &json!({ "fix": fixes }));
+        if let Err(e) = r {
+            if ![pair::PAIR_CANCELLED, pair::PAIR_EXPIRED, pair::PAIR_TIMEOUT].contains(&e.as_str()) {
+                post_from_thread(hwnd, "failed", &json!({ "text": e }));
+            }
+        }
+    }));
+}
+
+fn on_cmd(ctx: &Rc<RefCell<Ctx>>, win: &Rc<Cell<Option<GuiWindow>>>, cmd: UiCommand) {
+    let Some(w) = win.get() else { return };
+    let hwnd = w.hwnd();
+    let Ok(mut c) = ctx.try_borrow_mut() else { return };
+    match cmd {
+        UiCommand::Ready | UiCommand::Detect => detect(&c, hwnd),
+        UiCommand::Choose { .. } => {
+            if let Ok((roles, map)) = choices(&cmd) {
+                let changed = map != c.cli;
+                c.roles = roles.clone();
+                c.picked = roles;
+                c.cli.extend(map);
+                if changed {
+                    if let Some(st) = c.status.lock().ok().and_then(|s| s.clone()) {
+                        send_rows(hwnd, &st, &c.cli, &c.picked);
+                    }
+                }
+            }
+        }
+        UiCommand::Start | UiCommand::NewCode | UiCommand::Reconnect => start_job(&mut c, hwnd),
+        UiCommand::Install { cli } => {
+            if let Some(t) = Cli::parse(&cli) {
+                tool_action(&c, hwnd, t, false);
+            }
+        }
+        UiCommand::Login { cli } => {
+            if let Some(t) = Cli::parse(&cli) {
+                tool_action(&c, hwnd, t, true);
+            }
+        }
+        UiCommand::OpenRoom => crate::tray::open_url(&format!("{}/room#operations", c.origin)),
+        UiCommand::Close => {
+            if !c.closing {
+                c.closing = true;
+                if let Some(j) = &c.job {
+                    j.cancel();
+                }
+                w.close();
+                // SAFETY: 이 스레드의 메시지 반복을 끝낸다.
+                unsafe { PostQuitMessage(0) };
+            }
+        }
+        _ => {}
+    }
+}
+
+/// 처음 화면에 보일 선택: 기존 설정의 역할·실행 도구
+fn existing_choices(config_path: &Path) -> (Vec<Role>, BTreeMap<Role, Cli>) {
+    let text = std::fs::read_to_string(config_path).unwrap_or_default();
+    let mut picked = Vec::new();
+    let mut map = BTreeMap::new();
+    for (role, enabled, cmd) in merge::read_roles(&text) {
+        if enabled {
+            picked.push(role);
+        }
+        if let Some(c) = cmd.as_deref().and_then(cli_of_command) {
+            map.insert(role, c);
+        }
+    }
+    (picked, map)
+}
+
+/// 창을 못 띄우면 콘솔 마법사로 대신한다
+fn console_fallback(origin: &str, custom: Option<&Path>) -> i32 {
+    let Some(exe) = std::env::current_exe().ok().map(|e| e.with_file_name("ieum-connect.exe")).filter(|p| p.is_file()) else {
+        return 1;
+    };
+    use std::os::windows::process::CommandExt;
+    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(["setup", "--origin", origin]);
+    if let Some(c) = custom {
+        cmd.arg("--config").arg(c);
+    }
+    match cmd.creation_flags(CREATE_NEW_CONSOLE).spawn() {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}
+
+/// 설치 창 실행. 종료 코드를 돌려준다.
+pub fn run_setup_window(origin: Option<String>, config_path: PathBuf, custom: bool) -> i32 {
+    window::set_dpi_aware();
+    let custom = custom.then(|| config_path.clone());
+    let origin = origin
+        .or_else(|| std::fs::read_to_string(&config_path).ok().and_then(|t| merge::read_origin(&t)))
+        .unwrap_or_else(|| config::DEFAULT_ORIGIN.to_string());
+    if let Some(d) = config_path.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    // 설치 창은 하나만: 이미 떠 있으면 앞으로 가져오고 끝냄
+    let _lock = match lock::acquire(&config::sibling(&config_path, SETUP_LOCK)) {
+        Ok(l) => l,
+        Err(_) => {
+            let t = wide(TITLE);
+            // SAFETY: 0으로 끝나는 문자열, 찾은 창만 앞으로
+            unsafe {
+                let h = FindWindowW(std::ptr::null(), t.as_ptr());
+                if !h.is_null() {
+                    ShowWindow(h, SW_RESTORE);
+                    SetForegroundWindow(h);
+                }
+            }
+            return 0;
+        }
+    };
+    let (picked, cli) = existing_choices(&config_path);
+    let ctx = Rc::new(RefCell::new(Ctx {
+        origin: origin.clone(),
+        config_path,
+        custom: custom.clone(),
+        roles: picked.clone(),
+        cli,
+        picked,
+        status: Arc::default(),
+        job: None,
+        tool_busy: Arc::default(),
+        closing: false,
+    }));
+    let win: Rc<Cell<Option<GuiWindow>>> = Rc::new(Cell::new(None));
+    let (c2, w2) = (ctx.clone(), win.clone());
+    match window::open(TITLE, SETUP_HTML, (640, 560), Box::new(move |cmd| on_cmd(&c2, &w2, cmd))) {
+        Ok(w) => win.set(Some(w)),
+        Err(_) => return console_fallback(&origin, custom.as_deref()),
+    }
+    // 화면이 'ready'를 보내기 전에 열렸을 수도 있어 한 번 더 찾기
+    if let Some(w) = win.get() {
+        if let Ok(c) = ctx.try_borrow() {
+            detect(&c, w.hwnd());
+        }
+    }
+    // SAFETY: 이 스레드 창들의 메시지 반복
+    unsafe {
+        let mut msg: MSG = std::mem::zeroed();
+        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    // 진행 중인 단계(설정 파일 쓰기 등)가 끝날 때까지 기다림
+    let job = ctx.borrow_mut().job.take();
+    if let Some(j) = job {
+        j.cancel();
+        j.join();
+    }
+    // 설치 명령이 트레이를 멈추고 교체했는데 중간에 닫았다면, 기존 설정으로 트레이를 다시 띄운다
+    let c = ctx.borrow();
+    if c.config_path.is_file() {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = start_tray_now(&exe, &c.config_path, c.custom.as_deref());
+        }
+    }
+    0
+}

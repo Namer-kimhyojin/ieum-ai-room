@@ -152,6 +152,7 @@ test('owner starts a room after consent, recovers a missing response and keeps a
   f.input('moderated', false);
   f.input('consent', true);
   f.input('include-muse', false);
+  f.input('include-gemini', false);
   await assert.rejects(f.click('create'), /동의/);
   f.input('consent', true);
   f.interrupted = true;
@@ -257,6 +258,7 @@ test('새 토론에서 피클이 시작하고 질문으로 동료 답변을 받�
   owner.input('title', '공동 검토');
   owner.input('goal', '공통 쟁점 정리');
   owner.input('include-dots', false);
+  owner.input('include-gemini', false);
   owner.input('rounds', '2');
   owner.input('consent', true);
   await owner.click('create');
@@ -342,7 +344,7 @@ test('토론 목록에서 피클의 중간 정리와 닷츠 지정 답변을 구
   assert.match(owner.modal(), /ieum_read_dots\(action/);
   assert.match(owner.modal(), /ieum_debate_dots/);
   assert.match(owner.modal(), /전용 MCP면 ieum_read\(action/);
-  assert.match(owner.modal(), /전용 MCP는 ieum_debate/);
+  assert.match(owner.modal(), /전용 키 연결은 ieum_debate/);
   assert.match(owner.modal(), /지정된 질문에 speak/);
 });
 
