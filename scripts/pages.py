@@ -13,13 +13,17 @@ ROOT = Path(__file__).resolve().parents[1]
 WWW = ROOT / 'website'
 OUT = ROOT / 'dist/pages'
 DOCS = {
-    'installation': ('개인 설치', '내 ChatGPT 계정에 협업실과 파일 저장소를 설치하세요.'),
+    'cloudflare': ('Cloudflare 설치', '내 Cloudflare 무료 계정에 협업실을 설치하세요. 추천 방식입니다.'),
+    'installation': ('ChatGPT Sites 설치', '내 ChatGPT 계정에 협업실과 파일 저장소를 설치하세요.'),
     'connections': ('AI별 연결', '앱별로 연결을 승인하고 설정 문구를 복사하세요.'),
     'user-guide': ('첫 업무 실습', '강연 안내문의 오류를 찾고 최종 보고까지 따라가 보세요.'),
     'troubleshooting': ('문제 해결', '로그인, 권한 승인, 업무 지연과 예약을 점검하세요.'),
     'architecture': ('아키텍처', '자료별 권한과 버전 관리, 담당자 사이의 업무 흐름을 살펴보세요.'),
     'development': ('개발과 운영', '빌드, 테스트, 패키지 생성과 배포 절차를 확인하세요.'),
+    'design-cloudflare-unified': ('설계안', 'Cloudflare 통합 구조와 보안 설계 초안을 살펴보세요.'),
 }
+# 문서에 쓸 수 있는 Workers 주소는 예시뿐이다. 실제 개인 주소가 들어가면 생성을 멈춘다.
+EXAMPLE_HOSTS = {'ieum.내계정.workers.dev', 'ieum.example.workers.dev'}
 REPO = 'https://github.com/Namer-kimhyojin/ieum-ai-room'
 files = {n:(WWW/n).read_bytes() for n in ('flow.svg','icon.svg','guide.css','guide.js')}
 files['.nojekyll'] = b''
@@ -65,7 +69,9 @@ page('index','사용 설명서','개인 협업실 설치부터 AI 연결, 공동
 assert {f.stem for f in (ROOT/'docs').glob('*.md')} == set(DOCS)
 for key,(title,desc) in DOCS.items():
     src = (ROOT/'docs'/f'{key}.md').read_text()
-    assert 'https://' not in src and 'http://' not in src, key
+    for host in re.findall(r'https?://([^/\s)`"\'<>]+)', src):
+        assert not re.search(r'chatgpt(?:-team)?\.site$', host), (key, host)
+        assert not host.endswith('workers.dev') or host in EXAMPLE_HOSTS, (key, host)
     html = subprocess.run(['pandoc','-f','gfm-raw_html','-t','html5','--no-highlight','--wrap=none'],
                           text=True,input=src,check=True,capture_output=True).stdout
     html = re.sub(r'href="([\w-]+)\.md(#[^"]*)?"', r'href="\1.html\2"', html)
@@ -100,7 +106,7 @@ for k,v in files.items():
         pages[k].feed(v.decode())
 for k,doc in pages.items():
     for link in doc.links:
-        if link==REPO:
+        if link==REPO or re.match(r'https?://', link):
             continue
         path,_,anchor=unquote(link).partition('#')
         assert (path or k) in files, (k,link)
