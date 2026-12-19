@@ -1214,7 +1214,7 @@ const automationCenter = (() => {
     duet: ['Claude MCP · OAuth 2.1', 'Claude에 이음 커넥터를 추가하고 듀엣 권한을 승인하세요.', 'Claude Code API 트리거', '이음 커넥터를 쓰는 루틴의 Fire URL과 전용 토큰을 등록하세요.'],
     muse: ['MCP · OAuth 2.1', '뮤즈 업무 커넥터에서 시험용과 구분해 업무 권한을 승인하세요.', 'REST API 폴링 · 5분', '세부 설정의 ‘설정 순서’대로 조회 인증을 정하고 메시지를 보낸 뒤 뮤즈 앱 예약을 확인하세요.'],
     dots: ['앱 연결(/mcp)', '이음 앱 연결(/mcp)에서 닷츠 도구를 확인하세요.', 'ChatGPT 예약 · 1시간', '세부 설정의 ‘설정 순서’대로 메시지를 보내 ChatGPT 예약(1시간)을 만드세요. 키는 필요 없습니다. 5분 처리가 필요하면 Cloudflare 클라우드 실행(선택)을 켜세요.'],
-    gemini: ['앱 연결(/mcp)', 'Gemini 맞춤 커넥터에서 이음 앱 연결(/mcp)을 승인하고 역할로 제미나이를 고르세요.', 'Gemini 앱 연결 · 직접 요청', '세부 설정의 ‘설정 순서’대로 메시지를 보내세요. 키는 필요 없습니다. 예약 작업은 지원하는 요금제에서만 선택으로 씁니다.'],
+    gemini: ['앱 연결(/mcp)', '웹 Gemini 설정 → 커넥터 → + 맞춤에 이음 주소(/mcp)를 넣고 OAuth로 승인한 뒤 역할로 제미나이를 고르세요. 클라이언트 ID는 비워 둡니다(자동 등록). 메뉴가 없으면 계정·지역 제한일 수 있으니 Gemini CLI를 쓰세요.', 'Gemini 앱 연결 · 직접 요청', '세부 설정의 ‘설정 순서’대로 메시지를 보내세요. 키는 필요 없습니다. 예약 작업은 지원하는 요금제에서만 선택으로 씁니다.'],
     grok: ['앱 연결(/mcp)', 'Grok 커넥터(맞춤)에서 이음 앱 연결(/mcp)을 승인하고 역할로 그록을 고르세요.', 'Grok 앱 연결 · 직접 요청', '세부 설정의 ‘설정 순서’대로 메시지를 보내세요. 키는 필요 없습니다. 맞춤 커넥터는 유료 요금제에서만 추가할 수 있습니다.'],
   };
   function accessPath(k,a) {
@@ -1278,7 +1278,7 @@ const automationCenter = (() => {
   }
   // ---- '조치 필요' 판정 하나로 카드 배지·카드 상태줄·띠·건수를 함께 만든다 ----
   // 예: 카드 ① '재승인 필요'(빨간 배지) → 띠에도 '듀엣 · 재승인 필요' 한 줄, 건수 1
-  const issueRank = { approval: 1, access: 2, token: 2, reach: 3, tracking: 4, policy: 5, autorun: 6, cycle: 6, pc: 8, recovery: 9, delay: 10, secondary: 11 };
+  const issueRank = { approval: 1, access: 2, token: 2, renew: 3, reach: 3, tracking: 4, policy: 5, autorun: 6, cycle: 6, pc: 8, recovery: 9, delay: 10, secondary: 11, idle: 12 };
   function secondaryIssue(a) {
     if (!a.monitor?.external_confirmed) return '';
     if (healthOf(a)) {
@@ -1340,6 +1340,7 @@ const automationCenter = (() => {
     // 꺼 둔 비서만 맡은 PC, 일시정지한 PC는 연락이 없어도 경고하지 않는다(PC 도구는 선택 사항).
     // 예) PTP-HYO가 닷츠만 맡았는데 닷츠를 끄고 PC 도구를 종료 → 경고 없음.
     const offRoles = state.role_off || [];
+    list.push(...connectionLife(offRoles));
     for (const d of snapshot && Array.isArray(devices) ? devices : [])
       if (snapshot.now - d.last_seen >= 900 && !d.paused && (d.roles || []).some((r) => !offRoles.includes(r)))
         site('pc', (d.host || '이름 없는 PC') + ' · 연락 없음 15분+', '최근 확인 ' + stamp(d.last_seen) + ' · PC가 켜져 있고 PC 연결 도구가 실행 중인지 확인하세요. 이 PC를 더 쓰지 않으면 PC 목록에서 지우세요.', 'pc-open');
@@ -1349,6 +1350,29 @@ const automationCenter = (() => {
     if (blocked) site('delay', '지연·진행 불가 ' + blocked + '건', '통합 업무 목록의 지연·중단 필터로 확인하세요.', 'activity', { filter: 'delay' });
     return list.map((x, i) => [x, i]).sort(([x, i], [y, j]) => (issueRank[x.kind] || 99) - (issueRank[y.kind] || 99) || i - j).map(([x]) => x);
   }
+  // 앱 연결 수명: 90일마다 재승인, 30일 미사용이면 자동으로 끊김. 미리 알려 준다.
+  // 예: '그록 · 앱 연결 5일 뒤 만료' → 고치기(① 이음 연결) · '뮤즈 · 뮤즈 업무 연결 24일 미사용' → 보안에서 끊기
+  function connectionLife(offRoles = []) {
+    const day = 86400, now = snapshot?.now || Math.floor(Date.now() / 1000), out = [];
+    const seen = new Set();
+    for (const a of operationRows()) {
+      const k = a.role;
+      if (!labels.includes(k) || offRoles.includes(k) || seen.has(k)) continue;
+      seen.add(k);
+      const c = state.agents?.find((x) => x.role === k) || a;
+      for (const [label, o] of [['앱 연결', c.app], ['Claude 연결', c.oauth], ['뮤즈 업무 연결', c.muse_oauth_work]]) {
+        if (!o?.authorized_at) continue;
+        const left = o.authorized_at + 90 * day - now, last = Math.max(o.last_tool_call || 0, o.last_refresh || 0, o.authorized_at);
+        if (left > 0 && left < 7 * day)
+          out.push({ k, kind: 'renew', title: label + ' ' + Math.ceil(left / day) + '일 뒤 만료',
+            note: '앱 연결은 90일마다 다시 승인해야 합니다. ' + (o.app || '앱') + '에서 이음 연결을 다시 승인하면 기간이 새로 시작됩니다.', op: 'access' });
+        else if (left > 0 && now - last >= 21 * day)
+          out.push({ k, kind: 'idle', title: label + ' ' + Math.floor((now - last) / day) + '일 미사용',
+            note: '30일 동안 쓰지 않으면 자동으로 끊깁니다. 계속 쓰려면 앱에서 한 번 호출하고, 안 쓰면 보안에서 끊으세요.', op: 'security' });
+      }
+    }
+    return out;
+  }
   const issueId = (x) => (x.k || 'site') + ':' + x.kind;
   function issueFix(x) {
     const who = x.k ? ` data-role="${x.k}"` : '';
@@ -1357,6 +1381,7 @@ const automationCenter = (() => {
     if (x.op === 'access' || x.op === 'tracking') return command('고치기', x.op, '', 'flat', label + who);
     if (x.op === 'way-server') return command('고치기', 'way', '', 'flat', label + ' data-way="server"');
     if (x.op === 'pc-open') return command('고치기', 'pc-open', '', 'flat', label);
+    if (x.op === 'security') return `<button type="button" class="flat" data-sec="open" ${label}>보안 열기</button>`;
     return command('고치기', 'go-activity', '', 'flat', label + (x.filter ? ` data-filter="${x.filter}"` : '') + (x.panel ? ` data-panel-open="${x.panel}"` : ''));
   }
   // 연결 탭 맨 위 '조치 필요 N건' 띠(옛 오류 점검 탭 대체). 0건이면 한 줄만.
@@ -1441,7 +1466,7 @@ const automationCenter = (() => {
     const fresh = list.map((x) => ({ k: x.k, app: panel(x.k)?.app }))
       .filter((x) => x.app?.authorized_at && !x.app.last_tool_call && now - x.app.authorized_at < 86400);
     if (!fresh.length) return '';
-    return `<p class="ops-fresh" role="status"><b>새 앱 연결</b> ${fresh.map((x) => `<span>${avatar(x.k)}${h(x.app.app || '앱')} → ${name(x.k)}</span>`).join('')}
+    return `<p class="ops-fresh" role="status"><b>새 앱 연결</b> ${fresh.map((x) => `<span>${avatar(x.k)}${h(x.app.app || '앱')} → ${name(x.k)} ${command('연결 시험', 'probe-access', '', 'flat', `data-role="${x.k}" aria-label="${name(x.k)} 연결 시험"`)}</span>`).join('')}
       <small>앱에서 “이음 업무 확인해줘”라고 보내면 ① 이음 연결이 ‘호출 확인’으로 바뀝니다. 모르는 연결이면 보안 → 연결 한눈에 보기에서 끊으세요.</small></p>`;
   }
   function opsSummary(list) {
@@ -2164,7 +2189,7 @@ const automationCenter = (() => {
       if(access&&r.ready&&!fresh){
         const prompt=k==='pickle'?'승인된 전용 브라우저에서 '+location.origin+'/agent 를 열어 피클 역할만 확인해 줘. 업무를 선택하거나 제출하지 마.':
           k==='dots'?'이음 앱 연결(/mcp)에서 ieum_setup({role:"dots"})만 호출해 줘. 업무 조회나 제출은 하지 마.':
-          (k==='muse'?'이음 뮤즈 업무':'이음 듀엣')+' 연결에서 ieum_status만 한 번 호출해 '+k+' 역할을 확인해 줘. 업무 조회나 제출은 하지 마.';
+          ({muse:'이음 뮤즈 업무',duet:'이음 듀엣'}[k]||'이음')+' 연결에서 ieum_status만 한 번 호출해 '+who+'('+k+') 역할을 확인해 줘. 업무 조회나 제출은 하지 마.';
         extra=`<div class="pr-send"><p><b>${h(who)}에게 보낼 문구</b>${r.renew?' · 다음 호출 때 연결 승인을 새로 받아야 합니다.':''}</p>
           <div class="prose" id="probe-text">${h(prompt)}</div>${action('문구 복사','clip','copy','primary','data-target="probe-text"')}</div>`;
       }

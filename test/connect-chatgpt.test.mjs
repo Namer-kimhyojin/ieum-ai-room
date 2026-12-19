@@ -269,4 +269,7 @@ test('그록 연결 전 과정 · Grok 주소로 등록 → 역할 없이 승인
   assert.ok(!status.body.result.isError, JSON.stringify(status.body.result).slice(0, 300));
   assert.match(JSON.stringify(status.body.result), /grok|그록/);
   assert.equal(sql.prepare("SELECT role FROM ieum_connect_grant WHERE issued IS NOT NULL").get().role, 'grok');
+  // 비서별 사용량: 5분 안의 연속 확인(ieum_status → ieum_next)은 한 번으로 센다.
+  await rpc(token, 'tools/call', { name: 'ieum_next', arguments: {} });
+  assert.deepEqual(sql.prepare("SELECT role,checks,ready,done FROM ieum_role_usage").all().map((r) => ({ ...r })), [{ role: 'grok', checks: 1, ready: 0, done: 0 }]);
 });

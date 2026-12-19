@@ -31,7 +31,7 @@ FILES = (
     'worker/duet-debate.js', 'worker/bridge.js', 'worker/claude-client.json', 'worker/oauth.js', 'worker/muse.js',
     'worker/metrics.js', 'worker/claude-wake.js', 'worker/autonomy.js', 'worker/access-auth.js',
     'worker/d1-bucket.js', 'worker/passkey.js', 'worker/security.js', 'worker/lockdown.js', 'worker/login-page.js', 'worker/connect.js', 'worker/rest-v2.js',
-    'worker/dots-cloud.js', 'worker/plan.js', 'worker/deliverables.js', 'worker/devices.js', 'worker/autorun.js', 'worker/role-switch.js',
+    'worker/dots-cloud.js', 'worker/plan.js', 'worker/deliverables.js', 'worker/devices.js', 'worker/autorun.js', 'worker/role-switch.js', 'worker/maintenance.js', 'worker/push.js', 'worker/usage.js', 'ui/push.js', 'ui/usage.js', 'ui/push-sw.js',
     # web page
     'ui/index.html', 'ui/prompts.json', 'ui/app.js', 'ui/compose.js', 'ui/pilot.js',
     'ui/assignment-check.js', 'ui/connection-check.js', 'ui/auto-download.js', 'ui/automation.js',
@@ -75,7 +75,9 @@ SKILL_FILES = ('SKILL.md', 'agents/openai.yaml', 'scripts/install.py', 'scripts/
 PRIVATE = re.compile(
     rb'https://[a-z0-9.-]+\.chatgpt(?:-team)?\.site|appgprj_[a-z0-9_-]{12,}|'
     rb'(?:ghp_|sk-|ieum_|irp_|ia_|imwa_)[a-z0-9]{36,}|BEGIN [^\n]*?PRIVATE KEY-----|'
-    rb'(?:GOCSPX-|ya29\.|1//)[a-zA-Z0-9._-]{16,}|\d{8,}-[a-z0-9_-]+\.apps\.googleusercontent\.com',
+    rb'(?:GOCSPX-|ya29\.|1//)[a-zA-Z0-9._-]{16,}|\d{8,}-[a-z0-9_-]+\.apps\.googleusercontent\.com|'
+    # A real Cloudflare room address (예: ieum.myname.workers.dev). Only the neutral examples may ship.
+    rb'\b(?!ieum\.example\.workers\.dev)[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*\.workers\.dev\b',
     re.I,
 )
 

@@ -25,6 +25,7 @@ const secEventNames = {
   passkey_delete: '패스키 삭제',
   stepup: '본인 확인(지문/PIN)',
   key_issue: 'MCP 키 발급',
+  connection_off: '연결 하나 끊기',
   rest_key_issue: 'REST 조회 키 발급',
   pair_request: '연결 요청',
   pair_approve: 'PC 연결 승인',
@@ -139,7 +140,9 @@ function secLogDetail(d) {
   if (d.type) out.push(secCommandNames[d.type] || d.type);
   if (d.role) out.push(secRoleNames[d.role] || d.role);
   if (Array.isArray(d.roles)) out.push(d.roles.map((r) => secRoleNames[r] || r).join('·'));
+  if (d.kind && secKindNames[d.kind]) out.push(secKindNames[d.kind]);
   if (d.app) out.push(d.app);
+  if (d.target) out.push('돌아갈 곳 ' + d.target);
   if (d.host) out.push(d.host + ' (PC가 밝힌 이름)');
   if (d.version) out.push('v' + d.version);
   if (d.device) out.push(d.device);

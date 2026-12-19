@@ -234,3 +234,27 @@ test('모두 끊기 · 본인 재확인 없이는 403, 잘못된 요청은 400',
   assert.equal(anon.status, 401);
   assert.equal(f.count('ieum_link'), 1);
 });
+
+test('연결 하나 끊기 · 앱 연결만 끊고 보안 기록에 역할·앱·돌아갈 곳을 남긴다', async (t) => {
+  const f = setup(t);
+  const { tokens } = await connectApp(f, 'dots');
+  assert.equal(await f.rpc('/mcp', tokens.access_token), 200);
+  await f.api('connectoff', { role: 'dots' });
+  assert.equal(await f.rpc('/mcp', tokens.access_token), 401);
+  const row = f.sql.prepare("SELECT detail FROM ieum_security_log WHERE event='connection_off'").get();
+  assert.deepEqual(JSON.parse(row.detail), { role: 'dots', kind: 'app', app: 'ChatGPT', target: 'chatgpt.com' });
+  await f.api('keyoff', { role: 'muse' });
+  assert.equal(f.count('ieum_security_log', "event='connection_off'"), 2);
+});
+
+test('데이터베이스 업데이트 감지 · 적용 기록에 없는 마이그레이션을 소유자에게만 알린다', async (t) => {
+  const f = setup(t);
+  // 시험용 DB에는 적용 기록 표가 없다: 판단하지 않는다.
+  const state = async (x) => (await x.send('/api/state', { signedIn: true })).json();
+  assert.deepEqual((await state(f)).db_pending, []);
+  const f2 = setup(t);
+  const names = fs.readdirSync('drizzle').filter((n) => /^\d{4}_.*\.sql$/.test(n)).sort();
+  f2.sql.exec('CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TEXT)');
+  for (const n of names.slice(0, -1)) f2.sql.prepare('INSERT INTO d1_migrations(name) VALUES(?)').run(n);
+  assert.deepEqual((await state(f2)).db_pending, [names.at(-1)]);
+});

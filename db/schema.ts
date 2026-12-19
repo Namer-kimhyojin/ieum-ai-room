@@ -527,3 +527,49 @@ export const ieumRoleSwitch = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.owner, t.role] })],
 );
+// 휴대폰 웹 알림(0045): 발신 키 · 기기별 구독 · 이미 알린 요청 · 마지막 알림 문구.
+export const pushKey = sqliteTable('ieum_push_key', {
+  id: integer('id').primaryKey(),
+  publicKey: text('public_key').notNull(),
+  privateJwk: text('private_jwk').notNull(),
+  created: integer('created').notNull(),
+});
+export const pushSub = sqliteTable(
+  'ieum_push_sub',
+  {
+    owner: text('owner').notNull(),
+    endpointHash: text('endpoint_hash').notNull(),
+    endpoint: text('endpoint').notNull(),
+    roles: text('roles').notNull(),
+    label: text('label'),
+    created: integer('created').notNull(),
+    lastOk: integer('last_ok'),
+    fails: integer('fails').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.endpointHash] })],
+);
+export const pushSent = sqliteTable(
+  'ieum_push_sent',
+  { owner: text('owner').notNull(), eventKey: text('event_key').notNull(), at: integer('at').notNull() },
+  (t) => [primaryKey({ columns: [t.owner, t.eventKey] })],
+);
+export const pushNote = sqliteTable('ieum_push_note', {
+  owner: text('owner').primaryKey(),
+  title: text('title'),
+  body: text('body'),
+  at: integer('at'),
+});
+// 비서별 사용량(0045): 일별 확인 실행 수 · 할 일이 있던 수 · 처리 수.
+export const roleUsage = sqliteTable(
+  'ieum_role_usage',
+  {
+    owner: text('owner').notNull(),
+    role: text('role').notNull(),
+    day: text('day').notNull(),
+    checks: integer('checks').notNull().default(0),
+    ready: integer('ready').notNull().default(0),
+    done: integer('done').notNull().default(0),
+    lastCheck: integer('last_check'),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.role, t.day] })],
+);

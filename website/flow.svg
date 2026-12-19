@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="504" height="352" viewBox="0 0 504 352" role="img" aria-labelledby="title desc" lang="ko">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="600" height="352" viewBox="0 0 600 352" role="img" aria-labelledby="title desc" lang="ko">
   <title id="title">이음 AI 협업실의 업무 흐름</title>
-  <desc id="desc">피클이 듀엣에 기획을, 뮤즈에 문안 작성을, 닷츠에 사실 검토를 맡깁니다. 각 비서의 결과가 피클에게 돌아오면 피클이 최종 보고를 작성합니다. 실선은 업무 배정, 점선은 결과 전달을 나타냅니다.</desc>
+  <desc id="desc">피클이 듀엣에 기획을, 뮤즈에 문안 작성을, 닷츠에 사실 검토를, 제미나이에 사례·자료 조사를, 그록에 실시간 반응 조사를 맡깁니다. 각 비서의 결과가 피클에게 돌아오면 피클이 최종 보고를 작성합니다. 실선은 업무 배정, 점선은 결과 전달을 나타냅니다.</desc>
   <defs>
     <linearGradient id="green" x1="0" y1="0" x2="1" y2="1">
       <stop stop-color="#177662"/>
@@ -10,9 +10,9 @@
       <feGaussianBlur stdDeviation="5"/>
     </filter>
     <g id="card">
-      <rect x="-71" y="7" width="142" height="131" rx="22" fill="#104a3e" opacity=".10" filter="url(#soft)"/>
-      <rect x="-72" y="3" width="144" height="132" rx="22" fill="#e2eee9"/>
-      <rect x="-72" width="144" height="132" rx="22" fill="#fff" stroke="#c9e0d8" stroke-width="1.4"/>
+      <rect x="-53" y="7" width="106" height="131" rx="22" fill="#104a3e" opacity=".10" filter="url(#soft)"/>
+      <rect x="-54" y="3" width="108" height="132" rx="22" fill="#e2eee9"/>
+      <rect x="-54" width="108" height="132" rx="22" fill="#fff" stroke="#c9e0d8" stroke-width="1.4"/>
     </g>
     <g id="down" fill="none" stroke="#126654" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M-5 -6 0 0 5 -6"/>
@@ -25,43 +25,49 @@
 
   <!-- 업무 배정과 결과 전달 -->
   <g fill="none" stroke="#126654" stroke-linecap="round" stroke-width="2.3">
-    <path d="M178 106C178 150 68 136 68 191M237 106V191M296 106C296 161 406 147 406 191"/>
-    <path d="M98 198C98 153 208 168 208 113M267 198V113M436 198C436 141 326 157 326 113" stroke-dasharray="3.5 6" opacity=".87"/>
+    <path d="M222 106C222 152 51 146 51 191 M258 106C258 152 169 146 169 191 M294 106C294 152 287 146 287 191 M330 106C330 152 405 146 405 191 M366 106C366 152 523 146 523 191"/>
+    <path d="M77 198C77 152 238 160 238 113 M195 198C195 152 274 160 274 113 M313 198C313 152 310 160 310 113 M431 198C431 152 346 160 346 113 M549 198C549 152 382 160 382 113" stroke-dasharray="3.5 6" opacity=".87"/>
   </g>
-  <use xlink:href="#down" x="68" y="191"/>
-  <use xlink:href="#down" x="237" y="191"/>
-  <use xlink:href="#down" x="406" y="191"/>
-  <use xlink:href="#down" transform="translate(208 113) rotate(180)"/>
-  <use xlink:href="#down" transform="translate(267 113) rotate(180)"/>
-  <use xlink:href="#down" transform="translate(326 113) rotate(180)"/>
+  <use xlink:href="#down" x="51" y="191"/>
+  <use xlink:href="#down" transform="translate(238 113) rotate(180)"/>
+  <use xlink:href="#down" x="169" y="191"/>
+  <use xlink:href="#down" transform="translate(274 113) rotate(180)"/>
+  <use xlink:href="#down" x="287" y="191"/>
+  <use xlink:href="#down" transform="translate(310 113) rotate(180)"/>
+  <use xlink:href="#down" x="405" y="191"/>
+  <use xlink:href="#down" transform="translate(346 113) rotate(180)"/>
+  <use xlink:href="#down" x="523" y="191"/>
+  <use xlink:href="#down" transform="translate(382 113) rotate(180)"/>
 
   <!-- 피클 -->
-  <rect x="148" y="25" width="208" height="89" rx="24" fill="#126654" opacity=".18" filter="url(#soft)"/>
-  <rect x="147" y="18" width="210" height="88" rx="24" fill="url(#green)"/>
-  <circle cx="190" cy="62" r="26" fill="#dcf9a5"/>
-  <g transform="translate(190 62)" fill="none" stroke="#105744" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="196" y="25" width="208" height="89" rx="24" fill="#126654" opacity=".18" filter="url(#soft)"/>
+  <rect x="195" y="18" width="210" height="88" rx="24" fill="url(#green)"/>
+  <circle cx="238" cy="62" r="26" fill="#dcf9a5"/>
+  <g transform="translate(238 62)" fill="none" stroke="#105744" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
     <circle r="14"/>
     <path d="M0 -17V-13M0 13V17M-17 0H-13M13 0H17"/>
     <path d="M8 -8 3 3 -8 8 -3 -3Z"/>
     <path d="M-3 -3 8 -8 3 3Z" fill="#105744"/>
   </g>
   <g font-family="'Noto Sans CJK KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
-    <text x="231" y="60" font-size="23" font-weight="700" fill="#fff">피클</text>
-    <text x="231" y="82" font-size="15" font-weight="500" fill="#dcf7ef">배정 · 최종 보고</text>
+    <text x="279" y="60" font-size="23" font-weight="700" fill="#fff">피클</text>
+    <text x="279" y="82" font-size="15" font-weight="500" fill="#dcf7ef">배정 · 최종 보고</text>
   </g>
-  <use xlink:href="#port" x="178" y="106"/>
-  <use xlink:href="#port" x="237" y="106"/>
-  <use xlink:href="#port" x="296" y="106"/>
-  <use xlink:href="#spark" x="106" y="60" fill="#92d7bb"/>
-  <circle cx="121" cy="44" r="3" fill="#deefa9"/>
-  <use xlink:href="#spark" transform="translate(400 77) scale(.85)" fill="#c2b4ea"/>
-  <use xlink:href="#spark" transform="translate(415 60) scale(.56)" fill="#f7d569"/>
+  <use xlink:href="#port" x="222" y="106"/>
+  <use xlink:href="#port" x="258" y="106"/>
+  <use xlink:href="#port" x="294" y="106"/>
+  <use xlink:href="#port" x="330" y="106"/>
+  <use xlink:href="#port" x="366" y="106"/>
+  <use xlink:href="#spark" x="154" y="60" fill="#92d7bb"/>
+  <circle cx="169" cy="44" r="3" fill="#deefa9"/>
+  <use xlink:href="#spark" transform="translate(448 77) scale(.85)" fill="#c2b4ea"/>
+  <use xlink:href="#spark" transform="translate(463 60) scale(.56)" fill="#f7d569"/>
 
   <!-- 역할별 작업 -->
   <g transform="translate(0 198)" font-family="'Noto Sans CJK KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif" text-anchor="middle">
-    <g transform="translate(83)">
+    <g transform="translate(64)">
       <use xlink:href="#card"/>
-      <use xlink:href="#port" x="15"/>
+      <use xlink:href="#port" x="-13"/>
       <circle cy="40" r="25" fill="#cef4e4"/>
       <g transform="translate(0 40)" fill="none" stroke="#116051" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
         <rect x="-12" y="-11" width="24" height="24" rx="4"/>
@@ -69,12 +75,12 @@
         <path d="m3 7 3 3 8 -9" stroke="#cef4e4" stroke-width="6"/>
         <path d="m3 7 3 3 8 -9"/>
       </g>
-      <text y="92" font-size="22" font-weight="700" fill="#153d34">듀엣</text>
-      <text y="115" font-size="16" font-weight="500" fill="#4c6861">기획과 준비</text>
+      <text y="92" font-size="20" font-weight="700" fill="#153d34">듀엣</text>
+      <text y="114" font-size="14" font-weight="500" fill="#4c6861">기획과 준비</text>
     </g>
-    <g transform="translate(252)">
+    <g transform="translate(182)">
       <use xlink:href="#card"/>
-      <use xlink:href="#port" x="15"/>
+      <use xlink:href="#port" x="-13"/>
       <circle cy="40" r="25" fill="#ffefb4"/>
       <g transform="translate(0 40)" fill="none" stroke="#725313" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
         <path d="M-11 10 -7 -3 5 -10 11 -4 4 8Z"/>
@@ -82,20 +88,42 @@
         <circle cx="-1.5" cy="1.5" r="2.2"/>
         <path d="M-6 13H12"/>
       </g>
-      <text y="92" font-size="22" font-weight="700" fill="#153d34">뮤즈</text>
-      <text y="115" font-size="16" font-weight="500" fill="#4c6861">문안 작성</text>
+      <text y="92" font-size="20" font-weight="700" fill="#153d34">뮤즈</text>
+      <text y="114" font-size="14" font-weight="500" fill="#4c6861">문안 작성</text>
     </g>
-    <g transform="translate(421)">
+    <g transform="translate(300)">
       <use xlink:href="#card"/>
-      <use xlink:href="#port" x="15"/>
+      <use xlink:href="#port" x="-13"/>
       <circle cy="40" r="25" fill="#eae3ff"/>
-      <g transform="translate(0 40)" fill="none" stroke="#54477f" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round">
+      <g transform="translate(0 40)" fill="none" stroke="#54477f" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
         <circle cx="-3" cy="-3" r="10.5"/>
         <path d="M5 5 13 13" stroke-width="3.4"/>
         <path d="m-8 -3 3.5 3.5 6 -7"/>
       </g>
-      <text y="92" font-size="22" font-weight="700" fill="#153d34">닷츠</text>
-      <text y="115" font-size="16" font-weight="500" fill="#4c6861">사실 검토</text>
+      <text y="92" font-size="20" font-weight="700" fill="#153d34">닷츠</text>
+      <text y="114" font-size="14" font-weight="500" fill="#4c6861">사실 검토</text>
+    </g>
+    <g transform="translate(418)">
+      <use xlink:href="#card"/>
+      <use xlink:href="#port" x="-13"/>
+      <circle cy="40" r="25" fill="#dde9ff"/>
+      <g transform="translate(0 40)" fill="none" stroke="#2b4f8e" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M0 -14C1 -6 6 -1 14 0 6 1 1 6 0 14-1 6-6 1-14 0-6-1-1-6 0-14Z"/>
+        <path d="M9 -13V-7M6 -10H12"/>
+      </g>
+      <text y="92" font-size="20" font-weight="700" fill="#153d34">제미나이</text>
+      <text y="114" font-size="14" font-weight="500" fill="#4c6861">사례·자료 조사</text>
+    </g>
+    <g transform="translate(536)">
+      <use xlink:href="#card"/>
+      <use xlink:href="#port" x="-13"/>
+      <circle cy="40" r="25" fill="#ebebeb"/>
+      <g transform="translate(0 40)" fill="none" stroke="#2f2f2f" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M-12 -9H12V6H-2L-8 12V6H-12Z"/>
+        <path d="M-7 -1H-3L-1 -5 2 3 4 -1H7"/>
+      </g>
+      <text y="92" font-size="20" font-weight="700" fill="#153d34">그록</text>
+      <text y="114" font-size="14" font-weight="500" fill="#4c6861">실시간 반응</text>
     </g>
   </g>
 </svg>

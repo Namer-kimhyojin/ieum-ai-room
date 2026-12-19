@@ -22,3 +22,74 @@ test('그록 · 업무를 받아 결과를 내고, 여섯 명 토론에 참여�
   assert.deepEqual(out.dropped, { jobs: 1, debates: 1 });
   assert.match(await f.denied('/role-api/state', undefined, grok, 403), /그록은 사용자가 꺼 두었습니다/);
 });
+
+test('휴대폰 알림 · 구독한 비서의 새 요청만 한 번 알리고, 서명(VAPID)을 붙이며, 문구는 pushpeek로 준다', async (t) => {
+  const f = fixture(t);
+  const sent = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).startsWith('https://fcm.googleapis.com/')) {
+      sent.push({ url: String(url), auth: init.headers.Authorization });
+      return new Response(null, { status: 201 });
+    }
+    return real(url, init);
+  };
+  t.after(() => { globalThis.fetch = real; });
+  const key = await f.api('/api/push', { action: 'key' });
+  assert.match(key.public_key, /^[A-Za-z0-9_-]{87}$/);
+  assert.deepEqual(key.default_roles, ['pickle', 'muse', 'gemini', 'grok']);
+  // 알려진 푸시 서비스 주소만 받는다.
+  assert.match(await f.denied('/api/push', { action: 'subscribe', endpoint: 'https://evil.example/push', roles: ['grok'] }, undefined, 400), /알림 주소/);
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/abc123';
+  await f.api('/api/push', { action: 'subscribe', endpoint, roles: ['grok'] });
+  // 자동 실행으로 보낸 업무가 '새 요청'이 된다(손으로 만든 업무는 각 앱의 예약 확인이 가져간다).
+  const auto = async (title, roles) => {
+    const job = await f.api('/api/jobs', { request_id: crypto.randomUUID(), title, source: '원문', roles });
+    await f.api('/api/dispatch', { id: job.id, confirm: true });
+  };
+  await auto('듀엣만', ['duet']);
+  assert.equal(sent.length, 0, '구독하지 않은 비서의 요청은 알리지 않는다');
+  await auto('반응 조사', ['grok']);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].auth, /^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]{87}$/);
+  await auto('듀엣만 2', ['duet']);
+  assert.equal(sent.length, 1, '이미 알린 그록 요청은 다시 알리지 않는다');
+  const note = await f.api('/api/pushpeek', {});
+  assert.match(note.title, /새 요청 1건/);
+  assert.match(note.body, /그록 1건/);
+  await f.api('/api/push', { action: 'unsubscribe', endpoint });
+  assert.equal((await f.api('/api/push', { action: 'list' })).subs.length, 0);
+});
+
+test('비서별 사용량 · 5분 안 연속 확인은 한 번, 할 일 유무와 처리 수를 세고 권장 조치를 준다', async (t) => {
+  const f = fixture(t);
+  const grok = await f.browser('grok');
+  await f.api('/role-api/state', undefined, grok);
+  let u = (await f.api('/api/usage', {})).roles;
+  assert.deepEqual(u.map((r) => r.role), ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok']);
+  const g0 = u.find((r) => r.role === 'grok');
+  assert.equal(g0.daily.length, 7);
+  // 오래 확인이 없던 그록에 할 일이 생기면 경고한다.
+  const job = await f.api('/api/jobs', { request_id: crypto.randomUUID(), title: '반응', source: '원문', roles: ['grok'] });
+  await f.api('/api/dispatch', { id: job.id, confirm: true });
+  u = (await f.api('/api/usage', {})).roles;
+  const g = u.find((r) => r.role === 'grok');
+  assert.equal(g.waiting, 1);
+  if (!g.checks) assert.match(g.advice.text, /확인이 없습니다/);
+  // 하루 100회 확인 중 3회만 할 일이 있었다면 간격을 늘리라고 권한다.
+  const owner = f.sql.prepare('SELECT owner FROM ieum_job LIMIT 1').get().owner;
+  f.sql.prepare('DELETE FROM ieum_role_usage').run();
+  const day = new Date((Math.floor(Date.now() / 1000) + 9 * 3600) * 1000).toISOString().slice(0, 10);
+  f.sql.prepare("INSERT INTO ieum_role_usage(owner,role,day,checks,ready,done,last_check) VALUES(?,'grok',?,100,3,0,1)").run(owner, day);
+  f.sql.prepare("INSERT INTO ieum_role_usage(owner,role,day,checks,ready,done,last_check) VALUES(?,'muse',?,0,0,2,null)").run(owner, day);
+  u = (await f.api('/api/usage', {})).roles;
+  const busy = u.find((r) => r.role === 'grok');
+  assert.equal(busy.checks, 100);
+  assert.equal(busy.daily[6], 100);
+  assert.equal(busy.idle, 0.97);
+  assert.equal(busy.advice.level, 'tip');
+  assert.match(busy.advice.text, /1시간 이상/);
+  assert.equal(u.find((r) => r.role === 'muse').done, 2);
+  // 소유자만 본다.
+  await f.denied('/role-api/usage', {}, grok);
+});

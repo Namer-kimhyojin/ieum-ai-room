@@ -391,6 +391,8 @@ async function runAutonomy(env, owner, via) {
         queue.filter((e) => e.role === 'duet'),
       ),
     );
+  // 휴대폰 웹 알림: 구독한 비서의 새 요청만, 한 번씩.
+  routes.push(deliverPush(env, owner, queue));
   for (const r of await Promise.allSettled(routes)) if (r.status === 'rejected') stats.failed++;
   if (
     ['manual', 'scheduled'].includes(via) ||

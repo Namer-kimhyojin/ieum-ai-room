@@ -123,6 +123,7 @@ async function restRead(db, req, role, scheduled) {
   if (await roleIsOff(db, owner, role)) return json({ error: roleOffMessage(role), role_off: true }, 403);
   const signal = await restSignals(db, owner, role, scheduled);
   const { checked_at: now, ready } = signal;
+  await usageCheck(db, owner, role, ready);
   // Use the live credential in the final conditional update to catch a key
   // replacement/revocation while projecting the events.
   const recorded = scheduled
@@ -203,6 +204,7 @@ async function restSignals(db, owner, role, scheduled) {
 async function restNative(db, owner, role, scheduled, condition, bindings) {
   const signal = await restSignals(db, owner, role, scheduled);
   const { checked_at: at, ready } = signal;
+  await usageCheck(db, owner, role, ready);
   const recorded = await first(
     db,
     `INSERT INTO ieum_rest_native(owner,role,last_test,last_poll,polls,last_ready)

@@ -619,7 +619,7 @@ async function route(db, req, agent, path, data, env) {
     if (agent && output.skill) await recordGuidance(db,user);
     return reply({
     ...output,
-    ...(!agent ? { compose_workspace: workspace, auth: authMode } : {}),
+    ...(!agent ? { compose_workspace: workspace, auth: authMode, db_pending: await pendingMigrations(db) } : {}),
     compose_writable: env.IEUM_COMPOSE_DISABLED !== '1',
     extensions: env.IEUM_EXTENSIONS_DISABLED !== '1',
     });
@@ -670,6 +670,7 @@ async function route(db, req, agent, path, data, env) {
   if (path === 'key' || path === 'keyoff') {
     const out = await manageKey(db, owner, path, data);
     if (path === 'key') await securityLog(db, owner, 'key_issue', req, { role: data.role });
+    else await securityLog(db, owner, 'connection_off', req, { role: data.role, kind: 'mcp' });
     return out;
   }
   if (path === 'connections') return json({ agents: await connections(db, owner), skills: roleSkills });
@@ -712,21 +713,32 @@ async function route(db, req, agent, path, data, env) {
   if (path === 'museworkoff') {
     ensure(data.role === 'muse');
     await run(db, 'DELETE FROM ieum_muse_work WHERE owner=?', owner);
+    await securityLog(db, owner, 'connection_off', req, { role: 'muse', kind: 'muse_work' });
     return json({ ok: true });
   }
   if (path === 'museoauthoff') {
     ensure(data.role === 'muse');
     await run(db, 'DELETE FROM ieum_muse_trial WHERE owner=?', owner);
+    await securityLog(db, owner, 'connection_off', req, { role: 'muse', kind: 'muse_trial' });
     return json({ ok: true });
   }
+  if (path === 'push') return json(await pushAction(db, owner, data));
+  if (path === 'usage') return json(await usageReport(db, owner));
+  if (path === 'pushpeek') return json(await pushPeek(db, owner));
   if (path === 'connectoff') {
     ensure(roles.includes(data.role));
+    const gone = await first(db, `SELECT max(coalesce(c.name,'')) AS app, max(g.redirect_uri) AS back FROM ieum_connect_grant g
+      LEFT JOIN ieum_connect_client c ON c.client_id=g.client_id WHERE g.owner=? AND g.role=? AND g.issued IS NOT NULL`, owner, data.role);
     await run(db, 'DELETE FROM ieum_connect_grant WHERE owner=? AND role=?', owner, data.role);
+    let back = '';
+    try { back = gone?.back ? new URL(gone.back).host : ''; } catch { back = ''; }
+    await securityLog(db, owner, 'connection_off', req, { role: data.role, kind: 'app', app: gone?.app || '', target: back });
     return json({ ok: true });
   }
   if (path === 'oauthoff') {
     ensure(data.role === 'duet');
     await run(db, 'DELETE FROM ieum_duet_oauth WHERE owner=?', owner);
+    await securityLog(db, owner, 'connection_off', req, { role: 'duet', kind: 'oauth' });
     return json({ ok: true });
   }
   if (path === 'browseroff') {
@@ -739,6 +751,7 @@ async function route(db, req, agent, path, data, env) {
       owner,
       data.role,
     );
+    await securityLog(db, owner, 'connection_off', req, { role: data.role, kind: 'browser' });
     return json({ ok: true });
   }
   if (path === 'invite' || path === 'revoke') {
@@ -989,12 +1002,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.13.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.14.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.13.0',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.14.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1003,11 +1016,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 연결·자동 실행 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.13.0',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.14.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.13.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.14.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -1217,6 +1230,7 @@ async function mcp(db, req, r, env) {
         const name=r.params?.name,args=r.params?.arguments??{};
         let out=await invoke(db, req, name, args, env);
         const current=viewer(req);
+        await usageNote(db,current.owner,name?.endsWith('_dots')?'dots':current.role,name,args);
         if(liveMutation(name,args)) env.liveOwner=current.owner;
         if(name==='ieum_checkin_dots')env.retryOwner=current.owner;
         if(name?.endsWith('_dots'))out=await withGuidance(db,{...current,role:'dots',channel:'ChatGPT'},name,args,out);

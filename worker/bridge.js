@@ -206,6 +206,7 @@ async function nextFor(db, user, requestedId) {
 }
 async function invokeRole(db, user, name, args, env) {
   const out = await roleOperation(db, user, name, args, env);
+  await usageNote(db, user.owner, user.role, name, args);
   if(liveMutation(name,args))env.liveOwner=user.owner;
   if (
     (name === 'ieum_checkin' && !isLegacyPickleBrowser(user)) ||
@@ -299,7 +300,7 @@ function toolsFor(user) {
 async function callRoleTool(db, req, user, name, args, env) {
   const out =
     user.connect && user.role === 'dots' && dotsAccountOnly(name)
-      ? await dotsAccountInvoke(db, req, user, name, args, env)
+      ? await dotsAccountInvoke(db, req, user, name, args, env).then(async (o) => (await usageNote(db, user.owner, 'dots', name, args), o))
       : await invokeRole(db, user, name, args, env);
   try {
     await touchBridge(db, req);

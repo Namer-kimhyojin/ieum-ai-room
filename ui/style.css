@@ -4087,3 +4087,23 @@ header .bar .account { flex-wrap: nowrap; white-space: nowrap; min-width: 0; }
   header .bar .account > b { display: none; }
   .security-badge .sec-badge-open { max-width: 130px; }
 }
+
+/* 데이터베이스 업데이트 필요 안내 */
+.db-pending { display: grid; gap: 6px; margin: 16px 0 0; padding: 14px 16px; border-radius: 12px; background: #fff4e5; border: 1px solid #f3c98b; color: #6b3d00; line-height: 1.6; }
+.db-pending code { justify-self: start; padding: 6px 10px; border-radius: 8px; background: #fff; border: 1px solid #f0d3a8; font-size: .9rem; overflow-wrap: anywhere; }
+.db-pending small { color: #7a5320; }
+/* 처리 순서: 끌어서 옮기거나 ↑↓ 버튼으로 정한다. 선택하지 않은 비서는 흐리게. */
+.order-pick { display:grid; gap:6px; margin:10px 0; }
+.order-label { font-weight:700; }
+.order-list { display:flex; flex-wrap:wrap; gap:6px; margin:0; padding:0; list-style:none; counter-reset:order; }
+.order-item { counter-increment:order; display:inline-flex; align-items:center; gap:6px; padding:5px 6px 5px 8px; border:1px solid var(--line, #dfe3ea); border-radius:999px; background:var(--panel, #fff); cursor:grab; user-select:none; }
+.order-item::before { content:counter(order); min-width:1.2em; font-size:.8rem; font-weight:700; color:var(--muted, #6b7080); text-align:center; }
+.order-item.dragging { opacity:.45; }
+.order-item.off { opacity:.4; }
+.order-item.off b { text-decoration:line-through; }
+.order-grip { color:var(--muted, #9aa0ad); font-size:.8rem; letter-spacing:-2px; }
+.order-move { display:inline-flex; gap:2px; }
+.order-move .icon { min-width:26px; min-height:26px; padding:0 4px; border-radius:999px; }
+.order-item:first-child [data-order-move="-1"], .order-item:last-child [data-order-move="1"] { visibility:hidden; }
+.order-foot { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.order-state { color:var(--muted, #6b7080); }

@@ -1116,3 +1116,31 @@ button.ac-item {
 .ops-summary .ops-fresh { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:10px 0 0; padding:10px 12px; border-radius:10px; background:#eef8f3; color:#14513f; }
 .ops-summary .ops-fresh span { display:inline-flex; align-items:center; gap:5px; font-weight:600; }
 .ops-summary .ops-fresh small { flex-basis:100%; color:#2f5d4e; }
+
+/* 휴대폰 알림 설정 창 */
+.push-panel { display:grid; gap:12px; }
+.push-panel p { margin:0; line-height:1.6; }
+.push-note { color:var(--muted, #6b7080); font-size:.9rem; }
+.push-warn { padding:10px 12px; border-radius:10px; background:#fff4e5; color:#6b3d00; }
+.push-roles { display:flex; flex-wrap:wrap; gap:8px 14px; margin:0; padding:10px 12px; border:1px solid var(--line, #e0e5ed); border-radius:10px; }
+.push-roles legend { padding:0 4px; font-weight:700; }
+.push-role { display:inline-flex; align-items:center; gap:6px; margin:0; }
+.push-panel .actions { display:flex; flex-wrap:wrap; gap:8px; }
+.push-status { font-weight:600; }
+
+/* 비서별 사용량 창 */
+.usage-panel { display:grid; gap:12px; }
+.usage-note { margin:0; color:var(--muted, #6b7080); font-size:.9rem; line-height:1.6; }
+.usage-table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+.usage-table th, .usage-table td { padding:7px 8px; text-align:left; border-bottom:1px solid var(--line, #e6e9ef); white-space:nowrap; }
+.usage-table thead th { font-size:.85rem; color:var(--muted, #6b7080); }
+.usage-table tbody th { display:flex; align-items:center; gap:6px; }
+.usage-table .usage-advice td { padding-top:0; white-space:normal; font-size:.88rem; color:var(--muted, #6b7080); }
+.usage-table tr:not(.usage-advice) td, .usage-table tr:not(.usage-advice) th { border-bottom:0; }
+.usage-advice.usage-tip td { color:#7a4b00; }
+.usage-advice.usage-warn td { color:#a3221b; font-weight:600; }
+.usage-bars { display:inline-flex; align-items:flex-end; gap:2px; height:22px; margin-right:6px; vertical-align:middle; }
+.usage-bars i { display:block; width:5px; border-radius:2px 2px 0 0; background:var(--accent, #3b6fd8); opacity:.75; }
+.usage-scroll { overflow-x:auto; }
+.usage-bars i.l0 { height:2px; opacity:.3; } .usage-bars i.l1 { height:6px; } .usage-bars i.l2 { height:10px; }
+.usage-bars i.l3 { height:14px; } .usage-bars i.l4 { height:18px; } .usage-bars i.l5 { height:22px; }

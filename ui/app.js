@@ -891,6 +891,7 @@ function render() {
       : action('', 'leave', 'leave', 'icon', 'aria-label="로그아웃" title="로그아웃"')) +
     '</div></div></header>' +
     '<main class="wrap">' +
+    dbPendingBanner() +
     (mode === 'operations'
       ? operations()
       : mode === 'automation'
@@ -1504,6 +1505,15 @@ function accountSignal(a) {
   if (log.last_submit) pieces.push('제출 성공 · ' + time(log.last_submit));
   return pieces.join('<br>');
 }
+// 데이터베이스 업데이트가 빠졌을 때(새 버전을 배포했지만 마이그레이션 미적용) 소유자에게만 적용 명령을 보여 준다.
+// 예: 0044_grok_role.sql 미적용 → 그록 결과 저장이 실패하므로 맨 위에 띄운다.
+function dbPendingBanner() {
+  const list = isOwner() && Array.isArray(state?.db_pending) ? state.db_pending : [];
+  if (!list.length) return '';
+  return '<section class="db-pending" role="alert"><b>데이터베이스 업데이트 필요</b> · 이 버전에 맞는 구조 변경 ' + list.length +
+    '개가 아직 적용되지 않았습니다. 그대로 두면 일부 저장이 실패합니다.<code>npx wrangler d1 migrations apply ieum --remote</code>' +
+    '<small>적용할 항목: ' + list.map((n) => h(n.replace(/\.sql$/, ''))).join(', ') + ' · 적용 후 10분 안에 이 안내가 사라집니다. 업무·파일은 그대로 유지됩니다.</small></section>';
+}
 function hasPath(a) {
   return !!(
     a?.connected ||
@@ -1880,7 +1890,7 @@ function operations() {
     <div class="ac-between ops-header">
       <div><h1>협업 운영</h1><p>${isOwner() ? '이음 연결은 업무·토론 접근 권한을, 자동 실행은 새 참여 요청을 확인하는 방식을 보여 줍니다.' : '배정된 업무와 토론 차례를 확인합니다.'}</p></div>
       ${isOwner() ? `<div class="ac-line ops-policy-line"><small id="ops-policy">${h(operationPolicyText())}</small>
-        ${action('운영 설정', 'opssettings', 'pulse', 'light')}</div>` : ''}
+        <button type="button" class="light" data-usage="open">비서별 사용량</button><button type="button" class="light" data-push="open">휴대폰 알림</button>${action('운영 설정', 'opssettings', 'pulse', 'light')}</div>` : ''}
     </div>
     <p id="ops-approvals" class="check-notice" role="status" ${approvals ? '' : 'hidden'}>${approvalText(approvals)}</p>
      ${isOwner() ? operationNavigation(section) : ''}
@@ -2047,7 +2057,10 @@ function refreshAssignment(form = $('#new')) {
   const sequential = form.elements.workflow.checked;
   const selected = [...form.querySelectorAll('[name="roles"]:checked')].map((el) => el.value);
   $('#flow-options').hidden = !sequential;
-  $('#flow-options input').disabled = !sequential;
+  $('#flow-options [name="delay_minutes"]').disabled = !sequential;
+  // 순서 칩: 선택하지 않은 비서는 흐리게(순서에는 남지만 처리하지 않음).
+  for (const li of form.querySelectorAll('.order-pick[data-order-name="order"] .order-item'))
+    li.classList.toggle('off', !selected.includes(li.dataset.orderRole));
   $('#ordinary-note').hidden = sequential;
   $('#flow-preview').textContent = selected.length
     ? [...(orderPick(form.elements.order?.value, selected) || selected), 'pickle'].map((k) => names[k]).join(' → ')
@@ -2073,11 +2086,64 @@ function recommendAssignment(f = $('#new'), live = false) {
   if (!live) error('');
   refreshAssignment(f);
 }
-// 순차 처리 순서: 담당 전원의 모든 순서를 고를 수 있고, 선택한 담당만 남긴다.
-// 담당 순서 후보: 비서 전원의 순열(5명이면 120가지). 예) ['duet','muse','dots','gemini','grok'].
-const orderChoices = (function permute(list) { return list.length <= 1 ? [list] : list.flatMap((k, i) => permute(list.filter((_, j) => j !== i)).map((rest) => [k, ...rest])); })(workers);
-function orderOptions(first) {
-  return `<option value="">${first}</option>` + orderChoices.map((o) => `<option value="${o.join(',')}">${o.map((k) => names[k]).join(' → ')}</option>`).join('');
+// 순차 처리 순서: 비서 칩을 끌거나 ↑↓로 옮겨 정한다. 값은 숨은 칸(name)에 'duet,grok,dots,...'로 담기고,
+// 비어 있으면 기본 순서(또는 '피클이 결정')다. 선택한 담당만 남긴다(orderPick). 예) 그록을 맨 앞으로 → 'grok,duet,muse,dots,gemini'
+function orderPicker(name, label, defaultLabel) {
+  return `<div class="order-pick" data-order-name="${name}"><span class="order-label">${label}</span>
+    <ol class="order-list" aria-label="${label} · 끌어서 옮기거나 화살표 버튼을 누르세요">${workers.map((k) => `<li class="order-item" draggable="true" data-order-role="${k}">
+      <span class="order-grip" aria-hidden="true">⋮⋮</span>${avatar(k)}<b>${names[k]}</b>
+      <span class="order-move"><button type="button" class="icon" data-order-move="-1" aria-label="${names[k]} 앞으로">↑</button><button type="button" class="icon" data-order-move="1" aria-label="${names[k]} 뒤로">↓</button></span></li>`).join('')}</ol>
+    <div class="order-foot"><small class="order-state">${defaultLabel}</small><button type="button" class="flat" data-order-reset>${name === 'plan_order' ? '피클이 결정' : '기본 순서로'}</button></div>
+    <input type="hidden" name="${name}" value=""></div>`;
+}
+function orderSync(box, changed = true) {
+  const input = box.querySelector('input[type="hidden"]');
+  const list = [...box.querySelectorAll('.order-item')].map((li) => li.dataset.orderRole);
+  if (changed) input.value = list.join(',');
+  box.querySelector('.order-state').textContent = input.value ? '지정한 순서 · ' + list.filter((k) => !box.querySelector(`[data-order-role="${k}"]`).classList.contains('off')).map((k) => names[k]).join(' → ') : (input.name === 'plan_order' ? '피클이 결정' : '기본 순서');
+  if (box.closest('form')) refreshAssignment(box.closest('form'));
+}
+let orderDragging = null;
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('click', (e) => {
+    const move = e.target.closest?.('[data-order-move]'), reset = e.target.closest?.('[data-order-reset]');
+    if (!move && !reset) return;
+    e.preventDefault();
+    const box = (move || reset).closest('.order-pick');
+    if (reset) {
+      const ol = box.querySelector('.order-list');
+      for (const k of workers) ol.append(ol.querySelector(`[data-order-role="${k}"]`));
+      box.querySelector('input[type="hidden"]').value = '';
+      return orderSync(box, false);
+    }
+    const li = move.closest('.order-item'), step = Number(move.dataset.orderMove);
+    const other = step < 0 ? li.previousElementSibling : li.nextElementSibling;
+    if (!other) return;
+    step < 0 ? other.before(li) : other.after(li);
+    orderSync(box);
+    li.querySelector(`[data-order-move="${step}"]`)?.focus();
+  });
+  document.addEventListener('dragstart', (e) => {
+    const li = e.target.closest?.('.order-item');
+    if (!li) return;
+    orderDragging = li;
+    li.classList.add('dragging');
+    e.dataTransfer?.setData('text/plain', li.dataset.orderRole);
+  });
+  document.addEventListener('dragover', (e) => {
+    const over = e.target.closest?.('.order-item');
+    if (!orderDragging || !over || over === orderDragging || over.parentNode !== orderDragging.parentNode) return;
+    e.preventDefault();
+    const r = over.getBoundingClientRect();
+    (e.clientY - r.top) / r.height < 0.5 ? over.before(orderDragging) : over.after(orderDragging);
+  });
+  document.addEventListener('dragend', () => {
+    if (!orderDragging) return;
+    orderDragging.classList.remove('dragging');
+    const box = orderDragging.closest('.order-pick');
+    orderDragging = null;
+    if (box) orderSync(box);
+  });
 }
 function orderPick(value, roles) {
   return value ? value.split(',').filter((k) => roles.includes(k)) : null;
@@ -2091,7 +2157,7 @@ function flowSetup(handoff) {
       <b>순차 협업</b><small>담당 순서에 따라 한 단계씩</small></label>
     <div id="flow-options" hidden>
       <b id="flow-preview" aria-live="polite"></b>
-      <label>처리 순서<select name="order">${orderOptions(role === 'pickle' ? '기본 (듀엣 → 뮤즈 → 닷츠 → 제미나이 → 그록) · 업무에 맞게 바꾸세요' : '기본 (듀엣 → 뮤즈 → 닷츠 → 제미나이 → 그록)')}</select></label>
+      ${orderPicker('order', '처리 순서', role === 'pickle' ? '기본 순서 · 업무에 맞게 바꾸세요' : '기본 순서')}
       <p>각 담당은 차례가 오면 원문과 앞 단계에서 공유한 검토 자료를 받습니다. 뮤즈는 수정본도 직접 게시합니다.</p>
       <label class="delay-field">단계별 지연 기준<input name="delay_minutes" type="number" min="5" max="10080" step="1" value="120" required disabled>분</label>
       <small>5~10,080분 사이로 정하세요. 지연 표시용이며 앱 예약은 바뀌지 않습니다.</small><p>${modeNote}</p>
@@ -2101,7 +2167,7 @@ function planOptions() {
   return `<section class="flow-setup plan-options"><div class="plan-fields">
       <label>진행 방식<select name="plan_workflow">
         <option value="">피클이 결정</option><option value="parallel">동시에 · 각자 검토</option><option value="sequential">차례대로 · 한 명씩 이어서</option></select></label>
-      <label id="plan-order-field">차례대로일 때 순서<select name="plan_order">${orderOptions('피클이 결정')}</select></label></div>
+      <div id="plan-order-field">${orderPicker('plan_order', '차례대로일 때 순서', '피클이 결정')}</div></div>
     <label class="choice lock-choice"><input type="checkbox" name="roles_locked" value="yes"><span><b>선택한 담당만 쓰기</b>
       <small>끄면 피클이 위 후보 중에서 업무에 맞는 담당을 고릅니다.</small></span></label></section>`;
 }
@@ -2153,7 +2219,7 @@ function createDialog(handoff = false, plan = null) {
       (DEMO ? '' : '<small id="recommend-note" role="status">' + (plan ? (plan.roles_locked ? '사용자가 담당을 고정했습니다.' : '후보 중에서 업무에 맞는 담당을 고르세요.') : auto ? '입력하면 추천한 담당이 선택됩니다. 직접 선택해도 됩니다.' : '') + '</small>' +
         (handoff ? planOptions()
           : plan?.workflow ? '<p class="plan-directive">진행 방식: ' + (plan.workflow === 'sequential' ? '순차' : '병렬') + ' (사용자 지정)' +
-            (plan.workflow === 'sequential' ? (plan.order ? ' · 순서 ' + plan.order.map((k) => names[k]).join(' → ') + ' (사용자 지정)</p>' : '</p><label>처리 순서<select name="order">' + orderOptions('기본 (듀엣 → 뮤즈 → 닷츠 → 제미나이) · 업무에 맞게 바꾸세요') + '</select></label>') : '</p>')
+            (plan.workflow === 'sequential' ? (plan.order ? ' · 순서 ' + plan.order.map((k) => names[k]).join(' → ') + ' (사용자 지정)</p>' : '</p>' + orderPicker('order', '처리 순서', '기본 순서 · 업무에 맞게 바꾸세요')) : '</p>')
           : flowSetup(handoff)) +
         (role === 'pickle' ? taskFields(candidates, plan) : '')) +
       '<div id="ordinary-note" class="form-note">' +
