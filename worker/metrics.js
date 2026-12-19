@@ -143,7 +143,7 @@ async function autoMetrics(db, owner) {
       'SELECT role,interval_minutes,configured_at,external_confirmed FROM ieum_monitor WHERE owner=?',
       owner,
     ),
-    all(db, 'SELECT role,kind,scheduled,at FROM ieum_checkin WHERE owner=? ORDER BY at DESC,id DESC', owner),
+    memoAll(db, 'SELECT role,kind,scheduled,at FROM ieum_checkin WHERE owner=? ORDER BY at DESC,id DESC', owner),
     all(
       db,
       'SELECT role,configured_at,interval_minutes,slot,evidence,at FROM ieum_automation_window WHERE owner=?',

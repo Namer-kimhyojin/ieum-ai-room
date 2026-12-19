@@ -146,7 +146,7 @@ async function automationOverview(env, user) {
   if (user.role !== 'owner') throw permission();
   const [agents, rows, queue, evidence, recovery, rest, duet, policy, dots, progress, cycle] = await Promise.all([
     connections(db, user.owner),
-    all(
+    memoAll(
       db,
       'SELECT role,at,kind,via,scheduled,ready,revision FROM ieum_checkin WHERE owner=? ORDER BY at DESC,id DESC',
       user.owner,

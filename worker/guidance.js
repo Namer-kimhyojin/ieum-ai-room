@@ -159,7 +159,7 @@ const previousGuidanceVersions = {
 async function guidanceOverview(db, owner) {
   let records = [];
   try {
-    records = await all(
+    records = await memoAll(
       db,
       `SELECT role,via,revision,sent_at FROM (
         SELECT role,via,revision,sent_at,row_number() OVER (

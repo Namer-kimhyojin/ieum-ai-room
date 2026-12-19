@@ -30,8 +30,35 @@ const head = {
 };
 const json = (obj, status = 200, headers = {}) =>
   Response.json(obj, { status, headers: { ...head, ...headers } });
-const q = (db, sql, ...params) => db.prepare(sql).bind(...params);
+// SELECT가 아닌 문장(쓰기)이 준비될 때마다 세대를 올린다. 기억해 둔 무거운 읽기는 세대가 바뀌면 버린다.
+let dbWrites = 0;
+const q = (db, sql, ...params) => {
+  if (!/^\s*select\b/i.test(sql)) dbWrites++;
+  return db.prepare(sql).bind(...params);
+};
 const all = async (...args) => (await q(...args).all()).results;
+// 무료 DB 하루 읽기 한도 보호: 같은 격리 실행 안에서 무거운 읽기 결과를 잠시(기본 30초) 재사용한다.
+// 예: 운영 화면 한 번 새로고침에 같은 통계를 3곳에서 부르면 DB는 한 번만 읽는다.
+// 이 격리에서 쓰기가 일어나면 바로 무효가 되고, 다른 격리의 쓰기는 최대 30초 늦게 보인다.
+const memoBox = new WeakMap();
+async function memo(db, key, load, ms = 30000) {
+  if (!db || typeof db !== 'object') return load();
+  let box = memoBox.get(db);
+  if (!box) memoBox.set(db, (box = new Map()));
+  const hit = box.get(key),
+    now = Date.now();
+  if (hit && hit.gen === dbWrites && now - hit.at < ms) return structuredClone(await hit.value);
+  const entry = { gen: dbWrites, at: now, value: load() };
+  box.set(key, entry);
+  if (box.size > 200) box.delete(box.keys().next().value);
+  try {
+    return structuredClone(await entry.value);
+  } catch (e) {
+    if (box.get(key) === entry) box.delete(key);
+    throw e;
+  }
+}
+const memoAll = (db, sql, ...params) => memo(db, sql + '\u0000' + JSON.stringify(params), () => all(db, sql, ...params));
 const first = (...args) => q(...args).first();
 const run = (...args) => q(...args).run();
 const permission = () => new Issue(403, '이 역할로는 처리할 수 없습니다.');

@@ -193,7 +193,7 @@ async function deviceAction(db, owner, path, data, req) {
     ensure(!Object.keys(data).length, 400, '요청 형식을 확인하세요.');
     const [rows, runs, pending] = await Promise.all([
       all(db, 'SELECT * FROM ieum_connect_device WHERE owner=? ORDER BY last_seen DESC', owner),
-      all(db, `SELECT device,role,at,outcome,seconds FROM (SELECT device,role,at,outcome,seconds,
+      memoAll(db, `SELECT device,role,at,outcome,seconds FROM (SELECT device,role,at,outcome,seconds,
         row_number() OVER (PARTITION BY device ORDER BY at DESC,id DESC) AS n FROM ieum_connect_run WHERE owner=?)
         WHERE n<=10 ORDER BY at DESC`, owner),
       all(db, `SELECT id,device,type,roles,created FROM ieum_connect_command WHERE owner=? AND ${deviceOpen}

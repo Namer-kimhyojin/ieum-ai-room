@@ -430,7 +430,8 @@ test('Unrecognized HTTP 200 is inconclusive until a matching Duet check-in, neve
   run("UPDATE ieum_attention SET seen=? WHERE role='duet'",dt.at+301);
   assert.equal((await status()).last_outcome,'http_200_unverified');
   run("UPDATE ieum_attention SET seen=? WHERE role='duet'",dt.at+9);
-  dt.at+=10;
+  // 시험의 직접 쓰기는 다른 격리의 쓰기와 같다: 30초 재사용 기간이 지나야 보인다.
+  dt.at+=31;
   assert.equal((await status()).last_outcome,'http_200_seen');
   assert.equal((await status()).matched,1);
   await pump();
@@ -496,4 +497,18 @@ test('연결 시험 · 호출 준비가 안 되면 화면에 있는 설정 이�
   const error=await f.denied('/api/automation',{action:'route_probe',role:'duet',route:'tracking',send:true},undefined,409);
   assert.match(error,/협업 운영 > 운영 설정의 자율 협업 사용/);
   assert.doesNotMatch(error,/자동 점검/);
+});
+
+test('무거운 전달 통계는 30초 동안 재사용하고 이 격리의 쓰기나 시간이 지나면 다시 읽는다',async t=>{
+  const { dt,connect,job,pump,status,run }=setup(t);
+  await connect();
+  dt.status='malformed';
+  job(1);
+  await pump();
+  assert.equal((await status()).last_outcome,'http_200_unverified');
+  // 다른 격리의 쓰기(직접 SQL)는 30초 안에는 보이지 않는다.
+  run("UPDATE ieum_attention SET seen=? WHERE role='duet'",dt.at+9);
+  assert.equal((await status()).last_outcome,'http_200_unverified');
+  dt.at+=31;
+  assert.equal((await status()).last_outcome,'http_200_seen');
 });

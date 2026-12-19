@@ -156,31 +156,35 @@ async function claudeWakeConfig(env, user, a) {
   // A 200 with an unrecognized body cannot prove session creation. Correlate
   // only a later check-in for this exact assignment, never a generic OAuth use.
   const binding = await hash(row.box);
-  const counts = await first(
-    db,
-    `SELECT
-    count(DISTINCT CASE WHEN d.status='accepted' THEN d.batch END) AS accepted,
-    count(DISTINCT CASE WHEN d.outcome='invalid_response' AND EXISTS (
-      SELECT 1 FROM ieum_attention a WHERE a.owner=d.owner AND a.role='duet'
-        AND a.event_id||':'||a.at=d.event_id AND a.seen BETWEEN d.updated AND d.updated+300
-    ) THEN d.batch END) AS matched,
-    count(DISTINCT CASE WHEN d.status='failed' AND coalesce(d.outcome,'')!='invalid_response' OR (d.status='sending' AND d.due<=?) THEN d.batch END) AS failed,
-    count(DISTINCT CASE WHEN (d.status IN ('retry','queued') OR (d.status='sending' AND d.due>?))
-      AND EXISTS (SELECT 1 FROM ieum_attention a WHERE a.owner=d.owner AND a.role='duet'
-        AND a.event_id||':'||a.at=d.event_id AND a.done IS NULL AND a.seen IS NULL) THEN d.batch END) AS pending,
-    max(CASE WHEN d.attempts>0 THEN d.updated END) AS last_attempt
-    FROM ieum_claude_delivery d WHERE d.owner=? AND d.binding=? AND d.status!='meter'`,
-    stamp(),
-    stamp(),
-    owner,
-    binding,
-  );
-  const latest = counts.last_attempt && await first(db,
-    `SELECT d.outcome,d.status,a.seen FROM ieum_claude_delivery d
-      LEFT JOIN ieum_attention a ON a.owner=d.owner AND a.role='duet'
-        AND a.event_id||':'||a.at=d.event_id AND a.seen BETWEEN d.updated AND d.updated+300
-      WHERE d.owner=? AND d.binding=? AND d.status!='meter' AND d.attempts>0
-      ORDER BY d.updated DESC,a.seen DESC,d.rowid DESC LIMIT 1`, owner, binding);
+  // 전달 통계는 무거워서 30초 동안 재사용한다(쓰기가 있으면 즉시 새로 읽음).
+  const { counts, latest } = await memo(db, 'claude-wake\u0000' + owner + '\u0000' + binding, async () => {
+    const counts = await first(
+      db,
+      `SELECT
+      count(DISTINCT CASE WHEN d.status='accepted' THEN d.batch END) AS accepted,
+      count(DISTINCT CASE WHEN d.outcome='invalid_response' AND EXISTS (
+        SELECT 1 FROM ieum_attention a WHERE a.owner=d.owner AND a.role='duet'
+          AND a.event_id||':'||a.at=d.event_id AND a.seen BETWEEN d.updated AND d.updated+300
+      ) THEN d.batch END) AS matched,
+      count(DISTINCT CASE WHEN d.status='failed' AND coalesce(d.outcome,'')!='invalid_response' OR (d.status='sending' AND d.due<=?) THEN d.batch END) AS failed,
+      count(DISTINCT CASE WHEN (d.status IN ('retry','queued') OR (d.status='sending' AND d.due>?))
+        AND EXISTS (SELECT 1 FROM ieum_attention a WHERE a.owner=d.owner AND a.role='duet'
+          AND a.event_id||':'||a.at=d.event_id AND a.done IS NULL AND a.seen IS NULL) THEN d.batch END) AS pending,
+      max(CASE WHEN d.attempts>0 THEN d.updated END) AS last_attempt
+      FROM ieum_claude_delivery d WHERE d.owner=? AND d.binding=? AND d.status!='meter'`,
+      stamp(),
+      stamp(),
+      owner,
+      binding,
+    );
+    const latest = counts.last_attempt && await first(db,
+      `SELECT d.outcome,d.status,a.seen FROM ieum_claude_delivery d
+        LEFT JOIN ieum_attention a ON a.owner=d.owner AND a.role='duet'
+          AND a.event_id||':'||a.at=d.event_id AND a.seen BETWEEN d.updated AND d.updated+300
+        WHERE d.owner=? AND d.binding=? AND d.status!='meter' AND d.attempts>0
+        ORDER BY d.updated DESC,a.seen DESC,d.rowid DESC LIMIT 1`, owner, binding);
+    return { counts, latest };
+  });
   if (!counts.matched) delete counts.matched;
   if (!latest) return { ...status, ...counts, connected: true };
   const uncertain = latest.outcome === 'invalid_response';
