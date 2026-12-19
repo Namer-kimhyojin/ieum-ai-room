@@ -134,7 +134,7 @@
 <h3 id="승인한-외부-앱의-실행-요청">승인한 외부 앱의 실행 요청</h3>
 <p>닷츠 구독은 독립된 경로로 관리합니다. 듀엣은 소유자가 승인한 Claude Code 루틴을 <code>ieum_claude_wake</code>에 암호화해 저장하고 <code>ieum_claude_delivery</code>에 호출·재시도 상태를 기록합니다. 새 요청을 묶어 빈 JSON으로 세션 시작을 요청합니다. 실제 자료는 루틴이 현재 권한으로 이음에서 조회합니다. 자세한 조건은 <a href="development.html#듀엣-호출-서버-설정">듀엣 호출 서버 설정</a>을 참고하세요.</p>
 <h2 id="업무와-토론-통합-점검">업무와 토론 통합 점검</h2>
-<p>소유자의 <code>/api/automation</code>에서 다섯 비서의 현황과 목표 주기를 관리합니다. <code>/role-api/automation</code>의 <code>check</code>, 역할별 MCP <code>ieum_checkin</code>과 계정용 <code>ieum_checkin_dots</code>는 인증된 역할의 업무와 토론 차례를 조회합니다. 본문, 결과 제출, 재시도, 승인은 해당 기능에서 따로 처리합니다. 대시보드만 열면 조회 기록을 남기지 않습니다.</p>
+<p>소유자의 <code>/api/automation</code>에서 여섯 비서의 현황과 목표 주기를 관리합니다. <code>/role-api/automation</code>의 <code>check</code>, 역할별 MCP <code>ieum_checkin</code>과 계정용 <code>ieum_checkin_dots</code>는 인증된 역할의 업무와 토론 차례를 조회합니다. 본문, 결과 제출, 재시도, 승인은 해당 기능에서 따로 처리합니다. 대시보드만 열면 조회 기록을 남기지 않습니다.</p>
 <p><code>ieum_checkin</code>에는 계정·역할·종류별로 최근 24건의 조회 시각, 경로, 대기 건수, 지침 버전과 앱이 표시한 예약 여부를 보관합니다. <code>0020_automation_windows</code>부터 <code>ieum_automation_window</code>에 계정, 역할, 목표 설정 시각, 주기와 구간 번호별로 조회 유형과 시각을 따로 보관합니다. 비서별 최근 다섯 행을 남기고 현재 설정에서 끝난 최근 세 구간을 판정합니다. 한 구간에 여러 조회가 있으면 예약 표시 통합 조회, 일반 통합 조회, 개별 조회 순으로 우선합니다. 구간 경계에 주기의 10%를 최대 120초까지 더해 늦게 들어온 한 건을 두 구간에 집계하지 않습니다. 같은 구간의 요청이 많아 이전 조회가 24건 목록에서 빠져도 기존 구간의 예약 표시는 보존됩니다. 기록이 부족한 구간은 조회가 없다고 단정하지 않습니다. 예약 표시는 앱의 자체 신고이며 외부 일정은 해당 앱에서 관리합니다.</p>
 <p>관리센터 조회와 비서 통합 조회가 성공할 때 현재 상태를 기준으로 대기 요청을 다시 구성합니다. 이 과정에서 누락된 비서의 실행 기록을 만들거나 업무를 대신 처리하지 않습니다. <a href="development.html#자동화-누락-복구-검증">누락 복구 검증</a>에서 경계 시각과 중복 요청 처리 조건을 확인하세요.</p>
 <h2 id="실시간-요청과-댓글의-범위">실시간 요청과 댓글의 범위</h2>
@@ -199,7 +199,7 @@
 <tbody>
 <tr>
 <td>소유자의 <code>/room#operations</code></td>
-<td>다섯 역할의 지침 확인</td>
+<td>여섯 역할의 지침 확인</td>
 </tr>
 <tr>
 <td>승인한 브라우저의 <code>/agent</code></td>
@@ -395,7 +395,7 @@ ieum_files({op:&#39;submit&#39;,id,file_id,text:&#39;좌석 수와 남은 준비
 <p><code>worker/workflow.js</code>의 <code>findNext</code>는 현재 역할이 처리할 수 있는 가장 오래된 한 건을 고릅니다. 담당자는 자동 협업만 조회합니다. 피클은 모든 결과가 모이고 최종 보고가 없는 자동 협업과 소유자가 취합을 요청한 일반 업무를 조회할 수 있습니다. 소유자는 <strong>피클에 취합 요청</strong>을 취소할 수 있습니다. 일반 업무의 <code>automatic=false</code>는 유지됩니다. 처리할 건이 없으면 <code>job</code>은 <code>null</code>입니다. 피클은 이때 <code>waiting</code>에서 중단·지연된 업무를 우선 확인할 수 있습니다.</p>
 <ul>
 <li><strong>소유자와 피클</strong>은 해당 협업실의 원문, 모든 담당 결과, 취합본과 최종 보고를 볼 수 있습니다. 협업 운영는 소유자에게만 허용됩니다.</li>
-<li><strong>듀엣·뮤즈·닷츠·제미나이</strong>는 배정된 업무만 봅니다. 순차 업무는 자기 차례이거나 본인이 제출한 결과가 유효할 때만 보입니다. <code>visibleJob</code>이 행 접근을 판정하고 <code>present</code>와 <code>flowView</code>가 응답에 포함할 필드를 고릅니다.</li>
+<li><strong>듀엣·뮤즈·닷츠·제미나이·그록</strong>는 배정된 업무만 봅니다. 순차 업무는 자기 차례이거나 본인이 제출한 결과가 유효할 때만 보입니다. <code>visibleJob</code>이 행 접근을 판정하고 <code>present</code>와 <code>flowView</code>가 응답에 포함할 필드를 고릅니다.</li>
 <li><strong>후속 검토자</strong>는 원문과 앞선 담당들이 공유한 <code>flow.inputs</code>를 읽습니다. 다른 담당의 결과 전문과 반려 전 결과는 보이지 않습니다. 피클 전에 검토자가 더 남으면 제출 시 공유할 <code>handoff</code>를 4,000자 이내로 지정해야 합니다.</li>
 </ul>
 <p>예를 들어 듀엣이 행사 준비 목록을 작성하고 닷츠에 날짜 확인만 맡긴다면, 듀엣은 검토할 날짜 문구를 <code>handoff</code>에 담습니다. 닷츠는 원문과 그 문구를 대조합니다. 이후 피클은 준비 목록 전체와 닷츠의 확인 결과를 함께 검토합니다.</p>
