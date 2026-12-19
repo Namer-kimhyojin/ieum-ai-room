@@ -747,9 +747,24 @@ async function load() {
   if (mode === 'automation') await automationCenter.enter();
 }
 // Refresh an open board only when its data changed. This makes no requests to an AI provider.
+// 소유자 화면을 10분 넘게 만지지 않으면 자동 조회를 멈춘다(무료 DB 하루 읽기 한도 보호).
+// 예: 협업 운영 탭을 밤새 열어 두면 예전엔 하루 약 1만 9천 번 조회 → 이제 10분 뒤 멈추고, 다시 만지면 바로 이어서 조회.
+let lastTouch = Date.now();
+const awayAfter = 600000;
+function ownerAway() {
+  return role === 'owner' && Date.now() - lastTouch > awayAfter;
+}
+if (typeof addEventListener === 'function')
+  for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'focus'])
+    addEventListener(type, () => {
+      const back = ownerAway();
+      lastTouch = Date.now();
+      if (back && mode === 'operations') watchConnections();
+    }, { passive: true, capture: true });
 async function syncOpenBoard() {
   if (
     DEMO ||
+    ownerAway() ||
     document.hidden ||
     !role ||
     modal.open ||
@@ -1916,7 +1931,7 @@ async function enterOperations() {
 }
 let watching = false;
 async function watchConnections() {
-  if (DEMO || !isOwner() || document.hidden || mode !== 'operations' || modal.open || watching) return;
+  if (DEMO || !isOwner() || ownerAway() || document.hidden || mode !== 'operations' || modal.open || watching) return;
   watching = true;
   const before = state;
   try {
@@ -2042,7 +2057,8 @@ if (location.pathname === '/room' || agentView) {
   });
 }
 if (location.pathname === '/room') {
-  setInterval(watchConnections, 4500);
+  // 연결 승인 감시: 15초마다(예전 4.5초). 화면을 10분 넘게 만지지 않으면 쉰다.
+  setInterval(watchConnections, 15000);
   document.addEventListener('visibilitychange', watchConnections);
 }
 if (agentView) {

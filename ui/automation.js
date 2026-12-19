@@ -1827,6 +1827,7 @@ const automationCenter = (() => {
     return (
       live() &&
       isOwner() &&
+      !(typeof ownerAway === 'function' && ownerAway()) &&
       !busy &&
       !modal.open &&
       !document.hidden &&

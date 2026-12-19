@@ -91,6 +91,8 @@ var livePulse = (() => {
   }
   async function poll(s) {
     if (!current(s) || s.loading) return;
+    // 소유자가 10분 넘게 화면을 만지지 않으면 조회 없이 다음 차례만 잡는다.
+    if (typeof ownerAway === 'function' && ownerAway()) return schedule(s, 20000);
     const generation = s.generation,
       previous = state;
     let wait = 20000;
