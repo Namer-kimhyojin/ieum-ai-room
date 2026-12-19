@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>설계안 · 이음 AI 협업실</title><meta name="description" content="Cloudflare 통합 구조와 보안 설계 초안을 살펴보세요.">
+<link rel="icon" href="icon.svg"><link rel="stylesheet" href="guide.css"><script defer src="guide.js"></script></head>
+<body id="top"><a class="skip" href="#content">본문 바로가기</a>
+<header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음 <span>AI 협업실</span></a>
+<button class="menu" aria-controls="nav" aria-expanded="false">메뉴</button><nav id="nav" aria-label="설명서"><a href="cloudflare.html">Cloudflare 설치</a><a href="installation.html">ChatGPT Sites 설치</a><a href="connections.html">AI별 연결</a><a href="user-guide.html">첫 업무 실습</a><a href="troubleshooting.html">문제 해결</a><a href="architecture.html">아키텍처</a><a href="development.html">개발과 운영</a><a href="design-cloudflare-unified.html" aria-current="page">설계안</a></nav>
+<a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room" aria-label="GitHub 저장소">GitHub</a></div></header>
+<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="1-목표" href="#1-목표">1. 목표</a><a data-section="2-바뀌는-점-한눈에" href="#2-바뀌는-점-한눈에">2. 바뀌는 점 한눈에</a><a data-section="3-전체-구조" href="#3-전체-구조">3. 전체 구조</a><a data-section="4-구성요소-설계" href="#4-구성요소-설계">4. 구성요소 설계</a><a data-section="5-비서-연결-절차-변경-후" href="#5-비서-연결-절차-변경-후">5. 비서 연결 절차 (변경 후)</a><a data-section="6-데이터-변경" href="#6-데이터-변경">6. 데이터 변경</a><a data-section="7-이행-계획" href="#7-이행-계획">7. 이행 계획</a><a data-section="8-위험과-대응" href="#8-위험과-대응">8. 위험과 대응</a><a data-section="9-확인-필요-사항" href="#9-확인-필요-사항">9. 확인 필요 사항</a></aside><article><h1 id="설계안--cloudflare-이전과-연결-통합">설계안 · Cloudflare 이전과 연결 통합</h1>
+<blockquote>
+<p>상태: 초안 · 기준 버전 1.11.0 · 작성 2026-12-17 · 현재 1.12.0에서 P0·서버 자동 실행 반영 P0 구현: <code>worker/access-auth.js</code>, <code>wrangler.toml</code>, 설치 안내 <a href="cloudflare.html">cloudflare.md</a></p>
+</blockquote>
+<h2 id="1-목표">1. 목표</h2>
+<ul>
+<li><strong>어느 AI든 같은 방법으로 연결</strong>: 비서마다 다른 주소·키·인증을 없앰</li>
+<li><strong>기능 손실 없음</strong>: 업무·토론·파일·자율 협업·보고서 기능을 그대로 유지</li>
+<li><strong>ChatGPT Sites 의존 제거</strong>: Claude Code 등 어디서든 설치 가능</li>
+<li>원칙
+<ul>
+<li>서버 로직(<code>worker/*.js</code>)은 고치지 않고 <strong>입구(인증·라우팅)만 바꿈</strong></li>
+<li>옛 연결은 유예 기간 동안 계속 동작</li>
+</ul></li>
+</ul>
+<h2 id="2-바뀌는-점-한눈에">2. 바뀌는 점 한눈에</h2>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>항목</th>
+<th>현재 (1.11.0)</th>
+<th>변경 후</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>호스팅</td>
+<td>ChatGPT Sites</td>
+<td>Cloudflare Workers (D1·R2 그대로)</td>
+</tr>
+<tr>
+<td>소유자 로그인</td>
+<td>Sites가 넣는 <code>oai-authenticated-user-id</code></td>
+<td>Cloudflare Access (이메일 인증)</td>
+</tr>
+<tr>
+<td>비서 진입 경로</td>
+<td>7개: <code>/mcp</code>, <code>/bridge</code>, <code>/muse/bridge</code>, <code>/muse-work/bridge</code>, <code>/role-api</code>, <code>/api/v1</code>, 브라우저 페어링</td>
+<td><strong>3개</strong>: <code>/mcp</code>, <code>/api/v2</code>, <code>/agent</code>(브라우저)</td>
+</tr>
+<tr>
+<td>비서 인증</td>
+<td>6종: 계정, 역할 키, 듀엣 OAuth, 뮤즈 시험 OAuth, 뮤즈 업무 OAuth, REST 키</td>
+<td><strong>2종</strong>: 역할 OAuth 토큰, 브라우저 세션</td>
+</tr>
+<tr>
+<td>비서 연결 절차</td>
+<td>비서마다 2~4단계, 방식이 모두 다름</td>
+<td><strong>모든 비서가 같은 3단계</strong></td>
+</tr>
+<tr>
+<td>서버 자체 예약</td>
+<td>없음 (외부 예약에 의존)</td>
+<td>Cron Trigger로 5분마다 점검</td>
+</tr>
+<tr>
+<td>설치</td>
+<td><code>$ieum-install</code> (ChatGPT 전용)</td>
+<td>Claude Code 스킬 + <code>wrangler deploy</code></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="3-전체-구조">3. 전체 구조</h2>
+<pre class="text"><code>                         ┌──────────── Cloudflare Access ────────────┐
+소유자 브라우저 ─────────▶ │ /room  /api/*  /oauth/authorize(승인 화면) │
+                         └───────────────────────────────────────────┘
+듀엣(Claude 커넥터) ─┐
+닷츠(ChatGPT 커넥터) ─┼─ OAuth 토큰 ─▶ /mcp      ─┐
+뮤즈(MCP 지원 앱) ───┘                           ├─▶ invokeRole(역할 권한 검사) ─▶ D1 · R2
+스크립트·루틴·GPT Actions ─ 같은 토큰 ─▶ /api/v2 ─┤
+피클(전용 브라우저) ─ 브라우저 세션 ─▶ /agent ────┘
+                                   Cron(5분) ─▶ ieum_cycle ─▶ 듀엣 트리거 · 닷츠 이벤트</code></pre>
+<h2 id="4-구성요소-설계">4. 구성요소 설계</h2>
+<h3 id="41-호스팅--cloudflare-workers">4.1 호스팅 · Cloudflare Workers</h3>
+<ul>
+<li>런타임이 같아 코드 변경 없이 올라감 (<code>env.DB</code>, <code>env.BUCKET</code>를 그대로 사용)</li>
+<li>추가 파일: <code>wrangler.toml</code></li>
+</ul>
+<pre class="toml"><code>name = &quot;ieum&quot;
+main = &quot;dist/server/index.js&quot;        # build.mjs 결과물
+compatibility_date = &quot;2026-12-01&quot;
+
+[[d1_databases]]
+binding = &quot;DB&quot;
+database_name = &quot;ieum&quot;
+migrations_dir = &quot;drizzle&quot;
+
+[[r2_buckets]]
+binding = &quot;BUCKET&quot;
+bucket_name = &quot;ieum-files&quot;
+
+[triggers]
+crons = [&quot;*/5 * * * *&quot;]
+
+[vars]
+IEUM_AUTH = &quot;access&quot;                 # &quot;sites&quot;면 기존 ChatGPT Sites 방식</code></pre>
+<ul>
+<li>비밀값: <code>wrangler secret put</code> 명령으로 등록
+<ul>
+<li>예: <code>GOOGLE_DRIVE_TOKEN_KEY</code>, <code>IEUM_EVENTS_KEY</code>, <code>ACCESS_AUD</code></li>
+</ul></li>
+<li><code>scripts/build.mjs</code>: <code>.openai/hosting.json</code>이 없어도 빌드되도록 분기 추가</li>
+<li>비용: 개인 협업실 규모는 무료 요금제 범위 (Workers·D1·R2·Access 50명)</li>
+</ul>
+<h3 id="42-소유자-로그인--cloudflare-access">4.2 소유자 로그인 · Cloudflare Access</h3>
+<ul>
+<li><code>viewer()</code>(<code>worker/index.js:38</code>)만 교체</li>
+</ul>
+<pre class="js"><code>async function viewer(req, env) {
+  if (env.IEUM_AUTH === &#39;sites&#39;) {                       // 기존 설치 호환
+    const id = req.headers.get(&#39;oai-authenticated-user-id&#39;);
+    ensure(id, 401, &#39;ChatGPT로 로그인하세요.&#39;);
+    return { role: &#39;owner&#39;, owner: id };
+  }
+  const jwt = req.headers.get(&#39;Cf-Access-Jwt-Assertion&#39;);
+  const claims = await verifyAccessJwt(jwt, env);        // 서명·aud·만료 검증 필수
+  ensure(claims?.email === env.IEUM_OWNER_EMAIL, 401, &#39;소유자 계정으로 로그인하세요.&#39;);
+  return { role: &#39;owner&#39;, owner: &#39;cf:&#39; + claims.sub };
+}</code></pre>
+<ul>
+<li>주의
+<ul>
+<li><strong>헤더 값을 그대로 믿으면 안 됨</strong>: Access 예외 경로로 들어온 요청은 헤더를 위조할 수 있음. 반드시 JWT 서명을 검증</li>
+<li>현재 <code>viewer()</code>는 동기 함수. 호출하는 곳 전부(4개 파일, 12곳)를 <code>await</code>로 바꿔야 함</li>
+</ul></li>
+<li>경로별 Access 정책</li>
+</ul>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>경로</th>
+<th>Access</th>
+<th>이유</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/room</code>, <code>/api/*</code>, <code>/oauth/authorize</code>, <code>/oauth/consent</code></td>
+<td>적용</td>
+<td>소유자만 접근</td>
+</tr>
+<tr>
+<td><code>/mcp</code>, <code>/api/v2/*</code>, <code>/oauth/token</code>, <code>/oauth/revoke</code>, <code>/oauth/register</code>, <code>/.well-known/*</code></td>
+<td><strong>예외</strong></td>
+<td>외부 AI가 토큰으로 접근</td>
+</tr>
+<tr>
+<td><code>/agent</code>, <code>/role-api/*</code></td>
+<td>예외</td>
+<td>피클 브라우저는 자체 세션으로 인증</td>
+</tr>
+<tr>
+<td><code>/</code>, <code>/guide</code>, <code>/skills/*.zip</code></td>
+<td>예외</td>
+<td>공개 설명서</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="43-통합-연결--mcp-하나--역할-선택-oauth">4.3 통합 연결 · <code>/mcp</code> 하나 + 역할 선택 OAuth</h3>
+<ul>
+<li>지금 따로 있는 OAuth 3종(듀엣, 뮤즈 시험, 뮤즈 업무)을 <strong>하나의 OAuth 서버</strong>로 합침
+<ul>
+<li>기반 코드: 뮤즈 업무 OAuth(<code>worker/muse.js</code>). 동적 클라이언트 등록(DCR)을 이미 지원함</li>
+<li>추가: Claude의 클라이언트 메타데이터 문서(CIMD) 방식. 듀엣 OAuth의 <code>claude-client.json</code> 검증 로직을 가져옴</li>
+</ul></li>
+<li><strong>승인 화면에서 역할 선택</strong>
+<ul>
+<li>예: "Claude가 이음 연결을 요청합니다 → 역할: [듀엣 ▼] → 승인"</li>
+<li>발급된 토큰은 <code>(owner, role)</code>에 묶임. 토큰 자체가 역할을 뜻함</li>
+<li>한 역할에 연결은 1개만 허용. 새로 승인하면 이전 토큰은 폐기</li>
+</ul></li>
+<li><code>/mcp</code> 처리 순서
+<ol type="1">
+<li><code>Authorization: Bearer</code> 토큰 → <code>(owner, role)</code> 확인</li>
+<li><code>roleTools(role)</code>로 도구 목록 제공 → <code>invokeRole</code>로 실행 (기존 함수 그대로)</li>
+<li>닷츠 역할이면 <code>events/*</code>(MCP Events)도 허용</li>
+</ol></li>
+<li>소유자용 도구(<code>ieum_cycle</code>, <code>ieum_setup</code> 등)
+<ul>
+<li>역할 선택지에 <strong>관리자</strong>를 추가해 같은 <code>/mcp</code>로 제공</li>
+<li>예: claude.ai에서 "이음에 업무 등록해 줘"</li>
+</ul></li>
+</ul>
+<h3 id="44-rest-미러--apiv2">4.4 REST 미러 · <code>/api/v2</code></h3>
+<ul>
+<li>MCP를 쓰지 못하는 실행 환경용. <strong>같은 토큰, 같은 도구</strong>를 씀
+<ul>
+<li>예: Claude Code 루틴, 스크립트, ChatGPT GPT Actions</li>
+</ul></li>
+<li>형식: <code>POST /api/v2/tools/{도구명}</code>, 본문은 도구 입력 JSON</li>
+</ul>
+<pre class="sh"><code>curl -X POST https://ieum.example.workers.dev/api/v2/tools/ieum_checkin \
+  -H &quot;Authorization: Bearer $IEUM_TOKEN&quot; -H &quot;Content-Type: application/json&quot; -d &#39;{}&#39;</code></pre>
+<ul>
+<li>구현: <code>invokeRole</code>을 부르는 얇은 어댑터 (약 50줄)</li>
+<li><code>GET /api/v2/openapi.json</code>: <code>roleTools</code>에서 자동 생성해 GPT Actions에 그대로 등록</li>
+<li>이미지 응답: MCP의 <code>type:'image'</code>는 REST에서 <code>{mime, base64}</code>로 바꿔 전달</li>
+<li>기존 <code>/api/v1/{role}/check·poll</code>은 같은 토큰으로도 동작하게 하고, 별도 REST 키는 폐지</li>
+</ul>
+<h3 id="45-피클--브라우저-방식-유지">4.5 피클 · 브라우저 방식 유지</h3>
+<ul>
+<li>지금처럼 <code>/agent</code> 화면과 <code>/role-api/*</code>(쿠키 세션)를 그대로 씀</li>
+<li>피클 앱이 원격 MCP를 지원하면 4.3 방식으로 옮길 수 있음 (선택)</li>
+</ul>
+<h3 id="46-깨우기--서버-예약--앱별-알림">4.6 깨우기 · 서버 예약 + 앱별 알림</h3>
+<ul>
+<li>서버: <code>scheduled()</code> 핸들러 추가 → 5분마다 <code>ieum_cycle({scheduled:true})</code> 실행
+<ul>
+<li>지금의 "사이트 연결 예약(선택 사항)"을 기본 기능으로 바꿈</li>
+<li>대기 요청 정리, 재시도, 취합본 생성을 서버가 직접 처리</li>
+</ul></li>
+<li>비서 깨우기 (선택, 연결과는 별개)</li>
+</ul>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>비서</th>
+<th>기본</th>
+<th>앱이 지원하면</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>듀엣</td>
+<td>5분 조회</td>
+<td>Claude Code 루틴 API 트리거 (기존 기능)</td>
+</tr>
+<tr>
+<td>닷츠</td>
+<td>5분 조회</td>
+<td>MCP Events (기존 기능)</td>
+</tr>
+<tr>
+<td>피클·뮤즈</td>
+<td>5분 조회</td>
+<td>—</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="5-비서-연결-절차-변경-후">5. 비서 연결 절차 (변경 후)</h2>
+<p><strong>모든 비서 공통 3단계</strong></p>
+<ol type="1">
+<li>앱의 커넥터 추가 화면에 <code>https://{내 협업실}/mcp</code> 입력</li>
+<li>이음 승인 화면에서 역할을 골라 승인</li>
+<li>협업 운영 → 지침 복사 → 앱에 한 번 보내기</li>
+</ol>
+<p><strong>앱별 입력 위치 예시</strong></p>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>비서</th>
+<th>입력 위치</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>듀엣 (Claude)</td>
+<td>claude.ai → 설정 → 커넥터 → 맞춤 커넥터 추가</td>
+</tr>
+<tr>
+<td>닷츠 (ChatGPT)</td>
+<td>ChatGPT → 설정 → 앱·커넥터 → 개발자 모드 → 커넥터 만들기</td>
+</tr>
+<tr>
+<td>뮤즈</td>
+<td>해당 앱의 원격 MCP 추가 화면</td>
+</tr>
+<tr>
+<td>피클</td>
+<td><code>/agent</code> 브라우저 승인 (지금과 같음)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="6-데이터-변경">6. 데이터 변경</h2>
+<ul>
+<li>마이그레이션 <code>0029_unified_grant.sql</code>
+<ul>
+<li><code>ieum_grant</code> 테이블 추가: <code>owner, role, client_id, token_hash, refresh_hash, created, last_used, revoked</code></li>
+<li>기존 <code>ieum_duet_oauth</code>, <code>ieum_muse_work</code>는 유예 기간 동안 읽기만 하고, 이후 삭제</li>
+</ul></li>
+<li>ChatGPT Sites에서 옮겨 오는 경우
+<ul>
+<li>소유자 ID가 바뀜 (<code>oai-...</code> → <code>cf:...</code>). <code>owner</code> 열 전체를 새 ID로 바꾸는 일회성 스크립트가 필요</li>
+<li>Sites D1을 내보내는 방법은 <strong>확인 필요</strong> (§9)</li>
+</ul></li>
+</ul>
+<h2 id="7-이행-계획">7. 이행 계획</h2>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>단계</th>
+<th>내용</th>
+<th>완료 기준</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P0</td>
+<td>Cloudflare 배포 가능화: <code>wrangler.toml</code>, 빌드 분기, <code>viewer()</code> 교체(Sites 호환 모드 유지)</td>
+<td>새 Cloudflare 사이트에서 <code>/room</code> 로그인 후 업무 등록, 기존 테스트 통과</td>
+</tr>
+<tr>
+<td>P1</td>
+<td>통합 OAuth + <code>/mcp</code> 역할 토큰</td>
+<td>Claude 맞춤 커넥터로 듀엣 연결 → <code>ieum_checkin</code> 성공</td>
+</tr>
+<tr>
+<td>P2</td>
+<td><code>/api/v2</code> REST 미러 + OpenAPI</td>
+<td>curl로 <code>ieum_checkin</code>·<code>ieum_submit</code> 성공, MCP와 결과 같음</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>Cron 핸들러, 깨우기 정리</td>
+<td>5분마다 <code>last_scheduled</code> 갱신</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>Claude Code 설치 스킬, 문서·지침 6종 갱신, 옛 경로 유예(예: 60일) 후 제거</td>
+<td>빈 계정에서 스킬 한 번으로 설치 완료</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>P0~P1만 해도 "Claude에서 설치하고 Claude로 연결"이 가능함</li>
+</ul>
+<h2 id="8-위험과-대응">8. 위험과 대응</h2>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>위험</th>
+<th>대응</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Access 예외 경로에서 소유자 헤더 위조</td>
+<td>JWT 서명 검증, 예외 경로에서는 <code>viewer()</code> 호출 금지</td>
+</tr>
+<tr>
+<td>토큰 하나로 역할이 결정되므로 유출 시 해당 역할 권한 노출</td>
+<td>짧은 접근 토큰(1시간), 회전형 갱신 토큰, 협업 운영에서 즉시 폐기</td>
+</tr>
+<tr>
+<td>기존 사용자 재연결 부담</td>
+<td>옛 경로 유예, 협업 운영에 "새 방식으로 다시 연결" 안내 표시</td>
+</tr>
+<tr>
+<td><code>viewer()</code> 비동기화로 인한 누락</td>
+<td>호출 지점 전수 변경 + 테스트(<code>node --test</code>)로 확인</td>
+</tr>
+<tr>
+<td>서버 Cron 실행으로 사용량 증가</td>
+<td>대기 요청이 없으면 즉시 종료, 실행 기록을 <code>ieum_cycle</code>에 남김</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="9-확인-필요-사항">9. 확인 필요 사항</h2>
+<ul>
+<li>피클·뮤즈가 어떤 앱인지, 원격 MCP와 OAuth를 지원하는지</li>
+<li>ChatGPT 개발자 모드 커넥터에서 MCP Events 구독이 되는지 (지금은 Sites 계정 플러그인에서만 확인됨)</li>
+<li>ChatGPT Sites의 D1·R2 자료를 내보낼 수 있는지 (기존 업무를 옮길 경우)</li>
+<li>Access를 쓰지 않는 사용자를 위한 내장 로그인(예: 이메일 링크)이 필요한지</li>
+</ul>
+</article></div></main>
+<footer><div class="wrap"><b>이음 · AI 협업실</b><span>GitHub Pages에서 제공하는 공개 설명서입니다.</span><a href="#top">맨 위로</a></div></footer>
+</body></html>
