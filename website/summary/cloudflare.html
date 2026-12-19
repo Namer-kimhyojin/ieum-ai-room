@@ -1,0 +1,17 @@
+<p>내 Cloudflare 무료 계정에 협업실을 올립니다. 스킬로 맡기면 한 줄, 직접 하면 5단계입니다.</p>
+<ul class="facts">
+ <li><b>스킬로 설치 (추천)</b>Claude Code에 ZIP 추가 → “이음을 Cloudflare에 설치해 줘.”</li>
+ <li><b>비용</b>무료 요금제 · 카드 등록 불필요</li>
+ <li><b>준비물</b>Node.js 24+ · Python 3.9+ · Git</li>
+ <li><b>로그인</b>설정 코드 1회 → 패스키(지문·PIN)</li>
+</ul>
+<h3>직접 설치 5단계</h3>
+<ol class="flow small">
+ <li><b>받기</b><span><code>git clone</code> → <code>npm ci</code> → <code>wrangler login</code></span><a href="#1-저장소-받기와-로그인">자세히</a></li>
+ <li><b>DB 2개</b><span>업무 DB · 파일 DB 만들고 표 적용</span><a href="#2-저장소d1-2개-만들기">자세히</a></li>
+ <li><b>첫 배포</b><span>나온 주소로 한 번 더 배포</span><a href="#3-첫-배포로-주소-확인">자세히</a></li>
+ <li><b>로그인</b><span>설정 코드 → 패스키 등록</span><a href="#4-소유자-로그인-내장--설정-코드--패스키">자세히</a></li>
+ <li><b>비서 연결</b><span>앱 커넥터에 <code>/mcp</code></span><a href="#6-비서-연결">자세히</a></li>
+</ol>
+<h3>업데이트할 때</h3>
+<ul class="points"><li>새 태그 받기 → <code>npx wrangler d1 migrations apply ieum --remote</code> → 같은 주소로 배포 · <a href="#업데이트-111x--112x--113x--1140">자세히</a></li><li>빠뜨리면 협업실 상단에 ‘데이터베이스 업데이트 필요’가 뜹니다.</li></ul>

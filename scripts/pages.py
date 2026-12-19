@@ -26,6 +26,7 @@ DOCS = {
 EXAMPLE_HOSTS = {'ieum.내계정.workers.dev', 'ieum.example.workers.dev'}
 REPO = 'https://github.com/Namer-kimhyojin/ieum-ai-room'
 files = {n:(WWW/n).read_bytes() for n in ('flow.svg','icon.svg','guide.css','guide.js')}
+assert {f.stem for f in (WWW/'summary').glob('*.html')} == set(DOCS), '문서마다 website/summary/{문서}.html 요약이 필요합니다'
 files['.nojekyll'] = b''
 files['downloads/ieum-install.zip'] = (ROOT/'downloads/ieum-install.zip').read_bytes()
 files['downloads/ieum-install-cf.zip'] = (ROOT/'downloads/ieum-install-cf.zip').read_bytes()
@@ -82,6 +83,18 @@ for key,(title,desc) in DOCS.items():
         html = re.sub('<pre[^>]*>', '<pre class="diagram">',html,count=1)
     toc = ''.join(f'<a data-section="{i}" href="#{i}">{name}</a>' for i,name in re.findall(r'<h2 id="([^"]+)">(.+?)</h2>', html))
     assert toc and html.startswith('<h1'), key
+    # 읽기 쉽게: 제목 아래 '한눈에 보기'(website/summary/{문서}.html: 요약과 그림)를 두고, 본문은 큰 제목(h2)별로 접는다.
+    # 주소의 #위치나 목차를 누르면 해당 칸이 자동으로 펼쳐진다(guide.js). 인쇄할 때는 모두 펼친다.
+    h1, rest = re.match(r'(<h1[^>]*>.*?</h1>)(.*)', html, re.S).groups()
+    pre, *secs = re.split(r'(?=<h2 id=")', rest)
+    glance = (WWW/'summary'/f'{key}.html').read_text()
+    html = h1 + f'<section class="glance" aria-label="한눈에 보기"><h2>한눈에 보기</h2>{glance}</section>'
+    html += '<div class="expand"><button type="button" data-expand>모두 펼치기</button></div>'
+    if pre.strip():
+        html += f'<details class="sec"><summary><span class="pre">시작 전에</span></summary><div class="body">{pre}</div></details>'
+    for sec in secs:
+        head, body = re.match(r'(<h2 id="[^"]+">.*?</h2>)(.*)', sec, re.S).groups()
+        html += f'<details class="sec"><summary>{head}</summary><div class="body">{body}</div></details>'
     page(key,title,desc,f'<div class="reader"><aside><b>이 문서에서</b>{toc}</aside><article>{html}</article></div>')
 
 class LinkCheck(HTMLParser):

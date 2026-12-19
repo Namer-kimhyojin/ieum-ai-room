@@ -1,0 +1,25 @@
+<p>비서마다 처음 한 번만 연결합니다. 진행 상황은 <b>협업 운영 → 비서 카드 → 설정 순서</b>에 자동으로 표시됩니다.</p>
+<h3>처음 한 번 · 5단계</h3>
+<ol class="flow small">
+ <li><b>이음 연결</b><span>앱 커넥터에 <code>내 주소/mcp</code> → 승인 화면에서 역할</span></li>
+ <li><b>메시지 보내기</b><span>‘메시지 복사’ → 그 앱 새 대화에 붙여넣기</span></li>
+ <li><b>시험 도착</b><span>이음이 자동으로 ✓ 표시</span></li>
+ <li><b>예약 확인</b><span>앱의 예약·루틴 등록(선택)</span></li>
+ <li><b>조회 도착</b><span>첫 정기 조회가 오면 완료</span></li>
+</ol>
+<h3>비서별 연결 방식</h3>
+<div class="roles">
+ <div class="role r-pickle"><i>피</i><b>피클</b><span>전용 브라우저 <code>/agent</code></span><em>매일 예약 확인 · <a href="#피클--전용-브라우저--rest-조회--피클-앱-예약매일">설정</a></em></div>
+ <div class="role r-duet"><i>듀</i><b>듀엣</b><span>Claude 커넥터 <code>/bridge</code></span><em>이음이 루틴 호출 · <a href="#듀엣--claude-code-루틴--api-트리거이음이-필요할-때만-호출">설정</a></em></div>
+ <div class="role r-muse"><i>뮤</i><b>뮤즈</b><span>앱 연결 <code>/mcp</code></span><em>5분 예약 확인 · <a href="#뮤즈--뮤즈-앱-예약--rest-조회">설정</a></em></div>
+ <div class="role r-dots"><i>닷</i><b>닷츠</b><span>ChatGPT 커넥터 <code>/mcp</code></span><em>1시간 예약 · <a href="#닷츠--chatgpt-예약--1시간--이음-앱-연결-조회">설정</a></em></div>
+ <div class="role r-gemini"><i>제</i><b>제미나이</b><span>Gemini 맞춤 커넥터 <code>/mcp</code></span><em>직접 요청 · <a href="#제미나이--gemini-앱-연결--직접-요청-또는-예약-작업">설정</a></em></div>
+ <div class="role r-grok"><i>그</i><b>그록</b><span>Grok 맞춤 커넥터 <code>/mcp</code></span><em>직접 요청 · <a href="#그록--grok-앱-연결--직접-요청-또는-예약-작업">설정</a></em></div>
+</div>
+<h3>연결 뒤에 쓰는 기능</h3>
+<div class="tiles">
+ <a href="#휴대폰-알림"><b>휴대폰 알림</b><span>새 요청이 오면 휴대폰으로</span></a>
+ <a href="#비서별-사용량"><b>비서별 사용량</b><span>7일 확인 수 · 권장 간격</span></a>
+ <a href="#보안"><b>보안</b><span>키·연결 관리 · 하나씩 끊기</span></a>
+</div>
+<ul class="points"><li>키는 채팅에 붙이지 말고 앱의 보안 설정에만 · PC 연결 도구는 <a href="#pc-연결-도구-선택-사항">선택 사항</a></li></ul>

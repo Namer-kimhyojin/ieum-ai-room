@@ -1,0 +1,8 @@
+<p>ChatGPT Sites 전용이던 이음을 Cloudflare로 옮기며 연결 방법을 하나로 맞춘 설계입니다.</p>
+<ul class="facts">
+ <li><b>입구 7 → 3</b><code>/mcp</code> · <code>/api/v2</code> · <code>/agent</code></li>
+ <li><b>인증 6종 → 2종</b>역할 OAuth 토큰 · 브라우저 세션</li>
+ <li><b>연결 절차</b>모든 비서가 같은 단계</li>
+ <li><b>서버 점검</b>5분마다 자체 실행</li>
+</ul>
+<ul class="points"><li>서버 업무 로직은 그대로 두고 입구(인증·라우팅)만 바꿈 · 옛 연결은 유예 기간 동안 동작</li></ul>

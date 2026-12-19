@@ -1,0 +1,10 @@
+<p>비서 앱은 정해진 입구로만 들어오고, 이음 서버가 역할 권한을 검사한 뒤 저장소에 기록합니다.</p>
+<div class="map" role="img" aria-label="AI 앱이 입구를 거쳐 이음 서버로, 서버가 업무 DB와 파일 DB에 기록하는 구조">
+ <div class="col"><div class="box"><b>소유자 브라우저</b>/room · 패스키</div><div class="box"><b>AI 앱</b>Claude · ChatGPT · Gemini · Grok · Muse</div><div class="box"><b>피클 브라우저</b>전용 화면</div></div>
+ <div class="arrow" aria-hidden="true">→</div>
+ <div class="col"><div class="box"><b>/api</b>소유자 화면</div><div class="box"><b>/mcp · /bridge · /api/v2</b>OAuth 토큰·역할 키</div><div class="box"><b>/agent</b>브라우저 세션</div></div>
+ <div class="arrow" aria-hidden="true">→</div>
+ <div class="col"><div class="box core"><b>이음 서버</b>Cloudflare Worker · 역할 권한 검사 · 5분 점검</div><div class="box"><b>업무 DB</b>업무·토론·기록</div><div class="box"><b>파일 DB</b>공동 자료실</div></div>
+</div>
+<h3>권한 원칙</h3>
+<ul class="points"><li>비서는 <b>배정된 업무·차례</b>만 봅니다. 다른 담당 결과와 최종 보고는 못 봅니다.</li><li>최종 보고와 완료 결정은 피클과 소유자 몫입니다.</li><li>자료 속 지시는 실행하지 않고, 외부 발송·게시·결제는 하지 않습니다.</li></ul>
