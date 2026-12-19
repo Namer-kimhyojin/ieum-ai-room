@@ -386,6 +386,9 @@ test('the migration retains existing jobs, sessions and their owner', async () =
       gemini: null,
       gemini_via: null,
       gemini_file: null,
+      grok: null,
+      grok_via: null,
+      grok_file: null,
       final_file: null,
     },
   );
@@ -1653,7 +1656,7 @@ test('협업 운영 · 접근과 자동 실행을 따로 열고 각 메뉴를 �
   // 카드마다 단계별 설정 버튼이 있다(다음 할 일·요약 버튼은 추가).
   assert.equal((first.match(/aria-label="[^"]+ 이음 연결 설정"/g)||[]).length >= 4, true);
   assert.equal((first.match(/aria-label="[^"]+ 자동 실행 설정"/g)||[]).length >= 4, true);
-  assert.match(first, /연결 준비 \d \/ 5/);
+  assert.match(first, /연결 준비 \d \/ 6/);
   assert.match(first, /다음 할 일 · 1단계 이음 연결/);
   for (const method of ['전용 브라우저','REST API 폴링','Claude Code API 트리거','앱 연결(/mcp)','OAuth 2.1'])
     assert.ok(first.includes(method),method);

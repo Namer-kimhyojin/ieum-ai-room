@@ -36,7 +36,7 @@ with zipfile.ZipFile(io.BytesIO(files['downloads/ieum-install.zip'])) as archive
         body = archive.read('ieum-install/'+path)
         assert hashlib.sha256(body).hexdigest()==value
         assert not re.search(rb'https://[a-z0-9.-]+\.chatgpt(?:-team)?\.site', body)
-for role in ('pickle', 'duet', 'muse', 'dots', 'gemini'):
+for role in ('pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'):
     path = f'downloads/ieum-{role}.zip'
     entry = f'ieum-{role}/SKILL.md'
     files[path] = (ROOT / path).read_bytes()

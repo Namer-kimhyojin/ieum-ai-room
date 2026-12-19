@@ -67,7 +67,7 @@ function fileTool(role, accountDots = false) {
       size: { ...num, maximum: 8388608 },
       previous_id: num,
       kind: { type: 'string', enum: ['source', 'result', 'final'] },
-      roles: { type: 'array', items: { type: 'string', enum: roles }, maxItems: 4, uniqueItems: true },
+      roles: { type: 'array', items: { type: 'string', enum: roles }, maxItems: roles.length, uniqueItems: true },
       upload_id: { ...str, maxLength: 64 },
       index: { type: 'integer', minimum: 0 },
       data: { ...str, maxLength: 262144 },
@@ -141,7 +141,7 @@ function libraryRoleSet(job) {
 function libraryRecipients(job, roles) {
   ensure(
     Array.isArray(roles) &&
-      roles.length <= 5 &&
+      roles.length <= workers.length + 1 &&
       new Set(roles).size === roles.length &&
       roles.every((r) => libraryRoleSet(job).includes(r)),
     400,

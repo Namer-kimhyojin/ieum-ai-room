@@ -892,7 +892,36 @@ button.ac-item {
 .oauth-warn input[name="confirm_host"] { padding:9px 10px; border:1px solid #c9a0a0; border-radius:8px; font:inherit; }
 .oauth-warn .oauth-check { display:flex; gap:8px; align-items:flex-start; font-weight:500; }
 .oauth-warn .oauth-check input { margin-top:5px; }
-.oauth-role small { display:block; margin:2px 0 0 24px; color:var(--muted, #6b7080); font-size:.875rem; }
+/* 역할 카드: 아이콘·이름·추천/대체 표시·할 수 있는 일. 고른 카드는 테두리로 표시 */
+.oauth-safe { display:inline-flex; align-items:center; gap:6px; }
+.oauth-safe svg { width:16px; height:16px; }
+.oauth-steps { display:flex; gap:6px; margin:14px 0 0; padding:0; list-style:none; counter-reset:oauth-step; flex-wrap:wrap; }
+.oauth-steps li { counter-increment:oauth-step; display:flex; align-items:center; gap:6px; padding:5px 10px 5px 6px; border-radius:999px; background:#f1f3f8; color:var(--muted, #6b7080); font-size:.85rem; font-weight:600; }
+.oauth-steps li::before { content:counter(oauth-step); display:grid; place-items:center; width:20px; height:20px; border-radius:50%; background:#fff; font-size:.75rem; }
+.oauth-steps li.done::before { content:'✓'; background:#d8f5e8; color:#16866e; }
+.oauth-steps li.now { background:#eceaff; color:#3b3ab0; }
+.oauth-steps li.now::before { background:var(--primary, #4a49c9); color:#fff; }
+.oauth-screen .oauth-hint { padding:12px 14px; border-radius:12px; background:#eef8f3; color:#14513f; font-size:.92rem; }
+.oauth-roles { display:grid; gap:8px; margin:14px 0 0; padding:0; border:0; }
+.oauth-roles legend { margin-bottom:8px; padding:0; font-weight:700; }
+.oauth-role { position:relative; margin:0; display:grid; grid-template-columns:auto 1fr; gap:12px; align-items:start; padding:12px 14px; border:1.5px solid var(--line, #e0e5ed); border-radius:12px; background:#fff; cursor:pointer; transition:border-color .15s, background-color .15s; }
+.oauth-role:hover { border-color:#b9bde9; }
+.oauth-role input { position:absolute; opacity:0; pointer-events:none; }
+.oauth-role:has(input:checked) { border-color:var(--primary, #4a49c9); background:#f6f6ff; box-shadow:0 0 0 3px #4a49c91f; }
+.oauth-role:has(input:focus-visible) { outline:3px solid #4a49c966; outline-offset:2px; }
+.oauth-role-icon { display:grid; place-items:center; width:36px; height:36px; border-radius:10px; }
+.oauth-role-icon svg { width:20px; height:20px; }
+.oauth-role-text { display:grid; gap:3px; min-width:0; }
+.oauth-role-name { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.oauth-role small { display:block; margin:0; color:var(--muted, #6b7080); font-size:.86rem; line-height:1.5; }
+.oauth-tag { font-style:normal; font-size:.75rem; font-weight:700; padding:2px 8px; border-radius:999px; }
+.oauth-tag.good { background:#d8f5e8; color:#14694f; }
+.oauth-tag.warn { background:#fff1d6; color:#7a4b00; }
+.oauth-after { margin-top:16px; padding:12px 14px; border-radius:12px; background:#f5f6fa; font-size:.92rem; line-height:1.6; }
+.oauth-after ul { margin:6px 0; padding-inline-start:20px; }
+.oauth-after small { color:var(--muted, #6b7080); }
+@media (min-width: 560px) { .oauth-screen:has(.oauth-roles) { max-width:640px; } .oauth-roles { grid-template-columns:1fr 1fr; } .oauth-roles legend { grid-column:1 / -1; } }
+@media (prefers-reduced-motion: reduce) { .oauth-role { transition:none; } }
 .oauth-screen .oauth-note { font-size:.9rem; color:var(--muted, #6b7080); }
 .oauth-stepup { display:grid; gap:8px; margin-top:18px; padding:14px 16px; border-radius:12px; background:#f3f4ff; }
 .oauth-screen .oauth-stepup p { margin:0; }
@@ -1082,3 +1111,8 @@ button.ac-item {
   .ops-shell #automation .ops-agent-grid .ops-agent > .ops-steps .ops-step { flex-direction: row; padding: 0 0 12px; }
   .ops-shell #automation .ops-agent-grid .ops-agent > .ops-steps .ops-step:not(:last-child)::before { left: 13px; right: auto; top: 28px; bottom: 2px; width: 2px; height: auto; }
 }
+
+/* 새 앱 연결 안내(협업 운영 요약) */
+.ops-summary .ops-fresh { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:10px 0 0; padding:10px 12px; border-radius:10px; background:#eef8f3; color:#14513f; }
+.ops-summary .ops-fresh span { display:inline-flex; align-items:center; gap:5px; font-weight:600; }
+.ops-summary .ops-fresh small { flex-basis:100%; color:#2f5d4e; }

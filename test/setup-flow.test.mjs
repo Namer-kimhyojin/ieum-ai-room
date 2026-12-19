@@ -8,7 +8,7 @@ import { runInNewContext } from 'node:vm';
 const read = (path) => readFileSync(path, 'utf8');
 const prompts = JSON.parse(read('ui/prompts.json'));
 const guide = JSON.parse(read('shared/guide.json'));
-const roles = ['pickle', 'duet', 'muse', 'dots', 'gemini'];
+const roles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const src = [
   'const GUIDE=' + read('shared/guide.json') + ',PROMPTS=' + read('ui/prompts.json') + ';',
   'const liveHub = { reset() {}, page: () => "", enter() {}, dotsControls: () => "", guidanceControls: () => "" }; const autonomy = { panel: () => "", enter() {}, reset() {}, duetControls: () => "<p>듀엣 루틴</p>", openDuet() {} };',

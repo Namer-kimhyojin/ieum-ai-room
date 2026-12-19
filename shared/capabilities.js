@@ -1,6 +1,6 @@
 // 역량표(shared/capabilities.json → CAPABILITIES) 읽기 전용 함수. 서버와 화면이 함께 씁니다.
 // 역할 특장·결과물 담당 순위·대체 결과·요청문 틀은 모두 이 표에서 나옵니다.
-const capabilityRoleKeys = ['pickle', 'duet', 'muse', 'dots', 'gemini'];
+const capabilityRoleKeys = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const capabilityKinds = Object.keys(CAPABILITIES.kinds);
 const capabilityMax = 5;
 const capabilityDetail = 300;
@@ -131,7 +131,7 @@ function capabilitySummary() {
 }
 // 피클 배정 지침의 '담당 특성' 줄. 예) 듀엣: 계획·장문·대본·음성, 뮤즈: 문안·게시, 닷츠: 사실 검증·조사·이미지
 function capabilityFocus() {
-  return ['duet', 'muse', 'dots', 'gemini'].map((r) => CAPABILITIES.roles[r].name + ': ' + CAPABILITIES.roles[r].focus).join(', ');
+  return ['duet', 'muse', 'dots', 'gemini', 'grok'].map((r) => CAPABILITIES.roles[r].name + ': ' + CAPABILITIES.roles[r].focus).join(', ');
 }
 // 90일(review_days)이 지나면 운영 화면에 '역량표 재확인 필요'를 띄웁니다.
 function capabilityReview(now = Date.now() / 1000) {

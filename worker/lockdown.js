@@ -3,7 +3,7 @@
 // and passes { sessions: boolean }: also sign out every other owner session (this device stays).
 // One D1 batch (a single transaction): every credential goes, or none does.
 // Kept: jobs, debates, files, guidance, policies, delivery history and the security log.
-const lockdownRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini'];
+const lockdownRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 // What each count means, in the order the room lists them.
 const lockdownKinds = ['browser', 'mcp', 'rest', 'app', 'oauth', 'muse_work', 'muse_trial', 'trigger', 'events', 'cloud', 'pending'];
 async function lockdown(db, owner, env, req, options = {}) {

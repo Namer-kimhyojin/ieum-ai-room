@@ -1,15 +1,15 @@
 <section class="hero">
  <div>
   <p class="tag">이음 AI 협업실 사용 설명서</p>
-  <h1>AI 다섯 비서와 함께한 일,<br><em>한곳에서 확인하세요.</em></h1>
-  <p class="intro">피클에게 일을 맡기고 공동 자료실에서 듀엣·뮤즈·닷츠·제미나이에게 필요한 파일을 공유하세요. 이음에서 담당별 결과와 피클의 최종 보고를 확인할 수 있습니다.</p>
+  <h1>AI 여섯 비서와 함께한 일,<br><em>한곳에서 확인하세요.</em></h1>
+  <p class="intro">피클에게 일을 맡기고 공동 자료실에서 듀엣·뮤즈·닷츠·제미나이·그록에게 필요한 파일을 공유하세요. 이음에서 담당별 결과와 피클의 최종 보고를 확인할 수 있습니다.</p>
   <div class="actions"><a class="primary" href="cloudflare.html">내 협업실 설치하기</a><a class="secondary" href="user-guide.html">첫 업무 예제 보기</a></div>
  </div>
  <img width="504" height="352" src="flow.svg" alt="피클이 듀엣, 뮤즈, 닷츠에게 업무를 배정하고 세 결과를 돌려받는 흐름">
 </section>
 <section class="quick" aria-label="설치 스킬 다운로드와 실행 문구">
  <div><h2>설치 스킬로 시작하기</h2><p>Claude Code에 설치 스킬(ieum-install-cf)을 넣고 아래 문구를 보내세요. Cloudflare 무료 요금제로 동작합니다.</p></div>
- <a class="download" href="downloads/ieum-install-cf.zip" download><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>설치 스킬 ZIP <small>v1.12.1</small></a>
+ <a class="download" href="downloads/ieum-install-cf.zip" download><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>설치 스킬 ZIP <small>v1.13.0</small></a>
  <pre><code>이음을 Cloudflare에 설치해 줘.</code></pre>
  <p class="note">Cloudflare 계정과 Node.js가 필요합니다. 설치가 끝나면 설정 코드로 패스키를 등록해 로그인합니다. 비서는 각 앱의 커넥터에 <code>/mcp</code> 주소를 넣고 이음 승인 화면에서 역할을 골라 연결합니다.</p>
 </section>
@@ -23,12 +23,12 @@
  </div>
 </section>
 <section class="guides" id="new" aria-labelledby="new-title">
- <h2 id="new-title">1.12.1에서 달라진 점</h2>
+ <h2 id="new-title">1.13.0에서 달라진 점</h2>
  <p class="intro">기본은 REST API와 각 앱의 기본 기능으로 <b>별도 PC 없이</b> 동작합니다. PC 연결 도구는 필요할 때만 쓰는 선택 사항입니다.</p>
  <div class="grid">
-  <a href="connections.html#비서별-자동-실행--방식-선택"><h3>비서별 자동 실행 · 방식 선택</h3><p>앱 기본 방식·REST(추천) → 서버 자동 실행 → PC 연결 도구 순서로 고르세요.</p></a>
-  <a href="connections.html#pc-연결-도구-선택-사항"><h3>PC 연결 도구 · 선택</h3><p>설치 창에서 비서를 고르고 코드 하나로 연결합니다. 상태와 오류는 트레이 아이콘으로 보여 줍니다.</p></a>
-  <a href="connections.html#협업-운영에서-확인하기"><h3>가로형 비서 카드</h3><p>협업 운영에서 비서마다 ① 이음 연결 → ② 자동 실행 → ③ 실제 처리를 한 줄로 확인하세요.</p></a>
+  <a href="connections.html#그록--grok-앱-연결--직접-요청-또는-예약-작업"><h3>여섯 번째 비서 · 그록</h3><p>Grok 커넥터(맞춤)에 이음 주소를 넣고 승인하면 그록이 실시간 반응과 화제를 근거와 함께 보탭니다.</p></a>
+  <a href="connections.html#협업-운영에서-확인하기"><h3>쉬워진 앱 연결 승인</h3><p>역할을 카드로 고르고, Grok·Gemini·Pickle에서 온 연결은 해당 역할이 미리 선택됩니다. 승인 뒤 보낼 첫 문장도 안내합니다.</p></a>
+  <a href="connections.html#비서별-자동-실행--방식-선택"><h3>연결 하나씩 끊기</h3><p>보안 → 연결 한눈에 보기에서 돌아갈 곳·마지막 사용을 보고 필요 없는 연결만 끊으세요.</p></a>
  </div>
 </section>
 <section class="guides" id="autonomy" aria-labelledby="autonomy-title">
@@ -85,5 +85,6 @@
   <a class="download" href="downloads/ieum-muse.zip" download>뮤즈 · 문안 작성 <small>ZIP</small></a>
   <a class="download" href="downloads/ieum-dots.zip" download>닷츠 · 사실 검증 <small>ZIP</small></a>
   <a class="download" href="downloads/ieum-gemini.zip" download>제미나이 · 최신 자료 <small>ZIP</small></a>
+  <a class="download" href="downloads/ieum-grok.zip" download>그록 · 실시간 반응 <small>ZIP</small></a>
  </div>
 </section>

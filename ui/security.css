@@ -168,3 +168,11 @@ button.sec-danger:hover {
     white-space: nowrap;
   }
 }
+/* 연결 한눈에 보기: 역할 아이콘 · 새 연결 표시 · 이 연결만 끊기 */
+.sec-role h4 { display: flex; align-items: center; gap: 6px; }
+.sec-avatar { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; }
+.sec-avatar svg { width: 14px; height: 14px; }
+.sec-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; flex: 1 1 100%; }
+.sec-tag { font-size: 0.72rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #d8f5e8; color: #14694f; }
+.sec-off { margin-left: auto; min-height: 28px; padding: 2px 10px; font-size: 0.8rem; color: #9b1c1c; }
+.sec-off[data-confirm='1'] { background: #fdecec; font-weight: 700; }

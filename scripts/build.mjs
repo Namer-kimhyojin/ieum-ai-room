@@ -35,7 +35,7 @@ const guide = JSON.parse(read('shared/guide.json'));
 const { version } = JSON.parse(read('package.json'));
 const roleSkills = {};
 const skillZips = {};
-for (const role of ['pickle', 'duet', 'muse', 'dots', 'gemini']) {
+for (const role of ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok']) {
   const name = 'ieum-' + role;
   const source = read('skills/' + name + '/SKILL.md');
   const parts = /^---\nname: ([\w-]+)\ndescription: (".*")\n---\n([\s\S]+)$/.exec(source.replaceAll('\r\n', '\n'));
@@ -73,7 +73,7 @@ assert(
 // 역량표 단일 출처: 역할 특장·결과물 담당 순위·대체 결과. 서버와 화면이 같은 표를 씁니다.
 const capabilities = JSON.parse(read('shared/capabilities.json'));
 {
-  const roleKeys = ['pickle', 'duet', 'muse', 'dots', 'gemini'];
+  const roleKeys = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
   assert.deepEqual(Object.keys(capabilities.roles), roleKeys, 'capabilities.json roles');
   for (const [kind, k] of Object.entries(capabilities.kinds)) {
     assert.ok(k.label && k.chip && k.fallback && k.quality && Array.isArray(k.rank) && k.formats.length, 'capabilities.json kind ' + kind);

@@ -65,7 +65,7 @@ function debateTool(role, account = false) {
               type: 'array',
               items: agent,
               minItems: 2,
-              maxItems: 5,
+              maxItems: roles.length,
               uniqueItems: true,
               description: '피클 포함. create에서는 참여 후보, 맡긴 토론의 개회 moderate에서는 후보 중 실제 참여자.',
             },

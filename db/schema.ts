@@ -13,6 +13,7 @@ export const jobs = sqliteTable(
     muse: text('muse'),
     dots: text('dots'),
     gemini: text('gemini'),
+    grok: text('grok'),
     final: text('final'),
     testUntil: integer('test_until'),
     autoStarted: integer('auto_started'),
@@ -22,6 +23,7 @@ export const jobs = sqliteTable(
     museVia: text('muse_via'),
     dotsVia: text('dots_via'),
     geminiVia: text('gemini_via'),
+    grokVia: text('grok_via'),
     finalVia: text('final_via'),
     // Null keeps pre-existing jobs, parallel work and their access rules unchanged.
     flow: text('flow'),
@@ -33,6 +35,7 @@ export const jobs = sqliteTable(
     museFile: integer('muse_file'),
     dotsFile: integer('dots_file'),
     geminiFile: integer('gemini_file'),
+    grokFile: integer('grok_file'),
     finalFile: integer('final_file'),
     // 피클 배정(0033): 사용자 요청 사항과 역할별 지시
     directive: text('directive'),

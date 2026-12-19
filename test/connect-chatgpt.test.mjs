@@ -211,3 +211,62 @@ test('ChatGPT 감지 · ChatGPT가 아닌 앱은 역할을 빼면 여전히 거�
   const other = await register({ client_name: 'ChatGPT', redirect_uris: ['https://evil.example/cb'], token_endpoint_auth_method: 'none' });
   assert.equal((await connect({ client_id: other.client_id, redirect_uri: 'https://evil.example/cb' })).consent, 400);
 });
+
+test('앱 감지 · Grok·Gemini·Pickle 웹 주소로 돌아가면 그 역할이 미리 선택되고, 이름·비슷한 주소는 감지하지 않는다', async (t) => {
+  const kind = (...uris) => connectClientKind({ client_id: 'icc_x', redirect_uris: uris });
+  assert.equal(kind('https://grok.com/connectors/oauth/callback'), 'grok');
+  assert.equal(kind('https://accounts.x.ai/cb'), 'grok');
+  assert.equal(kind('https://gemini.google.com/mcp/cb'), 'gemini');
+  assert.equal(kind('https://app.pickle.com/oauth'), 'pickle');
+  for (const uris of [['https://grok.com.evil.example/cb'], ['https://evilgrok.com/cb'], ['http://grok.com/cb'], ['https://grok.com:8443/cb'], ['https://grok.com/cb', 'https://evil.example/cb'], ['https://google.com/cb']])
+    assert.equal(kind(...uris), null, JSON.stringify(uris));
+  assert.equal(connectClientKind({ client_id: 'icc_x', name: 'Grok', redirect_uris: ['https://evil.example/cb'] }), null);
+
+  const { register, send } = setup(t);
+  const ask = async (name, redirect_uri) => {
+    const reg = await register({ client_name: name, redirect_uris: [redirect_uri], token_endpoint_auth_method: 'none' });
+    return send(
+      '/connect/authorize?' +
+        new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri, state: 's', code_challenge_method: 'S256', code_challenge: 'z'.repeat(43) }),
+      { owner: true },
+    ).then((r) => r.text());
+  };
+  const grok = await ask('Grok', 'https://grok.com/connectors/oauth/callback');
+  assert.deepEqual(checked(grok), ['grok']);
+  assert.match(grok, /Grok에서 온 연결입니다/);
+  assert.match(grok, /이 앱에 추천/);
+  assert.match(grok, /안전한 앱 연결/);
+  assert.match(grok, /class="oauth-steps"/);
+  assert.match(grok, /이음 업무 확인해줘/);
+  assert.match(grok, /class="oauth-role-icon grok"/);
+  assert.doesNotMatch(grok, /oauth-warn/); // Grok 웹 주소는 ChatGPT·Claude처럼 알려진 곳
+  assert.match(grok, /value="pickle"/); // 다른 역할도 고를 수 있다
+  assert.deepEqual(checked(await ask('Gemini', 'https://gemini.google.com/mcp/cb')), ['gemini']);
+  // 이름만 Grok인 낯선 앱: 미리 고르지 않고, 돌아갈 곳 이름 입력을 요구한다.
+  const fake = await ask('Grok', 'https://evil.example/cb');
+  assert.deepEqual(checked(fake), []);
+  assert.doesNotMatch(fake, /Grok에서 온 연결/);
+  assert.match(fake, /처음 보는 곳으로 돌아가는 연결입니다/);
+});
+
+test('그록 연결 전 과정 · Grok 주소로 등록 → 역할 없이 승인해도 고른 역할만 · 그록으로 승인 → 토큰 → 이음 도구 호출', async (t) => {
+  const { register, connect, rpc, sql } = setup(t);
+  const back = 'https://grok.com/connectors/oauth/callback';
+  const reg = await register({ client_name: 'Grok', redirect_uris: [back], token_endpoint_auth_method: 'none' });
+  // 역할 필드가 없으면 ChatGPT와 달리 자동 승인되지 않는다(화면에서 고른 역할만 인정).
+  assert.notEqual((await connect({ client_id: reg.client_id, redirect_uri: back, role: undefined })).consent, 303);
+  const { html, consent, token } = await connect({ client_id: reg.client_id, redirect_uri: back, role: 'grok' });
+  assert.deepEqual(checked(html), ['grok']);
+  assert.equal(consent, 303);
+  assert.ok(token);
+  const list = await rpc(token, 'tools/list');
+  assert.equal(list.status, 200);
+  const names = list.body.result.tools.map((x) => x.name);
+  for (const n of ['ieum_status', 'ieum_next', 'ieum_submit']) assert.ok(names.includes(n), n);
+  assert.ok(!names.some((n) => n.endsWith('_dots')));
+  const status = await rpc(token, 'tools/call', { name: 'ieum_status', arguments: {} });
+  assert.equal(status.status, 200);
+  assert.ok(!status.body.result.isError, JSON.stringify(status.body.result).slice(0, 300));
+  assert.match(JSON.stringify(status.body.result), /grok|그록/);
+  assert.equal(sql.prepare("SELECT role FROM ieum_connect_grant WHERE issued IS NOT NULL").get().role, 'grok');
+});

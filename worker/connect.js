@@ -66,6 +66,10 @@ const connectRolePermissions = {
     can: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표·자료 등록',
     cannot: '다른 담당자 결과·최종 보고 열람, 업무 등록, 연결 관리는 할 수 없습니다.',
   },
+  grok: {
+    can: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표·자료 등록',
+    cannot: '다른 담당자 결과·최종 보고 열람, 업무 등록, 연결 관리는 할 수 없습니다.',
+  },
 };
 // Unsigned dynamic registrations: at most 5 per network (ip_hash) in 10 minutes. Counted in the
 // security log under a name that is never an owner id, so no owner's log or alert shows them.
@@ -112,7 +116,8 @@ const connectHostAllowed = (allowed, uri) => {
     return false;
   }
 };
-// Destinations the approval page treats as known: OpenAI and Claude web apps, and this PC (loopback).
+// Destinations the approval page treats as known: OpenAI, Claude, Grok and Gemini web apps, and this PC (loopback).
+// Pickle is recognized but not known: a first 피클 approval keeps the typed-host and full-access checks.
 function connectKnownDestination(uri) {
   let u;
   try {
@@ -125,7 +130,8 @@ function connectKnownDestination(uri) {
   return (
     u.protocol === 'https:' &&
     (h === 'chatgpt.com' || h === 'chat.openai.com' || h.endsWith('.openai.com') ||
-      h === 'claude.ai' || h.endsWith('.claude.ai') || h === 'claude.com' || h.endsWith('.claude.com'))
+      h === 'claude.ai' || h.endsWith('.claude.ai') || h === 'claude.com' || h.endsWith('.claude.com') ||
+      connectHostIn(uri, [...connectAppHosts.grok, ...connectAppHosts.gemini]))
   );
 }
 // fixed: Claude's pinned client · document: app info published at an HTTPS address · dcr: self-registered.
@@ -410,6 +416,20 @@ function connectOpenAIAddress(value) {
   if (u.protocol !== 'https:' || u.port || u.username || u.password) return null;
   return h === 'chatgpt.com' || h === 'chat.openai.com' || h.endsWith('.openai.com') ? u : null;
 }
+// Apps recognized by their callback address, and the role each starts on.
+// 예: 돌아갈 곳이 grok.com → 그록 미리 선택. Claude는 듀엣·피클 모두 쓰므로 미리 고르지 않는다.
+const connectAppHosts = { grok: ['grok.com', 'x.ai'], gemini: ['gemini.google.com'], pickle: ['pickle.com'] };
+const connectPresetRole = { chatgpt: 'dots', codex: 'dots', grok: 'grok', gemini: 'gemini', pickle: 'pickle' };
+function connectHostIn(value, hosts) {
+  let u;
+  try {
+    u = new URL(value);
+  } catch {
+    return false;
+  }
+  const h = u.hostname.toLowerCase();
+  return u.protocol === 'https:' && !u.port && !u.username && !u.password && hosts.some((x) => h === x || h.endsWith('.' + x));
+}
 // A document on an OpenAI host counts as ChatGPT (web) only when every callback is
 // an OpenAI web address too; with loopback callbacks it is a native/PC app ('codex').
 function connectClientKind(client) {
@@ -430,7 +450,11 @@ function connectClientKind(client) {
     };
     return uris.length > 0 && uris.some(native) && uris.every((r) => native(r) || connectOpenAIAddress(r)) ? 'codex' : null;
   }
-  return web ? 'chatgpt' : null;
+  if (web) return 'chatgpt';
+  // Grok·Gemini·Pickle: every callback on that app's own web address (HTTPS). The name alone never counts.
+  for (const [kind, hosts] of Object.entries(connectAppHosts))
+    if (uris.length > 0 && uris.every((r) => connectHostIn(r, hosts))) return kind;
+  return null;
 }
 // Approval page note and preselected role per detected client.
 const connectClientGuide = {
@@ -438,7 +462,26 @@ const connectClientGuide = {
     `<p class="oauth-hint"><b>ChatGPT에서 온 연결입니다</b> · 닷츠 전용 도구(ieum_*_dots)로 연결합니다.<br>예: 돌아갈 곳이 ${oauthEscape(host)} → 닷츠 자동 선택 · 필요하면 다른 역할로 바꿔 승인할 수 있습니다.</p>`,
   codex: () =>
     '<p class="oauth-hint"><b>Codex 등 PC 앱(ChatGPT 계열)에서 온 연결입니다</b> · 기본은 닷츠입니다.<br>예: PC 커넥터로 듀엣·뮤즈·피클 업무를 맡기면 해당 역할을 고르세요.</p>',
+  grok: (host) =>
+    `<p class="oauth-hint"><b>Grok에서 온 연결입니다</b> · 그록 역할을 미리 골랐습니다.<br>예: 돌아갈 곳이 ${oauthEscape(host)} → 그록 · 필요하면 다른 역할로 바꿔 승인할 수 있습니다.</p>`,
+  gemini: (host) =>
+    `<p class="oauth-hint"><b>Gemini에서 온 연결입니다</b> · 제미나이 역할을 미리 골랐습니다.<br>예: 돌아갈 곳이 ${oauthEscape(host)} → 제미나이 · 필요하면 다른 역할로 바꿔 승인할 수 있습니다.</p>`,
+  pickle: (host) =>
+    `<p class="oauth-hint"><b>Pickle 앱에서 온 연결입니다</b> · 피클 역할을 미리 골랐습니다.<br>예: 돌아갈 곳이 ${oauthEscape(host)} → 피클 · 피클은 모든 업무를 보고 등록할 수 있습니다.</p>`,
 };
+// 승인 화면 역할 카드 아이콘: ui/app.js icons와 같은 모양.
+const connectRoleIcons = {
+  pickle: '<path stroke-width="4" d="M6 14a8 8 0 0 0 12-8m-8 12a8 8 0 0 0 8-12"/><path d="M6 14a3 3 0 1 0 4 4M14 6a2 2 0 1 1 4 0"/>',
+  duet: '<path stroke-width="3" d="M6 12V7m4 11V5m4 13V8m4 6v-4"/>',
+  muse: '<path stroke-width="2.3" d="M3 16c0-5 3-10 5-10 4 0 6 12 10 12 5 0 2-12-2-12S9 18 6 18q-3 0-3-2Z"/>',
+  dots: '<g fill="currentColor" stroke="none"><circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><circle cx="12" cy="16" r="3"/></g>',
+  gemini: '<path stroke-width="2.2" d="M12 3c.8 4.6 4.4 8.2 9 9-4.6.8-8.2 4.4-9 9-.8-4.6-4.4-8.2-9-9 4.6-.8 8.2-4.4 9-9Z"/>',
+  grok: '<path stroke-width="2.2" d="M4 12h3l2-6 4 12 2-6h5"/>',
+};
+const connectSvg = (paths) =>
+  `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+// 승인 뒤 앱에서 바로 보내 볼 첫 문장.
+const connectFirstLines = ['이음 업무 확인해줘', '이음 상태 알려줘'];
 // Exact match, except loopback callbacks of native apps, which may use any port (RFC 8252 7.3).
 function connectRedirectAllowed(registered, requested) {
   if (registered === requested) return true;
@@ -454,7 +497,7 @@ function connectRedirectAllowed(registered, requested) {
 }
 function connectPage(title, body, status = 200, destination = '') {
   const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · 이음</title><link rel="stylesheet" href="/style.css"><script src="/connect/consent.js" defer></script></head>
- <body><main class="oauth-screen"><header><a href="/" class="brand"><b>이</b>이음<span>AI 협업실</span></a><span>OAuth 2.1</span></header>
+ <body><main class="oauth-screen"><header><a href="/" class="brand"><b>이</b>이음<span>AI 협업실</span></a><span class="oauth-safe">${connectSvg('<rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>')}안전한 앱 연결</span></header>
  <section class="panel"><h1>${title}</h1>${body}</section><p class="oauth-foot">본인이 직접 시작한 연결 요청만 승인하세요. 비밀번호나 연결 키를 입력할 필요가 없습니다.</p></main></body></html>`;
   return new Response(html, {
     status,
@@ -523,20 +566,23 @@ async function connectAuthorize(db, req, url, env) {
   const target = new URL(p.get('redirect_uri'));
   const current = await all(
     db,
-    'SELECT role FROM ieum_connect_grant WHERE owner=? AND issued IS NOT NULL GROUP BY role',
+    `SELECT g.role, max(coalesce(c.name, CASE WHEN g.client_id=? THEN 'Claude' END, '')) AS app
+     FROM ieum_connect_grant g LEFT JOIN ieum_connect_client c ON c.client_id=g.client_id
+     WHERE g.owner=? AND g.issued IS NOT NULL GROUP BY g.role`,
+    claudeDocument.client_id,
     owner,
   );
-  const busy = new Set(current.map((r) => r.role));
+  const busy = new Map(current.map((r) => [r.role, r.app || '']));
   // ChatGPT and Codex start on 닷츠; the owner may still pick another role.
   const kind = connectClientKind(client);
-  const preset = kind && connectRoles().includes('dots') ? 'dots' : null;
+  const preset = kind && connectRoles().includes(connectPresetRole[kind]) ? connectPresetRole[kind] : null;
   // A destination never approved before (not ChatGPT/Claude/this PC): type its name to approve,
   // and 피클 (every job, job registration) needs one more tick.
   const unfamiliar = await connectUnfamiliar(db, owner, p.get('redirect_uri'));
   const options = connectRoles()
     .map(
       (r, i) =>
-        `<label class="oauth-role"><input type="radio" name="role" value="${r}"${i === 0 ? ' required' : ''}${r === preset ? ' checked' : ''}> <b>${roleNames[r]}</b>${busy.has(r) ? ' <span>기존 연결을 대체</span>' : ''}<small>${oauthEscape(connectRolePermissions[r]?.can || '')}</small></label>`,
+        `<label class="oauth-role"><input type="radio" name="role" value="${r}"${i === 0 ? ' required' : ''}${r === preset ? ' checked' : ''}><span class="oauth-role-icon ${r}">${connectSvg(connectRoleIcons[r] || '')}</span><span class="oauth-role-text"><span class="oauth-role-name"><b>${roleNames[r]}</b>${r === preset ? '<em class="oauth-tag good">이 앱에 추천</em>' : ''}${busy.has(r) ? `<em class="oauth-tag warn">기존 연결을 대체${busy.get(r) ? ' · ' + oauthEscape(busy.get(r)) : ''}</em>` : ''}</span><small>${oauthEscape(connectRolePermissions[r]?.can || '')}</small></span></label>`,
     )
     .join('');
   const guide = kind ? connectClientGuide[kind](target.host) : '';
@@ -549,13 +595,15 @@ async function connectAuthorize(db, req, url, env) {
   const fresh = await consentFresh(db, req);
   return connectPage(
     '이 앱을 어떤 역할로 연결할까요?',
-    `<div class="oauth-identity"><b>${oauthEscape(client.name || '이름 없는 앱')}</b><span>${client.document ? oauthEscape(new URL(client.client_id).host) + '이 게시한 앱 정보입니다' : '앱이 밝힌 이름이며 확인되지 않았습니다'}</span><span>돌아갈 곳 &nbsp; <b>${oauthEscape(target.host)}</b></span></div>
+    `<ol class="oauth-steps" aria-label="연결 순서"><li class="done">앱 확인</li><li class="now" aria-current="step">역할 선택·승인</li><li>앱에서 첫 호출</li></ol>
+<div class="oauth-identity"><b>${oauthEscape(client.name || '이름 없는 앱')}</b><span>${client.document ? oauthEscape(new URL(client.client_id).host) + '이 게시한 앱 정보입니다' : '앱이 밝힌 이름이며 확인되지 않았습니다'}</span><span>돌아갈 곳 &nbsp; <b>${oauthEscape(target.host)}</b></span></div>
 ${guide}${warning}
  <p>선택한 역할의 권한만 받습니다. 역할마다 연결은 하나이며, 새로 승인하면 같은 역할의 이전 연결은 끊깁니다.</p>
  <form action="/connect/consent" method="post" target="_top" autocomplete="off" data-consent>
  <input type="hidden" name="request" value="${nonce}">
  <fieldset class="oauth-roles"><legend>역할 · 할 수 있는 일</legend>${options}</fieldset>
  <p class="oauth-note">어느 역할도 연결 관리·키 발급은 할 수 없습니다. 피클 외 역할은 다른 담당자 결과·최종 보고를 볼 수 없습니다.</p>
+ <div class="oauth-after"><b>승인하면</b> ${oauthEscape(client.name || target.host)} 화면으로 돌아갑니다. 앱에서 이렇게 보내 연결을 확인하세요.<ul>${connectFirstLines.map((x) => `<li>“${x}”</li>`).join('')}</ul><small>협업실 ‘협업 운영’에서 ① 이음 연결이 ‘호출 확인’으로 바뀌면 끝입니다. 끊으려면 보안 → 연결 한눈에 보기.</small></div>
  ${fresh ? '' : consentStepUpBlock()}
  <div class="actions"><button name="decision" value="deny" class="light" formnovalidate>거절</button><button name="decision" value="approve" class="primary">연결 승인</button></div></form>`,
     200,

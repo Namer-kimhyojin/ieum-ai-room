@@ -191,6 +191,7 @@ function recurringPrompt(role, minutes, { instructionsOnly = false } = {}) {
     muse: '‘이음 뮤즈 업무’에서 ieum_status로 muse, trial=false, scope=ieum.muse.work를 확인하고 ieum_checkin의 최신 skill을 따르세요. 업무는 ieum_next, 토론은 ieum_debate의 next로 확인하세요. 업무 문안과 댓글은 공유 범위를 확인하고 직접 게시하세요.',
     dots: '대기 업무가 있는지 판단하기 전에 이음 앱 연결(/mcp)에서 ieum_checkin_dots를 한 번 호출해 dots 역할과 최신 skill을 확인하세요. 실제 앱 예약이면 첫 호출에 {"scheduled":true}를 넣으세요. 앱 연결(/mcp)의 업무 이벤트는 ieum_next_dots({id:data.id})로 해당 번호만 여세요. live.events의 next_args를 사용할 수 있습니다. 도구가 id를 지원하지 않거나 job이 null이거나 번호가 다르면 인자 없는 조회로 대체하지 말고 종료하세요. 지정 이벤트가 없는 일반 조회에만 빈 인자를 쓰세요. 통합 조회에 보이는 다른 요청을 대신 처리하지 마세요. 업무는 ieum_next_dots, 토론은 ieum_read_dots로 확인하세요. 승인된 ieum.attention으로 시작한 실행에서는 scheduled를 생략하고 live.events와 원본의 scope·id를 대조하세요. 해당 요청만 처리하세요. 다른 번호로 대체하거나 구독을 새로 만들지 마세요.',
     gemini: '이음 앱 연결(/mcp)에서 ieum_checkin을 한 번 호출해 gemini 역할과 최신 skill을 확인하세요. 업무는 ieum_next, 토론은 ieum_debate의 next로 확인하세요. 지정 번호가 있으면 그 번호만 처리하고 다른 요청으로 대체하지 마세요.',
+    grok: '이음 앱 연결(/mcp)에서 ieum_checkin을 한 번 호출해 grok 역할과 최신 skill을 확인하세요. 업무는 ieum_next, 토론은 ieum_debate의 next로 확인하세요. 지정 번호가 있으면 그 번호만 처리하고 다른 요청으로 대체하지 마세요.',
   }[role];
   return (
     (instructionsOnly ? '실제 정기 통합 조회 예약마다 ' :

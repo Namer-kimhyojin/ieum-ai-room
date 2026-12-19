@@ -2,7 +2,7 @@
 // any write. Never pass its holder to a workflow handler as an agent.
 const restRoles = ['pickle', 'muse', 'dots'];
 // Every role can hold a read-only poll key for the unified PC connector (ieum-connect).
-const pollRoles = [...restRoles, 'duet', 'gemini'];
+const pollRoles = [...restRoles, 'duet', 'gemini', 'grok'];
 const restRoot = (role) => oauthIssuer + '/api/v1/' + role;
 async function restOverview(db, owner) {
   const rows = await all(

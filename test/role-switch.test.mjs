@@ -35,14 +35,15 @@ test('비서 켜기·끄기 · 끈 비서는 배정·토론·접근이 막히고
   // 모두 끌 수는 없다.
   await f.api('/api/roleswitch', { action: 'set', role: 'duet', enabled: false });
   await f.api('/api/roleswitch', { action: 'set', role: 'gemini', enabled: false });
+  await f.api('/api/roleswitch', { action: 'set', role: 'grok', enabled: false });
   await f.denied('/api/roleswitch', { action: 'set', role: 'dots', enabled: false }, undefined, 409);
 
   // 다시 켜면 바로 쓴다.
   out = await f.api('/api/roleswitch', { action: 'set', role: 'muse', enabled: true });
-  assert.deepEqual(out.off, ['duet', 'gemini']);
+  assert.deepEqual(out.off, ['duet', 'gemini', 'grok']);
   await f.api('/role-api/state', undefined, muse);
   const log = f.sql.prepare("SELECT event FROM ieum_security_log WHERE event IN ('role_on','role_off') ORDER BY at, rowid").all().map((r) => r.event);
-  assert.deepEqual(log, ['role_off', 'role_off', 'role_off', 'role_on']);
+  assert.deepEqual(log, ['role_off', 'role_off', 'role_off', 'role_off', 'role_on']);
 });
 
 test('비서 끄기 · 진행 중 업무·토론에서 자동으로 빠지고 다음 차례로 넘어간다', async (t) => {

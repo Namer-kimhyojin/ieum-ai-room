@@ -153,6 +153,7 @@ test('owner starts a room after consent, recovers a missing response and keeps a
   f.input('consent', true);
   f.input('include-muse', false);
   f.input('include-gemini', false);
+  f.input('include-grok', false);
   await assert.rejects(f.click('create'), /동의/);
   f.input('consent', true);
   f.interrupted = true;
@@ -259,6 +260,7 @@ test('새 토론에서 피클이 시작하고 질문으로 동료 답변을 받�
   owner.input('goal', '공통 쟁점 정리');
   owner.input('include-dots', false);
   owner.input('include-gemini', false);
+  owner.input('include-grok', false);
   owner.input('rounds', '2');
   owner.input('consent', true);
   await owner.click('create');

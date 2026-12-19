@@ -11,7 +11,7 @@ BASE = 'https://ieum.example.invalid'
 GUIDE = json.loads((ROOT / 'shared/guide.json').read_text())
 PROMPTS = json.loads((ROOT / 'ui/prompts.json').read_text())
 SKILL = ROOT / 'skills/ieum'
-ROLES = ('pickle', 'duet', 'muse', 'dots', 'gemini')
+ROLES = ('pickle', 'duet', 'muse', 'dots', 'gemini', 'grok')
 
 
 def manual():
@@ -95,7 +95,7 @@ def manual():
     add('## 다른 연결 방법', '### 뮤즈 상태 조회 시험', g['trial'])
     snippet('muse', 'oauthTrial')
     add('### 외부 MCP 키', g['key'], BASE + '/bridge')
-    for role in ('duet', 'muse', 'dots', 'gemini'):
+    for role in ('duet', 'muse', 'dots', 'gemini', 'grok'):
         add('#### ' + g['roles'][role]['name'], p[role]['setupExternal'])
         snippet(role, 'checkExternal', '전용 키 연결 확인')
         snippet(role, 'workExternal')

@@ -40,7 +40,7 @@ FILES = (
     'ui/debate-report.css', 'ui/debate-sources.css', 'ui/automation.css', 'ui/autonomy.css', 'ui/live.css', 'ui/security.css',
     # usage and role skills
     'skills/ieum/SKILL.md', 'skills/ieum/agents/openai.yaml',
-    'skills/ieum-pickle/SKILL.md', 'skills/ieum-duet/SKILL.md', 'skills/ieum-muse/SKILL.md', 'skills/ieum-dots/SKILL.md', 'skills/ieum-gemini/SKILL.md',
+    'skills/ieum-pickle/SKILL.md', 'skills/ieum-duet/SKILL.md', 'skills/ieum-muse/SKILL.md', 'skills/ieum-dots/SKILL.md', 'skills/ieum-gemini/SKILL.md', 'skills/ieum-grok/SKILL.md',
     # tests run by the installer in the generated project
     'test/project-fixture.mjs',
     'test/access-auth.test.mjs', 'test/assignment-audit.test.mjs', 'test/assignment-check.test.mjs',
@@ -63,7 +63,7 @@ FILES = (
     'test/pulse.test.mjs', 'test/rehearsal.test.mjs', 'test/rest-native.test.mjs', 'test/rest-poll.test.mjs',
     'test/rest-ui.test.mjs', 'test/roundtrip.test.mjs', 'test/security.test.mjs', 'test/security-ui.test.mjs', 'test/setup-flow.test.mjs', 'test/steps.test.mjs', 'test/thread.test.mjs',
     'test/workflow.test.mjs', 'test/devices.test.mjs', 'test/autorun.test.mjs', 'test/ui-server-contract.test.mjs',
-    'test/deliverables.test.mjs', 'test/capabilities.test.mjs', 'test/role-switch.test.mjs', 'test/debate-pass.test.mjs', 'test/gemini.test.mjs',
+    'test/deliverables.test.mjs', 'test/capabilities.test.mjs', 'test/role-switch.test.mjs', 'test/debate-pass.test.mjs', 'test/gemini.test.mjs', 'test/grok.test.mjs',
 )
 # Tests that only make sense in this repository or on Cloudflare: wrangler.toml, the installer skill itself,
 # or the passkey sign-in (IEUM_AUTH=passkey) against the neutral template origin. Sites signs the owner in.

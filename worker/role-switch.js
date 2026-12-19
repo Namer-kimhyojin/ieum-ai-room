@@ -2,8 +2,10 @@
 // 이음에 들어와도 '사용 중지' 응답만 받는다. 연결 정보는 지우지 않으므로 다시 켜면 바로 쓴다.
 // 피클은 협업 중심(배정·진행·최종 보고)이라 끌 수 없다.
 const roleSwitchable = () => workers.slice();
+// 받침이 있으면 '은'. 예) 그록은 · 제미나이는
+const topicMark = (w) => { const c = w.charCodeAt(w.length - 1) - 0xac00; return c >= 0 && c < 11172 && c % 28 ? '은' : '는'; };
 const roleOffMessage = (role) =>
-  (roleNames[role] || role) + '는 사용자가 꺼 두었습니다. 이음의 협업 운영에서 다시 켜면 이어서 쓸 수 있습니다. 지금은 업무·토론을 처리하지 마세요.';
+  (roleNames[role] || role) + topicMark(roleNames[role] || role) + ' 사용자가 꺼 두었습니다. 이음의 협업 운영에서 다시 켜면 이어서 쓸 수 있습니다. 지금은 업무·토론을 처리하지 마세요.';
 async function roleOffList(db, owner) {
   if (!db || !owner) return [];
   const rows = await all(db, 'SELECT role FROM ieum_role_switch WHERE owner=? AND enabled=0', owner);

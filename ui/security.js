@@ -2,8 +2,8 @@
 // 상단 '보안' 버튼, 상단 알림 배지, 협업 운영 머리글, /room#security 에서 엽니다. 서버 호출은 모두 app.js의 api()를 거치므로
 // 본인 확인(지문/PIN)이 필요한 작업(모두 끊기·세션 끊기·패스키 삭제)은 확인 창이 자동으로 뜹니다.
 // 버튼은 data-sec 속성만 쓰고 app.js의 data-action 처리와 섞지 않습니다(모든 기기 로그아웃만 app.js 처리 재사용).
-const secRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini'];
-const secRoleNames = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이' };
+const secRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
+const secRoleNames = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', grok: '그록' };
 const secKindNames = {
   browser: '비서 브라우저',
   mcp: 'MCP 키',
@@ -78,19 +78,24 @@ function secClock(t, nowSec) {
 // 역할별 연결 목록: /api/connections(agents) + 자동 실행 개요(REST 키·듀엣 트리거·닷츠 구독·클라우드)
 function secConnectionRows(agents, overview) {
   const rows = [];
-  const push = (role, kind, last, expires, detail = '') => rows.push({ role, kind, last: last || null, expires: expires || null, detail });
-  const oauth = (role, kind, o) => {
-    if (o?.authorized_at) push(role, kind, o.last_tool_call || o.last_refresh, o.authorized_at + secOAuthDays * 86400, o.app || '');
+  // off: 이 연결만 끊는 서버 경로 · since: 승인 시각(하루 안이면 '새 연결' 표시) · host: 돌아갈 곳
+  const push = (role, kind, last, expires, detail = '', extra = {}) =>
+    rows.push({ role, kind, last: last || null, expires: expires || null, detail, ...extra });
+  const oauth = (role, kind, o, off) => {
+    if (o?.authorized_at)
+      push(role, kind, o.last_tool_call || o.last_refresh, o.authorized_at + secOAuthDays * 86400, o.app || '', {
+        off, since: o.authorized_at, host: o.host || '', idle: !o.last_tool_call,
+      });
   };
   for (const a of Array.isArray(agents) ? agents : []) {
     if (!secRoles.includes(a?.role)) continue;
-    if (a.connected) push(a.role, 'browser', a.last_seen, a.browser_expires);
+    if (a.connected) push(a.role, 'browser', a.last_seen, a.browser_expires, '', { off: 'browseroff' });
     if (a.pair?.until) push(a.role, 'pending', null, a.pair.until, '브라우저 연결 확인 대기');
-    if (a.mcp_issued) push(a.role, 'mcp', a.mcp_seen, a.mcp_expires);
-    if (a.app) oauth(a.role, 'app', { ...a.app, app: a.app.app || '앱' });
-    if (a.oauth) oauth(a.role, 'oauth', a.oauth);
-    if (a.muse_oauth_work) oauth(a.role, 'muse_work', a.muse_oauth_work);
-    if (a.muse_oauth_trial) oauth(a.role, 'muse_trial', a.muse_oauth_trial);
+    if (a.mcp_issued) push(a.role, 'mcp', a.mcp_seen, a.mcp_expires, '', { off: 'keyoff' });
+    if (a.app) oauth(a.role, 'app', { ...a.app, app: a.app.app || '앱' }, 'connectoff');
+    if (a.oauth) oauth(a.role, 'oauth', a.oauth, 'oauthoff');
+    if (a.muse_oauth_work) oauth(a.role, 'muse_work', a.muse_oauth_work, 'museworkoff');
+    if (a.muse_oauth_trial) oauth(a.role, 'muse_trial', a.muse_oauth_trial, 'museoauthoff');
   }
   for (const r of Array.isArray(overview?.rest) ? overview.rest : []) {
     if (secRoles.includes(r?.role) && r.issued_at)
@@ -147,7 +152,9 @@ function secLogDetail(d) {
   return out.join(' · ');
 }
 
-function secConnectionsHtml(rows) {
+// 이 연결만 끊기: 한 번 더 눌러야 실행(패스키 삭제와 같은 방식)
+const secOffPaths = ['browseroff', 'keyoff', 'connectoff', 'oauthoff', 'museworkoff', 'museoauthoff'];
+function secConnectionsHtml(rows, nowSec = Math.floor(Date.now() / 1000)) {
   return secRoles
     .map((role) => {
       const mine = rows.filter((r) => r.role === role);
@@ -156,15 +163,21 @@ function secConnectionsHtml(rows) {
           mine
             .map(
               (r) =>
-                '<li><b>' + secEsc(secKindNames[r.kind] || r.kind) + '</b>' +
+                '<li><div class="sec-line"><b>' + secEsc(secKindNames[r.kind] || r.kind) + '</b>' +
                 (r.detail ? ' <small>' + secEsc(r.detail) + '</small>' : '') +
-                '<span class="sec-meta">마지막 사용 ' + secEsc(secTime(r.last)) +
+                (r.since && nowSec - r.since < 86400 ? ' <span class="sec-tag">새 연결</span>' : '') +
+                (r.off && secOffPaths.includes(r.off)
+                  ? '<button type="button" class="flat sec-off" data-sec="conn-off" data-path="' + secEsc(r.off) + '" data-role="' + secEsc(role) +
+                    '" aria-label="' + secEsc(secRoleNames[role] + ' ' + (secKindNames[r.kind] || r.kind)) + ' 끊기">끊기</button>'
+                  : '') + '</div>' +
+                '<span class="sec-meta">' + (r.host ? '돌아갈 곳 ' + secEsc(r.host) + ' · ' : '') +
+                (r.last ? '마지막 사용 ' + secEsc(secTime(r.last)) : r.idle ? '첫 호출 대기 · 앱에서 “이음 업무 확인해줘”라고 보내 보세요' : '마지막 사용 ' + secEsc(secTime(r.last))) +
                 (r.expires ? ' · 만료 예정 ' + secEsc(secTime(r.expires)) : '') + '</span></li>',
             )
             .join('') +
           '</ul>'
         : '<p class="sec-empty">연결 없음</p>';
-      return '<div class="sec-role"><h4>' + secEsc(secRoleNames[role]) + ' <small>' + mine.length + '개</small></h4>' + body + '</div>';
+      return '<div class="sec-role"><h4><span class="sec-avatar ' + role + '">' + secIcon(role) + '</span>' + secEsc(secRoleNames[role]) + ' <small>' + mine.length + '개</small></h4>' + body + '</div>';
     })
     .join('');
 }
@@ -238,7 +251,7 @@ function secPanelHtml(view) {
   return (
     '<div class="sec-panel">' +
     (view.failed?.length ? '<p class="sec-warn">일부 정보를 불러오지 못했습니다: ' + secEsc(view.failed.join(', ')) + '</p>' : '') +
-    '<section><h3>' + secIcon('link') + '연결 한눈에 보기</h3><p class="sec-note">역할별 연결 종류·마지막 사용·만료 예정입니다. 모르는 연결이 있으면 아래에서 모두 끊으세요.</p>' +
+    '<section><h3>' + secIcon('link') + '연결 한눈에 보기</h3><p class="sec-note">역할별 연결 종류·돌아갈 곳·마지막 사용·만료 예정입니다. 모르는 연결은 ‘끊기’를 두 번 눌러 그 연결만 끊으세요. 전부 의심되면 아래에서 모두 끊으세요.</p>' +
     '<div class="sec-roles">' + secConnectionsHtml(view.rows || []) + '</div></section>' +
     '<section class="sec-danger-zone"><h3>모든 에이전트 연결 끊기</h3><ul class="sec-bullets">' +
     '<li>끊는 것: 비서 브라우저·MCP 키·REST 조회 키·앱 연결·듀엣/뮤즈 OAuth·듀엣 트리거·닷츠 구독·닷츠 클라우드·PC 연결 도구 조회 키와 승인 대기 코드</li>' +
@@ -309,7 +322,7 @@ function secPaintBadge() {
   if (!b) return;
   const info = secAlerts && secBadge(secAlerts, secAck(), Math.floor(Date.now() / 1000));
   const html = info
-    ? '<button type="button" class="sec-badge-open" data-sec="open" title="보안 화면 열기">' + secEsc(info.text) + '</button>' +
+    ? '<button type="button" class="sec-badge-open" data-sec="open" title="' + secEsc(info.text) + ' · 눌러서 보안 화면 열기">' + secEsc(info.text) + '</button>' +
       '<button type="button" class="sec-badge-ack" data-sec="ack">확인함</button>'
     : '';
   if (b.innerHTML !== html) b.innerHTML = html;
@@ -395,6 +408,19 @@ async function secClick(b) {
     secAlertsAt = 0;
     if (typeof load === 'function') load().catch(() => {});
     return;
+  }
+  if (what === 'conn-off') {
+    if (!secOffPaths.includes(b.dataset.path) || !secRoles.includes(b.dataset.role)) return;
+    if (b.dataset.confirm !== '1') {
+      b.dataset.confirm = '1';
+      b.textContent = '한 번 더 누르면 끊기';
+      return;
+    }
+    const out = await api(b.dataset.path, { role: b.dataset.role });
+    if (!out) return;
+    toast(secRoleNames[b.dataset.role] + ' 연결을 끊었습니다. 업무·파일은 그대로입니다.');
+    if (typeof load === 'function') load().catch(() => {});
+    return secOpen();
   }
   if (what === 'session-revoke') {
     await api('sessionrevoke', { id: b.dataset.id });

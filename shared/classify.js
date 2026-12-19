@@ -1,14 +1,15 @@
 // Plain script shared by the client and Worker. This is a deterministic hint,
 // never an authorization decision. Only known terms are returned as evidence.
 function ieumRoleAnalysis(title, source = '', requestedRoles = [], excludedRoles = []) {
-  const labels = { duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', pickle: '피클' };
-  const workers = ['duet', 'muse', 'dots', 'gemini'];
+  const labels = { duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', grok: '그록', pickle: '피클' };
+  const workers = ['duet', 'muse', 'dots', 'gemini', 'grok'];
   const allRoles = [...workers, 'pickle'];
   const names = {
     duet: /듀엣|\bduet\b/,
     muse: /뮤즈|\bmuse\b/,
     dots: /닷츠|\bdots\b/,
     gemini: /제미나이|재미나이|제미니|\bgemini\b/i,
+    grok: /그록|\bgrok\b/i,
     pickle: /피클|\bpickle\b/,
   };
   const tasks = {
@@ -17,6 +18,7 @@ function ieumRoleAnalysis(title, source = '', requestedRoles = [], excludedRoles
     dots: /검토|점검|검증|확인|팩트|사실|대조|검수|교정|오탈자|오타|맞춤법|띄어쓰기|오류|산출(?!물)|재계산|과다\s*청구|잔액|잔돈|평균값|할인액|누락|모순|엇갈리|상충|틀린\s*(?:점|곳|부분|대목|수|내용|표기)|불일치|정확|수치|숫자|계산|검산|(?:비용|가격|금액|요금|단가)\s*차이|차액|예산|비용|금액|장부|정산|영수증|합계|총액|더해|맞는지|맞을까|맞을지|틀렸는지|맞나|일치|(?:회계|재무|내부|외부|세무|행정|정기|국정|업무|특별)\s*감사|감사\s*(?:의견|결과|보고서|대상|증빙|실시|기준|대비)|감사를\s*(?:진행|실시)|xlsx|\b(?:review|audit|check|verify|validat\w*)\b/,
     // 제미나이는 이름으로 지정하거나 피클이 고를 때만 배정합니다(키워드 자동 추천 없음).
     gemini: /(?!)/,
+    grok: /(?!)/,
   };
   // A comparison of prices is a calculation. Other comparisons can still
   // be planning work, even when requested alongside a financial comparison.
@@ -531,7 +533,7 @@ function suggestRoles(title, source = '') {
       if (!workers.includes(role) && !analysis.forbiddenRoles.includes(role)) workers.push(role);
   // Preserve the legacy fallback for unspecified tasks, never for an exclusion.
   if (!workers.length && !analysis.requested.length && !analysis.forbiddenRoles.length) return ['duet'];
-  return ['duet', 'muse', 'dots', 'gemini'].filter((r) => workers.includes(r));
+  return ['duet', 'muse', 'dots', 'gemini', 'grok'].filter((r) => workers.includes(r));
 }
 // 결과물 종류 단서. 권한 결정이 아니라 추천용 힌트입니다.
 // 예) '포스터 이미지' → image, '10분 팟캐스트' → script·audio, '그림 말고 문안만' → 없음, '팟캐스트 대본만' → script.

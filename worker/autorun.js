@@ -5,7 +5,7 @@
 // - 닷츠: 기존 클라우드 실행(worker/dots-cloud.js, Workers AI) 켜기·끄기·지금 실행, MCP 이벤트 구독 상태 표시.
 // - 피클·뮤즈: 서버가 앱을 깨울 수 없음 → 마지막 REST 조회와 예상 다음 조회, 지연 여부만.
 // 소유자 API: autorun · autorunset {role,enabled} · autorunnow {role}
-const autorunRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini'];
+const autorunRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const autorunPaths = ['autorun', 'autorunset', 'autorunnow'];
 const autorunNames = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠' };
 // Expected app poll interval (restSignals poll_after_seconds).

@@ -1,6 +1,6 @@
 # Cloudflare에 이음 설치하기 (P0 · 시험 단계)
 
-> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.12.1** · [설계안](design-cloudflare-unified.md)
+> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.13.0** · [설계안](design-cloudflare-unified.md)
 
 > **기본 정책** · 이음은 피클 중심 협업입니다. 기본은 REST API와 각 앱의 기본 기능으로 **PC 없이** 동작합니다. PC 연결 도구는 편의를 위한 **선택 사항**입니다.
 
@@ -29,7 +29,7 @@
 ## 1. 저장소 받기와 로그인
 
 ```sh
-git clone --branch v1.12.1 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.13.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 npm ci
 npx wrangler login
@@ -99,6 +99,7 @@ node scripts/setup-code.mjs                      # 설정 코드 발급
 | 뮤즈 | 앱 연결 `/mcp` (OAuth, 역할 선택) | 앱의 커넥터 추가 → `https://{내 협업실}/mcp` → 이음 승인 화면에서 ‘뮤즈’ |
 | 닷츠 | 앱 연결 `/mcp` (OAuth, 역할 선택) | ChatGPT → 설정 → 앱·커넥터 → 고급 설정에서 개발자 모드 → 커넥터 만들기 → `https://{내 협업실}/mcp` → ‘닷츠’ |
 | 제미나이 | 앱 연결 `/mcp` (OAuth, 역할 선택) | Gemini → 설정 → 앱(커넥터) → 맞춤 앱 추가 → `https://{내 협업실}/mcp` → ‘제미나이’ · 메뉴가 없으면 Gemini CLI |
+| 그록 | 앱 연결 `/mcp` (OAuth, 역할 선택) | Grok → 커넥터 → 새 커넥터 → 맞춤(Custom) → `https://{내 협업실}/mcp` → ‘그록’ · 유료 요금제 |
 
 - 나머지 방식(전용 키 `/bridge`, Meta 전용 OAuth, 브라우저)은 협업 운영의 ‘다른 연결 방식 (고급)’에 있습니다.
 - 같은 역할로 새 앱을 승인하면 이전 연결은 끊깁니다. 해제: 협업 운영 → 비서 카드 ‘세부 설정·기록’ → ① 이음 연결 → 앱 연결 ‘해제’ (전체 목록: 보안 → 연결 한눈에 보기)
@@ -129,11 +130,11 @@ curl -X POST https://{내 협업실}/api/v2/tools/ieum_checkin \
 - 승인 화면 경고: 메시지로 받은 코드는 입력하지 마세요
 - 키 60일 미사용 시 만료 · 앱 연결 90일마다 재승인 · 키 복사 60초 뒤 클립보드 정리
 
-## 업데이트 (1.11.x · 1.12.0 → 1.12.1)
+## 업데이트 (1.11.x · 1.12.x → 1.13.0)
 
 ```sh
-git clone --branch v1.12.1 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.12.1
-cd ieum-1.12.1
+git clone --branch v1.13.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.13.0
+cd ieum-1.13.0
 npm ci
 # 기존 wrangler.toml의 database_id 두 개(DB, FILES)와 Worker 이름을 옮겨 적기
 npx wrangler d1 migrations apply ieum --remote        # 0037 이후: 보안 강화·세션·키 유예·연결된 PC
@@ -143,7 +144,7 @@ IEUM_ORIGIN=https://ieum.내계정.workers.dev npx wrangler deploy
 
 - `ieum-files`가 없던 설치는 2단계대로 먼저 만들기
 - 업무·토론·파일은 그대로 유지
-- 1.12.0 → 1.12.1은 새 마이그레이션이 없음 (PC 연결 도구만 바뀜)
+- 1.12.x → 1.13.0은 새 마이그레이션 `0044_grok_role`(그록 결과 열 3개 추가)이 있음 · 위 `d1 migrations apply ieum --remote`로 적용, 기존 데이터는 그대로
 
 ## 선택 · Google Drive, 닷츠 이벤트
 

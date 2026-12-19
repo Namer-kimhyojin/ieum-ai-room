@@ -104,7 +104,7 @@ async function planAction(db, user, data) {
   if (role !== 'owner') throw permission();
   const req = valid(data.request_id, 128), title = valid(data.title, 160), source = valid(data.source);
   const roles = data.roles;
-  ensure(Array.isArray(roles) && roles.length >= 1 && roles.length <= 4 && new Set(roles).size === roles.length && roles.every((r) => workers.includes(r)), 400, '후보 담당을 선택하세요.');
+  ensure(Array.isArray(roles) && roles.length >= 1 && roles.length <= workers.length && new Set(roles).size === roles.length && roles.every((r) => workers.includes(r)), 400, '후보 담당을 선택하세요.');
   ensure(typeof data.roles_locked === 'boolean' || data.roles_locked === undefined, 400);
   await ensureRolesOn(db, owner, roles);
   ensure(data.workflow == null || ['parallel', 'sequential'].includes(data.workflow), 400);

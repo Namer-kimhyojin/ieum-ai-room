@@ -6,7 +6,7 @@ import { compileFunction } from 'node:vm';
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const table = JSON.parse(read('shared/capabilities.json'));
-const roleKeys = ['pickle', 'duet', 'muse', 'dots', 'gemini'];
+const roleKeys = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 // 서버·화면 빌드와 같은 순서: 역량표 → 함수 → 분류기.
 const lib = compileFunction(
   'const CAPABILITIES = ' + JSON.stringify(table) + ';\n' + read('shared/capabilities.js') + '\n;\n' + read('shared/classify.js') +
@@ -63,7 +63,7 @@ test('역량표 · 역할 문구는 이 표만 참조한다(흩어진 고정 문
   // 빌드는 역량표를 서버·화면 묶음에 함께 넣는다.
   const built = readFileSync(new URL('../dist/server/index.js', import.meta.url), 'utf8');
   assert.match(built, /const CAPABILITIES = \{"schema":1/);
-  assert.match(lib.capabilityFocus(), /^듀엣: 계획·장문·대본·음성, 뮤즈: 문안·게시, 닷츠: 사실 검증·조사·이미지, 제미나이: 최신 조사·다른 관점$/);
+  assert.match(lib.capabilityFocus(), /^듀엣: 계획·장문·대본·음성, 뮤즈: 문안·게시, 닷츠: 사실 검증·조사·이미지, 제미나이: 최신 조사·다른 관점, 그록: 실시간 반응·화제$/);
 });
 
 test('역량표 · 담당 고르기: 사용자 지정 > 1순위 > 미연결이면 2순위 > 대체 결과', () => {

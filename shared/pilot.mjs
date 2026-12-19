@@ -131,7 +131,7 @@ export const assessPilot = (() => {
       if (
         detailed &&
         (typeof r.adopted !== 'boolean' ||
-          ![r.readers, r.submitters].every((n) => Number.isInteger(n) && n >= 0 && n <= 4))
+          ![r.readers, r.submitters].every((n) => Number.isInteger(n) && n >= 0 && n <= 5))
       )
         return invalid('제작 단계의 열람·제출·채택 기록을 확인하세요.');
       if (

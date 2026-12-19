@@ -162,7 +162,7 @@ test('모두 끊기 · 모든 연결 자격이 401/404가 되고 업무·파일�
   f.sql.prepare('INSERT INTO ieum_owner_session(hash,created,expires,seen) VALUES(?,?,?,?)').run(sha('other-device'), now(), now() + 86400, now());
 
   const out = await f.api('lockdown', {});
-  assert.deepEqual(out.counts, { pickle: 1, duet: 3, muse: 2, dots: 4, gemini: 0 });
+  assert.deepEqual(out.counts, { pickle: 1, duet: 3, muse: 2, dots: 4, gemini: 0, grok: 0 });
   assert.equal(out.roles.duet.mcp, 1);
   assert.equal(out.roles.duet.oauth, 1);
   assert.equal(out.roles.duet.trigger, 1);

@@ -1,6 +1,6 @@
 // The Sites /mcp endpoint stays bound to the signed-in owner. This second,
 // stateless MCP surface derives the role exclusively from an approved credential.
-const roleNames = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', owner: '관리자' };
+const roleNames = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', grok: '그록', owner: '관리자' };
 const originLabel = (user) =>
   roleNames[user.role] + ' · ' + (user.oauth ? 'MCP OAuth' : user.channel || '웹');
 async function manageKey(db, owner, path, data) {

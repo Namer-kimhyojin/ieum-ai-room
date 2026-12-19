@@ -56,8 +56,8 @@ test('REST · 수동 시험과 5분 경과 후 두 번의 예약 조회가 기�
   const monitor = () => f.sql.prepare('SELECT * FROM ieum_monitor').all();
   const before = monitor();
   const initial = await overview(f);
-  assert.deepEqual(initial.map((r) => r.role).sort(), ['dots', 'duet', 'gemini', 'muse', 'pickle']);
-  for (const r of initial.filter((x) => !['duet', 'gemini'].includes(x.role))) {
+  assert.deepEqual(initial.map((r) => r.role).sort(), ['dots', 'duet', 'gemini', 'grok', 'muse', 'pickle']);
+  for (const r of initial.filter((x) => !['duet', 'gemini', 'grok'].includes(x.role))) {
     assert.equal(r.revision, null);
     assert.equal(r.polls, 0);
     assert.ok(r.url.endsWith(path(r.role)));

@@ -45,7 +45,7 @@ test('실시간 · 모드 만료와 소유자 권한을 확인하고 짧은 갱�
   await f.api('/api/jobs', job(['duet'], { workflow: 'sequential' }));
   const initial = await overview();
   assert.equal(initial.mode, 'normal');
-  assert.equal(initial.agents.length, 5);
+  assert.equal(initial.agents.length, 6);
   assert.equal(initial.dots.ready, false);
   assert.equal(agent(initial, 'dots').pending, 1);
   assert.equal(agent(initial, 'duet').pending, 1);

@@ -299,7 +299,7 @@ const automationCenter = (() => {
   }
   function methods() {
     if (typeof PROMPTS === 'undefined') return '';
-    const cards = ['pickle', 'duet', 'muse', 'dots', 'gemini'].map((k) => {
+    const cards = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'].map((k) => {
       const p = PROMPTS?.[k];
       if (!p?.method || !p.support || !p.recommended) return '';
       const id = 'ac-recommended-' + k;
@@ -375,7 +375,7 @@ const automationCenter = (() => {
   // 정기 조회가 늦었다고 볼 시간(초). 앱 예약의 실제 주기 + 여유. 예: 닷츠 1시간 → 65분 · 피클 앱 매일 → 26시간 · PC·뮤즈 5분 → 6분
   const pollLimit = (k) => (k === 'dots' ? 3900 : k === 'pickle' && !connectorActive(k) ? 93600 : 360);
   // 앱 예약만의 주기 + 여유(PC 연결 도구 여부와 무관). 설정 순서의 ‘정기 조회 도착’ 판정에 쓴다.
-  const appPollLimit = (k) => ({ dots: 3900, pickle: 93600, gemini: 93600 })[k] || 360;
+  const appPollLimit = (k) => ({ dots: 3900, pickle: 93600, gemini: 93600, grok: 93600 })[k] || 360;
   // 앱 예약이 남긴 통합 조회(scheduled=true). 예: 닷츠 ChatGPT 예약의 ieum_checkin_dots({scheduled:true}) → 13:00
   const latest = (...v) => Math.max(0, ...v.map((x) => (Number.isFinite(x) ? x : 0))) || null;
   // ChatGPT 계정 경로(via='account')만 센다. 닷츠 클라우드 실행(via='mcp')·전용 브라우저(via='browser')의 scheduled 기록은 제외.
@@ -613,6 +613,8 @@ const automationCenter = (() => {
     if (k === 'pickle') return { via: 'app', minutes: 1440, title: 'REST API 폴링 · 매일 · 피클 앱 예약', where: '피클 앱의 예약 작업 기록' };
     // 제미나이: Gemini 앱 연결(/mcp)을 대화나 예약 작업(지원 시)이 부른다. 예) 매일 09:40 · 이음 제미나이 조회.
     if (k === 'gemini') return { via: 'app', minutes: 1440, title: 'Gemini 앱 연결 · 직접 요청 · 예약 작업(선택)', where: 'Gemini 대화·예약 작업 기록' };
+    // 그록: Grok 앱 커넥터(/mcp)를 대화나 예약 작업(Tasks, 지원 시)이 부른다. PC 연결 도구는 지원하지 않는다.
+    if (k === 'grok') return { via: 'app', minutes: 1440, title: 'Grok 앱 연결 · 직접 요청 · 예약 작업(선택)', where: 'Grok 대화·예약 작업 기록' };
     return { via: 'app', minutes: 5, title: 'REST API 폴링 · 5분 · 뮤즈 앱 예약', where: '뮤즈 앱의 예정 작업 기록' };
   }
   // ② 자동 실행 방식: 앱 기본 방식(추천) → 서버 자동 실행 → PC 연결 도구(선택, 맨 뒤·기본 접힘).
@@ -621,10 +623,11 @@ const automationCenter = (() => {
     // 듀엣 루틴은 PC와 별개로 돈다. 피클·뮤즈·닷츠의 REST 기록은 PC 도구도 남기므로 PC가 돌면 앱 방식으로 세지 않는다.
     const nativeOn = (() => { const st = preferredStatus(k); return st?.tone === 'ac-good' && (k === 'duet' || !connectorActive(k)); })();
     const items = [
-      { id: 'app', title: '앱 기본 방식 · ' + { pickle: '전용 브라우저 · REST 매일', duet: 'Claude 루틴 호출', muse: '뮤즈 앱 · REST 5분', dots: 'ChatGPT 예약 · 1시간', gemini: 'Gemini 앱 연결 · 직접 요청' }[k],
-        meta: { pickle: '피클 앱 예약(매일)이 조회 · 추천 · PC·키 불필요', duet: '이음이 Claude 루틴을 호출 · 추천 · PC 불필요', muse: '뮤즈 앱이 조회 · 추천 · PC 불필요', dots: 'ChatGPT 예약이 앱 연결로 조회 · 최소 1시간 · 추천 · PC·키 불필요', gemini: 'Gemini 대화나 예약 작업이 앱 연결로 조회 · PC·키 불필요' }[k], on: nativeOn, body: native },
+      { id: 'app', title: '앱 기본 방식 · ' + { pickle: '전용 브라우저 · REST 매일', duet: 'Claude 루틴 호출', muse: '뮤즈 앱 · REST 5분', dots: 'ChatGPT 예약 · 1시간', gemini: 'Gemini 앱 연결 · 직접 요청', grok: 'Grok 앱 연결 · 직접 요청' }[k],
+        meta: { pickle: '피클 앱 예약(매일)이 조회 · 추천 · PC·키 불필요', duet: '이음이 Claude 루틴을 호출 · 추천 · PC 불필요', muse: '뮤즈 앱이 조회 · 추천 · PC 불필요', dots: 'ChatGPT 예약이 앱 연결로 조회 · 최소 1시간 · 추천 · PC·키 불필요', gemini: 'Gemini 대화나 예약 작업이 앱 연결로 조회 · PC·키 불필요', grok: 'Grok 대화나 예약 작업이 앱 연결로 조회 · PC·키 불필요' }[k], on: nativeOn, body: native },
       ...(cloud ? [{ id: 'cloud', title: '서버 자동 실행 · 클라우드', meta: '5분 · PC·앱 없이 · Workers AI 모델이 처리 · PC 불필요', on: !!cloud.enabled, body: dotsCloudCard() }] : []),
-      { id: 'pc', title: 'PC 연결 도구 (공통)', meta: '선택 · PC 필요 · PC 켜져 있을 때 · 다섯 비서 동일', on: connectorActive(k), body: connectorCard(k) },
+      // 그록은 PC 연결 도구(CLI)를 지원하지 않는다. 앱 연결로만 동작한다.
+      ...(k === 'grok' ? [] : [{ id: 'pc', title: 'PC 연결 도구 (공통)', meta: '선택 · PC 필요 · PC 켜져 있을 때 · 다섯 비서 동일(그록 제외)', on: connectorActive(k), body: connectorCard(k) }]),
     ].filter((x) => x.body);
     const chosen = items.some((y) => expandedPanels.has('ops-choice-' + k + '-' + y.id));
     // Default open: the method in use other than the PC tool, else the app method. The PC tool never opens by itself.
@@ -672,7 +675,7 @@ const automationCenter = (() => {
   const restLate = (k) => `<p class="ac-rest-late">최근 조회 후 ${k === 'dots' ? '65분' : k === 'pickle' && !connectorActive(k) ? '26시간' : '6분'}이 지났습니다. 앱의 예약 주기(${k === 'dots' ? '1시간' : k === 'pickle' && !connectorActive(k) ? '매일' : '5분'})와 실행 기록을 확인하세요.</p>`;
   const restDual = (row) => row.native && row.role !== 'dots' && row.revision && (row.native.last_poll || row.native.last_test)
     ? `<p>기존 인증 · 최근 조회 ${stamp(row.native.last_poll)} · 시험 ${stamp(row.native.last_test)}<br>조회 키 · 최근 조회 ${stamp(row.last_poll)} · 시험 ${stamp(row.last_test)}</p>` : '';
-  const restHandoff = { pickle: '처리할 일이 있으면 승인된 전용 브라우저로 이어갑니다.', dots: '처리할 일이 있으면 앱 연결(/mcp)로 이어갑니다.', gemini: '처리할 일이 있으면 앱 연결(/mcp)로 이어갑니다.',
+  const restHandoff = { pickle: '처리할 일이 있으면 승인된 전용 브라우저로 이어갑니다.', dots: '처리할 일이 있으면 앱 연결(/mcp)로 이어갑니다.', gemini: '처리할 일이 있으면 앱 연결(/mcp)로 이어갑니다.', grok: '처리할 일이 있으면 앱 연결(/mcp)로 이어갑니다.',
     muse: '처리할 일이 있으면 업무용 OAuth로 이어갑니다. 배정된 내용을 이음에 자동 게시합니다.' };
   function restCard(row, embedded = false) {
     const k = row.role, label = name(k), attrs = `data-role="${k}"`;
@@ -784,10 +787,10 @@ const automationCenter = (() => {
     return value ? `${action(caption, 'clip', 'copy', style, `aria-label="${name(k)} ${caption}" data-target="${id}"`)}<span class="ac-command" id="${id}" hidden>${h(value)}</span>` : '';
   }
   // 키를 넣을 곳. 예: 피클 → 피클 앱 ‘비밀 정보’
-  const keyWhere = { pickle: '피클 앱 ‘비밀 정보’(이음 주소로만 사용 제한)', duet: 'PC 연결 도구(코드 연결 시 자동)', muse: '뮤즈 커넥터의 보안 입력란', dots: '헤더를 지원하는 앱의 보안 설정', gemini: '헤더를 지원하는 앱의 보안 설정' };
+  const keyWhere = { pickle: '피클 앱 ‘비밀 정보’(이음 주소로만 사용 제한)', duet: 'PC 연결 도구(코드 연결 시 자동)', muse: '뮤즈 커넥터의 보안 입력란', dots: '헤더를 지원하는 앱의 보안 설정', gemini: '헤더를 지원하는 앱의 보안 설정', grok: '헤더를 지원하는 앱의 보안 설정' };
   // 키 창의 다음 단계: 역할마다 실제로 이어지는 버튼. 예: 피클 → 키 경로 메시지 복사
   const keyNext = { pickle: '설정 순서 3단계 ‘전용 조회 키’ 안의 ‘키 경로 메시지 복사’', dots: '설정 순서 3단계 ‘전용 조회 키’ 안의 ‘키 경로 메시지 복사’',
-    muse: '설정 순서의 ‘메시지 복사’(키 경로 포함)', duet: 'PC 연결 도구 설정', gemini: 'PC 연결 도구 설정' };
+    muse: '설정 순서의 ‘메시지 복사’(키 경로 포함)', duet: 'PC 연결 도구 설정', gemini: 'PC 연결 도구 설정', grok: '세부 설정의 ‘설정 순서’' };
   function flowKey(k) {
     const row = keyRow(k);
     if (!row) return '';
@@ -1040,7 +1043,7 @@ const automationCenter = (() => {
   function appWays() {
     return `<ul class="ops-app-ways">${connectorOrder.map((k) => {
       const st = preferredStatus(k), c = cadence(k);
-      const app = { pickle: '전용 브라우저 · REST 매일', duet: 'Claude 루틴 호출', muse: '뮤즈 앱 · REST 5분', dots: 'ChatGPT 예약 · 1시간 · 앱 연결 구독', gemini: 'Gemini 앱 연결 · 직접 요청' }[k];
+      const app = { pickle: '전용 브라우저 · REST 매일', duet: 'Claude 루틴 호출', muse: '뮤즈 앱 · REST 5분', dots: 'ChatGPT 예약 · 1시간 · 앱 연결 구독', gemini: 'Gemini 앱 연결 · 직접 요청', grok: 'Grok 앱 연결 · 직접 요청' }[k];
       return `<li id="ac-way-${k}"><span>${avatar(k)} <b>${name(k)}</b> <small>${h(app)}${c.via !== 'app' && c.via !== 'routine' ? ' · 지금은 ' + h(c.title) : ''}</small></span>
         <span class="ac-line"><span class="ac-badge ${st?.tone || ''}">${h(st?.label || '설정 전')}</span>${command('설정', 'tracking', '', 'flat', `data-role="${k}" aria-label="${name(k)} 앱 기본 방식 설정"`)}</span></li>`;
     }).join('')}</ul>`;
@@ -1212,6 +1215,7 @@ const automationCenter = (() => {
     muse: ['MCP · OAuth 2.1', '뮤즈 업무 커넥터에서 시험용과 구분해 업무 권한을 승인하세요.', 'REST API 폴링 · 5분', '세부 설정의 ‘설정 순서’대로 조회 인증을 정하고 메시지를 보낸 뒤 뮤즈 앱 예약을 확인하세요.'],
     dots: ['앱 연결(/mcp)', '이음 앱 연결(/mcp)에서 닷츠 도구를 확인하세요.', 'ChatGPT 예약 · 1시간', '세부 설정의 ‘설정 순서’대로 메시지를 보내 ChatGPT 예약(1시간)을 만드세요. 키는 필요 없습니다. 5분 처리가 필요하면 Cloudflare 클라우드 실행(선택)을 켜세요.'],
     gemini: ['앱 연결(/mcp)', 'Gemini 맞춤 커넥터에서 이음 앱 연결(/mcp)을 승인하고 역할로 제미나이를 고르세요.', 'Gemini 앱 연결 · 직접 요청', '세부 설정의 ‘설정 순서’대로 메시지를 보내세요. 키는 필요 없습니다. 예약 작업은 지원하는 요금제에서만 선택으로 씁니다.'],
+    grok: ['앱 연결(/mcp)', 'Grok 커넥터(맞춤)에서 이음 앱 연결(/mcp)을 승인하고 역할로 그록을 고르세요.', 'Grok 앱 연결 · 직접 요청', '세부 설정의 ‘설정 순서’대로 메시지를 보내세요. 키는 필요 없습니다. 맞춤 커넥터는 유료 요금제에서만 추가할 수 있습니다.'],
   };
   function accessPath(k,a) {
     const oauth = k === 'muse' ? a.muse_oauth_work : a.oauth;
@@ -1431,6 +1435,15 @@ const automationCenter = (() => {
       { key: 'work', n: 3, title: '실제 처리', method: '업무·토론을 받아 제출', hint: '배정된 업무나 토론 차례가 생기면 자동으로 처리되는지 확인합니다.', ...work },
     ].map((s) => ({ ...s, state: s.tone === 'ac-good' ? 'done' : s.tone === 'ac-bad' ? 'bad' : 'todo' }));
   }
+  // 승인 뒤 하루 안에 아직 첫 호출이 없는 앱 연결: 앱에서 보낼 첫 문장을 안내한다. 예: Grok → 그록
+  function freshApps(list) {
+    const now = snapshot?.now || Math.floor(Date.now() / 1000);
+    const fresh = list.map((x) => ({ k: x.k, app: panel(x.k)?.app }))
+      .filter((x) => x.app?.authorized_at && !x.app.last_tool_call && now - x.app.authorized_at < 86400);
+    if (!fresh.length) return '';
+    return `<p class="ops-fresh" role="status"><b>새 앱 연결</b> ${fresh.map((x) => `<span>${avatar(x.k)}${h(x.app.app || '앱')} → ${name(x.k)}</span>`).join('')}
+      <small>앱에서 “이음 업무 확인해줘”라고 보내면 ① 이음 연결이 ‘호출 확인’으로 바뀝니다. 모르는 연결이면 보안 → 연결 한눈에 보기에서 끊으세요.</small></p>`;
+  }
   function opsSummary(list) {
     const used = list.filter((x) => !x.off);
     const ready = used.filter((x) => !x.next).length;
@@ -1442,6 +1455,7 @@ const automationCenter = (() => {
         <small>${x.off ? '꺼짐 · 배정·자동 실행 멈춤' : x.next ? x.next.n + '단계 ' + x.next.title + ' · ' + h(x.next.label) : x.steps[2].state === 'done' ? '정상 작동' : '첫 처리 대기'}</small></span>
         ${x.next ? command('설정', x.next.key, '', 'flat', `data-role="${x.k}" aria-label="${name(x.k)} ${x.next.title} 설정"`) : ''}</li>`).join('')}</ul>
       ${todo.length ? '' : '<p class="ops-summary-ok">모든 비서의 연결과 자동 실행이 확인됐습니다.</p>'}
+      ${freshApps(list)}
     </section>`;
   }
   function nextStep(steps) {
@@ -1466,7 +1480,7 @@ const automationCenter = (() => {
       const k = a.role, known = a.instruction;
       const model = agentModel(a), { connection, waiting, steps, next, off } = model;
       // 켜기·끄기 스위치(피클 제외). 끄면 배정·토론 후보에서 빠지고 자동 실행과 이음 접근이 멈춘다.
-      const toggle = (state.role_switchable || ['duet', 'muse', 'dots', 'gemini']).includes(k) && isOwner()
+      const toggle = (state.role_switchable || ['duet', 'muse', 'dots', 'gemini', 'grok']).includes(k) && isOwner()
         ? `<label class="role-switch" title="${off ? '켜면 바로 다시 씁니다' : '끄면 배정·자동 실행·이음 접근이 멈춥니다'}"><input type="checkbox" role="switch" data-roleswitch="${k}" ${off ? '' : 'checked'} aria-label="${name(k)} 사용"><i aria-hidden="true"></i><span>${off ? '꺼짐' : '사용 중'}</span></label>`
         : k === 'pickle' ? '<span class="role-switch fixed" title="피클은 협업 중심이라 끌 수 없습니다">항상 사용</span>' : '';
       if (off) return { k, next: null, steps, off, html: `<article class="ops-agent ac-card is-off" id="ac-agent-${k}" tabindex="-1">

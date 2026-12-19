@@ -57,7 +57,7 @@ test('connect.ps1 · 로그인 없이 받으며, 이 협업실 주소와 실행 
   }
   // ChatGPT Sites는 내려받기가 없으므로 화면에도 설치 명령을 보이지 않는다.
   const rest = (await f.api('/api/automation', { action: 'overview' })).rest;
-  assert.equal(rest.length, 5);
+  assert.equal(rest.length, 6);
   assert.ok(rest.every((r) => r.connect_ready === false));
   // 앱 경로는 그대로 Worker가 처리한다.
   assert.equal((await worker.fetch(new Request(origin + '/connect.ps1', { method: 'POST' }), f.env)).status, 404);

@@ -15,8 +15,9 @@ const debateRules = (() => {
     muse: '사용자 관점에서 대안을 제시하고 구체적인 예시를 들어 주세요.',
     dots: '실행 가능성과 위험을 점검하고 검증할 방법을 제안하세요.',
     gemini: '최신 자료와 다른 관점의 사례를 찾아 근거와 함께 보태 주세요.',
+    grok: '실시간 반응과 화제를 살펴 근거 게시물·기사와 함께 보태 주세요.',
   });
-  const names = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이' };
+  const names = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', grok: '그록' };
   const order = Object.keys(defaults);
   const stages = [
     '첫 제안과 근거를 밝히세요.',
@@ -181,11 +182,11 @@ const debateRules = (() => {
     check(between(rounds, 1, 5), '토론은 1~5회로 설정하세요.');
     check(
       Array.isArray(p) &&
-        between(p.length, 2, 5) &&
+        between(p.length, 2, order.length) &&
         p.includes('pickle') &&
         p.every((r) => order.includes(r)) &&
         new Set(p).size === p.length,
-      '피클과 함께 참여할 비서를 1~4명 선택하세요.',
+      '피클과 함께 참여할 비서를 1~' + (order.length - 1) + '명 선택하세요.',
     );
     const participants = order.filter((r) => p.includes(r));
     check(
@@ -662,7 +663,7 @@ const debateRules = (() => {
     if (d.chair_pending) {
       const instruction = request + (!d.spoken
         ? (d.delegate
-          ? '참여자·역할·진행 방식은 기본으로 피클이 정합니다. 사용자 요청을 먼저 반영하고 각 비서의 특성(듀엣 계획·절차, 뮤즈 표현·대안, 닷츠 사실·근거 검증, 제미나이 최신 자료·다른 관점)에 맞춰 moderate의 roles로 참여자별 역할을 정하세요. 함께 정할 수 있는 항목: ' + ((d.delegated || ['mode']).map((k) => ({ participants: 'participants(피클 포함, 후보 중 실제 참여자. 맞지 않는 후보는 빼기)', mode: 'mode(토론 방식)', order: 'order(피클을 뺀 발언 순서 배열)', parallel: 'parallel(true 동시 발언·false 차례 발언)', rounds: 'rounds(1~5 라운드)' })[k]).join(', ') || '역할만') + '. 나머지 항목과 사용자가 정한 역할(' + ((d.role_locks || []).map((r) => names[r]).join('·') || '없음') + ')은 사용자 지정이므로 바꾸지 마세요. '
+          ? '참여자·역할·진행 방식은 기본으로 피클이 정합니다. 사용자 요청을 먼저 반영하고 각 비서의 특성(듀엣 계획·절차, 뮤즈 표현·대안, 닷츠 사실·근거 검증, 제미나이 최신 자료·다른 관점, 그록 실시간 반응·화제)에 맞춰 moderate의 roles로 참여자별 역할을 정하세요. 함께 정할 수 있는 항목: ' + ((d.delegated || ['mode']).map((k) => ({ participants: 'participants(피클 포함, 후보 중 실제 참여자. 맞지 않는 후보는 빼기)', mode: 'mode(토론 방식)', order: 'order(피클을 뺀 발언 순서 배열)', parallel: 'parallel(true 동시 발언·false 차례 발언)', rounds: 'rounds(1~5 라운드)' })[k]).join(', ') || '역할만') + '. 나머지 항목과 사용자가 정한 역할(' + ((d.role_locks || []).map((r) => names[r]).join('·') || '없음') + ')은 사용자 지정이므로 바꾸지 마세요. '
           : '') + '토론을 시작합니다. 목표와 판단 기준을 밝히고 각 참여 비서에게 서로 다른 관점과 첫 질문을 제시하세요.'
         : d.round === d.rounds
           ? '마지막 회차를 정리하세요. 합의와 이견, 남은 확인 사항을 구분하고 추가 답변이 끝난 뒤 최종 보고를 별도로 작성하세요.'

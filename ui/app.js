@@ -10,8 +10,8 @@ const roomLogin =
 const $ = (sel) => document.querySelector(sel);
 const root = $('#root'),
   modal = $('#modal');
-const workers = ['duet', 'muse', 'dots', 'gemini'];
-const names = { owner: '관리자', pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이' };
+const workers = ['duet', 'muse', 'dots', 'gemini', 'grok'];
+const names = { owner: '관리자', pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', grok: '그록' };
 const duties = Object.fromEntries(Object.entries(GUIDE.roles).map(([key, r]) => [key, r.purpose]));
 const labels = ['pickle', ...workers];
 const h = (value) =>
@@ -44,6 +44,7 @@ const paths = {
   muse: '<path stroke-width="2.3" d="M3 16c0-5 3-10 5-10 4 0 6 12 10 12 5 0 2-12-2-12S9 18 6 18q-3 0-3-2Z"/>',
   dots: '<g fill="currentColor" stroke="none"><circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><circle cx="12" cy="16" r="3"/></g>',
   gemini: '<path stroke-width="2.2" d="M12 3c.8 4.6 4.4 8.2 9 9-4.6.8-8.2 4.4-9 9-.8-4.6-4.4-8.2-9-9 4.6-.8 8.2-4.4 9-9Z"/>',
+  grok: '<path stroke-width="2.2" d="M4 12h3l2-6 4 12 2-6h5"/>',
   owner: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
 };
 const icon = (key) =>
@@ -1432,6 +1433,7 @@ const permissions = {
   muse: '배정 업무 원문·내 결과 열람, 문안별 승인 없이 결과·파일 게시, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표',
   dots: '배정 자료의 사실·수치 검토 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언',
   gemini: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표·자료 등록',
+  grok: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표·자료 등록',
 };
 const forRole = (k) => 'data-value="' + k + '"';
 // A browser asked to connect (pair.waiting). The server never sends the number: the owner reads the 6 digits on
@@ -2072,7 +2074,7 @@ function recommendAssignment(f = $('#new'), live = false) {
   refreshAssignment(f);
 }
 // 순차 처리 순서: 담당 전원의 모든 순서를 고를 수 있고, 선택한 담당만 남긴다.
-// 담당 순서 후보: 비서 전원의 순열(4명이면 24가지). 예) ['duet','muse','dots','gemini'].
+// 담당 순서 후보: 비서 전원의 순열(5명이면 120가지). 예) ['duet','muse','dots','gemini','grok'].
 const orderChoices = (function permute(list) { return list.length <= 1 ? [list] : list.flatMap((k, i) => permute(list.filter((_, j) => j !== i)).map((rest) => [k, ...rest])); })(workers);
 function orderOptions(first) {
   return `<option value="">${first}</option>` + orderChoices.map((o) => `<option value="${o.join(',')}">${o.map((k) => names[k]).join(' → ')}</option>`).join('');
@@ -2089,7 +2091,7 @@ function flowSetup(handoff) {
       <b>순차 협업</b><small>담당 순서에 따라 한 단계씩</small></label>
     <div id="flow-options" hidden>
       <b id="flow-preview" aria-live="polite"></b>
-      <label>처리 순서<select name="order">${orderOptions(role === 'pickle' ? '기본 (듀엣 → 뮤즈 → 닷츠 → 제미나이) · 업무에 맞게 바꾸세요' : '기본 (듀엣 → 뮤즈 → 닷츠 → 제미나이)')}</select></label>
+      <label>처리 순서<select name="order">${orderOptions(role === 'pickle' ? '기본 (듀엣 → 뮤즈 → 닷츠 → 제미나이 → 그록) · 업무에 맞게 바꾸세요' : '기본 (듀엣 → 뮤즈 → 닷츠 → 제미나이 → 그록)')}</select></label>
       <p>각 담당은 차례가 오면 원문과 앞 단계에서 공유한 검토 자료를 받습니다. 뮤즈는 수정본도 직접 게시합니다.</p>
       <label class="delay-field">단계별 지연 기준<input name="delay_minutes" type="number" min="5" max="10080" step="1" value="120" required disabled>분</label>
       <small>5~10,080분 사이로 정하세요. 지연 표시용이며 앱 예약은 바뀌지 않습니다.</small><p>${modeNote}</p>
