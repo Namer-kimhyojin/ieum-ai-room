@@ -328,9 +328,10 @@ impl RoleWorker {
             Some(o) => (RunOutcome::Error, o.elapsed.as_secs()),
         };
         self.control.record_run(RunSummary::now(role, kind, secs));
-        self.after_run(outcome.as_ref(), &eng, &key);
-        // 창은 실행이 끝난 시각부터 센다(실행이 창보다 길어도 끝나자마자 재실행하지 않음)
+        // 창은 실행이 끝난 시각부터 센다(실행이 창보다 길어도 끝나자마자 재실행하지 않음).
+        // after_run보다 먼저 기록해야, 다른 도구가 이어받을 때 지운 기록이 되살아나지 않는다
         self.dedupe.mark(&key, Instant::now());
+        self.after_run(outcome.as_ref(), &eng, &key);
         Step::Ran {
             next: Duration::from_secs(AFTER_RUN_SECS).min(self.interval()),
             outcome,

@@ -52,6 +52,8 @@ pub fn classify(text: &str, now: i64) -> Option<Blocker> {
         "api_key_invalid",
         "must specify the gemini_api_key",
         "oauth token has expired",
+        "oauth session expired",
+        "failed to authenticate",
     ]) {
         return Some(Blocker::Login);
     }
@@ -224,6 +226,10 @@ mod tests {
         assert_eq!(format_kst(at), "2026-12-21 09:30:00 KST", "지난 시각이면 다음 날");
         assert_eq!(classify("Invalid API key · Please run /login", NOW), Some(Blocker::Login));
         assert_eq!(classify("Not logged in", NOW), Some(Blocker::Login));
+        assert_eq!(
+            classify("Failed to authenticate: OAuth session expired and could not be refreshed", NOW),
+            Some(Blocker::Login)
+        );
     }
 
     #[test]
