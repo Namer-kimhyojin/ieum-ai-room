@@ -81,6 +81,7 @@ test('피클 배정 · 직접 등록에도 요청 사항과 담당별 지시를 
   const job = (await f.api('/api/state')).jobs.find((j) => j.id === id);
   assert.equal(job.brief.request, '표로 정리해 주세요.');
   assert.equal(job.brief.assignments[0].task, '일정표를 표로 만드세요.');
+  assert.equal(job.brief.assignments[0].by, 'owner');
 });
 
 test('피클 배정 · 맡긴 토론은 개회 진행에서 사용자 지정 역할을 빼고 역할·방식을 정한다', async (t) => {

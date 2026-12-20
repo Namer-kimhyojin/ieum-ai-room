@@ -78,6 +78,8 @@ test('MECE 배정 · 질문표로 등록하면 담당은 자기 질문·헌장�
   // 소유자 화면의 배정 목록에는 한 줄 지시로 보인다
   const own = (await f.api('/api/state')).jobs.find((j) => j.id === made.id).brief;
   assert.equal(own.assignments.find((a) => a.role === 'duet').task, '질문: 목표·일정·예산은? · 산출물: 일정표·예산표');
+  // 소유자가 직접 쓴 지시는 피클 지시가 아니라 사용자 지시로 표시한다
+  assert.equal(b.assignments[0].by, 'owner');
   // 겹치는 지시와 인원 초과는 등록하되 경고를 돌려준다
   const warned = await f.api('/api/jobs', {
     request_id: crypto.randomUUID(), title: '조사', source: '원문', roles: ['duet', 'muse', 'dots', 'gemini'],

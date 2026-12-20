@@ -69,6 +69,8 @@ function coordination(row, role, keys) {
     action = 'blocked';
     task = '중단된 단계입니다. 재개되기 전에는 제출하지 마세요.';
   }
+  // 담당별 지시를 쓴 사람: 소유자가 직접 등록했으면 owner(사용자 요청과 같은 무게), 아니면 피클.
+  const taskBy = String(row.created_via || '').startsWith('관리자') ? 'owner' : 'pickle';
   return {
     receipt: receiptFor(row, role),
     parent_id: row.parent_id ?? null,
@@ -85,7 +87,7 @@ function coordination(row, role, keys) {
       role,
       action,
       task,
-      assignments: keys.filter((k) => primary || role === k).map((k) => ({ role: k, task: taskOf(k), by: tasks[k] ? 'pickle' : 'default' })),
+      assignments: keys.filter((k) => primary || role === k).map((k) => ({ role: k, task: taskOf(k), by: tasks[k] ? taskBy : 'default' })),
       ...(row.directive ? { request: row.directive, priority: '사용자 요청 사항을 역할 지시보다 우선합니다.' } : {}),
       ...(!primary && meceCharters[role] ? { charter: { ...meceCharters[role], rule: '이 관점과 산출물만 다루고, 다른 질문은 맡은 담당에게 남기세요.' } } : {}),
       ...(mine
