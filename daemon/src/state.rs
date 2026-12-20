@@ -28,6 +28,9 @@ pub struct RoleState {
     /// 실행 보류 사유 (사용 한도·로그인 필요·연속 실패). 조회는 계속한다
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hold: Option<String>,
+    /// 마지막으로 실행한 도구 (예: "Claude Code · 대신 실행")
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

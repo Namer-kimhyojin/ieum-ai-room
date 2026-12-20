@@ -257,7 +257,7 @@ async function restPickle(db, req, scheduled) {
 // hashed and handed over in the PC's pickup (one D1 batch).
 const pairTtl = 600;
 const pairAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const pairOrder = ['pickle', 'duet', 'muse', 'dots', 'gemini'];
+const pairOrder = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 // Requests without sign-in: at most 5 per network (ip_hash) in 10 minutes, 20 waiting overall.
 const pairPerIp = 5;
 function pairCode() {
@@ -273,7 +273,7 @@ function pairRequest(input) {
   }
   ensure(Object.keys(input).every((k) => ['roles', 'mcp', 'host'].includes(k)), 400, '요청 형식을 확인하세요.');
   const list = input.roles;
-  ensure(Array.isArray(list) && list.length >= 1 && list.length <= 5 && list.every((r) => pollRoles.includes(r)),
+  ensure(Array.isArray(list) && list.length >= 1 && list.length <= pairOrder.length && list.every((r) => pollRoles.includes(r)),
     400, '역할을 확인하세요. 예: ["dots","duet"]');
   ensure(input.mcp === undefined || typeof input.mcp === 'boolean', 400, 'mcp 값은 true 또는 false입니다.');
   ensure(input.host === undefined || input.host === null || (typeof input.host === 'string' && input.host.length <= 64),

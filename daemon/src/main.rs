@@ -68,7 +68,7 @@ enum Cmd {
     /// 코드 연결: 표시된 확인 코드를 협업 운영에 입력하면 키를 받아 저장 (복사 불필요)
     /// 예: pair dots · pair dots duet --mcp · pair (설정의 활성 역할 전체)
     Pair {
-        /// 역할들 (pickle, duet, muse, dots). 생략하면 설정의 활성 역할
+        /// 역할들 (pickle, duet, muse, dots, gemini, grok). 생략하면 설정의 활성 역할
         roles: Vec<Role>,
         /// 역할 MCP 키도 함께 받기 (이전 MCP 키는 새 키로 바뀜)
         #[arg(long)]
@@ -76,7 +76,7 @@ enum Cmd {
     },
     /// 연결 시험: 역할별 /check 1회 호출 (에이전트 실행 안 함)
     Check {
-        /// 특정 역할만 (pickle, duet, muse, dots)
+        /// 특정 역할만 (pickle, duet, muse, dots, gemini, grok)
         role: Option<Role>,
     },
     /// 상주 실행: 활성 역할마다 조회하고 업무가 있을 때만 에이전트 실행

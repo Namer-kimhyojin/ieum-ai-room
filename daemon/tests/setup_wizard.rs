@@ -26,6 +26,7 @@ fn token(role: &str) -> String {
         "duet" => "b",
         "muse" => "c",
         "gemini" => "e",
+        "grok" => "f",
         _ => "d",
     };
     format!("irp_{}", c.repeat(40))
@@ -37,6 +38,7 @@ fn mcp_key(role: &str) -> String {
         "duet" => "2",
         "muse" => "3",
         "gemini" => "5",
+        "grok" => "6",
         _ => "4",
     };
     format!("ieum_{}", c.repeat(80))
@@ -55,7 +57,7 @@ struct Seen {
 
 /// worker/rest-poll.js pairRequest와 같은 검사. 통과하면 역할 목록, 아니면 400 안내
 fn pair_request(body: &Value, legacy_only: bool) -> Result<Vec<String>, &'static str> {
-    const ROLES: [&str; 5] = ["pickle", "duet", "muse", "dots", "gemini"];
+    const ROLES: [&str; 6] = ["pickle", "duet", "muse", "dots", "gemini", "grok"];
     let obj = body.as_object().ok_or("요청 형식을 확인하세요.")?;
     if let Some(r) = obj.get("role") {
         let r = r.as_str().filter(|r| ROLES.contains(r) && obj.len() == 1).ok_or("역할을 확인하세요.")?;
@@ -69,7 +71,7 @@ fn pair_request(body: &Value, legacy_only: bool) -> Result<Vec<String>, &'static
     }
     let list = obj.get("roles").and_then(Value::as_array).ok_or("역할을 확인하세요.")?;
     let list: Vec<String> = list.iter().filter_map(|r| r.as_str().map(str::to_string)).collect();
-    if list.is_empty() || list.len() > 4 || !list.iter().all(|r| ROLES.contains(&r.as_str())) {
+    if list.is_empty() || list.len() > 6 || !list.iter().all(|r| ROLES.contains(&r.as_str())) {
         return Err("역할을 확인하세요.");
     }
     if obj.get("mcp").map(|m| !m.is_boolean()).unwrap_or(false) {
@@ -359,7 +361,7 @@ fn wizard_yes_end_to_end_and_rerun() {
     {
         let s = server.seen.lock().unwrap();
         assert_eq!(s.starts.len(), 2, "{:?}", s.starts);
-        assert_eq!(s.starts[0], json!({"roles": ["pickle", "duet", "muse", "gemini"], "mcp": true, "host": "TEST-PC"}));
+        assert_eq!(s.starts[0], json!({"roles": ["pickle", "duet", "muse", "gemini", "grok"], "mcp": true, "host": "TEST-PC"}));
         assert_eq!(s.starts[1], json!({"roles": ["dots"], "mcp": false, "host": "TEST-PC"}));
     }
     assert!(out.contains("TEST-2345") && out.contains("확인 코드를 두 번"), "{out}");
@@ -385,7 +387,7 @@ fn wizard_yes_end_to_end_and_rerun() {
     assert!(text.starts_with("# 내 메모"), "{text}");
     let c = parse_config(&text).unwrap();
     assert_eq!(c.origin, server.origin);
-    assert_eq!(c.enabled_roles().len(), 5);
+    assert_eq!(c.enabled_roles().len(), 6);
     assert_eq!(c.roles[&Role::Dots].timeout_seconds, 1234);
     assert_eq!(c.roles[&Role::Dots].command, ["codex", "exec", "{prompt}"], "기존 codex 명령 유지");
     // 듀엣(claude): 그 역할 MCP 서버만 로드 (user 범위 다른 ieum-* 무시)
@@ -450,7 +452,8 @@ fn wizard_yes_end_to_end_and_rerun() {
     std::fs::write(
         &f.claude_json,
         json!({"mcpServers": {"other": {"type": "http", "url": "https://x"},
-               "ieum-duet": {"type": "http", "url": format!("{}/bridge", server.origin), "headers": {"Authorization": "Bearer ${IEUM_DUET_MCP_KEY}"}}}})
+               "ieum-duet": {"type": "http", "url": format!("{}/bridge", server.origin), "headers": {"Authorization": "Bearer ${IEUM_DUET_MCP_KEY}"}},
+               "ieum-grok": {"type": "http", "url": format!("{}/bridge", server.origin), "headers": {"Authorization": "Bearer ${IEUM_GROK_MCP_KEY}"}}}})
         .to_string(),
     )
     .unwrap();
@@ -721,7 +724,7 @@ fn wizard_emits_events_in_order() {
     let steps: Vec<u8> = ev.iter().filter_map(|e| match e { SetupEvent::Step { n, .. } => Some(*n), _ => None }).collect();
     assert_eq!(steps, vec![1, 2, 3, 4, 5, 6, 7, 8, 9]);
     assert!(ev.iter().any(|e| matches!(e, SetupEvent::PairCode { code, .. } if code == "TEST-2345")), "{ev:?}");
-    assert_eq!(ev.iter().filter(|e| matches!(e, SetupEvent::Role { .. })).count(), 5);
+    assert_eq!(ev.iter().filter(|e| matches!(e, SetupEvent::Role { .. })).count(), 6);
     assert_eq!(ev.last(), Some(&SetupEvent::Done { ok: true }));
     let all = serde_json::to_string(&ev).unwrap();
     assert!(!all.contains("irp_") && !all.contains("ieum_"), "{all}");

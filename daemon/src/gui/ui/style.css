@@ -25,6 +25,7 @@
   --muse: #db2777;
   --dots: #059669;
   --gemini: #d97706;
+  --grok: #475569;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -172,6 +173,7 @@ select { font: inherit; border: 1px solid var(--line); border-radius: 6px; paddi
 .card[data-role='muse'] .face { background: var(--muse); }
 .card[data-role='dots'] .face { background: var(--dots); }
 .card[data-role='gemini'] .face { background: var(--gemini); }
+.card[data-role='grok'] .face { background: var(--grok); }
 .card.none .face { background: var(--off); }
 .badge { font-size: 12px; padding: 1px 9px; border-radius: 10px; white-space: nowrap; background: var(--shade); color: var(--muted); }
 .badge.ok { background: var(--ok-bg); color: var(--ok); }
@@ -204,6 +206,8 @@ select { font: inherit; border: 1px solid var(--line); border-radius: 6px; paddi
 .line .who.muse { color: var(--muse); }
 .line .who.dots { color: var(--dots); }
 .line .who.gemini { color: var(--gemini); }
+.line .who.grok { color: var(--grok); }
+.sub-badge { font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--shade); color: var(--primary); margin-left: 4px; }
 .line .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .line.bad .text { color: var(--bad); }
 .line.ok .text { color: var(--ok); }

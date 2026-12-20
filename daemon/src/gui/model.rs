@@ -45,7 +45,7 @@ pub struct RoleRow {
     /// 최근 확인 "12:05"
     pub last: Option<String>,
     /// 실행 도구 이름 "Claude" (설정에서 읽힐 때만)
-    pub cli: Option<&'static str>,
+    pub cli: Option<String>,
     /// 최근 처리 "업무 #6 · 성공 · 12:07"
     pub run: Option<String>,
     /// 최근 처리가 실패했는가
@@ -200,7 +200,16 @@ pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
                 text: cut(&full, ROW_TEXT_MAX),
                 full,
                 last: st.last_poll_at.as_deref().and_then(|t| when(t, &today)),
-                cli: cli.map(Cli::product),
+                // 실제로 실행한 도구(대신 실행 포함)가 있으면 그것, 없으면 설정한 도구
+                cli: st.engine.clone().or_else(|| {
+                    cli.map(|c| {
+                        if crate::clis::native_cli(role) == Some(c) {
+                            c.product().to_string()
+                        } else {
+                            format!("{} · 대신 실행", c.product())
+                        }
+                    })
+                }),
                 run,
                 run_failed,
                 fix,
@@ -209,7 +218,11 @@ pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
         .collect();
     let on = rows.iter().filter(|r| matches!(r.state, "ok" | "busy")).count();
     StatusView {
-        title: format!("조회 중 {on}/{}", Role::ALL.len()),
+        // 분모는 이 PC에서 쓰는 비서 수 (예: 듀엣·제미나이만 쓰면 '조회 중 2/2')
+        title: match rows.iter().filter(|r| r.state != "none").count() {
+            0 => "이 PC에서 쓰는 비서 없음".to_string(),
+            used => format!("조회 중 {on}/{used}"),
+        },
         look: look_name(look),
         rows,
         // 트레이 메뉴와 같은 기준: 협업실 일시 중지도 '다시 시작'으로 풀 수 있게
@@ -303,7 +316,7 @@ pub fn activity(log: &str, max: usize, skip_polls: bool) -> Vec<LogLine> {
     out
 }
 
-/// 설치 창 ① 비서 다섯 줄. chosen에 없으면 역할 기본 실행 도구
+/// 설치 창 ① 비서 여섯 줄. chosen에 없으면 역할 기본 실행 도구
 pub fn setup_rows(status: &ToolStatus, chosen: &BTreeMap<Role, Cli>) -> Vec<SetupRow> {
     Role::ALL
         .iter()
@@ -363,13 +376,13 @@ mod tests {
     }
 
     #[test]
-    fn status_rows_five_roles_in_order() {
+    fn status_rows_six_roles_in_order() {
         let v = status_view(&snap_with(Role::Dots, RoleState::default()), None);
         let order: Vec<&str> = v.rows.iter().map(|r| r.role).collect();
-        assert_eq!(order, ["pickle", "duet", "muse", "dots", "gemini"]);
+        assert_eq!(order, ["pickle", "duet", "muse", "dots", "gemini", "grok"]);
         assert_eq!(v.rows[0].state, "none");
         assert_eq!(v.rows[3].state, "ok");
-        assert_eq!(v.title, "조회 중 1/5");
+        assert_eq!(v.title, "조회 중 1/1");
     }
 
     #[test]
@@ -471,7 +484,7 @@ mod tests {
         };
         let chosen = std::collections::BTreeMap::from([(Role::Muse, Cli::Claude)]);
         let rows = setup_rows(&st, &chosen);
-        assert_eq!(rows.len(), 5);
+        assert_eq!(rows.len(), 6);
         let r = |k: &str| rows.iter().find(|x| x.role == k).unwrap();
         assert_eq!((r("duet").cli, r("duet").installed, r("duet").login), ("claude", true, "need"));
         assert_eq!(r("duet").fix, Fix::Login(Cli::Claude));

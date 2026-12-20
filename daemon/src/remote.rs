@@ -127,6 +127,8 @@ struct Inner {
     halted: BTreeMap<Role, String>,
     runs: VecDeque<RunSummary>,
     report_due: bool,
+    /// 역할 → 마지막으로 실행한 CLI (대신 실행 포함). 보고의 cli를 덮어씀
+    engines: BTreeMap<String, String>,
 }
 
 /// 역할 작업자와 보고 스레드가 함께 쓰는 제어판 (메모리)
@@ -220,6 +222,15 @@ impl Control {
 
     pub fn halted(&self, role: Role) -> Option<String> {
         self.lock().halted.get(&role).cloned()
+    }
+
+    /// 이 역할을 실제로 실행한 CLI 기록 (예: 닷츠를 claude가 대신 실행)
+    pub fn set_engine(&self, role: Role, cli: &str) {
+        self.lock().engines.insert(role.as_str().to_string(), cli.to_string());
+    }
+
+    pub fn engines(&self) -> BTreeMap<String, String> {
+        self.lock().engines.clone()
     }
 
     pub fn record_run(&self, s: RunSummary) {
@@ -534,12 +545,15 @@ impl Reporter {
 
     /// 보고 본문 (키·작업 내용·출력 없음)
     pub fn body(&self, runs: &[RunSummary], acked: &[String]) -> Value {
+        // 역할별 CLI: 설정값 위에 실제로 실행한 도구(대신 실행 포함)를 덮어씀
+        let mut cli = self.cli.clone();
+        cli.extend(self.control.engines());
         json!({
             "device": self.device,
             "host": self.host,
             "version": env!("CARGO_PKG_VERSION"),
             "roles": self.roles.iter().map(|r| r.as_str()).collect::<Vec<_>>(),
-            "cli": self.cli,
+            "cli": cli,
             "paused": self.control.all_paused(),
             "runs": runs,
             "acked": acked,

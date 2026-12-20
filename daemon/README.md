@@ -25,7 +25,7 @@ irm https://내협업실.workers.dev/connect.ps1 | iex
 
 | 순서 | 화면 | 할 일 |
 |---|---|---|
-| ① 비서 고르기 | 설치 → 연결 창이 열림 · 다섯 비서와 실행 도구, `준비됨`·`설치 필요`·`로그인 필요` 표시 | 쓸 비서 체크 → `다음` (`설치`·`로그인` 버튼으로 바로 해결) |
+| ① 비서 고르기 | 설치 → 연결 창이 열림 · 여섯 비서와 실행 도구, `준비됨`·`설치 필요`·`로그인 필요` 표시 | 쓸 비서 체크 → `다음` (`설치`·`로그인` 버튼으로 바로 해결) |
 | ② 협업실 승인 | `확인 코드 K7QM-3XPA` 큰 글씨 + 남은 시간 | `협업실 열기` → 협업 운영 → PC 연결 도구 → 코드 입력 → 승인 (만료되면 `새 코드 받기`) |
 | ③ 완료 | 비서별 ✓/✗와 고치기 버튼 · 작업 표시줄에 이음 아이콘 | `닫기` (로그온 때마다 자동 시작) |
 
@@ -69,6 +69,8 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 | 듀엣 `duet` | claude | `claude -p {prompt} --allowedTools mcp__ieum-duet --strict-mcp-config --mcp-config <설정폴더>\claude-mcp-duet.json` |
 | 뮤즈 `muse` | gemini | `gemini … ieum-muse …` |
 | 닷츠 `dots` | codex | `codex exec --skip-git-repo-check --ephemeral -s read-only {prompt}` |
+| 제미나이 `gemini` | gemini | `gemini … ieum-gemini …` |
+| 그록 `grok` | claude | `claude … mcp__ieum-grok …` (Grok CLI가 없어 Claude Code가 그록 역할로 실행) |
 
 - 기본 CLI가 없으면 설치 제안 → 거절하면 claude → codex → gemini 순서로 있는 것 사용
 - 옵션은 설치된 버전의 `--help`로 확인해 지원하는 것만 넣음 (예: 오래된 codex면 `--ephemeral` 생략)
@@ -169,6 +171,24 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 
 - 바로 다시 시도: 상태 창 `지금 확인`(F5) · 협업실 `지금 확인` · 설정 변경 · 트레이 재시작
 - 한 번 성공하면 보류·연속 실패 횟수 초기화
+
+### 5-0-3. 대신 실행 (원래 CLI가 막혀도 업무가 멈추지 않음, 0.5.0)
+
+- 원래 CLI가 **사용 한도·로그인·지원 종료**로 막히거나 **설치되어 있지 않으면**, 이 PC에 설치된 다른 CLI가 그 역할로 실행
+- 순서: 설정한 명령 → 그 역할 자체 CLI → Claude Code → Codex CLI → Gemini CLI (설치된 것만, 겹치면 건너뜀)
+- 막힌 CLI는 **PC 전체에서 보류** → 다른 역할도 그 CLI를 건너뜀 (예: Codex 한도면 닷츠·뮤즈 모두 Claude Code로)
+- 대신 실행할 CLI에 그 역할 MCP 서버가 없으면 먼저 연결 (키는 파일에 쓰지 않고 `${IEUM_<역할>_MCP_KEY}` 참조만)
+  - Claude Code: 설정 폴더 `claude-mcp-<역할>.json`만 읽게 격리 · Codex·Gemini: `ieum_<역할>`/`ieum-<역할>` 등록
+- 표시: 상태 창 카드 `Claude Code · 대신 실행` · 로그 `실행 도구 Codex CLI 보류 · 사용 한도 … → 다음은 Claude Code가 대신 실행` · 협업실 PC 목록의 실행 CLI · 결과 본문 첫 줄 `[대신 실행 · Claude Code]`
+- 모두 막히면 `실행 도구 모두 대기 · Codex CLI: 사용 한도 … · Claude Code: 로그인 필요` → 조회만 계속
+- 역할의 성격(역할 헌장·관점)은 그대로: 대신 실행하는 AI도 `checkin`으로 그 역할 지침을 받아 처리
+- 끄기: 역할 설정에 `fallback = false` → 원래 명령만 사용 (예: 닷츠는 꼭 Codex로)
+
+| 예 | 원래 | 대신 실행 |
+|---|---|---|
+| 닷츠, Codex 사용 한도 | Codex CLI | Claude Code → (없으면) Gemini CLI |
+| 제미나이, 구글 개인 로그인 종료 | Gemini CLI | Claude Code → Codex CLI |
+| 그록 (Grok CLI 없음) | — | Claude Code → Codex CLI → Gemini CLI |
 
 ### 5-0-2. Gemini CLI 로그인 (API 키)
 
@@ -276,13 +296,14 @@ command = ["codex", "exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-
 | 항목 | 기본값 | 설명 |
 |---|---|---|
 | `origin` | `https://ieum.example.invalid` | https만 허용, 경로·쿼리 금지 |
-| `[roles.<역할>]` | — | `pickle` `duet` `muse` `dots`만 허용 |
+| `[roles.<역할>]` | — | `pickle` `duet` `muse` `dots` `gemini` `grok`만 허용 |
 | `enabled` | `false` | `true`인 역할만 `run`에서 동작 |
 | `interval_seconds` | 서버 권장값 | 지정 시 그 값(최소 60). 서버 권장: 닷츠 3600, 그 외 300 |
 | `command` | — | argv 배열, 첫 원소 = 실행 파일 |
 | `timeout_seconds` | `900` | 30~14400, 넘기면 프로세스 트리 강제 종료 |
 | `stdin_prompt` | `false` | `true`면 지시문을 표준입력으로 전달 |
 | `workdir` | `설정 폴더\work\<역할>` | 에이전트 실행 폴더 |
+| `fallback` | `true` | 원래 CLI가 막히면 다른 CLI로 대신 실행 (5-0-3). `false` = 원래 명령만 |
 
 자리표시자 (argv 원소 안에서만 1회 치환, 값 재해석 없음)
 

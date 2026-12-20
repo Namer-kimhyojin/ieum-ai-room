@@ -847,7 +847,7 @@ mod tests {
         assert_eq!(parse_roles("dots,duet").unwrap(), vec![Role::Dots, Role::Duet]);
         assert_eq!(parse_roles("닷츠 듀엣 dots").unwrap(), vec![Role::Dots, Role::Duet]);
         assert_eq!(parse_roles("전체").unwrap(), Role::ALL.to_vec());
-        assert_eq!(parse_roles("ALL").unwrap().len(), 5);
+        assert_eq!(parse_roles("ALL").unwrap().len(), 6);
         assert!(parse_roles("robot").is_err());
         assert!(parse_roles(" , ").is_err());
     }

@@ -1,4 +1,4 @@
-//! 역할 하나의 조회·실행 반복. 다섯 역할 모두 같은 방식이다.
+//! 역할 하나의 조회·실행 반복. 여섯 역할 모두 같은 방식이다.
 //! poll → (업무 있음) → 지시문 생성 → 에이전트 CLI 1회 실행 → 대기
 
 use crate::api::{decide, Client, Endpoint, PollError, Work};
@@ -10,6 +10,8 @@ use crate::clis::apply_codex_env_guard;
 use crate::config::{Role, RoleConfig};
 use crate::logger::{error_excerpt, Logger};
 use crate::agentfail;
+use crate::clis::Cli;
+use crate::engine::{self, Engine};
 use crate::policy::{poll_interval, Backoff, Dedupe, AFTER_RUN_SECS};
 use crate::prompt::build_prompt;
 use crate::remote::{Control, RunOutcome, RunSummary};
@@ -97,6 +99,8 @@ pub struct RoleWorker {
     fail_streak: u32,
     /// '지금 확인'으로 깨어남 → 보류를 풀고 바로 다시 시도
     checked: std::cell::Cell<bool>,
+    /// 실행 도구가 모두 막혔다는 안내 (같은 안내는 한 번만)
+    blocked_logged: Option<String>,
 }
 
 impl RoleWorker {
@@ -111,6 +115,7 @@ impl RoleWorker {
             hold_logged: false,
             fail_streak: 0,
             checked: std::cell::Cell::new(false),
+            blocked_logged: None,
             backoff: Backoff::new(),
             last_server_interval: None,
             rejected_key: None,
@@ -150,7 +155,7 @@ impl RoleWorker {
     }
 
     /// 실행 결과로 보류 여부 결정: 다시 해도 소용없는 실패는 사유에 맞춰, 그 밖의 실패는 연속 횟수에 맞춰
-    fn after_run(&mut self, outcome: Option<&ChildOutcome>) {
+    fn after_run(&mut self, outcome: Option<&ChildOutcome>, eng: &Engine, work_key: &str) {
         if outcome.is_some_and(|o| o.success) {
             self.fail_streak = 0;
             if self.hold.is_some() {
@@ -161,13 +166,26 @@ impl RoleWorker {
         if outcome.is_some_and(|o| o.interrupted) {
             return;
         }
-        self.fail_streak += 1;
         let now = crate::timefmt::unix_now();
-        let cli = crate::clis::cli_of_command(&self.rc.command);
-        let plan = outcome
-            .and_then(|o| agentfail::classify(&format!("{}\n{}", o.stderr, o.stdout), now))
-            .map(|b| agentfail::hold_plan(&b, cli, now))
-            .or_else(|| agentfail::streak_hold(self.fail_streak));
+        // 다시 해도 소용없는 실패(사용 한도·로그인·지원 종료)는 그 CLI를 모든 역할에서 보류하고 다음 도구로 넘긴다
+        if let Some(b) = outcome.and_then(|o| agentfail::classify(&format!("{}\n{}", o.stderr, o.stdout), now)) {
+            let (secs, why) = agentfail::hold_plan(&b, eng.cli, now);
+            engine::hold(&eng.key(self.role), secs, &why);
+            let next = engine::pick(self.role, &self.engines()).ok().map(|e| e.label());
+            let msg = match &next {
+                Some(n) => format!("{} 보류 · {why} → 다음은 {n}가 대신 실행", eng.label()),
+                None => format!("{} 보류 · {why}", eng.label()),
+            };
+            self.log(&format!("실행 도구 {msg}"));
+            if next.is_some() {
+                // 같은 요청을 10분 기다리지 않고 다음 조회에서 바로 이어받는다
+                self.dedupe.forget(work_key);
+            }
+            self.env.state.update(self.role, |s| s.last_error = Some(msg.clone()));
+            return;
+        }
+        self.fail_streak += 1;
+        let plan = agentfail::streak_hold(self.fail_streak);
         if let Some((secs, why)) = plan {
             self.log(&format!("실행 보류: {why}"));
             self.hold = Some((Instant::now() + Duration::from_secs(secs), why.clone()));
@@ -252,9 +270,14 @@ impl RoleWorker {
         let Some(key) = work.dedupe_key() else {
             return Step::Idle(self.interval());
         };
-        if self.checked.replace(false) && self.hold.is_some() {
-            self.log("지금 확인 · 실행 보류를 풀고 다시 시도");
-            self.clear_hold();
+        if self.checked.replace(false) {
+            let keys: Vec<String> = self.engines().iter().map(|e| e.key(role)).collect();
+            engine::release(&keys);
+            if self.hold.is_some() || self.blocked_logged.is_some() {
+                self.log("지금 확인 · 실행 보류를 풀고 다시 시도");
+                self.clear_hold();
+                self.blocked_logged = None;
+            }
         }
         if let Some((until, why)) = self.hold.clone() {
             if Instant::now() < until {
@@ -267,6 +290,25 @@ impl RoleWorker {
             self.log("실행 보류 시간이 지나 다시 시도");
             self.clear_hold();
         }
+        let engines = self.engines();
+        let eng = match engine::pick(role, &engines) {
+            Ok(e) => e.clone(),
+            Err(why) => {
+                let msg = format!("실행 도구 모두 대기 · {why}");
+                if self.blocked_logged.as_deref() != Some(msg.as_str()) {
+                    self.log(&format!("보류: {} · {msg}", work.describe()));
+                    self.blocked_logged = Some(msg.clone());
+                    self.env.state.update(role, |s| {
+                        s.hold = Some(msg.clone());
+                        s.last_error = Some(msg.clone());
+                    });
+                }
+                return Step::Idle(self.interval());
+            }
+        };
+        if self.blocked_logged.take().is_some() {
+            self.env.state.update(role, |s| s.hold = None);
+        }
         let now = Instant::now();
         if let Some(left) = self.dedupe.remaining(&key, now) {
             self.log(&format!(
@@ -278,7 +320,7 @@ impl RoleWorker {
             return Step::Deduped(self.interval());
         }
         self.dedupe.try_claim(&key, now);
-        let outcome = self.execute(&work);
+        let outcome = self.execute(&work, &eng);
         let (kind, secs) = match &outcome {
             None => (RunOutcome::Error, 0),
             Some(o) if o.timed_out => (RunOutcome::Timeout, o.elapsed.as_secs()),
@@ -286,7 +328,7 @@ impl RoleWorker {
             Some(o) => (RunOutcome::Error, o.elapsed.as_secs()),
         };
         self.control.record_run(RunSummary::now(role, kind, secs));
-        self.after_run(outcome.as_ref());
+        self.after_run(outcome.as_ref(), &eng, &key);
         // 창은 실행이 끝난 시각부터 센다(실행이 창보다 길어도 끝나자마자 재실행하지 않음)
         self.dedupe.mark(&key, Instant::now());
         Step::Ran {
@@ -295,8 +337,27 @@ impl RoleWorker {
         }
     }
 
-    fn child_spec(&self, work: &Work) -> Result<ChildSpec, String> {
-        let prompt = build_prompt(self.role, work);
+    /// 실행 후보 (설정 명령 → 대신 실행 CLI). 설정 명령의 실행 파일이 없으면 그 도구는 1시간 건너뜀
+    fn engines(&self) -> Vec<Engine> {
+        let role = self.role;
+        let config_dir = self.env.work_root.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        let installed = |c: Cli| resolve_program(c.name()).is_ok();
+        let list = engine::plan(role, &self.rc, &config_dir, &installed);
+        if self.rc.fallback && list.len() > 1 {
+            let first = &list[0];
+            let missing = first.command.first().map(|p| resolve_program(p).is_err()).unwrap_or(true);
+            if missing && engine::held(&first.key(role)).is_none() {
+                engine::hold(&first.key(role), 3600, "이 PC에 설치되어 있지 않음");
+            }
+        }
+        list
+    }
+
+    fn child_spec(&self, work: &Work, eng: &Engine) -> Result<ChildSpec, String> {
+        let mut prompt = build_prompt(self.role, work);
+        if eng.substitute(self.role) {
+            prompt.push_str(&crate::prompt::substitute_note(self.role, &eng.label()));
+        }
         let (scope, id, action) = match work {
             Work::Item { scope, id, action } => {
                 (scope.clone(), id.to_string(), action.clone().unwrap_or_default())
@@ -317,7 +378,7 @@ impl RoleWorker {
             action,
         };
         // codex 하위 셸이 IEUM_* 환경 변수(역할 MCP 키)를 보지 못하게 (실행 때만, 설정은 그대로)
-        let command = apply_codex_env_guard(&self.rc.command);
+        let command = apply_codex_env_guard(&eng.command);
         let (prog, args) = build_argv(&command, &vars)?;
         let program = resolve_program(&prog)?;
         let cwd = self
@@ -349,10 +410,33 @@ impl RoleWorker {
         .sanitize_for_batch())
     }
 
-    fn execute(&self, work: &Work) -> Option<ChildOutcome> {
+    fn execute(&self, work: &Work, eng: &Engine) -> Option<ChildOutcome> {
         let role = self.role;
         let target = work.describe();
-        let spec = match self.child_spec(work) {
+        // 대신 실행하는 CLI가 이 역할 MCP 서버를 쓰게 준비 (키는 환경 변수 참조만)
+        let mut eng = eng.clone();
+        if let (false, Some(cli)) = (eng.primary, eng.cli) {
+            let config_dir = self.env.work_root.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+            match engine::prepare(cli, role, &self.env.origin, &config_dir, &eng.command) {
+                Ok((command, added)) => {
+                    eng.command = command;
+                    if added {
+                        self.log(&format!("대신 실행 준비 · {} {} 연결함", cli.name(), cli.mcp_server_name(role)));
+                    }
+                }
+                Err(e) => {
+                    let why = format!("MCP 등록 실패 · {e}");
+                    self.log(&format!("실행 도구 {} 보류 · {why}", eng.label()));
+                    engine::hold(&eng.key(role), 6 * 3600, &why);
+                    return None;
+                }
+            }
+        }
+        let shown = if eng.substitute(role) { format!("{} · 대신 실행", eng.label()) } else { eng.label() };
+        self.control.set_engine(role, eng.cli.map(|c| c.name()).unwrap_or("custom"));
+        self.env.state.update(role, |s| s.engine = Some(shown.clone()));
+        let eng = &eng;
+        let spec = match self.child_spec(work, eng) {
             Ok(s) => s,
             Err(e) => {
                 let msg = format!("실행 준비 실패: {e}");
@@ -367,9 +451,10 @@ impl RoleWorker {
             }
         };
         self.log(&format!(
-            "실행: {target} · {} (제한 {}초)",
+            "실행: {target} · {} (제한 {}초){}",
             spec.program.display(),
-            self.rc.timeout_seconds
+            self.rc.timeout_seconds,
+            if eng.substitute(role) && !eng.primary { format!(" · 대신 실행 {}", eng.label()) } else { String::new() }
         ));
         self.env.state.set_busy(role, true);
         let res = run_child(

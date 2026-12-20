@@ -11,7 +11,7 @@ pub const DEFAULT_TIMEOUT_SECS: u64 = 900;
 pub const MIN_TIMEOUT_SECS: u64 = 30;
 pub const MAX_TIMEOUT_SECS: u64 = 4 * 3600;
 
-/// 이음 역할 5종. 그 외 역할은 거부한다.
+/// 이음 역할 6종. 그 외 역할은 거부한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Role {
     Pickle,
@@ -19,10 +19,11 @@ pub enum Role {
     Muse,
     Dots,
     Gemini,
+    Grok,
 }
 
 impl Role {
-    pub const ALL: [Role; 5] = [Role::Pickle, Role::Duet, Role::Muse, Role::Dots, Role::Gemini];
+    pub const ALL: [Role; 6] = [Role::Pickle, Role::Duet, Role::Muse, Role::Dots, Role::Gemini, Role::Grok];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -31,6 +32,7 @@ impl Role {
             Role::Muse => "muse",
             Role::Dots => "dots",
             Role::Gemini => "gemini",
+            Role::Grok => "grok",
         }
     }
 
@@ -42,6 +44,7 @@ impl Role {
             Role::Muse => "뮤즈",
             Role::Dots => "닷츠",
             Role::Gemini => "제미나이",
+            Role::Grok => "그록",
         }
     }
 
@@ -52,8 +55,9 @@ impl Role {
             "muse" => Ok(Role::Muse),
             "dots" => Ok(Role::Dots),
             "gemini" => Ok(Role::Gemini),
+            "grok" => Ok(Role::Grok),
             other => Err(format!(
-                "알 수 없는 역할 '{other}' (허용: pickle, duet, muse, dots, gemini)"
+                "알 수 없는 역할 '{other}' (허용: pickle, duet, muse, dots, gemini, grok)"
             )),
         }
     }
@@ -92,6 +96,8 @@ struct RawRole {
     #[serde(default)]
     stdin_prompt: bool,
     workdir: Option<PathBuf>,
+    /// 이 CLI를 쓸 수 없으면(없음·사용 한도·로그인) 설치된 다른 CLI가 대신 실행 (기본 true)
+    fallback: Option<bool>,
 }
 
 /// 검증된 역할 설정
@@ -106,6 +112,8 @@ pub struct RoleConfig {
     /// true면 프롬프트를 argv 대신 표준입력으로 전달한다.
     pub stdin_prompt: bool,
     pub workdir: Option<PathBuf>,
+    /// 대신 실행 허용 (기본 true): 이 CLI가 막히면 설치된 다른 CLI가 이 역할로 처리
+    pub fallback: bool,
 }
 
 /// 검증된 전체 설정
@@ -201,6 +209,7 @@ fn validate_role(role: Role, rr: RawRole) -> Result<RoleConfig, String> {
         timeout_seconds: timeout,
         stdin_prompt: rr.stdin_prompt,
         workdir: rr.workdir,
+        fallback: rr.fallback.unwrap_or(true),
     })
 }
 

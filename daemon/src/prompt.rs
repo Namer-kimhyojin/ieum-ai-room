@@ -7,6 +7,15 @@ use crate::config::Role;
 pub const MAX_PROMPT_CHARS: usize = 1200;
 
 /// 역할 공통 지시문 생성
+/// 대신 실행 안내 (자체 CLI가 아닌 AI가 이 역할을 맡을 때 프롬프트 끝에 붙임)
+pub fn substitute_note(role: Role, product: &str) -> String {
+    format!(
+        "\n대신 실행: 지금은 {product}가 {name}({r}) 역할을 대신 맡았습니다. checkin으로 받은 {name}의 역할 헌장·관점대로만 처리하고, 이음에 저장하는 본문 첫 줄에 '[대신 실행 · {product}]'를 적으세요.",
+        name = role.label(),
+        r = role.as_str()
+    )
+}
+
 pub fn build_prompt(role: Role, work: &Work) -> String {
     let r = role.as_str();
     let name = role.label();

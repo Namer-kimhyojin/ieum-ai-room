@@ -211,6 +211,7 @@ fn worker(role: Role, origin: &str, dir: &Path, out: &Path) -> RoleWorker {
         timeout_seconds: 120,
         stdin_prompt: false,
         workdir: None,
+        fallback: false,
     };
     RoleWorker::new(role, rc, env)
 }
@@ -349,6 +350,7 @@ fn missing_key_stops_role() {
                 timeout_seconds: 60,
                 stdin_prompt: false,
                 workdir: None,
+                fallback: false,
             },
             env,
         )
@@ -426,6 +428,7 @@ fn long_run_does_not_rerun_right_after_finish() {
         timeout_seconds: 120,
         stdin_prompt: false,
         workdir: None,
+        fallback: false,
     };
     let mut w = RoleWorker::new(Role::Dots, rc, env).with_dedupe(Dedupe::new(Duration::from_millis(1500)));
     server.set(200, BUSY);
@@ -473,6 +476,7 @@ fn stored_mcp_key_is_injected_only_for_own_role() {
         timeout_seconds: 120,
         stdin_prompt: false,
         workdir: None,
+        fallback: false,
     };
     let mut w = RoleWorker::new(Role::Muse, rc, env);
     server.set(200, &BUSY.replace("\"role\":\"dots\"", "\"role\":\"muse\""));
@@ -520,6 +524,7 @@ fn unauthorized_waits_for_rotated_key() {
             timeout_seconds: 120,
             stdin_prompt: false,
             workdir: None,
+            fallback: false,
         };
         RoleWorker::new(Role::Dots, rc, env).with_key_grace(grace)
     };
@@ -588,7 +593,7 @@ fn agent_output_is_not_logged_in_full() {
     let mut command = fake_command(&dir2.join("runs.txt"));
     let last = command.len() - 1;
     command.insert(last, FAKE_FAIL.into());
-    let rc = RoleConfig { enabled: true, interval_seconds: None, command, timeout_seconds: 120, stdin_prompt: false, workdir: None };
+    let rc = RoleConfig { enabled: true, interval_seconds: None, command, timeout_seconds: 120, stdin_prompt: false, workdir: None, fallback: false };
     let mut w2 = RoleWorker::new(Role::Dots, rc, env);
     match w2.step() {
         Step::Ran { outcome: Some(o), .. } => assert!(!o.success && o.exit_code == Some(3), "{o:?}"),
@@ -639,7 +644,7 @@ fn worker_follows_remote_commands() {
         shutdown: shutdown.clone(),
         work_root: dir.join("work"),
     };
-    let rc = RoleConfig { enabled: true, interval_seconds: None, command: fake_command(&out), timeout_seconds: 120, stdin_prompt: false, workdir: None };
+    let rc = RoleConfig { enabled: true, interval_seconds: None, command: fake_command(&out), timeout_seconds: 120, stdin_prompt: false, workdir: None, fallback: false };
     server.set(200, IDLE); // 다음 조회는 3600초 뒤
     let w = RoleWorker::new(Role::Dots, rc, env).with_control(control.clone());
     let h = std::thread::spawn(move || w.run_loop());
@@ -683,14 +688,18 @@ fn worker_follows_remote_commands() {
 #[test]
 fn quota_and_repeated_failures_hold_runs() {
     let server = MockServer::start();
-    let job8 = BUSY.replace(r#""id":7"#, r#""id":8"#);
+    // 보류는 PC 전체에서 공유되므로(같은 CLI) 다른 시험과 겹치지 않게 그록 역할로 시험
+    let busy = BUSY.replace(r#""role":"dots""#, r#""role":"grok""#);
+    let job8 = busy.replace(r#""id":7"#, r#""id":8"#);
     for (flag, word) in [(FAKE_QUOTA, "사용 한도 · 12-22 14:29까지 실행 보류"), (FAKE_FAIL, "연속 실패 2회 · 30분 뒤 다시 시도")] {
+        // 앞 반복의 실행 도구 보류(PC 전체 공유)를 지운다
+        ieum_connect::engine::release(&["role:grok".to_string()]);
         let dir = temp_dir(&format!("hold-{flag}"));
         let env = WorkerEnv {
             origin: server.origin.clone(),
             logger: Arc::new(Logger::new(dir.join("test.log"), 1 << 20, false)),
             state: Arc::new(StateStore::load(dir.join("state.json"))),
-            secrets: Arc::new(MemoryStore::with(Role::Dots, TEST_KEY)),
+            secrets: Arc::new(MemoryStore::with(Role::Grok, TEST_KEY)),
             shutdown: Arc::new(AtomicBool::new(false)),
             work_root: dir.join("work"),
         };
@@ -698,22 +707,22 @@ fn quota_and_repeated_failures_hold_runs() {
         let mut command = fake_command(&dir.join("runs.txt"));
         let last = command.len() - 1;
         command.insert(last, flag.into());
-        let rc = RoleConfig { enabled: true, interval_seconds: None, command, timeout_seconds: 120, stdin_prompt: false, workdir: None };
-        let mut w = RoleWorker::new(Role::Dots, rc, env);
-        server.set(200, BUSY);
+        let rc = RoleConfig { enabled: true, interval_seconds: None, command, timeout_seconds: 120, stdin_prompt: false, workdir: None, fallback: false };
+        let mut w = RoleWorker::new(Role::Grok, rc, env);
+        server.set(200, &busy);
         assert!(matches!(w.step(), Step::Ran { .. }));
         if flag == FAKE_FAIL {
             // 한 번 실패는 보류 없음 → 다른 업무는 바로 실행, 두 번째 실패에서 보류
-            assert!(state.snapshot().roles["dots"].hold.is_none());
+            assert!(state.snapshot().roles["grok"].hold.is_none());
             server.set(200, &job8);
             assert!(matches!(w.step(), Step::Ran { .. }));
         }
-        let hold = state.snapshot().roles["dots"].hold.clone().unwrap_or_default();
+        // 새 업무가 와도 실행하지 않음 (조회만). 사용 한도는 실행 도구 보류 → 다른 도구가 없어 '모두 대기'
+        server.set(200, &busy.replace(r#""id":7"#, r#""id":9"#));
+        assert!(matches!(w.step(), Step::Idle(_)));
+        assert!(matches!(w.step(), Step::Idle(_)));
+        let hold = state.snapshot().roles["grok"].hold.clone().unwrap_or_default();
         assert!(hold.contains(word), "{hold}");
-        // 새 업무가 와도 실행하지 않음 (조회만)
-        server.set(200, &BUSY.replace(r#""id":7"#, r#""id":9"#));
-        assert!(matches!(w.step(), Step::Idle(_)));
-        assert!(matches!(w.step(), Step::Idle(_)));
         let log = std::fs::read_to_string(dir.join("test.log")).unwrap();
         let runs = log.matches("실행: job").count();
         assert_eq!(runs, if flag == FAKE_FAIL { 2 } else { 1 }, "{log}");

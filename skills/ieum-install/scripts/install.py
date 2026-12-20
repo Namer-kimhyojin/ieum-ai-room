@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 KIND = 'ieum-personal/v1'
-VERSION = '1.16.0'
+VERSION = '1.17.0'
 ROLES = ('pickle', 'duet', 'muse', 'dots', 'gemini', 'grok')
 SOURCE_SHA256 = '__SOURCE_SHA256__'
 HOME = Path(__file__).resolve().parents[1]

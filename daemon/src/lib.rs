@@ -1,6 +1,6 @@
 //! ieum-connect: 이음 AI 협업실 통합 PC 연결 도구.
 //!
-//! 다섯 역할(pickle, duet, muse, dots, gemini)에 같은 방식을 적용한다.
+//! 여섯 역할(pickle, duet, muse, dots, gemini, grok)에 같은 방식을 적용한다.
 //! 역할마다 서버를 조회하고, 업무가 있을 때만 그 역할의 로컬 AI 에이전트 CLI를 한 번 실행한다.
 //!
 //! 기본 정책: 이음은 피클 중심 협업이며 기본은 REST API·각 앱 기본 기능으로 PC 없이 동작한다.
@@ -11,6 +11,7 @@ pub mod api;
 pub mod clis;
 pub mod command;
 pub mod config;
+pub mod engine;
 pub mod gui;
 pub mod install;
 pub mod lock;

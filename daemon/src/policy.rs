@@ -47,6 +47,11 @@ impl Dedupe {
         self.seen.insert(key.to_string(), now);
     }
 
+    /// 기록 지우기 (다른 실행 도구가 바로 이어받을 때)
+    pub fn forget(&mut self, key: &str) {
+        self.seen.remove(key);
+    }
+
     /// 남은 대기 시간 (기록 없으면 None)
     pub fn remaining(&self, key: &str, now: Instant) -> Option<Duration> {
         self.seen.get(key).and_then(|at| {

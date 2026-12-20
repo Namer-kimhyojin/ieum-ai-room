@@ -382,8 +382,8 @@ const automationCenter = (() => {
   const accountChecks = (k, scheduled) => (panel(k)?.activity?.history || [])
     .filter((r) => r?.kind === 'integrated' && r.via === 'account' && (!scheduled || r.scheduled)).map((r) => r.at);
   const scheduledCheck = (k) => latest(...accountChecks(k, true));
-  // Same defaults as the wizard (daemon/src/clis.rs preferred_cli): 듀엣 claude · 닷츠 codex · 피클·뮤즈 gemini.
-  const defaultCli = { pickle: 'gemini', duet: 'claude', muse: 'gemini', dots: 'codex', gemini: 'gemini' };
+  // Same defaults as the wizard (daemon/src/clis.rs preferred_cli): 듀엣·그록 claude · 닷츠 codex · 피클·뮤즈·제미나이 gemini.
+  const defaultCli = { pickle: 'gemini', duet: 'claude', muse: 'gemini', dots: 'codex', gemini: 'gemini', grok: 'claude' };
   const cliNames = ['claude', 'codex', 'gemini'];
   const cliPick = {};
   function cliOf(k) {
@@ -391,7 +391,7 @@ const automationCenter = (() => {
     const reported = Array.isArray(devices) && devices.map((d) => d.cli[k]).find((c) => cliNames.includes(c));
     return reported || defaultCli[k];
   }
-  const connectorOrder = ['pickle', 'duet', 'muse', 'dots', 'gemini'];
+  const connectorOrder = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
   // One pairing box for the whole PC: the wizard shows one code for every role it connects.
   // pairPick: roles the owner ticked. 피클 starts unticked (every job, job registration); MCP keys too.
   let pairCode = '', pairPeek = null, pairMcp = false, pairPick = new Set();
@@ -520,7 +520,7 @@ const automationCenter = (() => {
     const on = connectorOrder.filter(connectorActive).length;
     return `<div class="ops-pc" id="ops-pc" tabindex="-1" aria-labelledby="ops-pc-title">
       <div class="ac-between"><h3 id="ops-pc-title">PC 연결 도구 · Windows</h3><span class="ac-badge ${on ? 'ac-good' : ''}">${on} / ${connectorOrder.length} 조회 중</span></div>
-      <p>앱 기본 방식 대신 PC 한 대로 다섯 비서를 함께 실행합니다. 1~5분마다 이음을 확인하고, 할 일이 있을 때만 Claude·Codex·Gemini를 실행합니다. PC가 켜져 있어야 합니다.</p>
+      <p>앱 기본 방식 대신 PC 한 대로 여섯 비서를 함께 실행합니다. 1~5분마다 이음을 확인하고, 할 일이 있을 때만 Claude·Codex·Gemini를 실행합니다. 원래 CLI가 막히면(사용 한도·로그인) 설치된 다른 CLI가 그 역할로 대신 실행하고 결과에 ‘대신 실행’을 표시합니다. 예) 닷츠(Codex 한도) → Claude Code가 대신 실행. PC가 켜져 있어야 합니다.</p>
       <ol class="ops-pc-steps">
         ${pcInstall()}
         <li><b>② 코드 입력</b> · 마법사 화면의 8자리 코드 (예: ABCD-2345) · 코드 하나로 여러 비서 연결
@@ -583,7 +583,7 @@ const automationCenter = (() => {
     const [label, tone] = connectorState(k);
     return `<article class="ac-rest-role ops-connector" id="ac-connector-${k}">
       <div class="ac-between"><small>ieum-connect · ${name(k)} · 선택 사항</small><span class="ac-badge ${tone}">${label}</span></div>
-      <p>PC가 켜져 있을 때 다섯 비서가 같은 PC 도구를 씁니다. 설치와 코드 입력은 아래 ‘③ PC 연결 도구’에서 한 번에 합니다.${r.revision ? ' 다시 연결하면 기존 조회 키는 교체됩니다.' : ''}</p>
+      <p>PC가 켜져 있을 때 여섯 비서가 같은 PC 도구를 씁니다. 연결(MCP 키)·조회(REST)·실행을 PC 하나로 모두 맡습니다. 설치와 코드 입력은 아래 ‘③ PC 연결 도구’에서 한 번에 합니다.${r.revision ? ' 다시 연결하면 기존 조회 키는 교체됩니다.' : ''}</p>
       <p class="ops-pair-note"><small>PC에 확인 코드(예: ABCD-2345)가 보이면 ③ PC 연결 도구 → ② 코드 입력에 넣고 ‘확인’ → ‘연결 승인’</small></p>
       <div class="ac-line">${command('PC 연결 도구로 이동', 'pc-open', 'link', 'light', `data-role="${k}"`)}</div>
       <dl class="ac-log">
@@ -613,7 +613,7 @@ const automationCenter = (() => {
     if (k === 'pickle') return { via: 'app', minutes: 1440, title: 'REST API 폴링 · 매일 · 피클 앱 예약', where: '피클 앱의 예약 작업 기록' };
     // 제미나이: Gemini 앱 연결(/mcp)을 대화나 예약 작업(지원 시)이 부른다. 예) 매일 09:40 · 이음 제미나이 조회.
     if (k === 'gemini') return { via: 'app', minutes: 1440, title: 'Gemini 앱 연결 · 직접 요청 · 예약 작업(선택)', where: 'Gemini 대화·예약 작업 기록' };
-    // 그록: Grok 앱 커넥터(/mcp)를 대화나 예약 작업(Tasks, 지원 시)이 부른다. PC 연결 도구는 지원하지 않는다.
+    // 그록: Grok 앱 커넥터(/mcp)를 대화나 예약 작업(Tasks, 지원 시)이 부른다. Grok CLI가 없어 PC 연결 도구에서는 Claude 등이 대신 실행한다.
     if (k === 'grok') return { via: 'app', minutes: 1440, title: 'Grok 앱 연결 · 직접 요청 · 예약 작업(선택)', where: 'Grok 대화·예약 작업 기록' };
     return { via: 'app', minutes: 5, title: 'REST API 폴링 · 5분 · 뮤즈 앱 예약', where: '뮤즈 앱의 예정 작업 기록' };
   }
@@ -626,8 +626,8 @@ const automationCenter = (() => {
       { id: 'app', title: '앱 기본 방식 · ' + { pickle: '전용 브라우저 · REST 매일', duet: 'Claude 루틴 호출', muse: '뮤즈 앱 · REST 5분', dots: 'ChatGPT 예약 · 1시간', gemini: 'Gemini 앱 연결 · 직접 요청', grok: 'Grok 앱 연결 · 직접 요청' }[k],
         meta: { pickle: '피클 앱 예약(매일)이 조회 · 추천 · PC·키 불필요', duet: '이음이 Claude 루틴을 호출 · 추천 · PC 불필요', muse: '뮤즈 앱이 조회 · 추천 · PC 불필요', dots: 'ChatGPT 예약이 앱 연결로 조회 · 최소 1시간 · 추천 · PC·키 불필요', gemini: 'Gemini 대화나 예약 작업이 앱 연결로 조회 · PC·키 불필요', grok: 'Grok 대화나 예약 작업이 앱 연결로 조회 · PC·키 불필요' }[k], on: nativeOn, body: native },
       ...(cloud ? [{ id: 'cloud', title: '서버 자동 실행 · 클라우드', meta: '5분 · PC·앱 없이 · Workers AI 모델이 처리 · PC 불필요', on: !!cloud.enabled, body: dotsCloudCard() }] : []),
-      // 그록은 PC 연결 도구(CLI)를 지원하지 않는다. 앱 연결로만 동작한다.
-      ...(k === 'grok' ? [] : [{ id: 'pc', title: 'PC 연결 도구 (공통)', meta: '선택 · PC 필요 · PC 켜져 있을 때 · 다섯 비서 동일(그록 제외)', on: connectorActive(k), body: connectorCard(k) }]),
+      // PC 연결 도구는 여섯 비서 모두 연결·조회·실행을 맡는다(그록은 Grok CLI가 없어 다른 CLI가 대신 실행).
+      { id: 'pc', title: 'PC 연결 도구 (공통)', meta: k === 'grok' ? '선택 · PC 필요 · Claude Code 등이 그록 역할로 대신 실행' : '선택 · PC 필요 · PC 켜져 있을 때 · 원래 CLI가 막히면 대신 실행', on: connectorActive(k), body: connectorCard(k) },
     ].filter((x) => x.body);
     const chosen = items.some((y) => expandedPanels.has('ops-choice-' + k + '-' + y.id));
     // Default open: the method in use other than the PC tool, else the app method. The PC tool never opens by itself.
@@ -1058,7 +1058,7 @@ const automationCenter = (() => {
       <p class="ops-policy">기본은 PC 없이 동작합니다. PC 연결 도구는 편의를 위한 선택 사항입니다.</p>
       ${way('app', '①', '앱 기본 방식 · REST', '앱 연결·예약·브라우저로 조회 · 예: 피클 5분 · 닷츠 ChatGPT 예약 1시간', '추천 · PC 불필요', 'ac-good', appWays(), wayOpen('ops-way-app', true))}
       ${way('server', '②', '서버 자동 실행', '듀엣 루틴 · 닷츠 클라우드 · 이음 서버가 5분마다 확인', 'PC 불필요', '', autorunPanel(), wayOpen('ops-way-server', true))}
-      ${way('pc', '③', 'PC 연결 도구', 'Windows PC 한 대로 다섯 비서 실행 · PC가 켜져 있어야 함', '선택 · PC 필요', '', pcPanel(), pcOpen)}
+      ${way('pc', '③', 'PC 연결 도구', 'Windows PC 한 대로 여섯 비서의 연결·조회·실행 · PC가 켜져 있어야 함', '선택 · PC 필요', '', pcPanel(), pcOpen)}
     </section>`;
   }
   function restPanel() {
@@ -1229,7 +1229,12 @@ const automationCenter = (() => {
     if (oauth?.authorized_at) return oauth.access_expired
       ? [oauth.refresh_available ? '연결 유지 · 자동 갱신' : '재승인 필요',oauth.last_tool_call,oauth.refresh_available ? 'ac-good' : 'ac-bad']
       : [oauth.last_tool_call ? '도구 호출 확인' : '승인됨 · 호출 대기',oauth.last_tool_call, 'ac-good'];
-    if (a.mcp_issued) return [a.mcp_seen ? '별도 MCP 키 사용' : '별도 MCP 키 발급',a.mcp_seen,''];
+    // MCP 키: PC 연결 도구가 쓰거나(조회 중) 실제로 호출됐으면 ① 접속 완료로 본다. 예) 'PC 연결 도구 · MCP 키 사용'
+    if (a.mcp_issued) {
+      const pc = connectorActive(k) ? 'PC 연결 도구 · ' : '';
+      if (a.mcp_seen) return [pc + 'MCP 키 사용',a.mcp_seen,'ac-good'];
+      return pc ? [pc + 'MCP 키 보관 · 호출 대기',null,'ac-good'] : ['별도 MCP 키 발급',null,''];
+    }
     if (a.connected) return ['브라우저만 승인',a.last_seen,''];
     return [k === 'dots' ? '앱 연결 전' : '승인 대기',null,''];
   }

@@ -122,7 +122,8 @@ test('마법사 연결 · 잘못된 요청, 만료, 대기 한도', async (t) =>
   const bad = [
     {}, { roles: [] }, { roles: ['owner'] }, { roles: 'dots' }, { roles: ['dots'], mcp: 'yes' },
     { roles: ['dots'], host: 'x'.repeat(65) }, { roles: ['dots'], extra: 1 }, { role: 'dots', roles: ['dots'] },
-    { roles: ['dots', 'dots', 'dots', 'dots', 'dots', 'dots'] }, { role: 'dots', mcp: true },
+    { roles: ['dots', 'dots', 'dots', 'dots', 'dots', 'dots', 'dots'] }, { role: 'dots', mcp: true },
+    { roles: ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok', 'owner'] },
   ];
   for (const body of bad) assert.equal((await post(f, '/api/v1/pair/start', body)).status, 400, JSON.stringify(body));
   // 제어 문자는 지우고 표시만 한다.
@@ -295,7 +296,7 @@ test('요청 수 제한 · IPv6는 /64 대역 단위로 센다(주소만 바꿔�
   assert.equal(JSON.stringify(f.sql.prepare('SELECT * FROM ieum_connect_pair').all()).includes('2001:db8'), false);
 });
 
-test('제미나이 · PC 연결 코드 하나로 다섯 비서 키를 받고, 꺼 두면 조회가 role_off로 거절된다', async (t) => {
+test('제미나이 · PC 연결 코드 하나로 여러 비서 키를 받고, 꺼 두면 조회가 role_off로 거절된다', async (t) => {
   const f = fixture(t);
   const s = await start(f, { roles: ['gemini', 'pickle', 'duet', 'muse', 'dots'], mcp: true, host: 'PC-5' });
   assert.deepEqual(s.roles, ['pickle', 'duet', 'muse', 'dots', 'gemini']);
@@ -312,4 +313,20 @@ test('제미나이 · PC 연결 코드 하나로 다섯 비서 키를 받고, �
   const off = await poll(f, 'gemini', g.token);
   assert.equal(off.status, 403);
   assert.equal((await off.json()).role_off, true);
+});
+
+test('그록 · PC 연결 코드 하나로 여섯 비서 키를 받고 그록 조회·MCP가 그록 역할로 동작한다', async (t) => {
+  const f = fixture(t);
+  const all = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
+  const s = await start(f, { roles: [...all].reverse(), mcp: true, host: 'PC-6' });
+  assert.deepEqual(s.roles, all);
+  const ok = await f.api('/api/pairconnect', { code: s.code, roles: ['duet', 'grok'], mcp: true });
+  assert.deepEqual(ok.roles, ['duet', 'grok']);
+  const got = await pick(f, s.device);
+  const g = got.keys.find((k) => k.role === 'grok');
+  assert.ok(g?.token && g?.mcp_key);
+  const r = await poll(f, 'grok', g.token);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).role, 'grok');
+  assert.equal(await bridgeRole(f, g.mcp_key), 'grok');
 });

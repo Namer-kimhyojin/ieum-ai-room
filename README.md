@@ -2,7 +2,7 @@
 
 피클에 일을 한 번 맡기고 듀엣의 준비 목록, 뮤즈의 문안, 닷츠의 검토 결과를 한 업무 번호로 확인하세요. 피클이 원문과 결과를 대조해 최종 보고를 남깁니다. 필요한 앱만 골라 역할을 나눌 수도 있습니다.
 
-**[GitHub Pages에서 전체 설명서 읽기](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.16.0** · [Cloudflare 설치 스킬](downloads/ieum-install-cf.zip) · [ChatGPT Sites 설치 스킬](downloads/ieum-install.zip)
+**[GitHub Pages에서 전체 설명서 읽기](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.17.0** · [Cloudflare 설치 스킬](downloads/ieum-install-cf.zip) · [ChatGPT Sites 설치 스킬](downloads/ieum-install.zip)
 
 설치 방법과 앱별 설정 문구, 가상 예제는 모두 이 저장소에 있습니다. GitHub Pages에서는 로그인 없이 설명서를 읽을 수 있습니다. 실제 업무는 본인 계정에 설치한 비공개 협업실에 저장됩니다.
 
@@ -17,7 +17,7 @@
 | 요금 | 무료 요금제 · 카드 등록 없음 | Sites 계정 조건 |
 | 로그인 | 설정 코드로 등록한 패스키(지문·PIN) | ChatGPT 계정 |
 | 설치 스킬 | [ieum-install-cf](downloads/ieum-install-cf.zip) · Claude Code | [ieum-install](downloads/ieum-install.zip) · ZIP에 소스 포함 |
-| 소스 | GitHub 고정 태그 `v1.16.0` | 스킬 ZIP 안의 `assets/source.json` |
+| 소스 | GitHub 고정 태그 `v1.17.0` | 스킬 ZIP 안의 `assets/source.json` |
 | 저장소 | D1 2개(`ieum`, 파일용 `ieum-files`) | D1 + R2 |
 | 서버 자동 실행(5분) | 됨 | 안 됨 (앱 기본 방식 사용) |
 
@@ -30,7 +30,7 @@
 이음을 Cloudflare에 설치해 줘.
 ```
 
-- 스킬이 실행하는 소스 받기: `git clone --branch v1.16.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git`
+- 스킬이 실행하는 소스 받기: `git clone --branch v1.17.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git`
 - 설치가 끝나면 `node scripts/setup-code.mjs`로 받은 설정 코드로 패스키를 등록해 로그인합니다.
 - 협업실 주소 예: `https://ieum.내계정.workers.dev`
 - 자세한 순서·업데이트(0037 이후 마이그레이션)·비서 연결은 [Cloudflare 설치 안내](docs/cloudflare.md)
@@ -67,6 +67,8 @@ $ieum-install 내 ChatGPT 계정에 독립된 이음 AI 협업실을 설치해 �
 ```
 
 빌드와 비공개 배포에는 추가 시간이 걸릴 수 있습니다. 완료되면 개인 주소를 저장하고 [앱별 연결과 설정 문구](docs/connections.md)를 따라 한 앱씩 확인하세요. 같은 계정에서 다시 요청하면 기존 설치를 먼저 찾습니다.
+
+**1.17.0** · PC 연결 도구 0.5.0: PC 하나로 여섯 비서의 연결·조회·실행을 모두 맡을 수 있습니다. 그록도 PC 연결 도구로 연결(Claude Code가 그록 역할로 실행), 원래 CLI가 사용 한도·로그인·지원 종료로 막히거나 없으면 설치된 다른 CLI가 그 역할로 **대신 실행**(결과 첫 줄 `[대신 실행 · Claude Code]`, 역할별 `fallback = false`로 끄기). 협업 운영은 PC가 MCP 키를 쓰는 비서를 ① 접속 완료로 표시합니다. 마이그레이션은 없습니다.
 
 **1.16.0** · PC 연결 도구 0.4.0: 새 버전 알림과 한 번에 업데이트(`/connect/version` · `/connect.ps1?update=1`, 설정·승인 유지), 상태 창 새 디자인(비서 카드·최근 처리·활동 기록 탭·어두운 화면), 실행 보류(사용 한도는 적힌 시각까지·로그인 필요·지원 종료·연속 실패 → 같은 실패를 10분마다 되풀이하지 않음), Gemini CLI 구글 개인 로그인 지원 종료 대응(`ieum-connect cli gemini-key`로 무료 API 키 등록), 실패 문구 `실패(코드 Some(1))` → `실패(코드 1)`. 0.3.0 이하에서는 한 번만 `irm <협업실 주소>/connect.ps1 | iex`로 받으면 그 뒤부터는 알림으로 업데이트됩니다.
 

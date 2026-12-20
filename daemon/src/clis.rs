@@ -80,12 +80,23 @@ impl std::fmt::Display for Cli {
     }
 }
 
-/// 역할별 기본 CLI: 듀엣→claude, 닷츠→codex, 피클·뮤즈·제미나이→gemini
+/// 역할별 기본 CLI: 듀엣→claude, 닷츠→codex, 피클·뮤즈·제미나이→gemini, 그록→claude(그록 CLI 없음)
 pub fn preferred_cli(role: Role) -> Cli {
     match role {
-        Role::Duet => Cli::Claude,
+        Role::Duet | Role::Grok => Cli::Claude,
         Role::Dots => Cli::Codex,
         Role::Pickle | Role::Muse | Role::Gemini => Cli::Gemini,
+    }
+}
+
+/// 그 역할 AI의 자체 CLI (듀엣=Claude Code, 닷츠=Codex, 제미나이=Gemini CLI).
+/// 피클·뮤즈·그록은 자체 CLI가 없어 PC에서는 늘 다른 AI가 대신 실행한다.
+pub fn native_cli(role: Role) -> Option<Cli> {
+    match role {
+        Role::Duet => Some(Cli::Claude),
+        Role::Dots => Some(Cli::Codex),
+        Role::Gemini => Some(Cli::Gemini),
+        Role::Pickle | Role::Muse | Role::Grok => None,
     }
 }
 

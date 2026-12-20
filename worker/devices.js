@@ -5,7 +5,7 @@
 // PC는 404/405를 '원격 관리 미지원'으로, 401을 '이 역할 키 거부'로 본다. 그 밖의 오류에 두 코드를 쓰지 않는다.
 // 명령은 멈춤·재개·지금 확인·연결 해제뿐이고 PC에서 임의 명령을 실행하는 통로는 없다.
 // host·version·cli는 PC가 스스로 밝힌 표시용 값: 길이·문자를 제한해 저장하고 신뢰하지 않는다.
-const deviceRoleList = ['pickle', 'duet', 'muse', 'dots', 'gemini'];
+const deviceRoleList = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const deviceCommandTypes = ['pause', 'resume', 'check_now', 'disconnect'];
 const deviceOutcomes = ['ok', 'error', 'timeout', 'skipped'];
 // 소유자당 기기 수, 기기당 대기 명령 수, 기기당 실행 기록(최근 200건·30일)
