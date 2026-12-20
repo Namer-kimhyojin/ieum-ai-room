@@ -101,12 +101,18 @@ pub fn login_args(cli: Cli, help: Option<&str>) -> (Vec<String>, &'static str) {
             "브라우저에서 로그인을 마치면 창이 저절로 닫힙니다",
         ),
         Cli::Claude => (Vec::new(), "로그인을 마친 뒤 /exit 를 입력해 창을 닫으세요"),
-        Cli::Gemini => (Vec::new(), "'Sign in with Google'로 로그인을 마친 뒤 /quit 를 입력해 창을 닫으세요"),
+        Cli::Gemini => (
+            vec!["cli".into(), "gemini-key".into()],
+            "aistudio.google.com/apikey에서 만든 무료 API 키를 붙여 넣으세요 (구글 개인 로그인은 지원 종료)",
+        ),
     }
 }
 
 /// 화면에 보일 로그인 명령 (예: codex login, gemini)
 pub fn login_text(cli: Cli, help: Option<&str>) -> String {
+    if cli == Cli::Gemini {
+        return "ieum-connect cli gemini-key".into();
+    }
     let (args, _) = login_args(cli, help);
     std::iter::once(cli.name().to_string()).chain(args).collect::<Vec<_>>().join(" ")
 }
@@ -155,9 +161,57 @@ pub fn parse_login_status(cli: Cli, ok: bool, stdout: &str, stderr: &str) -> Log
     }
 }
 
-/// Gemini 로그인 추정: OAuth 자격 파일이 있거나 API 키 변수가 있으면 로그인됨
+/// Gemini 인증 방식 (~/.gemini/settings.json의 security.auth.selectedType)
+pub fn gemini_auth_type(gemini_dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(gemini_dir.join("settings.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    v.pointer("/security/auth/selectedType").and_then(|x| x.as_str()).map(String::from)
+}
+
+/// ~/.gemini/.env에 GEMINI_API_KEY 값이 있는지 (Gemini CLI가 실행 때 읽는 파일)
+pub fn gemini_env_has_key(gemini_dir: &Path) -> bool {
+    std::fs::read_to_string(gemini_dir.join(".env"))
+        .map(|t| t.lines().any(|l| l.trim().strip_prefix("GEMINI_API_KEY=").is_some_and(|v| !v.trim().trim_matches('"').is_empty())))
+        .unwrap_or(false)
+}
+
+/// Gemini API 키 저장: ~/.gemini/.env의 GEMINI_API_KEY를 바꾸고(다른 줄은 그대로)
+/// settings.json 인증 방식을 gemini-api-key로 (다른 설정·MCP 서버는 그대로)
+pub fn save_gemini_key(gemini_dir: &Path, key: &str) -> Result<(), String> {
+    std::fs::create_dir_all(gemini_dir).map_err(|e| format!("{}: {e}", gemini_dir.display()))?;
+    let env_path = gemini_dir.join(".env");
+    let old = std::fs::read_to_string(&env_path).unwrap_or_default();
+    let mut lines: Vec<String> = old.lines().filter(|l| !l.trim().starts_with("GEMINI_API_KEY=")).map(String::from).collect();
+    lines.push(format!("GEMINI_API_KEY={key}"));
+    std::fs::write(&env_path, lines.join("\n") + "\n").map_err(|e| format!("{}: {e}", env_path.display()))?;
+    let set_path = gemini_dir.join("settings.json");
+    let mut v: serde_json::Value = std::fs::read_to_string(&set_path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    let obj = v.as_object_mut().ok_or_else(|| format!("{} 형식이 JSON 객체가 아닙니다", set_path.display()))?;
+    let sec = obj.entry("security").or_insert_with(|| serde_json::json!({}));
+    if !sec.is_object() {
+        *sec = serde_json::json!({});
+    }
+    let auth = sec.as_object_mut().unwrap().entry("auth").or_insert_with(|| serde_json::json!({}));
+    if !auth.is_object() {
+        *auth = serde_json::json!({});
+    }
+    auth["selectedType"] = serde_json::json!("gemini-api-key");
+    let text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
+    std::fs::write(&set_path, text + "\n").map_err(|e| format!("{}: {e}", set_path.display()))
+}
+
+/// Gemini 로그인 추정
+/// - 인증 방식이 oauth-personal(구글 개인 로그인)이면 지원 종료라 로그인 안 됨으로 본다
+/// - API 키(환경 변수·~/.gemini/.env)나 OAuth 자격 파일(Vertex 등)이 있으면 로그인됨
 pub fn gemini_login_guess(gemini_dir: &Path, has_env: &dyn Fn(&str) -> bool) -> Login {
+    if gemini_auth_type(gemini_dir).as_deref() == Some("oauth-personal") {
+        return Login::No;
+    }
     if gemini_dir.join("oauth_creds.json").is_file()
+        || gemini_env_has_key(gemini_dir)
         || ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"].iter().any(|v| has_env(v))
     {
         Login::Yes
@@ -621,6 +675,12 @@ pub fn ensure_login(cli: Cli, d: &Detected, env: &ToolEnv, ask: &mut Ask, always
         ask.say(&format!("  {}는 이미 로그인되어 있습니다 · 다른 계정으로 바꾸려면 창에서 다시 로그인하세요", cli.product()));
     }
     let (args, note) = login_args(cli, d.help.as_deref());
+    // Gemini는 CLI 대신 이 도구의 API 키 등록 창 (ieum-connect.exe cli gemini-key)
+    let path = if cli == Cli::Gemini {
+        std::env::current_exe().map(|p| p.with_file_name(if cfg!(windows) { "ieum-connect.exe" } else { "ieum-connect" })).unwrap_or(path)
+    } else {
+        path
+    };
     ask.say(&format!("  새 창에서 '{cmd_text}' 실행 · {note} (창이 닫힐 때까지 기다림)"));
     let _ = ask.out.flush();
     if let Err(e) = (env.open_login)(&path, &args) {
@@ -657,7 +717,7 @@ mod tests {
         assert_eq!(login_text(Cli::Codex, None), "codex login");
         assert_eq!(login_text(Cli::Claude, Some(new_help)), "claude auth login");
         assert_eq!(login_text(Cli::Claude, Some(old_help)), "claude", "auth 명령 없으면 첫 실행 로그인");
-        assert_eq!(login_text(Cli::Gemini, None), "gemini");
+        assert_eq!(login_text(Cli::Gemini, None), "ieum-connect cli gemini-key");
         assert_eq!(login_status_args(Cli::Codex, None).unwrap(), ["login", "status"]);
         assert_eq!(login_status_args(Cli::Claude, Some(new_help)).unwrap(), ["auth", "status", "--json"]);
         assert!(login_status_args(Cli::Claude, Some(old_help)).is_none());
@@ -681,6 +741,21 @@ mod tests {
         assert_eq!(gemini_login_guess(&d, &|v: &str| v == "GEMINI_API_KEY"), Login::Yes);
         std::fs::write(d.join("oauth_creds.json"), "{}").unwrap();
         assert_eq!(gemini_login_guess(&d, &none), Login::Yes);
+        // 구글 개인 로그인(oauth-personal)은 지원 종료 → API 키 등록 전까지 로그인 안 됨
+        std::fs::write(d.join("settings.json"), r#"{"security":{"auth":{"selectedType":"oauth-personal"}},"mcpServers":{"ieum-gemini":{"url":"u"}}}"#).unwrap();
+        assert_eq!(gemini_login_guess(&d, &none), Login::No);
+        std::fs::write(d.join(".env"), "OTHER=1\nGEMINI_API_KEY=old\n").unwrap();
+        save_gemini_key(&d, "AIzaTEST").unwrap();
+        let env = std::fs::read_to_string(d.join(".env")).unwrap();
+        assert_eq!(env, "OTHER=1\nGEMINI_API_KEY=AIzaTEST\n");
+        assert_eq!(gemini_auth_type(&d).as_deref(), Some("gemini-api-key"));
+        let s = std::fs::read_to_string(d.join("settings.json")).unwrap();
+        assert!(s.contains("ieum-gemini"), "MCP 서버 설정 유지: {s}");
+        assert_eq!(gemini_login_guess(&d, &none), Login::Yes);
+        // 설정 파일이 없어도 만든다
+        let e = d.join("new");
+        save_gemini_key(&e, "AIzaX").unwrap();
+        assert!(gemini_env_has_key(&e) && gemini_auth_type(&e).as_deref() == Some("gemini-api-key"));
         let _ = std::fs::remove_dir_all(&d);
     }
 

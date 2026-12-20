@@ -9,6 +9,7 @@ use crate::command::{
 use crate::clis::apply_codex_env_guard;
 use crate::config::{Role, RoleConfig};
 use crate::logger::{error_excerpt, Logger};
+use crate::agentfail;
 use crate::policy::{poll_interval, Backoff, Dedupe, AFTER_RUN_SECS};
 use crate::prompt::build_prompt;
 use crate::remote::{Control, RunOutcome, RunSummary};
@@ -89,6 +90,13 @@ pub struct RoleWorker {
     key_grace: Duration,
     /// 협업실 원격 관리(일시 중지·지금 확인·연결 해제)와 실행 요약
     control: Arc<Control>,
+    /// 실행 보류 (끝나는 때, 사유): 사용 한도·로그인 필요·연속 실패
+    hold: Option<(Instant, String)>,
+    hold_logged: bool,
+    /// 연속 실행 실패 횟수 (성공하면 0)
+    fail_streak: u32,
+    /// '지금 확인'으로 깨어남 → 보류를 풀고 바로 다시 시도
+    checked: std::cell::Cell<bool>,
 }
 
 impl RoleWorker {
@@ -99,6 +107,10 @@ impl RoleWorker {
             rc,
             env,
             dedupe: Dedupe::default(),
+            hold: None,
+            hold_logged: false,
+            fail_streak: 0,
+            checked: std::cell::Cell::new(false),
             backoff: Backoff::new(),
             last_server_interval: None,
             rejected_key: None,
@@ -135,6 +147,42 @@ impl RoleWorker {
             .state
             .update(self.role, |s| s.stopped = Some(reason.clone()));
         Step::Stop(reason)
+    }
+
+    /// 실행 결과로 보류 여부 결정: 다시 해도 소용없는 실패는 사유에 맞춰, 그 밖의 실패는 연속 횟수에 맞춰
+    fn after_run(&mut self, outcome: Option<&ChildOutcome>) {
+        if outcome.is_some_and(|o| o.success) {
+            self.fail_streak = 0;
+            if self.hold.is_some() {
+                self.clear_hold();
+            }
+            return;
+        }
+        if outcome.is_some_and(|o| o.interrupted) {
+            return;
+        }
+        self.fail_streak += 1;
+        let now = crate::timefmt::unix_now();
+        let cli = crate::clis::cli_of_command(&self.rc.command);
+        let plan = outcome
+            .and_then(|o| agentfail::classify(&format!("{}\n{}", o.stderr, o.stdout), now))
+            .map(|b| agentfail::hold_plan(&b, cli, now))
+            .or_else(|| agentfail::streak_hold(self.fail_streak));
+        if let Some((secs, why)) = plan {
+            self.log(&format!("실행 보류: {why}"));
+            self.hold = Some((Instant::now() + Duration::from_secs(secs), why.clone()));
+            self.hold_logged = true;
+            self.env.state.update(self.role, |s| {
+                s.hold = Some(why.clone());
+                s.last_error = Some(why.clone());
+            });
+        }
+    }
+
+    fn clear_hold(&mut self) {
+        self.hold = None;
+        self.hold_logged = false;
+        self.env.state.update(self.role, |s| s.hold = None);
     }
 
     fn interval(&self) -> Duration {
@@ -204,6 +252,21 @@ impl RoleWorker {
         let Some(key) = work.dedupe_key() else {
             return Step::Idle(self.interval());
         };
+        if self.checked.replace(false) && self.hold.is_some() {
+            self.log("지금 확인 · 실행 보류를 풀고 다시 시도");
+            self.clear_hold();
+        }
+        if let Some((until, why)) = self.hold.clone() {
+            if Instant::now() < until {
+                if !self.hold_logged {
+                    self.log(&format!("보류: {} · {why}", work.describe()));
+                    self.hold_logged = true;
+                }
+                return Step::Idle(self.interval());
+            }
+            self.log("실행 보류 시간이 지나 다시 시도");
+            self.clear_hold();
+        }
         let now = Instant::now();
         if let Some(left) = self.dedupe.remaining(&key, now) {
             self.log(&format!(
@@ -223,6 +286,7 @@ impl RoleWorker {
             Some(o) => (RunOutcome::Error, o.elapsed.as_secs()),
         };
         self.control.record_run(RunSummary::now(role, kind, secs));
+        self.after_run(outcome.as_ref());
         // 창은 실행이 끝난 시각부터 센다(실행이 창보다 길어도 끝나자마자 재실행하지 않음)
         self.dedupe.mark(&key, Instant::now());
         Step::Ran {
@@ -332,7 +396,7 @@ impl RoleWorker {
                 } else if out.success {
                     "완료".to_string()
                 } else {
-                    format!("실패(코드 {:?})", out.exit_code)
+                    out.exit_code.map(|c| format!("실패(코드 {c})")).unwrap_or_else(|| "실패(강제 종료)".into())
                 };
                 // 출력 전체는 남기지 않는다: 결과 한 줄 + 실패일 때만 끝 400자(키 가림)
                 self.log(&format!(
@@ -374,7 +438,10 @@ impl RoleWorker {
     /// 종료 요청 또는 중지 사유가 생길 때까지 반복
     pub fn run_loop(mut self) {
         let role = self.role;
-        self.env.state.update(role, |s| s.stopped = None);
+        self.env.state.update(role, |s| {
+            s.stopped = None;
+            s.hold = None;
+        });
         self.log("시작");
         let mut paused_logged = false;
         loop {
@@ -446,6 +513,7 @@ impl RoleWorker {
                     // 일시 중지 중에는 조회하지 않음 (다시 시작 때 확인)
                     continue;
                 }
+                self.checked.set(true);
                 return false;
             }
             if self.control.halted(self.role).is_some() || self.control.is_paused(self.role) != paused {

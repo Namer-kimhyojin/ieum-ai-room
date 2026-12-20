@@ -50,6 +50,8 @@ pub struct Snapshot {
     /// 에이전트 실행 중인 역할
     pub busy: Vec<Role>,
     pub state: State,
+    /// 협업실에 올라온 새 PC 도구 버전 (있을 때만)
+    pub update: Option<String>,
 }
 
 /// "2026-12-18 02:25:01 KST" → "02:25"

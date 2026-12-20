@@ -405,11 +405,12 @@ async function pairApprove(db, owner, input) {
 // GET /connect.ps1 (public): `irm <origin>/connect.ps1 | iex` downloads the PC tool from this
 // Worker's static assets, checks SHA-256 and starts the setup wizard. Nothing else runs.
 // files: { 'ieum-connect.exe': sha256, 'ieum-connect-tray.exe'?: sha256 } from scripts/build.mjs, or null.
-function connectScript(origin, files) {
+// update=true (/connect.ps1?update=1, PC 도구의 '업데이트' 버튼): 같은 내려받기·검증·교체 뒤 설치 창 없이 트레이만 다시 켠다.
+function connectScript(origin, files, update = false) {
   const sha = /^[a-f0-9]{64}$/;
   const names = ['ieum-connect.exe', 'ieum-connect-tray.exe'].filter((n) => sha.test(files?.[n] || ''));
   const valid = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin);
-  const head = ['# 이음 PC 연결 도구 설치', '# 사용법: irm ' + (valid ? origin : '<협업실 주소>') + '/connect.ps1 | iex', ''];
+  const head = ['# 이음 PC 연결 도구 ' + (update ? '업데이트' : '설치'), '# 사용법: irm ' + (valid ? origin : '<협업실 주소>') + '/connect.ps1 | iex', ''];
   if (!valid || !names.includes('ieum-connect.exe'))
     return [...head,
       '& {',
@@ -428,7 +429,7 @@ function connectScript(origin, files) {
     '  $files = @(',
     names.map((n) => '    @{ Name = ' + q(n) + '; Sha256 = ' + q(files[n]) + ' }').join(',\r\n'),
     '  )',
-    "  Write-Host ('이음 PC 연결 도구 설치 · ' + $origin)",
+    "  Write-Host ('이음 PC 연결 도구 " + (update ? '업데이트' : '설치') + " · ' + $origin)",
     '  New-Item -ItemType Directory -Force -Path $dir | Out-Null',
     '  foreach ($f in $files) {',
     '    $target = Join-Path $dir $f.Name',
@@ -478,7 +479,14 @@ function connectScript(origin, files) {
     '  }',
     "  Get-ChildItem -LiteralPath $dir -Filter '*.old' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue",
     "  Write-Host ('설치 완료 · ' + $dir) -ForegroundColor Green",
-    ...(names.includes('ieum-connect-tray.exe')
+    ...(update && names.includes('ieum-connect-tray.exe')
+      ? [
+          // 설정은 그대로 두고 트레이만 다시 켭니다(승인 다시 받지 않음).
+          "  $run = Join-Path $dir 'ieum-connect-tray.exe'",
+          "  Write-Host '업데이트 완료 · 트레이를 다시 켭니다'",
+          '  Start-Process -FilePath $run',
+        ]
+      : names.includes('ieum-connect-tray.exe')
       ? [
           "  $tray = Join-Path $dir 'ieum-connect-tray.exe'",
           "  if (Test-Path -LiteralPath $tray) { $run = $tray; $runArgs = @('--setup', '--origin', $origin) }",
@@ -498,8 +506,17 @@ const connectServed = () => (authMode === 'sites' || typeof connectFiles === 'un
 const connectReady = () => !!connectServed()?.['ieum-connect.exe'];
 function connectInstaller(u) {
   const files = connectServed();
-  return new Response(connectScript(u.origin, files), {
+  return new Response(connectScript(u.origin, files, u.searchParams.get('update') === '1'), {
     headers: { ...head, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
       'Content-Disposition': 'inline; filename="connect.ps1"' },
+  });
+}
+
+// GET /connect/version (public): PC 도구가 새 버전을 알아채도록 배포본 버전과 해시만 돌려줍니다. DB를 읽지 않습니다.
+function connectVersionInfo() {
+  const files = connectServed();
+  const version = files?.['ieum-connect.exe'] && typeof connectVersion === 'string' ? connectVersion : null;
+  return new Response(JSON.stringify({ version, files: version ? files : null }), {
+    headers: { ...head, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
   });
 }

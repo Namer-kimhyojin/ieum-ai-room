@@ -30,6 +30,13 @@ pub enum UiCommand {
     Resume,
     Reconnect,
     OpenLogs,
+    /// 새 버전으로 업데이트 (협업실의 /connect.ps1?update=1)
+    Update,
+    /// 활동 기록 보내기 (polls=true면 반복 조회 줄도 포함)
+    Logs {
+        #[serde(default)]
+        polls: bool,
+    },
     Close,
 }
 
@@ -87,6 +94,9 @@ mod tests {
         let c = parse_command(r#"{"cmd":"choose","roles":["muse","gemini"],"cli":{"muse":"gemini"}}"#).unwrap();
         assert_eq!(c, UiCommand::Choose { roles: vec!["muse".into(), "gemini".into()], cli: BTreeMap::from([("muse".into(), "gemini".into())]) });
         assert_eq!(parse_command(r#"{"cmd":"check_now"}"#).unwrap(), UiCommand::CheckNow);
+        assert_eq!(parse_command(r#"{"cmd":"update"}"#).unwrap(), UiCommand::Update);
+        assert_eq!(parse_command(r#"{"cmd":"logs"}"#).unwrap(), UiCommand::Logs { polls: false });
+        assert_eq!(parse_command(r#"{"cmd":"logs","polls":true}"#).unwrap(), UiCommand::Logs { polls: true });
         assert_eq!(parse_command(r#"{"cmd":"login","cli":"claude"}"#).unwrap(), UiCommand::Login { cli: "claude".into() });
     }
 

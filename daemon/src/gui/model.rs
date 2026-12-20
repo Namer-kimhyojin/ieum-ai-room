@@ -44,7 +44,26 @@ pub struct RoleRow {
     pub full: String,
     /// 최근 확인 "12:05"
     pub last: Option<String>,
+    /// 실행 도구 이름 "Claude" (설정에서 읽힐 때만)
+    pub cli: Option<&'static str>,
+    /// 최근 처리 "업무 #6 · 성공 · 12:07"
+    pub run: Option<String>,
+    /// 최근 처리가 실패했는가
+    pub run_failed: bool,
     pub fix: Fix,
+}
+
+/// 활동 기록 한 줄 (최신이 먼저)
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct LogLine {
+    /// "12-20 11:41"
+    pub at: String,
+    /// "gemini" · "tray" 등
+    pub scope: String,
+    pub label: String,
+    pub text: String,
+    /// ok | run | warn | bad | info
+    pub tone: &'static str,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -56,6 +75,12 @@ pub struct StatusView {
     pub rows: Vec<RoleRow>,
     pub paused: bool,
     pub notice: Option<String>,
+    /// 가장 최근 조회 "11:47" (오늘이 아니면 "12-18 16:09")
+    pub latest: Option<String>,
+    /// 이 프로그램 버전 "0.4.0"
+    pub version: &'static str,
+    /// 협업실에 올라온 새 버전 (있을 때만)
+    pub update: Option<String>,
 }
 
 /// 설치 창 ① 비서 한 줄
@@ -120,6 +145,8 @@ pub fn fix_for(error: &str, cli: Option<Cli>) -> Fix {
         Fix::Reconnect
     } else if error.contains("찾을 수 없습니다") {
         cli.map(Fix::InstallCli).unwrap_or(Fix::None)
+    } else if error.contains("로그인") {
+        cli.map(Fix::Login).unwrap_or(Fix::None)
     } else {
         Fix::None
     }
@@ -129,6 +156,7 @@ pub fn fix_for(error: &str, cli: Option<Cli>) -> Fix {
 pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
     let (look, _) = look_and_tip(snap);
     let remote_all = snap.state.remote_paused.iter().any(|p| p == "*");
+    let today = crate::timefmt::now_kst();
     let rows: Vec<RoleRow> = Role::ALL
         .iter()
         .map(|&role| {
@@ -147,22 +175,34 @@ pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
                 ("paused", "일시 중지".to_string())
             } else if snap.busy.contains(&role) {
                 ("busy", "작업 처리 중".to_string())
+            } else if let Some(h) = &st.hold {
+                ("hold", mask_keys(h))
             } else if let Some(p) = &problem {
                 ("error", p.clone())
             } else {
                 ("ok", "조회 중".to_string())
             };
             let fix = match state {
-                "off" | "error" => fix_for(&full, cli),
+                "off" | "error" | "hold" => fix_for(&full, cli),
                 _ => Fix::None,
             };
+            let run = st.last_run_target.as_deref().map(|t| {
+                let target = target_word(t);
+                let result = st.last_run_result.as_deref().unwrap_or("기록 없음");
+                let at = st.last_run_at.as_deref().and_then(|t| when(t, &today)).map(|h| format!(" · {h}")).unwrap_or_default();
+                cut(&mask_keys(&format!("{target} · {result}{at}")), ROW_TEXT_MAX)
+            });
+            let run_failed = st.last_run_result.as_deref().is_some_and(|r| r.contains("실패"));
             RoleRow {
                 role: role.as_str(),
                 label: role.label(),
                 state,
                 text: cut(&full, ROW_TEXT_MAX),
                 full,
-                last: st.last_poll_at.as_deref().and_then(hhmm),
+                last: st.last_poll_at.as_deref().and_then(|t| when(t, &today)),
+                cli: cli.map(Cli::product),
+                run,
+                run_failed,
                 fix,
             }
         })
@@ -175,7 +215,92 @@ pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
         // 트레이 메뉴와 같은 기준: 협업실 일시 중지도 '다시 시작'으로 풀 수 있게
         paused: snap.paused || !snap.state.remote_paused.is_empty(),
         notice: snap.state.notice.as_deref().map(mask_keys),
+        latest: snap
+            .roles
+            .iter()
+            .filter_map(|r| snap.state.roles.get(r.as_str()))
+            .filter_map(|s| s.last_poll_at.clone())
+            .max()
+            .and_then(|t| when(&t, &today)),
+        version: crate::update::CURRENT,
+        update: snap.update.clone().filter(|v| crate::update::newer(v, crate::update::CURRENT)),
     }
+}
+
+/// 오늘이면 "11:47", 다른 날이면 "12-18 16:09" (today는 now_kst() 형식)
+pub fn when(t: &str, today: &str) -> Option<String> {
+    let h = hhmm(t)?;
+    if t.get(..10).is_some() && t.get(..10) == today.get(..10) {
+        Some(h)
+    } else {
+        Some(format!("{} {h}", t.get(5..10)?))
+    }
+}
+
+/// "job #6" → "업무 #6", "debate #2" → "토론 #2"
+fn target_word(t: &str) -> String {
+    if let Some(n) = t.strip_prefix("job ") {
+        format!("업무 {n}")
+    } else if let Some(n) = t.strip_prefix("debate ") {
+        format!("토론 {n}")
+    } else if let Some(n) = t.strip_prefix("project ") {
+        format!("문서 제작 {n}")
+    } else {
+        t.to_string()
+    }
+}
+
+fn scope_label(scope: &str) -> String {
+    match Role::parse(scope) {
+        Ok(r) => r.label().to_string(),
+        Err(_) => match scope {
+            "tray" => "트레이".into(),
+            "remote" => "협업실".into(),
+            "setup" => "연결".into(),
+            other => other.to_string(),
+        },
+    }
+}
+
+fn tone_of(text: &str) -> &'static str {
+    if text.contains("실패") || text.contains("오류") || text.contains("HTTP 4") || text.contains("HTTP 5") {
+        "bad"
+    } else if text.starts_with("실행:") {
+        "run"
+    } else if text.starts_with("결과:") {
+        "ok"
+    } else if text.starts_with("건너뜀") || text.contains("중지") || text.contains("꺼짐") {
+        "warn"
+    } else {
+        "info"
+    }
+}
+
+/// 로그 파일 끝부분 → 활동 기록 (최신이 먼저, 최대 max줄). 반복되는 '조회:'는 skip_polls면 뺀다.
+pub fn activity(log: &str, max: usize, skip_polls: bool) -> Vec<LogLine> {
+    let mut out = Vec::new();
+    for line in log.lines().rev() {
+        if out.len() >= max {
+            break;
+        }
+        // "[2026-12-20 11:41:31 KST] [gemini] 실행: …"
+        let Some(rest) = line.strip_prefix('[') else { continue };
+        let Some((ts, rest)) = rest.split_once("] [") else { continue };
+        let Some((scope, text)) = rest.split_once("] ") else { continue };
+        if skip_polls && text.starts_with("조회:") {
+            continue;
+        }
+        let at = ts.get(5..16).unwrap_or(ts).to_string();
+        let text = text.replace("Some(", "(");
+        out.push(LogLine {
+            at,
+            scope: scope.to_string(),
+            label: scope_label(scope),
+            tone: tone_of(&text),
+            text: cut(&mask_keys(&text), 160),
+        });
+    }
+    out
 }
 
 /// 설치 창 ① 비서 다섯 줄. chosen에 없으면 역할 기본 실행 도구
@@ -224,6 +349,8 @@ mod tests {
         assert_eq!(fix_for("꺼짐 · 협업실 협업 운영에서 이 비서를 켜면 다시 조회합니다", None), Fix::OpenRoom);
         assert_eq!(fix_for("PATH에서 'codex'을 찾을 수 없습니다.", Some(Cli::Codex)), Fix::InstallCli(Cli::Codex));
         assert_eq!(fix_for("HTTP 503 서버 오류", None), Fix::None);
+        assert_eq!(fix_for("Gemini CLI의 구글 개인 로그인 지원 종료 · '로그인'에서 무료 API 키를 등록하세요", Some(Cli::Gemini)), Fix::Login(Cli::Gemini));
+        assert_eq!(fix_for("사용 한도 · 12-22 14:29까지 실행 보류 (조회는 계속)", Some(Cli::Codex)), Fix::None);
     }
 
     #[test]
@@ -259,8 +386,56 @@ mod tests {
         busy.busy = vec![Role::Muse];
         let v = status_view(&busy, None);
         assert_eq!(v.rows[2].state, "busy");
-        assert_eq!(v.rows[2].last.as_deref(), Some("12:05"));
+        assert_eq!(v.rows[2].last.as_deref(), Some("12-18 12:05"));
         assert_eq!(v.look, "busy");
+    }
+
+    #[test]
+    fn last_run_and_dates() {
+        let st = RoleState {
+            last_poll_at: Some("2020-01-02 09:05:00 KST".into()),
+            last_run_at: Some("2020-01-02 09:04:00 KST".into()),
+            last_run_target: Some("job #6".into()),
+            last_run_result: Some("실패(코드 1)".into()),
+            ..Default::default()
+        };
+        let v = status_view(&snap_with(Role::Duet, st), None);
+        // 오늘이 아니면 날짜를 붙인다
+        assert_eq!(v.rows[1].last.as_deref(), Some("01-02 09:05"));
+        assert_eq!(v.rows[1].run.as_deref(), Some("업무 #6 · 실패(코드 1) · 01-02 09:04"));
+        assert!(v.rows[1].run_failed);
+        assert_eq!(v.latest.as_deref(), Some("01-02 09:05"));
+        assert_eq!(v.version, crate::update::CURRENT);
+        assert_eq!(when("2026-12-20 11:47:00 KST", "2026-12-20 12:00:00 KST").as_deref(), Some("11:47"));
+    }
+
+    #[test]
+    fn update_shown_only_when_newer() {
+        let mut s = snap_with(Role::Dots, RoleState::default());
+        s.update = Some("0.0.1".into());
+        assert_eq!(status_view(&s, None).update, None);
+        s.update = Some("99.0.0".into());
+        assert_eq!(status_view(&s, None).update.as_deref(), Some("99.0.0"));
+    }
+
+    #[test]
+    fn activity_reads_newest_first() {
+        let log = format!(
+            "[2026-12-20 11:41:31 KST] [gemini] 조회: needs_attention=true · 업무 0\n\
+             [2026-12-20 11:41:31 KST] [gemini] 실행: 지침 갱신만 · gemini.cmd\n\
+             [2026-12-20 11:41:37 KST] [gemini] 결과: 지침 갱신만 · 실패(코드 Some(1)) · 5초\n\
+             깨진 줄\n\
+             [2026-12-20 11:42:00 KST] [tray] 오류 irp_{}\n",
+            "a".repeat(30)
+        );
+        let a = activity(&log, 10, true);
+        assert_eq!(a.len(), 3, "조회 줄·깨진 줄은 빠짐");
+        assert_eq!((a[0].label.as_str(), a[0].tone), ("트레이", "bad"));
+        assert!(a[0].text.contains("•••") && !a[0].text.contains("irp_a"));
+        assert_eq!((a[1].at.as_str(), a[1].tone, a[1].text.as_str()), ("12-20 11:41", "bad", "결과: 지침 갱신만 · 실패(코드 (1)) · 5초"));
+        assert_eq!((a[2].label.as_str(), a[2].tone), ("제미나이", "run"));
+        assert_eq!(activity(&log, 10, false).len(), 4);
+        assert_eq!(activity(&log, 2, false).len(), 2);
     }
 
     #[test]

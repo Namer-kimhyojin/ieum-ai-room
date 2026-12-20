@@ -63,6 +63,30 @@ test('connect.ps1 · 로그인 없이 받으며, 이 협업실 주소와 실행 
   assert.equal((await worker.fetch(new Request(origin + '/connect.ps1', { method: 'POST' }), f.env)).status, 404);
 });
 
+test('PC 도구 업데이트 · 버전 조회는 공개·DB 없이, 업데이트 스크립트는 설치 창 없이 트레이만 다시 켠다', async (t) => {
+  const f = fixture(t);
+  const env = { ...f.env, IEUM_AUTH: 'passkey' };
+  const r = await worker.fetch(new Request(origin + '/connect/version'), env);
+  assert.equal(r.status, 200);
+  const v = await r.json();
+  if (sums) {
+    assert.match(v.version, /^\d+\.\d+\.\d+$/);
+    for (const [sum, name] of sums) assert.equal(v.files[name], sum);
+  } else assert.deepEqual(v, { version: null, files: null });
+  assert.doesNotMatch(JSON.stringify(v), secret);
+  // ChatGPT Sites는 내려받기가 없으니 버전도 없다
+  assert.equal((await (await worker.fetch(new Request(origin + '/connect/version'), f.env)).json()).version, null);
+  const sha = 'b'.repeat(64);
+  const files = { 'ieum-connect.exe': sha, 'ieum-connect-tray.exe': sha };
+  const up = connectScript('https://ieum.example.workers.dev', files, true);
+  assert.match(up, /PC 연결 도구 업데이트/);
+  assert.match(up, /SHA256 불일치/);
+  assert.equal(up.match(/Start-Process/g).length, 1);
+  assert.match(up, /Start-Process -FilePath \$run$/m);
+  assert.doesNotMatch(up, /--setup/);
+  assert.match(connectScript('https://ieum.example.workers.dev', files), /'--setup'/);
+});
+
 test('connect.ps1 · 실행 파일이 없거나 해시·주소가 이상하면 설치 대신 안내만 한다', () => {
   const sha = 'a'.repeat(64);
   const good = connectScript('https://ieum.example.workers.dev', { 'ieum-connect.exe': sha });

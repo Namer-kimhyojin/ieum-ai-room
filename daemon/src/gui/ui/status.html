@@ -1,12 +1,36 @@
+<header class="bar">
+  <span class="dot big" id="look"></span>
+  <div class="grow">
+    <h1 id="title">상태 확인 중…</h1>
+    <p class="sub" id="sub"></p>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tab-roles" aria-selected="true">비서</button>
+    <button role="tab" id="tab-logs" aria-selected="false">활동 기록</button>
+  </nav>
+</header>
 <main>
-  <div class="head"><span class="dot" id="look"></span><h1 id="title">상태 확인 중…</h1></div>
-  <div class="notice hidden" id="notice"></div>
-  <ul class="rows" id="rows"><li class="wait">상태를 읽는 중…</li></ul>
+  <div class="banner hidden" id="update" role="status">
+    <span class="grow" id="update-text"></span>
+    <button class="primary small" id="update-go">지금 업데이트</button>
+  </div>
+  <div class="notice hidden" id="notice" role="status"></div>
+  <section id="page-roles">
+    <ul class="cards" id="cards"><li class="wait">상태를 읽는 중…</li></ul>
+  </section>
+  <section id="page-logs" class="hidden">
+    <div class="toolbar">
+      <label class="check"><input type="checkbox" id="polls"> 반복 조회 줄도 보기</label>
+      <span class="grow"></span>
+      <button class="small" id="logs-refresh">새로고침</button>
+    </div>
+    <ul class="log" id="log"><li class="wait">기록을 읽는 중…</li></ul>
+  </section>
 </main>
 <footer>
   <span class="grow" id="foot"></span>
   <button id="pause">일시 중지</button>
   <button id="logs">로그 폴더</button>
   <button id="room">협업실 열기</button>
-  <button class="primary" id="check">지금 확인</button>
+  <button class="primary" id="check" title="F5">지금 확인</button>
 </footer>

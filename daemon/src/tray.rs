@@ -9,7 +9,8 @@
 use crate::config::{self, Config};
 use crate::gui::notify::{self as gnotify, Balloon, Notifier};
 use crate::gui::window::{self as gwin, GuiWindow};
-use crate::gui::{bridge::UiCommand, model::status_view, setup_flow, STATUS_HTML};
+use crate::gui::{bridge::UiCommand, model::{activity, status_view}, setup_flow, STATUS_HTML};
+use crate::update;
 use crate::state::State;
 use crate::lock::{self, InstanceLock};
 use crate::logger::{Logger, DEFAULT_MAX_BYTES, LOG_FILE};
@@ -52,6 +53,11 @@ const ID_ROOM: usize = 5;
 const ID_SETUP: usize = 6;
 const ID_EXIT: usize = 7;
 const ID_CLI: usize = 8;
+const ID_UPDATE: usize = 9;
+
+/// 업데이트 확인 스레드가 찾은 최신 버전 (트레이 스레드가 tick에서 읽음)
+static LATEST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static CHECKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -80,6 +86,10 @@ struct App {
     notifier: Notifier,
     /// 알림 비교용 직전 상태
     last_state: Option<State>,
+    /// 협업실에 올라온 새 버전
+    update: Option<String>,
+    update_checked: Option<Instant>,
+    update_notified: Option<String>,
 }
 
 thread_local! {
@@ -177,6 +187,7 @@ impl App {
             roles: self.service.as_ref().map(|s| s.roles().to_vec()).unwrap_or_default(),
             busy: self.state.busy_roles(),
             state: self.state.snapshot(),
+            update: self.update.clone(),
         }
     }
 
@@ -196,9 +207,73 @@ impl App {
                 self.error = Some("모든 역할이 중지됨 · 상태 보기에서 이유 확인".into());
             }
         }
+        self.check_update();
         self.refresh();
         self.notify_changes();
         self.push_status();
+    }
+
+    /// 새 버전 확인: 시작 직후 한 번, 그 뒤 6시간마다 (네트워크는 별도 스레드)
+    fn check_update(&mut self) {
+        if let Ok(g) = LATEST.lock() {
+            if g.is_some() && *g != self.update {
+                self.update = g.clone();
+            }
+        }
+        if let Some(v) = self.update.clone().filter(|v| update::newer(v, update::CURRENT)) {
+            if self.update_notified.as_deref() != Some(v.as_str()) && self.icon_added {
+                self.update_notified = Some(v.clone());
+                self.log(&format!("새 버전 {v} 있음 (지금 {})", update::CURRENT));
+                balloon(self.hwnd, &Balloon {
+                    key: "update".into(),
+                    title: format!("이음 PC 연결 도구 {v}"),
+                    body: "새 버전이 있습니다 · 상태 보기에서 업데이트를 누르세요".into(),
+                    warn: false,
+                });
+            }
+        }
+        let due = self.update_checked.map(|t| t.elapsed().as_secs() >= update::CHECK_EVERY_SECS).unwrap_or(true);
+        let Some(origin) = self.origin() else { return };
+        if !due || CHECKING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        self.update_checked = Some(Instant::now());
+        let logger = self.logger.clone();
+        std::thread::spawn(move || {
+            match update::fetch_latest(&origin) {
+                Ok(v) => {
+                    if let Ok(mut g) = LATEST.lock() {
+                        *g = v;
+                    }
+                }
+                Err(e) => logger.log("tray", &format!("업데이트 확인 · {e}")),
+            }
+            CHECKING.store(false, std::sync::atomic::Ordering::SeqCst);
+        });
+    }
+
+    /// 업데이트 실행: PowerShell 창에서 내려받기·검증·교체 후 트레이를 다시 켬 (이 프로세스는 스크립트가 멈춤)
+    fn run_update(&mut self) -> &'static str {
+        let Some(origin) = self.origin() else { return "협업실 주소가 없어 업데이트할 수 없습니다" };
+        let Some((prog, args)) = update::update_command(&origin) else { return "협업실 주소가 올바르지 않습니다" };
+        if !self.state.busy_roles().is_empty() {
+            return "에이전트가 작업을 처리하는 중입니다 · 끝난 뒤 다시 누르세요";
+        }
+        self.log(&format!("업데이트 시작 · {} → {}", update::CURRENT, self.update.clone().unwrap_or_default()));
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        spawn_detached(&prog, &args, true);
+        "업데이트 창을 열었습니다 · 끝나면 트레이가 다시 켜집니다"
+    }
+
+    /// 활동 기록 (로그 파일 끝 64KB)
+    fn activity(&self, polls: bool) -> Vec<crate::gui::model::LogLine> {
+        use std::io::{Read, Seek, SeekFrom};
+        let Ok(mut f) = std::fs::File::open(self.logger.path()) else { return Vec::new() };
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        let _ = f.seek(SeekFrom::Start(len.saturating_sub(64 * 1024)));
+        let mut buf = Vec::new();
+        let _ = f.read_to_end(&mut buf);
+        activity(&String::from_utf8_lossy(&buf), 60, !polls)
     }
 
     /// 새 오류·끝난 작업을 풍선 알림으로 (같은 알림은 10분에 한 번)
@@ -366,6 +441,22 @@ fn on_status_cmd(from: isize, cmd: UiCommand) {
         }
         UiCommand::OpenRoom => on_command(hwnd, ID_ROOM),
         UiCommand::OpenLogs => on_command(hwnd, ID_LOGS),
+        UiCommand::Update => {
+            with_app(|a| {
+                let text = a.run_update();
+                if let Some(w) = a.status_win {
+                    w.send("busy", &serde_json::json!({ "text": text }));
+                }
+            });
+        }
+        UiCommand::Logs { polls } => {
+            with_app(|a| {
+                let lines = a.activity(polls);
+                if let Some(w) = a.status_win {
+                    w.send("logs", &lines);
+                }
+            });
+        }
         UiCommand::Reconnect | UiCommand::Install { .. } | UiCommand::Login { .. } => open_setup_window(),
         UiCommand::Close => {
             // 닫힌 그 창일 때만 비움
@@ -392,7 +483,7 @@ fn show_status(hwnd: HWND) {
     // 창 만들기는 메시지를 돌리므로 with_app 밖에서
     let me: Rc<std::cell::Cell<isize>> = Rc::default();
     let me2 = me.clone();
-    let opened = gwin::open("이음 PC 연결 도구", STATUS_HTML, (560, 420), Box::new(move |cmd| on_status_cmd(me2.get(), cmd)));
+    let opened = gwin::open("이음 PC 연결 도구", STATUS_HTML, (760, 600), Box::new(move |cmd| on_status_cmd(me2.get(), cmd)));
     OPENING.with(|o| o.set(false));
     match opened {
         Ok(w) => {
@@ -473,9 +564,10 @@ pub fn open_url(url: &str) {
 }
 
 fn show_menu(hwnd: HWND) {
-    let Some((paused, remote_paused, has_cfg)) =
-        with_app(|a| (a.paused, !a.state.snapshot().remote_paused.is_empty(), a.origin().is_some()))
-    else {
+    let Some((paused, remote_paused, has_cfg, newer)) = with_app(|a| {
+        let newer = a.update.clone().filter(|v| update::newer(v, update::CURRENT));
+        (a.paused, !a.state.snapshot().remote_paused.is_empty(), a.origin().is_some(), newer)
+    }) else {
         return;
     };
     // SAFETY: 메뉴 핸들은 이 함수 안에서 만들고 지운다.
@@ -485,6 +577,10 @@ fn show_menu(hwnd: HWND) {
             let w = wide(text);
             AppendMenuW(m, MF_STRING | if enabled { 0 } else { MF_GRAYED }, id, w.as_ptr());
         };
+        if let Some(v) = &newer {
+            item(ID_UPDATE, &format!("새 버전 {v}로 업데이트"), true);
+            AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
+        }
         item(ID_STATUS, "상태 보기", true);
         item(ID_CHECK, "지금 확인", !paused);
         // 협업실에서 일시 중지한 경우에도 PC에서 바로 풀 수 있게 '다시 시작'
@@ -551,6 +647,13 @@ fn on_command(hwnd: HWND, cmd: usize) {
             }
         }
         ID_SETUP => open_setup_window(),
+        ID_UPDATE => {
+            if let Some(text) = with_app(|a| a.run_update()) {
+                if !text.starts_with("업데이트 창") {
+                    message_box(hwnd, text, true);
+                }
+            }
+        }
         ID_CLI => {
             let r = with_app(|a| (a.console_exe(), a.custom_config, a.config_path.clone()));
             match r {
@@ -705,6 +808,9 @@ pub fn main() -> i32 {
         status_win: None,
         notifier: Notifier::default(),
         last_state: None,
+        update: None,
+        update_checked: None,
+        update_notified: None,
     };
     app.start();
     app.refresh();

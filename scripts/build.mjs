@@ -111,6 +111,7 @@ const publicDir = 'dist/public';
 fs.rmSync(publicDir, { recursive: true, force: true });
 fs.mkdirSync(publicDir + '/downloads', { recursive: true });
 const connectFiles = {};
+let connectVersion = null;
 // /connect.ps1 runs `ieum-connect.exe setup --origin <origin>`, so only an exe that has the setup wizard is
 // published. An older build (no `setup`) would open a console that shows a clap error and closes at once.
 // `setup --help` only prints help; it runs with a throwaway profile so no real config or keyring is touched.
@@ -144,6 +145,11 @@ if (!personal) {
     }
     fs.writeFileSync(publicDir + '/downloads/' + name, bytes);
     connectFiles[name] = createHash('sha256').update(bytes).digest('hex');
+    // 배포한 exe가 스스로 밝히는 버전(예: 'ieum-connect 0.4.0'). PC 도구의 업데이트 알림이 이 값과 비교합니다.
+    if (name === 'ieum-connect.exe' && process.platform === 'win32') {
+      const v = spawnSync(path.resolve(source), ['--version'], { encoding: 'utf8', timeout: 20000, windowsHide: true });
+      connectVersion = (v.stdout || '').match(/(\d+\.\d+\.\d+)/)?.[1] || null;
+    }
   }
   // The tray is optional; the installer needs the main executable.
   if (!connectFiles['ieum-connect.exe']) for (const name of Object.keys(connectFiles)) {
@@ -157,6 +163,7 @@ if (!personal) {
 const connectReady = !!connectFiles['ieum-connect.exe'];
 let result =
   'const connectFiles=' + JSON.stringify(connectReady ? connectFiles : null) + ';\n' +
+  'const connectVersion=' + JSON.stringify(connectReady ? connectVersion : null) + ';\n' +
   'const installerZip=' + JSON.stringify(personal ? null : fs.readFileSync('downloads/ieum-install.zip').toString('base64')) + ';\n' +
   'const assets=' +
   JSON.stringify(assets) +

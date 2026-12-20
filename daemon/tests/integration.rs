@@ -25,6 +25,7 @@ const FAKE_OUT_PREFIX: &str = "FAKEOUT=";
 const FAKE_SLEEP_PREFIX: &str = "FAKESLEEPMS=";
 const FAKE_EXPECT_PREFIX: &str = "FAKEEXPECT=";
 const FAKE_FAIL: &str = "FAKEFAIL";
+const FAKE_QUOTA: &str = "FAKEQUOTA";
 /// 가짜 에이전트가 실패할 때 stderr에 찍는 키 모양 문자열 (로그에서 가려져야 함)
 const LEAKY_KEY: &str = "irp_9999888877776666555544443333222211110000";
 
@@ -41,6 +42,11 @@ fn fake_agent_child() {
         return;
     };
     let prompt = args.last().cloned().unwrap_or_default();
+    if args.iter().any(|a| a == FAKE_QUOTA) {
+        let _ = std::io::stderr().write_all("ERROR: You've hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 22nd, 2099 2:29 PM.\n".as_bytes());
+        let _ = std::io::stderr().flush();
+        std::process::exit(1);
+    }
     if args.iter().any(|a| a == FAKE_FAIL) {
         // 실패: 긴 출력 끝에 키 모양 문자열 (로그 보호 시험)
         // 시험 하네스의 출력 가로채기를 피해 실제 핸들에 직접 쓴다
@@ -589,7 +595,7 @@ fn agent_output_is_not_logged_in_full() {
         other => panic!("{other:?}"),
     }
     let log = std::fs::read_to_string(dir2.join("test.log")).unwrap();
-    assert!(log.contains("실패(코드 Some(3))") && log.contains("종료 코드 3"), "{log}");
+    assert!(log.contains("실패(코드 3)") && log.contains("종료 코드 3"), "{log}");
     let line = log.lines().find(|l| l.contains("오류 출력 끝부분:")).expect("오류 끝부분 한 줄");
     let tail = line.split("오류 출력 끝부분: ").nth(1).unwrap();
     assert!(tail.chars().count() <= 401, "{}", tail.chars().count());
@@ -670,4 +676,48 @@ fn worker_follows_remote_commands() {
     assert!(log.contains("협업실 요청으로 일시 중지") && log.contains("협업실 요청으로 다시 시작"), "{log}");
     assert!(runs(&out).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 다시 해도 소용없는 실패(사용 한도)는 다른 업무가 와도 실행하지 않고 보류, '지금 확인'은 따로 시험
+/// 그 밖의 실패는 연속 2회부터 보류
+#[test]
+fn quota_and_repeated_failures_hold_runs() {
+    let server = MockServer::start();
+    let job8 = BUSY.replace(r#""id":7"#, r#""id":8"#);
+    for (flag, word) in [(FAKE_QUOTA, "사용 한도 · 12-22 14:29까지 실행 보류"), (FAKE_FAIL, "연속 실패 2회 · 30분 뒤 다시 시도")] {
+        let dir = temp_dir(&format!("hold-{flag}"));
+        let env = WorkerEnv {
+            origin: server.origin.clone(),
+            logger: Arc::new(Logger::new(dir.join("test.log"), 1 << 20, false)),
+            state: Arc::new(StateStore::load(dir.join("state.json"))),
+            secrets: Arc::new(MemoryStore::with(Role::Dots, TEST_KEY)),
+            shutdown: Arc::new(AtomicBool::new(false)),
+            work_root: dir.join("work"),
+        };
+        let state = env.state.clone();
+        let mut command = fake_command(&dir.join("runs.txt"));
+        let last = command.len() - 1;
+        command.insert(last, flag.into());
+        let rc = RoleConfig { enabled: true, interval_seconds: None, command, timeout_seconds: 120, stdin_prompt: false, workdir: None };
+        let mut w = RoleWorker::new(Role::Dots, rc, env);
+        server.set(200, BUSY);
+        assert!(matches!(w.step(), Step::Ran { .. }));
+        if flag == FAKE_FAIL {
+            // 한 번 실패는 보류 없음 → 다른 업무는 바로 실행, 두 번째 실패에서 보류
+            assert!(state.snapshot().roles["dots"].hold.is_none());
+            server.set(200, &job8);
+            assert!(matches!(w.step(), Step::Ran { .. }));
+        }
+        let hold = state.snapshot().roles["dots"].hold.clone().unwrap_or_default();
+        assert!(hold.contains(word), "{hold}");
+        // 새 업무가 와도 실행하지 않음 (조회만)
+        server.set(200, &BUSY.replace(r#""id":7"#, r#""id":9"#));
+        assert!(matches!(w.step(), Step::Idle(_)));
+        assert!(matches!(w.step(), Step::Idle(_)));
+        let log = std::fs::read_to_string(dir.join("test.log")).unwrap();
+        let runs = log.matches("실행: job").count();
+        assert_eq!(runs, if flag == FAKE_FAIL { 2 } else { 1 }, "{log}");
+        assert_eq!(log.matches("보류: ").count(), 1, "보류 안내는 한 번만: {log}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

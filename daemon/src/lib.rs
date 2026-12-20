@@ -6,6 +6,7 @@
 //! 기본 정책: 이음은 피클 중심 협업이며 기본은 REST API·각 앱 기본 기능으로 PC 없이 동작한다.
 //! 이 PC 연결 도구는 편의를 위한 선택 사항이다.
 
+pub mod agentfail;
 pub mod api;
 pub mod clis;
 pub mod command;
@@ -29,6 +30,7 @@ pub mod timefmt;
 #[cfg(windows)]
 pub mod tray;
 pub mod trayinfo;
+pub mod update;
 pub mod worker;
 
 pub use config::Role;

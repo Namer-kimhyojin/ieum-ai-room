@@ -110,11 +110,13 @@ enum CliOp {
         #[arg(long, short = 'y')]
         yes: bool,
     },
-    /// 새 창에서 로그인 (codex login · claude auth login · gemini 첫 실행)
+    /// 새 창에서 로그인 (codex login · claude auth login · gemini는 API 키 등록)
     Login {
         /// claude, codex, gemini
         name: String,
     },
+    /// Gemini API 키 등록 (숨김 입력 → ~/.gemini/.env · 인증 방식 API 키로)
+    GeminiKey,
 }
 
 #[derive(Subcommand)]
@@ -320,6 +322,7 @@ fn cmd_cli(config_path: &Path, op: Option<CliOp>) -> Result<(), String> {
             install::ensure_login(cli, &d, &env, &mut ask, false);
             Ok(())
         }
+        Some(CliOp::GeminiKey) => cmd_gemini_key(),
         Some(CliOp::Login { name }) => {
             let cli = parse_agent_cli(&name)?;
             let d = detect(&env, cli);
@@ -377,6 +380,56 @@ fn cmd_cli(config_path: &Path, op: Option<CliOp>) -> Result<(), String> {
 }
 
 /// 마법사 실행. Ok(true) = 모든 역할 연결 확인됨
+/// Gemini API 키 등록. 키는 화면·로그에 표시하지 않고 Gemini CLI가 읽는 ~/.gemini/.env에만 저장한다.
+fn cmd_gemini_key() -> Result<(), String> {
+    const URL: &str = "https://aistudio.google.com/apikey";
+    println!("이음 PC 연결 도구 · Gemini API 키 등록");
+    println!("  Gemini CLI의 구글 개인 로그인은 지원이 끝나 API 키가 필요합니다 (무료 사용량 있음).");
+    println!("  1) 브라우저에서 {URL} → 'API 키 만들기'");
+    println!("  2) 만든 키를 복사해 아래에 붙여 넣고 Enter (입력은 화면에 보이지 않음)");
+    #[cfg(windows)]
+    let _ = std::process::Command::new("explorer").arg(URL).spawn();
+    let pause = || {
+        println!("\nEnter를 누르면 창을 닫습니다.");
+        let mut s = String::new();
+        let _ = std::io::stdin().read_line(&mut s);
+    };
+    let key = rpassword::prompt_password("  API 키: ").map_err(|e| format!("입력 실패: {e}"))?;
+    let key = key.trim().trim_matches('"').to_string();
+    if key.is_empty() {
+        println!("  키를 입력하지 않아 저장하지 않았습니다.");
+        pause();
+        return Ok(());
+    }
+    if key.chars().any(|c| c.is_whitespace() || c.is_control()) || key.len() < 20 {
+        println!("  키 모양이 아닙니다(공백·짧음). 저장하지 않았습니다.");
+        pause();
+        return Err("키 모양이 아님".into());
+    }
+    // 키를 Google에 한 번 확인 (모델 목록 1개). 키는 주소가 아니라 머리글로 보낸다.
+    let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(15)).user_agent(ieum_connect::USER_AGENT).build();
+    match agent
+        .get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1")
+        .set("x-goog-api-key", &key)
+        .call()
+    {
+        Ok(_) => println!("  키 확인됨"),
+        Err(ureq::Error::Status(code, _)) if code == 400 || code == 401 || code == 403 => {
+            println!("  Google이 키를 거부했습니다 (HTTP {code}). 저장하지 않았습니다. 키를 다시 복사해 보세요.");
+            pause();
+            return Err(format!("키 거부 HTTP {code}"));
+        }
+        Err(e) => println!("  키 확인을 못 했습니다({e}) · 일단 저장합니다"),
+    }
+    let dir = ieum_connect::mcpreg::gemini_settings_path().parent().map(|p| p.to_path_buf()).ok_or("Gemini 설정 폴더를 찾지 못했습니다")?;
+    ieum_connect::install::save_gemini_key(&dir, &key)?;
+    drop(key);
+    println!("  저장: {}\\.env (Gemini CLI가 실행 때 읽음) · 인증 방식을 API 키로 바꿈", dir.display());
+    println!("  트레이 상태 창에서 '지금 확인'을 누르면 바로 다시 실행합니다.");
+    pause();
+    Ok(())
+}
+
 fn cmd_setup(
     config_path: &Path,
     custom_config: Option<&Path>,

@@ -427,7 +427,7 @@ const automationCenter = (() => {
     const login = {
       codex: ['codex login', '확인: codex login status'],
       claude: ['claude auth login', '확인: claude auth status --json · 옛 버전은 claude 실행 → 로그인 → /exit'],
-      gemini: ['gemini', '‘Sign in with Google’로 로그인한 뒤 /quit 입력'],
+      gemini: ['ieum-connect cli gemini-key', '구글 개인 로그인은 지원 종료 · aistudio.google.com/apikey에서 만든 무료 API 키를 붙여 넣기 (PC 연결 도구 없이: %USERPROFILE%\\.gemini\\.env에 GEMINI_API_KEY=키)'],
     }[cli];
     const mcp = {
       codex: `codex mcp add ieum_${k} --url ${url} --bearer-token-env-var ${env}`,
