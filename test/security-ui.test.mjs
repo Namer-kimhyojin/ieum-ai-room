@@ -101,7 +101,9 @@ test('모두 끊기 · 확인 대화상자와 결과 문구', () => {
   assert.equal(ui.secLockdownMessage({ counts: { pickle: 0 }, pc: { approved: 0, waiting: 0 } }), '끊을 연결이 없었습니다.');
   const result = ui.secLockdownResultHtml(out);
   assert.match(result, /PC 연결 도구는 마법사로 다시 연결하세요/);
-  assert.match(result, /irm https:\/\/ieum\.example\.invalid\/connect\.ps1 \| iex/);
+  // 설치본마다 주소가 바뀌므로(ChatGPT Sites 설치 스크립트가 예시 주소를 바꿈) 입력값 그대로 비교한다.
+  assert.ok(result.includes(out.pc_command));
+  assert.ok(!ui.secLockdownResultHtml({ ...out, pc_command: undefined }).includes('connect.ps1'));
   assert.match(result, /다른 기기 로그인<\/b> 2곳 종료/);
   assert.match(result, /<b>듀엣<\/b> Claude 연결\(OAuth\) 1, 듀엣 루틴 트리거 1/);
 });

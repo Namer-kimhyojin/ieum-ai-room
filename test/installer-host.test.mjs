@@ -19,7 +19,7 @@ for url in ('pending', sys.argv[2]):
     tree = installer['personalize'](sys.argv[1], url)
     print(json.dumps(json.loads(tree['.openai/hosting.json'])))
 `;
-  const output = execFileSync('python3', ['-I', '-B', '-c', inspect, project_id, origin], {
+  const output = execFileSync('python3', ['-X', 'utf8', '-I', '-B', '-c', inspect, project_id, origin], {
     encoding: 'utf8',
     env: { PATH: process.env.PATH },
   });

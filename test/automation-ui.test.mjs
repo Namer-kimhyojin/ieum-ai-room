@@ -740,16 +740,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(f.timers.at(-1).ms, 60000);
   });
 
-  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.14.0', async () => {
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.14.1', async () => {
     const f = await room({ path: '/guide' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
-    assert.equal(version, '1.14.0');
+    assert.equal(version, '1.14.1');
     assert.equal(JSON.parse(read('shared/guide.json')).version, version);
     assert.ok(html.includes('버전 ' + version));
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
-    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?ieum-install-cf[\s\S]*?v1\.14\.0[\s\S]*?ChatGPT Sites에 설치[\s\S]*?ieum-install/);
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?ieum-install-cf[\s\S]*?v1\.14\.1[\s\S]*?ChatGPT Sites에 설치[\s\S]*?ieum-install/);
     assert.match(html, /패스키/);
     // 비서별 자동 실행: 앱 기본 방식 → 서버 자동 실행 → PC 연결 도구(선택).
     const schedule = html.slice(html.indexOf('id="schedule"'));

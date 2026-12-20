@@ -75,7 +75,7 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
          'A similar owner Site already exists. Verify the existing installation first.');
     const check=await run(['python3',script,'preflight']);
     need(check.kind===kind&&check.title===title&&/^ieum-personal-[0-9a-f]{12}$/.test(check.slug),'Unexpected installation profile');
-    const description='['+kind+'] 피클·듀엣·뮤즈·닷츠·제미나이를 연결하는 독립된 개인 협업실';
+    const description='['+kind+'] 피클·듀엣·뮤즈·닷츠·제미나이·그록을 연결하는 독립된 개인 협업실';
     site=await call('create_site',{title,description,slug:check.slug,creation_intent:'user_requested'});
     need(site.id&&site.slug===check.slug,'Confirm the new owner Site before retrying');
     progress({stage:'registered',project_id:site.id,slug:site.slug});

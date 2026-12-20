@@ -105,7 +105,7 @@ else:
     print(json.dumps(rows))
 `;
 function inspect(bytes, mode = 'read') {
-  const result = execFileSync('python3', ['-I', '-B', '-c', inspector, mode], {
+  const result = execFileSync('python3', ['-X', 'utf8', '-I', '-B', '-c', inspector, mode], {
     input: bytes,
     maxBuffer: 5 * 1024 * 1024,
   });

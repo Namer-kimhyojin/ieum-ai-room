@@ -120,7 +120,7 @@ with zipfile.ZipFile(BytesIO(sys.stdin.buffer.read())) as z:
   assert not any(r.attrib.get('TargetMode')=='External' for r in root)
   print(z.read(n).decode('utf8'))
 `;
-  return execFileSync('python3', ['-I', '-B', '-c', script], {
+  return execFileSync('python3', ['-X', 'utf8', '-I', '-B', '-c', script], {
     input: Buffer.from(await file.blob.arrayBuffer()),
     encoding: 'utf8',
   });

@@ -90,7 +90,7 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as archive:
                       for name in archive.namelist()}))
 `;
   return JSON.parse(
-    execFileSync('python3', ['-I', '-B', '-c', script, ...textFiles], {
+    execFileSync('python3', ['-X', 'utf8', '-I', '-B', '-c', script, ...textFiles], {
       input: Buffer.from(await response.arrayBuffer()),
       maxBuffer: 16 * 1024 * 1024,
     }),

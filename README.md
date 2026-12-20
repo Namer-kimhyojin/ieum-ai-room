@@ -2,7 +2,7 @@
 
 피클에 일을 한 번 맡기고 듀엣의 준비 목록, 뮤즈의 문안, 닷츠의 검토 결과를 한 업무 번호로 확인하세요. 피클이 원문과 결과를 대조해 최종 보고를 남깁니다. 필요한 앱만 골라 역할을 나눌 수도 있습니다.
 
-**[GitHub Pages에서 전체 설명서 읽기](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.14.0** · [Cloudflare 설치 스킬](downloads/ieum-install-cf.zip) · [ChatGPT Sites 설치 스킬](downloads/ieum-install.zip)
+**[GitHub Pages에서 전체 설명서 읽기](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.14.1** · [Cloudflare 설치 스킬](downloads/ieum-install-cf.zip) · [ChatGPT Sites 설치 스킬](downloads/ieum-install.zip)
 
 설치 방법과 앱별 설정 문구, 가상 예제는 모두 이 저장소에 있습니다. GitHub Pages에서는 로그인 없이 설명서를 읽을 수 있습니다. 실제 업무는 본인 계정에 설치한 비공개 협업실에 저장됩니다.
 
@@ -17,7 +17,7 @@
 | 요금 | 무료 요금제 · 카드 등록 없음 | Sites 계정 조건 |
 | 로그인 | 설정 코드로 등록한 패스키(지문·PIN) | ChatGPT 계정 |
 | 설치 스킬 | [ieum-install-cf](downloads/ieum-install-cf.zip) · Claude Code | [ieum-install](downloads/ieum-install.zip) · ZIP에 소스 포함 |
-| 소스 | GitHub 고정 태그 `v1.14.0` | 스킬 ZIP 안의 `assets/source.json` |
+| 소스 | GitHub 고정 태그 `v1.14.1` | 스킬 ZIP 안의 `assets/source.json` |
 | 저장소 | D1 2개(`ieum`, 파일용 `ieum-files`) | D1 + R2 |
 | 서버 자동 실행(5분) | 됨 | 안 됨 (앱 기본 방식 사용) |
 
@@ -30,7 +30,7 @@
 이음을 Cloudflare에 설치해 줘.
 ```
 
-- 스킬이 실행하는 소스 받기: `git clone --branch v1.14.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git`
+- 스킬이 실행하는 소스 받기: `git clone --branch v1.14.1 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git`
 - 설치가 끝나면 `node scripts/setup-code.mjs`로 받은 설정 코드로 패스키를 등록해 로그인합니다.
 - 협업실 주소 예: `https://ieum.내계정.workers.dev`
 - 자세한 순서·업데이트(0037 이후 마이그레이션)·비서 연결은 [Cloudflare 설치 안내](docs/cloudflare.md)
@@ -56,6 +56,8 @@
 
 ## ChatGPT Sites에 설치하기
 
+> 일반 웹 채팅만 되는 계정에서는 설치되지 않습니다. 스킬 가져오기 메뉴가 없으면 Cloudflare 설치를 쓰세요. 막히는 경우는 [설치가 막힐 때](docs/installation.md#설치가-막힐-때)를 보세요.
+
 1. ChatGPT Sites에서 사이트를 만들고 배포할 수 있는 계정을 준비하세요. 스킬 가져오기 권한과 Git, Node.js 24, npm, Python 3.9 이상을 실행할 수 있는 작업 환경이 필요합니다.
 2. [ieum-install.zip](downloads/ieum-install.zip)을 내려받아 압축을 풀지 않고 **스킬 가져오기**로 추가하세요. GitHub에서 파일 화면이 나오면 **Download raw file**을 누르세요.
 3. 같은 계정의 새 대화에 아래 한 줄을 보내세요.
@@ -65,6 +67,8 @@ $ieum-install 내 ChatGPT 계정에 독립된 이음 AI 협업실을 설치해 �
 ```
 
 빌드와 비공개 배포에는 추가 시간이 걸릴 수 있습니다. 완료되면 개인 주소를 저장하고 [앱별 연결과 설정 문구](docs/connections.md)를 따라 한 앱씩 확인하세요. 같은 계정에서 다시 요청하면 기존 설치를 먼저 찾습니다.
+
+**1.14.1** · ChatGPT Sites 설치가 자체 시험에서 멈추던 문제를 고쳤습니다(2026-12-20 이전 ZIP은 다시 받으세요). 무료 DB 읽기 한도 보호: 화면을 10분 넘게 쓰지 않으면 자동 조회를 멈추고, 무거운 통계는 30초 동안 재사용합니다. 마이그레이션은 없습니다.
 
 **1.14.0** · 휴대폰 웹 알림(깨울 수 없는 비서에게 새 요청이 오면 알림), 비서별 사용량(최근 7일 확인·헛걸음·권장 간격), 처리 순서를 끌어서 정하기, 데이터베이스 업데이트 누락 알림, 연결 끊기 보안 기록, 90일 만료 임박·장기 미사용 연결 알림, 그록 결과 형식(표본 수·수집 시각·비율)을 더했습니다. 기존 설치는 마이그레이션 `0045_push_usage`를 적용하세요.
 
