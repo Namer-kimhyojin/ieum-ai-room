@@ -9,6 +9,8 @@
 //!   codex → `codex login` / 상태 `codex login status` ("Not logged in"이면 종료 코드 1)
 //!   claude → `claude auth login` / 상태 `claude auth status --json` ({"loggedIn": true|false})
 //!   gemini → 로그인 명령 없음, 첫 실행(`gemini`)에서 인증. 상태 명령도 없어 ~/.gemini/oauth_creds.json·API 키 변수로 추정
+//!   agy → npm이 아니라 구글 공식 PowerShell 스크립트로 설치(`irm https://antigravity.google/cli/install.ps1 | iex`,
+//!   %LOCALAPPDATA%\agy\bin). 로그인 `agy login` / 상태 `agy login --status` (로그인됨 0, 아니면 1)
 //!
 //! 전역 설치·로그인은 항목마다 동의를 받은 뒤에만 실행한다. 프로그램은 주어진 PATH 폴더에서만 찾는다(시험은 가짜 .cmd).
 
@@ -34,6 +36,8 @@ pub fn npm_package(cli: Cli) -> &'static str {
     match cli {
         Cli::Claude => "@anthropic-ai/claude-code",
         Cli::Codex => "@openai/codex",
+        // npm 패키지가 아님 (install_text·ensure_cli가 따로 처리)
+        Cli::Antigravity => "",
         Cli::Gemini => "@google/gemini-cli",
     }
 }
@@ -43,6 +47,7 @@ pub fn min_node_major(cli: Cli) -> u32 {
     match cli {
         Cli::Claude => 18,
         Cli::Codex => 16,
+        Cli::Antigravity => 0,
         Cli::Gemini => 20,
     }
 }
@@ -53,6 +58,9 @@ pub fn install_args(cli: Cli) -> Vec<String> {
 
 /// 화면에 보일 설치 명령 (예: npm install -g @openai/codex)
 pub fn install_text(cli: Cli) -> String {
+    if cli == Cli::Antigravity {
+        return clis::ANTIGRAVITY_INSTALL.into();
+    }
     format!("npm {}", install_args(cli).join(" "))
 }
 
@@ -101,6 +109,7 @@ pub fn login_args(cli: Cli, help: Option<&str>) -> (Vec<String>, &'static str) {
             "브라우저에서 로그인을 마치면 창이 저절로 닫힙니다",
         ),
         Cli::Claude => (Vec::new(), "로그인을 마친 뒤 /exit 를 입력해 창을 닫으세요"),
+        Cli::Antigravity => (vec!["login".into()], "브라우저에서 구글 계정으로 로그인을 마치면 창이 저절로 닫힙니다"),
         Cli::Gemini => (
             vec!["cli".into(), "gemini-key".into()],
             "aistudio.google.com/apikey에서 만든 무료 API 키를 붙여 넣으세요 (구글 개인 로그인은 지원 종료)",
@@ -122,6 +131,7 @@ pub fn login_status_args(cli: Cli, help: Option<&str>) -> Option<Vec<String>> {
     match cli {
         Cli::Codex => Some(vec!["login".into(), "status".into()]),
         Cli::Claude if claude_has_auth(help) => Some(vec!["auth".into(), "status".into(), "--json".into()]),
+        Cli::Antigravity => Some(vec!["login".into(), "--status".into()]),
         Cli::Claude | Cli::Gemini => None,
     }
 }
@@ -155,6 +165,16 @@ pub fn parse_login_status(cli: Cli, ok: bool, stdout: &str, stderr: &str) -> Log
                 Login::No
             } else {
                 Login::Unknown
+            }
+        }
+        // 로그인됨이면 종료 코드 0 ("Signed in as …"), 아니면 1
+        Cli::Antigravity => {
+            if ok && text.contains("Signed in") {
+                Login::Yes
+            } else if ok {
+                Login::Unknown
+            } else {
+                Login::No
             }
         }
         Cli::Gemini => Login::Unknown,
@@ -311,9 +331,7 @@ impl<'a> ToolEnv<'a> {
     /// 현재 프로세스 환경 기준
     pub fn from_process() -> ToolEnv<'static> {
         InstallHooks::from_process().tool_env(
-            std::env::var_os("PATH")
-                .map(|p| std::env::split_paths(&p).collect())
-                .unwrap_or_default(),
+            clis::process_path_dirs(),
             std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into()),
             crate::mcpreg::gemini_settings_path()
                 .parent()
@@ -591,6 +609,9 @@ pub fn ensure_cli(cli: Cli, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
     if !ask.confirm(&format!("  {}가 없습니다. 지금 설치할까요? ({})", cli.product(), install_text(cli))) {
         return InstallResult::Declined;
     }
+    if cli == Cli::Antigravity {
+        return install_antigravity(env, ask);
+    }
     // Node.js·npm 준비
     let mut npm = env.find("npm");
     if npm.is_none() {
@@ -635,6 +656,49 @@ pub fn ensure_cli(cli: Cli, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
         }
         None => {
             let m = format!("{}를 설치했지만 PATH에서 찾지 못했습니다 → 창을 닫고 새로 열어 다시 실행하세요", cli.name());
+            ask.say(&format!("  {m}"));
+            InstallResult::Failed(m)
+        }
+    }
+}
+
+/// Antigravity CLI: 구글 공식 설치 스크립트(내려받은 파일을 SHA512로 확인)를 PowerShell로 실행
+fn install_antigravity(env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
+    let Some(ps) = env.find("powershell").or_else(|| env.find("pwsh")) else {
+        let m = format!("PowerShell을 찾지 못했습니다 → 직접 실행: {}", clis::ANTIGRAVITY_INSTALL);
+        ask.say(&format!("  {m}"));
+        return InstallResult::Failed(m);
+    };
+    ask.say(&format!("  설치 중: {}", clis::ANTIGRAVITY_INSTALL));
+    let args: Vec<String> = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", clis::ANTIGRAVITY_INSTALL]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    match env.run_install(&ps, &args) {
+        Ok((true, _)) => {}
+        Ok((false, m)) => {
+            let msg = format!("Antigravity CLI 설치 실패 {m}").trim().to_string();
+            ask.say(&format!("  {msg}"));
+            return InstallResult::Failed(msg);
+        }
+        Err(e) => {
+            ask.say(&format!("  {e}"));
+            return InstallResult::Failed(e);
+        }
+    }
+    // 설치 폴더는 새 창부터 PATH에 잡히므로 이 프로세스에 직접 추가 (실제 사용 때만)
+    if env.live {
+        for d in clis::known_dirs() {
+            env.add_path_dir(&d);
+        }
+    }
+    match env.find(Cli::Antigravity.name()) {
+        Some(p) => {
+            ask.say(&format!("  설치됨: {}", p.display()));
+            InstallResult::Installed(p)
+        }
+        None => {
+            let m = "agy를 설치했지만 찾지 못했습니다 → 창을 닫고 새로 열어 다시 실행하세요".to_string();
             ask.say(&format!("  {m}"));
             InstallResult::Failed(m)
         }

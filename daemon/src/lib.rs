@@ -17,6 +17,7 @@ pub mod install;
 pub mod lock;
 pub mod logger;
 pub mod mcpreg;
+pub mod mcpstdio;
 pub mod merge;
 pub mod pair;
 pub mod policy;

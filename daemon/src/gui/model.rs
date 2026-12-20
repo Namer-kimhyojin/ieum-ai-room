@@ -203,7 +203,7 @@ pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
                 // 실제로 실행한 도구(대신 실행 포함)가 있으면 그것, 없으면 설정한 도구
                 cli: st.engine.clone().or_else(|| {
                     cli.map(|c| {
-                        if crate::clis::native_cli(role) == Some(c) {
+                        if crate::clis::is_native(role, c) {
                             c.product().to_string()
                         } else {
                             format!("{} · 대신 실행", c.product())
@@ -478,6 +478,7 @@ mod tests {
             clis: vec![
                 CliState { cli: Cli::Claude, detected: det(true), login: Login::No },
                 CliState { cli: Cli::Codex, detected: det(false), login: Login::Unknown },
+                CliState { cli: Cli::Antigravity, detected: det(true), login: Login::Yes },
                 CliState { cli: Cli::Gemini, detected: det(true), login: Login::Yes },
             ],
             ..Default::default()
@@ -491,6 +492,6 @@ mod tests {
         assert_eq!(r("muse").cli, "claude");
         assert_eq!((r("dots").cli, r("dots").installed), ("codex", false));
         assert_eq!(r("dots").fix, Fix::InstallCli(Cli::Codex));
-        assert_eq!((r("gemini").login, r("gemini").fix.clone()), ("ok", Fix::None));
+        assert_eq!((r("gemini").cli, r("gemini").login, r("gemini").fix.clone()), ("agy", "ok", Fix::None));
     }
 }

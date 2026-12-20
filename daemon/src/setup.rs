@@ -87,9 +87,7 @@ impl<'a> SetupEnv<'a> {
     ) -> Self {
         SetupEnv {
             secrets,
-            path_dirs: std::env::var_os("PATH")
-                .map(|p| std::env::split_paths(&p).collect())
-                .unwrap_or_default(),
+            path_dirs: clis::process_path_dirs(),
             pathext: std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into()),
             claude_json: mcpreg::claude_json_path(),
             gemini_settings: mcpreg::gemini_settings_path(),
@@ -457,6 +455,10 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
             let p = cfg_dir.join(clis::gemini_policy_file(role));
             merge::write_atomic(&p, &clis::gemini_policy_toml(role))?;
         }
+        if cli == Cli::Antigravity {
+            let p = cfg_dir.join(clis::agy_settings_file(role));
+            merge::write_atomic(&p, &clis::agy_settings_json(role))?;
+        }
         plans.push(RolePlan { role, command });
     }
     let merged = merge::merge_config(existing_text.as_deref(), &origin, &plans)?;
@@ -496,6 +498,8 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
                 None => Entry::Missing,
             },
             Cli::Claude => mcpreg::classify_claude(&claude_json, role, &origin),
+            // 실행 때마다 실행 폴더에 `ieum-connect mcp-stdio <역할>`로 등록 (키는 환경 변수로만)
+            Cli::Antigravity => Entry::EnvRef,
             Cli::Gemini => match gem {
                 Ok(v) => mcpreg::classify_gemini(v, role, &origin),
                 Err(e) => Entry::Broken(e.clone()),

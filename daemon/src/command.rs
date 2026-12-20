@@ -183,7 +183,14 @@ pub fn resolve_program(program: &str) -> Result<PathBuf, String> {
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
     let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-    resolve_program_in(program, &dirs, &pathext, cfg!(windows))
+    resolve_program_in(program, &dirs, &pathext, cfg!(windows)).or_else(|e| {
+        // Antigravity CLI(agy)는 설치 직후 PATH에 없을 수 있어 알려진 설치 폴더도 본다
+        if program.eq_ignore_ascii_case("agy") {
+            resolve_program_in(program, &crate::clis::known_dirs(), &pathext, cfg!(windows)).map_err(|_| e)
+        } else {
+            Err(e)
+        }
+    })
 }
 
 /// 자식 환경에 넣을 비밀 변수 (이 역할의 MCP 키 등). Debug 출력에 값을 남기지 않는다.

@@ -65,14 +65,15 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 
 | 역할 | 기본 CLI | 실행 명령 (마법사가 자동 작성) |
 |---|---|---|
-| 피클 `pickle` | gemini | `gemini --skip-trust --allowed-mcp-server-names ieum-pickle --policy <정책파일> -p {prompt}` |
+| 피클 `pickle` | agy | `agy -p {prompt} --no-server --settings <설정폴더>\agy-settings-pickle.json` |
 | 듀엣 `duet` | claude | `claude -p {prompt} --allowedTools mcp__ieum-duet --strict-mcp-config --mcp-config <설정폴더>\claude-mcp-duet.json` |
-| 뮤즈 `muse` | gemini | `gemini … ieum-muse …` |
+| 뮤즈 `muse` | agy | `agy … agy-settings-muse.json` |
 | 닷츠 `dots` | codex | `codex exec --skip-git-repo-check --ephemeral -s read-only {prompt}` |
-| 제미나이 `gemini` | gemini | `gemini … ieum-gemini …` |
+| 제미나이 `gemini` | agy | `agy … agy-settings-gemini.json` (Antigravity CLI · 개인 구글 계정) |
 | 그록 `grok` | claude | `claude … mcp__ieum-grok …` (Grok CLI가 없어 Claude Code가 그록 역할로 실행) |
 
-- 기본 CLI가 없으면 설치 제안 → 거절하면 claude → codex → gemini 순서로 있는 것 사용
+- 기본 CLI가 없으면 설치 제안 → 거절하면 (agy 대신 gemini 먼저) claude → codex → agy → gemini 순서로 있는 것 사용
+- Gemini CLI(API 키)로 쓰던 명령 `gemini … -p {prompt}`도 그대로 동작
 - 옵션은 설치된 버전의 `--help`로 확인해 지원하는 것만 넣음 (예: 오래된 codex면 `--ephemeral` 생략)
 - 기존 명령을 직접 고친 역할은 같은 CLI를 고르면 **그대로 유지**
 
@@ -80,7 +81,7 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 
 | 명령 | 하는 일 |
 |---|---|
-| `ieum-connect cli status` | claude·codex·gemini·Node.js·npm·winget 설치 여부·버전·로그인 추정 |
+| `ieum-connect cli status` | claude·codex·agy·gemini·Node.js·npm·winget 설치 여부·버전·로그인 추정 |
 | `ieum-connect cli install codex` | 동의 후 `npm install -g @openai/codex` (Node.js 없으면 winget 설치 먼저 제안) |
 | `ieum-connect cli login codex` | 새 창에서 로그인, 창이 닫힐 때까지 기다린 뒤 다시 확인 |
 | `ieum-connect cli` | 안내 모드: 상태 표 → 이 PC 역할이 쓰는 CLI만 설치·로그인 제안 (트레이 `CLI 설치·로그인`) |
@@ -89,7 +90,8 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 |---|---|---|---|---|
 | claude | `npm install -g @anthropic-ai/claude-code` | 18+ | `claude auth login` | `claude auth status --json` |
 | codex | `npm install -g @openai/codex` | 16+ | `codex login` | `codex login status` |
-| gemini | `npm install -g @google/gemini-cli` | 20+ | `gemini` 첫 실행 → Google 로그인 → `/quit` | `~\.gemini\oauth_creds.json` 또는 `GEMINI_API_KEY` (추정) |
+| agy | npm 아님 · `irm https://antigravity.google/cli/install.ps1 \| iex` (구글 공식, SHA512 확인) → `%LOCALAPPDATA%\agy\bin` | 불필요 | `agy login` (브라우저 구글 로그인) | `agy login --status` |
+| gemini | `npm install -g @google/gemini-cli` | 20+ | `ieum-connect cli gemini-key` (API 키) | `~\.gemini\.env`·`GEMINI_API_KEY` (추정) |
 
 - 항목마다 동의 질문 `[Y/n]` (Enter = 예, `n` = 아니오). `--yes`면 자동 동의
 - Node.js 없음 → `winget install -e --id OpenJS.NodeJS.LTS` 제안 · winget도 없으면 `https://nodejs.org` 안내만
@@ -103,6 +105,7 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 | codex | `ieum_<역할>` | `codex mcp add ieum_dots --url <주소>/bridge --bearer-token-env-var IEUM_DOTS_MCP_KEY` | 변수 **이름**만 |
 | claude | `ieum-<역할>` | `claude mcp add --transport http --scope user ieum-duet <주소>/bridge --header "Authorization: Bearer ${IEUM_DUET_MCP_KEY}"` | `${…}` 참조만 |
 | gemini | `ieum-<역할>` | `~\.gemini\settings.json` 직접 병합 (백업 `.bak`) | `${…}` 참조만 |
+| agy | `ieum-<역할>` | 실행 폴더 `.agents\mcp_config.json`에 stdio 서버 `ieum-connect mcp-stdio <역할> --origin <주소>` (실행 때마다 확인) | 프로그램 경로·주소만 |
 
 - MCP 키(`ieum_…`): Windows 자격 증명에 저장 → 연결 도구가 **그 역할 에이전트 실행 때만** `IEUM_<역할>_MCP_KEY`로 전달
   - 예: 닷츠 실행 → 자식 환경에 `IEUM_DOTS_MCP_KEY`만, 다른 역할 키는 지움
@@ -175,7 +178,8 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 ### 5-0-3. 대신 실행 (원래 CLI가 막혀도 업무가 멈추지 않음, 0.5.0)
 
 - 원래 CLI가 **사용 한도·로그인·지원 종료**로 막히거나 **설치되어 있지 않으면**, 이 PC에 설치된 다른 CLI가 그 역할로 실행
-- 순서: 설정한 명령 → 그 역할 자체 CLI → Claude Code → Codex CLI → Gemini CLI (설치된 것만, 겹치면 건너뜀)
+- 순서: 설정한 명령 → 그 역할 자체 CLI → Claude Code → Codex CLI → Antigravity CLI → Gemini CLI (설치된 것만, 겹치면 건너뜀)
+  - 제미나이: Antigravity CLI → Gemini CLI(API 키) → Claude Code → Codex CLI
 - 막힌 CLI는 **PC 전체에서 보류** → 다른 역할도 그 CLI를 건너뜀 (예: Codex 한도면 닷츠·뮤즈 모두 Claude Code로)
 - 대신 실행할 CLI에 그 역할 MCP 서버가 없으면 먼저 연결 (키는 파일에 쓰지 않고 `${IEUM_<역할>_MCP_KEY}` 참조만)
   - Claude Code: 설정 폴더 `claude-mcp-<역할>.json`만 읽게 격리 · Codex·Gemini: `ieum_<역할>`/`ieum-<역할>` 등록
@@ -186,14 +190,29 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 
 | 예 | 원래 | 대신 실행 |
 |---|---|---|
-| 닷츠, Codex 사용 한도 | Codex CLI | Claude Code → (없으면) Gemini CLI |
-| 제미나이, 구글 개인 로그인 종료 | Gemini CLI | Claude Code → Codex CLI |
-| 그록 (Grok CLI 없음) | — | Claude Code → Codex CLI → Gemini CLI |
+| 닷츠, Codex 사용 한도 | Codex CLI | Claude Code → (없으면) Antigravity CLI |
+| 제미나이, 예전 설정(Gemini CLI 개인 로그인 종료) | Gemini CLI | Antigravity CLI → Claude Code → Codex CLI |
+| 제미나이, Antigravity 주간 한도 | Antigravity CLI | Gemini CLI(API 키) → Claude Code → Codex CLI |
+| 그록 (Grok CLI 없음) | — | Claude Code → Codex CLI → Antigravity CLI |
+
+### 5-0-4. Antigravity CLI (`agy`, 0.6.0)
+
+- Gemini CLI의 개인 구글 로그인이 끝나 구글이 안내하는 후속 도구. 개인 구글 계정으로 무료(주간 한도) 사용
+- 설치·로그인: `ieum-connect cli install agy` → `ieum-connect cli login agy` (또는 상태 창 `설치`·`로그인`)
+  - 안티그래비티 앱을 쓰고 있으면 같은 계정으로 이미 로그인되어 있음 (`agy login --status`로 확인)
+- 실행: `agy -p {prompt} --no-server --settings <설정폴더>\agy-settings-<역할>.json`
+  - `--no-server`: 사람이 띄운 공유 서버에 붙지 않고 따로 실행 (역할 키가 그 실행에만 전달되게)
+  - 권한 파일: `mcp(ieum-<역할>/*)`만 허용 · 셸 `command(*)`·파일 쓰기 `write_file(*)`·웹 `read_url(*)`·`execute_url(*)` 거부 · 그 밖은 검토 요청(-p 실행에서는 실행 안 됨)
+- MCP 키를 파일에 쓰지 않는 방법: agy는 원격 MCP 헤더의 `${VAR}`를 풀지 않음(1.6.1에서 확인) → 원격 대신 stdio 중계
+  - 실행 폴더 `.agents\mcp_config.json`: `{"ieum-gemini": {"command": "…\\ieum-connect.exe", "args": ["mcp-stdio", "gemini", "--origin", "<주소>"]}}`
+  - agy가 띄운 `ieum-connect mcp-stdio`가 실행 환경의 `IEUM_GEMINI_MCP_KEY`로 `<주소>/bridge`에 전달 → 키는 메모리에만
+  - 키가 없으면(사람이 직접 띄운 agy 등) 연결하지 않고 오류만 돌려줌
+- 막힘 판별: `authentication required`·`secret keyring is locked` → 로그인 필요 · `weekly limit` 등 → 사용 한도
 
 ### 5-0-2. Gemini CLI 로그인 (API 키)
 
 - Gemini CLI의 구글 개인 로그인(`oauth-personal`)은 지원 종료 → `This client is no longer supported for Gemini Code Assist for individuals`
-- 대신 무료 API 키: `ieum-connect cli gemini-key` (상태 창 `로그인` 버튼도 같음)
+- 개인 구글 계정이면 Antigravity CLI(5-0-4)를 쓰세요. Gemini CLI를 계속 쓰려면 무료 API 키: `ieum-connect cli gemini-key` (상태 창 `로그인` 버튼도 같음)
   1. 브라우저에서 `aistudio.google.com/apikey` → API 키 만들기
   2. 창에 붙여 넣기 (화면에 보이지 않음) → Google에 한 번 확인(HTTP 400·401·403이면 저장 안 함)
   3. 저장: `%USERPROFILE%\.gemini\.env`의 `GEMINI_API_KEY` (Gemini CLI가 실행 때 읽는 파일) · `settings.json` 인증 방식 → `gemini-api-key` (MCP 서버 설정은 그대로)

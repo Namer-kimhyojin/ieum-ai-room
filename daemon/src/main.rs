@@ -87,7 +87,7 @@ enum Cmd {
     },
     /// 설정·키 유무·마지막 조회/실행 상태 보기
     Status,
-    /// AI CLI(claude·codex·gemini) 설치·로그인. 생략하면 안내 모드 (예: cli status · cli install codex · cli login codex)
+    /// AI CLI(claude·codex·agy·gemini) 설치·로그인. 생략하면 안내 모드 (예: cli status · cli install codex · cli login codex)
     Cli {
         #[command(subcommand)]
         op: Option<CliOp>,
@@ -96,23 +96,30 @@ enum Cmd {
     Install,
     /// 자동 실행 등록 해제 (작업 스케줄러·HKCU Run 모두)
     Uninstall,
+    /// (내부용) Antigravity CLI가 띄우는 역할 MCP 중계: 표준 입출력 ↔ 이음 /bridge. 키는 실행 환경 변수로만 받음
+    #[command(hide = true)]
+    McpStdio {
+        role: Role,
+        #[arg(long)]
+        origin: String,
+    },
 }
 
 #[derive(Subcommand)]
 enum CliOp {
-    /// 설치 여부·버전·로그인 상태 (claude·codex·gemini·node·npm·winget)
+    /// 설치 여부·버전·로그인 상태 (claude·codex·agy·gemini·node·npm·winget)
     Status,
-    /// CLI 설치: npm install -g <패키지> (Node.js가 없으면 winget 설치 제안). 항목마다 동의를 묻습니다
+    /// CLI 설치: npm install -g <패키지> (Node.js가 없으면 winget 설치 제안) · agy는 구글 공식 설치 스크립트. 항목마다 동의를 묻습니다
     Install {
-        /// claude, codex, gemini
+        /// claude, codex, agy, gemini
         name: String,
         /// 묻지 않고 동의
         #[arg(long, short = 'y')]
         yes: bool,
     },
-    /// 새 창에서 로그인 (codex login · claude auth login · gemini는 API 키 등록)
+    /// 새 창에서 로그인 (codex login · claude auth login · agy login · gemini는 API 키 등록)
     Login {
-        /// claude, codex, gemini
+        /// claude, codex, agy, gemini
         name: String,
     },
     /// Gemini API 키 등록 (숨김 입력 → ~/.gemini/.env · 인증 방식 API 키로)
@@ -222,6 +229,7 @@ fn main() -> ExitCode {
             return if r.is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
         }
         Cmd::Install => cmd_install(custom_config.as_deref()),
+        Cmd::McpStdio { role, origin } => ieum_connect::mcpstdio::run(role, &origin),
         Cmd::Uninstall => schedule::uninstall().map(|m| {
             println!("자동 실행 작업을 해제했습니다. {m}");
         }),

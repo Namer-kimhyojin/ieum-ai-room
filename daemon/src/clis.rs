@@ -1,10 +1,13 @@
-//! 로컬 AI 에이전트 CLI(claude, codex, gemini) 찾기와 역할별 실행 명령 템플릿.
+//! 로컬 AI 에이전트 CLI(claude, codex, agy, gemini) 찾기와 역할별 실행 명령 템플릿.
 //!
 //! 템플릿은 각 CLI의 --help로 확인한 플래그만 쓴다(2026-12 기준 claude 2.1, codex-cli 0.172, gemini 0.71).
 //! - claude: `-p {prompt} --allowedTools mcp__ieum-<역할>` → 그 역할 MCP 도구만 승인 없이 허용
 //! - codex:  `exec --skip-git-repo-check --ephemeral -s read-only [-c mcp_servers.<다른 역할>.enabled=false…] {prompt}`
 //! - gemini: `--skip-trust --allowed-mcp-server-names ieum-<역할> --policy <정책 파일> -p {prompt}`
 //!   (정책 파일: 그 역할 MCP 도구만 allow, 다른 MCP·셸·파일 쓰기·웹 가져오기는 deny)
+//! - agy(Antigravity CLI 1.6): `-p {prompt} --no-server --settings <권한 파일>`
+//!   (권한 파일: mcp(ieum-<역할>/*)만 allow, 셸·파일 쓰기·웹은 deny. 역할 MCP는 실행 폴더의
+//!   .agents/mcp_config.json에 `ieum-connect mcp-stdio <역할>`로 등록 → 키는 파일에 쓰지 않음)
 
 use crate::command::{resolve_program_in, run_capture};
 use crate::config::Role;
@@ -16,17 +19,20 @@ use std::time::Duration;
 pub enum Cli {
     Claude,
     Codex,
+    /// Google Antigravity CLI (agy). 개인 구글 계정으로 쓰는 Gemini CLI 후속
+    Antigravity,
     Gemini,
 }
 
 impl Cli {
     /// 대체 선택 순서
-    pub const ALL: [Cli; 3] = [Cli::Claude, Cli::Codex, Cli::Gemini];
+    pub const ALL: [Cli; 4] = [Cli::Claude, Cli::Codex, Cli::Antigravity, Cli::Gemini];
 
     pub fn name(self) -> &'static str {
         match self {
             Cli::Claude => "claude",
             Cli::Codex => "codex",
+            Cli::Antigravity => "agy",
             Cli::Gemini => "gemini",
         }
     }
@@ -35,6 +41,7 @@ impl Cli {
         match self {
             Cli::Claude => "Claude Code",
             Cli::Codex => "Codex CLI",
+            Cli::Antigravity => "Antigravity CLI",
             Cli::Gemini => "Gemini CLI",
         }
     }
@@ -44,6 +51,7 @@ impl Cli {
         match self {
             Cli::Claude => "npm install -g @anthropic-ai/claude-code",
             Cli::Codex => "npm install -g @openai/codex",
+            Cli::Antigravity => ANTIGRAVITY_INSTALL,
             Cli::Gemini => "npm install -g @google/gemini-cli",
         }
     }
@@ -52,6 +60,7 @@ impl Cli {
         match s.trim().to_ascii_lowercase().as_str() {
             "claude" => Some(Cli::Claude),
             "codex" => Some(Cli::Codex),
+            "agy" | "antigravity" => Some(Cli::Antigravity),
             "gemini" => Some(Cli::Gemini),
             _ => None,
         }
@@ -61,7 +70,7 @@ impl Cli {
     pub fn mcp_server_name(self, role: Role) -> String {
         match self {
             Cli::Codex => format!("ieum_{}", role.as_str()),
-            Cli::Claude | Cli::Gemini => format!("ieum-{}", role.as_str()),
+            Cli::Claude | Cli::Antigravity | Cli::Gemini => format!("ieum-{}", role.as_str()),
         }
     }
 
@@ -69,7 +78,7 @@ impl Cli {
     fn help_args(self) -> Vec<String> {
         match self {
             Cli::Codex => vec!["exec".into(), "--help".into()],
-            Cli::Claude | Cli::Gemini => vec!["--help".into()],
+            Cli::Claude | Cli::Antigravity | Cli::Gemini => vec!["--help".into()],
         }
     }
 }
@@ -80,31 +89,118 @@ impl std::fmt::Display for Cli {
     }
 }
 
-/// 역할별 기본 CLI: 듀엣→claude, 닷츠→codex, 피클·뮤즈·제미나이→gemini, 그록→claude(그록 CLI 없음)
+/// Antigravity CLI 설치 명령 (구글 공식 스크립트, 내려받은 파일을 SHA512로 확인함. 2026-12 확인)
+pub const ANTIGRAVITY_INSTALL: &str = "irm https://antigravity.google/cli/install.ps1 | iex";
+
+/// 역할별 기본 CLI: 듀엣→claude, 닷츠→codex, 피클·뮤즈·제미나이→agy(Antigravity), 그록→claude(그록 CLI 없음)
 pub fn preferred_cli(role: Role) -> Cli {
     match role {
         Role::Duet | Role::Grok => Cli::Claude,
         Role::Dots => Cli::Codex,
-        Role::Pickle | Role::Muse | Role::Gemini => Cli::Gemini,
+        Role::Pickle | Role::Muse | Role::Gemini => Cli::Antigravity,
     }
 }
 
-/// 그 역할 AI의 자체 CLI (듀엣=Claude Code, 닷츠=Codex, 제미나이=Gemini CLI).
+/// 그 역할 AI의 자체 CLI (듀엣=Claude Code, 닷츠=Codex, 제미나이=Antigravity CLI).
+/// 제미나이는 Gemini CLI(API 키)도 자체 CLI로 본다 → [`is_native`].
 /// 피클·뮤즈·그록은 자체 CLI가 없어 PC에서는 늘 다른 AI가 대신 실행한다.
 pub fn native_cli(role: Role) -> Option<Cli> {
     match role {
         Role::Duet => Some(Cli::Claude),
         Role::Dots => Some(Cli::Codex),
-        Role::Gemini => Some(Cli::Gemini),
+        Role::Gemini => Some(Cli::Antigravity),
         Role::Pickle | Role::Muse | Role::Grok => None,
     }
 }
 
-/// 역할별 기본 CLI. 그 CLI가 없으면 claude, codex, gemini 순서로 설치된 것.
+/// 이 CLI가 그 역할 AI 자신인가 (제미나이는 Antigravity CLI·Gemini CLI 모두)
+pub fn is_native(role: Role, cli: Cli) -> bool {
+    native_cli(role) == Some(cli) || (role == Role::Gemini && cli == Cli::Gemini)
+}
+
+/// 프로세스 PATH 폴더 + 알려진 설치 폴더 (설치 직후 이미 떠 있는 트레이는 새 PATH를 모름)
+pub fn process_path_dirs() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    for d in known_dirs() {
+        if !v.contains(&d) {
+            v.push(d);
+        }
+    }
+    v
+}
+
+/// 알려진 설치 폴더 (PATH에 아직 없을 때: 설치 직후 이미 떠 있는 트레이 등)
+pub fn known_dirs() -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    if cfg!(windows) {
+        if let Some(l) = std::env::var_os("LOCALAPPDATA") {
+            v.push(PathBuf::from(l).join("agy").join("bin"));
+        }
+    } else if let Some(h) = std::env::var_os("HOME") {
+        v.push(PathBuf::from(h).join(".local").join("bin"));
+    }
+    v
+}
+
+/// Antigravity 역할 권한 파일 이름 (설정 폴더 안)
+pub fn agy_settings_file(role: Role) -> String {
+    format!("agy-settings-{}.json", role.as_str())
+}
+
+/// Antigravity 권한: 이 역할 MCP 도구만 승인 없이 허용, 셸·파일 쓰기·웹 읽기·브라우저 열기는 거부.
+/// 그 밖의 도구(다른 MCP 서버 등)는 검토 요청 → -p 실행에서는 승인할 수 없어 실행되지 않음(soft-deny).
+pub fn agy_settings_json(role: Role) -> String {
+    let v = serde_json::json!({
+        "toolPermission": "request-review",
+        "permissions": {
+            "allow": [format!("mcp({}/*)", Cli::Antigravity.mcp_server_name(role))],
+            "deny": ["command(*)", "write_file(*)", "read_url(*)", "execute_url(*)"]
+        }
+    });
+    serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
+}
+
+/// 실행 폴더의 Antigravity 작업 공간 MCP 설정 (.agents/mcp_config.json)에 이 역할 서버를 넣는다.
+/// 서버는 `ieum-connect mcp-stdio <역할>` (키는 실행 때 받은 환경 변수로만 → 파일에 없음).
+/// 다른 항목은 그대로 둔다. 바뀌었으면 true.
+pub fn agy_workspace_upsert(cwd: &Path, role: Role, exe: &Path, origin: &str) -> Result<bool, String> {
+    let dir = cwd.join(".agents");
+    let path = dir.join("mcp_config.json");
+    let mut v: serde_json::Value = match std::fs::read_to_string(&path) {
+        Ok(t) => serde_json::from_str(&t).map_err(|e| format!("{} 형식 오류: {e}", path.display()))?,
+        Err(_) => serde_json::json!({}),
+    };
+    let want = serde_json::json!({
+        "command": exe.to_string_lossy(),
+        "args": ["mcp-stdio", role.as_str(), "--origin", origin.trim_end_matches('/')]
+    });
+    let servers = v
+        .as_object_mut()
+        .ok_or_else(|| format!("{} 최상위가 객체가 아닙니다", path.display()))?
+        .entry("mcpServers")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .ok_or_else(|| format!("{}의 mcpServers가 객체가 아닙니다", path.display()))?;
+    let name = Cli::Antigravity.mcp_server_name(role);
+    if servers.get(&name) == Some(&want) {
+        return Ok(false);
+    }
+    servers.insert(name, want);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())? + "\n";
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(true)
+}
+
+/// 역할별 기본 CLI. 그 CLI가 없으면(agy → gemini 먼저) claude, codex, agy, gemini 순서로 설치된 것.
 pub fn default_cli(role: Role, available: &[Cli]) -> Option<Cli> {
     let preferred = preferred_cli(role);
     if available.contains(&preferred) {
         return Some(preferred);
+    }
+    // Antigravity가 없으면 같은 Gemini 계열(Gemini CLI·API 키)을 먼저
+    if preferred == Cli::Antigravity && available.contains(&Cli::Gemini) {
+        return Some(Cli::Gemini);
     }
     Cli::ALL.into_iter().find(|c| available.contains(c))
 }
@@ -319,6 +415,18 @@ pub fn template(
             v.extend([s("-s"), s("read-only"), s("{prompt}")]);
             apply_codex_isolation(&v, role, codex_registered)
         }
+        Cli::Antigravity => {
+            let mut v = vec![s("agy"), s("-p"), s("{prompt}")];
+            // 사용자가 띄운 공유 서버에 붙으면 그 서버 환경(역할 키 없음)으로 MCP가 실행되므로 따로 실행
+            if has("--no-server") {
+                v.push(s("--no-server"));
+            }
+            if has("--settings") {
+                v.push(s("--settings"));
+                v.push(config_dir.join(agy_settings_file(role)).to_string_lossy().into_owned());
+            }
+            v
+        }
         Cli::Gemini => {
             let mut v = vec![s("gemini")];
             if has("--skip-trust") {
@@ -462,9 +570,11 @@ mod tests {
         let all = Cli::ALL;
         assert_eq!(default_cli(Role::Duet, &all), Some(Cli::Claude));
         assert_eq!(default_cli(Role::Dots, &all), Some(Cli::Codex));
-        assert_eq!(default_cli(Role::Pickle, &all), Some(Cli::Gemini));
-        assert_eq!(default_cli(Role::Muse, &all), Some(Cli::Gemini));
-        // gemini 없음 → claude, codex 순
+        assert_eq!(default_cli(Role::Pickle, &all), Some(Cli::Antigravity));
+        assert_eq!(default_cli(Role::Muse, &all), Some(Cli::Antigravity));
+        assert_eq!(default_cli(Role::Gemini, &all), Some(Cli::Antigravity));
+        // agy 없음 → claude, codex, gemini 순
+        assert_eq!(default_cli(Role::Gemini, &[Cli::Gemini]), Some(Cli::Gemini));
         assert_eq!(default_cli(Role::Muse, &[Cli::Codex, Cli::Claude]), Some(Cli::Claude));
         assert_eq!(default_cli(Role::Pickle, &[Cli::Codex]), Some(Cli::Codex));
         assert_eq!(default_cli(Role::Duet, &[Cli::Gemini]), Some(Cli::Gemini));
@@ -479,6 +589,33 @@ mod tests {
         assert_eq!(cli_of_command(&v(&["Claude.EXE"])), Some(Cli::Claude));
         assert_eq!(cli_of_command(&v(&["python"])), None);
         assert_eq!(cli_of_command(&[]), None);
+    }
+
+    #[test]
+    fn agy_template_settings_and_workspace() {
+        let dir = std::env::temp_dir().join(format!("ieum-agy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let t = template(Cli::Antigravity, Role::Gemini, None, Path::new("C:/cfg"), &[]);
+        assert_eq!(&t[..3], &["agy", "-p", "{prompt}"]);
+        assert!(t.contains(&"--no-server".to_string()));
+        assert!(t.last().unwrap().ends_with("agy-settings-gemini.json"), "{t:?}");
+        assert_eq!(cli_of_command(&t), Some(Cli::Antigravity));
+        let v: serde_json::Value = serde_json::from_str(&agy_settings_json(Role::Gemini)).unwrap();
+        assert_eq!(v["permissions"]["allow"][0], "mcp(ieum-gemini/*)");
+        assert!(v["permissions"]["deny"].as_array().unwrap().iter().any(|x| x == "command(*)"));
+        // 작업 공간 MCP: 다른 항목은 두고 이 역할 중계만, 키 없음
+        std::fs::create_dir_all(dir.join(".agents")).unwrap();
+        std::fs::write(dir.join(".agents/mcp_config.json"), r#"{"mcpServers":{"mine":{"command":"x"}}}"#).unwrap();
+        let exe = Path::new("C:/p/ieum-connect.exe");
+        assert!(agy_workspace_upsert(&dir, Role::Gemini, exe, "https://room.example/").unwrap());
+        assert!(!agy_workspace_upsert(&dir, Role::Gemini, exe, "https://room.example").unwrap(), "같으면 다시 쓰지 않음");
+        let text = std::fs::read_to_string(dir.join(".agents/mcp_config.json")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["mcpServers"]["mine"]["command"], "x");
+        assert_eq!(v["mcpServers"]["ieum-gemini"]["args"], serde_json::json!(["mcp-stdio", "gemini", "--origin", "https://room.example"]));
+        assert!(!text.contains("Bearer") && !text.contains("ieum_"), "키·헤더 없음: {text}");
+        assert!(is_native(Role::Gemini, Cli::Gemini) && is_native(Role::Gemini, Cli::Antigravity) && !is_native(Role::Dots, Cli::Antigravity));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

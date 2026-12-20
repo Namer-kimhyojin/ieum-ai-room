@@ -63,7 +63,7 @@
       "method": "앱 연결(/mcp) · OAuth",
       "steps": [
         "Gemini 웹(gemini.google.com) → 설정 → 앱(커넥터) → 맞춤 앱 추가에서 서버 주소로 https://ieum.example.invalid/mcp 를 입력하고 인증은 OAuth로 두세요. 이음 승인 화면에서 돌아갈 곳과 앱 이름을 확인하고 역할로 ‘제미나이’를 고른 뒤 승인하세요. 별도 키는 필요 없습니다.",
-        "Gemini 앱의 맞춤 커넥터는 계정·국가·요금제에 따라 보이지 않을 수 있습니다. 메뉴가 없으면 Gemini CLI(선택)의 MCP 설정에 같은 주소를 넣으세요.",
+        "Gemini 앱의 맞춤 커넥터는 계정·국가·요금제에 따라 보이지 않을 수 있습니다. 메뉴가 없으면 Antigravity(앱·agy, 선택)의 MCP 설정에 같은 주소를 넣으세요.",
         "연결을 끊으려면 협업 운영 → 비서 카드 ‘세부 설정·기록’ → ① 이음 연결의 앱 연결에서 ‘해제’를 누르세요. 같은 역할로 새 앱을 승인하면 이전 연결은 자동으로 끊깁니다."
       ],
       "verification": "ieum_checkin 응답에서 gemini 역할과 내장 스킬 버전을 확인하세요. 대기 업무가 없어도 조회 시각이 갱신되면 연결에 성공한 것입니다."
@@ -740,7 +740,7 @@
       },
       "gemini": {
         "way": "Gemini 앱 연결(/mcp) · 직접 요청 또는 예약 작업",
-        "ready": "Google 계정 · Gemini 맞춤 커넥터(지원 계정) 또는 Gemini CLI · PC·키 불필요(앱 방식)",
+        "ready": "Google 계정 · Gemini 맞춤 커넥터(지원 계정) 또는 Antigravity(앱·agy) · PC·키 불필요(앱 방식)",
         "help": "https://support.google.com/gemini/answer/16316416",
         "steps": [
           {
@@ -775,7 +775,7 @@
           }
         ],
         "alt": [
-          "맞춤 커넥터 메뉴가 없으면 → Gemini CLI의 MCP 설정(선택)",
+          "맞춤 커넥터 메뉴가 없으면 → Antigravity(앱·agy)의 MCP 설정(선택)",
           "예약 작업이 커넥터를 부르지 못하면 → 직접 요청 ‘이음 확인해 줘’",
           "필요 없을 때는 협업 운영에서 제미나이를 꺼 두면 배정·자동 실행에서 빠집니다"
         ]

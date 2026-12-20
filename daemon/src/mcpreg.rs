@@ -221,6 +221,7 @@ pub fn remove_hint(cli: Cli, role: Role) -> String {
         Cli::Codex => format!("codex mcp remove {n}"),
         Cli::Claude => format!("claude mcp remove {n} -s user"),
         Cli::Gemini => format!("gemini mcp remove {n} -s user"),
+        Cli::Antigravity => format!("실행 폴더의 .agents/mcp_config.json에서 {n} 항목 삭제"),
     }
 }
 

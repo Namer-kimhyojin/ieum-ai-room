@@ -46,7 +46,7 @@ impl Engine {
     /// 그 역할 AI의 자체 CLI가 아니면 대신 실행 (피클·뮤즈·그록은 자체 CLI가 없어 늘 대신 실행)
     pub fn substitute(&self, role: Role) -> bool {
         match (native_cli(role), self.cli) {
-            (Some(n), Some(c)) => n != c,
+            (Some(_), Some(c)) => !clis::is_native(role, c),
             (Some(_), None) => !self.primary,
             (None, _) => true,
         }
@@ -56,6 +56,10 @@ impl Engine {
 /// 대신 실행 CLI 순서: 그 역할의 자체 CLI 먼저, 그다음 Claude Code → Codex → Gemini CLI
 pub fn fallback_order(role: Role) -> Vec<Cli> {
     let mut v: Vec<Cli> = native_cli(role).into_iter().collect();
+    // 제미나이: Antigravity CLI 다음은 Gemini CLI(API 키) → 그다음 다른 AI
+    if role == Role::Gemini {
+        v.push(Cli::Gemini);
+    }
     for c in Cli::ALL {
         if !v.contains(&c) {
             v.push(c);
@@ -166,6 +170,17 @@ pub fn ensure_mcp(cli: Cli, role: Role, origin: &str, config_dir: &Path) -> Resu
     };
     let name = cli.mcp_server_name(role);
     match cli {
+        // 권한 파일만 여기서. MCP 서버는 실행 직전 실행 폴더에 등록(worker, clis::agy_workspace_upsert)
+        Cli::Antigravity => {
+            let file = config_dir.join(clis::agy_settings_file(role));
+            let body = clis::agy_settings_json(role);
+            if std::fs::read_to_string(&file).ok().as_deref() == Some(body.as_str()) {
+                return Ok(false);
+            }
+            std::fs::create_dir_all(config_dir).map_err(|e| format!("{}: {e}", config_dir.display()))?;
+            std::fs::write(&file, &body).map_err(|e| format!("Antigravity 권한 파일: {e}"))?;
+            Ok(true)
+        }
         Cli::Gemini => {
             let policy = config_dir.join(clis::gemini_policy_file(role));
             if !policy.is_file() {
@@ -235,9 +250,9 @@ mod tests {
 
     #[test]
     fn order_starts_with_own_cli() {
-        assert_eq!(fallback_order(Role::Dots), vec![Cli::Codex, Cli::Claude, Cli::Gemini]);
-        assert_eq!(fallback_order(Role::Gemini), vec![Cli::Gemini, Cli::Claude, Cli::Codex]);
-        assert_eq!(fallback_order(Role::Grok), vec![Cli::Claude, Cli::Codex, Cli::Gemini]);
+        assert_eq!(fallback_order(Role::Dots), vec![Cli::Codex, Cli::Claude, Cli::Antigravity, Cli::Gemini]);
+        assert_eq!(fallback_order(Role::Gemini), vec![Cli::Antigravity, Cli::Gemini, Cli::Claude, Cli::Codex]);
+        assert_eq!(fallback_order(Role::Grok), vec![Cli::Claude, Cli::Codex, Cli::Antigravity, Cli::Gemini]);
     }
 
     #[test]
@@ -246,7 +261,7 @@ mod tests {
         let all = |_: Cli| true;
         let p = plan(Role::Dots, &rc(&["gemini", "-p", "{prompt}"], true), dir, &all);
         let clis: Vec<_> = p.iter().map(|e| e.cli).collect();
-        assert_eq!(clis, vec![Some(Cli::Gemini), Some(Cli::Codex), Some(Cli::Claude)]);
+        assert_eq!(clis, vec![Some(Cli::Gemini), Some(Cli::Codex), Some(Cli::Claude), Some(Cli::Antigravity)]);
         assert!(p[0].primary && !p[1].primary);
         assert!(p[2].command.contains(&"mcp__ieum-dots".to_string()), "{:?}", p[2].command);
         // 설치된 것만, 대신 실행을 끄면 설정 명령만

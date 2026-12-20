@@ -30,6 +30,7 @@ pub fn classify(text: &str, now: i64) -> Option<Blocker> {
     }
     if has(&[
         "usage limit",
+        "weekly limit",
         "hit your limit",
         "limit reached",
         "quota exceeded",
@@ -54,6 +55,9 @@ pub fn classify(text: &str, now: i64) -> Option<Blocker> {
         "oauth token has expired",
         "oauth session expired",
         "failed to authenticate",
+        // Antigravity CLI (agy -p): 저장된 로그인 없음 · OS 자격 증명 저장소 잠김
+        "authentication required",
+        "secret keyring is locked",
     ]) {
         return Some(Blocker::Login);
     }
@@ -230,6 +234,9 @@ mod tests {
             classify("Failed to authenticate: OAuth session expired and could not be refreshed", NOW),
             Some(Blocker::Login)
         );
+        assert_eq!(classify("Error: authentication required", NOW), Some(Blocker::Login), "agy 로그인 없음");
+        assert_eq!(classify("Error: failed to retrieve token: secret keyring is locked", NOW), Some(Blocker::Login));
+        assert!(matches!(classify("Gemini Models weekly limit reached", NOW), Some(Blocker::Quota(_))));
     }
 
     #[test]

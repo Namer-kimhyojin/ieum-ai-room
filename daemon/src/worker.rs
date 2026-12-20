@@ -6,7 +6,7 @@ use crate::command::{
     build_argv, foreign_mcp_key_vars, resolve_program, run_child, ChildOutcome, ChildSpec,
     SecretEnv, Vars,
 };
-use crate::clis::apply_codex_env_guard;
+use crate::clis::{self, apply_codex_env_guard};
 use crate::config::{Role, RoleConfig};
 use crate::logger::{error_excerpt, Logger};
 use crate::agentfail;
@@ -389,6 +389,13 @@ impl RoleWorker {
             .unwrap_or_else(|| self.env.work_root.join(self.role.as_str()));
         std::fs::create_dir_all(&cwd)
             .map_err(|e| format!("실행 폴더 생성 실패 {}: {e}", cwd.display()))?;
+        // Antigravity: 실행 폴더 .agents/mcp_config.json에 이 역할 MCP 중계(ieum-connect mcp-stdio <역할>)
+        if eng.cli == Some(Cli::Antigravity) {
+            let exe = crate::mcpstdio::proxy_exe().map_err(|e| format!("MCP 중계 프로그램: {e}"))?;
+            if clis::agy_workspace_upsert(&cwd, self.role, &exe, &self.env.origin)? {
+                self.log(&format!("Antigravity 작업 폴더에 {} 연결함", Cli::Antigravity.mcp_server_name(self.role)));
+            }
+        }
         // 이 역할의 MCP 키(있으면)만 IEUM_<역할>_MCP_KEY로 자식 환경에 넣는다. 값은 로그에 남기지 않는다.
         let mut env_set = Vec::new();
         match self.env.secrets.get_kind(self.role, KeyKind::Mcp) {
@@ -416,7 +423,8 @@ impl RoleWorker {
         let target = work.describe();
         // 대신 실행하는 CLI가 이 역할 MCP 서버를 쓰게 준비 (키는 환경 변수 참조만)
         let mut eng = eng.clone();
-        if let (false, Some(cli)) = (eng.primary, eng.cli) {
+        // Antigravity는 원래 명령이어도 권한 파일·실행 폴더 MCP 등록이 필요
+        if let Some(cli) = eng.cli.filter(|c| !eng.primary || *c == Cli::Antigravity) {
             let config_dir = self.env.work_root.parent().map(|p| p.to_path_buf()).unwrap_or_default();
             match engine::prepare(cli, role, &self.env.origin, &config_dir, &eng.command) {
                 Ok((command, added)) => {
