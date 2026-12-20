@@ -86,7 +86,7 @@ const capabilities = JSON.parse(read('shared/capabilities.json'));
     assert.ok(r.name && r.app && r.duty && r.focus && r.strengths.length === 3 && Number.isFinite(Date.parse(r.checked)), 'capabilities.json role ' + role);
   }
 }
-const classifier = 'const CAPABILITIES = ' + JSON.stringify(capabilities) + ';\n' + read('shared/capabilities.js') + '\n;\n' + ['classify','plan','compose','documents','notice','hangul','presentation','poster','debate'].map(name=>read('shared/'+name+'.js')).join('\n;\n') + '\n';
+const classifier = 'const CAPABILITIES = ' + JSON.stringify(capabilities) + ';\n' + read('shared/capabilities.js') + '\n;\n' + ['mece','classify','plan','compose','documents','notice','hangul','presentation','poster','debate'].map(name=>read('shared/'+name+'.js')).join('\n;\n') + '\n';
 const js =
   'const PERSONAL_INSTALL = '+JSON.stringify(personal)+';\n'+classifier +
   'const GUIDE = ' +

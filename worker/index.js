@@ -498,11 +498,14 @@ async function create(db, user, data) {
   );
   // 결과물 상태 행은 재시도해도 한 번만 만들어집니다.
   await deliverableEnsure(db, owner, j);
+  // 겹침·빠짐·인원 경고(등록은 막지 않음) · 예: 담당 5명 > 권장 3명
+  const mece = meceCheck(selected, j.tasks ? JSON.parse(j.tasks) : null);
   return {
     ok: true,
     id: j.id,
     automatic: !!j.automatic,
     receipt: receiptFor(j, user.role),
+    ...(mece.length ? { mece } : {}),
     ...(delegated ? { plan_id: delegated.plan.id } : {}),
     ...(j.deliverables ? { deliverables: JSON.parse(j.deliverables).map(({ kind, format, role, fallback, reason }) => ({ kind, format, role, fallback, reason })) } : {}),
     ...(sequential || data.auto_assign || user.role === 'pickle'

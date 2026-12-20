@@ -2188,9 +2188,29 @@ function planOptions() {
       <small>끄면 피클이 위 후보 중에서 업무에 맞는 담당을 고릅니다.</small></span></label></section>`;
 }
 function taskFields(keys, plan) {
-  return `<fieldset class="task-fields"><legend>담당별 지시 <small>사용자 요청 사항을 먼저 반영하고 각 담당의 특성에 맞게 적으세요. 비우면 기본 역할로 진행합니다.</small></legend>
-    ${keys.map((k) => `<label>${avatar(k)}${names[k]} <small>${duties[k]}</small><textarea name="task_${k}" rows="2" maxlength="600"></textarea></label>`).join('')}</fieldset>`;
+  // 한 담당 = 한 질문(MECE). 자리 표시 문구는 역할 헌장의 질문입니다. 예) 닷츠: "맞는가?"
+  return `<fieldset class="task-fields"><legend>담당별 질문 <small>담당마다 서로 다른 질문 하나씩 · 겹치지 않고 빠짐없게. 비우면 기본 역할로 진행합니다.</small></legend>
+    ${keys.map((k) => `<label>${avatar(k)}${names[k]} <small>${meceCharters[k] ? h(meceCharters[k].question + ' · ' + meceCharters[k].perspective) : duties[k]}</small><textarea name="task_${k}" rows="2" maxlength="600" placeholder="${meceCharters[k] ? h('예) ' + meceCharters[k].question + ' → ' + meceCharters[k].deliverable) : ''}"></textarea></label>`).join('')}</fieldset>
+    <div id="mece-note" class="mece-note" role="status" hidden></div>`;
 }
+// 등록 화면에서 겹침·빠짐·인원 경고를 바로 보여 줍니다(등록은 막지 않음).
+function meceNote(f) {
+  const box = f?.querySelector?.('#mece-note');
+  if (!box) return;
+  const picked = [...f.querySelectorAll('input[name="roles"]:checked')].map((i) => i.value);
+  const tasks = Object.fromEntries(
+    picked.map((k) => [k, f.querySelector('[name="task_' + k + '"]')?.value || '']).filter(([, v]) => v.trim()),
+  );
+  const warn = meceCheck(picked, tasks);
+  box.hidden = !warn.length;
+  box.innerHTML = warn.map((w) => '<p>' + h(w.message) + '</p>').join('');
+}
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function')
+  for (const type of ['input', 'change'])
+    document.addEventListener(type, (e) => {
+      const f = e.target?.closest?.('form#new');
+      if (f) meceNote(f);
+    });
 function createDialog(handoff = false, plan = null) {
   const sample = (DEMO || handoff) && !plan ? action('예시 채우기', 'example', null, 'flat') : '';
   const auto = !DEMO && !plan && !handoff && role === 'pickle';
@@ -2237,7 +2257,7 @@ function createDialog(handoff = false, plan = null) {
           : plan?.workflow ? '<p class="plan-directive">진행 방식: ' + (plan.workflow === 'sequential' ? '순차' : '병렬') + ' (사용자 지정)' +
             (plan.workflow === 'sequential' ? (plan.order ? ' · 순서 ' + plan.order.map((k) => names[k]).join(' → ') + ' (사용자 지정)</p>' : '</p>' + orderPicker('order', '처리 순서', '기본 순서 · 업무에 맞게 바꾸세요')) : '</p>')
           : flowSetup(handoff)) +
-        (role === 'pickle' ? taskFields(candidates, plan) : '')) +
+        (role === 'pickle' || (isOwner() && !plan && !handoff) ? taskFields(candidates, plan) : '')) +
       '<div id="ordinary-note" class="form-note">' +
       (DEMO
         ? '체험용 자료입니다. 실제 협업실에 등록되지 않습니다.'
@@ -3096,7 +3116,7 @@ document.addEventListener('submit', async (e) => {
       }
       if (!DEMO && isOwner() && !options.workflow && get('dispatch') === 'yes') options.dispatch = true;
       if (!DEMO && get('directive')) options.directive = get('directive');
-      if (!DEMO && role === 'pickle') {
+      if (!DEMO && (role === 'pickle' || isOwner())) {
         const tasks = Object.fromEntries(roles.filter((k) => get('task_' + k)).map((k) => [k, get('task_' + k)]));
         if (Object.keys(tasks).length) options.tasks = tasks;
       }

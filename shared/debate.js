@@ -395,6 +395,8 @@ const debateRules = (() => {
         );
       }
       const text = field(a.text, '내용', 3000);
+      // 새 근거 없이 동의만 하는 발언은 저장하지 않습니다. 예: "동의합니다." → 근거를 덧붙이거나 패스
+      check(action !== 'speak' || !debateBareAgree(text), '새 근거 없이 동의만 하는 발언은 저장하지 않습니다. 근거를 덧붙이거나 패스하세요.');
       if (a.roles !== undefined || a.mode !== undefined || a.order !== undefined || a.parallel !== undefined || a.rounds !== undefined || a.participants !== undefined) {
         check(chair && d.delegate && d.spoken === 0 && !d.messages.some((m) => m.kind === 'moderation'),
           '역할과 진행 방식은 사용자가 맡긴 토론의 개회 진행에서만 정할 수 있습니다.');
@@ -744,3 +746,9 @@ const debateRules = (() => {
     drop,
   });
 })();
+
+// 동의·찬성만 있는 짧은 발언 · 예: "동의합니다.", "저도 찬성해요!" (근거가 붙으면 통과)
+function debateBareAgree(text) {
+  const t = String(text || '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+  return t.length <= 30 && /^(?:저도|나도|네[,.]?|예[,.]?)?\s*(?:위\s*(?:의견|발언)에\s*)?(?:전적으로\s*)?(?:동의|찬성|공감)(?:합니다|해요|함|입니다)?[.!~ ]*$/.test(t);
+}

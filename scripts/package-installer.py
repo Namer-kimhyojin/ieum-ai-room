@@ -21,7 +21,7 @@ FILES = (
     'scripts/assess-assignments.mjs', 'scripts/assess-pilot.mjs',
     # shared modules
     'shared/guide.json', 'shared/capabilities.json', 'shared/capabilities.js', 'shared/classify.js', 'shared/plan.js', 'shared/compose.js', 'shared/documents.js',
-    'shared/notice.js', 'shared/hangul.js', 'shared/presentation.js', 'shared/poster.js', 'shared/debate.js',
+    'shared/notice.js', 'shared/hangul.js', 'shared/mece.js', 'shared/presentation.js', 'shared/poster.js', 'shared/debate.js',
     'shared/auto-docs.js', 'shared/assignment.mjs', 'shared/pilot.mjs',
     # worker modules (same order as scripts/build.mjs)
     'worker/index.js', 'worker/projects.js', 'worker/steps.js', 'worker/workflow.js', 'worker/coordination.js',
@@ -49,7 +49,7 @@ FILES = (
     'test/automation-wiring.test.mjs', 'test/autonomy-ui.test.mjs', 'test/autonomy.test.mjs',
     'test/claude-wake.test.mjs', 'test/compose-ui.test.mjs', 'test/connect-chatgpt.test.mjs',
     'test/connect-installer.test.mjs', 'test/connect-pair.test.mjs', 'test/connect.test.mjs', 'test/connection-check.test.mjs',
-    'test/coordination.test.mjs', 'test/debate-chair-flow.test.mjs', 'test/debate-conclusions.test.mjs',
+    'test/coordination.test.mjs', 'test/mece.test.mjs', 'test/debate-chair-flow.test.mjs', 'test/debate-conclusions.test.mjs',
     'test/debate-files.test.mjs', 'test/debate-flow.test.mjs', 'test/debate-handoff.test.mjs',
     'test/debate-library-ui.test.mjs', 'test/debate-moderation.test.mjs', 'test/debate-parallel.test.mjs',
     'test/debate-report.test.mjs', 'test/debate-rules.test.mjs', 'test/debate-ui.test.mjs',

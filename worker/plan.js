@@ -9,16 +9,28 @@ function planDirective(v) {
   ensure(typeof v === 'string' && v.trim().length <= planDirectiveLimit, 400, '요청 사항은 2,000자 이내로 적어 주세요.');
   return v.trim() || null;
 }
-// tasks: { duet?: string, muse?: string, dots?: string } for the selected roles only.
+// tasks: 선택한 담당에게만 · 역할별로 글 한 줄 또는 질문표 항목
+// 예: { duet: "일정표 위주로" } 또는 { dots: { question: "Q1~Q3 수치가 맞나?", deliverable: "판정표", after: ["duet"] } }
 function planTasks(v, selected) {
   if (v === undefined || v === null) return null;
   ensure(v && typeof v === 'object' && !Array.isArray(v), 400, '역할별 지시를 확인하세요.');
   const out = {};
   for (const [k, t] of Object.entries(v)) {
     ensure(selected.includes(k), 400, '선택한 담당에게만 지시를 줄 수 있습니다.');
-    ensure(typeof t === 'string' && t.trim() && t.trim().length <= planTaskLimit, 400, '역할별 지시는 1~600자로 적어 주세요.');
-    out[k] = t.trim();
+    if (typeof t === 'string') {
+      ensure(t.trim() && t.trim().length <= planTaskLimit, 400, '역할별 지시는 1~600자로 적어 주세요.');
+      out[k] = t.trim();
+      continue;
+    }
+    const bad = meceTaskError(t, k, selected);
+    ensure(!bad, 400, bad);
+    out[k] = Object.fromEntries(
+      Object.entries(t)
+        .filter(([, x]) => (Array.isArray(x) ? x.length : typeof x === 'string' && x.trim()))
+        .map(([f, x]) => [f, Array.isArray(x) ? x : x.trim()]),
+    );
   }
+  ensure(!meceCycle(out), 400, '선행(after) 관계가 서로를 기다립니다. 순서를 다시 정하세요.');
   return Object.keys(out).length ? out : null;
 }
 // 담당별 요청문 틀(피클이 tasks를 쓸 때 따름). 예시는 역량표의 요청문 한 줄입니다.

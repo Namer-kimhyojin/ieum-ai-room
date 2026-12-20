@@ -34,7 +34,10 @@ function coordination(row, role, keys) {
   // 결과물이 있는 담당은 피클 지시가 없으면 결과물 중심 기본 지시를 받습니다.
   const made = deliverableItems(row);
   const own = (k) => made.filter((d) => d.role === k);
-  const taskOf = (k) => tasks[k] || (own(k).length ? deliverableTask(own(k)) : taskByRole[k]);
+  const taskOf = (k) => (tasks[k] && meceTaskText(tasks[k])) || (own(k).length ? deliverableTask(own(k)) : taskByRole[k]);
+  // 질문표 항목(객체)이면 담당에게 질문·산출물·관점·금지와 선행 담당의 제출 결과만 함께 줍니다.
+  const mine = !primary && tasks[role] && typeof tasks[role] === 'object' ? tasks[role] : null;
+  const prior = mine?.after ? Object.fromEntries(mine.after.filter((k) => keys.includes(k) && row[k]).map((k) => [k, row[k]])) : null;
   const shown = made.filter((d) => primary || d.role === role);
   let action = 'submit',
     task = taskOf(role);
@@ -84,6 +87,15 @@ function coordination(row, role, keys) {
       task,
       assignments: keys.filter((k) => primary || role === k).map((k) => ({ role: k, task: taskOf(k), by: tasks[k] ? 'pickle' : 'default' })),
       ...(row.directive ? { request: row.directive, priority: '사용자 요청 사항을 역할 지시보다 우선합니다.' } : {}),
+      ...(!primary && meceCharters[role] ? { charter: { ...meceCharters[role], rule: '이 관점과 산출물만 다루고, 다른 질문은 맡은 담당에게 남기세요.' } } : {}),
+      ...(mine
+        ? {
+            assignment: {
+              ...mine,
+              ...(mine.after ? { waiting: mine.after.filter((k) => !row[k]), prior } : {}),
+            },
+          }
+        : {}),
       ...(shown.length ? deliverableBrief(shown, role, row.id) : {}),
     },
   };
