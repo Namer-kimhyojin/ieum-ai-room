@@ -2,7 +2,7 @@
 
 피클에 일을 한 번 맡기고 듀엣의 준비 목록, 뮤즈의 문안, 닷츠의 검토 결과를 한 업무 번호로 확인하세요. 피클이 원문과 결과를 대조해 최종 보고를 남깁니다. 필요한 앱만 골라 역할을 나눌 수도 있습니다.
 
-**[GitHub Pages에서 전체 설명서 읽기](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.14.1** · [Cloudflare 설치 스킬](downloads/ieum-install-cf.zip) · [ChatGPT Sites 설치 스킬](downloads/ieum-install.zip)
+**[GitHub Pages에서 전체 설명서 읽기](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.15.0** · [Cloudflare 설치 스킬](downloads/ieum-install-cf.zip) · [ChatGPT Sites 설치 스킬](downloads/ieum-install.zip)
 
 설치 방법과 앱별 설정 문구, 가상 예제는 모두 이 저장소에 있습니다. GitHub Pages에서는 로그인 없이 설명서를 읽을 수 있습니다. 실제 업무는 본인 계정에 설치한 비공개 협업실에 저장됩니다.
 
@@ -17,7 +17,7 @@
 | 요금 | 무료 요금제 · 카드 등록 없음 | Sites 계정 조건 |
 | 로그인 | 설정 코드로 등록한 패스키(지문·PIN) | ChatGPT 계정 |
 | 설치 스킬 | [ieum-install-cf](downloads/ieum-install-cf.zip) · Claude Code | [ieum-install](downloads/ieum-install.zip) · ZIP에 소스 포함 |
-| 소스 | GitHub 고정 태그 `v1.14.1` | 스킬 ZIP 안의 `assets/source.json` |
+| 소스 | GitHub 고정 태그 `v1.15.0` | 스킬 ZIP 안의 `assets/source.json` |
 | 저장소 | D1 2개(`ieum`, 파일용 `ieum-files`) | D1 + R2 |
 | 서버 자동 실행(5분) | 됨 | 안 됨 (앱 기본 방식 사용) |
 
@@ -30,7 +30,7 @@
 이음을 Cloudflare에 설치해 줘.
 ```
 
-- 스킬이 실행하는 소스 받기: `git clone --branch v1.14.1 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git`
+- 스킬이 실행하는 소스 받기: `git clone --branch v1.15.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git`
 - 설치가 끝나면 `node scripts/setup-code.mjs`로 받은 설정 코드로 패스키를 등록해 로그인합니다.
 - 협업실 주소 예: `https://ieum.내계정.workers.dev`
 - 자세한 순서·업데이트(0037 이후 마이그레이션)·비서 연결은 [Cloudflare 설치 안내](docs/cloudflare.md)
@@ -68,7 +68,7 @@ $ieum-install 내 ChatGPT 계정에 독립된 이음 AI 협업실을 설치해 �
 
 빌드와 비공개 배포에는 추가 시간이 걸릴 수 있습니다. 완료되면 개인 주소를 저장하고 [앱별 연결과 설정 문구](docs/connections.md)를 따라 한 앱씩 확인하세요. 같은 계정에서 다시 요청하면 기존 설치를 먼저 찾습니다.
 
-**다음 버전(개발 중)** · MECE 배정: 담당별 지시를 질문표(질문·산출물·관점·하지 말 것·선행 담당)로 줄 수 있고, 담당은 자기 질문과 선행 담당 결과만 받습니다. 등록 화면에 겹침·빠진 질문·인원 초과(권장 3명)·역할 밖 지시 경고, 여섯 비서 지침에 역할 헌장, 토론에서 근거 없는 동의 발언 거절을 더했습니다. 설계안: [환경 선택 플랫폼과 사이트·커넥터 보완계획](docs/platform.md) · [MECE 협업 규칙](docs/collaboration-design.md)
+**1.15.0** · MECE 배정: 담당별 지시를 질문표(질문·산출물·관점·하지 말 것·선행 담당)로 줄 수 있고, 담당은 자기 질문과 선행 담당 결과만 받습니다. 등록 화면에 겹침·빠진 질문·인원 초과(권장 3명)·역할 밖 지시 경고, 여섯 비서 지침에 역할 헌장, 토론에서 근거 없는 동의 발언 거절을 더했습니다. 설계안: [환경 선택 플랫폼과 사이트·커넥터 보완계획](docs/platform.md) · [MECE 협업 규칙](docs/collaboration-design.md)
 
 **1.14.1** · ChatGPT Sites 설치가 자체 시험에서 멈추던 문제를 고쳤습니다(2026-12-20 이전 ZIP은 다시 받으세요). 무료 DB 읽기 한도 보호: 화면을 10분 넘게 쓰지 않으면 자동 조회를 멈추고, 무거운 통계는 30초 동안 재사용합니다. 마이그레이션은 없습니다.
 
