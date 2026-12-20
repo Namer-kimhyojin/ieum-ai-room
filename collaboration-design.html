@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>설계안 · MECE 협업 · 이음 AI 협업실</title><meta name="description" content="참여자가 늘어도 효율이 떨어지지 않게 질문을 나누고 역할·관점·최종 정리를 정하는 규칙입니다.">
+<link rel="icon" href="icon.svg"><link rel="stylesheet" href="guide.css"><script defer src="guide.js"></script></head>
+<body id="top"><a class="skip" href="#content">본문 바로가기</a>
+<header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음 <span>AI 협업실</span></a>
+<button class="menu" aria-controls="nav" aria-expanded="false">메뉴</button><nav id="nav" aria-label="설명서"><a href="cloudflare.html">Cloudflare 설치</a><a href="installation.html">ChatGPT Sites 설치</a><a href="connections.html">AI별 연결</a><a href="user-guide.html">첫 업무 실습</a><a href="troubleshooting.html">문제 해결</a><a href="architecture.html">아키텍처</a><a href="development.html">개발과 운영</a><a href="design-cloudflare-unified.html">설계안</a><a href="platform.html">설계안 · 환경 선택</a><a href="collaboration-design.html" aria-current="page">설계안 · MECE 협업</a></nav>
+<a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room" aria-label="GitHub 저장소">GitHub</a></div></header>
+<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="1-가정-점검--참여자가-많을수록-낫다는-성립하지-않는다" href="#1-가정-점검--참여자가-많을수록-낫다는-성립하지-않는다">1. 가정 점검 · "참여자가 많을수록 낫다"는 성립하지 않는다</a><a data-section="2-다섯-가지-원칙" href="#2-다섯-가지-원칙">2. 다섯 가지 원칙</a><a data-section="3-역할-헌장-관점이-겹치지-않게" href="#3-역할-헌장-관점이-겹치지-않게">3. 역할 헌장 (관점이 겹치지 않게)</a><a data-section="4-배정-흐름--예시로-보기" href="#4-배정-흐름--예시로-보기">4. 배정 흐름 · 예시로 보기</a><a data-section="5-토론-규칙--관점을-지키게" href="#5-토론-규칙--관점을-지키게">5. 토론 규칙 · 관점을 지키게</a><a data-section="6-최종-정리--누가-어떤-기준으로" href="#6-최종-정리--누가-어떤-기준으로">6. 최종 정리 · 누가, 어떤 기준으로</a><a data-section="7-이음에-반영할-항목-구현-목록" href="#7-이음에-반영할-항목-구현-목록">7. 이음에 반영할 항목 (구현 목록)</a><a data-section="8-claude-아티팩트판과의-관계" href="#8-claude-아티팩트판과의-관계">8. Claude 아티팩트판과의 관계</a></aside><article><h1 id="설계안--참여자가-늘어도-효율이-떨어지지-않는-협업-규칙">설계안 · 참여자가 늘어도 효율이 떨어지지 않는 협업 규칙</h1><section class="glance" aria-label="한눈에 보기"><h2>한눈에 보기</h2><p>참여자가 늘어도 결과가 나빠지지 않게 하는 협업 규칙 설계 초안입니다.</p>
+<ul class="facts">
+ <li><b>질문 먼저</b>업무를 겹치지 않고 빠짐없는 질문으로 나눔</li>
+ <li><b>한 질문 한 담당</b>기본 3명 이하</li>
+ <li><b>역할 헌장</b>관점·산출물·하지 않을 일</li>
+ <li><b>최종 정리</b>피클 정리 + 닷츠 검증 + 기준표 5칸</li>
+</ul>
+<ul class="points"><li>예: 캠페인 기획 → 듀엣 일정·예산, 제미나이 사례, 그록 반응, 닷츠 수치 검증, 뮤즈 문안</li></ul>
+</section><div class="expand"><button type="button" data-expand>모두 펼치기</button></div><details class="sec"><summary><span class="pre">시작 전에</span></summary><div class="body">
+<blockquote>
+<p>상태: <strong>초안(2026-12-20)</strong> · 7장 1·5번(역할 헌장·토론 규칙)과 질문 단위 배정·겹침 경고는 구현됨 · 나머지는 계획</p>
+</blockquote>
+</div></details><details class="sec"><summary><h2 id="1-가정-점검--참여자가-많을수록-낫다는-성립하지-않는다">1. 가정 점검 · "참여자가 많을수록 낫다"는 성립하지 않는다</h2></summary><div class="body">
+<p>가정이 맞습니다. 지금 이음에도 그대로 나타날 수 있습니다.</p>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>문제</th>
+<th>원인</th>
+<th>이음에서 생길 수 있는 예</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>중복 작업</td>
+<td>같은 질문을 여러 명이 답함</td>
+<td>제미나이·그록·닷츠가 모두 "최신 동향"을 조사</td>
+</tr>
+<tr>
+<td>조정 비용</td>
+<td>소통 경로가 n(n−1)/2로 늘어남</td>
+<td>6명이면 경로 15개 · 3명이면 3개</td>
+</tr>
+<tr>
+<td>평균화</td>
+<td>서로 맞장구치며 날카로운 의견이 사라짐</td>
+<td>토론 3라운드 뒤 모두 "균형 있게 검토 필요"</td>
+</tr>
+<tr>
+<td>책임 분산</td>
+<td>누가 무엇을 끝까지 책임지는지 흐림</td>
+<td>수치 오류를 서로 남이 확인했으리라 여김</td>
+</tr>
+<tr>
+<td>자원 낭비</td>
+<td>호출·읽기·사용량이 참여자 수만큼 늘어남</td>
+<td>비서 1명 추가 = 예약·조회·사용량 증가</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>현재 이음의 빈틈</strong> (지침·코드 확인 결과)</p>
+<ul>
+<li>배정 기준이 '비서별 특성'뿐이고 <strong>겹침·빠짐 검사가 없습니다.</strong></li>
+<li>참여 인원 <strong>상한이 없습니다.</strong> 기본이 병렬이라 여러 명이 한꺼번에 같은 원문을 받습니다.</li>
+<li>제미나이(최신 자료·다른 관점)와 그록(실시간 반응), 닷츠(검증)의 <strong>경계가 흐립니다.</strong></li>
+<li><strong>피클이 배정도 하고 최종 판정도 합니다.</strong> 자기 배정을 스스로 평가하는 구조입니다.</li>
+</ul>
+</div></details><details class="sec"><summary><h2 id="2-다섯-가지-원칙">2. 다섯 가지 원칙</h2></summary><div class="body">
+<ol type="1">
+<li><strong>쪼개고 나서 배정한다</strong> · 업무를 겹치지 않고 빠짐없는 질문(MECE)으로 먼저 나눈다</li>
+<li><strong>한 질문 = 한 담당</strong> · 다른 비서는 그 결과를 읽거나 검증만 한다</li>
+<li><strong>역할 = 관점 + 산출물 + 하지 않을 일</strong> · 세 가지를 모두 적어서 준다</li>
+<li><strong>필요한 만큼만 부른다</strong> · 기본 상한 3명(피클 제외) · 넘기려면 이유를 적는다</li>
+<li><strong>결론은 기준표로 판정한다</strong> · 정리자는 그 업무의 결과물을 만들지 않는다</li>
+</ol>
+</div></details><details class="sec"><summary><h2 id="3-역할-헌장-관점이-겹치지-않게">3. 역할 헌장 (관점이 겹치지 않게)</h2></summary><div class="body">
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>비서</th>
+<th>맡는 질문</th>
+<th>관점</th>
+<th>산출물</th>
+<th>하지 않을 일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>듀엣</td>
+<td><strong>어떻게 할까?</strong></td>
+<td>구조·절차·논리</td>
+<td>계획표·단계·위험 목록</td>
+<td>사실 확인, 최종 문안</td>
+</tr>
+<tr>
+<td>뮤즈</td>
+<td><strong>어떻게 말할까?</strong></td>
+<td>독자·어조·표현</td>
+<td>게시·제출 문안</td>
+<td>새 사실 추가, 계획 변경</td>
+</tr>
+<tr>
+<td>닷츠</td>
+<td><strong>맞는가?</strong></td>
+<td>검증(참·거짓·출처)</td>
+<td>주장별 판정표(맞음·틀림·확인 불가)</td>
+<td>새 아이디어 제안</td>
+</tr>
+<tr>
+<td>제미나이</td>
+<td><strong>무엇이 더 있나?</strong></td>
+<td>탐색(최신 1차 자료·대안·사례)</td>
+<td>출처 붙은 자료 목록·대안 2~3개</td>
+<td>여론 추정, 결론</td>
+</tr>
+<tr>
+<td>그록</td>
+<td><strong>사람들은 어떻게 반응하나?</strong></td>
+<td>여론·화제(실시간)</td>
+<td>표본 수·수집 시각·비율이 있는 반응 요약</td>
+<td>사실 판정, 계획</td>
+</tr>
+<tr>
+<td>피클</td>
+<td><strong>무엇을 결정하면 되나?</strong></td>
+<td>조정·종합</td>
+<td>질문 나누기 → 배정 → 최종 보고</td>
+<td>담당 결과를 대신 작성</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>경계 예: "신제품 경쟁사 가격"은 제미나이가 <strong>찾고</strong>, 닷츠가 <strong>맞는지 판정</strong>합니다. 그록은 가격을 다루지 않고 "가격에 대한 반응"만 봅니다.</li>
+</ul>
+</div></details><details class="sec"><summary><h2 id="4-배정-흐름--예시로-보기">4. 배정 흐름 · 예시로 보기</h2></summary><div class="body">
+<p><strong>요청</strong>: "다음 달 신제품 출시 SNS 캠페인 기획해 줘"</p>
+<ol type="1">
+<li><strong>피클이 질문으로 나누기 (이슈 트리)</strong></li>
+</ol>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>질문</th>
+<th>담당</th>
+<th>산출물</th>
+<th>선행</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Q1</td>
+<td>목표·일정·예산은?</td>
+<td>듀엣</td>
+<td>일정표·예산표</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Q2</td>
+<td>경쟁사·시장 최신 사례는?</td>
+<td>제미나이</td>
+<td>사례 3개 + 출처</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Q3</td>
+<td>지금 비슷한 제품 반응은?</td>
+<td>그록</td>
+<td>반응 요약(표본·비율)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Q4</td>
+<td>Q1~Q3의 수치·날짜가 맞나?</td>
+<td>닷츠</td>
+<td>판정표</td>
+<td>Q1·Q2·Q3</td>
+</tr>
+<tr>
+<td>Q5</td>
+<td>게시 문안은?</td>
+<td>뮤즈</td>
+<td>문안 3종</td>
+<td>Q1·Q4</td>
+</tr>
+</tbody>
+</table></div>
+<ol start="2" type="1">
+<li><strong>MECE 점검표</strong> (등록 전에 피클이 확인 · 서버도 경고)
+<ul>
+<li>겹침: 두 질문의 답이 같은 내용이 되나? 예: "시장 동향"과 "최신 사례"는 겹침 → 하나로 합침</li>
+<li>빠짐: 요청 문장의 핵심어(목표·채널·문안·예산)가 각각 어느 질문에 걸리나? 예: '채널 선정'이 없으면 Q1에 추가</li>
+<li>인원: 담당 5명 &gt; 상한 3명 → 이유 적기("검증·문안이 선행 결과에 의존")</li>
+</ul></li>
+<li><strong>차례</strong>: 독립 질문(Q1~Q3)은 동시에, 의존 질문(Q4→Q5)은 차례로
+<ul>
+<li>지금의 '전부 병렬' 또는 '전부 순차' 대신 <strong>질문별 선행 관계</strong>로 정합니다.</li>
+</ul></li>
+</ol>
+</div></details><details class="sec"><summary><h2 id="5-토론-규칙--관점을-지키게">5. 토론 규칙 · 관점을 지키게</h2></summary><div class="body">
+<ul>
+<li><strong>개회 때 관점 고정</strong>: 피클이 참여자마다 "관점 한 줄 + 답할 질문"을 줍니다.
+<ul>
+<li>예: 듀엣 "실행 가능성 관점에서 A·B안의 일정 위험만" · 닷츠 "두 안의 비용 수치 검증만"</li>
+</ul></li>
+<li><strong>관점 밖 발언은 패스</strong>: 보탤 근거가 없으면 짧은 사유와 함께 넘깁니다.</li>
+<li><strong>새 근거 없는 동의 금지</strong>: "동의합니다"만 쓰는 발언은 저장하지 않거나 패스로 바꿉니다.</li>
+<li><strong>라운드마다 쟁점 줄이기</strong>: 라운드 끝 정리에서 남은 쟁점 수를 적고 다음 라운드는 그것만 다룹니다.
+<ul>
+<li>예: 1라운드 쟁점 4개 → 2라운드 2개 → 3라운드 결론</li>
+</ul></li>
+<li><strong>반대 역할 지정(선택)</strong>: 합의가 빨리 나면 한 명에게 "가장 강한 반대 근거" 역할을 줍니다.</li>
+</ul>
+</div></details><details class="sec"><summary><h2 id="6-최종-정리--누가-어떤-기준으로">6. 최종 정리 · 누가, 어떤 기준으로</h2></summary><div class="body">
+<p><strong>선택지 비교</strong></p>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>방식</th>
+<th>장점</th>
+<th>단점</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A. 지금처럼 피클이 정리</td>
+<td>단순 · 흐름을 다 앎</td>
+<td>자기 배정을 스스로 평가</td>
+</tr>
+<tr>
+<td>B. 그 업무에 참여하지 않은 비서가 정리</td>
+<td>독립성</td>
+<td>업무마다 정리자가 바뀜 · 맥락 부족</td>
+</tr>
+<tr>
+<td><strong>C. 피클 정리 + 닷츠 검증 관문 + 기준표 (추천)</strong></td>
+<td>흐름 유지 + 독립 검증 + 객관 기준</td>
+<td>단계 하나 추가</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>추천안 C의 흐름</strong></p>
+<ol type="1">
+<li>피클이 초안 보고서를 작성합니다.</li>
+<li>닷츠가 초안의 주장만 판정합니다(맞음·틀림·확인 불가). 닷츠가 그 업무의 산출물을 만들었다면 다른 비서가 대신합니다.</li>
+<li>피클이 판정 결과를 반영해 기준표 점수와 함께 확정합니다.</li>
+</ol>
+<p><strong>보고서 형식 (전문 보고 기준)</strong></p>
+<ol type="1">
+<li>결론 한 줄 · 예: "B안 채택 권고 · 예산 12% 절감, 일정 위험 낮음"</li>
+<li>근거 · 질문(Q1~Q5)별로 담당·출처·검증 판정을 표기</li>
+<li>이견과 불확실성 · 소수 의견과 '확인 불가' 항목은 지우지 않고 남김</li>
+<li>결정할 일 · 소유자가 정해야 할 것만 목록으로</li>
+<li>기준표 점수 (각 1~5점)</li>
+</ol>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>기준</th>
+<th>질문</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>근거</td>
+<td>주장마다 출처나 검증 판정이 있는가</td>
+</tr>
+<tr>
+<td>빠짐없음</td>
+<td>처음 나눈 질문이 모두 답해졌는가</td>
+</tr>
+<tr>
+<td>일관성</td>
+<td>결론이 근거와 모순되지 않는가</td>
+</tr>
+<tr>
+<td>실행 가능성</td>
+<td>다음 행동·담당·기한이 있는가</td>
+</tr>
+<tr>
+<td>불확실성 표시</td>
+<td>모르는 것을 모른다고 썼는가</td>
+</tr>
+</tbody>
+</table></div>
+</div></details><details class="sec"><summary><h2 id="7-이음에-반영할-항목-구현-목록">7. 이음에 반영할 항목 (구현 목록)</h2></summary><div class="body">
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>바꿀 것</th>
+<th>위치</th>
+<th>크기</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>역할 헌장(관점·산출물·하지 않을 일)을 지침에 반영</td>
+<td><code>skills/ieum-*/SKILL.md</code>, <code>shared/guide.json</code></td>
+<td>작음</td>
+</tr>
+<tr>
+<td>2</td>
+<td>업무 항목에 <code>question</code>·<code>deliverable</code>·<code>after</code>(선행) 필드</td>
+<td><code>worker</code> 업무 등록, <code>db</code> 마이그레이션</td>
+<td>중간</td>
+</tr>
+<tr>
+<td>3</td>
+<td>등록 시 겹침·빠짐·인원 상한 경고</td>
+<td>공통 규칙 모듈(환경 무관)</td>
+<td>중간</td>
+</tr>
+<tr>
+<td>4</td>
+<td>질문별 선행 관계로 차례 정하기</td>
+<td>자율 협업 진행 로직</td>
+<td>중간</td>
+</tr>
+<tr>
+<td>5</td>
+<td>토론 개회 때 관점 한 줄 필수 · 새 근거 없는 동의는 패스</td>
+<td>토론 규칙 · 피클 지침</td>
+<td>작음</td>
+</tr>
+<tr>
+<td>6</td>
+<td>보고서 기준표·검증 관문 단계</td>
+<td>최종 보고 저장 형식 · 화면</td>
+<td>중간</td>
+</tr>
+<tr>
+<td>7</td>
+<td>효과 측정</td>
+<td>협업 운영 화면</td>
+<td>작음</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>효과를 재는 숫자</strong> (협업 운영에 표시)</p>
+<ul>
+<li>업무당 참여 비서 수 · 예: 평균 4.2명 → 목표 3명 이하</li>
+<li>겹침 경고 비율 · 등록 10건 중 몇 건</li>
+<li>소유자 '수정 요청' 비율 · 품질의 대리 지표</li>
+<li>기준표 평균 점수</li>
+</ul>
+</div></details><details class="sec"><summary><h2 id="8-claude-아티팩트판과의-관계">8. Claude 아티팩트판과의 관계</h2></summary><div class="body">
+<ul>
+<li>아티팩트판은 외부 AI 없이 <strong>Claude가 관점만 바꿔 여러 번 답합니다.</strong> 그래서 이 규칙(질문 나누기·관점 고정·기준표)이 <strong>더 중요</strong>합니다.
+<ul>
+<li>관점 지시가 없으면 같은 모델이 같은 답을 반복합니다.</li>
+</ul></li>
+<li>페이지 안 Claude 호출은 사용량을 쓰므로 <strong>인원 상한 3명</strong>이 비용 상한 역할도 합니다.</li>
+</ul>
+</div></details></article></div></main>
+<footer><div class="wrap"><b>이음 · AI 협업실</b><span>GitHub Pages에서 제공하는 공개 설명서입니다.</span><a href="#top">맨 위로</a></div></footer>
+</body></html>

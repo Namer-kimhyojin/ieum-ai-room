@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>설계안 · 환경 선택 · 이음 AI 협업실</title><meta name="description" content="Cloudflare·ChatGPT Sites·Claude 아티팩트 중 골라 설치하는 플랫폼과 사이트·커넥터 보완계획입니다.">
+<link rel="icon" href="icon.svg"><link rel="stylesheet" href="guide.css"><script defer src="guide.js"></script></head>
+<body id="top"><a class="skip" href="#content">본문 바로가기</a>
+<header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음 <span>AI 협업실</span></a>
+<button class="menu" aria-controls="nav" aria-expanded="false">메뉴</button><nav id="nav" aria-label="설명서"><a href="cloudflare.html">Cloudflare 설치</a><a href="installation.html">ChatGPT Sites 설치</a><a href="connections.html">AI별 연결</a><a href="user-guide.html">첫 업무 실습</a><a href="troubleshooting.html">문제 해결</a><a href="architecture.html">아키텍처</a><a href="development.html">개발과 운영</a><a href="design-cloudflare-unified.html">설계안</a><a href="platform.html" aria-current="page">설계안 · 환경 선택</a><a href="collaboration-design.html">설계안 · MECE 협업</a></nav>
+<a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room" aria-label="GitHub 저장소">GitHub</a></div></header>
+<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="목표-한-줄" href="#목표-한-줄">목표 한 줄</a><a data-section="1-세-환경-비교-확인한-사실-기준" href="#1-세-환경-비교-확인한-사실-기준">1. 세 환경 비교 (확인한 사실 기준)</a><a data-section="2-플랫폼-구성-요소-준비-상태" href="#2-플랫폼-구성-요소-준비-상태">2. 플랫폼 구성 요소 (준비 상태)</a><a data-section="3-환경-고르기-사용자에게-보여-줄-질문" href="#3-환경-고르기-사용자에게-보여-줄-질문">3. 환경 고르기 (사용자에게 보여 줄 질문)</a><a data-section="4-구조--공통-핵심--환경-연결부" href="#4-구조--공통-핵심--환경-연결부">4. 구조 · 공통 핵심 + 환경 연결부</a><a data-section="5-단계별-계획" href="#5-단계별-계획">5. 단계별 계획</a><a data-section="6-확인이-필요한-것-아직-모름" href="#6-확인이-필요한-것-아직-모름">6. 확인이 필요한 것 (아직 모름)</a><a data-section="7-이음-사이트-보완계획" href="#7-이음-사이트-보완계획">7. 이음 사이트 보완계획</a><a data-section="8-커넥터-보완계획" href="#8-커넥터-보완계획">8. 커넥터 보완계획</a><a data-section="9-합친-일정-사이트--커넥터--협업-규칙" href="#9-합친-일정-사이트--커넥터--협업-규칙">9. 합친 일정 (사이트 + 커넥터 + 협업 규칙)</a></aside><article><h1 id="설계안--환경-선택-플랫폼과-사이트커넥터-보완계획">설계안 · 환경 선택 플랫폼과 사이트·커넥터 보완계획</h1><section class="glance" aria-label="한눈에 보기"><h2>한눈에 보기</h2><p>내가 가입한 서비스 하나를 골라 나만의 이음을 설치하는 플랫폼 설계 초안입니다.</p>
+<ul class="facts">
+ <li><b>Cloudflare</b>여러 AI를 함께 · 무료 · 운영 중</li>
+ <li><b>ChatGPT Sites</b>ChatGPT만 · 같은 서버 코드</li>
+ <li><b>Claude 아티팩트</b>Claude만 · 관점별 Claude가 나눠 맡는 라이트판(계획)</li>
+ <li><b>보완</b>사이트 9개 · 커넥터 10개 · 6단계 일정</li>
+</ul>
+<ul class="points"><li>1단계 'MECE 기본'은 구현됨 · 다음은 커넥터 입구 하나(<code>/mcp</code>)와 도구 6개로 정리</li></ul>
+</section><div class="expand"><button type="button" data-expand>모두 펼치기</button></div><details class="sec"><summary><span class="pre">시작 전에</span></summary><div class="body">
+<blockquote>
+<p>상태: <strong>초안(2026-12-20)</strong> · 9장 1번 묶음(MECE 기본)은 구현됨 · 나머지는 계획</p>
+</blockquote>
+</div></details><details class="sec"><summary><h2 id="목표-한-줄">목표 한 줄</h2></summary><div class="body">
+<p>사용자가 <strong>이미 가입한 서비스 하나</strong>(Cloudflare · ChatGPT Sites · Claude 아티팩트)를 고르면, 그 안에 <strong>자기만의 이음</strong>이 설치되고 쓰는 AI가 연결된다.</p>
+<p>예: ChatGPT만 쓰는 사람 → ChatGPT Sites판 · Claude만 쓰는 사람 → Claude 아티팩트판 · 여러 AI를 다 쓰는 사람 → Cloudflare판</p>
+</div></details><details class="sec"><summary><h2 id="1-세-환경-비교-확인한-사실-기준">1. 세 환경 비교 (확인한 사실 기준)</h2></summary><div class="body">
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>항목</th>
+<th>Cloudflare</th>
+<th>ChatGPT Sites</th>
+<th>Claude 아티팩트</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>현재 상태</td>
+<td><strong>운영 중</strong> (1.14.1)</td>
+<td>설치 스킬 있음 · 실제 계정 설치는 미확인</td>
+<td><strong>없음</strong> (새로 만들어야 함)</td>
+</tr>
+<tr>
+<td>서버 주소(<code>/mcp</code>·REST)</td>
+<td>있음</td>
+<td>있음 · 비공개라 외부 접근 막힐 수 있음</td>
+<td><strong>없음</strong> · 페이지만 있음</td>
+</tr>
+<tr>
+<td>연결 가능한 AI</td>
+<td>6명 모두</td>
+<td>6명(외부 접근이 되면)</td>
+<td><strong>Claude만</strong> (채팅·Code·페이지 안의 Claude)</td>
+</tr>
+<tr>
+<td>저장소</td>
+<td>D1 + 파일용 D1</td>
+<td>D1 + R2</td>
+<td>아티팩트 DB(기본 100 MB) + 파일 저장</td>
+</tr>
+<tr>
+<td>로그인</td>
+<td>패스키</td>
+<td>ChatGPT 계정</td>
+<td>Claude 계정</td>
+</tr>
+<tr>
+<td>자동 실행</td>
+<td>5분 Cron</td>
+<td>없음 · 앱 예약만</td>
+<td>없음 · 페이지를 열었을 때와 Claude가 호출할 때만</td>
+</tr>
+<tr>
+<td>비용</td>
+<td>무료 한도 (DB 읽기 500만 행/일)</td>
+<td>계정 조건</td>
+<td>보는 사람의 Claude 사용량</td>
+</tr>
+<tr>
+<td>코드</td>
+<td>공통 Worker</td>
+<td><strong>같은 Worker</strong></td>
+<td><strong>별도 구현</strong> (화면 전용)</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>핵심 결론</strong></p>
+<ul>
+<li>Cloudflare와 ChatGPT Sites는 <strong>같은 코드</strong>라서 설치 스킬만 다르면 됩니다.</li>
+<li>Claude 아티팩트는 서버가 없어 외부 AI가 들어올 수 없습니다. 대신 <strong>페이지 안에서 Claude를 역할별로 여러 번 부를 수 있습니다</strong>(<code>sample</code> 기능).
+<ul>
+<li>예: 같은 업무를 '기획 관점 Claude', '검증 관점 Claude', '문안 관점 Claude'가 나눠 맡고 결과를 DB에 저장</li>
+<li>그래서 아티팩트판은 **'Claude 한 명이 여러 관점을 맡는 이음 라이트'**로 설계하는 것이 맞습니다.</li>
+</ul></li>
+</ul>
+</div></details><details class="sec"><summary><h2 id="2-플랫폼-구성-요소-준비-상태">2. 플랫폼 구성 요소 (준비 상태)</h2></summary><div class="body">
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>요소</th>
+<th>하는 일</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>환경 고르기 안내</td>
+<td>질문 3개로 맞는 환경 추천</td>
+<td>이 문서 3장 · 홈페이지 반영 필요</td>
+</tr>
+<tr>
+<td>2</td>
+<td>설치 스킬 3종</td>
+<td>환경별 설치·이어가기·점검</td>
+<td><code>ieum-install-cf</code> ✓ · <code>ieum-install</code> ✓ · <code>ieum-install-artifact</code> ✗</td>
+</tr>
+<tr>
+<td>3</td>
+<td>공통 핵심 모듈</td>
+<td>업무·역할·배정 규칙·보고 형식</td>
+<td>일부 있음(<code>shared/</code>) · 분리 필요</td>
+</tr>
+<tr>
+<td>4</td>
+<td>환경 연결부(어댑터)</td>
+<td>저장·로그인·비서 통로·예약·파일</td>
+<td>Worker 안에 섞여 있음 · 경계 정리 필요</td>
+</tr>
+<tr>
+<td>5</td>
+<td>비서 연결표</td>
+<td>환경 × 비서별 연결 방법</td>
+<td>Cloudflare·Sites ✓ · 아티팩트 ✗</td>
+</tr>
+<tr>
+<td>6</td>
+<td>설치 후 자기 점검</td>
+<td>저장·연결·지침 버전을 한 번에 확인</td>
+<td>시험은 있음 · 사용자용 화면 없음</td>
+</tr>
+<tr>
+<td>7</td>
+<td>환경 간 이사</td>
+<td>업무·토론을 JSON으로 내보내고 가져오기</td>
+<td>✗</td>
+</tr>
+<tr>
+<td>8</td>
+<td>공통 보안 기준</td>
+<td>비밀값 미노출·소유자 전용·지문 재확인</td>
+<td>Cloudflare ✓ · 환경별 대응표 필요</td>
+</tr>
+<tr>
+<td>9</td>
+<td>업데이트 경로</td>
+<td>환경별 새 버전 받기</td>
+<td>Cloudflare 태그 ✓ · Sites는 재설치 · 아티팩트 ✗</td>
+</tr>
+</tbody>
+</table></div>
+</div></details><details class="sec"><summary><h2 id="3-환경-고르기-사용자에게-보여-줄-질문">3. 환경 고르기 (사용자에게 보여 줄 질문)</h2></summary><div class="body">
+<ol type="1">
+<li><strong>여러 회사의 AI를 함께 쓰나요?</strong> (예: ChatGPT + Claude + Gemini)
+<ul>
+<li>예 → <strong>Cloudflare</strong> (무료 · 카드 불필요 · 외부 AI 연결 확실)</li>
+</ul></li>
+<li><strong>ChatGPT 하나만 쓰고, 사이트 만들기·코드 실행이 되는 계정인가요?</strong>
+<ul>
+<li>예 → <strong>ChatGPT Sites</strong></li>
+</ul></li>
+<li><strong>Claude만 쓰나요?</strong>
+<ul>
+<li>예 → <strong>Claude 아티팩트(라이트)</strong> · 관점별 Claude가 나눠 맡음 · 자동 실행 없음</li>
+</ul></li>
+<li>모르겠으면 → <strong>Cloudflare</strong> (나중에 이사 기능으로 옮길 수 있게)</li>
+</ol>
+</div></details><details class="sec"><summary><h2 id="4-구조--공통-핵심--환경-연결부">4. 구조 · 공통 핵심 + 환경 연결부</h2></summary><div class="body">
+<pre><code>[공통 핵심]  업무·역할 헌장·MECE 배정·토론 규칙·보고서 형식·지침
+      │
+[환경 연결부] 저장 │ 로그인 │ 비서 통로 │ 예약 │ 파일
+      │
+ ┌────┴──────────┬────────────────┐
+Cloudflare      ChatGPT Sites     Claude 아티팩트
+D1·패스키·Cron   D1·R2·계정 로그인  아티팩트 DB·Claude 계정·sample</code></pre>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>연결부</th>
+<th>Cloudflare</th>
+<th>ChatGPT Sites</th>
+<th>Claude 아티팩트</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>저장</td>
+<td>D1 SQL</td>
+<td>D1 SQL</td>
+<td>문서형 DB(<code>db.collection</code>)</td>
+</tr>
+<tr>
+<td>로그인</td>
+<td>패스키</td>
+<td>Sites 소유자</td>
+<td>Claude 사용자(<code>user</code>)</td>
+</tr>
+<tr>
+<td>비서 통로</td>
+<td>MCP·REST·브라우저</td>
+<td>MCP·REST</td>
+<td>페이지 안 Claude(<code>sample</code>) + 채팅의 Claude(DB 도구)</td>
+</tr>
+<tr>
+<td>예약</td>
+<td>Cron 5분</td>
+<td>앱 예약</td>
+<td>없음(열 때 처리)</td>
+</tr>
+<tr>
+<td>파일</td>
+<td>파일용 D1</td>
+<td>R2</td>
+<td><code>assets</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>원칙: <strong>업무 규칙은 한 곳(공통 핵심)에만</strong> 둡니다. 예: '한 항목 한 담당' 검사는 세 환경이 같은 코드를 씁니다.</li>
+<li>아티팩트판은 SQL이 없으므로 공통 핵심을 '순수 함수(입력 → 판정)'로 만들어 두면 그대로 가져다 쓸 수 있습니다.</li>
+</ul>
+</div></details><details class="sec"><summary><h2 id="5-단계별-계획">5. 단계별 계획</h2></summary><div class="body">
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>단계</th>
+<th>내용</th>
+<th>끝났다는 기준</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>환경 고르기 안내를 홈페이지에 넣기</td>
+<td>질문 3개 → 설치 ZIP 연결</td>
+</tr>
+<tr>
+<td>2</td>
+<td>ChatGPT Sites 실제 설치 1회 검증</td>
+<td>실제 계정에서 설치·외부 AI 1명 연결 성공</td>
+</tr>
+<tr>
+<td>3</td>
+<td>공통 핵심 분리 (배정·보고 규칙을 <code>shared/</code>로)</td>
+<td>기존 시험 전부 통과 · 규칙 시험이 환경 무관</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Claude 아티팩트 라이트 시제품</td>
+<td>업무 등록 → 관점별 Claude 3명 → 정리 보고</td>
+</tr>
+<tr>
+<td>5</td>
+<td>내보내기·가져오기</td>
+<td>Cloudflare ↔︎ 아티팩트 업무 이동</td>
+</tr>
+<tr>
+<td>6</td>
+<td>설치 후 자기 점검 화면</td>
+<td>환경마다 '정상 · 할 일' 목록 표시</td>
+</tr>
+</tbody>
+</table></div>
+</div></details><details class="sec"><summary><h2 id="6-확인이-필요한-것-아직-모름">6. 확인이 필요한 것 (아직 모름)</h2></summary><div class="body">
+<ul>
+<li>ChatGPT Sites 비공개 사이트에 Claude·Gemini가 실제로 접근되는지 → 2단계에서 실제 계정으로 확인</li>
+<li>Claude 아티팩트의 공유 범위: 같은 조직 밖 사람은 DB에 쓸 수 없음 → 혼자 쓰거나 같은 조직 팀용</li>
+<li>아티팩트판 비용: 페이지 안 Claude 호출은 <strong>보는 사람의 사용량</strong>을 씀 → 관점 수(참여자 수)를 제한해야 함</li>
+<li>환경별 개인정보·약관: 각 서비스의 데이터 보관 정책은 사용자가 선택 전에 확인</li>
+</ul>
+</div></details><details class="sec"><summary><h2 id="7-이음-사이트-보완계획">7. 이음 사이트 보완계획</h2></summary><div class="body">
+<h3 id="지금-사이트의-문제-이번-세션에서-확인한-것">지금 사이트의 문제 (이번 세션에서 확인한 것)</h3>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>문제</th>
+<th>예</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>첫 화면에서 길을 잃음</td>
+<td>ChatGPT 사용자에게 설치 입구가 없었음(1.14.1에서 한 줄 추가)</td>
+</tr>
+<tr>
+<td>설치 뒤 무엇부터 할지 모름</td>
+<td>협업 운영 탭·카드가 많아 첫 비서 연결까지 오래 걸림</td>
+</tr>
+<tr>
+<td>업무 등록이 '원문 + 담당 고르기'뿐</td>
+<td>질문 나누기·겹침 검사·인원 상한이 없음</td>
+</tr>
+<tr>
+<td>보고서 품질을 볼 기준이 없음</td>
+<td>최종 보고가 글 한 덩어리 · 근거·판정이 구분 안 됨</td>
+</tr>
+<tr>
+<td>자동 조회가 DB 한도를 씀</td>
+<td>운영 화면을 하루 켜 두면 무료 한도 초과(1.14.1에서 완화)</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="보완-항목">보완 항목</h3>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>항목</th>
+<th>화면 예시</th>
+<th>연결된 설계</th>
+<th>우선</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S1</td>
+<td><strong>환경 고르기</strong></td>
+<td>홈페이지 질문 3개 → "추천: Cloudflare" + 해당 설치 ZIP</td>
+<td>3장</td>
+<td>높음</td>
+</tr>
+<tr>
+<td>S2</td>
+<td><strong>첫 10분 안내</strong></td>
+<td>설치 직후 체크리스트: ① 로그인 ✓ ② 비서 1명 연결 ③ 시험 업무 1건 ④ 휴대폰 알림</td>
+<td>6단계</td>
+<td>높음</td>
+</tr>
+<tr>
+<td>S3</td>
+<td><strong>질문 나누기 등록 화면</strong></td>
+<td>원문 입력 → 피클 제안 질문표(Q1~Q5·담당·선행) → 수정 → 등록</td>
+<td>협업 4장</td>
+<td>높음</td>
+</tr>
+<tr>
+<td>S4</td>
+<td><strong>겹침·빠짐·인원 경고</strong></td>
+<td>"Q2와 Q3가 같은 내용을 묻습니다" · "담당 5명 &gt; 권장 3명"</td>
+<td>협업 2·4장</td>
+<td>높음</td>
+</tr>
+<tr>
+<td>S5</td>
+<td><strong>보고서 기준표 보기</strong></td>
+<td>결론 한 줄 + 질문별 근거·판정 + 점수 5칸 + 결정할 일</td>
+<td>협업 6장</td>
+<td>중간</td>
+</tr>
+<tr>
+<td>S6</td>
+<td><strong>협업 운영 단순화</strong></td>
+<td>첫 화면은 '비서 6장 카드 + 조치 필요 목록'만, 세부는 펼치기</td>
+<td>—</td>
+<td>중간</td>
+</tr>
+<tr>
+<td>S7</td>
+<td><strong>자기 점검 화면</strong></td>
+<td><code>/room#check</code>: 저장 ✓ · 마이그레이션 ✓ · 연결 3/6 · 지침 최신 ✓</td>
+<td>2장 6번</td>
+<td>중간</td>
+</tr>
+<tr>
+<td>S8</td>
+<td><strong>내보내기·가져오기</strong></td>
+<td>업무·토론·보고를 JSON 한 파일로 · 다른 환경에서 가져오기</td>
+<td>2장 7번</td>
+<td>낮음</td>
+</tr>
+<tr>
+<td>S9</td>
+<td><strong>효과 숫자</strong></td>
+<td>업무당 참여 수 · 겹침 경고율 · 수정 요청률 · 기준표 평균</td>
+<td>협업 7장</td>
+<td>낮음</td>
+</tr>
+</tbody>
+</table></div>
+</div></details><details class="sec"><summary><h2 id="8-커넥터-보완계획">8. 커넥터 보완계획</h2></summary><div class="body">
+<h3 id="지금-커넥터-구성">지금 커넥터 구성</h3>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>통로</th>
+<th>쓰는 비서</th>
+<th>인증</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/mcp</code></td>
+<td>닷츠(ChatGPT 앱), 제미나이, 그록</td>
+<td>OAuth + 앱 자동 등록(DCR) · 승인 화면에서 역할 선택</td>
+</tr>
+<tr>
+<td><code>/bridge</code></td>
+<td>듀엣(Claude 맞춤 커넥터)</td>
+<td>OAuth</td>
+</tr>
+<tr>
+<td><code>/muse/…</code>, <code>/muse-work/…</code></td>
+<td>뮤즈</td>
+<td>OAuth(개인·업무용 따로)</td>
+</tr>
+<tr>
+<td>REST <code>/api/v1</code>·<code>/role-api</code></td>
+<td>피클·뮤즈 5분 조회, PC 연결 도구</td>
+<td>조회 키</td>
+</tr>
+<tr>
+<td>브라우저 <code>/agent</code></td>
+<td>피클</td>
+<td>6자리 승인</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="지금-커넥터의-문제">지금 커넥터의 문제</h3>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>문제</th>
+<th>예</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>입구가 비서마다 다름</td>
+<td>사용자가 <code>/mcp</code>·<code>/bridge</code>·<code>/muse-work/bridge</code> 중 무엇을 넣을지 헷갈림</td>
+</tr>
+<tr>
+<td>도구가 많고 겹침</td>
+<td>약 24개 · <code>ieum_next</code>와 <code>ieum_next_dots</code>처럼 역할별 사본</td>
+</tr>
+<tr>
+<td>헛걸음 조회</td>
+<td>일이 없어도 5분·1시간마다 확인 → 사용량·DB 읽기 증가</td>
+</tr>
+<tr>
+<td>받는 정보가 '원문 전체'</td>
+<td>담당이 자기 질문만이 아니라 전체 원문을 읽고 범위를 넘어 답함</td>
+</tr>
+<tr>
+<td>제출 형식 검사가 약함</td>
+<td>닷츠 판정표·그록 표본 수처럼 산출물 약속을 서버가 확인하지 않음</td>
+</tr>
+<tr>
+<td>실제 연결 미검증</td>
+<td>제미나이·그록 맞춤 커넥터, 비공개 ChatGPT Sites 외부 접근</td>
+</tr>
+<tr>
+<td>아티팩트판에는 커넥터 자체가 없음</td>
+<td>서버 주소가 없어 외부 AI 연결 불가</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="보완-항목-1">보완 항목</h3>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>항목</th>
+<th>바뀌는 모습 (예)</th>
+<th>우선</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td><strong>입구 하나로</strong></td>
+<td>모든 앱이 <code>{주소}/mcp</code> 하나 · 승인 화면에서 역할 고름 · 옛 주소는 그대로 동작</td>
+<td>높음</td>
+</tr>
+<tr>
+<td>C2</td>
+<td><strong>역할별 도구 6개로 정리</strong></td>
+<td><code>ieum_checkin</code>(할 일 확인) · <code>ieum_read</code>(읽기) · <code>ieum_submit</code>(제출) · <code>ieum_thread</code>(댓글·질문) · <code>ieum_debate</code>(토론) · <code>ieum_skill</code>(지침) · <code>_dots</code> 사본은 별칭으로만 유지</td>
+<td>높음</td>
+</tr>
+<tr>
+<td>C3</td>
+<td><strong>질문 단위 전달</strong></td>
+<td>담당은 <code>question</code>·<code>deliverable</code>·<code>perspective</code>·<code>must_not</code>과 선행 결과만 받음 · 원문 전체는 요청할 때만</td>
+<td>높음</td>
+</tr>
+<tr>
+<td>C4</td>
+<td><strong>제출 계약 검사</strong></td>
+<td>닷츠 제출에 판정표(맞음·틀림·확인 불가) 없으면 "형식 부족" 반려 · 그록은 표본 수·수집 시각 필수</td>
+<td>중간</td>
+</tr>
+<tr>
+<td>C5</td>
+<td><strong>깨우기 우선, 조회는 예비</strong></td>
+<td>일이 생길 때만 깨움: 듀엣 API 트리거 · 닷츠 이벤트 · 나머지는 휴대폰 알림 → 정기 조회는 하루 1회 예비로</td>
+<td>중간</td>
+</tr>
+<tr>
+<td>C6</td>
+<td><strong>연결 시험 표준화</strong></td>
+<td>승인 직후 자동 시험: 도구 목록 → <code>ieum_checkin</code> → "도착 확인" · 실패하면 원인 한 줄(예: "비공개 사이트라 접근 거부")</td>
+<td>중간</td>
+</tr>
+<tr>
+<td>C7</td>
+<td><strong>실제 연결 검증표</strong></td>
+<td>환경 × 앱 표를 실제 시험으로 채움 · 예: Cloudflare×Gemini ✓(날짜) · Sites×Claude ?</td>
+<td>중간</td>
+</tr>
+<tr>
+<td>C8</td>
+<td><strong>최소 권한</strong></td>
+<td>역할별 범위: 닷츠는 읽기·판정 제출만 · 뮤즈는 문안만 · 결정·완료 확정은 소유자만</td>
+<td>중간</td>
+</tr>
+<tr>
+<td>C9</td>
+<td><strong>아티팩트판 통로</strong></td>
+<td>외부 커넥터 대신: ① 페이지 안 Claude(관점별 호출) ② 채팅·Code의 Claude가 아티팩트 DB 도구로 참여 · 도구 이름과 동작은 C2와 같게</td>
+<td>낮음</td>
+</tr>
+<tr>
+<td>C10</td>
+<td><strong>도구 버전 표시</strong></td>
+<td><code>ieum_status</code>에 <code>tools_version</code> · 앱이 옛 도구 목록을 기억하면 "다시 불러오기" 안내</td>
+<td>낮음</td>
+</tr>
+</tbody>
+</table></div>
+</div></details><details class="sec"><summary><h2 id="9-합친-일정-사이트--커넥터--협업-규칙">9. 합친 일정 (사이트 + 커넥터 + 협업 규칙)</h2></summary><div class="body">
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>순서</th>
+<th>묶음</th>
+<th>포함 항목</th>
+<th>끝났다는 기준</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><strong>MECE 기본</strong></td>
+<td>협업 7장 1·5 + S4 + C3</td>
+<td>시험 업무 1건이 질문표로 나뉘고 각 담당이 자기 질문만 받음</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>입구 정리</strong></td>
+<td>C1 + C2 + C6</td>
+<td>새 앱 연결이 주소 하나 · 승인 직후 자동 시험 통과</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>첫 사용 경험</strong></td>
+<td>S1 + S2 + S7</td>
+<td>처음 온 사람이 안내만 보고 환경 선택 → 비서 1명 연결까지</td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>보고 품질</strong></td>
+<td>S3 + S5 + C4 + 협업 6장 검증 관문</td>
+<td>보고서에 질문별 근거·판정·점수 5칸</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>효율</strong></td>
+<td>C5 + S9 + S6</td>
+<td>업무당 참여 3명 이하 · 헛걸음 조회 절반 이하</td>
+</tr>
+<tr>
+<td>6</td>
+<td><strong>환경 확장</strong></td>
+<td>C7 + C9 + S8 + 아티팩트 라이트</td>
+<td>세 환경 모두 설치·연결 검증표 채움</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>1~2번이 먼저인 이유: 이후 모든 화면과 환경(아티팩트판 포함)이 <strong>질문 단위 전달</strong>과 <strong>도구 6개</strong>를 기준으로 만들어지기 때문입니다.</li>
+</ul>
+</div></details></article></div></main>
+<footer><div class="wrap"><b>이음 · AI 협업실</b><span>GitHub Pages에서 제공하는 공개 설명서입니다.</span><a href="#top">맨 위로</a></div></footer>
+</body></html>
