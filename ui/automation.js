@@ -1214,7 +1214,7 @@ const automationCenter = (() => {
     duet: ['Claude MCP · OAuth 2.1', 'Claude에 이음 커넥터를 추가하고 듀엣 권한을 승인하세요.', 'Claude Code API 트리거', '이음 커넥터를 쓰는 루틴의 Fire URL과 전용 토큰을 등록하세요.'],
     muse: ['MCP · OAuth 2.1', '뮤즈 업무 커넥터에서 시험용과 구분해 업무 권한을 승인하세요.', 'REST API 폴링 · 5분', '세부 설정의 ‘설정 순서’대로 조회 인증을 정하고 메시지를 보낸 뒤 뮤즈 앱 예약을 확인하세요.'],
     dots: ['앱 연결(/mcp)', '이음 앱 연결(/mcp)에서 닷츠 도구를 확인하세요.', 'ChatGPT 예약 · 1시간', '세부 설정의 ‘설정 순서’대로 메시지를 보내 ChatGPT 예약(1시간)을 만드세요. 키는 필요 없습니다. 5분 처리가 필요하면 Cloudflare 클라우드 실행(선택)을 켜세요.'],
-    gemini: ['앱 연결(/mcp)', '웹 Gemini 설정 → 커넥터 → + 맞춤에 이음 주소(/mcp)를 넣고 OAuth로 승인한 뒤 역할로 제미나이를 고르세요. 클라이언트 ID는 비워 둡니다(자동 등록). 메뉴가 없으면 계정·지역 제한일 수 있으니 Gemini CLI를 쓰세요.', 'Gemini 앱 연결 · 직접 요청', '세부 설정의 ‘설정 순서’대로 메시지를 보내세요. 키는 필요 없습니다. 예약 작업은 지원하는 요금제에서만 선택으로 씁니다.'],
+    gemini: ['앱 연결(/mcp)', '웹 Gemini 설정 → 커넥터 → + 맞춤에 이음 주소(/mcp)를 넣고 OAuth로 승인한 뒤 역할로 제미나이를 고르세요. 클라이언트 ID는 비워 둡니다(자동 등록). 메뉴가 없으면 계정·지역 제한일 수 있으니 PC 연결 도구와 Antigravity CLI(agy)를 쓰세요.', 'Gemini 앱 연결 · 직접 요청', '세부 설정의 ‘설정 순서’대로 메시지를 보내세요. 키는 필요 없습니다. 예약 작업은 지원하는 요금제에서만 선택으로 씁니다.'],
     grok: ['앱 연결(/mcp)', 'Grok 커넥터(맞춤)에서 이음 앱 연결(/mcp)을 승인하고 역할로 그록을 고르세요.', 'Grok 앱 연결 · 직접 요청', '세부 설정의 ‘설정 순서’대로 메시지를 보내세요. 키는 필요 없습니다. 맞춤 커넥터는 유료 요금제에서만 추가할 수 있습니다.'],
   };
   function accessPath(k,a) {
@@ -2149,8 +2149,10 @@ const automationCenter = (() => {
     if (live() && !issue) toast('이음의 점검 목표를 저장했습니다.');
   }
   let probe;
+  // 제미나이·그록: 이음이 보낼 시험 신호가 없다. PC 연결 도구(5분)나 앱 예약 작업(매일)의 조회를 기다린다.
+  const pollOnly=['gemini','grok'];
   function probeView(p) {
-    const {k,route,result:r}=p, access=route==='access', rest=restRoles.includes(k);
+    const {k,route,result:r}=p, access=route==='access', rest=restRoles.includes(k)||pollOnly.includes(k);
     const root=$('#route-probe');
     if(!root || !r)return;
     // Title, status and hints name the cadence actually in use (cadence()): 닷츠 ChatGPT 예약 1시간 · PC 도구 · 클라우드 5분.

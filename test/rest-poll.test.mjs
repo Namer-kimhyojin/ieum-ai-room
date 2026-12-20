@@ -347,6 +347,23 @@ test('테스트 · 접근, 예약, 수동 시험 기록은 분리하고 소유�
   assert.equal(f.sql.prepare('select last_read from ieum_dots_activity').get().last_read,null);
 });
 
+test('테스트 · 제미나이·그록은 시험 신호 없이 PC 연결 도구 조회를 기다리고, 알림 구독을 요구하지 않는다',async t=>{
+  const f=setup(t);
+  const probe=(role,route='tracking',send=false)=>f.api('/api/automation',{action:'route_probe',role,route,send});
+  for(const role of ['gemini','grok']){
+    // 예) 연결 전: 자동 실행 테스트는 바로 대기 상태(설정 필요 아님), 접속 테스트는 설정 필요.
+    assert.deepEqual(await probe(role),{now:Date.now()/1000,ready:true,at:null});
+    assert.equal((await probe(role,'access')).ready,false);
+    await f.denied('/api/automation',{action:'route_probe',role,route:'tracking',send:true},undefined,409);
+  }
+  const {token}=await issue(f,'gemini');
+  f.tick();
+  await poll(f,'gemini',token);
+  assert.equal((await probe('gemini')).at,Date.now()/1000);
+  assert.equal((await probe('grok')).at,null);
+  assert.equal(f.sql.prepare("select count(*) n from ieum_job where test_until is not null").get().n,0);
+});
+
 test('닷츠 · 전용 키로 1시간 REST 조회를 쓰고 새 업무가 생기면 needs_attention으로 알린다', async (t) => {
   const f = setup(t);
   const { token } = await issue(f, 'dots');

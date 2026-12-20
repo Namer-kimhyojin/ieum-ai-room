@@ -345,18 +345,33 @@ async function automationAction(env, user, a) {
   return { ok: true, minutes: params.minutes };
 }
 // A dashboard read must never impersonate a role, acknowledge work or count as a poll.
+// 앱 연결(/mcp)과 PC 연결 도구로만 일하는 비서. 이음이 깨울 호출 주소나 알림 구독이 없다.
+const appRoles=['gemini','grok'];
 async function routeProbe(env,user,{role,route,send=false}) {
   const db=env.DB, owner=user.owner, now=stamp();
   ensure(roles.includes(role) && ['access','tracking'].includes(route) && typeof send==='boolean');
   if(route==='access'){
     ensure(!send);
     const a=(await connections(db,owner)).find(x=>x.role===role);
+    // 제미나이·그록: 앱 연결(/mcp OAuth) 또는 PC 연결 도구의 MCP 키 호출이 접속 증거다.
+    if(appRoles.includes(role)){
+      const app=a.app, ok=!!app && (!app.access_expired||app.refresh_available);
+      return {now,ready:ok||!!a.mcp_issued,at:Math.max(app?.last_tool_call||0,a.mcp_seen||0)||null,
+        renew:!!app?.access_expired && !!app.refresh_available};
+    }
     const auth=role==='duet'?a.oauth:a.muse_oauth_work;
     const at=role==='pickle'?a.last_seen:role==='dots'?
       Math.max(a.account_setup||0,a.account?.last_read||0,a.account?.last_submit||0):auth?.last_tool_call;
     const ready=role==='pickle'?a.connected:role==='dots'?true:
       !!auth?.authorized_at && (!auth.access_expired||auth.refresh_available);
     return {now,ready:!!ready,at:at||null,renew:!!auth?.access_expired && !!auth.refresh_available};
+  }
+  // 제미나이·그록에는 이음이 보낼 시험 신호가 없다: PC 연결 도구의 정기 조회나 앱 예약 작업의 조회를 기다린다.
+  if(appRoles.includes(role)){
+    ensure(!send,409,'이 비서에는 이음이 시험 신호를 보낼 수 없습니다. 다음 정기 조회를 기다리세요.');
+    const row=(await restOverview(db,owner)).find(r=>r.role===role);
+    const app=(await first(db,"SELECT max(at) at FROM ieum_checkin WHERE owner=? AND role=? AND kind='integrated' AND scheduled=1",owner,role))?.at;
+    return {now,ready:true,at:Math.max(row?.last_poll||0,app||0)||null};
   }
   // Dots: an active MCP Events subscription (or an explicit test send) keeps the event probe; otherwise REST poll.
   const dotsPush=role==='dots' && (send || (dotsEventsReady(env) && !!await first(db,`SELECT 1 FROM ieum_dots_subscription s

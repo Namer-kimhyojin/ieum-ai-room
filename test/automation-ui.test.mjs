@@ -611,6 +611,27 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.match(pickle, /피클이 매일 이음에 스스로 확인하러 오는지 봅니다/);
   });
 
+  test('자동 실행 테스트 · 제미나이는 시험 신호 대신 PC 연결 도구·앱 예약의 다음 조회를 기다린다', async () => {
+    const open = async (opts) => {
+      const f = await room(opts);
+      f.probe = { now: clock, ready: true, at: null };
+      await f.click('probe-tracking', { role: 'gemini' });
+      await f.settle();
+      return f.node('#route-probe').innerHTML;
+    };
+    // PC 없음 → Gemini 앱 예약 작업(매일). 듀엣의 ‘Claude Code 루틴’ 안내나 시험 신호 버튼이 나오면 안 된다.
+    let html = await open({ devices: [] });
+    assert.match(html, /<strong>Gemini 앱 연결 · 직접 요청 · 예약 작업\(선택\)<\/strong>/);
+    assert.match(html, /class="pr-status pr-wait"[\s\S]*?다음 하루 조회 대기/);
+    assert.doesNotMatch(html, /Claude Code 루틴|시험 신호 보내기|먼저 설정이 필요합니다/);
+    // PC 연결 도구가 제미나이를 조회 중 → 5분, 트레이 ‘지금 확인’ 안내.
+    html = await open({ devices: [{ device: hexId('d'), host: 'PC', version: '0.6.0', roles: ['gemini'], cli: { gemini: 'agy' }, paused: false, last_seen: clock - 60, country: 'KR', runs: [], pending: [] }] });
+    assert.match(html, /<strong>PC 연결 도구 · 5분<\/strong>/);
+    assert.match(html, /다음 5분 조회 대기/);
+    assert.match(html, /PC 트레이 아이콘에서 ‘지금 확인’/);
+    assert.doesNotMatch(html, /Claude Code 루틴|시험 신호 보내기/);
+  });
+
   test('자동 실행 테스트 창 · 상태 한 줄, 진행 막대, 3단계, 빨리 확인하는 방법을 보여 준다', async () => {
     const f = await room({ devices: [] });
     await f.click('probe-tracking', { role: 'dots' });
