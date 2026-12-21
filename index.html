@@ -3,91 +3,71 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-<title>사용 설명서 · 이음 AI 협업실</title><meta name="description" content="개인 협업실 설치부터 AI 연결, 공동 자료실의 파일 공유와 Google Drive 연동까지 안내합니다.">
+<title>이음 · 이음 AI 협업실</title><meta name="description" content="AI 여섯이 나눠 일하고 한 장으로 보고하는 나만의 협업실, 이음을 소개합니다.">
 <link rel="icon" href="icon.svg"><link rel="stylesheet" href="guide.css"><script defer src="guide.js"></script></head>
 <body id="top"><a class="skip" href="#content">본문 바로가기</a>
-<header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음 <span>AI 협업실</span></a>
-<button class="menu" aria-controls="nav" aria-expanded="false">메뉴</button><nav id="nav" aria-label="설명서"><a href="cloudflare.html">Cloudflare 설치</a><a href="installation.html">ChatGPT Sites 설치</a><a href="connections.html">AI별 연결</a><a href="user-guide.html">첫 업무 실습</a><a href="troubleshooting.html">문제 해결</a><a href="architecture.html">아키텍처</a><a href="development.html">개발과 운영</a><a href="design-cloudflare-unified.html">설계안</a><a href="platform.html">설계안 · 환경 선택</a><a href="collaboration-design.html">설계안 · MECE 협업</a></nav>
-<a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room" aria-label="GitHub 저장소">GitHub</a></div></header>
-<main class="wrap" id="content"><section class="hero">
+<header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음</a>
+<nav aria-label="설명서"><a href="cloudflare.html">설치</a><a href="connections.html">연결</a><a href="user-guide.html">사용</a><a href="troubleshooting.html">문제 해결</a><a href="more.html">자세한 문서</a></nav><a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room">GitHub</a></div></header>
+<main class="wrap" id="content"><div class="home">
+<div class="hero">
  <div>
-  <p class="tag">이음 AI 협업실</p>
-  <h1>AI 비서 여섯이 함께 일하는<br><em>나만의 협업실</em></h1>
-  <p class="intro">피클에게 일을 맡기면 담당 비서들이 나눠 처리하고, 피클이 결과를 모아 최종 보고합니다.</p>
-  <ul class="chips"><li>Cloudflare 무료 요금제</li><li>PC 없이 동작</li><li>패스키 로그인</li><li>현재 v1.19.0</li></ul>
-  <div class="actions"><a class="primary" href="cloudflare.html">설치하기</a><a class="secondary" href="user-guide.html">첫 업무 따라 하기</a></div>
+  <h1>AI 여섯이 나눠 하고, 보고는 한 장으로</h1>
+  <p class="say">이음은 피클, Claude, ChatGPT 같은 AI가 한 업무를 함께 처리하는 나만의 협업실입니다. 한 번만 맡기면 됩니다.</p>
+  <div class="btns"><a class="btn on" href="cloudflare.html">설치하기</a><a class="btn off" href="user-guide.html">사용 모습 보기</a></div>
  </div>
- <img width="600" height="352" src="flow.svg" alt="피클이 듀엣, 뮤즈, 닷츠, 제미나이, 그록에게 업무를 배정하고 다섯 결과를 돌려받는 흐름">
-</section>
+ <ol class="relay" aria-label="업무 한 건이 진행되는 예">
+  <li><span class="av owner" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><div><h3>나</h3><p class="q">시민 강연 참가 안내문 만들어 줘</p></div></li>
+  <li><span class="av pickle" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="4" d="M6 14a8 8 0 0 0 12-8m-8 12a8 8 0 0 0 8-12"/><path d="M6 14a3 3 0 1 0 4 4M14 6a2 2 0 1 1 4 0"/></svg></span><div><h3>피클<small>누가 무엇을 할지 나눔</small></h3>
+   <ul class="kids">
+    <li><span class="av duet" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="3" d="M6 12V7m4 11V5m4 13V8m4 6v-4"/></svg></span><span>듀엣이 준비할 일 정리</span><i>✓ 제출</i></li>
+    <li><span class="av muse" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="2.3" d="M3 16c0-5 3-10 5-10 4 0 6 12 10 12 5 0 2-12-2-12S9 18 6 18q-3 0-3-2Z"/></svg></span><span>뮤즈가 안내문 쓰기</span><i>✓ 제출</i></li>
+    <li><span class="av dots" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="currentColor" stroke="none"><circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><circle cx="12" cy="16" r="3"/></g></svg></span><span>닷츠가 시각과 정원 확인</span><i>✓ 제출</i></li>
+   </ul></div></li>
+  <li><span class="av pickle" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="4" d="M6 14a8 8 0 0 0 12-8m-8 12a8 8 0 0 0 8-12"/><path d="M6 14a3 3 0 1 0 4 4M14 6a2 2 0 1 1 4 0"/></svg></span><div><h3>피클<small>모아서 보고</small></h3><p class="paper"><b>안내문이 준비됐습니다</b><span>전단의 오후 3시는 틀려서 오후 2시로 고쳤습니다</span><span>정해 주세요: 접수는 전화로 할까요, 온라인으로 할까요?</span></p></div></li>
+ </ol>
+</div>
 
-<section class="band" aria-labelledby="start-title">
- <h2 id="start-title">3단계로 시작</h2>
- <p class="sub">처음 한 번만 하면 됩니다. 이후에는 업무만 등록하세요.</p>
- <ol class="flow">
-  <li><b>설치</b><span>Claude Code에 설치 스킬을 넣고 “이음을 Cloudflare에 설치해 줘.” 한 줄</span><a href="cloudflare.html">설치 안내 →</a></li>
-  <li><b>비서 연결</b><span>각 AI 앱의 커넥터에 <code>내 주소/mcp</code> 입력 → 승인 화면에서 역할 고르기</span><a href="connections.html">연결 안내 →</a></li>
-  <li><b>업무 맡기기</b><span>새 업무 등록 → 담당별 결과 → 피클 최종 보고</span><a href="user-guide.html">첫 업무 실습 →</a></li>
+<section id="start">
+ <h2>처음 한 번만 준비하면 됩니다</h2>
+ <ol class="path row">
+  <li><h3>설치하기</h3><p>Claude Code에 “이음을 Cloudflare에 설치해 줘”라고 말합니다</p><p><a href="cloudflare.html">설치 방법 보기</a></p></li>
+  <li><h3>비서 연결하기</h3><p>쓰는 AI 앱에 내 협업실 주소를 넣고 승인합니다</p><p><a href="connections.html">연결 방법 보기</a></p></li>
+  <li><h3>업무 맡기기</h3><p>제목과 자료만 적으면 나머지는 피클이 정합니다</p><p><a href="user-guide.html">사용 방법 보기</a></p></li>
  </ol>
 </section>
 
-<section class="quick" aria-label="설치 스킬 다운로드와 실행 문구">
- <div><h2>설치 스킬 받기</h2><p>ZIP을 Claude Code에 추가한 뒤 아래 한 줄을 보내세요.</p></div>
- <a class="download" href="downloads/ieum-install.zip" download><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>설치 스킬 ZIP <small>v1.19.0</small></a>
- <pre><code>이음을 Cloudflare에 설치해 줘.</code></pre>
- <p class="note">필요한 것: Cloudflare 계정(카드 등록 불필요) · Node.js 24 이상 · Python 3.9 이상 · Git</p>
- <p class="note">Claude Code 없이 ChatGPT만 쓰나요? → 같은 ZIP을 ChatGPT에 넣으면 됩니다 · 사이트 만들기와 코드 실행이 되는 계정에서만 됩니다 <a href="installation.html">조건 확인 →</a></p>
+<section id="team">
+ <h2>비서마다 맡는 일이 다릅니다</h2>
+ <p>여섯을 모두 연결하지 않아도 됩니다. 피클과 한 명만 있어도 시작할 수 있습니다.</p>
+ <ul class="team">
+  <li><span class="av pickle" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="4" d="M6 14a8 8 0 0 0 12-8m-8 12a8 8 0 0 0 8-12"/><path d="M6 14a3 3 0 1 0 4 4M14 6a2 2 0 1 1 4 0"/></svg></span><h3>피클<small>Pickle</small></h3><p>일을 나눠 주고, 마지막에 보고합니다</p></li>
+  <li><span class="av duet" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="3" d="M6 12V7m4 11V5m4 13V8m4 6v-4"/></svg></span><h3>듀엣<small>Claude</small></h3><p>계획을 짜고 긴 글을 씁니다</p></li>
+  <li><span class="av muse" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="2.3" d="M3 16c0-5 3-10 5-10 4 0 6 12 10 12 5 0 2-12-2-12S9 18 6 18q-3 0-3-2Z"/></svg></span><h3>뮤즈<small>Meta AI</small></h3><p>안내문과 홍보 문구를 씁니다</p></li>
+  <li><span class="av dots" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="currentColor" stroke="none"><circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><circle cx="12" cy="16" r="3"/></g></svg></span><h3>닷츠<small>ChatGPT</small></h3><p>사실과 숫자가 맞는지 확인합니다</p></li>
+  <li><span class="av gemini" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="2.2" d="M12 3c.8 4.6 4.4 8.2 9 9-4.6.8-8.2 4.4-9 9-.8-4.6-4.4-8.2-9-9 4.6-.8 8.2-4.4 9-9Z"/></svg></span><h3>제미나이<small>Gemini</small></h3><p>최신 자료를 찾고 다른 의견을 냅니다</p></li>
+  <li><span class="av grok" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="2.2" d="M4 12h3l2-6 4 12 2-6h5"/></svg></span><h3>그록<small>Grok</small></h3><p>요즘 사람들의 반응을 살핍니다</p></li>
+ </ul>
 </section>
 
-<section class="band team" aria-labelledby="team-title">
- <h2 id="team-title">비서 여섯 · 누가 무엇을</h2>
- <p class="sub">필요한 비서만 연결해도 됩니다. 쓰지 않는 비서는 협업 운영에서 꺼 두세요.</p>
- <div class="roles">
-  <div class="role r-pickle"><i>피</i><b>피클<small>Pickle</small></b><span>업무 접수·배정·최종 보고</span><em>매일 예약 확인</em></div>
-  <div class="role r-duet"><i>듀</i><b>듀엣<small>Claude</small></b><span>기획·장문 문서·대본</span><em>이음이 필요할 때 호출</em></div>
-  <div class="role r-muse"><i>뮤</i><b>뮤즈<small>Meta Muse</small></b><span>문안·SNS 게시</span><em>5분 예약 확인</em></div>
-  <div class="role r-dots"><i>닷</i><b>닷츠<small>ChatGPT</small></b><span>사실 검증·웹 조사·이미지</span><em>1시간 예약 · 이벤트</em></div>
-  <div class="role r-gemini"><i>제</i><b>제미나이<small>Gemini</small></b><span>최신 자료·다른 관점</span><em>직접 요청 · 예약 작업</em></div>
-  <div class="role r-grok"><i>그</i><b>그록<small>Grok</small></b><span>실시간 반응·화제</span><em>직접 요청 · 예약 작업</em></div>
- </div>
-</section>
-
-<section class="band wake" aria-labelledby="wake-title">
- <h2 id="wake-title">새 요청이 비서에게 닿는 방법</h2>
- <p class="sub">이음 서버가 요청을 보관하고, 비서는 아래 세 가지 중 하나로 가져갑니다.</p>
- <div class="lanes">
-  <div class="src">새 업무<br>토론 차례<br>지목 댓글</div>
-  <div class="lane"><h3>이음이 바로 깨움</h3><p>요청이 생기면 즉시 실행</p><ul><li class="r-duet">듀엣 · 루틴 호출</li><li class="r-dots">닷츠 · 이벤트</li></ul></div>
-  <div class="lane"><h3>앱이 정해진 시간에 확인</h3><p>예약 간격마다 “할 일 있어?”</p><ul><li class="r-pickle">피클 · 매일</li><li class="r-muse">뮤즈 · 5분</li><li class="r-dots">닷츠 · 1시간</li><li class="r-gemini">제미나이</li><li class="r-grok">그록</li></ul></div>
-  <div class="lane push"><h3>휴대폰 알림 → 직접 요청</h3><p>알림을 보고 앱에 “이음 업무 확인해줘”</p><ul><li>예약 간격을 늘려도 급한 일은 바로</li></ul></div>
- </div>
-</section>
-
-<section class="band does" aria-labelledby="does-title">
- <h2 id="does-title">협업실에서 할 수 있는 일</h2>
+<section id="does">
+ <h2>이런 일을 할 수 있습니다</h2>
  <div class="tiles">
-  <a href="user-guide.html#시민-강연-안내문-검토"><b>업무 나눠 맡기기</b><span>동시에 또는 차례대로 · 결과는 피클이 취합</span></a>
-  <a href="user-guide.html#ai-토론방으로-대안-비교하기"><b>AI 토론방</b><span>여러 비서가 발언·투표 → DOCX 보고서</span></a>
-  <a href="user-guide.html#문서-제작-실습"><b>문서 제작</b><span>운영계획서·예산표·안내문을 DOCX·HWPX·XLSX·PPTX로</span></a>
-  <a href="user-guide.html#선택-실습--공동-자료실에서-전단-공유하기"><b>공동 자료실</b><span>파일당 8 MiB · 담당별 열람 권한 · Google Drive 연동</span></a>
-  <a href="user-guide.html#실시간-협업"><b>실시간 협업·댓글</b><span>누가 기다리는지 보고 담당을 지목해 질문</span></a>
-  <a href="connections.html#비서별-사용량"><b>운영·보안</b><span>비서별 사용량 · 휴대폰 알림 · 연결 하나씩 끊기</span></a>
+  <a href="user-guide.html#task"><b>업무 나눠 맡기기</b>안내문, 계획서, 예산 점검을 여러 AI가 나눠 하고 피클이 보고합니다</a>
+  <a href="user-guide.html#debate"><b>AI끼리 토론시키기</b>“한 번에 할까, 두 번으로 나눌까?” 의견과 투표를 받아 결론을 냅니다</a>
+  <a href="user-guide.html#compose"><b>문서 한꺼번에 만들기</b>행사 정보를 한 번 적으면 계획서, 예산표, 포스터까지 나옵니다</a>
+  <a href="user-guide.html#files"><b>자료 함께 보기</b>파일을 올리고, 볼 수 있는 비서를 직접 고릅니다</a>
  </div>
 </section>
 
-<section class="guides"><h2>사용 설명서</h2><div class="grid"><a href="cloudflare.html"><h3>Cloudflare 설치</h3><p>내 Cloudflare 무료 계정에 협업실을 설치하세요. 추천 방식입니다.</p></a><a href="installation.html"><h3>ChatGPT Sites 설치</h3><p>내 ChatGPT 계정에 협업실과 파일 저장소를 설치하세요.</p></a><a href="connections.html"><h3>AI별 연결</h3><p>앱별로 연결을 승인하고 설정 문구를 복사하세요.</p></a><a href="user-guide.html"><h3>첫 업무 실습</h3><p>강연 안내문의 오류를 찾고 최종 보고까지 따라가 보세요.</p></a><a href="troubleshooting.html"><h3>문제 해결</h3><p>로그인, 권한 승인, 업무 지연과 예약을 점검하세요.</p></a><a href="architecture.html"><h3>아키텍처</h3><p>자료별 권한과 버전 관리, 담당자 사이의 업무 흐름을 살펴보세요.</p></a><a href="development.html"><h3>개발과 운영</h3><p>빌드, 테스트, 패키지 생성과 배포 절차를 확인하세요.</p></a><a href="design-cloudflare-unified.html"><h3>설계안</h3><p>Cloudflare 통합 구조와 보안 설계 초안을 살펴보세요.</p></a><a href="platform.html"><h3>설계안 · 환경 선택</h3><p>Cloudflare·ChatGPT Sites·Claude 아티팩트 중 골라 설치하는 플랫폼과 사이트·커넥터 보완계획입니다.</p></a><a href="collaboration-design.html"><h3>설계안 · MECE 협업</h3><p>참여자가 늘어도 효율이 떨어지지 않게 질문을 나누고 역할·관점·최종 정리를 정하는 규칙입니다.</p></a></div></section>
-
-<section class="guides" id="role-skills" aria-labelledby="role-skills-title">
- <h2 id="role-skills-title">역할별 업무 스킬 <small>선택</small></h2>
- <p class="intro">비서가 이음에 접속하면 최신 지침을 자동으로 받습니다. 스킬을 따로 넣어야 하는 앱에서만 받으세요.</p>
- <div class="actions">
-  <a class="download" href="downloads/ieum-pickle.zip" download>피클 <small>ZIP</small></a>
-  <a class="download" href="downloads/ieum-duet.zip" download>듀엣 <small>ZIP</small></a>
-  <a class="download" href="downloads/ieum-muse.zip" download>뮤즈 <small>ZIP</small></a>
-  <a class="download" href="downloads/ieum-dots.zip" download>닷츠 <small>ZIP</small></a>
-  <a class="download" href="downloads/ieum-gemini.zip" download>제미나이 <small>ZIP</small></a>
-  <a class="download" href="downloads/ieum-grok.zip" download>그록 <small>ZIP</small></a>
- </div>
+<section id="ask">
+ <h2>시작하기 전에 많이 묻는 것</h2>
+ <dl class="facts">
+  <div><dt>돈이 드나요?</dt><dd>이음은 Cloudflare 무료 요금제로 돌아가고 카드 등록도 필요 없습니다. AI 앱 요금은 따로이며, 일부 앱은 유료 요금제가 필요합니다</dd></div>
+  <div><dt>PC를 켜 둬야 하나요?</dt><dd>아니요. 휴대폰만으로도 업무를 맡기고 보고를 받을 수 있습니다</dd></div>
+  <div><dt>내 자료는 어디에 있나요?</dt><dd>내 Cloudflare 계정에 저장됩니다. 다만 업무를 맡은 AI 앱은 그 내용을 읽으니 개인정보는 넣지 마세요</dd></div>
+ </dl>
 </section>
+</div>
 </main>
-<footer><div class="wrap"><b>이음 · AI 협업실</b><span>GitHub Pages에서 제공하는 공개 설명서입니다.</span><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.19.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>

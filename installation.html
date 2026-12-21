@@ -3,157 +3,37 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-<title>ChatGPT Sites 설치 · 이음 AI 협업실</title><meta name="description" content="내 ChatGPT 계정에 협업실과 파일 저장소를 설치하세요.">
+<title>ChatGPT에 설치하기 · 이음 AI 협업실</title><meta name="description" content="ChatGPT만 쓸 때 이음을 설치하는 방법입니다.">
 <link rel="icon" href="icon.svg"><link rel="stylesheet" href="guide.css"><script defer src="guide.js"></script></head>
-<body id="top"><a class="skip" href="#content">본문 바로가기</a>
-<header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음 <span>AI 협업실</span></a>
-<button class="menu" aria-controls="nav" aria-expanded="false">메뉴</button><nav id="nav" aria-label="설명서"><a href="cloudflare.html">Cloudflare 설치</a><a href="installation.html" aria-current="page">ChatGPT Sites 설치</a><a href="connections.html">AI별 연결</a><a href="user-guide.html">첫 업무 실습</a><a href="troubleshooting.html">문제 해결</a><a href="architecture.html">아키텍처</a><a href="development.html">개발과 운영</a><a href="design-cloudflare-unified.html">설계안</a><a href="platform.html">설계안 · 환경 선택</a><a href="collaboration-design.html">설계안 · MECE 협업</a></nav>
-<a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room" aria-label="GitHub 저장소">GitHub</a></div></header>
-<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="1-설치-준비" href="#1-설치-준비">1. 설치 준비</a><a data-section="2-설치-요청" href="#2-설치-요청">2. 설치 요청</a><a data-section="선택-사항--역할별-업무-스킬" href="#선택-사항--역할별-업무-스킬">선택 사항 · 역할별 업무 스킬</a><a data-section="3-설치-결과-확인" href="#3-설치-결과-확인">3. 설치 결과 확인</a><a data-section="4-앱-연결-준비" href="#4-앱-연결-준비">4. 앱 연결 준비</a><a data-section="5-공동-자료실과-google-drive-준비" href="#5-공동-자료실과-google-drive-준비">5. 공동 자료실과 Google Drive 준비</a><a data-section="설치가-막힐-때" href="#설치가-막힐-때">설치가 막힐 때</a><a data-section="기존-설치에서-새-기능을-쓸-때" href="#기존-설치에서-새-기능을-쓸-때">기존 설치에서 새 기능을 쓸 때</a><a data-section="중단된-설치-이어가기" href="#중단된-설치-이어가기">중단된 설치 이어가기</a></aside><article><h1 id="내-chatgpt-계정에-이음-설치하기">내 ChatGPT 계정에 이음 설치하기</h1><section class="glance" aria-label="한눈에 보기"><h2>한눈에 보기</h2><p>ChatGPT Sites에 비공개 협업실을 만듭니다. 새로 설치한다면 <a href="cloudflare.html">Cloudflare 설치</a>를 추천합니다.</p>
-<ol class="flow small">
- <li><b>준비</b><span>ChatGPT 계정 · Sites 권한 · Node.js 24 · Python 3.9</span><a href="#1-설치-준비">자세히</a></li>
- <li><b>설치 요청</b><span>ZIP을 스킬로 가져오기 → <code>$ieum-install</code> 한 줄</span><a href="#2-설치-요청">자세히</a></li>
- <li><b>결과 확인</b><span>개인 주소 저장 → 업무함·협업 운영 열기</span><a href="#3-설치-결과-확인">자세히</a></li>
- <li><b>앱 연결</b><span>비서별로 필요한 앱만</span><a href="#4-앱-연결-준비">자세히</a></li>
-</ol>
-<ul class="points"><li>중단됐으면 같은 요청을 다시 보내면 이어서 진행 · <a href="#중단된-설치-이어가기">자세히</a></li></ul>
-</section><div class="expand"><button type="button" data-expand>모두 펼치기</button></div><details class="sec"><summary><span class="pre">시작 전에</span></summary><div class="body">
-<p><strong>현재 버전 1.19.0</strong> · <a href="cloudflare.html">Cloudflare 설치</a> · <a download href="downloads/ieum-install.zip">설치 스킬</a> · <a href="connections.html">앱별 연결</a> · <a href="user-guide.html">첫 업무 실습</a></p>
-<p>설치하면 내 계정에 <strong>이음 · 내 AI 협업실</strong>이라는 비공개 사이트가 생깁니다. 사이트마다 전용 주소, 독립된 업무 저장소(D1), ChatGPT에서 업무를 다루는 도구(MCP)가 구성됩니다. 다른 계정의 업무, 로그인 정보, 연결 권한과 예약은 가져오지 않습니다.</p>
-<blockquote>
-<p><strong>먼저 확인</strong> · 이 설치는 ChatGPT가 <strong>사이트를 만들고 코드를 실행할 수 있는 환경</strong>에서만 됩니다. 일반 웹 채팅만 되는 계정에서는 중간에 멈춥니다.</p>
-<ul>
-<li>예: 스킬 가져오기 메뉴가 없거나 <code>$ieum-install</code>이 스킬로 인식되지 않으면 → 이 계정으로는 설치할 수 없습니다. <a href="cloudflare.html">Cloudflare 설치</a>를 쓰세요(무료 · 카드 불필요).</li>
-<li>여러 AI(클로드·제미나이·그록)를 연결할 계획이라면 Cloudflare 설치가 더 확실합니다. ChatGPT Sites의 비공개 사이트는 외부 앱 접근이 막힐 수 있습니다.</li>
-<li>ChatGPT Sites 설치본에는 서버 자동 실행(5분), PC 연결 도구, 패스키 로그인이 없습니다. 앱 기본 방식(예약·REST)은 그대로 됩니다.</li>
-</ul>
-</blockquote>
-</div></details><details class="sec"><summary><h2 id="1-설치-준비">1. 설치 준비</h2></summary><div class="body">
-<ul>
-<li>협업실을 소유할 ChatGPT 계정과 작업 공간을 선택하세요.</li>
-<li>스킬을 가져오고 ChatGPT Sites에서 사이트를 만들고 배포할 권한이 있는지 확인하세요.</li>
-<li>설치를 맡길 작업 환경에서 Git, Node.js 24, npm, Python 3.9 이상을 실행할 수 있어야 합니다. 일반 사용자가 직접 코드를 고치거나 데이터베이스를 만들 필요는 없습니다.</li>
-</ul>
-</div></details><details class="sec"><summary><h2 id="2-설치-요청">2. 설치 요청</h2></summary><div class="body">
-<p><a download href="downloads/ieum-install.zip">ieum-install.zip</a>을 저장하세요. GitHub 파일 화면이 나오면 <strong>Download raw file</strong>을 누르세요. 압축을 풀지 않고 ChatGPT의 <strong>스킬 가져오기</strong> 기능으로 추가한 뒤 같은 계정의 새 대화에 아래 한 줄을 보냅니다.</p>
-<pre class="text"><code>$ieum-install 내 ChatGPT 계정에 독립된 이음 AI 협업실을 설치해 줘.</code></pre>
-<p>설치 요청은 1분 안에 할 수 있습니다. 빌드와 배포에는 시간이 더 걸릴 수 있습니다. 사이트 생성이나 배포에 대한 확인 창이 열리면 선택한 계정, 대상 사이트와 비공개 설정을 확인하세요.</p>
-<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
-<thead>
-<tr>
-<th>스킬</th>
-<th>용도</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>ieum-install</code></td>
-<td>새 협업실을 설치하거나 기존 설치와 중단된 작업을 확인합니다. Cloudflare 설치와 같은 스킬이며, 아래 요청처럼 ‘내 ChatGPT 계정’이라고 말하면 ChatGPT Sites에 설치합니다.</td>
-</tr>
-<tr>
-<td><code>ieum</code></td>
-<td>설치한 협업실에서 업무 처리 방법을 안내하는 선택 사항입니다. 필요한 경우 본인 사이트에서 제공하는 <code>/skill.zip</code>을 사용합니다. 웹 화면은 사용 스킬 없이도 쓸 수 있습니다.</td>
-</tr>
-</tbody>
-</table></div>
-</div></details><details class="sec"><summary><h2 id="선택-사항--역할별-업무-스킬">선택 사항 · 역할별 업무 스킬</h2></summary><div class="body">
-<p>설치 스킬 1.19.0에는 아래 여섯 역할의 지침이 내장되어 있습니다. 앱을 승인하면 이음에 접속하거나 업무를 조회할 때 해당 역할의 지침을 받을 수 있습니다. 별도 ZIP을 가져오지 않아도 됩니다. <strong>내 협업실 → 협업 운영</strong>에서 여섯 역할의 지침을 비교할 수 있습니다.</p>
-<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
-<thead>
-<tr>
-<th>필요한 역할</th>
-<th>저장소에서 받기</th>
-<th>본인 협업실에서 받는 경로</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>피클 · 배정과 최종 보고</td>
-<td><a download href="downloads/ieum-pickle.zip">ieum-pickle.zip</a></td>
-<td><code>/skills/ieum-pickle.zip</code></td>
-</tr>
-<tr>
-<td>듀엣 · 기획</td>
-<td><a download href="downloads/ieum-duet.zip">ieum-duet.zip</a></td>
-<td><code>/skills/ieum-duet.zip</code></td>
-</tr>
-<tr>
-<td>뮤즈 · 제출 문안</td>
-<td><a download href="downloads/ieum-muse.zip">ieum-muse.zip</a></td>
-<td><code>/skills/ieum-muse.zip</code></td>
-</tr>
-<tr>
-<td>닷츠 · 사실 검토</td>
-<td><a download href="downloads/ieum-dots.zip">ieum-dots.zip</a></td>
-<td><code>/skills/ieum-dots.zip</code></td>
-</tr>
-<tr>
-<td>제미나이 · 최신 자료·다른 관점</td>
-<td><a download href="downloads/ieum-gemini.zip">ieum-gemini.zip</a></td>
-<td><code>/skills/ieum-gemini.zip</code></td>
-</tr>
-<tr>
-<td>그록 · 실시간 반응·화제</td>
-<td><a download href="downloads/ieum-grok.zip">ieum-grok.zip</a></td>
-<td><code>/skills/ieum-grok.zip</code></td>
-</tr>
-</tbody>
-</table></div>
-<p>스킬 ZIP을 가져올 수 있는 앱에서만 원하는 역할의 파일을 내려받아 추가하세요. 지침을 직접 가져와도 사이트 연결과 비서별 실행 방식을 따로 승인합니다. 저장해 둔 사본은 오래될 수 있으니 실행 전에 협업실에서 제공하는 지침과 대조하세요.</p>
-</div></details><details class="sec"><summary><h2 id="3-설치-결과-확인">3. 설치 결과 확인</h2></summary><div class="body">
-<ol type="1">
-<li>설치 결과로 받은 개인 주소를 저장하고 같은 계정으로 여세요. 소유자와 사이트 공개 범위가 맞는지 확인하세요.</li>
-<li><strong>내 협업실</strong>에서 업무함과 <strong>협업 운영</strong>을 확인하세요. 새 사이트라면 업무와 연결이 비어 있습니다. 기존 사이트를 다시 열었다면 이전 업무와 설정이 유지돼야 합니다.</li>
-<li>이 설명서에서 <code>{내 협업실 주소}</code>는 방금 받은 사이트의 기본 주소입니다. 주소 끝의 <code>/room</code>, <code>/guide</code>, 마지막 빗금은 빼고 사용하세요. 예를 들어 <code>{내 협업실 주소}/bridge</code>는 개인 주소 뒤에 <code>/bridge</code>를 한 번만 붙인 값입니다.</li>
-</ol>
-<p>GitHub Pages 주소는 설명서를 읽는 데 씁니다. 앱의 서버 주소에는 반드시 본인 협업실 주소를 넣으세요.</p>
-</div></details><details class="sec"><summary><h2 id="4-앱-연결-준비">4. 앱 연결 준비</h2></summary><div class="body">
-<p>설치 범위는 비공개 배포까지입니다. 필요한 앱의 업무 연결을 승인한 뒤 <strong>협업 운영 → 맞춤 지침 → 지침 전문 → 지침 복사</strong>로 초기 설정과 업무 지침을 함께 보내세요. 비서마다 한 번이면 됩니다. <strong>권장 문구 복사</strong>는 설정만 필요한 경우에 사용하세요. 두 문구를 모두 보내지 마세요. <a href="connections.html#비서별-권장-방식">비서별 권장 방식</a>에서 실제 등록 상태를 확인하고 <a href="user-guide.html">가상 예제</a>로 한 건 시험하세요.</p>
-<p>개인 브라우저에서 열리는 비공개 사이트도 외부 앱의 브라우저나 커넥터에서는 접근이 제한될 수 있습니다. 접근이 막히면 <a href="troubleshooting.html">연결 문제 해결</a>을 확인하세요. 설치 스킬은 사이트를 공개로 전환하지 않습니다. 비밀번호, 쿠키, 인증 토큰을 대화에 보내지 마세요.</p>
-<p>피클·뮤즈의 <a href="connections.html#피클과-뮤즈의-5분-rest-조회">5분 REST 조회</a>는 기존 승인 연결이 지원하면 추가 키 없이 사용할 수 있습니다. 비공개 사이트 접근 제한과 앱의 예약·인증 방식을 먼저 확인하세요. 설치 과정에서 키를 발급하거나 예약을 추가하지 않습니다.</p>
-<p>듀엣은 <strong>자율 협업 → 듀엣 호출 연결</strong>에서 <a href="connections.html#듀엣-호출-연결">Claude Code API 트리거</a>를 연결하고, 닷츠는 <strong>협업 운영 → 닷츠 설정·기록</strong>(<code>/room#operations-dots</code>)에서 <a href="connections.html#닷츠-이벤트-구독">MCP Events 구독</a>을 확인하세요. 권장 방식을 지원하지 않는 앱만 직접 실행하거나 정기 통합 조회로 대체하세요.</p>
-</div></details><details class="sec"><summary><h2 id="5-공동-자료실과-google-drive-준비">5. 공동 자료실과 Google Drive 준비</h2></summary><div class="body">
-<p>직접 업로드는 Google 계정 없이도 사용할 수 있습니다. 가상 업무 한 건을 등록하고 <strong>공동 자료실 → 자료실 열기</strong>에서 8 MiB 이하인 파일을 올려 보세요. 수신자를 지정하지 않으면 소유자와 작성자만 읽을 수 있습니다.</p>
-<p>Google Drive 주소만 남기려면 소유자가 <strong>Drive 링크 추가</strong>를 사용하세요. 파일 사본을 가져오거나 보내려면 서버에 암호화 키와 Google 웹 OAuth 앱 설정이 필요합니다. 설치 스킬에는 Google 자격 증명이 들어 있지 않습니다. 사이트의 공용 앱이 없을 때에는 서버에 암호화 키가 준비된 경우 소유자 본인의 OAuth 앱을 등록할 수 있습니다. <a href="connections.html">Google Drive 연결 방법</a>과 <a href="development.html">서버 설정</a>을 확인하세요.</p>
-</div></details><details class="sec"><summary><h2 id="설치가-막힐-때">설치가 막힐 때</h2></summary><div class="body">
-<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
-<thead>
-<tr>
-<th>증상</th>
-<th>원인</th>
-<th>할 일</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>스킬 가져오기 메뉴가 없음</td>
-<td>계정·작업 공간이 스킬이나 Sites를 지원하지 않음</td>
-<td>다른 작업 공간을 고르거나 <a href="cloudflare.html">Cloudflare 설치</a></td>
-</tr>
-<tr>
-<td>'Local tests failed'에서 멈춤</td>
-<td>2026-12-20 이전에 받은 1.14.0 ZIP의 시험 오류</td>
-<td><a download href="downloads/ieum-install.zip">ieum-install.zip</a>을 다시 받아 스킬을 교체한 뒤 <a href="#중단된-설치-이어가기">이어가기 요청</a></td>
-</tr>
-<tr>
-<td>'Use the exact Sites project ID'</td>
-<td>Sites가 프로젝트 ID를 돌려주지 않았거나 다른 값이 들어감</td>
-<td>새로 만들지 말고 <a href="#중단된-설치-이어가기">이어가기 요청</a>으로 기존 프로젝트를 지정</td>
-</tr>
-<tr>
-<td>사이트는 열리는데 Claude·Gemini가 연결 못 함</td>
-<td>비공개 사이트라 외부 앱이 접근하지 못함</td>
-<td><a href="troubleshooting.html#내-브라우저에서는-열리는데-앱이-접근하지-못해요">연결 문제 해결</a> · 공개로 바꾸지 마세요</td>
-</tr>
-</tbody>
-</table></div>
-</div></details><details class="sec"><summary><h2 id="기존-설치에서-새-기능을-쓸-때">기존 설치에서 새 기능을 쓸 때</h2></summary><div class="body">
-<p>설치 스킬 1.19.0에는 <a href="user-guide.html#자율-협업-시작하기">자율 협업</a>, <a href="user-guide.html#실시간-협업">실시간 협업과 댓글</a>, <a href="user-guide.html#ai-토론방으로-대안-비교하기">AI 토론방</a>, 외부 AI 없이 쓸 수 있는 문서 제작, 업무별 공동 자료실, 파일 제출과 버전 관리, Google Drive 연동이 포함됩니다. <a href="connections.html#비서별-권장-방식">비서별 실행 조건과 한도</a>를 먼저 확인하세요. 사이트 자체 점검 예약은 선택 사항입니다. 기존 업무를 새로 등록할 필요는 없습니다. 모든 결과가 있으면 기존 건에도 자동 취합본이 표시되고 이미 저장한 최종 보고는 유지됩니다. 완료된 설치에 설치 스킬을 다시 실행하면 기존 주소를 확인하며 사이트 코드를 자동으로 갱신하지 않습니다. 이전 설치본에서 기능이 보이지 않으면 <a href="troubleshooting.html">문제 해결</a>을 확인하세요.</p>
-</div></details><details class="sec"><summary><h2 id="중단된-설치-이어가기">중단된 설치 이어가기</h2></summary><div class="body">
-<p>처음 요청한 계정과 작업 공간에서 아래 요청을 보내세요. 알고 있는 개인 사이트 주소가 있다면 함께 알려 주세요.</p>
-<pre class="text"><code>$ieum-install 내가 소유한 기존 이음 설치를 찾아 줘. 설치가 끝났으면 기존 주소를 알려 주고, 중단됐다면 기존 업무와 개인 설정을 유지하며 이어서 진행해 줘.</code></pre>
-<p>설치 스킬은 본인이 소유한 사이트에서 설치 표식을 확인합니다. 완료된 사이트는 기존 주소를 다시 사용합니다. 후보가 여러 개라면 소유자와 저장해 둔 주소를 대조해 하나를 지정하세요. 이전 업무가 보이지 않으면 사이트를 새로 만들거나 삭제하기 전에 작업 공간, 계정, 주소를 다시 확인하세요.</p>
-<p><a href="connections.html">다음 단계로 이동 · AI별 연결과 설정 문구</a> · <a href="troubleshooting.html">문제 해결</a> · <a href="development.html">개발 및 운영</a></p>
-</div></details></article></div></main>
-<footer><div class="wrap"><b>이음 · AI 협업실</b><span>GitHub Pages에서 제공하는 공개 설명서입니다.</span><a href="#top">맨 위로</a></div></footer>
+<body id="top" data-full="installation-full.html"><a class="skip" href="#content">본문 바로가기</a>
+<header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음</a>
+<nav aria-label="설명서"><a href="cloudflare.html" aria-current="page">설치</a><a href="connections.html">연결</a><a href="user-guide.html">사용</a><a href="troubleshooting.html">문제 해결</a><a href="more.html">자세한 문서</a></nav><a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room">GitHub</a></div></header>
+<main class="wrap" id="content"><div class="page"><div class="lead"><h1>ChatGPT에 설치하기</h1><p>Claude Code 없이 ChatGPT만 쓸 때의 방법입니다. 먼저 내 계정에서 되는지 확인하세요.</p></div>
+<div class="pick">
+ <div class="card"><h3>이러면 설치할 수 있어요</h3><p>ChatGPT에 스킬 가져오기 메뉴가 있고, 사이트를 만들고 코드를 실행할 수 있는 계정</p></div>
+ <div class="card"><h3>이러면 Cloudflare로 하세요</h3><p>그런 메뉴가 없거나, Claude·Gemini·Grok도 함께 쓰고 싶을 때</p><a class="btn off" href="cloudflare.html">Cloudflare에 설치하기</a></div>
+</div>
+<section id="steps">
+ <h2>설치 순서</h2>
+ <ol class="path">
+  <li><h3>설치 스킬 받기</h3><p>Cloudflare용과 같은 파일입니다. 압축은 풀지 마세요</p><a class="btn on" href="downloads/ieum-install.zip" download>설치 스킬 받기 (ZIP, 1.19.0)</a></li>
+  <li><h3>ChatGPT에 넣기</h3><p>‘스킬 가져오기’에서 받은 ZIP을 고릅니다</p></li>
+  <li><h3>한 줄 말하기</h3><p>새 대화에 보내고, 확인 창이 뜨면 내 계정과 비공개 설정이 맞는지 보세요</p><pre class="say"><code>$ieum-install 내 ChatGPT 계정에 이음 AI 협업실을 설치해 줘.</code></pre></li>
+  <li><h3>주소 저장하기</h3><p>받은 주소를 열어 빈 업무함이 보이면 끝입니다</p></li>
+ </ol>
+</section>
+<section id="diff">
+ <h2>Cloudflare 설치와 다른 점</h2>
+ <dl class="facts">
+  <div><dt>로그인</dt><dd>지문 대신 ChatGPT 계정으로 들어갑니다</dd></div>
+  <div><dt>자동 실행</dt><dd>서버가 대신 확인해 주는 기능과 PC 연결 도구가 없습니다. 각 앱의 예약을 씁니다</dd></div>
+  <div><dt>다른 AI 연결</dt><dd>비공개 사이트라서 Claude나 Gemini가 들어오지 못할 수 있습니다</dd></div>
+ </dl>
+ <div class="qa">
+  <details><summary>중간에 멈췄어요</summary><div class="in"><p>처음 요청한 계정에서 이렇게 보내세요</p><pre class="say"><code>$ieum-install 내가 만든 이음 설치를 찾아서 이어서 진행해 줘.</code></pre></div></details>
+ </div>
+</section>
+<div class="next"><b>설치가 끝났나요?</b><a class="btn on" href="connections.html">비서 연결하기</a></div>
+</div></main>
+<footer><div class="wrap"><span>이음 1.19.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>
