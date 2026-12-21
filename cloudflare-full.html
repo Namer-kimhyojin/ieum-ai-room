@@ -124,7 +124,7 @@
 <li>지문이나 PIN이 없는 PC에서는 <strong>휴대폰 QR로 로그인</strong>을 누르세요.<br>휴대폰에 이음 패스키가 있어야 하고, PC와 휴대폰 모두 블루투스와 인터넷이 켜져 있어야 합니다.</li>
 <li>휴대폰에서 바로 쓸 때는 QR이 필요 없습니다.<br>PC에서 <strong>휴대폰 QR로 등록</strong>을 한 번 해 두면, 휴대폰으로 주소를 열고 지문이나 얼굴로 바로 로그인합니다.<br>자주 쓰면 브라우저 메뉴에서 <strong>홈 화면에 추가</strong>하세요.</li>
 <li>기기를 바꿔도 업무와 파일은 그대로입니다.</li>
-<li>기기를 잃어버렸다면 오른쪽 위 관리자 메뉴의 <strong>보안</strong>에서 그 기기의 로그인을 끊으세요.</li>
+<li>기기를 잃어버렸다면 <strong>협업 운영 → 보안</strong>에서 그 기기의 로그인을 끊으세요.</li>
 </ul>
 <h2 id="새-버전으로-바꾸기">새 버전으로 바꾸기</h2>
 <p>새 버전이 나오면 협업실 맨 위에 알림이 뜹니다.<br><strong>업데이트 문구 복사</strong>를 눌러 설치할 때 쓴 AI에게 붙여 넣으면 됩니다.<br>알림을 기다리지 않고 이렇게 말해도 됩니다.</p>
@@ -159,7 +159,7 @@
 <h2 id="명령어로-직접-설치하기">명령어로 직접 설치하기</h2>
 <p>AI 앱 없이 설치할 때만 필요합니다.<br>Windows PowerShell 기준입니다.</p>
 <p><strong>1. 받아서 로그인하기</strong></p>
-<pre class="powershell"><code>git clone --branch v1.23.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+<pre class="powershell"><code>git clone --branch v1.24.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 $env:PYTHONUTF8=&quot;1&quot;
 npm ci
@@ -178,5 +178,5 @@ $env:IEUM_ORIGIN=&quot;https://ieum.내계정.workers.dev&quot;; npx wrangler de
 <pre class="powershell"><code>node scripts/setup-code.mjs</code></pre>
 <p><code>https://ieum.내계정.workers.dev/room</code>을 열고 <code>ieum-setup-code.txt</code>의 코드를 넣으면 등록 화면이 나옵니다.</p>
 </article></div></main>
-<footer><div class="wrap"><span>이음 1.23.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.24.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>
