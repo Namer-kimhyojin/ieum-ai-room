@@ -419,6 +419,9 @@ impl RoleWorker {
             Ok(None) => {}
             Err(e) => self.log(&format!("MCP 키 읽기 실패: {e} · 키 없이 실행")),
         }
+        if let Some(cli) = eng.cli {
+            env_set.extend(cli.run_env().iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        }
         Ok(ChildSpec {
             program,
             args,
@@ -439,14 +442,14 @@ impl RoleWorker {
         let target = work.describe();
         // 대신 실행하는 CLI가 이 역할 MCP 서버를 쓰게 준비 (키는 환경 변수 참조만)
         let mut eng = eng.clone();
-        // Antigravity는 원래 명령이어도 권한 파일·실행 폴더 MCP 등록이 필요
-        if let Some(cli) = eng.cli.filter(|c| !eng.primary || *c == Cli::Antigravity) {
+        // Antigravity·Grok·Muse는 원래 명령이어도 실행 때마다 MCP 등록을 확인
+        if let Some(cli) = eng.cli.filter(|c| !eng.primary || c.registers_at_run()) {
             let config_dir = self.env.work_root.parent().map(|p| p.to_path_buf()).unwrap_or_default();
             match engine::prepare(cli, role, &self.env.origin, &config_dir, &eng.command) {
                 Ok((command, added)) => {
                     eng.command = command;
                     if added {
-                        self.log(&format!("대신 실행 준비 · {} {} 연결함", cli.name(), cli.mcp_server_name(role)));
+                        self.log(&format!("실행 준비 · {} {} 연결함", cli.name(), cli.mcp_server_name(role)));
                     }
                 }
                 Err(e) => {

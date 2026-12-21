@@ -222,7 +222,108 @@ pub fn remove_hint(cli: Cli, role: Role) -> String {
         Cli::Claude => format!("claude mcp remove {n} -s user"),
         Cli::Gemini => format!("gemini mcp remove {n} -s user"),
         Cli::Antigravity => format!("실행 폴더의 .agents/mcp_config.json에서 {n} 항목 삭제"),
+        Cli::Grok => format!("grok mcp remove {n}"),
+        Cli::Muse => format!("{}의 mcp_servers에서 {n} 항목 삭제", muse_settings_path().display()),
     }
+}
+
+/// Grok Build 설정 폴더 (GROK_HOME, 기본 ~/.grok)
+pub fn grok_home() -> PathBuf {
+    match std::env::var_os("GROK_HOME") {
+        Some(d) if !d.is_empty() => PathBuf::from(d),
+        _ => home_dir().join(".grok"),
+    }
+}
+
+pub fn grok_config_path() -> PathBuf {
+    grok_home().join("config.toml")
+}
+
+/// Muse Code 설정 파일 ($XDG_CONFIG_HOME/muse/settings.json, 기본 ~/.config/muse/settings.json)
+pub fn muse_settings_path() -> PathBuf {
+    let base = match std::env::var_os("XDG_CONFIG_HOME") {
+        Some(d) if !d.is_empty() => PathBuf::from(d),
+        _ => home_dir().join(".config"),
+    };
+    base.join("muse").join("settings.json")
+}
+
+/// 등록 상태 → 새로 써야 하면 true, 다른 주소를 가리키면 Err
+fn needs_write(e: Entry, name: &str) -> Result<bool, String> {
+    match e {
+        Entry::Missing | Entry::Broken(_) => Ok(true),
+        Entry::Conflict(u) => Err(format!("{name}가 다른 주소({u})를 가리킴")),
+        _ => Ok(false),
+    }
+}
+
+/// Grok 설정(config.toml)의 [mcp_servers.ieum-<역할>]을 맞춘다. 바뀌면 Some(새 내용).
+/// 키는 `${IEUM_<역할>_MCP_KEY}` 참조만 (Grok이 실행할 때 펼침). 다른 설정·주석은 그대로 둔다.
+pub fn grok_upsert(text: &str, role: Role, origin: &str) -> Result<Option<String>, String> {
+    let name = Cli::Grok.mcp_server_name(role);
+    let bad = |e: String| format!("Grok 설정 형식 오류: {e}");
+    let current: toml::Value = toml::from_str(text).map_err(|e| bad(e.message().to_string()))?;
+    let entry = match current.get("mcp_servers").and_then(|m| m.get(&name)) {
+        None => Entry::Missing,
+        Some(s) => {
+            let s = serde_json::to_value(s).map_err(|e| bad(e.to_string()))?;
+            match by_url(s.get("url").and_then(Value::as_str).or(Some("")), origin) {
+                Some(e) => e,
+                None if s.get("bearer_token_env_var").and_then(Value::as_str) == Some(mcp_env_var(role).as_str()) => Entry::EnvRef,
+                None => by_auth_header(auth_of(s.get("headers")).as_deref(), role),
+            }
+        }
+    };
+    if !needs_write(entry, &format!("grok {name}"))? {
+        return Ok(None);
+    }
+    let mut doc = text.parse::<toml_edit::DocumentMut>().map_err(|e| bad(e.to_string()))?;
+    let servers = doc
+        .entry("mcp_servers")
+        .or_insert_with(|| {
+            let mut t = toml_edit::Table::new();
+            t.set_implicit(true);
+            toml_edit::Item::Table(t)
+        })
+        .as_table_like_mut()
+        .ok_or_else(|| bad("mcp_servers가 표가 아닙니다".into()))?;
+    let mut headers = toml_edit::InlineTable::new();
+    headers.insert("Authorization", auth_header_ref(role).into());
+    let mut t = toml_edit::Table::new();
+    t.insert("url", toml_edit::value(bridge_url(origin)));
+    t.insert("headers", toml_edit::value(headers));
+    servers.insert(&name, toml_edit::Item::Table(t));
+    Ok(Some(doc.to_string()))
+}
+
+/// Muse 설정(settings.json)의 mcp_servers에 ieum-<역할>을 맞춘다. 바뀌었으면 true.
+/// mode=optional: 사람이 직접 연 Muse Code(역할 키 없음)는 이 서버만 건너뛰고 정상으로 시작한다.
+pub fn muse_upsert(settings: &mut Value, role: Role, origin: &str) -> Result<bool, String> {
+    let name = Cli::Muse.mcp_server_name(role);
+    let entry = match settings.get("mcp_servers").and_then(|m| m.get(&name)) {
+        None => Entry::Missing,
+        Some(s) => by_url(s.get("url").and_then(Value::as_str).or(Some("")), origin)
+            .unwrap_or_else(|| by_auth_header(auth_of(s.get("headers")).as_deref(), role)),
+    };
+    if !needs_write(entry, &format!("muse {name}"))? {
+        return Ok(false);
+    }
+    let root = settings.as_object_mut().ok_or("Muse 설정 최상위가 객체가 아닙니다")?;
+    root.entry("schema_version").or_insert(json!(1));
+    root.entry("mcp_servers")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or("Muse 설정의 mcp_servers가 객체가 아닙니다")?
+        .insert(
+            name,
+            json!({
+                "transport": "streamable_http",
+                "url": bridge_url(origin),
+                "headers": { "Authorization": auth_header_ref(role) },
+                "mode": "optional",
+            }),
+        );
+    Ok(true)
 }
 
 /// Gemini 설정에 ieum-<역할> 항목을 넣거나(없을 때) 인증을 고친다(깨졌을 때).
@@ -365,6 +466,32 @@ pub fn scrub_gemini_value(v: &mut Value, injected: &[(Role, &str)]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grok_and_muse_registration_keeps_other_settings_and_no_key() {
+        let before = "# 내 설정\n[cli]\nauto_update = true\n\n[mcp_servers.mine]\nurl = \"https://x.dev/mcp\"\n";
+        let new = grok_upsert(before, Role::Grok, "https://room.example/").unwrap().unwrap();
+        assert!(new.starts_with(before), "다른 설정·주석 유지: {new}");
+        let v: toml::Value = toml::from_str(&new).unwrap();
+        assert_eq!(v["mcp_servers"]["ieum-grok"]["url"].as_str(), Some("https://room.example/bridge"));
+        assert_eq!(v["mcp_servers"]["ieum-grok"]["headers"]["Authorization"].as_str(), Some("Bearer ${IEUM_GROK_MCP_KEY}"));
+        assert_eq!(grok_upsert(&new, Role::Grok, "https://room.example").unwrap(), None, "같으면 다시 쓰지 않음");
+        assert!(grok_upsert("", Role::Grok, "https://room.example").unwrap().unwrap().contains("[mcp_servers.ieum-grok]"));
+        // 다른 주소·깨진 파일은 덮어쓰지 않음
+        assert!(grok_upsert(&new, Role::Grok, "https://other.example").is_err());
+        assert!(grok_upsert("[cli", Role::Grok, "https://room.example").is_err());
+
+        let mut m = json!({ "schema_version": 1, "telemetry": { "enabled": false } });
+        assert!(muse_upsert(&mut m, Role::Muse, "https://room.example").unwrap());
+        assert!(!muse_upsert(&mut m, Role::Muse, "https://room.example/").unwrap());
+        assert_eq!(m["telemetry"]["enabled"], false);
+        assert_eq!(m["mcp_servers"]["ieum-muse"]["url"], "https://room.example/bridge");
+        assert_eq!(m["mcp_servers"]["ieum-muse"]["headers"]["Authorization"], "Bearer ${IEUM_MUSE_MCP_KEY}");
+        assert!(muse_upsert(&mut m, Role::Muse, "https://other.example").is_err());
+        let mut empty = json!({});
+        muse_upsert(&mut empty, Role::Muse, "https://room.example").unwrap();
+        assert_eq!(empty["schema_version"], 1, "Muse는 schema_version이 있어야 읽음");
+    }
 
     const O: &str = "https://ieum.example.dev";
 

@@ -207,13 +207,14 @@ fn no_login(_: &Path, _: &[String]) -> Result<bool, String> {
     Err("시험: 로그인 창 없음".into())
 }
 
-fn no_env(_: &str) -> bool {
-    false
+/// 시험 PC에는 Gemini API 키가 있다고 본다 (Gemini CLI 로그인됨)
+fn with_gemini_key(name: &str) -> bool {
+    name == "GEMINI_API_KEY"
 }
 
 /// 시험용 설치 훅: 출력 수집, 프로세스 PATH 그대로, 로그인 창 없음
 fn test_hooks(node_dirs: Vec<PathBuf>) -> InstallHooks<'static> {
-    InstallHooks { live: false, progress: None, node_dirs, open_login: &no_login, has_env: &no_env }
+    InstallHooks { live: false, progress: None, node_dirs, open_login: &no_login, has_env: &with_gemini_key }
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -324,6 +325,7 @@ fn run_with(
         origin: Some(server.origin.clone()),
         roles: None,
         yes: true,
+        open_login: false,
         skip_autostart: false,
         cli,
     };
@@ -505,6 +507,7 @@ fn wizard_fails_clearly_without_any_cli() {
         origin: Some(server.origin.clone()),
         roles: Some(vec![Role::Dots]),
         yes: true,
+        open_login: false,
         skip_autostart: true,
         cli: BTreeMap::new(),
     };
@@ -550,6 +553,7 @@ fn wizard_rejects_http_origin() {
         origin: Some("http://ieum.example.dev".into()),
         roles: None,
         yes: true,
+        open_login: false,
         skip_autostart: true,
         cli: BTreeMap::new(),
     };
@@ -632,6 +636,7 @@ fn run_one(dir: &Path, path_dirs: Vec<PathBuf>, server: &Server, store: &MemoryS
         origin: Some(server.origin.clone()),
         roles: Some(vec![Role::Dots]),
         yes,
+        open_login: false,
         skip_autostart: true,
         cli: BTreeMap::new(),
     };
@@ -742,6 +747,55 @@ fn wizard_cli_override() {
     assert!(ok, "{out}");
     let c = parse_config(&std::fs::read_to_string(&f.cfg).unwrap()).unwrap();
     assert_eq!(c.roles[&Role::Muse].command[0], "gemini");
+}
+
+/// 이음과 연결돼도 AI 도구 인증이 안 됐으면 '완료'가 아니다. 창 화면은 로그인 창을 먼저 연다
+#[test]
+fn wizard_is_not_done_until_the_tool_is_logged_in() {
+    fresh_env_vars();
+    let server = Server::start();
+    let f = fixture(&server);
+    let store = MemoryStore::new();
+    let ev = RefCell::new(Vec::new());
+    let push = |e: SetupEvent| ev.borrow_mut().push(e);
+    let opened = RefCell::new(0);
+    let give_up = |_: &Path, _: &[String]| -> Result<bool, String> {
+        *opened.borrow_mut() += 1;
+        Ok(false)
+    };
+    let env = SetupEnv {
+        secrets: &store,
+        path_dirs: vec![f.bin.clone()],
+        pathext: ".COM;.EXE;.BAT;.CMD".into(),
+        claude_json: f.claude_json.clone(),
+        gemini_settings: f.gemini.clone(),
+        host: "TEST-PC".into(),
+        open_url: &|_| {},
+        autostart: &|| Ok(String::new()),
+        start_tray: &|| Ok(String::new()),
+        pair_wait: Some(Duration::from_secs(30)),
+        install: InstallHooks { live: false, progress: None, node_dirs: vec![], open_login: &give_up, has_env: &|_| false },
+        events: &push,
+        cancelled: &|| false,
+    };
+    let opts = SetupOptions {
+        config_path: f.cfg.clone(),
+        origin: Some(server.origin.clone()),
+        roles: Some(vec![Role::Gemini]),
+        yes: true,
+        open_login: true,
+        skip_autostart: true,
+        cli: BTreeMap::from([(Role::Gemini, Cli::Gemini)]),
+    };
+    let (mut out, mut input) = (Vec::new(), std::io::empty());
+    let rep = run_setup(&opts, &env, &mut Io { out: &mut out, input: &mut input }).unwrap();
+    assert_eq!(*opened.borrow(), 1);
+    assert!(!rep.ok(), "{}", String::from_utf8_lossy(&out));
+    assert!(rep.roles[0].check.contains("Gemini CLI 로그인이 필요합니다"), "{}", rep.roles[0].check);
+    let ev = ev.into_inner();
+    let at = |f: &dyn Fn(&SetupEvent) -> bool| ev.iter().position(f).unwrap();
+    assert!(at(&|e| matches!(e, SetupEvent::Prepare { text } if text.contains("로그인"))) < at(&|e| matches!(e, SetupEvent::PairCode { .. })));
+    assert_eq!(ev.last(), Some(&SetupEvent::Done { ok: false }));
 }
 
 #[test]

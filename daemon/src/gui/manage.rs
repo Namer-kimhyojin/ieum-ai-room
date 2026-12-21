@@ -18,7 +18,7 @@ pub const GEMINI_KEY_PAGE: &str = "https://aistudio.google.com/apikey";
 /// 실행 도구 한 줄 (Node.js 포함)
 #[derive(Debug, Clone, Serialize)]
 pub struct ToolRow {
-    /// node | claude | codex | agy | gemini
+    /// node | claude | codex | agy | gemini | grok | muse
     pub id: &'static str,
     pub name: &'static str,
     pub installed: bool,
@@ -260,7 +260,7 @@ pub enum ToolJob {
 impl ToolJob {
     pub fn text(self) -> String {
         match self {
-            ToolJob::Install(c) => format!("{} 설치 중… 몇 분 걸릴 수 있습니다", c.product()),
+            ToolJob::Install(c) => format!("{} 설치 중… 끝나면 로그인 창이 열립니다", c.product()),
             ToolJob::Upgrade(c) => format!("{} 업데이트 중…", c.product()),
             ToolJob::Login(c) => format!("{} 로그인 중… 열린 로그인 창을 마치면 저절로 이어집니다", c.product()),
             ToolJob::Node => "Node.js 설치 중… Windows 확인 창이 뜨면 허용하세요".into(),
@@ -280,7 +280,16 @@ pub fn run_tool(job: ToolJob, progress: &dyn Fn(&str)) -> (ToolStatus, Result<St
         _ => Ok(ok),
     };
     let result = match job {
-        ToolJob::Install(c) => done(install::ensure_cli(c, &mut env, &mut ask), format!("{} 설치됨 · 이제 로그인하세요", c.product())),
+        // 설치가 끝나면 로그인까지 이어서
+        ToolJob::Install(c) => done(install::ensure_cli(c, &mut env, &mut ask), String::new()).map(|_| {
+            let found = clis::detect_all(&env.path_dirs, &env.pathext).into_iter().find(|(x, _)| *x == c);
+            let login = found.map_or(Login::Unknown, |(_, d)| install::finish_login(c, &d, &env, &mut ask, true, true));
+            match login {
+                Login::Yes => format!("{} 설치·로그인됨", c.product()),
+                Login::No => format!("{} 설치됨 · 로그인을 마치지 못했습니다 · '로그인'을 누르세요", c.product()),
+                Login::Unknown => format!("{} 설치됨 · 로그인 상태는 확인할 수 없습니다", c.product()),
+            }
+        }),
         ToolJob::Upgrade(c) => done(install::upgrade_cli(c, &mut env, &mut ask), format!("{} 최신 버전입니다", c.product())),
         ToolJob::Node => install::ensure_node(&mut env, &mut ask).map(|_| "Node.js 설치됨".into()),
         ToolJob::Login(c) => {

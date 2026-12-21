@@ -4,7 +4,7 @@
 //! 전역 설치(npm·winget)와 로그인 창은 항목마다 동의를 받은 뒤에만 실행한다(--yes면 자동 동의, 로그인 창은 열지 않음).
 
 use crate::api::{Client, Endpoint, PollError};
-use crate::clis::{self, cli_of_command, default_cli, preferred_cli, Cli, Detected};
+use crate::clis::{self, cli_of_command, default_cli, first_cli, Cli, Detected};
 use crate::config::{self, Role, DEFAULT_ORIGIN};
 use crate::install::{self, Ask, InstallHooks, InstallResult};
 use crate::mcpreg::{self, Entry};
@@ -24,6 +24,8 @@ pub struct SetupOptions {
     pub roles: Option<Vec<Role>>,
     /// 묻지 않고 기본값으로 진행
     pub yes: bool,
+    /// yes여도 로그인이 필요하면 로그인 창을 연다 (사람이 보고 있는 창 화면)
+    pub open_login: bool,
     pub skip_autostart: bool,
     /// 역할별 실행 도구 지정 (창 화면에서 고른 값). 비어 있으면 기존 설정·기본값
     pub cli: BTreeMap<Role, Cli>,
@@ -35,6 +37,8 @@ pub struct SetupOptions {
 pub enum SetupEvent {
     /// 단계 시작 (1~9)
     Step { n: u8, title: String },
+    /// 실행 도구 준비 중 (설치·로그인)
+    Prepare { text: String },
     /// 확인 코드 표시
     PairCode { code: String, expires_in: u64 },
     /// 확인 코드 만료·시간 초과
@@ -195,7 +199,7 @@ pub fn parse_roles(s: &str) -> Result<Vec<Role>, String> {
 /// `--cli` 값 하나: 역할=CLI (예: dots=codex)
 pub fn parse_cli_choice(s: &str) -> Result<(Role, Cli), String> {
     let (r, c) = s.split_once('=').ok_or_else(|| "역할=CLI 형식으로 적으세요 (예: dots=codex)".to_string())?;
-    let cli = Cli::parse(c.trim()).ok_or_else(|| format!("알 수 없는 CLI: {c} (claude·codex·agy·gemini)"))?;
+    let cli = Cli::parse(c.trim()).ok_or_else(|| format!("알 수 없는 CLI: {c} (claude·codex·agy·gemini·grok·muse)"))?;
     Ok((Role::parse(r.trim())?, cli))
 }
 
@@ -334,7 +338,7 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
     report.origin = origin.clone();
 
     // ② CLI 확인
-    begin(io, env, 2, "AI 에이전트 CLI 확인 (claude · codex · gemini)")?;
+    begin(io, env, 2, "AI 에이전트 CLI 확인 (claude · codex · agy · gemini · grok · muse)")?;
     let gemini_dir = env.gemini_settings.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut tools = env.install.tool_env(env.path_dirs.clone(), env.pathext.clone(), gemini_dir);
     let mut detected = clis::detect_all(&tools.path_dirs, &tools.pathext);
@@ -373,6 +377,7 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
         }
     };
     let mut offered: Vec<Cli> = Vec::new(); // 이미 설치를 제안한 CLI (거절·실패 포함, 다시 묻지 않음)
+    let mut fresh: Vec<Cli> = Vec::new(); // 이번에 새로 설치한 CLI
     let mut choices: Vec<(Role, Cli, bool)> = Vec::new(); // (역할, CLI, 기존 명령 유지)
     for &role in &roles {
         let current = existing_roles
@@ -385,16 +390,18 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
             Some(p) if current != Some(p) => None,
             _ => current,
         };
-        let want = picked.unwrap_or_else(|| preferred_cli(role));
+        let want = picked.unwrap_or_else(|| first_cli(role, |c| available.contains(&c)));
         if current.is_none() && !available.contains(&want) && !offered.contains(&want) {
             offered.push(want);
             say!(io, "  {}({role}) 기본 CLI: {}", role.label(), want.product());
+            (env.events)(SetupEvent::Prepare { text: format!("{} 설치 중… 몇 분 걸릴 수 있습니다", want.product()) });
             let result = {
                 let mut a = Ask { out: &mut *io.out, input: &mut *io.input, yes: opts.yes };
                 install::ensure_cli(want, &mut tools, &mut a)
             };
             match result {
                 InstallResult::Present(_) | InstallResult::Installed(_) => {
+                    fresh.push(want);
                     detected = clis::detect_all(&tools.path_dirs, &tools.pathext);
                     available = available_of(&detected);
                 }
@@ -442,10 +449,16 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
     let mut used: Vec<Cli> = choices.iter().map(|c| c.1).collect();
     used.sort();
     used.dedup();
+    let mut logins: BTreeMap<Cli, install::Login> = BTreeMap::new();
     for cli in used {
         if let Some(d) = det(cli) {
+            if (env.cancelled)() {
+                return Err(pair::PAIR_CANCELLED.into());
+            }
+            (env.events)(SetupEvent::Prepare { text: format!("{} 로그인 확인 중… 로그인 창이 열리면 로그인을 마치세요", cli.product()) });
             let mut a = Ask { out: &mut *io.out, input: &mut *io.input, yes: opts.yes };
-            install::ensure_login(cli, d, &tools, &mut a, false);
+            let state = install::finish_login(cli, d, &tools, &mut a, opts.open_login, fresh.contains(&cli));
+            logins.insert(cli, state);
         }
     }
 
@@ -506,7 +519,8 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
             },
             Cli::Claude => mcpreg::classify_claude(&claude_json, role, &origin),
             // 실행 때마다 실행 폴더에 `ieum-connect mcp-stdio <역할>`로 등록 (키는 환경 변수로만)
-            Cli::Antigravity => Entry::EnvRef,
+            // Grok·Muse도 실행 때마다 사용자 설정에 참조만 등록 (engine::ensure_mcp)
+            Cli::Antigravity | Cli::Grok | Cli::Muse => Entry::EnvRef,
             Cli::Gemini => match gem {
                 Ok(v) => mcpreg::classify_gemini(v, role, &origin),
                 Err(e) => Entry::Broken(e.clone()),
@@ -779,6 +793,12 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
             },
             Ok(None) => (false, "조회 키 없음 → setup 다시 실행".into()),
             Err(e) => (false, e),
+        };
+        // 이음과 연결돼도 AI 도구가 인증되지 않았으면 일을 처리하지 못하므로 '확인 필요'
+        let (ok, msg) = match logins.get(cli) {
+            Some(install::Login::No) if ok => (false, format!("{} 로그인이 필요합니다 · 로그인해야 일을 처리합니다", cli.product())),
+            Some(install::Login::Unknown) if ok => (true, format!("{msg} · {} 로그인은 자동 확인 불가", cli.product())),
+            _ => (ok, msg),
         };
         let mcp_key = matches!(env.secrets.get_kind(*role, KeyKind::Mcp), Ok(Some(_))) || env_has_mcp_key(*role);
         say!(io, "  {:<7} {} · {cli} · {msg}", role.as_str(), if ok { "정상" } else { "확인 필요" });

@@ -120,6 +120,7 @@ impl App {
     fn start(&mut self) {
         self.last_try = Some(Instant::now());
         self.cfg_mtime = mtime(&self.config_path);
+        crate::clis::extend_process_path();
         let cfg = match config::load_config(&self.config_path) {
             Ok(c) => c,
             Err(e) => {

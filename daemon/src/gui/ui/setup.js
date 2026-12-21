@@ -1,6 +1,6 @@
 // 설치 창: ① 비서 고르기 → ② 협업실 승인 → ③ 완료
 (function () {
-  let page = 1, rows = [], timer = null, left = 0, results = [], doneOk = null, initial = null, failText = '', warnings = [], waiting = false, warned = false;
+  let page = 1, rows = [], timer = null, left = 0, results = [], doneOk = null, initial = null, failText = '', warnings = [], waiting = false;
   const STEP_TEXT = { 4: '설정 저장', 5: '협업실과 연결', 6: '실행 도구에 이음 등록', 7: '연결 확인', 8: '자동 실행 등록', 9: '정리' };
 
   function show(n) {
@@ -16,10 +16,31 @@
     refreshNext();
   }
 
-  // 고른 비서의 도구 중 로그인이 안 된 것 (있으면 한 번 알리고, 다시 누르면 진행)
-  function needLogin() {
+  // 고른 비서의 도구 중 설치·로그인할 것. '다음'을 누르기 전에 무엇을 할지 보여 준다
+  function plan() {
     const on = new Set(picked());
-    return [...new Set(rows.filter((r) => on.has(r.role) && r.installed && r.login === 'need').map((r) => CLI[r.cli]))];
+    const used = rows.filter((r) => on.has(r.role));
+    const names = (list) => [...new Set(list.map((r) => CLI[r.cli]))];
+    return {
+      install: names(used.filter((r) => !r.installed)),
+      login: names(used.filter((r) => !r.installed || r.login === 'need')),
+      paid: names(used.filter((r) => PAID.includes(r.cli) && r.login !== 'ok')),
+    };
+  }
+  function drawPlan() {
+    const p = plan(), box = $('#plan');
+    const lines = [];
+    if (p.install.length) lines.push(`설치: ${p.install.join(', ')}`);
+    if (p.login.length) lines.push(`로그인 창 열기: ${p.login.join(', ')}`);
+    box.classList.toggle('hidden', !lines.length);
+    box.textContent = lines.length ? `연결하기 전에 준비합니다 · ${lines.join(' · ')}${p.paid.length ? ` (${p.paid.join(', ')}는 유료)` : ''}` : '';
+    return lines.length > 0;
+  }
+
+  // 코드를 받기 전(도구 설치·로그인 중)에는 코드 칸과 입력 안내를 감춘다
+  function preparing(on) {
+    $('#p2').classList.toggle('prep', on);
+    $('#code-title').textContent = on ? '연결에 쓸 실행 도구를 준비합니다' : '협업실에서 아래 확인 코드를 입력하세요';
   }
 
   function picked() {
@@ -29,8 +50,7 @@
     const next = $('#next');
     if (page === 1) {
       next.disabled = picked().length === 0 || rows.length === 0;
-      warned = false;
-      next.textContent = '다음';
+      next.textContent = drawPlan() ? '준비하고 연결' : '다음';
     }
     else next.disabled = false;
   }
@@ -127,7 +147,14 @@
     if (bad) $('#logbox').open = true;
   }
 
-  ieum.on('rows', (d) => { rows = d.rows || []; if (initial === null) initial = d.picked || []; renderRows(); });
+  ieum.on('rows', (d) => { rows = d.rows || []; if (initial === null) initial = d.picked || []; renderRows();
+    // 끝 화면에서 로그인을 마치면 그 도구를 쓰는 비서를 모두 정상으로
+    if (page !== 3) return;
+    const ready = new Set(rows.filter((r) => r.login === 'ok').map((r) => r.role));
+    for (const r of results) if (!r.ok && r.fix && r.fix.fix === 'login' && ready.has(r.role)) Object.assign(r, { ok: true, detail: '로그인됨 · 연결 정상' });
+    doneOk = !failText && results.length > 0 && results.every((r) => r.ok);
+    renderResults();
+  });
   ieum.on('log', (line) => { $('#logbox').classList.remove('hidden'); addLog($('#term'), line); });
   ieum.on('warnings', (d) => { warnings = d || []; if (page === 3) renderResults(); });
   ieum.on('failed', (d) => { failText = (d && d.text) || ''; if (page === 3) renderResults(); });
@@ -150,6 +177,7 @@
     $('#code').classList.remove('expired');
     $('#new-code').classList.add('hidden');
     $('#left').textContent = '새 코드를 받는 중…';
+    preparing(false);
     show(2);
     progress(4);
     send({ cmd });
@@ -161,9 +189,12 @@
     if (waiting) return;
     if (e.type === 'step') {
       if (e.n >= 4 && page === 1) show(2);
+      preparing(e.n < 5);
       if (e.n === 3 && !left) $('#left').textContent = '실행 도구 확인 중… 로그인 창이 열리면 로그인을 마치세요';
       if (e.n === 5 && !left) $('#left').textContent = '확인 코드를 받는 중…';
       progress(e.n);
+    } else if (e.type === 'prepare') {
+      $('#left').textContent = e.text;
     } else if (e.type === 'pair_code') {
       $('#code').textContent = e.code;
       $('#code').classList.remove('expired');
@@ -193,18 +224,13 @@
 
   $('#next').addEventListener('click', () => {
     if (page === 1) {
-      const need = needLogin();
-      if (need.length && !warned) {
-        warned = true;
-        $('#busy').textContent = `${need.join(', ')} 로그인이 필요합니다. 로그인하지 않으면 연결은 되지만 일을 처리하지 못합니다.`;
-        $('#next').textContent = '그대로 계속';
-        return;
-      }
       results = [];
       warnings = [];
       failText = '';
       send({ cmd: 'choose', roles: picked(), cli: clis() });
       send({ cmd: 'start' });
+      $('#left').textContent = '실행 도구를 확인하는 중…';
+      preparing(true);
       show(2);
       progress(4);
     } else if (page === 3) send({ cmd: 'close' });

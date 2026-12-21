@@ -14,7 +14,9 @@
     return e;
   };
   window.LABEL = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', grok: '그록' };
-  window.CLI = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', gemini: 'Gemini' };
+  window.CLI = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', gemini: 'Gemini', grok: 'Grok Build', muse: 'Muse Code' };
+  // 구독이나 쓴 만큼 내는 API 키가 있어야 하는 도구
+  window.PAID = ['grok', 'muse'];
   // 고치기 버튼: 오류 줄 옆에 붙음
   // setup: 상태 창에서 '다시 연결'은 그 비서만 고른 설치 창으로
   window.fixButton = (fix, setup) => {

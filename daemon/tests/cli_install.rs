@@ -230,6 +230,57 @@ fn login_flow_and_status_table() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// 창 화면의 연결 준비: 로그인이 필요하면 묻지 않고 창을 열고, 상태를 모르는 도구는 방금 설치했을 때만 연다
+#[test]
+fn window_setup_opens_login_when_needed() {
+    let d = temp_dir("finish");
+    let bin = d.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("codex.cmd"), codex_script()).unwrap();
+    std::fs::write(bin.join("muse.cmd"), "@echo off\r\necho 1.2.3\r\n").unwrap();
+    let launched = std::cell::RefCell::new(Vec::<String>::new());
+    let run_login = |p: &Path, args: &[String]| -> Result<bool, String> {
+        launched.borrow_mut().push(format!("{} {}", p.file_stem().unwrap().to_string_lossy(), args.join(" ")).trim().to_string());
+        let st = std::process::Command::new(p).args(args).status().map_err(|e| e.to_string())?;
+        Ok(st.success())
+    };
+    let env = env_with(vec![bin.clone()], vec![], d.join("gem"), &run_login);
+    let st = install::status(&env);
+    let run = |cli: Cli, open: bool, fresh: bool| {
+        let det = st.cli(cli).unwrap().detected.clone();
+        let (mut out, mut input) = ask_with("");
+        install::finish_login(cli, &det, &env, &mut Ask { out: &mut out, input: &mut input, yes: true }, open, fresh)
+    };
+    assert_eq!(run(Cli::Codex, false, true), Login::No, "콘솔 --yes는 창을 열지 않음");
+    assert_eq!(run(Cli::Muse, true, false), Login::Unknown, "쓰던 도구는 다시 로그인시키지 않음");
+    assert!(launched.borrow().is_empty());
+    assert_eq!(run(Cli::Codex, true, false), Login::Yes);
+    assert_eq!(run(Cli::Codex, true, true), Login::Yes, "이미 로그인됐으면 열지 않음");
+    run(Cli::Muse, true, true);
+    assert_eq!(launched.borrow().as_slice(), ["codex login", "muse"]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// muse.cmd는 PowerShell 스크립트를 거쳐 실행된다 → 지시문이 나뉘거나 해석되지 않고 한 원소로 전달된다
+#[test]
+fn muse_prompt_survives_powershell_shim() {
+    let d = temp_dir("museshim");
+    std::fs::write(d.join("muse.cmd"), "@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0launcher.ps1\" %*\r\n").unwrap();
+    // 받은 인자를 다시 외부 프로그램(cmd 셈)에 넘겨 기록
+    std::fs::write(d.join("real.cmd"), "@echo off\r\n>\"%~dp0args.txt\" echo [%1][%2][%3][%4][%5][%6][%7]\r\n").unwrap();
+    std::fs::write(d.join("launcher.ps1"), "& \"$PSScriptRoot\\real.cmd\" @args\r\n").unwrap();
+    let cmd = ieum_connect::clis::template(Cli::Muse, ieum_connect::config::Role::Muse, None, &d, &[]);
+    let args: Vec<String> = cmd[1..].iter().map(|a| a.replace("{prompt}", "job #3 -p & echo hacked; $env:PATH `x`")).collect();
+    let (ok, _, err) = ieum_connect::command::run_capture(&d.join("muse.cmd"), &args, std::time::Duration::from_secs(60)).unwrap();
+    assert!(ok, "{err}");
+    let got = std::fs::read_to_string(d.join("args.txt")).unwrap();
+    assert_eq!(
+        got.trim(),
+        "[exec][--no-session-log][--approval-mode][never][--sandbox-network][restricted][\"job #3 -p & echo hacked; $env:PATH `x`\"]"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// codex 하위 셸 차단 인자가 .cmd 셈(cmd.exe 경유)을 거쳐도 한 원소 그대로 전달된다
 #[test]
 fn codex_env_guard_survives_batch_shim() {

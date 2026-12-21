@@ -184,8 +184,8 @@ pub fn resolve_program(program: &str) -> Result<PathBuf, String> {
         .unwrap_or_default();
     let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
     resolve_program_in(program, &dirs, &pathext, cfg!(windows)).or_else(|e| {
-        // Antigravity CLI(agy)는 설치 직후 PATH에 없을 수 있어 알려진 설치 폴더도 본다
-        if program.eq_ignore_ascii_case("agy") {
+        // 이미 떠 있는 트레이는 방금 설치한 CLI의 폴더를 PATH에서 모르므로 알려진 설치 폴더도 본다
+        if crate::clis::Cli::parse(program).is_some() {
             resolve_program_in(program, &crate::clis::known_dirs(), &pathext, cfg!(windows)).map_err(|_| e)
         } else {
             Err(e)

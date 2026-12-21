@@ -58,6 +58,9 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 - 역할 입력 예: `dots,duet` · `닷츠,듀엣` · `전체`
 - 설치를 거절하면 설치된 다른 CLI로 대신 (예: `닷츠(dots): codex가 없어 설치된 claude로 대신합니다`)
 - `--yes`: 설치는 자동 동의, 로그인 창은 열지 않고 명령만 안내 (사람이 브라우저에서 로그인해야 하므로)
+- 설치 창 (0.8.0): 고른 도구가 없으면 **설치 → 로그인 창 → 코드 연결**까지 한 번에. `다음` 대신 `준비하고 연결`이 보이고, 무엇을 설치·로그인할지 먼저 알림
+  - 로그인(인증)이 안 끝나면 완료로 표시하지 않고 `로그인` 버튼을 보여 줌
+  - 예: `연결하기 전에 준비합니다 · 설치: Codex · 로그인 창 열기: Codex`
 - 다시 실행해도 안전: 연결된 역할은 코드 연결 생략, 등록된 MCP는 다시 등록 안 함, OAuth 등록은 그대로 둠
 - 더블클릭으로 연 창은 끝에 `Enter를 누르면 닫힙니다`에서 멈춤
 
@@ -70,9 +73,10 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 | 뮤즈 `muse` | agy | `agy … agy-settings-muse.json` |
 | 닷츠 `dots` | codex | `codex exec --skip-git-repo-check --ephemeral -s read-only {prompt}` |
 | 제미나이 `gemini` | agy | `agy … agy-settings-gemini.json` (Antigravity CLI · 개인 구글 계정) |
-| 그록 `grok` | claude | `claude … mcp__ieum-grok …` (Grok CLI가 없어 Claude Code가 그록 역할로 실행) |
+| 그록 `grok` | claude | `claude … mcp__ieum-grok …` (Claude Code가 그록 역할로 실행) |
+| 그록·뮤즈 본래 도구 (고르거나 이미 설치돼 있을 때) | grok · muse | 아래 5-0-5 |
 
-- 본래 AI: 듀엣=Claude Code · 닷츠=Codex · 제미나이=Antigravity/Gemini. 그 밖의 조합은 고른 AI가 역할 지침만 받아 **대신 답함** (0.7.2부터 설치 창에 표시, 예: `뮤즈 대신 Codex가 답합니다`)
+- 본래 AI: 듀엣=Claude Code · 닷츠=Codex · 제미나이=Antigravity/Gemini. 그록=Grok Build(유료) · 뮤즈=Muse Code(유료). 그 밖의 조합은 고른 AI가 역할 지침만 받아 **대신 답함** (0.7.2부터 설치 창에 표시, 예: `뮤즈 대신 Codex가 답합니다`)
 - 기본 CLI가 없으면 설치 제안 → 거절하면 (agy 대신 gemini 먼저) claude → codex → agy → gemini 순서로 있는 것 사용
 - Gemini CLI(API 키)로 쓰던 명령 `gemini … -p {prompt}`도 그대로 동작
 - 옵션은 설치된 버전의 `--help`로 확인해 지원하는 것만 넣음 (예: 오래된 codex면 `--ephemeral` 생략)
@@ -82,7 +86,7 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 
 | 명령 | 하는 일 |
 |---|---|
-| `ieum-connect cli status` | claude·codex·agy·gemini·Node.js·npm·winget 설치 여부·버전·로그인 추정 |
+| `ieum-connect cli status` | claude·codex·agy·gemini·grok·muse·Node.js·npm·winget 설치 여부·버전·로그인 추정 |
 | `ieum-connect cli install codex` | 동의 후 `npm install -g @openai/codex` (Node.js 없으면 winget 설치 먼저 제안) |
 | `ieum-connect cli login codex` | 새 창에서 로그인, 창이 닫힐 때까지 기다린 뒤 다시 확인 |
 | `ieum-connect cli` | 안내 모드: 상태 표 → 이 PC 역할이 쓰는 CLI만 설치·로그인 제안 (트레이 `CLI 설치·로그인`) |
@@ -93,6 +97,8 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 | codex | `npm install -g @openai/codex` | 16+ | `codex login` | `codex login status` |
 | agy | npm 아님 · `irm https://antigravity.google/cli/install.ps1 \| iex` (구글 공식, SHA512 확인) → `%LOCALAPPDATA%\agy\bin` | 불필요 | `agy login` (브라우저 구글 로그인) | `agy login --status` |
 | gemini | `npm install -g @google/gemini-cli` | 20+ | `ieum-connect cli gemini-key` (API 키) | `~\.gemini\.env`·`GEMINI_API_KEY` (추정) |
+| grok | npm 아님 · `irm https://x.ai/cli/unified/install.ps1 \| iex` (xAI 공식) → `%USERPROFILE%\.grok\bin` | 불필요 | `grok login` (유료 구독) | `~\.grok\auth.json`에 내용이 있는지·`XAI_API_KEY` (추정) |
+| muse | npm 아님 · `irm https://dev.meta.ai/install.ps1 \| iex` (Meta 공식) → `%LOCALAPPDATA%\Programs\muse` | 불필요 | `muse` 첫 화면 (유료 구독) | `META_API_KEY`·로그인 파일 · 못 찾으면 `확인 불가` |
 
 - 항목마다 동의 질문 `[Y/n]` (Enter = 예, `n` = 아니오). `--yes`면 자동 동의
 - Node.js 없음 → `winget install -e --id OpenJS.NodeJS.LTS` 제안 · winget도 없으면 `https://nodejs.org` 안내만
@@ -107,6 +113,8 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 | claude | `ieum-<역할>` | `claude mcp add --transport http --scope user ieum-duet <주소>/bridge --header "Authorization: Bearer ${IEUM_DUET_MCP_KEY}"` | `${…}` 참조만 |
 | gemini | `ieum-<역할>` | `~\.gemini\settings.json` 직접 병합 (백업 `.bak`) | `${…}` 참조만 |
 | agy | `ieum-<역할>` | 실행 폴더 `.agents\mcp_config.json`에 stdio 서버 `ieum-connect mcp-stdio <역할> --origin <주소>` (실행 때마다 확인) | 프로그램 경로·주소만 |
+| grok | `ieum-<역할>` | `~\.grok\config.toml`의 `[mcp_servers.ieum-<역할>]` 병합 (백업 `.bak`, 실행 때마다 확인) | `${…}` 참조만 |
+| muse | `ieum-<역할>` | `~\.config\muse\settings.json`의 `mcp_servers` 병합 (백업 `.bak`, 실행 때마다 확인) | `${…}` 참조만 |
 
 - MCP 키(`ieum_…`): Windows 자격 증명에 저장 → 연결 도구가 **그 역할 에이전트 실행 때만** `IEUM_<역할>_MCP_KEY`로 전달
   - 예: 닷츠 실행 → 자식 환경에 `IEUM_DOTS_MCP_KEY`만, 다른 역할 키는 지움
@@ -132,7 +140,7 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
     - 오늘이 아닌 시각은 날짜를 붙여 표시 · 안 쓰는 비서는 뒤로
     - `연결하기`·`다시 설정`: 그 비서만 CLI 설치 → 로그인 → 이음 등록 → 시험을 차례로 실행
     - `쉼`: 협업실에서 다른 방식(앱·서버)을 골라 이 PC는 그 비서의 일을 받지 않음 · 방식 바꾸기는 협업실에서
-  - `실행 도구` 탭 (0.7.0): Claude Code·Codex·Antigravity·Gemini·Node.js 설치·로그인·업데이트
+  - `실행 도구` 탭 (0.7.0): Claude Code·Codex·Antigravity·Gemini·Grok Build·Muse Code·Node.js 설치·로그인·업데이트 (`설치`를 누르면 로그인 창까지 이어짐)
   - `설정` 탭 (0.7.0): 비서별 사용·확인 간격·제한 시간·대신 실행 / 자동 시작·협업실 주소·업데이트 확인·설정 파일
     - 확인 간격은 협업실에 저장 → 두 화면이 같은 값 (옛 협업실이면 이 PC의 `interval_seconds`에만 저장)
   - `활동 기록` 탭: 로그 끝부분 60줄을 최신순으로 (실행·결과·건너뜀·오류를 색으로 구분) · 5초마다 갱신 · 반복 조회 줄은 기본으로 숨김
@@ -199,7 +207,7 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 | 닷츠, Codex 사용 한도 | Codex CLI | Claude Code → (없으면) Antigravity CLI |
 | 제미나이, 예전 설정(Gemini CLI 개인 로그인 종료) | Gemini CLI | Antigravity CLI → Claude Code → Codex CLI |
 | 제미나이, Antigravity 주간 한도 | Antigravity CLI | Gemini CLI(API 키) → Claude Code → Codex CLI |
-| 그록 (Grok CLI 없음) | — | Claude Code → Codex CLI → Antigravity CLI |
+| 그록, Grok Build 한도 | Grok Build | Claude Code → Codex CLI → Antigravity CLI |
 
 ### 5-0-4. Antigravity CLI (`agy`, 0.6.0)
 
@@ -214,6 +222,16 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
   - agy가 띄운 `ieum-connect mcp-stdio`가 실행 환경의 `IEUM_GEMINI_MCP_KEY`로 `<주소>/bridge`에 전달 → 키는 메모리에만
   - 키가 없으면(사람이 직접 띄운 agy 등) 연결하지 않고 오류만 돌려줌
 - 막힘 판별: `authentication required`·`secret keyring is locked` → 로그인 필요 · `weekly limit` 등 → 사용 한도
+
+### 5-0-5. Grok Build (`grok`) · Muse Code (`muse`) (0.8.0)
+
+- 둘 다 **유료** (구독 또는 쓴 만큼 내는 API 키) → 직접 고르거나 이미 설치돼 있을 때만 자기 역할에서 사용. 다른 비서를 자동으로 대신하지 않음
+- 고르기: 설치 창 ①에서 그록 → `Grok Build`, 뮤즈 → `Muse Code` · 콘솔: `ieum-connect setup --roles grok --cli grok=grok`
+- grok: `grok -p {prompt} --permission-mode dontAsk --allow MCPTool(ieum-grok__*) --deny Bash --deny Edit --deny Write --deny WebFetch …`
+  - 이 역할의 이음 도구만 허용 · 셸·파일 수정·웹 가져오기 거부 · Claude·Cursor의 MCP·훅은 읽지 않게 끔
+- muse: `muse exec --no-session-log --approval-mode never --sandbox-network restricted {prompt}`
+  - 도구별 허용 목록이 없어 샌드박스(실행 폴더 안, 외부 통신 없음)로 제한 · 웹 도구 끔(`MUSE_ENABLE_WEB_TOOLS=0`)
+- 공식 설명서를 보고 맞춘 값이며, 실제 유료 계정으로는 아직 시험하지 않음
 
 ### 5-0-2. Gemini CLI 로그인 (API 키)
 

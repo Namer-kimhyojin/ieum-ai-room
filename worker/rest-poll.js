@@ -432,7 +432,7 @@ async function pairApprove(db, owner, input) {
 //   ① CLI 설치(없을 때만) ② 로그인(안 돼 있을 때만) → PC 연결 도구 설치(없거나 옛 버전일 때만)
 //   → `ieum-connect setup --roles X --cli X=Y` (설정 저장·코드 연결·MCP 등록·연결 확인·자동 실행)
 const pcScriptRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
-const connectClis = ['claude', 'codex', 'agy', 'gemini'];
+const connectClis = ['claude', 'codex', 'agy', 'gemini', 'grok', 'muse'];
 // PC 도구의 기본 실행 도구와 같음 (daemon/src/clis.rs preferred_cli)
 const connectDefaultCli = { pickle: 'agy', duet: 'claude', muse: 'agy', dots: 'codex', gemini: 'agy', grok: 'claude' };
 function connectPick(u) {
@@ -444,23 +444,31 @@ function connectPick(u) {
 // 고른 CLI 설치·로그인 (PowerShell 5.1: .ps1 대신 .cmd/.exe를 직접 부름 · 실패해도 마법사로 이어감)
 function connectCliSteps(cli) {
   const pkg = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex', gemini: '@google/gemini-cli' }[cli];
-  const product = { claude: 'Claude Code', codex: 'Codex CLI', agy: 'Antigravity CLI', gemini: 'Gemini CLI' }[cli];
+  const product = { claude: 'Claude Code', codex: 'Codex CLI', agy: 'Antigravity CLI', gemini: 'Gemini CLI', grok: 'Grok Build', muse: 'Muse Code' }[cli];
+  // npm이 아니라 만든 회사의 공식 설치 스크립트 (daemon/src/clis.rs install_script와 같음)
+  const script = { agy: ['구글', 'https://antigravity.google/cli/install.ps1'], grok: ['xAI', 'https://x.ai/cli/unified/install.ps1'], muse: ['Meta', 'https://dev.meta.ai/install.ps1'] }[cli];
   const status = { claude: "@('auth', 'status')", codex: "@('login', 'status')", agy: "@('login', '--status')" }[cli];
-  const login = { claude: "@('auth', 'login')", codex: "@('login')", agy: "@('login')" }[cli];
+  const login = { claude: "@('auth', 'login')", codex: "@('login')", agy: "@('login')", grok: "@('login')", muse: '@()' }[cli];
+  // grok·muse는 상태 명령이 없어 로그인 파일에 내용이 있는지만 본다 (값은 읽어 내지 않음)
+  const guess = {
+    grok: "[bool]$env:XAI_API_KEY -or (Test-Saved (Join-Path $(if ($env:GROK_HOME) { $env:GROK_HOME } else { Join-Path $env:USERPROFILE '.grok' }) 'auth.json'))",
+    muse: "[bool]$env:META_API_KEY -or (Test-Saved (Join-Path $(if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $env:USERPROFILE '.config' }) 'muse\\auth.json'))",
+  }[cli];
+  const how = { grok: 'SuperGrok·X Premium+ 구독 계정으로 로그인하세요 (유료)', muse: 'Muse Code를 구독한 메타 계정으로 로그인한 뒤 /exit로 나오면 이어집니다 (유료)' }[cli] || '열린 브라우저에서 로그인을 마치세요';
   return [
     "  function Find-Tool([string]$n) { Get-Command ($n + '.cmd'), ($n + '.exe') -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 }",
     // 방금 설치한 프로그램은 새 창부터 PATH에 잡히므로 이 창에도 더한다
-    "  function Update-ToolPath { $env:Path = @([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), (Join-Path $env:APPDATA 'npm'), (Join-Path $env:LOCALAPPDATA 'agy\\bin'), (Join-Path $env:USERPROFILE '.local\\bin')) -join ';' }",
+    "  function Update-ToolPath { $env:Path = @([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), (Join-Path $env:APPDATA 'npm'), (Join-Path $env:LOCALAPPDATA 'agy\\bin'), (Join-Path $env:LOCALAPPDATA 'Programs\\muse'), (Join-Path $env:USERPROFILE '.grok\\bin'), (Join-Path $env:USERPROFILE '.local\\bin')) -join ';' }",
     '  Update-ToolPath',
     "  Write-Host ''",
     "  Write-Host '① " + product + " 설치 확인' -ForegroundColor Cyan",
     "  $tool = Find-Tool '" + cli + "'",
     '  if ($tool) { Write-Host (\'  있음 · \' + $tool.Source) }',
     '  else {',
-    ...(cli === 'agy'
+    ...(script
       ? [
-          "    Write-Host '  설치 중 · 구글 공식 설치 스크립트'",
-          "    powershell -NoProfile -Command 'irm https://antigravity.google/cli/install.ps1 | iex'",
+          "    Write-Host '  설치 중 · " + script[0] + " 공식 설치 스크립트'",
+          "    powershell -NoProfile -Command 'irm " + script[1] + " | iex'",
         ]
       : [
           "    if (-not (Find-Tool 'npm')) {",
@@ -482,11 +490,13 @@ function connectCliSteps(cli) {
     ...(cli === 'gemini'
       ? ["  Write-Host '  Gemini CLI는 API 키를 씁니다 · 이어지는 연결 도구 창에서 안내합니다'"]
       : [
+          ...(guess ? ['  function Test-Saved([string]$p) { (Test-Path -LiteralPath $p) -and ((Get-Item -LiteralPath $p).Length -gt 10) }'] : []),
           '  if ($tool) {',
-          '    $null = & $tool.Source ' + status + ' 2>&1',
-          "    if ($LASTEXITCODE -eq 0) { Write-Host '  로그인됨' }",
+          ...(guess
+            ? ['    if (' + guess + ") { Write-Host '  로그인됨' }"]
+            : ['    $null = & $tool.Source ' + status + ' 2>&1', "    if ($LASTEXITCODE -eq 0) { Write-Host '  로그인됨' }"]),
           '    else {',
-          "      Write-Host '  로그인합니다 · 열린 브라우저에서 로그인을 마치세요'",
+          "      Write-Host '  로그인합니다 · " + how + "'",
           '      & $tool.Source ' + login,
           '    }',
           '  }',

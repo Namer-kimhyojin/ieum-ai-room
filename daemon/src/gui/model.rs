@@ -1,7 +1,7 @@
 //! 창 화면에 보낼 자료. 순수 함수라 시험 가능하고, 키 값은 절대 담지 않는다.
 
 use crate::api::{DISCONNECTED_MSG, ROLE_OFF_PREFIX};
-use crate::clis::{cli_of_command, preferred_cli, Cli};
+use crate::clis::{cli_of_command, first_cli, Cli};
 use crate::config::{Config, Role};
 use crate::install::{Login, ToolStatus};
 use crate::rolestate::{remote_paused, role_state};
@@ -323,7 +323,7 @@ pub fn setup_rows(status: &ToolStatus, chosen: &BTreeMap<Role, Cli>) -> Vec<Setu
     Role::ALL
         .iter()
         .map(|&role| {
-            let cli = chosen.get(&role).copied().unwrap_or_else(|| preferred_cli(role));
+            let cli = chosen.get(&role).copied().unwrap_or_else(|| first_cli(role, |c| status.cli(c).is_some_and(|s| s.detected.available())));
             let st = status.cli(cli);
             let installed = st.is_some_and(|c| c.detected.available());
             let login = match st.map(|c| c.login) {

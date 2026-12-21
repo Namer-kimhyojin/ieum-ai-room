@@ -143,7 +143,7 @@
   function toolRow(t) {
     const li = el('li', 'row');
     const who = el('div', 'who');
-    const about = t.installed ? [t.version && 'v' + t.version, t.used.length ? t.used.join('·') + ' 사용' : t.id === 'node' ? '도구 설치에 필요' : '쓰는 비서 없음'] : ['설치 안 됨'];
+    const about = t.installed ? [t.version && 'v' + t.version, PAID.includes(t.id) && '유료', t.used.length ? t.used.join('·') + ' 사용' : t.id === 'node' ? '도구 설치에 필요' : '쓰는 비서 없음'] : ['설치 안 됨', PAID.includes(t.id) && '유료 구독이나 API 키 필요'];
     who.append(el('b', null, t.name), el('span', 'muted', about.filter(Boolean).join(' · ')));
     who.title = t.path || '';
     const chip = !t.installed ? el('span', 'chip bad', '설치 필요')

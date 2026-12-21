@@ -90,7 +90,7 @@ enum Cmd {
     },
     /// 설정·키 유무·마지막 조회/실행 상태 보기
     Status,
-    /// AI CLI(claude·codex·agy·gemini) 설치·로그인. 생략하면 안내 모드 (예: cli status · cli install codex · cli login codex)
+    /// AI CLI(claude·codex·agy·gemini·grok·muse) 설치·로그인. 생략하면 안내 모드 (예: cli status · cli install codex · cli login codex)
     Cli {
         #[command(subcommand)]
         op: Option<CliOp>,
@@ -110,9 +110,9 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum CliOp {
-    /// 설치 여부·버전·로그인 상태 (claude·codex·agy·gemini·node·npm·winget)
+    /// 설치 여부·버전·로그인 상태 (claude·codex·agy·gemini·grok·muse·node·npm·winget)
     Status,
-    /// CLI 설치: npm install -g <패키지> (Node.js가 없으면 winget 설치 제안) · agy는 구글 공식 설치 스크립트. 항목마다 동의를 묻습니다
+    /// CLI 설치: npm install -g <패키지> (Node.js가 없으면 winget 설치 제안) · agy·grok·muse는 각 회사의 공식 설치 스크립트. 항목마다 동의를 묻습니다
     Install {
         /// claude, codex, agy, gemini
         name: String,
@@ -295,7 +295,7 @@ fn wait_enter_if_own_console() {
 }
 
 fn parse_agent_cli(name: &str) -> Result<AgentCli, String> {
-    AgentCli::parse(name).ok_or_else(|| format!("알 수 없는 CLI '{name}' (claude, codex, gemini 중 하나)"))
+    AgentCli::parse(name).ok_or_else(|| format!("알 수 없는 CLI '{name}' (claude, codex, agy, gemini, grok, muse 중 하나)"))
 }
 
 /// `ieum-connect cli …`
@@ -473,6 +473,7 @@ fn cmd_setup(
         origin,
         roles,
         yes,
+        open_login: false,
         skip_autostart,
         cli: cli.into_iter().collect(),
     };

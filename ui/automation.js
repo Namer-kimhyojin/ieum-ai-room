@@ -408,9 +408,10 @@ const automationCenter = (() => {
     .filter((r) => r?.kind === 'integrated' && r.via === 'account' && (!scheduled || r.scheduled)).map((r) => r.at);
   const scheduledCheck = (k) => latest(...accountChecks(k, true));
   // Same defaults as the wizard (daemon/src/clis.rs preferred_cli): 듀엣·그록 claude · 닷츠 codex · 피클·뮤즈·제미나이 agy(Antigravity).
+  // 그록·뮤즈의 본래 도구(grok·muse)는 유료라서 직접 고르거나 PC에 설치돼 있을 때만 쓴다.
   const defaultCli = { pickle: 'agy', duet: 'claude', muse: 'agy', dots: 'codex', gemini: 'agy', grok: 'claude' };
-  const cliNames = ['claude', 'codex', 'agy', 'gemini'];
-  const cliLabel = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity (agy)', gemini: 'Gemini CLI' };
+  const cliNames = ['claude', 'codex', 'agy', 'gemini', 'grok', 'muse'];
+  const cliLabel = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity (agy)', gemini: 'Gemini CLI', grok: 'Grok Build (grok · 유료)', muse: 'Muse Code (muse · 유료)' };
   const cliPick = {};
   function cliOf(k) {
     if (cliNames.includes(cliPick[k])) return cliPick[k];
@@ -441,6 +442,9 @@ const automationCenter = (() => {
   }
   function connectorToml(k) {
     // agy는 이음 연결 설정 파일(--settings)을 PC 연결 도구가 만들어야 하므로 비서 하나 설정(setup --roles)을 권함
+    // grok·muse도 막을 도구와 이음 등록을 PC 연결 도구가 함께 맞춘다
+    if (cliOf(k) === 'grok' || cliOf(k) === 'muse')
+      return `# 이 도구는 설정 파일을 직접 쓰지 말고 아래 명령으로 만드세요\n# ieum-connect setup --roles ${k} --cli ${k}=${cliOf(k)}`;
     if (cliOf(k) === 'agy')
       return `# agy는 설정 파일을 직접 쓰지 말고 ieum-connect setup --roles ${k} --cli ${k}=agy 로 만드세요\n[roles.${k}]\nenabled = true\ncommand = ["agy", "-p", "{prompt}", "--no-server"]\ntimeout_seconds = 900`;
     const cmd = cliOf(k) === 'claude'
@@ -455,25 +459,31 @@ const automationCenter = (() => {
   // IEUM_<ROLE>_MCP_KEY reference; ieum-connect puts the key into that variable at run time.
   const cliPackage = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex', gemini: '@google/gemini-cli' };
   const cliNode = { claude: 18, codex: 16, gemini: 20 };
-  const agyInstall = 'irm https://antigravity.google/cli/install.ps1 | iex';
+  // npm이 아니라 만든 회사의 공식 스크립트로 설치하는 도구
+  const cliScript = {
+    agy: ['irm https://antigravity.google/cli/install.ps1 | iex', '구글'],
+    grok: ['irm https://x.ai/cli/unified/install.ps1 | iex', 'xAI'],
+    muse: ['irm https://dev.meta.ai/install.ps1 | iex', 'Meta'],
+  };
   function cliSteps(k) {
     const cli = cliOf(k), url = location.origin + '/bridge', env = 'IEUM_' + k.toUpperCase() + '_MCP_KEY';
     const login = {
       codex: ['codex login', '확인: codex login status'],
       claude: ['claude auth login', '확인: claude auth status --json · 옛 버전은 claude 실행 → 로그인 → /exit'],
       agy: ['agy login', '확인: agy login --status · 구글 계정으로 로그인'],
+      grok: ['grok login', '유료 · SuperGrok·X Premium+ 구독 계정으로 로그인'],
+      muse: ['muse', '유료 · 처음 실행하면 브라우저에서 메타 계정 로그인 · 마치면 /exit'],
       gemini: ['ieum-connect cli gemini-key', '구글 개인 로그인은 지원 종료 · aistudio.google.com/apikey에서 만든 무료 API 키를 붙여 넣기 (PC 연결 도구 없이: %USERPROFILE%\\.gemini\\.env에 GEMINI_API_KEY=키)'],
     }[cli];
     const mcp = {
       codex: `codex mcp add ieum_${k} --url ${url} --bearer-token-env-var ${env}`,
       claude: `claude mcp add --transport http --scope user ieum-${k} ${url} --header 'Authorization: Bearer \${${env}}'`,
-      agy: `ieum-connect setup --roles ${k} --cli ${k}=agy`,
       gemini: JSON.stringify({ ['ieum-' + k]: { url, type: 'http', headers: { Authorization: 'Bearer ${' + env + '}' } } }),
-    }[cli];
-    if (cli === 'agy') return [
-      { id: 'install', title: '① CLI 설치', cmd: agyInstall, note: '구글 공식 설치 스크립트 · Node.js 필요 없음 · 설치 후 새 PowerShell 창에서 계속' },
+    }[cli] || `ieum-connect setup --roles ${k} --cli ${k}=${cli}`;
+    if (cliScript[cli]) return [
+      { id: 'install', title: '① CLI 설치', cmd: cliScript[cli][0], note: cliScript[cli][1] + ' 공식 설치 스크립트 · Node.js 필요 없음 · 설치 후 새 PowerShell 창에서 계속' },
       { id: 'login', title: '② 로그인', cmd: login[0], note: login[1] },
-      { id: 'mcp', title: '③ MCP 등록', cmd: mcp, note: 'agy는 이음 연결 설정 파일이 필요해 PC 연결 도구가 만들고 코드 연결·시험까지 함께 합니다' },
+      { id: 'mcp', title: '③ MCP 등록', cmd: mcp, note: '이음 등록과 막을 도구 설정을 PC 연결 도구가 만들고 코드 연결·시험까지 함께 합니다' },
       { id: 'check', title: '④ 시험', cmd: `ieum-connect check ${k}`, note: '연결 정상이 나오면 완료' },
     ];
     return [
@@ -499,7 +509,7 @@ const automationCenter = (() => {
       <div class="ops-pc-run">
         <p><b>바로 실행</b> · 설치 → 로그인 → 코드 연결 → 이음 등록 → 시험을 한 번에</p>
         <ul>
-          <li>PC 연결 도구에서: 트레이 아이콘 → <b>비서</b> 또는 <b>설정</b> 탭 → ${name(k)} <b>연결하기·다시 설정</b> (AI 도구 설치·로그인은 <b>실행 도구</b> 탭)</li>
+          <li>PC 연결 도구에서: 트레이 아이콘 → <b>비서</b> 또는 <b>설정</b> 탭 → ${name(k)} <b>연결하기·다시 설정</b> (없는 AI 도구는 설치하고 로그인 창까지 이어서 엽니다)</li>
           ${connectReady() ? `<li>창이 안 열리거나 막히면: <a class="ops-dl" href="/connect.cmd?role=${k}&amp;cli=${cli}" download="ieum-connect-${k}.cmd">배치 파일 받기</a>
             <small>받은 파일을 더블클릭 · ‘Windows의 PC 보호’가 뜨면 추가 정보 → 실행 · 명령 창에서 단계마다 진행이 보이고, 승인 코드는 ② 코드 입력 칸에 넣습니다</small></li>` : ''}
         </ul>
@@ -576,7 +586,7 @@ const automationCenter = (() => {
     const on = connectorOrder.filter(connectorActive).length;
     return `<div class="ops-pc" id="ops-pc" tabindex="-1" aria-labelledby="ops-pc-title">
       <div class="ac-between"><h3 id="ops-pc-title">PC 연결 도구 · Windows</h3><span class="ac-badge ${on ? 'ac-good' : ''}">${on} / ${connectorOrder.length} 조회 중</span></div>
-      <p>앱 기본 방식 대신 PC 한 대로 여섯 비서를 함께 실행합니다. 정한 간격마다 이음을 확인하고, 할 일이 있을 때만 Claude·Codex·Gemini를 실행합니다. 원래 CLI가 막히면(사용 한도·로그인) 설치된 다른 CLI가 그 역할로 대신 실행하고 결과에 ‘대신 실행’을 표시합니다. 예) 닷츠(Codex 한도) → Claude Code가 대신 실행. PC가 켜져 있어야 합니다.</p>
+      <p>앱 기본 방식 대신 PC 한 대로 여섯 비서를 함께 실행합니다. 정한 간격마다 이음을 확인하고, 할 일이 있을 때만 고른 AI 도구(Claude·Codex·Antigravity·Gemini·Grok Build·Muse Code)를 실행합니다. 없는 도구는 연결할 때 설치하고 로그인 창까지 열어 줍니다. 원래 CLI가 막히면(사용 한도·로그인) 설치된 다른 CLI가 그 역할로 대신 실행하고 결과에 ‘대신 실행’을 표시합니다. 예) 닷츠(Codex 한도) → Claude Code가 대신 실행. PC가 켜져 있어야 합니다.</p>
       <ol class="ops-pc-steps">
         ${pcInstall()}
         <li><b>② 코드 입력</b> · 마법사 화면의 8자리 코드 (예: ABCD-2345) · 코드 하나로 여러 비서 연결
@@ -679,7 +689,7 @@ const automationCenter = (() => {
     if (k === 'pickle') return { via: 'app', minutes: 1440, title: 'REST API 폴링 · 매일 · 피클 앱 예약', where: '피클 앱의 예약 작업 기록' };
     // 제미나이: Gemini 앱 연결(/mcp)을 대화나 예약 작업(지원 시)이 부른다. 예) 매일 09:40 · 이음 제미나이 조회.
     if (k === 'gemini') return { via: 'app', minutes: 1440, title: 'Gemini 앱 연결 · 직접 요청 · 예약 작업(선택)', where: 'Gemini 대화·예약 작업 기록' };
-    // 그록: Grok 앱 커넥터(/mcp)를 대화나 예약 작업(Tasks, 지원 시)이 부른다. Grok CLI가 없어 PC 연결 도구에서는 Claude 등이 대신 실행한다.
+    // 그록: Grok 앱 커넥터(/mcp)를 대화나 예약 작업(Tasks, 지원 시)이 부른다. PC 연결 도구에서는 Grok Build(유료)나 Claude 등이 실행한다.
     if (k === 'grok') return { via: 'app', minutes: 1440, title: 'Grok 앱 연결 · 직접 요청 · 예약 작업(선택)', where: 'Grok 대화·예약 작업 기록' };
     return { via: 'app', minutes: 5, title: 'REST API 폴링 · 5분 · 뮤즈 앱 예약', where: '뮤즈 앱의 예정 작업 기록' };
   }
@@ -692,8 +702,8 @@ const automationCenter = (() => {
       { id: 'app', title: '앱 기본 방식 · ' + { pickle: '전용 브라우저 · REST 매일', duet: 'Claude 루틴 호출', muse: '뮤즈 앱 · REST 5분', dots: 'ChatGPT 예약 · 1시간', gemini: 'Gemini 앱 연결 · 직접 요청', grok: 'Grok 앱 연결 · 직접 요청' }[k],
         meta: { pickle: '피클 앱 예약(매일)이 조회 · 추천 · PC·키 불필요', duet: '이음이 Claude 루틴을 호출 · 추천 · PC 불필요', muse: '뮤즈 앱이 조회 · 추천 · PC 불필요', dots: 'ChatGPT 예약이 앱 연결로 조회 · 최소 1시간 · 추천 · PC·키 불필요', gemini: 'Gemini 대화나 예약 작업이 앱 연결로 조회 · PC·키 불필요', grok: 'Grok 대화나 예약 작업이 앱 연결로 조회 · PC·키 불필요' }[k], on: pick ? pick === 'app' || (pick === 'server' && k === 'duet') : nativeOn, body: native },
       ...(cloud ? [{ id: 'cloud', title: '서버 자동 실행 · 클라우드', meta: '5분 · PC·앱 없이 · Workers AI 모델이 처리 · PC 불필요', on: pick ? pick === 'server' : !!cloud.enabled, body: dotsCloudCard() }] : []),
-      // PC 연결 도구는 여섯 비서 모두 연결·조회·실행을 맡는다(그록은 Grok CLI가 없어 다른 CLI가 대신 실행).
-      { id: 'pc', title: 'PC 연결 도구 (공통)', meta: k === 'grok' ? '선택 · PC 필요 · Claude Code 등이 그록 역할로 대신 실행' : '선택 · PC 필요 · PC 켜져 있을 때 · 원래 CLI가 막히면 대신 실행', on: pick ? pick === 'pc' : connectorActive(k), body: connectorCard(k) },
+      // PC 연결 도구는 여섯 비서 모두 연결·조회·실행을 맡는다(그록은 Grok Build가 유료라 기본은 Claude Code가 대신 실행).
+      { id: 'pc', title: 'PC 연결 도구 (공통)', meta: k === 'grok' ? '선택 · PC 필요 · Grok Build(유료)로 실행하거나 Claude Code 등이 그록 역할로 대신 실행' : '선택 · PC 필요 · PC 켜져 있을 때 · 원래 CLI가 막히면 대신 실행', on: pick ? pick === 'pc' : connectorActive(k), body: connectorCard(k) },
     ].filter((x) => x.body);
     const opened = items.some((y) => expandedPanels.has('ops-choice-' + k + '-' + y.id));
     // Default open: the method in use other than the PC tool, else the app method. The PC tool never opens by itself.

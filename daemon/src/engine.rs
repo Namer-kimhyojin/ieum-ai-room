@@ -1,5 +1,6 @@
 //! 대신 실행: PC 연결 도구 하나로 모든 역할을 처리할 수 있게 한다.
-//! - 역할마다 실행 도구 순서: 설정한 명령 → (대신 실행 허용 시) 그 역할 AI의 자체 CLI → Claude Code → Codex → Gemini CLI
+//! - 역할마다 실행 도구 순서: 설정한 명령 → (대신 실행 허용 시) 그 역할 AI의 자체 CLI → Claude Code → Codex → Antigravity → Gemini CLI
+//!   (유료인 Grok Build·Muse Code는 자기 역할에서만. 다른 역할을 대신하지 않음)
 //! - 사용 한도·로그인 필요·지원 종료로 막힌 CLI는 모든 역할이 함께 건너뛴다 (예: Codex 한도 → 닷츠·뮤즈 모두 다른 CLI로)
 //! - 자체 CLI가 아닌 도구로 실행하면 '대신 실행'으로 표시하고, 에이전트에게 제출물 첫 줄에 적게 한다
 //! - 대신 실행하는 CLI에 이 역할의 MCP 서버가 없으면 실행 직전에 등록한다 (키는 환경 변수 참조만)
@@ -43,7 +44,7 @@ impl Engine {
         }
     }
 
-    /// 그 역할 AI의 자체 CLI가 아니면 대신 실행 (피클·뮤즈·그록은 자체 CLI가 없어 늘 대신 실행)
+    /// 그 역할 AI의 자체 CLI가 아니면 대신 실행 (피클은 자체 CLI가 없어 늘 대신 실행)
     pub fn substitute(&self, role: Role) -> bool {
         match (native_cli(role), self.cli) {
             (Some(_), Some(c)) => !clis::is_native(role, c),
@@ -60,7 +61,7 @@ pub fn fallback_order(role: Role) -> Vec<Cli> {
     if role == Role::Gemini {
         v.push(Cli::Gemini);
     }
-    for c in Cli::ALL {
+    for c in Cli::FALLBACK {
         if !v.contains(&c) {
             v.push(c);
         }
@@ -181,6 +182,28 @@ pub fn ensure_mcp(cli: Cli, role: Role, origin: &str, config_dir: &Path) -> Resu
             std::fs::write(&file, &body).map_err(|e| format!("Antigravity 권한 파일: {e}"))?;
             Ok(true)
         }
+        Cli::Grok => {
+            let path = mcpreg::grok_config_path();
+            let text = match std::fs::read_to_string(&path) {
+                Ok(t) => t,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(e) => return Err(format!("{}: {e}", path.display())),
+            };
+            match mcpreg::grok_upsert(&text, role, origin)? {
+                Some(new) => crate::merge::write_with_backup(&path, &new).map(|_| true),
+                None => Ok(false),
+            }
+        }
+        Cli::Muse => {
+            let path = mcpreg::muse_settings_path();
+            // 읽지 못하는 설정은 덮어쓰지 않는다
+            let mut v = mcpreg::read_json_file(&path)?;
+            if mcpreg::muse_upsert(&mut v, role, origin)? {
+                mcpreg::write_json_with_backup(&path, &v)?;
+                return Ok(true);
+            }
+            Ok(false)
+        }
         Cli::Gemini => {
             let policy = config_dir.join(clis::gemini_policy_file(role));
             if !policy.is_file() {
@@ -252,7 +275,8 @@ mod tests {
     fn order_starts_with_own_cli() {
         assert_eq!(fallback_order(Role::Dots), vec![Cli::Codex, Cli::Claude, Cli::Antigravity, Cli::Gemini]);
         assert_eq!(fallback_order(Role::Gemini), vec![Cli::Antigravity, Cli::Gemini, Cli::Claude, Cli::Codex]);
-        assert_eq!(fallback_order(Role::Grok), vec![Cli::Claude, Cli::Codex, Cli::Antigravity, Cli::Gemini]);
+        assert_eq!(fallback_order(Role::Grok), vec![Cli::Grok, Cli::Claude, Cli::Codex, Cli::Antigravity, Cli::Gemini]);
+        assert_eq!(fallback_order(Role::Pickle), Cli::FALLBACK.to_vec(), "유료 도구는 다른 역할을 대신하지 않음");
     }
 
     #[test]
@@ -276,7 +300,8 @@ mod tests {
         assert!(!e(Some(Cli::Claude), true).substitute(Role::Duet));
         assert!(e(Some(Cli::Claude), false).substitute(Role::Dots));
         assert!(e(Some(Cli::Gemini), true).substitute(Role::Dots), "닷츠를 Gemini로 설정해도 대신 실행");
-        assert!(e(Some(Cli::Claude), true).substitute(Role::Grok), "그록은 늘 대신 실행");
+        assert!(e(Some(Cli::Claude), true).substitute(Role::Grok), "Claude가 맡으면 대신 실행");
+        assert!(!e(Some(Cli::Grok), true).substitute(Role::Grok) && !e(Some(Cli::Muse), true).substitute(Role::Muse));
         assert!(!e(None, true).substitute(Role::Duet), "사용자 명령은 대신 실행으로 보지 않음");
     }
 

@@ -43,6 +43,8 @@ pub fn classify(text: &str, now: i64) -> Option<Blocker> {
     }
     if has(&[
         "not logged in",
+        "not signed in",
+        "run `grok login`",
         "please log in",
         "please login",
         "please run /login",

@@ -138,6 +138,7 @@ mod tests {
                 origin: Some("https://x.dev".into()),
                 roles: None,
                 yes: true,
+                open_login: false,
                 skip_autostart: false,
                 cli: Default::default(),
             };

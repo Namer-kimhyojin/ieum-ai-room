@@ -1,4 +1,4 @@
-//! 로컬 AI 에이전트 CLI(claude, codex, agy, gemini) 찾기와 역할별 실행 명령 템플릿.
+//! 로컬 AI 에이전트 CLI(claude, codex, agy, gemini, grok, muse) 찾기와 역할별 실행 명령 템플릿.
 //!
 //! 템플릿은 각 CLI의 --help로 확인한 플래그만 쓴다(2026-12 기준 claude 2.1, codex-cli 0.172, gemini 0.71).
 //! - claude: `-p {prompt} --allowedTools mcp__ieum-<역할>` → 그 역할 MCP 도구만 승인 없이 허용
@@ -8,6 +8,12 @@
 //! - agy(Antigravity CLI 1.6): `-p {prompt} --no-server --settings <권한 파일>`
 //!   (권한 파일: mcp(ieum-<역할>/*)만 allow, 셸·파일 쓰기·웹은 deny. 역할 MCP는 실행 폴더의
 //!   .agents/mcp_config.json에 `ieum-connect mcp-stdio <역할>`로 등록 → 키는 파일에 쓰지 않음)
+//! - grok(xAI Grok Build): `-p {prompt} --permission-mode dontAsk --allow MCPTool(ieum-<역할>__*) --deny Bash …`
+//!   → 그 역할 MCP 도구만 승인, 셸·파일 쓰기·웹은 거부 (공식 설명서 headless-mode·permissions 기준)
+//! - muse(Meta Muse Code): `exec --no-session-log --approval-mode never --sandbox-network restricted {prompt}`
+//!   → 도구별 허용 목록이 없어 샌드박스(실행 폴더 안, 외부 통신 없음)로 제한 (공식 설명서 permissions 기준)
+//!
+//! grok·muse는 유료(구독 또는 쓴 만큼 내는 API 키)라서 다른 역할을 자동으로 대신하지 않는다 → [`Cli::FALLBACK`]
 
 use crate::command::{resolve_program_in, run_capture};
 use crate::config::Role;
@@ -22,11 +28,18 @@ pub enum Cli {
     /// Google Antigravity CLI (agy). 개인 구글 계정으로 쓰는 Gemini CLI 후속
     Antigravity,
     Gemini,
+    /// xAI Grok Build (grok). SuperGrok·X Premium+ 구독 또는 API 키
+    Grok,
+    /// Meta Muse Code (muse). 구독 또는 API 키
+    Muse,
 }
 
 impl Cli {
-    /// 대체 선택 순서
-    pub const ALL: [Cli; 4] = [Cli::Claude, Cli::Codex, Cli::Antigravity, Cli::Gemini];
+    /// 지원하는 도구 (화면 표시 순서)
+    pub const ALL: [Cli; 6] = [Cli::Claude, Cli::Codex, Cli::Antigravity, Cli::Gemini, Cli::Grok, Cli::Muse];
+
+    /// 다른 역할을 대신할 수 있는 도구와 순서. 유료인 grok·muse는 사용자가 직접 고른 역할에서만 쓴다.
+    pub const FALLBACK: [Cli; 4] = [Cli::Claude, Cli::Codex, Cli::Antigravity, Cli::Gemini];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -34,6 +47,8 @@ impl Cli {
             Cli::Codex => "codex",
             Cli::Antigravity => "agy",
             Cli::Gemini => "gemini",
+            Cli::Grok => "grok",
+            Cli::Muse => "muse",
         }
     }
 
@@ -43,6 +58,39 @@ impl Cli {
             Cli::Codex => "Codex CLI",
             Cli::Antigravity => "Antigravity CLI",
             Cli::Gemini => "Gemini CLI",
+            Cli::Grok => "Grok Build",
+            Cli::Muse => "Muse Code",
+        }
+    }
+
+    /// npm이 아니라 만든 회사의 공식 PowerShell 스크립트로 설치하는 도구면 그 명령
+    pub fn install_script(self) -> Option<&'static str> {
+        match self {
+            Cli::Antigravity => Some(ANTIGRAVITY_INSTALL),
+            Cli::Grok => Some(GROK_INSTALL),
+            Cli::Muse => Some(MUSE_INSTALL),
+            Cli::Claude | Cli::Codex | Cli::Gemini => None,
+        }
+    }
+
+    /// 실행할 때마다 역할 MCP 등록을 확인하는 도구 (setup은 등록하지 않음)
+    pub fn registers_at_run(self) -> bool {
+        matches!(self, Cli::Antigravity | Cli::Grok | Cli::Muse)
+    }
+
+    /// 자식 환경에 더할 설정 (비밀 아님)
+    pub fn run_env(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            // 사용자의 Claude·Cursor MCP 서버와 훅을 끌어다 쓰지 않게
+            Cli::Grok => &[
+                ("GROK_CLAUDE_MCPS_ENABLED", "0"),
+                ("GROK_CURSOR_MCPS_ENABLED", "0"),
+                ("GROK_CLAUDE_HOOKS_ENABLED", "0"),
+                ("GROK_CURSOR_HOOKS_ENABLED", "0"),
+            ],
+            // 웹 검색·웹 가져오기 끔
+            Cli::Muse => &[("MUSE_ENABLE_WEB_TOOLS", "0")],
+            _ => &[],
         }
     }
 
@@ -53,6 +101,8 @@ impl Cli {
             Cli::Codex => "npm install -g @openai/codex",
             Cli::Antigravity => ANTIGRAVITY_INSTALL,
             Cli::Gemini => "npm install -g @google/gemini-cli",
+            Cli::Grok => GROK_INSTALL,
+            Cli::Muse => MUSE_INSTALL,
         }
     }
 
@@ -62,6 +112,8 @@ impl Cli {
             "codex" => Some(Cli::Codex),
             "agy" | "antigravity" => Some(Cli::Antigravity),
             "gemini" => Some(Cli::Gemini),
+            "grok" => Some(Cli::Grok),
+            "muse" => Some(Cli::Muse),
             _ => None,
         }
     }
@@ -70,15 +122,15 @@ impl Cli {
     pub fn mcp_server_name(self, role: Role) -> String {
         match self {
             Cli::Codex => format!("ieum_{}", role.as_str()),
-            Cli::Claude | Cli::Antigravity | Cli::Gemini => format!("ieum-{}", role.as_str()),
+            _ => format!("ieum-{}", role.as_str()),
         }
     }
 
     /// 이 CLI의 --help 확인용 인자
     fn help_args(self) -> Vec<String> {
         match self {
-            Cli::Codex => vec!["exec".into(), "--help".into()],
-            Cli::Claude | Cli::Antigravity | Cli::Gemini => vec!["--help".into()],
+            Cli::Codex | Cli::Muse => vec!["exec".into(), "--help".into()],
+            _ => vec!["--help".into()],
         }
     }
 }
@@ -92,7 +144,14 @@ impl std::fmt::Display for Cli {
 /// Antigravity CLI 설치 명령 (구글 공식 스크립트, 내려받은 파일을 SHA512로 확인함. 2026-12 확인)
 pub const ANTIGRAVITY_INSTALL: &str = "irm https://antigravity.google/cli/install.ps1 | iex";
 
-/// 역할별 기본 CLI: 듀엣→claude, 닷츠→codex, 피클·뮤즈·제미나이→agy(Antigravity), 그록→claude(그록 CLI 없음)
+/// Grok Build 설치 명령 (xAI 공식 스크립트, SHA-256·서명 확인. 2026-12 확인)
+pub const GROK_INSTALL: &str = "irm https://x.ai/cli/unified/install.ps1 | iex";
+
+/// Muse Code 설치 명령 (Meta 공식 스크립트, 2026-12 확인)
+pub const MUSE_INSTALL: &str = "irm https://dev.meta.ai/install.ps1 | iex";
+
+/// 역할별 기본 CLI: 듀엣→claude, 닷츠→codex, 피클·뮤즈·제미나이→agy(Antigravity), 그록→claude.
+/// 그록·뮤즈의 자체 CLI는 유료라서 설치돼 있을 때만 먼저 쓴다 → [`first_cli`]
 pub fn preferred_cli(role: Role) -> Cli {
     match role {
         Role::Duet | Role::Grok => Cli::Claude,
@@ -101,15 +160,22 @@ pub fn preferred_cli(role: Role) -> Cli {
     }
 }
 
-/// 그 역할 AI의 자체 CLI (듀엣=Claude Code, 닷츠=Codex, 제미나이=Antigravity CLI).
+/// 처음 고를 CLI: 이 PC에 그 역할의 자체 CLI가 있으면 그것, 없으면 [`preferred_cli`]
+pub fn first_cli(role: Role, installed: impl Fn(Cli) -> bool) -> Cli {
+    native_cli(role).filter(|c| installed(*c)).unwrap_or_else(|| preferred_cli(role))
+}
+
+/// 그 역할 AI의 자체 CLI (듀엣=Claude Code, 닷츠=Codex, 제미나이=Antigravity CLI, 그록=Grok Build, 뮤즈=Muse Code).
 /// 제미나이는 Gemini CLI(API 키)도 자체 CLI로 본다 → [`is_native`].
-/// 피클·뮤즈·그록은 자체 CLI가 없어 PC에서는 늘 다른 AI가 대신 실행한다.
+/// 피클은 자체 CLI가 없어 PC에서는 늘 다른 AI가 대신 실행한다.
 pub fn native_cli(role: Role) -> Option<Cli> {
     match role {
         Role::Duet => Some(Cli::Claude),
         Role::Dots => Some(Cli::Codex),
         Role::Gemini => Some(Cli::Antigravity),
-        Role::Pickle | Role::Muse | Role::Grok => None,
+        Role::Grok => Some(Cli::Grok),
+        Role::Muse => Some(Cli::Muse),
+        Role::Pickle => None,
     }
 }
 
@@ -129,12 +195,29 @@ pub fn process_path_dirs() -> Vec<PathBuf> {
     v
 }
 
+/// 이 프로세스 PATH 끝에 알려진 설치 폴더를 더한다.
+/// 트레이가 떠 있는 동안 설치한 CLI와 Node.js를 다시 시작하지 않고 쓰게 한다.
+pub fn extend_process_path() {
+    if let Ok(p) = std::env::join_paths(process_path_dirs()) {
+        std::env::set_var("PATH", p);
+    }
+}
+
 /// 알려진 설치 폴더 (PATH에 아직 없을 때: 설치 직후 이미 떠 있는 트레이 등)
 pub fn known_dirs() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if cfg!(windows) {
         if let Some(l) = std::env::var_os("LOCALAPPDATA") {
-            v.push(PathBuf::from(l).join("agy").join("bin"));
+            let l = PathBuf::from(l);
+            v.push(l.join("agy").join("bin"));
+            v.push(l.join("Programs").join("muse"));
+        }
+        v.push(crate::mcpreg::grok_home().join("bin"));
+        // npm 전역 도구와 그 도구가 부르는 Node.js, Claude Code 공식 설치 폴더
+        for (var, sub) in [("APPDATA", "npm"), ("ProgramFiles", "nodejs"), ("USERPROFILE", ".local\\bin")] {
+            if let Some(d) = std::env::var_os(var) {
+                v.push(PathBuf::from(d).join(sub));
+            }
         }
     } else if let Some(h) = std::env::var_os("HOME") {
         v.push(PathBuf::from(h).join(".local").join("bin"));
@@ -192,9 +275,10 @@ pub fn agy_workspace_upsert(cwd: &Path, role: Role, exe: &Path, origin: &str) ->
     Ok(true)
 }
 
-/// 역할별 기본 CLI. 그 CLI가 없으면(agy → gemini 먼저) claude, codex, agy, gemini 순서로 설치된 것.
+/// 역할별 기본 CLI. 자체 CLI가 있으면 그것, 없으면 기본 CLI,
+/// 그것도 없으면(agy → gemini 먼저) claude, codex, agy, gemini 순서로 설치된 것.
 pub fn default_cli(role: Role, available: &[Cli]) -> Option<Cli> {
-    let preferred = preferred_cli(role);
+    let preferred = first_cli(role, |c| available.contains(&c));
     if available.contains(&preferred) {
         return Some(preferred);
     }
@@ -202,7 +286,7 @@ pub fn default_cli(role: Role, available: &[Cli]) -> Option<Cli> {
     if preferred == Cli::Antigravity && available.contains(&Cli::Gemini) {
         return Some(Cli::Gemini);
     }
-    Cli::ALL.into_iter().find(|c| available.contains(c))
+    Cli::FALLBACK.into_iter().find(|c| available.contains(c))
 }
 
 /// command[0]이 어느 CLI인지 (경로·확장자 무시)
@@ -268,7 +352,7 @@ pub fn parse_version(text: &str) -> Option<String> {
     None
 }
 
-/// 세 CLI 찾기 + 버전·도움말 확인 (CLI별 병렬, 각 명령 제한 시간 있음)
+/// 모든 CLI 찾기 + 버전·도움말 확인 (CLI별 병렬, 각 명령 제한 시간 있음)
 pub fn detect_all(path_dirs: &[PathBuf], pathext: &str) -> Vec<(Cli, Detected)> {
     let windows = cfg!(windows);
     let handles: Vec<_> = Cli::ALL
@@ -440,6 +524,29 @@ pub fn template(
             v.extend([s("-p"), s("{prompt}")]);
             v
         }
+        Cli::Grok => {
+            // 지시문은 -p 바로 뒤 (뒤에 두면 하위 명령으로 읽힐 수 있음)
+            let mut v = vec![s("grok"), s("-p"), s("{prompt}"), s("--permission-mode"), s("dontAsk")];
+            v.extend([s("--allow"), format!("MCPTool({}__*)", cli.mcp_server_name(role))]);
+            for tool in ["Bash", "Edit", "Write", "WebFetch"] {
+                v.extend([s("--deny"), s(tool)]);
+            }
+            for flag in ["--disable-web-search", "--no-subagents", "--no-auto-update"] {
+                if has(flag) {
+                    v.push(s(flag));
+                }
+            }
+            v
+        }
+        Cli::Muse => {
+            // 샌드박스는 끄지 않는다 (--yolo·--disable-sandbox 금지). MCP 호출은 샌드박스 밖에서 실행됨
+            let mut v = vec![s("muse"), s("exec")];
+            if has("--no-session-log") {
+                v.push(s("--no-session-log"));
+            }
+            v.extend([s("--approval-mode"), s("never"), s("--sandbox-network"), s("restricted"), s("{prompt}")]);
+            v
+        }
     }
 }
 
@@ -571,7 +678,14 @@ mod tests {
         assert_eq!(default_cli(Role::Duet, &all), Some(Cli::Claude));
         assert_eq!(default_cli(Role::Dots, &all), Some(Cli::Codex));
         assert_eq!(default_cli(Role::Pickle, &all), Some(Cli::Antigravity));
-        assert_eq!(default_cli(Role::Muse, &all), Some(Cli::Antigravity));
+        // 유료인 자체 CLI는 설치돼 있을 때만 먼저
+        assert_eq!(default_cli(Role::Muse, &all), Some(Cli::Muse));
+        assert_eq!(default_cli(Role::Grok, &all), Some(Cli::Grok));
+        assert_eq!(default_cli(Role::Muse, &Cli::FALLBACK), Some(Cli::Antigravity));
+        assert_eq!(default_cli(Role::Grok, &Cli::FALLBACK), Some(Cli::Claude));
+        assert_eq!(first_cli(Role::Grok, |_| false), Cli::Claude, "없으면 무료로 쓸 수 있는 기본 도구를 제안");
+        // 다른 역할을 대신하지 않음
+        assert_eq!(default_cli(Role::Duet, &[Cli::Grok, Cli::Muse]), None);
         assert_eq!(default_cli(Role::Gemini, &all), Some(Cli::Antigravity));
         // agy 없음 → claude, codex, gemini 순
         assert_eq!(default_cli(Role::Gemini, &[Cli::Gemini]), Some(Cli::Gemini));
@@ -616,6 +730,34 @@ mod tests {
         assert!(!text.contains("Bearer") && !text.contains("ieum_"), "키·헤더 없음: {text}");
         assert!(is_native(Role::Gemini, Cli::Gemini) && is_native(Role::Gemini, Cli::Antigravity) && !is_native(Role::Dots, Cli::Antigravity));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn grok_and_muse_templates_are_confined() {
+        let dir = PathBuf::from(r"C:\cfg");
+        let g = template(Cli::Grok, Role::Grok, None, &dir, &[]);
+        assert_eq!(&g[..5], ["grok", "-p", "{prompt}", "--permission-mode", "dontAsk"]);
+        let i = g.iter().position(|a| a == "--allow").unwrap();
+        assert_eq!(g[i + 1], "MCPTool(ieum-grok__*)");
+        assert_eq!(g.iter().filter(|a| *a == "--allow").count(), 1, "허용은 이 역할 하나만");
+        for t in ["Bash", "Edit", "Write", "WebFetch"] {
+            assert!(g.windows(2).any(|w| w[0] == "--deny" && w[1] == t), "{t}");
+        }
+        assert!(!template(Cli::Grok, Role::Grok, Some(&d("--allow --deny")), &dir, &[]).contains(&"--no-subagents".to_string()));
+        let m = template(Cli::Muse, Role::Muse, None, &dir, &[]);
+        assert_eq!(m, ["muse", "exec", "--no-session-log", "--approval-mode", "never", "--sandbox-network", "restricted", "{prompt}"]);
+        for t in [&g, &m] {
+            assert!(!t.iter().any(|a| ["--yolo", "--always-approve", "--disable-sandbox", "--trust"].contains(&a.as_str())));
+            crate::config::parse_config(&format!(
+                "[roles.grok]\nenabled = true\ncommand = {}\n",
+                toml::Value::Array(t.iter().map(|s| toml::Value::String(s.clone())).collect())
+            ))
+            .unwrap();
+        }
+        assert!(is_native(Role::Grok, Cli::Grok) && is_native(Role::Muse, Cli::Muse));
+        assert!(!is_native(Role::Muse, Cli::Grok) && native_cli(Role::Pickle).is_none());
+        assert_eq!(cli_of_command(&["C:/x/grok.exe".to_string()]), Some(Cli::Grok));
+        assert_eq!(cli_of_command(&["muse.cmd".to_string()]), Some(Cli::Muse));
     }
 
     #[test]

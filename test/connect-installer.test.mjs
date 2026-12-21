@@ -118,6 +118,30 @@ test('connect.ps1 · 둥근 따옴표가 없어 PowerShell 작은따옴표 문�
   assert.match(connectScript('https://ieum.example.workers.dev', null), /\[앱 자체 방식\]/);
 });
 
+test('비서별 배치 파일 · 없는 CLI는 공식 방법으로 설치하고 로그인까지 한 뒤 연결한다', () => {
+  const sha = 'a'.repeat(64);
+  const made = (role, cli) => connectScript('https://ieum.example.workers.dev', { 'ieum-connect.exe': sha }, false, { role, cli }, '1.0.0');
+  for (const [role, cli, install, login] of [
+    ['duet', 'claude', 'install -g \'@anthropic-ai/claude-code\'', "@('auth', 'login')"],
+    ['dots', 'codex', 'install -g \'@openai/codex\'', "@('login')"],
+    ['gemini', 'agy', 'irm https://antigravity.google/cli/install.ps1 | iex', "@('login')"],
+    ['grok', 'grok', 'irm https://x.ai/cli/unified/install.ps1 | iex', "@('login')"],
+    ['muse', 'muse', 'irm https://dev.meta.ai/install.ps1 | iex', '@()'],
+  ]) {
+    const body = made(role, cli);
+    assert.ok(body.includes(install) && body.includes('& $tool.Source ' + login), cli);
+    assert.ok(body.indexOf(install) < body.indexOf('& $tool.Source ' + login) && body.indexOf('② 로그인') < body.indexOf("--cli '" + role + '=' + cli), cli);
+    assert.doesNotMatch(body, /undefined|[\u2018\u2019\u201a\u201b\u201c\u201d\u201e]/, cli);
+    assert.equal(/\(유료\)/.test(body), cli === 'grok' || cli === 'muse', cli);
+    if (process.platform !== 'win32') continue;
+    // PowerShell 5.1로 문법만 확인 (실행하지 않음)
+    const r = spawnSync('powershell', ['-NoProfile', '-Command',
+      '$e=$null; $s=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd())); $null=[Management.Automation.Language.Parser]::ParseInput($s,[ref]$null,[ref]$e); $e.Count'],
+    { input: Buffer.from(body).toString('base64'), encoding: 'utf8', timeout: 60000, windowsHide: true });
+    assert.equal(r.stdout.trim(), '0', cli + r.stderr);
+  }
+});
+
 test('정적 내려받기 · setup 마법사가 없는 실행 파일은 배포하지 않는다', () => {
   const build = read('scripts/build.mjs');
   assert.match(build, /\['setup', '--help'\]/);
@@ -252,6 +276,9 @@ test('협업 운영 · 설치 한 줄, PC 전체에 코드 입력 하나, 역할
   assert.ok(html.includes("claude mcp add --transport http --scope user ieum-duet https://example.test/bridge --header &#39;Authorization: Bearer ${IEUM_DUET_MCP_KEY}&#39;"));
   // 뮤즈 기본 도구는 agy: 연결 설정 파일은 PC 연결 도구가 만든다.
   assert.ok(html.includes('ieum-connect setup --roles muse --cli muse=agy'));
+  // 그록·뮤즈 본래 도구도 고를 수 있고 유료임을 알린다.
+  assert.match(html, /<option value="grok" >Grok Build \(grok · 유료\)<\/option>/);
+  assert.match(html, /<option value="muse" >Muse Code \(muse · 유료\)<\/option>/);
   // 하나씩 실행 대신 PC 연결 도구에서 바로 실행하는 방법과 배치 파일을 먼저 보여 준다.
   assert.match(html, /<b>바로 실행<\/b>[\s\S]*?트레이 아이콘/);
   assert.match(html, /href="\/connect\.cmd\?role=dots&amp;cli=codex" download="ieum-connect-dots\.cmd"/);

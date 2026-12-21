@@ -1,4 +1,4 @@
-//! AI 에이전트 CLI(claude·codex·gemini) 설치·로그인 도우미.
+//! AI 에이전트 CLI(claude·codex·agy·gemini·grok·muse) 설치·로그인 도우미.
 //!
 //! 확인한 사실(2026-12, 추측 아님):
 //! - npm 패키지: `npm view <패키지> name version`
@@ -11,6 +11,8 @@
 //!   gemini → 로그인 명령 없음, 첫 실행(`gemini`)에서 인증. 상태 명령도 없어 ~/.gemini/oauth_creds.json·API 키 변수로 추정
 //!   agy → npm이 아니라 구글 공식 PowerShell 스크립트로 설치(`irm https://antigravity.google/cli/install.ps1 | iex`,
 //!   %LOCALAPPDATA%\agy\bin). 로그인 `agy login` / 상태 `agy login --status` (로그인됨 0, 아니면 1)
+//!   grok → xAI 공식 스크립트, ~/.grok/bin. 로그인 `grok login`. 상태 명령이 없어 ~/.grok/auth.json이 비었는지만 본다(값은 쓰지 않음)
+//!   muse → Meta 공식 스크립트, %LOCALAPPDATA%\Programs\muse. 로그인 명령이 없어 `muse` 첫 화면에서 로그인
 //!
 //! 전역 설치·로그인은 항목마다 동의를 받은 뒤에만 실행한다. 프로그램은 주어진 PATH 폴더에서만 찾는다(시험은 가짜 .cmd).
 
@@ -37,7 +39,7 @@ pub fn npm_package(cli: Cli) -> &'static str {
         Cli::Claude => "@anthropic-ai/claude-code",
         Cli::Codex => "@openai/codex",
         // npm 패키지가 아님 (install_text·ensure_cli가 따로 처리)
-        Cli::Antigravity => "",
+        Cli::Antigravity | Cli::Grok | Cli::Muse => "",
         Cli::Gemini => "@google/gemini-cli",
     }
 }
@@ -47,7 +49,7 @@ pub fn min_node_major(cli: Cli) -> u32 {
     match cli {
         Cli::Claude => 18,
         Cli::Codex => 16,
-        Cli::Antigravity => 0,
+        Cli::Antigravity | Cli::Grok | Cli::Muse => 0,
         Cli::Gemini => 20,
     }
 }
@@ -58,8 +60,8 @@ pub fn install_args(cli: Cli) -> Vec<String> {
 
 /// 화면에 보일 설치 명령 (예: npm install -g @openai/codex)
 pub fn install_text(cli: Cli) -> String {
-    if cli == Cli::Antigravity {
-        return clis::ANTIGRAVITY_INSTALL.into();
+    if let Some(script) = cli.install_script() {
+        return script.into();
     }
     format!("npm {}", install_args(cli).join(" "))
 }
@@ -110,6 +112,8 @@ pub fn login_args(cli: Cli, help: Option<&str>) -> (Vec<String>, &'static str) {
         ),
         Cli::Claude => (Vec::new(), "로그인을 마친 뒤 /exit 를 입력해 창을 닫으세요"),
         Cli::Antigravity => (vec!["login".into()], "브라우저에서 구글 계정으로 로그인을 마치면 창이 저절로 닫힙니다"),
+        Cli::Grok => (vec!["login".into()], "브라우저에서 SuperGrok·X Premium+ 구독 계정으로 로그인하세요 (유료)"),
+        Cli::Muse => (Vec::new(), "Muse Code를 구독한 메타 계정으로 로그인한 뒤 창을 닫으세요 (유료)"),
         Cli::Gemini => (
             vec!["cli".into(), "gemini-key".into()],
             "aistudio.google.com/apikey에서 만든 무료 API 키를 붙여 넣으세요 (구글 개인 로그인은 지원 종료)",
@@ -132,7 +136,7 @@ pub fn login_status_args(cli: Cli, help: Option<&str>) -> Option<Vec<String>> {
         Cli::Codex => Some(vec!["login".into(), "status".into()]),
         Cli::Claude if claude_has_auth(help) => Some(vec!["auth".into(), "status".into(), "--json".into()]),
         Cli::Antigravity => Some(vec!["login".into(), "--status".into()]),
-        Cli::Claude | Cli::Gemini => None,
+        Cli::Claude | Cli::Gemini | Cli::Grok | Cli::Muse => None,
     }
 }
 
@@ -177,7 +181,32 @@ pub fn parse_login_status(cli: Cli, ok: bool, stdout: &str, stderr: &str) -> Log
                 Login::No
             }
         }
-        Cli::Gemini => Login::Unknown,
+        Cli::Gemini | Cli::Grok | Cli::Muse => Login::Unknown,
+    }
+}
+
+/// JSON 파일의 `at` 위치에 비어 있지 않은 객체가 있는가 (로그인 파일 확인용. 값은 읽어 내지 않음)
+fn json_has_entries(path: &Path, at: &str) -> Option<bool> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    Some(v.pointer(at).and_then(|x| x.as_object()).is_some_and(|o| !o.is_empty()))
+}
+
+/// Grok 로그인 추정: `grok login`이 쓰는 auth.json에 내용이 있거나 XAI_API_KEY가 있으면 로그인됨
+pub fn grok_login_guess(grok_dir: &Path, has_env: &dyn Fn(&str) -> bool) -> Login {
+    if json_has_entries(&grok_dir.join("auth.json"), "") == Some(true) || has_env("XAI_API_KEY") {
+        Login::Yes
+    } else {
+        Login::No
+    }
+}
+
+/// Muse 로그인 추정: 저장 위치가 공식 설명서에 없어, 찾지 못하면 '필요'가 아니라 '확인 불가'
+pub fn muse_login_guess(muse_dir: &Path, has_env: &dyn Fn(&str) -> bool) -> Login {
+    if json_has_entries(&muse_dir.join("auth.json"), "/providers/meta") == Some(true) || has_env("META_API_KEY") {
+        Login::Yes
+    } else {
+        Login::Unknown
     }
 }
 
@@ -566,6 +595,17 @@ pub fn login_state(cli: Cli, d: &Detected, env: &ToolEnv) -> Login {
     if cli == Cli::Gemini {
         return gemini_login_guess(&env.gemini_dir, env.has_env);
     }
+    // 시험에서는 가짜 홈(gemini_dir의 위 폴더)만 본다
+    let home = env.gemini_dir.parent().unwrap_or(&env.gemini_dir);
+    if cli == Cli::Grok {
+        let dir = if env.live { crate::mcpreg::grok_home() } else { home.join(".grok") };
+        return grok_login_guess(&dir, env.has_env);
+    }
+    if cli == Cli::Muse {
+        let real = crate::mcpreg::muse_settings_path();
+        let dir = if env.live { real.parent().map(Path::to_path_buf).unwrap_or_default() } else { home.join(".config").join("muse") };
+        return muse_login_guess(&dir, env.has_env);
+    }
     match login_status_args(cli, d.help.as_deref()) {
         Some(args) => match run_capture(path, &args, QUICK) {
             Ok((ok, out, err)) => parse_login_status(cli, ok, &out, &err),
@@ -730,7 +770,8 @@ pub fn upgrade_cli(cli: Cli, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult 
     let Some(path) = env.find(cli.name()) else {
         return InstallResult::Failed(format!("{}가 설치되어 있지 않습니다", cli.product()));
     };
-    if upgrades_by_npm(cli, &path) {
+    // Muse Code는 update 명령이 없어 공식 설치 스크립트를 다시 실행
+    if cli == Cli::Muse || upgrades_by_npm(cli, &path) {
         return install_cli(cli, env, ask);
     }
     match env.run_install(&path, &["update".to_string()]) {
@@ -741,12 +782,12 @@ pub fn upgrade_cli(cli: Cli, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult 
 }
 
 fn upgrades_by_npm(cli: Cli, path: &Path) -> bool {
-    cli == Cli::Gemini || (cli != Cli::Antigravity && path.with_file_name("node_modules").is_dir())
+    cli == Cli::Gemini || (cli.install_script().is_none() && path.with_file_name("node_modules").is_dir())
 }
 
 fn install_cli(cli: Cli, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
-    if cli == Cli::Antigravity {
-        return install_antigravity(env, ask);
+    if let Some(script) = cli.install_script() {
+        return install_by_script(cli, script, env, ask);
     }
     // Node.js·npm 준비
     let mut npm = env.find("npm");
@@ -798,22 +839,22 @@ fn install_cli(cli: Cli, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
     }
 }
 
-/// Antigravity CLI: 구글 공식 설치 스크립트(내려받은 파일을 SHA512로 확인)를 PowerShell로 실행
-fn install_antigravity(env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
+/// agy·grok·muse: 만든 회사의 공식 설치 스크립트를 PowerShell로 실행
+fn install_by_script(cli: Cli, script: &str, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
     let Some(ps) = env.find("powershell").or_else(|| env.find("pwsh")) else {
-        let m = format!("PowerShell을 찾지 못했습니다 → 직접 실행: {}", clis::ANTIGRAVITY_INSTALL);
+        let m = format!("PowerShell을 찾지 못했습니다 → 직접 실행: {script}");
         ask.say(&format!("  {m}"));
         return InstallResult::Failed(m);
     };
-    ask.say(&format!("  설치 중: {}", clis::ANTIGRAVITY_INSTALL));
-    let args: Vec<String> = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", clis::ANTIGRAVITY_INSTALL]
+    ask.say(&format!("  설치 중: {script}"));
+    let args: Vec<String> = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script]
         .iter()
         .map(|s| s.to_string())
         .collect();
     match env.run_install(&ps, &args) {
         Ok((true, _)) => {}
         Ok((false, m)) => {
-            let msg = format!("Antigravity CLI 설치 실패 {m}").trim().to_string();
+            let msg = format!("{} 설치 실패 {m}", cli.product()).trim().to_string();
             ask.say(&format!("  {msg}"));
             return InstallResult::Failed(msg);
         }
@@ -828,13 +869,13 @@ fn install_antigravity(env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
             env.add_path_dir(&d);
         }
     }
-    match env.find(Cli::Antigravity.name()) {
+    match env.find(cli.name()) {
         Some(p) => {
             ask.say(&format!("  설치됨: {}", p.display()));
             InstallResult::Installed(p)
         }
         None => {
-            let m = "agy를 설치했지만 찾지 못했습니다 → 창을 닫고 새로 열어 다시 실행하세요".to_string();
+            let m = format!("{}를 설치했지만 찾지 못했습니다 → 창을 닫고 새로 열어 다시 실행하세요", cli.product());
             ask.say(&format!("  {m}"));
             InstallResult::Failed(m)
         }
@@ -890,6 +931,15 @@ pub fn ensure_login(cli: Cli, d: &Detected, env: &ToolEnv, ask: &mut Ask, always
     let after = login_state(cli, d, env);
     ask.say(&format!("  {:<7} {}", cli.name(), after.label()));
     after
+}
+
+/// 연결에 쓸 CLI의 로그인 마무리.
+/// - open(창 화면): 로그인이 필요하면 묻지 않고 로그인 창을 연다 (화면에서 미리 알렸음)
+/// - fresh(방금 설치함): 상태를 확인할 수 없는 도구(예: muse)도 한 번은 로그인 창을 연다
+pub fn finish_login(cli: Cli, d: &Detected, env: &ToolEnv, ask: &mut Ask, open: bool, fresh: bool) -> Login {
+    let state = login_state(cli, d, env);
+    let always = (open && state == Login::No) || (fresh && state == Login::Unknown && (open || !ask.yes));
+    ensure_login(cli, d, env, ask, always)
 }
 
 #[cfg(test)]
@@ -966,6 +1016,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let none = |_: &str| false;
+        // 그록: 로그아웃하면 auth.json이 {} · 뮤즈: 찾지 못하면 확인 불가
+        assert_eq!(grok_login_guess(&d, &none), Login::No);
+        std::fs::write(d.join("auth.json"), "{}").unwrap();
+        assert_eq!(grok_login_guess(&d, &none), Login::No);
+        assert_eq!(muse_login_guess(&d, &none), Login::Unknown);
+        std::fs::write(d.join("auth.json"), r#"{"providers":{"meta":{"mechanism":"oauth"}}}"#).unwrap();
+        assert_eq!((grok_login_guess(&d, &none), muse_login_guess(&d, &none)), (Login::Yes, Login::Yes));
+        std::fs::remove_file(d.join("auth.json")).unwrap();
+        assert_eq!(grok_login_guess(&d, &|v: &str| v == "XAI_API_KEY"), Login::Yes);
         assert_eq!(gemini_login_guess(&d, &none), Login::No);
         assert_eq!(gemini_login_guess(&d, &|v: &str| v == "GEMINI_API_KEY"), Login::Yes);
         std::fs::write(d.join("oauth_creds.json"), "{}").unwrap();

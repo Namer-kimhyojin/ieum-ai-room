@@ -115,6 +115,7 @@ fn start_job(ctx: &mut Ctx, hwnd: isize) {
         origin: Some(ctx.origin.clone()),
         roles: Some(ctx.roles.clone()),
         yes: true,
+        open_login: true,
         skip_autostart: false,
         cli: ctx.cli.clone(),
     };
