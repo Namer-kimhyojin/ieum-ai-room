@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 const source = readFileSync('ui/security.js', 'utf8');
 const ui = runInNewContext(
   source +
-    '\n({ secConnectionRows, secLockdownMessage, secBadge, secPanelHtml, secLockdownConfirmHtml, secLockdownResultHtml, secLogDetail, secPasskeysHtml, secPasskeyDeletedMessage })',
+    '\n({ secConnectionRows, secLockdownMessage, secBadge, secPanelHtml, secLockdownConfirmHtml, secLockdownResultHtml, secLogDetail, secPasskeysHtml, secPasskeyDeletedMessage, secAgo, secUntil })',
   { Intl, Date, Math, JSON, Number, Array, Object, Set, String },
 );
 const day = 86400;
@@ -73,6 +73,56 @@ test('보안 화면 마크업 · 빨간 모두 끊기 버튼, 세션·패스키 
   assert.match(sites, /패스키 로그인\(IEUM_AUTH=passkey\)에서만/);
 });
 
+test('보안 화면 구성 · 탭 셋, 보던 탭 유지, 모두 끊기는 탭 밖에 하나', () => {
+  const view = { rows: [], auth: 'passkey', sessions: [], passkeys: [], log: [] };
+  const html = ui.secPanelHtml(view);
+  assert.equal((html.match(/role="tab"/g) || []).length, 3);
+  assert.equal((html.match(/role="tabpanel"/g) || []).length, 3);
+  assert.equal((html.match(/aria-selected="true"/g) || []).length, 1);
+  assert.match(html, /id="sec-pane-links"[^>]*"><section>/);
+  assert.match(html, /id="sec-pane-login"[^>]* hidden>/);
+  assert.match(html, /id="sec-pane-log"[^>]* hidden>/);
+  // 하나를 끊고 다시 그려도 보던 탭이 열려 있다. 모르는 탭 이름이면 첫 탭.
+  assert.match(ui.secPanelHtml(view, 'login'), /data-tab="login"[^>]*aria-selected="true"/);
+  assert.match(ui.secPanelHtml(view, 'x'), /data-tab="links"[^>]*aria-selected="true"/);
+  // 어느 탭에서도 보이도록 스크롤 영역(sec-body) 뒤에 한 번만 둔다.
+  assert.equal((html.match(/data-sec="lockdown"/g) || []).length, 1);
+  assert.ok(html.indexOf('sec-danger-zone') > html.indexOf('sec-pane-log'));
+});
+
+test('연결 줄 · 상대 시각과 남은 기간, 곧 만료·기록 없음, 하나만 끊는 버튼', () => {
+  assert.equal(ui.secAgo(t0 - 20, t0), '방금');
+  assert.equal(ui.secAgo(t0 - 8 * 60, t0), '8분 전');
+  assert.equal(ui.secAgo(t0 - 23 * 3600, t0), '23시간 전');
+  assert.equal(ui.secAgo(t0 - 2 * day, t0), '2일 전');
+  assert.match(ui.secAgo(t0 - 40 * day, t0), /\d+\. \d+\. \d{2}:\d{2}/);
+  assert.equal(ui.secUntil(t0 - 1, t0).text, '만료됨');
+  assert.equal(ui.secUntil(t0 + 800, t0).text, '14분 남음');
+  assert.equal(ui.secUntil(t0 + 3 * day, t0).text, '3일 남음');
+  assert.equal(ui.secUntil(t0 + 3 * day, t0).soon, true);
+  assert.match(ui.secUntil(t0 + 60 * day, t0).text, /^\d+월 \d+일$/);
+  assert.equal(ui.secUntil(t0 + 60 * day, t0).soon, false);
+
+  const now = Math.floor(Date.now() / 1000);
+  const html = ui.secPanelHtml({
+    rows: [
+      { role: 'dots', kind: 'app', last: null, idle: true, since: now - 60, expires: now + 90 * day, host: '127.0.0.1:1', detail: 'Codex', off: 'connectoff' },
+      { role: 'dots', kind: 'mcp', last: null, expires: now + 2.5 * day, off: 'keyoff' },
+      { role: 'dots', kind: 'rest', last: now - 120, expires: now + 60 * day },
+    ],
+    auth: 'passkey', sessions: [], passkeys: [], log: [],
+  });
+  assert.match(html, /첫 호출 대기/);
+  assert.match(html, /새 연결/);
+  assert.match(html, /돌아갈 곳 127\.0\.0\.1:1/);
+  assert.match(html, /기록 없음/);
+  assert.match(html, /sec-until soon"[^>]*>.*?2일 남음/);
+  assert.match(html, /<b>REST 조회 키<\/b><small>PC 연결 도구 포함<\/small>/);
+  // 하나만 끊는 경로가 있는 연결에만 버튼이 있다(REST 조회 키는 없음).
+  assert.equal((html.match(/data-sec="conn-off"/g) || []).length, 2);
+  assert.match(html, /aria-label="닷츠 앱 연결\(OAuth\) 끊기"/);
+});
+
 test('모두 끊기 · 확인 대화상자와 결과 문구', () => {
   const rows = [
     { role: 'pickle', kind: 'browser' },
@@ -116,10 +166,12 @@ test('보안 기록 · PC 연결 도구 기록도 한국어 이름과 명령·PC
     { at, event: 'device_command', country: 'KR', detail: { type: 'pause', roles: ['duet'], host: 'DESKTOP-1' } },
     { at, event: 'device_delete', country: 'KR', detail: { host: 'OLD-PC' } },
     { at, event: 'device_revoke', country: null, detail: { roles: ['dots'] } },
+    { at, event: 'role_off', country: null, detail: { role: 'grok' } },
+    { at, event: 'role_on', country: null, detail: { role: 'dots' } },
   ];
   const html = ui.secPanelHtml({ rows: [], auth: 'passkey', sessions: [], passkeys: [], log });
-  for (const name of ['새 PC 보고', 'PC 원격 명령', 'PC 목록에서 삭제', 'PC 연결 해제로 키 폐기']) assert.ok(html.includes(name), name);
-  assert.doesNotMatch(html, />device_(new|command|delete|revoke)</);
+  for (const name of ['새 PC 보고', 'PC 원격 명령', 'PC 목록에서 삭제', 'PC 연결 해제로 키 폐기', '비서 켜기', '비서 끄기']) assert.ok(html.includes(name), name);
+  assert.doesNotMatch(html, />(device_(new|command|delete|revoke)|role_(on|off))</);
   assert.equal(ui.secLogDetail(log[1].detail), '연결 해제 · 닷츠 · DESKTOP-1 (PC가 밝힌 이름)');
   assert.equal(ui.secLogDetail(log[2].detail), '일시 중지 · 듀엣 · DESKTOP-1 (PC가 밝힌 이름)');
   assert.ok(html.includes('DESKTOP-&lt;1&gt; (PC가 밝힌 이름)'));

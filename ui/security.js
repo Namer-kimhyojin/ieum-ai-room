@@ -38,6 +38,8 @@ const secEventNames = {
   device_command: 'PC 원격 명령',
   device_delete: 'PC 목록에서 삭제',
   device_revoke: 'PC 연결 해제로 키 폐기',
+  role_on: '비서 켜기',
+  role_off: '비서 끄기',
 };
 // PC 원격 명령(device_command)의 type. 예: 'PC 원격 명령 · 연결 해제 · 듀엣·닷츠 · DESKTOP-1 (PC가 밝힌 이름)'
 const secCommandNames = { pause: '일시 중지', resume: '다시 시작', check_now: '지금 확인', disconnect: '연결 해제' };
@@ -155,77 +157,129 @@ function secLogDetail(d) {
   return out.join(' · ');
 }
 
+// ---- 화면 조각 ----
+// 상대 시각: 훑어보기용. 정확한 시각은 title에 둔다. 예: 8분 전 · 3시간 전 · 2일 전 · 11. 2. 09:10
+function secAgo(t, nowSec) {
+  const s = nowSec - t;
+  if (s < 60) return '방금';
+  if (s < 3600) return Math.floor(s / 60) + '분 전';
+  if (s < 86400) return Math.floor(s / 3600) + '시간 전';
+  if (s < 30 * 86400) return Math.floor(s / 86400) + '일 전';
+  return secTime(t);
+}
+// 만료: 넉넉하면 날짜, 7일 안이면 남은 시간을 강조한다. 예: 2월 19일 · 3일 남음
+function secUntil(t, nowSec) {
+  const s = t - nowSec;
+  if (s <= 0) return { text: '만료됨', soon: true };
+  if (s < 3600) return { text: Math.ceil(s / 60) + '분 남음', soon: true };
+  if (s < 86400) return { text: Math.floor(s / 3600) + '시간 남음', soon: true };
+  if (s < 7 * 86400) return { text: Math.floor(s / 86400) + '일 남음', soon: true };
+  return { text: secFormat(t, { month: 'long', day: 'numeric' }), soon: false };
+}
+// 'REST 조회 키(PC 연결 도구 포함)' → ['REST 조회 키', 'PC 연결 도구 포함']
+function secKindParts(kind) {
+  const name = secKindNames[kind] || String(kind ?? ''), m = name.match(/^(.*?)\((.*)\)$/);
+  return m ? [m[1], m[2]] : [name, ''];
+}
+const secAvatar = (role) => '<span class="sec-avatar ' + role + '">' + secIcon(role) + '</span>';
+const secPlainAvatar = (key) => '<span class="sec-avatar owner">' + secIcon(key) + '</span>';
+// 이 화면에서만 쓰는 아이콘(app.js의 icon()과 같은 굵기)
+const secGlyphs = {
+  pc: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16v4"/>',
+  phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8m-3 3 3 3"/>',
+};
+const secGlyph = (k) =>
+  '<span class="sec-glyph"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+  secGlyphs[k] + '</svg></span>';
+const secDevice = (name) => (/iPhone|iPad|Android|휴대폰/i.test(name || '') ? 'phone' : 'pc');
+// 모든 목록이 같은 칸을 쓴다: 이름 · 마지막 사용 · 만료(또는 등록) · 버튼. 휴대폰에서는 칸 이름(sec-k)이 보인다.
+const secCell = (cls, label, text, title = '') =>
+  '<span class="' + cls + '"' + (title ? ' title="' + secEsc(title) + '"' : '') + '><i class="sec-k">' + label + '</i> ' + secEsc(text) + '</span>';
+const secHead = (first, last) =>
+  '<div class="sec-cols" aria-hidden="true"><span>' + first + '</span><span>마지막 사용</span><span>' + last + '</span></div>';
+const secUsedCell = (t, nowSec, none = '기록 없음') =>
+  secCell(t ? 'sec-used' : 'sec-used never', '마지막 사용', t ? secAgo(t, nowSec) : none, t ? secTime(t) : '');
+function secUntilCell(t, nowSec) {
+  if (!t) return secCell('sec-until', '만료', '—');
+  const u = secUntil(t, nowSec);
+  return secCell(u.soon ? 'sec-until soon' : 'sec-until', '만료', u.text, secTime(t));
+}
+
 // 이 연결만 끊기: 한 번 더 눌러야 실행(패스키 삭제와 같은 방식)
 const secOffPaths = ['browseroff', 'keyoff', 'connectoff', 'oauthoff', 'museworkoff', 'museoauthoff'];
+function secConnectionHtml(r, nowSec) {
+  const [name, note] = secKindParts(r.kind);
+  const small = [note, r.detail].filter(Boolean).join(' · ');
+  const sub = [r.host ? '돌아갈 곳 ' + r.host : '', !r.last && r.idle ? '앱에서 “이음 업무 확인해줘”라고 보내 보세요' : ''].filter(Boolean).join(' · ');
+  return (
+    '<li><div class="sec-name"><b>' + secEsc(name) + '</b>' +
+    (small ? '<small>' + secEsc(small) + '</small>' : '') +
+    (r.since && nowSec - r.since < 86400 ? '<span class="sec-tag">새 연결</span>' : '') +
+    (sub ? '<span class="sec-sub">' + secEsc(sub) + '</span>' : '') + '</div>' +
+    secUsedCell(r.last, nowSec, r.idle ? '첫 호출 대기' : '기록 없음') +
+    secUntilCell(r.expires, nowSec) +
+    (r.off && secOffPaths.includes(r.off)
+      ? '<button type="button" class="sec-off" data-sec="conn-off" data-path="' + secEsc(r.off) + '" data-role="' + secEsc(r.role) +
+        '" aria-label="' + secEsc(secRoleNames[r.role] + ' ' + (secKindNames[r.kind] || r.kind)) + ' 끊기">끊기</button>'
+      : '') +
+    '</li>'
+  );
+}
 function secConnectionsHtml(rows, nowSec = Math.floor(Date.now() / 1000)) {
   return secRoles
     .map((role) => {
       const mine = rows.filter((r) => r.role === role);
-      const body = mine.length
-        ? '<ul class="sec-list">' +
-          mine
-            .map(
-              (r) =>
-                '<li><div class="sec-line"><b>' + secEsc(secKindNames[r.kind] || r.kind) + '</b>' +
-                (r.detail ? ' <small>' + secEsc(r.detail) + '</small>' : '') +
-                (r.since && nowSec - r.since < 86400 ? ' <span class="sec-tag">새 연결</span>' : '') +
-                (r.off && secOffPaths.includes(r.off)
-                  ? '<button type="button" class="flat sec-off" data-sec="conn-off" data-path="' + secEsc(r.off) + '" data-role="' + secEsc(role) +
-                    '" aria-label="' + secEsc(secRoleNames[role] + ' ' + (secKindNames[r.kind] || r.kind)) + ' 끊기">끊기</button>'
-                  : '') + '</div>' +
-                '<span class="sec-meta">' + (r.host ? '돌아갈 곳 ' + secEsc(r.host) + ' · ' : '') +
-                (r.last ? '마지막 사용 ' + secEsc(secTime(r.last)) : r.idle ? '첫 호출 대기 · 앱에서 “이음 업무 확인해줘”라고 보내 보세요' : '마지막 사용 ' + secEsc(secTime(r.last))) +
-                (r.expires ? ' · 만료 예정 ' + secEsc(secTime(r.expires)) : '') + '</span></li>',
-            )
-            .join('') +
-          '</ul>'
-        : '<p class="sec-empty">연결 없음</p>';
-      return '<div class="sec-role"><h4><span class="sec-avatar ' + role + '">' + secIcon(role) + '</span>' + secEsc(secRoleNames[role]) + ' <small>' + mine.length + '개</small></h4>' + body + '</div>';
+      return (
+        '<div class="sec-role' + (mine.length ? '' : ' none') + '"><h4>' + secAvatar(role) + '<span>' + secEsc(secRoleNames[role]) + ' <small>' + mine.length + '개</small></span></h4>' +
+        (mine.length ? '<ul class="sec-list">' + mine.map((r) => secConnectionHtml(r, nowSec)).join('') + '</ul>' : '<p class="sec-empty">연결 없음</p>') +
+        '</div>'
+      );
     })
     .join('');
 }
-function secSessionsHtml(view) {
+function secSessionsHtml(view, nowSec = Math.floor(Date.now() / 1000)) {
   if (view.auth !== 'passkey')
     return '<p class="sec-empty">패스키 로그인(IEUM_AUTH=passkey)에서만 표시합니다. 지금 로그인 방식에서는 해당 서비스에서 로그아웃하세요.</p>';
   const list = view.sessions || [];
+  if (!list.length) return '<p class="sec-empty">로그인 세션이 없습니다.</p>';
   return (
-    '<ul class="sec-list">' +
-    (list.length
-      ? list
-          .map(
-            (s) =>
-              '<li><b>' + secEsc(s.browser) + '</b>' + (s.country ? ' <small>' + secEsc(secCountry(s.country)) + '</small>' : '') +
-              (s.current ? ' <span class="sec-tag">현재 기기</span>' : '') +
-              '<span class="sec-meta">로그인 ' + secEsc(secTime(s.created)) + ' · 마지막 사용 ' + secEsc(secTime(s.last_used)) +
-              ' · 만료 ' + secEsc(secTime(s.expires)) + '</span>' +
-              (s.current
-                ? ''
-                : '<button type="button" class="light sec-row-action" data-sec="session-revoke" data-id="' + secEsc(s.id) + '">끊기</button>') +
-              '</li>',
-          )
-          .join('')
-      : '<li class="sec-empty">로그인 세션이 없습니다.</li>') +
-    '</ul><div class="actions"><button type="button" class="light" data-action="owner-logoutall">모든 기기에서 로그아웃</button></div>'
+    secHead('기기', '만료') + '<ul class="sec-list sec-flat">' +
+    list
+      .map(
+        (s) =>
+          '<li>' + secGlyph(secDevice(s.browser)) + '<div class="sec-name"><b>' + secEsc(s.browser) + '</b>' +
+          (s.current ? '<span class="sec-tag">현재 기기</span>' : '') +
+          '<span class="sec-sub">' + secEsc([secCountry(s.country), secTime(s.created) + ' 로그인'].filter(Boolean).join(' · ')) + '</span></div>' +
+          secUsedCell(s.last_used, nowSec) + secUntilCell(s.expires, nowSec) +
+          (s.current
+            ? ''
+            : '<button type="button" class="sec-off" data-sec="session-revoke" data-id="' + secEsc(s.id) + '" aria-label="' + secEsc(s.browser) + ' 로그인 끊기">끊기</button>') +
+          '</li>',
+      )
+      .join('') +
+    '</ul>'
   );
 }
-function secPasskeysHtml(view) {
+function secPasskeysHtml(view, nowSec = Math.floor(Date.now() / 1000)) {
   if (view.auth !== 'passkey') return '<p class="sec-empty">패스키 로그인에서만 표시합니다.</p>';
   const list = view.passkeys || [];
   const last = list.length <= 1;
   return (
-    '<ul class="sec-list">' +
+    secHead('이름', '등록') + '<ul class="sec-list sec-flat">' +
     list
       .map(
         (p) =>
-          '<li><b>' + secEsc(p.label) + '</b><span class="sec-meta">등록 ' + secEsc(secTime(p.created)) +
-          ' · 마지막 사용 ' + secEsc(secTime(p.last_used)) + '</span>' +
-          '<button type="button" class="light sec-row-action" data-sec="passkey-delete" data-id="' + secEsc(p.id) + '"' +
-          (last ? ' disabled title="마지막 1개는 지울 수 없습니다"' : '') + '>삭제</button></li>',
+          '<li>' + secGlyph('key') + '<div class="sec-name"><b>' + secEsc(p.label) + '</b></div>' +
+          secUsedCell(p.last_used, nowSec) +
+          secCell('sec-until', '등록', p.created ? secFormat(p.created, { month: 'long', day: 'numeric' }) : '—', secTime(p.created)) +
+          '<button type="button" class="sec-off" data-sec="passkey-delete" data-id="' + secEsc(p.id) + '"' +
+          (last ? ' disabled title="마지막 1개는 지울 수 없습니다"' : '') + ' aria-label="' + secEsc(p.label) + ' 패스키 삭제">삭제</button></li>',
       )
       .join('') +
     '</ul>' +
-    (last ? '<p class="sec-note">마지막 패스키 1개는 지울 수 없습니다. 예: 휴대폰을 먼저 추가한 뒤 PC 패스키 삭제</p>' : '') +
-    '<p class="sec-note">삭제하면 그 패스키로 로그인한 기기도 끊깁니다. 예전 로그인은 위 로그인 세션에서 직접 끊으세요.</p>'
+    '<p class="sec-note">' + (last ? '마지막 패스키 1개는 지울 수 없습니다. 예: 휴대폰을 먼저 추가한 뒤 PC 패스키 삭제<br>' : '') +
+    '삭제하면 그 패스키로 로그인한 기기도 끊깁니다. 예전 로그인은 위 로그인 세션에서 직접 끊으세요.</p>'
   );
 }
 // out: { sessions } from POST /api/passkeydelete
@@ -235,54 +289,90 @@ function secPasskeyDeletedMessage(out) {
     ? '패스키를 삭제하고 그 패스키로 로그인한 기기 ' + n + '곳을 끊었습니다.'
     : '패스키를 삭제했습니다. 모르는 기기라면 로그인 세션도 확인해 끊으세요.';
 }
+// 날짜별로 묶는다. 늘 있는 일(로그인·본인 확인)은 흐리게, 연결이 바뀐 일은 진하게.
+const secRoutine = ['login', 'logout', 'stepup'];
 function secLogHtml(items) {
   if (!items?.length) return '<p class="sec-empty">기록이 없습니다.</p>';
+  const days = [];
+  for (const i of items) {
+    const day = secFormat(i.at, { month: 'long', day: 'numeric', weekday: 'short' });
+    if (days[days.length - 1]?.day !== day) days.push({ day, items: [] });
+    days[days.length - 1].items.push(i);
+  }
+  return days
+    .map(
+      (d) =>
+        '<div class="sec-day"><h4>' + secEsc(d.day) + '</h4><ol class="sec-log">' +
+        d.items
+          .map((i) => {
+            const detail = secLogDetail(i.detail);
+            return (
+              '<li' + (secRoutine.includes(i.event) ? ' class="routine"' : '') + '><time>' + secEsc(secFormat(i.at, { hour: '2-digit', minute: '2-digit' })) + '</time>' +
+              '<div class="sec-name"><b>' + secEsc(secEventNames[i.event] || i.event) + '</b>' + (detail ? '<span class="sec-sub">' + secEsc(detail) + '</span>' : '') + '</div>' +
+              '<span class="sec-where">' + secEsc([secCountry(i.country), i.device].filter(Boolean).join(' · ') || '—') + '</span></li>'
+            );
+          })
+          .join('') +
+        '</ol></div>',
+    )
+    .join('');
+}
+const secTabs = { links: 'AI 연결', login: '내 로그인', log: '보안 기록' };
+// view: { rows, auth, sessions, passkeys, log, failed: [] } · tab: 열어 둘 탭
+function secPanelHtml(view, tab = 'links') {
+  const rows = view.rows || [], open = secTabs[tab] ? tab : 'links';
+  const counts = { links: rows.length, login: view.auth === 'passkey' ? (view.sessions || []).length : 0 };
+  const pane = (key, html) =>
+    '<div class="sec-pane" role="tabpanel" id="sec-pane-' + key + '" aria-labelledby="sec-tab-' + key + '"' + (key === open ? '' : ' hidden') + '>' + html + '</div>';
   return (
-    '<div class="sec-table-wrap"><table class="sec-table"><thead><tr><th>시각</th><th>내용</th><th>국가</th><th>브라우저</th><th>세부</th></tr></thead><tbody>' +
-    items
+    '<div id="sec-panel" class="sec-panel sec-main"><div class="sec-tabs" role="tablist" aria-label="보안 항목">' +
+    Object.entries(secTabs)
       .map(
-        (i) =>
-          '<tr><td>' + secEsc(secTime(i.at)) + '</td><td>' + secEsc(secEventNames[i.event] || i.event) + '</td><td>' +
-          secEsc(secCountry(i.country) || '—') + '</td><td>' + secEsc(i.device || '—') + '</td><td>' + secEsc(secLogDetail(i.detail)) + '</td></tr>',
+        ([key, name]) =>
+          '<button type="button" role="tab" id="sec-tab-' + key + '" data-sec="tab" data-tab="' + key + '" aria-controls="sec-pane-' + key + '" aria-selected="' + (key === open) + '"' +
+          (key === open ? '' : ' tabindex="-1"') + '>' + name + (counts[key] ? '<small>' + counts[key] + '</small>' : '') + '</button>',
       )
       .join('') +
-    '</tbody></table></div>'
-  );
-}
-// view: { rows, auth, sessions, passkeys, log, failed: [] }
-function secPanelHtml(view) {
-  return (
-    '<div class="sec-panel">' +
+    '</div><div class="sec-body">' +
     (view.failed?.length ? '<p class="sec-warn">일부 정보를 불러오지 못했습니다: ' + secEsc(view.failed.join(', ')) + '</p>' : '') +
-    '<section><h3>' + secIcon('link') + '연결 한눈에 보기</h3><p class="sec-note">역할별 연결 종류·돌아갈 곳·마지막 사용·만료 예정입니다. 모르는 연결은 ‘끊기’를 두 번 눌러 그 연결만 끊으세요. 전부 의심되면 아래에서 모두 끊으세요.</p>' +
-    '<div class="sec-roles">' + secConnectionsHtml(view.rows || []) + '</div></section>' +
-    '<section class="sec-danger-zone"><h3>모든 에이전트 연결 끊기</h3><ul class="sec-bullets">' +
-    '<li>끊는 것: 비서 브라우저·MCP 키·REST 조회 키·앱 연결·듀엣/뮤즈 OAuth·듀엣 트리거·닷츠 구독·닷츠 클라우드·PC 연결 도구 조회 키와 승인 대기 코드</li>' +
-    '<li>남는 것: 업무·토론·파일·지침</li><li>예: 키가 유출된 것 같을 때, PC를 잃어버렸을 때</li></ul>' +
+    pane(
+      'links',
+      '<section><h3>연결 한눈에 보기</h3><p class="sec-note">모르는 연결은 ‘끊기’를 두 번 눌러 그 연결만 끊으세요. ‘끊기’가 없는 연결은 맨 아래 버튼으로 함께 끊습니다.</p>' +
+        secHead('연결', '만료') + '<div class="sec-roles">' + secConnectionsHtml(rows) + '</div></section>',
+    ) +
+    pane(
+      'login',
+      '<section><div class="sec-title"><h3>로그인 세션</h3>' +
+        (view.auth === 'passkey' ? '<button type="button" class="light" data-action="owner-logoutall">모든 기기에서 로그아웃</button>' : '') +
+        '</div>' + secSessionsHtml(view) + '</section><section><h3>패스키</h3>' + secPasskeysHtml(view) + '</section>',
+    ) +
+    pane('log', '<section><h3>보안 기록 (최근 ' + (view.log?.length || 0) + '건 · 90일 보관)</h3>' + secLogHtml(view.log) + '</section>') +
+    '</div><section class="sec-danger-zone"><p><b>키가 유출된 것 같거나 PC를 잃어버렸나요?</b><span>업무·토론·파일·지침은 그대로 남습니다.</span></p>' +
     '<button type="button" class="sec-danger" data-sec="lockdown">' + secIcon('lock') + '모든 에이전트 연결 끊기</button></section>' +
-    '<section><h3>로그인 세션</h3>' + secSessionsHtml(view) + '</section>' +
-    '<section><h3>패스키</h3>' + secPasskeysHtml(view) + '</section>' +
-    '<section><details class="sec-log"><summary>보안 기록 (최근 ' + (view.log?.length || 0) + '건 · 90일 보관)</summary>' + secLogHtml(view.log) + '</details></section>' +
     '</div>'
   );
 }
+// 불러오는 동안 같은 뼈대를 보여 주어 화면이 튀지 않게 한다.
+const secLoadingHtml = () =>
+  '<div id="sec-panel" class="sec-panel sec-main" aria-busy="true"><div class="sec-tabs"></div><div class="sec-body"><p class="sec-note" role="status">보안 상태를 불러오는 중…</p><div class="sec-skeleton" aria-hidden="true">' +
+  '<i></i>'.repeat(6) + '</div></div></div>';
 function secLockdownConfirmHtml(view) {
   const rows = view.rows || [];
   const lines = secRoles
     .map((role) => {
       const mine = rows.filter((r) => r.role === role);
-      return '<li><b>' + secRoleNames[role] + '</b> ' + (mine.length ? secEsc(mine.map((r) => secKindNames[r.kind] || r.kind).join(', ')) : '연결 없음') + '</li>';
+      return '<li' + (mine.length ? '' : ' class="none"') + '>' + secAvatar(role) + '<b>' + secRoleNames[role] + '</b> ' +
+        (mine.length ? secEsc(mine.map((r) => secKindNames[r.kind] || r.kind).join(', ')) : '연결 없음') + '</li>';
     })
     .join('');
   return (
-    '<div class="sec-panel"><p>아래 연결을 한 번에 끊습니다. 되돌릴 수 없고, 다시 쓰려면 새로 연결해야 합니다.</p>' +
-    '<ul class="sec-bullets">' + lines + '<li><b>PC 연결 도구 (선택 사항)</b> 조회 키·승인 대기 코드·연결된 PC 목록·대기 명령 → PC는 다음 확인 때 401로 멈춤 (실행 기록은 남음)</li></ul>' +
-    '<p class="sec-note">업무·토론·파일·지침은 그대로입니다.</p>' +
+    '<div class="sec-panel"><p class="sec-lead">아래 연결을 한 번에 끊습니다. 되돌릴 수 없고, 다시 쓰려면 새로 연결해야 합니다.</p>' +
+    '<ul class="sec-sum">' + lines + '<li>' + secPlainAvatar('link') + '<b>PC 연결 도구</b> 조회 키·승인 대기 코드·연결된 PC 목록·대기 명령 → PC는 다음 확인 때 401로 멈춤 (실행 기록은 남음)</li></ul>' +
+    '<p class="sec-keep">' + secIcon('check') + '업무·토론·파일·지침은 그대로입니다.</p>' +
     (view.auth === 'passkey'
       ? '<label class="sec-check"><input type="checkbox" id="sec-sessions"> 다른 기기 로그인도 끊기 <small>(이 기기는 유지)</small></label>'
       : '') +
-    '<p class="sec-note">누르면 지문/PIN 확인 창이 뜹니다.</p>' +
-    '<div class="actions"><button type="button" class="light" data-sec="open">취소</button>' +
+    '<div class="actions"><span class="sec-note">누르면 지문/PIN 확인 창이 뜹니다.</span><button type="button" class="light" data-sec="open">취소</button>' +
     '<button type="button" class="sec-danger" data-sec="lockdown-run">모두 끊기</button></div></div>'
   );
 }
@@ -292,15 +382,17 @@ function secLockdownResultHtml(out) {
       .filter(([, n]) => n > 0)
       .map(([k, n]) => (secKindNames[k] || k) + ' ' + n)
       .join(', ');
+  const plain = (key, name, text) => '<li>' + secPlainAvatar(key) + '<b>' + name + '</b> ' + text + '</li>';
   return (
-    '<div class="sec-panel"><p><b>' + secEsc(secLockdownMessage(out)) + '</b></p><ul class="sec-bullets">' +
-    secRoles.map((r) => '<li><b>' + secRoleNames[r] + '</b> ' + secEsc(kinds(r) || '없음') + '</li>').join('') +
-    (out.sessions != null ? '<li><b>다른 기기 로그인</b> ' + out.sessions + '곳 종료</li>' : '') +
-    (out.devices ? '<li><b>연결된 PC 목록</b> ' + out.devices + '대 비움' + (out.device_commands ? ' · 대기 명령 ' + out.device_commands + '건 취소' : '') + '</li>' : '') +
-    '</ul><p class="sec-note">' + secEsc(out.kept || '업무·토론·파일·지침은 그대로입니다.') + '</p>' +
-    '<p class="sec-pc">' + secIcon('link') + 'PC 연결 도구에서 ‘다시 연결’을 누르세요(쓰던 경우만, 선택 사항). 조회 키가 폐기되어 PC는 다음 확인 때 401로 멈춥니다. 연결된 PC 목록·대기 명령도 지웠습니다(실행 기록은 남음).</p>' +
+    '<div class="sec-panel"><p class="sec-lead"><b>' + secEsc(secLockdownMessage(out)) + '</b></p><ul class="sec-sum">' +
+    secRoles.map((r) => '<li' + (kinds(r) ? '' : ' class="none"') + '>' + secAvatar(r) + '<b>' + secRoleNames[r] + '</b> ' + secEsc(kinds(r) || '없음') + '</li>').join('') +
+    (out.sessions != null ? plain('lock', '다른 기기 로그인', out.sessions + '곳 종료') : '') +
+    (out.devices ? plain('link', '연결된 PC 목록', out.devices + '대 비움' + (out.device_commands ? ' · 대기 명령 ' + out.device_commands + '건 취소' : '')) : '') +
+    '</ul><p class="sec-keep">' + secIcon('check') + secEsc(out.kept || '업무·토론·파일·지침은 그대로입니다.') + '</p>' +
+    '<section><h3>다시 연결하기</h3>' +
+    '<p class="sec-note">PC 연결 도구에서 ‘다시 연결’을 누르세요(쓰던 경우만, 선택 사항). 조회 키가 폐기되어 PC는 다음 확인 때 401로 멈춥니다. 연결된 PC 목록·대기 명령도 지웠습니다(실행 기록은 남음).</p>' +
     (out.pc_command ? '<p class="sec-note">예: PowerShell에서 아래 한 줄 실행 → 마법사에서 다시 연결</p><div class="token">' + secEsc(out.pc_command) + '</div>' : '') +
-    '<p class="sec-note">다른 비서도 협업 운영 &gt; 연결·자동 실행에서 다시 연결하세요. 예: 피클 브라우저 연결 시작, MCP 키 새로 발급</p>' +
+    '<p class="sec-note">다른 비서도 협업 운영 &gt; 연결·자동 실행에서 다시 연결하세요. 예: 피클 브라우저 연결 시작, MCP 키 새로 발급</p></section>' +
     '<div class="actions"><button type="button" class="light" data-sec="open">보안 화면으로</button>' +
     '<button type="button" class="primary" data-action="close">닫기</button></div></div>'
   );
@@ -312,6 +404,7 @@ let secAlerts = null,
   secAlertsAt = 0,
   secAlertsBusy = false,
   secView = null,
+  secTab = 'links',
   secHashOpened = false;
 function secAck() {
   try {
@@ -362,7 +455,13 @@ function secMount() {
 }
 async function secOpen() {
   if (typeof isOwner === 'function' && !isOwner()) return;
-  dialog('보안', '<div id="sec-panel" class="sec-panel" aria-busy="true"><p>보안 상태를 불러오는 중…</p></div>');
+  // 이미 열려 있으면(하나 끊은 뒤) 보던 탭·스크롤 위치를 그대로 두고 내용만 바꾼다.
+  const shown = modal.open && document.getElementById('sec-panel');
+  if (shown) shown.setAttribute('aria-busy', 'true');
+  else {
+    secTab = 'links';
+    dialog('보안', secLoadingHtml());
+  }
   const parts = ['연결', '자동 실행', '로그인 세션', '패스키', '보안 기록'];
   const got = await Promise.allSettled([
     api('connections', {}),
@@ -382,11 +481,45 @@ async function secOpen() {
     log: value(4)?.items || [],
     failed: parts.filter((_, i) => got[i].status !== 'fulfilled' || !got[i].value),
   };
-  panel.outerHTML = secPanelHtml(secView);
+  const top = panel.querySelector('.sec-body')?.scrollTop || 0,
+    focused = panel.contains(document.activeElement);
+  panel.outerHTML = secPanelHtml(secView, secTab);
+  const body = document.querySelector('#sec-panel .sec-body');
+  if (body) body.scrollTop = top;
+  if (focused) document.getElementById('sec-tab-' + secTab)?.focus({ preventScroll: true });
   secRefreshAlerts(true);
+}
+function secShowTab(key, focus) {
+  if (!secTabs[key]) return;
+  secTab = key;
+  for (const t of document.querySelectorAll('#sec-panel [role="tab"]')) {
+    const on = t.dataset.tab === key;
+    t.setAttribute('aria-selected', String(on));
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById('sec-pane-' + t.dataset.tab).hidden = !on;
+    if (on && focus) t.focus();
+  }
+  document.querySelector('#sec-panel .sec-body').scrollTop = 0;
+}
+// 실수 방지: 첫 번째 누름은 버튼만 바꾸고, 6초 안에 한 번 더 눌러야 true. 지나면 원래대로 돌아간다.
+function secArmed(b, text) {
+  if (b.dataset.confirm === '1') return true;
+  const label = b.textContent,
+    aria = b.getAttribute('aria-label') || label;
+  b.dataset.confirm = '1';
+  b.textContent = text;
+  b.setAttribute('aria-label', aria + ', 한 번 더 누르면 실행합니다');
+  setTimeout(() => {
+    if (!b.isConnected || b.disabled) return;
+    delete b.dataset.confirm;
+    b.textContent = label;
+    b.setAttribute('aria-label', aria);
+  }, 6000);
+  return false;
 }
 async function secClick(b) {
   const what = b.dataset.sec;
+  if (what === 'tab') return secShowTab(b.dataset.tab);
   if (what === 'open') return secOpen();
   if (what === 'ack') {
     const info = secAlerts && secBadge(secAlerts, secAck(), Math.floor(Date.now() / 1000));
@@ -414,11 +547,7 @@ async function secClick(b) {
   }
   if (what === 'conn-off') {
     if (!secOffPaths.includes(b.dataset.path) || !secRoles.includes(b.dataset.role)) return;
-    if (b.dataset.confirm !== '1') {
-      b.dataset.confirm = '1';
-      b.textContent = '한 번 더 누르면 끊기';
-      return;
-    }
+    if (!secArmed(b, '정말 끊기')) return;
     const out = await api(b.dataset.path, { role: b.dataset.role });
     if (!out) return;
     toast(secRoleNames[b.dataset.role] + ' 연결을 끊었습니다. 업무·파일은 그대로입니다.');
@@ -431,12 +560,7 @@ async function secClick(b) {
     return secOpen();
   }
   if (what === 'passkey-delete') {
-    // 실수 방지: 한 번 더 눌러야 삭제
-    if (b.dataset.confirm !== '1') {
-      b.dataset.confirm = '1';
-      b.textContent = '한 번 더 누르면 삭제';
-      return;
-    }
+    if (!secArmed(b, '정말 삭제')) return;
     const out = await api('passkeydelete', { id: b.dataset.id });
     if (!out) return;
     toast(secPasskeyDeletedMessage(out));
@@ -458,6 +582,17 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
     } finally {
       b.disabled = false;
     }
+  });
+  // 탭은 좌우 방향키·Home·End로도 옮긴다.
+  document.addEventListener('keydown', (e) => {
+    const t = e?.target?.closest?.('#sec-panel [role="tab"]');
+    if (!t) return;
+    const keys = Object.keys(secTabs),
+      at = keys.indexOf(t.dataset.tab);
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1 + keys.length, Home: 0, End: keys.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    secShowTab(keys[to % keys.length], true);
   });
   document.addEventListener('DOMContentLoaded', () => {
     const rootNode = document.getElementById?.('root');
