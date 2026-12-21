@@ -20,7 +20,7 @@
 </section><div class="expand"><button type="button" data-expand>모두 펼치기</button></div><details class="sec"><summary><span class="pre">시작 전에</span></summary><div class="body">
 <p><a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/installation.md">개인 설치</a> · <a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/connections.md">AI별 연결</a> · <a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/user-guide.md">첫 업무 실습</a> · <a href="architecture.html">아키텍처</a></p>
 </div></details><details class="sec"><summary><h2 id="공개-범위와-버전">공개 범위와 버전</h2></summary><div class="body">
-<p>현재 설치 스킬 릴리스는 <strong>1.19.0</strong>입니다. 설치 스킬은 <code>ieum-install</code> 하나이며, Cloudflare에는 GitHub 태그 <code>v1.19.0</code>을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
+<p>현재 설치 스킬 릴리스는 <strong>1.20.0</strong>입니다. 설치 스킬은 <code>ieum-install</code> 하나이며, Cloudflare에는 GitHub 태그 <code>v1.20.0</code>을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
 <p>공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. <code>.openai/hosting.json</code>의 <code>YOUR_SITES_PROJECT_ID</code>는 새 환경에서 채울 예시값입니다.</p>
 </div></details><details class="sec"><summary><h2 id="190-비서별-권장-방식-배포와-검증">1.9.0 비서별 권장 방식 배포와 검증</h2></summary><div class="body">
 <p><strong>협업 운영 → 맞춤 지침 → 지침 전문 → 지침 복사</strong>에 초기 설정 요청과 업무 지침이 함께 있는지 확인하세요. <strong>권장 문구 복사</strong>는 설정만 따로 요청할 때 사용합니다. 지침 전문을 한 번 전달한 뒤 매 실행마다 설정을 반복하거나 이미 있는 일정·구독을 변경하지 않아야 합니다. <a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/connections.md#비서별-권장-방식">비서별 권장 방식</a>에서 피클·뮤즈의 5분 REST 조회, 듀엣의 <a href="#듀엣-호출-서버-설정">Claude Code API 트리거</a>, 닷츠의 <a href="#닷츠-이벤트-설정">MCP Events</a>를 구분합니다. 복사 자체가 실제 활성화로 기록되지 않는지 확인하세요.</p>
@@ -323,7 +323,7 @@ python3 scripts/package-installer.py --check</code></pre>
 <li>공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 <code>python3 scripts/package-installer.py</code>를 사용합니다.</li>
 <li><code>git status --short</code>에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.</li>
 </ol>
-<h3 id="설치-zip-구성-1190">설치 ZIP 구성 (1.19.0)</h3>
+<h3 id="설치-zip-구성-1200">설치 ZIP 구성 (1.20.0)</h3>
 <p><code>scripts/package-installer.py</code>가 <code>assets/source.json</code>에 담는 범위입니다.</p>
 <ul>
 <li>소스: <code>FILES</code>에 적은 파일만. <code>scripts/build.mjs</code>가 읽는 파일 전부 + 함께 보내는 테스트와 보조 파일
@@ -559,5 +559,5 @@ node scripts/assess-assignments.mjs --score ../reply.json ../key.json</code></pr
 <p>닷츠의 계정 MCP는 동시에 도착한 업무를 번호별로 조회합니다. 이음은 이벤트 접수 후 10분이 지나도 닷츠가 개별 업무를 접수하지 않은 경우 다음 자동 점검에서 한 번만 다시 알립니다. 이미 접수했거나 결과를 저장한 건과 전달 시험은 제외합니다.</p>
 <p>계정 MCP의 업무 이벤트는 ieum_next_dots({id:data.id})로 해당 번호만 여세요. live.events의 next_args를 사용할 수 있습니다. 도구가 id를 지원하지 않거나 job이 null이거나 번호가 다르면 인자 없는 조회로 대체하지 말고 종료하세요. 지정 이벤트가 없는 일반 조회에만 빈 인자를 쓰세요. 통합 조회에 보이는 다른 요청을 대신 처리하지 마세요.</p>
 </div></details></article></div></main>
-<footer><div class="wrap"><span>이음 1.19.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.20.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>
