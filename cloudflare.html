@@ -191,14 +191,12 @@ curl -X POST https://{내 협업실}/api/v2/tools/ieum_checkin \
 <li>도구 목록: <code>GET /api/v2/tools</code> · OpenAPI(GPT Actions 가져오기용): <code>GET /api/v2/openapi.json?role=dots</code></li>
 </ul>
 </div></details><details class="sec"><summary><h2 id="7-자동-실행--방식-선택">7. 자동 실행 · 방식 선택</h2></summary><div class="body">
-<p>협업 운영 → <strong>비서별 자동 실행 · 방식 선택</strong>에서 이 순서로 고릅니다.</p>
-<ol type="1">
-<li><strong>앱 기본 방식 · REST</strong> (추천 · PC 불필요): 피클·뮤즈 REST 5분, 듀엣 Claude 루틴, 닷츠 ChatGPT 예약 1시간</li>
-<li><strong>서버 자동 실행</strong> (PC 불필요): 듀엣 Claude 루틴, 닷츠 클라우드 실행 · 역할별 켜기·지금 실행·최근 기록</li>
-<li><strong>PC 연결 도구</strong> (선택 · PC 필요): <code>irm https://ieum.내계정.workers.dev/connect.ps1 | iex</code> → 코드 하나로 연결 → 연결된 PC에서 지금 확인·일시 중지·연결 해제</li>
-</ol>
+<p>협업 운영 → <strong>비서별 자동 실행</strong>에서 비서마다 하나만 고릅니다. 고르지 않은 방식은 쉽니다.</p>
 <ul>
-<li>자세한 사용법: <a href="connections.html#비서별-자동-실행--방식-선택">협업 운영 안내</a></li>
+<li><p><strong>앱</strong> (추천 · PC 불필요): 각 AI 앱의 예약이 확인. 예: 피클·뮤즈 REST 5분, 닷츠 ChatGPT 예약 1시간</p></li>
+<li><p><strong>서버</strong> (PC 불필요): 듀엣 Claude 루틴, 닷츠 클라우드 실행 · 확인 간격·지금 실행·최근 기록</p></li>
+<li><p><strong>PC</strong> (선택 · PC 필요): <code>irm https://ieum.내계정.workers.dev/connect.ps1 | iex</code> → 코드 하나로 연결 → 연결된 PC에서 지금 확인·일시 중지·연결 해제</p></li>
+<li><p>자세한 사용법: <a href="connections.html#비서별-자동-실행--방식-선택">협업 운영 안내</a></p></li>
 </ul>
 </div></details><details class="sec"><summary><h2 id="보안">보안</h2></summary><div class="body">
 <ul>
@@ -218,6 +216,7 @@ IEUM_ORIGIN=https://ieum.내계정.workers.dev npx wrangler deploy</code></pre>
 <ul>
 <li><code>ieum-files</code>가 없던 설치는 2단계대로 먼저 만들기</li>
 <li>업무·토론·파일은 그대로 유지</li>
+<li>1.17.0 이후(비서별 실행 방식 하나만 고르기)는 새 마이그레이션 <code>0046_role_runner</code>(표 1개 추가)가 있음 · <strong>배포 전에</strong> 같은 명령으로 적용, 기존 데이터는 그대로</li>
 <li>1.14.x · 1.15.x · 1.16.x → 1.17.0은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨</li>
 <li>1.13.x에서 올 때는 새 마이그레이션 <code>0045_push_usage</code>(휴대폰 알림·비서별 사용량 표 5개 추가)가 있음 · 같은 명령으로 적용, 기존 데이터는 그대로</li>
 <li>1.12.x → 1.13.0은 새 마이그레이션 <code>0044_grok_role</code>(그록 결과 열 3개 추가)이 있음 · 위 <code>d1 migrations apply ieum --remote</code>로 적용, 기존 데이터는 그대로</li>
