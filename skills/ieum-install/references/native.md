@@ -8,7 +8,7 @@
 
 ```sh
 work=$(mktemp -d)
-git clone --quiet --branch v1.20.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
+git clone --quiet --branch v1.21.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
 python3 -m zipfile -e "$work/ieum/downloads/ieum-install.zip" "$work/package"
 cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
 ```
@@ -54,6 +54,10 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
 5. Sites가 제공한 해당 프로젝트의 소스 자격 정보를 메모리로만 전달합니다. 공식 소스 도우미가 있으면 도우미의 비공개 stdin으로 전달합니다. 없으면 위 prepare 명령에서 `prepare`를 `push`로 바꾸고, 에코가 꺼졌다는 준비 신호가 나온 후에만 자격 정보 객체를 비공개 stdin으로 전달합니다. 안전한 입력을 지원하지 않으면 중단합니다. 반환된 커밋과 원격을 대조합니다.
 6. 소유권과 버전을 다시 확인합니다. 정확히 같은 ID, 커밋과 배포 tar로 `save_version_and_deploy_private`를 사용합니다. 분리된 도구만 제공되면 `save_site_version` 후 `deploy_private_site_version`을 사용합니다. `pending`, `building`, `publishing` 동안에만 상태를 조회합니다. 실패 원인을 확인하기 전에 중복 생성·저장하지 마세요.
 7. `succeeded`와 실제 URL을 확인하고 `get_site`의 `include_mcp_connection=true`로 해당 주소의 `/mcp`를 확인합니다. `read_database_overview`에서 DB와 업무·연결·OAuth 테이블, `ieum_file`, `ieum_upload`, `ieum_drive`, `ieum_project`, `ieum_revision`, `ieum_event`, `ieum_approval`, `ieum_artifact`, `ieum_project_check`, `ieum_step_read`, `ieum_debate`, `ieum_debate_file`, `ieum_checkin`, `ieum_connect_client`, `ieum_connect_grant`, `ieum_dots_cloud`, `ieum_plan_request`, `ieum_connect_pair`의 존재를 확인합니다. `ieum_connect_pair`가 없으면 `drizzle/0035_connect_pair.sql`까지 적용되지 않은 것입니다. 완성본은 `drizzle/0000`부터 최신 번호까지 빠짐없이 번호순으로 담고 `drizzle/meta/_journal.json`에 같은 순서로 적습니다. 기존 자료와 인증 정보는 읽지 마세요. DB 스키마 확인만으로 R2 파일 전송이나 Google 인증이 완료됐다고 안내하지 마세요.
+
+## ChatGPT 전용 기능
+
+배포가 `succeeded`이면 `result.plugin_id`가 이 사이트의 플러그인입니다. 설치·연결은 사용자가 누릅니다. 이후 순서와 문구는 [Sites 설치 안내](sites.md)의 ‘ChatGPT 전용 기능 켜기’를 따르세요. 비밀값 `IEUM_EVENTS_KEY`는 사용자가 사이트 설정에 직접 넣습니다. `.openai/hosting.json`이나 소스에 넣지 마세요.
 
 ## Google Drive
 

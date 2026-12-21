@@ -1231,6 +1231,19 @@ const automationCenter = (() => {
         <span class="ac-line"><span class="ac-badge ${st?.tone || ''}">${h(st?.label || '설정 전')}</span>${command('설정', 'tracking', '', 'flat', `data-role="${k}" aria-label="${name(k)} 앱 기본 방식 설정"`)}</span></li>`;
     }).join('')}</ul>`;
   }
+  // ChatGPT Sites 설치본에서만 보인다. 문구는 GUIDE.chatgptSite 한 곳에서 온다(설치 안내·ieum_setup과 같음).
+  function chatgptPanel() {
+    const g = GUIDE.chatgptSite;
+    const copy = (label, key, value) => action(label, 'clip', 'copy', 'light', `data-target="chatgpt-site-${key}"`) +
+      `<div class="prose" id="chatgpt-site-${key}" hidden>${h(value)}</div>`;
+    const step = (item, more = '') => `<li><b>${h(item.title)}</b> ${h(item.do)}${item.example ? `<br><small>${h(item.example)}</small>` : ''}${more ? `<div class="actions">${more}</div>` : ''}</li>`;
+    return `<div class="chatgpt-box"><p>${h(g.intro)}</p><ol class="chatgpt-steps">
+      ${step(g.plugin)}
+      ${step(g.chat, g.chat.examples.map((x, i) => copy('“' + x + '” 복사', 'say-' + i, x)).join(''))}
+      ${step(g.schedule, copy('사이트 예약 문구 복사', 'schedule', g.schedule.text))}
+      ${step(g.events, copy('키 만드는 명령 복사', 'key', g.events.command) + (PROMPTS.dots?.events ? copy('이벤트 설정 문구 복사', 'events', PROMPTS.dots.events) : ''))}
+      </ol><p><b>안 되는 것</b></p><ul>${g.limits.map((x) => `<li>${h(x)}</li>`).join('')}</ul></div>`;
+  }
   function waysPanel() {
     const way = (id, title, meta, badge, tone, body, open) =>
       `<details class="ops-way" data-way="${id}" data-panel="ops-way-${id}" id="ops-way-${id}" ${open ? 'open' : ''}>
@@ -1246,6 +1259,7 @@ const automationCenter = (() => {
         <div><dt>PC</dt><dd><b>내 PC의 연결 도구가 실행</b><span>여섯 비서 모두 됩니다. PC가 켜져 있어야 합니다.</span></dd></div>
       </dl>
       ${autorunPanel()}
+      ${typeof personalSite !== 'undefined' && personalSite ? way('chatgpt', GUIDE.chatgptSite.title, '대화 안 현황판 · 파일 바로 올리기 · 사이트 예약 · 알림', 'PC 불필요', '', chatgptPanel(), wayOpen('ops-way-chatgpt', false)) : ''}
       ${way('app', '앱 예약 설정', '비서마다 앱에서 할 일과 지금 상태', 'PC 불필요', '', appWays(), wayOpen('ops-way-app', false))}
       ${way('pc', 'PC 연결·관리', '설치 · 코드 입력 · 연결된 PC', on ? on + '명 맡는 중' : 'PC 필요', '', pcPanel(), pcOpen)}
     </section>`;

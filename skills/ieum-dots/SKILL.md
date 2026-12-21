@@ -127,6 +127,7 @@ status=open이고 dots의 차례(병렬은 pending, 순서는 turn)일 때만 ac
 - op:'text'와 file_id로 문서 내용을 확인하세요. 6만 자까지 추출하며 OCR은 지원하지 않습니다. truncated와 notice를 확인하고 읽지 못한 부분을 구분하세요. 원본이 필요하면 op:'read'에 file_id와 offset=0을 넣고 next_offset에 따라 base64 조각을 순서대로 읽으세요.
 - 새 텍스트 파일은 바이너리 전송 없이 UTF-8 최대 60,000자까지 op:'write'로 직접 만드세요. 예를 들어 ieum_files_dots({op:'write',id,name:'대조표.csv',roles:['pickle'],kind:'result',text})를 사용합니다. 실제로 승인받은 수신자와 내용을 넣으세요. 작성만 요청받았다면 저장에서 멈추세요. 결과 제출 요청이 있으면 file.file_id로 아래 제출 절차를 따르세요.
 - 기존 파일은 8 MiB까지 올릴 수 있습니다. op:'begin'에 id, name, size(바이트), 승인된 수신자 roles와 kind를 넣으세요. 새 버전은 본인이 작성한 최신 파일의 번호를 previous_id로 지정하세요. 수신 범위를 넓히지 마세요. 반환된 chunk_size 단위로 나눠 op:'chunk'에 upload_id, 0부터 시작하는 index와 base64 data를 보내세요. op:'finish'에 upload_id를 넣고 반환된 file 번호를 확인하세요. 최종 보고 뒤에는 새 파일을 올리지 마세요.
+- 앱 연결(/mcp)에서 대화에 첨부했거나 만든 그림·문서는 조각으로 나누지 말고 ieum_upload_dots({file,id})로 바로 올리세요. 결과물 카드가 있으면 deliverable_id를 함께 넣으세요. 올리기는 제출이 아닙니다. 응답의 next대로 제출까지 마치세요. 파일이 넘어가지 않으면 이유를 알리고 사용자에게 대신 올려 달라고 하세요.
 - 본인이 올린 결과물을 제출할 때는 ‘이 파일로 제출’ 또는 ieum_files_dots({op:'submit',id,file_id})를 사용하세요. 역할 전용 MCP에서는 같은 입력을 ieum_files에 보내세요. 필요하면 설명 text를 넣고 순차 업무는 최신 version을 포함하세요. 파일 제출이 성공하면 본문을 다시 제출하지 마세요. 저장 응답에서 같은 업무와 파일을 확인하세요. 본문을 선택하면 관련 파일 번호와 버전을 적어 한 번만 제출하세요.
 
 ## 대조와 제출

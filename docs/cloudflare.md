@@ -65,7 +65,7 @@ AI 앱 없이 설치할 때만 필요합니다. Windows PowerShell 기준입니�
 **1. 받아서 로그인하기**
 
 ```powershell
-git clone --branch v1.20.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.21.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 $env:PYTHONUTF8="1"
 npm ci

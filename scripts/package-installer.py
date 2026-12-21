@@ -25,7 +25,7 @@ FILES = (
     'shared/auto-docs.js', 'shared/report-doc.js', 'shared/assignment.mjs', 'shared/pilot.mjs',
     # worker modules (same order as scripts/build.mjs)
     'worker/index.js', 'worker/projects.js', 'worker/steps.js', 'worker/workflow.js', 'worker/coordination.js',
-    'worker/files.js', 'worker/extract.js', 'worker/drive.js', 'worker/recovery.js', 'worker/guidance.js',
+    'worker/files.js', 'worker/chatgpt.js', 'worker/extract.js', 'worker/drive.js', 'worker/recovery.js', 'worker/guidance.js',
     'worker/live.js', 'worker/thread.js', 'worker/mcp-events.js', 'worker/rest-poll.js', 'worker/automation.js',
     'worker/automation-queue.js', 'worker/debate.js', 'worker/debate-files.js', 'worker/debate-delivery.js',
     'worker/duet-debate.js', 'worker/bridge.js', 'worker/claude-client.json', 'worker/oauth.js', 'worker/muse.js',
@@ -33,7 +33,7 @@ FILES = (
     'worker/d1-bucket.js', 'worker/passkey.js', 'worker/security.js', 'worker/lockdown.js', 'worker/login-page.js', 'worker/connect.js', 'worker/rest-v2.js',
     'worker/dots-cloud.js', 'worker/plan.js', 'worker/deliverables.js', 'worker/devices.js', 'worker/runner.js', 'worker/autorun.js', 'worker/role-switch.js', 'worker/maintenance.js', 'worker/push.js', 'worker/usage.js', 'ui/push.js', 'ui/usage.js', 'ui/push-sw.js', 'ui/guide.js', 'ui/guide.css',
     # web page
-    'ui/index.html', 'ui/prompts.json', 'ui/app.js', 'ui/compose.js', 'ui/pilot.js',
+    'ui/index.html', 'ui/chatgpt-board.html', 'ui/prompts.json', 'ui/app.js', 'ui/compose.js', 'ui/pilot.js',
     'ui/assignment-check.js', 'ui/connection-check.js', 'ui/auto-download.js', 'ui/automation.js',
     'ui/autonomy.js', 'ui/live.js', 'ui/pulse.js', 'ui/debate.js', 'ui/debate-files.js', 'ui/debate-handoff.js',
     'ui/debate-report.js', 'ui/security.js', 'ui/style.css', 'ui/compose.css', 'ui/debate.css', 'ui/debate-files.css',
@@ -47,7 +47,7 @@ FILES = (
     'test/auto-docs.test.mjs', 'test/automation-integrated.test.mjs', 'test/automation-queue.test.mjs',
     'test/automation-recovery-ui.test.mjs', 'test/automation-recovery.test.mjs', 'test/automation-ui.test.mjs',
     'test/automation-wiring.test.mjs', 'test/autonomy-ui.test.mjs', 'test/autonomy.test.mjs',
-    'test/claude-wake.test.mjs', 'test/compose-ui.test.mjs', 'test/connect-chatgpt.test.mjs',
+    'test/chatgpt-site.test.mjs', 'test/claude-wake.test.mjs', 'test/compose-ui.test.mjs', 'test/connect-chatgpt.test.mjs',
     'test/connect-installer.test.mjs', 'test/connect-pair.test.mjs', 'test/connect.test.mjs', 'test/connection-check.test.mjs',
     'test/coordination.test.mjs', 'test/mece.test.mjs', 'test/debate-chair-flow.test.mjs', 'test/debate-conclusions.test.mjs',
     'test/debate-files.test.mjs', 'test/debate-flow.test.mjs', 'test/debate-handoff.test.mjs',

@@ -34,6 +34,14 @@ const libraryTypes = {
   wav: 'audio/wav',
   mov: 'video/quicktime',
 };
+const libraryImageHead = {
+  'image/png': /^89504e470d0a1a0a/,
+  'image/jpeg': /^ffd8ff/,
+  'image/gif': /^474946383[79]61/,
+  'image/webp': /^52494646.{8}57454250/,
+};
+const libraryImageMatch = (mime, bytes) =>
+  !!libraryImageHead[mime]?.test(Array.from(bytes.slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join(''));
 function fileTool(role, accountDots = false) {
   const owner = role === 'owner';
   const ops = [
@@ -628,14 +636,7 @@ async function libraryAction(env, user, data) {
       '이미지 도구는 1MiB까지 지원합니다. 큰 파일은 read로 나누어 받으세요.',
     );
     const bytes = await libraryBytes(bucket, row.object_key);
-    const signature = Array.from(bytes.slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('');
-    const match = {
-      'image/png': /^89504e470d0a1a0a/,
-      'image/jpeg': /^ffd8ff/,
-      'image/gif': /^474946383[79]61/,
-      'image/webp': /^52494646.{8}57454250/,
-    }[row.mime];
-    ensure(match?.test(signature), 400, '이미지 형식과 파일 내용이 다릅니다.');
+    ensure(libraryImageMatch(row.mime, bytes), 400, '이미지 형식과 파일 내용이 다릅니다.');
     await fileSeen(db,user,row);
     return {
       file: libraryMeta(row),

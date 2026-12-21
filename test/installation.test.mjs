@@ -214,6 +214,10 @@ test('one installation skill covers Cloudflare and ChatGPT Sites', { skip: perso
   assert.match(main, /어디에 설치할지/);
   assert.match(cloudflare, /wrangler deploy/);
   assert.match(sites, /provision\.mjs/);
+  // Sites 안내는 ChatGPT 전용 기능을 켜는 순서와 비밀값을 사용자가 직접 넣는다는 점을 담는다.
+  for (const word of ['Install → Connect', 'ieum_board', 'ieum_upload_dots', 'Create schedule', 'IEUM_EVENTS_KEY', 'More actions → Settings'])
+    assert.ok(sites.includes(word), word);
+  assert.match(native, /plugin_id[\s\S]*사용자가 누릅니다/);
   // Every relative link inside the package resolves inside the package.
   for (const [dir, body] of [['', main], ['references/', cloudflare], ['references/', sites], ['references/', native]])
     for (const [, target] of body.matchAll(/\]\((?!https?:|#)([^)#]+)(?:#[^)]*)?\)/g))

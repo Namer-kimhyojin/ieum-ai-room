@@ -200,6 +200,9 @@ let result =
   '\n' +
   read('worker/files.js') +
   '\n' +
+  'const chatgptBoardHtml=' + JSON.stringify(read('ui/chatgpt-board.html')) + ';\nconst chatgptSite=' + JSON.stringify(guide.chatgptSite) + ';\n' +
+  read('worker/chatgpt.js') +
+  '\n' +
   read('worker/extract.js') +
   '\n' +
   read('worker/drive.js') +

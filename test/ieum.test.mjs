@@ -115,6 +115,7 @@ test('public interfaces and separate account workspaces', async () => {
   assert.ok(discover.result.capabilities.tools);
   const list = await call('/mcp', { method: 'tools/list', id: 3 });
   assert.deepEqual(list.result.tools.map((tool) => tool.name).sort(), [
+    'ieum_board',
     'ieum_checkin_dots',
     'ieum_create',
     'ieum_cycle',
@@ -132,6 +133,8 @@ test('public interfaces and separate account workspaces', async () => {
     'ieum_setup',
     'ieum_submit_dots',
     'ieum_thread_dots',
+    'ieum_upload',
+    'ieum_upload_dots',
   ]);
   assert.ok((await mcp('ieum_setup', { role: 'pickle' })).content[0].text.includes('연습 01'));
   await call('/api/jobs', job, 'a');

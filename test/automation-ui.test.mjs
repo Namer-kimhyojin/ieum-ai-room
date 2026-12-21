@@ -393,7 +393,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     ];
   }
 
-  async function room({ path = '/room#operations', devices = deviceFixture(), autorun = autorunFixture(), cloud = false, agents: extraAgents, extra = {}, reach = null, items = [], overview = true } = {}) {
+  async function room({ path = '/room#operations', devices = deviceFixture(), autorun = autorunFixture(), cloud = false, agents: extraAgents, extra = {}, reach = null, items = [], overview = true, sites = false } = {}) {
     const agents = ['pickle', 'duet', 'muse', 'dots'].map((role) => ({
       role, connected: false,
       monitor: { interval_minutes: 0, external_confirmed: false, next_check: null, overdue: false, last_check: null, configured_at: null, prompt: '' },
@@ -458,7 +458,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
         throw Error('unexpected ' + url);
       },
     };
-    await runInNewContext(src, ctx);
+    await runInNewContext('const PERSONAL_INSTALL = ' + sites + ';' + src, ctx);
     ctx.toast = (text) => toasts.push(text);
     f.ctx = ctx;
     f.html = () => node('#automation').outerHTML || node('#root').innerHTML;
@@ -499,6 +499,20 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     const bare = (await room({ devices: [] })).html();
     assert.match(bare, /피클<\/h3>[\s\S]*?REST API 폴링 · 매일 · 피클 앱 예약/);
     assert.doesNotMatch(bare.slice(0, bare.indexOf('id="ops-ways"')), /PC 연결 도구 · /);
+  });
+
+  test('ChatGPT 전용 기능 · Sites 설치본에서만 네 단계와 복사 문구를 보여 준다', async () => {
+    assert.doesNotMatch((await room()).html(), /ops-way-chatgpt/);
+    const f = await room({ sites: true });
+    const html = f.html(), g = JSON.parse(read('shared/guide.json')).chatgptSite;
+    const box = html.slice(html.indexOf('id="ops-way-chatgpt"'), html.indexOf('id="ops-way-app"'));
+    for (const k of ['plugin', 'chat', 'schedule', 'events']) assert.ok(box.includes('<b>' + g[k].title + '</b>'), k);
+    assert.ok(box.includes(g.schedule.text));
+    assert.match(box, /IEUM_EVENTS_KEY/);
+    assert.match(box, /이벤트 설정 문구 복사/);
+    for (const x of g.chat.examples) assert.ok(box.includes(x), x);
+    // 복사 단추마다 복사할 글이 있다.
+    for (const [, id] of box.matchAll(/data-target="([\w-]+)"/g)) assert.ok(box.includes('id="' + id + '"'), id);
   });
 
   test('비서별 자동 실행 · 고르기 전 겹친 방식을 알리고, 지금 방식 그대로 한 번에 정한다', async () => {
@@ -838,16 +852,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(f.timers.at(-1).ms, 60000);
   });
 
-  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.20.0', async () => {
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.21.0', async () => {
     const f = await room({ path: '/guide/detail' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
-    assert.equal(version, '1.20.0');
+    assert.equal(version, '1.21.0');
     assert.equal(JSON.parse(read('shared/guide.json')).version, version);
     assert.ok(html.includes('버전 ' + version));
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
-    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.20\.0[\s\S]*?ChatGPT Sites에 설치/);
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.21\.0[\s\S]*?ChatGPT Sites에 설치/);
     // 설치 스킬은 하나: 두 방법 모두 같은 ZIP을 받는다.
     assert.doesNotMatch(html, /ieum-install-cf/);
     assert.match(html, /href="\/ieum-install\.zip" download/);

@@ -188,6 +188,11 @@ test('ChatGPT 감지 · 역할을 빼고 승인하면 닷츠, 소유자가 뮤�
   const names = (await rpc(dots.token, 'tools/list')).body.result.tools.map((x) => x.name);
   for (const n of ['ieum_checkin_dots', 'ieum_next_dots', 'ieum_submit_dots', 'ieum_read_dots']) assert.ok(names.includes(n), n);
   assert.ok(!names.includes('ieum_create'));
+  // ChatGPT 대화 파일 바로 올리기와 표시 문구는 Cloudflare의 닷츠 연결에서도 쓴다. 소유자용 현황판·자료 올리기는 주지 않는다.
+  const upload = (await rpc(dots.token, 'tools/list')).body.result.tools.find((x) => x.name === 'ieum_upload_dots');
+  assert.deepEqual(upload._meta['openai/fileParams'], ['file']);
+  assert.match(upload.title, /[가-힣]/);
+  assert.ok(!names.includes('ieum_board') && !names.includes('ieum_upload'));
   const call = await rpc(dots.token, 'tools/call', { name: 'ieum_next_dots', arguments: {} });
   assert.equal(call.body.result.isError, undefined, JSON.stringify(call.body));
   // Explicit owner choice wins over the preset.

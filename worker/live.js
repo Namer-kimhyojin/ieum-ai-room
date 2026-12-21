@@ -363,6 +363,7 @@ function liveMutation(name, a) {
     'reportrequest',
     'request_report',
     'projectcopy',
+    'upload',
     'next',
   ].includes(op);
 }
