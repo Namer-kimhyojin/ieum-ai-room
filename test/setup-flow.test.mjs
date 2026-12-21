@@ -35,6 +35,7 @@ async function room({ agents: extraAgents = {}, rest: extraRest = {}, extra = {}
   }));
   const state = { role: 'owner', jobs: [], agents, compose_workspace: 'a' };
   const calls = [], nodes = new Map(), toasts = [], listeners = {};
+  let now = clock;
   const node = (id) => {
     if (!nodes.has(id))
       nodes.set(id, {
@@ -44,7 +45,7 @@ async function room({ agents: extraAgents = {}, rest: extraRest = {}, extra = {}
       });
     return nodes.get(id);
   };
-  const f = { calls, node, toasts, agents, rest };
+  const f = { calls, node, toasts, agents, rest, setNow: (t) => { now = t; } };
   const ctx = {
     crypto, URL, URLSearchParams, Response,
     location: new URL('/room#operations', 'https://example.test'),
@@ -63,7 +64,7 @@ async function room({ agents: extraAgents = {}, rest: extraRest = {}, extra = {}
       const body = JSON.parse(options.body);
       calls.push({ path: url, ...body });
       if (url === '/api/automation')
-        return Response.json({ agents, now: clock, items: [], rest, dots_cloud: { enabled: false, available: true, models: ['@cf/x/model'], model: '@cf/x/model', runs: 0 }, ...extra });
+        return Response.json({ agents, now, items: [], rest, dots_cloud: { enabled: false, available: true, models: ['@cf/x/model'], model: '@cf/x/model', runs: 0 }, ...extra });
       if (url === '/api/rest') {
         const row = rest.find((r) => r.role === body.role);
         row.revision = 'f'.repeat(40);
@@ -326,4 +327,91 @@ test('설정 순서 · /guide 안내와 /setup.md가 같은 단계를 보여 준
   }
   const app = read('ui/app.js');
   assert.match(app, /GUIDE\.setupFlow/);
+});
+
+const log = (...rows) => ({ last_integrated: rows[0]?.at ?? null, last_job: null, last_debate: null, cadence: { total: 0, matched: 0, started_at: clock },
+  history: rows.map((r) => ({ kind: 'integrated', via: 'oauth', scheduled: false, ...r })) });
+const grokApp = { app: { app: 'Grok', authorized_at: clock - 9000, last_tool_call: clock - 30 } };
+
+test('설정 순서 · 그록·제미나이는 앱 연결의 ieum_checkin 기록으로 다음 단계가 켜진다', async () => {
+  for (const k of ['grok', 'gemini']) {
+    const at = async (...rows) => (await room({ agents: { [k]: { ...grokApp, activity: log(...rows) } } })).flow(k);
+    assert.deepEqual(states(await at()), { connect: 'done', message: 'now', test: 'wait', schedule: 'wait', confirm: 'wait' }, k);
+    // 첫 조회 → 시험 완료. 예약은 선택이라 건너뛸 수 있고, 조회 도착이 지금 할 일이 된다.
+    let m = await at({ at: clock - 50 });
+    assert.deepEqual(states(m), { connect: 'done', message: 'done', test: 'done', schedule: 'option', confirm: 'now' }, k);
+    assert.match(m.steps[2].label, /^최근 앱 연결 조회 .+ 도착$/);
+    assert.match(m.steps[3].label, /선택/);
+    assert.equal(m.total, 4);
+    // 예약 없이 한 번 더 조회해도 끝난다.
+    m = await at({ at: clock - 50 }, { at: clock - 900 });
+    assert.equal(m.complete, true, k);
+    assert.equal(m.done, 4);
+    // 설정 대화 안에서 연달아 부른 조회는 두 번째 조회로 세지 않는다.
+    assert.equal((await at({ at: clock - 50 }, { at: clock - 60 })).complete, false);
+    // 예약으로 조회하면 예약 단계까지 완료.
+    m = await at({ at: clock - 50, scheduled: true }, { at: clock - 86400 });
+    assert.deepEqual([m.complete, m.done, m.total], [true, 5, 5]);
+    // 예약이 26시간 넘게 멈추면 조치 필요. 그 뒤 직접 조회했으면 멈춘 것이 아니다.
+    assert.equal(states(await at({ at: clock - 27 * 3600, scheduled: true }, { at: clock - 51 * 3600, scheduled: true })).confirm, 'bad');
+    assert.equal((await at({ at: clock - 60 }, { at: clock - 27 * 3600, scheduled: true })).complete, true);
+    // PC 도구의 키 조회(via=mcp)는 앱 설정의 근거가 아니다.
+    assert.equal(states(await at({ at: clock - 50, via: 'mcp' })).message, 'now');
+  }
+  // ② 자동 실행 배지도 같은 기록을 본다.
+  const f = await room({ agents: { grok: { ...grokApp, activity: log({ at: clock - 50 }) } } });
+  const card = f.html().slice(f.html().indexOf('id="ac-agent-grok"')).split('</article>')[0];
+  assert.match(card, /<b>자동 실행<\/b><span class="ac-badge ac-good">앱 조회 확인</);
+});
+
+test('설정 순서 · 메시지를 복사하면 도착 확인이 켜지고, 한 시간 넘게 오지 않으면 메시지 단계로 돌아온다', async () => {
+  const f = await room({ agents: { grok: { ...grokApp } } });
+  await f.open('grok');
+  await f.ctx.click({ dataset: { action: 'clip', target: 'ops-flow-grok-msg' }, setAttribute() {} });
+  let m = f.flow('grok');
+  assert.deepEqual(states(m), { connect: 'done', message: 'sent', test: 'now', schedule: 'wait', confirm: 'wait' });
+  assert.match(m.steps[1].label, /^복사함 · /);
+  assert.equal(m.steps[2].label, '도착 기다리는 중');
+  assert.equal(m.done, 1); // 복사는 완료가 아니다
+  const html = f.node('#ops-flow-grok').outerHTML;
+  assert.match(html, /data-step="message"><details data-panel="flow-grok-message" >/);
+  assert.match(html, /data-step="test"><details data-panel="flow-grok-test" open>\s*<summary aria-current="step">/);
+  assert.match(html, /지금 3단계/);
+  assert.match(f.toasts.at(-1), /그록/);
+  f.setNow(clock + 3700);
+  await f.ctx.automationCenter.refresh();
+  assert.equal(states(f.flow('grok')).message, 'now');
+});
+
+test('설정 순서 · 듀엣은 시험 문구를 복사하면 API 트리거 단계가 켜진다', async () => {
+  const f = await room({ agents: { duet: { oauth: { authorized_at: clock - 100, last_tool_call: clock - 90, refresh_available: true } } } });
+  await f.ctx.click({ dataset: { action: 'clip', target: 'ops-flow-duet-routine' }, setAttribute() {} });
+  assert.deepEqual(states(f.flow('duet')), { connect: 'done', routine: 'sent', trigger: 'now', test: 'wait', work: 'wait' });
+});
+
+test('설정 순서 · 앱 예약을 확인했다고 누르면 첫 예약 조회를 기다리는 단계로 넘어간다', async () => {
+  const f = await room({ agents: { pickle: { connected: true, last_seen: clock - 30 } }, rest: { pickle: { native: { last_test: clock - 60, last_poll: null, polls: 0 } } } });
+  assert.match(await f.open('pickle'), /data-value="flow-checked" data-role="pickle"/);
+  await f.click('flow-checked', { role: 'pickle' });
+  const m = f.flow('pickle');
+  assert.deepEqual(states(m), { connect: 'done', message: 'done', test: 'done', schedule: 'sent', confirm: 'now' });
+  assert.equal(m.steps.at(-1).label, '첫 예약 조회 기다리는 중');
+});
+
+test('설정 순서 · 세부 설정을 펼쳐 둔 동안에도 새 기록이 오면 그 단계가 켜진다', async () => {
+  const f = await room({ agents: { grok: { ...grokApp } } });
+  await f.open('grok');
+  // 브라우저는 펼친 채 그려진 칸에도 toggle을 보낸다. 끝난 단계가 그 기록 때문에 열려 있으면 안 된다.
+  f.toggle('flow-grok-message', true);
+  f.agents.find((a) => a.role === 'grok').activity = log({ at: clock - 5 });
+  await f.ctx.automationCenter.refresh(true);
+  const html = f.node('#ops-flow-grok').outerHTML;
+  const open = [...html.matchAll(/<li class="ops-flow-step (\w+)" data-step="(\w+)"><details data-panel="[\w-]+" ?(open)?>/g)].filter((x) => x[3]).map((x) => x[2] + ':' + x[1]);
+  assert.deepEqual(open, ['confirm:now']);
+  assert.match(html, /data-step="schedule"[\s\S]*?선택/);
+});
+
+test('연결 감시 · 앱 연결(/mcp)이 새로 승인되거나 호출되면 화면을 다시 그린다', () => {
+  const app = read('ui/app.js');
+  assert.match(app.slice(app.indexOf('async function watchConnections')).split('JSON.stringify(data.agents')[0].slice(0, 1200), /\ba\.app\b/);
 });

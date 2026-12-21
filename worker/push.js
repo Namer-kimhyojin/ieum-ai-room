@@ -77,14 +77,19 @@ async function deliverPush(env, owner, queue) {
   if (!key) return;
   await Promise.allSettled(subs.filter((s) => JSON.parse(s.roles || '[]').some((r) => by[r])).map((s) => pushSend(db, key, s)));
 }
-// 소유자 화면: key(발신 키) · subscribe · unsubscribe · list · test
-async function pushAction(db, owner, data) {
+// 소유자 화면: key(발신 키) · subscribe · unsubscribe · remove(다른 기기 알림 끄기) · list · test
+async function pushAction(db, owner, data, ua = '') {
   const action = data?.action;
   if (action === 'key') return { public_key: (await pushKey(db, true)).public_key, default_roles: pushDefaultRoles };
   if (action === 'list') {
     const rows = await all(db, 'SELECT endpoint,roles,label,created,last_ok,fails FROM ieum_push_sub WHERE owner=? ORDER BY created', owner);
     return { subs: rows.map((r) => ({ id: r.endpoint.slice(-12), host: new URL(r.endpoint).hostname, roles: JSON.parse(r.roles), label: r.label, created: r.created, last_ok: r.last_ok, fails: r.fails })),
       default_roles: pushDefaultRoles };
+  }
+  if (action === 'remove') {
+    ensure(typeof data.id === 'string' && data.id.length === 12 && !/[\s'"]/.test(data.id), 400, '기기를 다시 고르세요.');
+    await run(db, 'DELETE FROM ieum_push_sub WHERE owner=? AND substr(endpoint,-12)=?', owner, data.id);
+    return { ok: true };
   }
   const endpoint = data?.endpoint;
   if (action === 'unsubscribe') {
@@ -96,12 +101,13 @@ async function pushAction(db, owner, data) {
     if (!pushEndpointOk(endpoint)) throw new Issue(400, '이 브라우저의 알림 주소를 쓸 수 없습니다. Chrome·Edge·Firefox·Safari 최신 버전에서 켜 주세요.');
     const list = Array.isArray(data.roles) ? [...new Set(data.roles)] : pushDefaultRoles;
     ensure(list.length > 0 && list.every((r) => roles.includes(r)));
-    const label = typeof data.label === 'string' ? data.label.slice(0, 40) : '';
+    // 기기 이름. 예: 'Windows · Chrome' · 'Android · 삼성 인터넷'
+    const label = ua ? uaLabel(ua) : typeof data.label === 'string' ? data.label.slice(0, 40) : '';
     const count = (await first(db, 'SELECT count(*) AS n FROM ieum_push_sub WHERE owner=? AND endpoint_hash<>?', owner, await hash(endpoint))).n;
     if (count >= pushMaxSubs) throw new Issue(400, '알림 받는 기기는 ' + pushMaxSubs + '대까지입니다. 쓰지 않는 기기의 알림을 먼저 끄세요.');
     await pushKey(db, true);
     await run(db, `INSERT INTO ieum_push_sub(owner,endpoint_hash,endpoint,roles,label,created,fails) VALUES(?,?,?,?,?,?,0)
-      ON CONFLICT(owner,endpoint_hash) DO UPDATE SET roles=excluded.roles,label=excluded.label,fails=0`,
+      ON CONFLICT(owner,endpoint_hash) DO UPDATE SET roles=excluded.roles,label=coalesce(nullif(excluded.label,''),label),fails=0`,
       owner, await hash(endpoint), endpoint, JSON.stringify(list), label, stamp());
     return { ok: true, roles: list };
   }

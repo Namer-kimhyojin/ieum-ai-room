@@ -1,5 +1,5 @@
 // 보안 화면: 연결 한눈에 보기 · 모든 에이전트 연결 끊기 · 로그인 세션 · 패스키 · 보안 기록 · 새 연결 알림 배지.
-// 상단 관리자 메뉴의 '보안', 상단 알림 배지, 협업 운영 머리글, /room#security 에서 엽니다. 서버 호출은 모두 app.js의 api()를 거치므로
+// 협업 운영 → 보안 탭(/room#operations-security, 옛 주소 /room#security)에 그립니다. 상단 알림 배지도 이 탭으로 옵니다. 서버 호출은 모두 app.js의 api()를 거치므로
 // 본인 확인(지문/PIN)이 필요한 작업(모두 끊기·세션 끊기·패스키 삭제)은 확인 창이 자동으로 뜹니다.
 // 버튼은 data-sec 속성만 쓰고 app.js의 data-action 처리와 섞지 않습니다(모든 기기 로그아웃만 app.js 처리 재사용).
 const secRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
@@ -404,8 +404,7 @@ let secAlerts = null,
   secAlertsAt = 0,
   secAlertsBusy = false,
   secView = null,
-  secTab = 'links',
-  secHashOpened = false;
+  secTab = 'links';
 function secAck() {
   try {
     return JSON.parse(localStorage.getItem(secAckKey)) || { at: 0, countries: [] };
@@ -442,25 +441,26 @@ async function secRefreshAlerts(force) {
 }
 function secMount() {
   if ((typeof DEMO !== 'undefined' && DEMO) || typeof isOwner !== 'function' || !isOwner()) return;
-  // 협업 운영 머리줄에는 넣지 않는다. 비서 세부 설정 맨 아래 '전체 연결·모두 끊기 → 보안'과 상단 관리자 메뉴의 '보안'으로 연다(app.js ownerMenu).
   const badge = document.getElementById('security-badge');
   if (!badge || badge.dataset.sec === 'on') return;
   badge.dataset.sec = 'on';
   secRefreshAlerts(false);
-  if (!secHashOpened && location.hash === '#security') {
-    secHashOpened = true;
-    secOpen().catch((e) => error(e.message));
-  }
 }
+// 보안은 협업 운영의 한 탭이다. 어디서 눌러도 그 탭으로 옮겨 가고, 이미 보고 있으면 내용만 새로 읽는다.
+const secHash = '#operations-security';
+const secSectionHtml = () =>
+  '<section class="ops-security" aria-label="보안">' + (secView ? secPanelHtml(secView, secTab) : secLoadingHtml()) + '</section>';
 async function secOpen() {
   if (typeof isOwner === 'function' && !isOwner()) return;
-  // 이미 열려 있으면(하나 끊은 뒤) 보던 탭·스크롤 위치를 그대로 두고 내용만 바꾼다.
-  const shown = modal.open && document.getElementById('sec-panel');
-  if (shown) shown.setAttribute('aria-busy', 'true');
-  else {
-    secTab = 'links';
-    dialog('보안', secLoadingHtml());
-  }
+  if (modal.open) modal.close();
+  if (location.hash !== secHash) location.hash = secHash;
+  else if (mode !== 'operations') switchBoard('operations');
+  else return secLoad();
+}
+async function secLoad() {
+  if (typeof isOwner === 'function' && !isOwner()) return;
+  // 하나 끊은 뒤에도 보던 탭을 그대로 두고 내용만 바꾼다.
+  document.getElementById('sec-panel')?.setAttribute('aria-busy', 'true');
   const parts = ['연결', '자동 실행', '로그인 세션', '패스키', '보안 기록'];
   const got = await Promise.allSettled([
     api('connections', {}),
@@ -470,7 +470,7 @@ async function secOpen() {
     api('securitylog', {}),
   ]);
   const panel = document.getElementById('sec-panel');
-  if (!modal.open || !panel) return;
+  if (!got.some((g) => g.value)) return panel?.removeAttribute('aria-busy');
   const value = (i) => (got[i].status === 'fulfilled' ? got[i].value : null);
   secView = {
     rows: secConnectionRows(value(0)?.agents, value(1)),
@@ -480,11 +480,9 @@ async function secOpen() {
     log: value(4)?.items || [],
     failed: parts.filter((_, i) => got[i].status !== 'fulfilled' || !got[i].value),
   };
-  const top = panel.querySelector('.sec-body')?.scrollTop || 0,
-    focused = panel.contains(document.activeElement);
+  if (!panel) return;
+  const focused = panel.contains(document.activeElement);
   panel.outerHTML = secPanelHtml(secView, secTab);
-  const body = document.querySelector('#sec-panel .sec-body');
-  if (body) body.scrollTop = top;
   if (focused) document.getElementById('sec-tab-' + secTab)?.focus({ preventScroll: true });
   secRefreshAlerts(true);
 }
@@ -498,7 +496,6 @@ function secShowTab(key, focus) {
     document.getElementById('sec-pane-' + t.dataset.tab).hidden = !on;
     if (on && focus) t.focus();
   }
-  document.querySelector('#sec-panel .sec-body').scrollTop = 0;
 }
 // 실수 방지: 첫 번째 누름은 버튼만 바꾸고, 6초 안에 한 번 더 눌러야 true. 지나면 원래대로 돌아간다.
 function secArmed(b, text) {
@@ -530,7 +527,7 @@ async function secClick(b) {
     return secPaintBadge();
   }
   if (what === 'lockdown') {
-    if (!secView) await secOpen();
+    if (!secView) await secLoad();
     return dialog('모든 에이전트 연결 끊기', secLockdownConfirmHtml(secView || { rows: [] }));
   }
   if (what === 'lockdown-run') {

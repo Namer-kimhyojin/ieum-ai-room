@@ -257,6 +257,12 @@ const automationCenter = (() => {
       const slow = snapshot.now - appRun > pollLimit('dots');
       return { label: slow ? '예약 조회 지연' : '예약 조회 확인', tone: slow ? 'ac-bad' : 'ac-good', note: '최근 ChatGPT 예약 조회 ' + stamp(appRun) };
     }
+    // 제미나이·그록: 앱 연결의 ieum_checkin. 예) 직접 요청 → '앱 조회 확인' · 예약 → '예약 조회 확인'
+    const asked = askable(role) ? latest(...appChecks(role)) : null;
+    if (asked && asked >= Math.max(rest?.last_poll || 0, rest?.native?.last_poll || 0)) {
+      const run = scheduledCheck(role), slow = run === asked && snapshot.now - run > appPollLimit(role);
+      return { label: slow ? '예약 조회 지연' : run === asked ? '예약 조회 확인' : '앱 조회 확인', tone: slow ? 'ac-bad' : 'ac-good', note: '최근 앱 연결 조회 ' + stamp(asked) };
+    }
     if (role === 'dots' && rest && !rest.revision) return { label: '예약 조회 대기', note: '설정 순서대로 ChatGPT 예약을 만드세요.' };
     if (rest) {
       const [status, tone, recent] = restStatus(rest);
@@ -403,10 +409,13 @@ const automationCenter = (() => {
   const appPollLimit = (k) => ({ dots: 3900, pickle: 93600, gemini: 93600, grok: 93600 })[k] || 360;
   // 앱 예약이 남긴 통합 조회(scheduled=true). 예: 닷츠 ChatGPT 예약의 ieum_checkin_dots({scheduled:true}) → 13:00
   const latest = (...v) => Math.max(0, ...v.map((x) => (Number.isFinite(x) ? x : 0))) || null;
-  // ChatGPT 계정 경로(via='account')만 센다. 닷츠 클라우드 실행(via='mcp')·전용 브라우저(via='browser')의 scheduled 기록은 제외.
-  const accountChecks = (k, scheduled) => (panel(k)?.activity?.history || [])
-    .filter((r) => r?.kind === 'integrated' && r.via === 'account' && (!scheduled || r.scheduled)).map((r) => r.at);
-  const scheduledCheck = (k) => latest(...accountChecks(k, true));
+  // 앱 연결(/mcp)로 부르는 비서만: 닷츠는 ChatGPT 계정 경로(via='account'), 제미나이·그록은 앱 연결 승인(via='oauth').
+  // 닷츠 클라우드 실행·PC 도구(via='mcp')와 전용 브라우저(via='browser')의 기록은 앱 설정의 근거가 아니다.
+  const appVia = { dots: 'account', gemini: 'oauth', grok: 'oauth' };
+  const askable = (k) => appVia[k] === 'oauth'; // 예약 없이 대화로 직접 요청해도 되는 비서
+  const appChecks = (k, scheduled) => (panel(k)?.activity?.history || [])
+    .filter((r) => appVia[k] && r?.kind === 'integrated' && r.via === appVia[k] && (!scheduled || r.scheduled)).map((r) => r.at);
+  const scheduledCheck = (k) => latest(...appChecks(k, true));
   // Same defaults as the wizard (daemon/src/clis.rs preferred_cli): 듀엣·그록 claude · 닷츠 codex · 피클·뮤즈·제미나이 agy(Antigravity).
   // 그록·뮤즈의 본래 도구(grok·muse)는 유료라서 직접 고르거나 PC에 설치돼 있을 때만 쓴다.
   const defaultCli = { pickle: 'agy', duet: 'claude', muse: 'agy', dots: 'codex', gemini: 'agy', grok: 'claude' };
@@ -745,7 +754,8 @@ const automationCenter = (() => {
         <div><dt>최근 연결 시험</dt><dd>${stamp(recent.last_test)}</dd></div>
         <div><dt>정기 조회 횟수</dt><dd>${Number.isInteger(recent.polls) ? recent.polls + '회' : '—'}</dd></div>
         <div><dt>최근 업무·토론 차례</dt><dd>${recent.last_poll && Number.isInteger(recent.last_ready) ? recent.last_ready + '건' : '—'}</dd></div>
-        ${row.role === 'dots' ? `<div><dt>최근 ChatGPT 예약 조회</dt><dd>${stamp(scheduledCheck('dots'))}</dd></div>` : ''}
+        ${row.role === 'dots' ? `<div><dt>최근 ChatGPT 예약 조회</dt><dd>${stamp(scheduledCheck('dots'))}</dd></div>`
+          : askable(row.role) ? `<div><dt>최근 앱 연결 조회</dt><dd>${stamp(latest(...appChecks(row.role)))}</dd></div>` : ''}
       </dl>`;
   }
   const restLate = (k) => `<p class="ac-rest-late">최근 조회 후 ${k === 'dots' ? '65분' : k === 'pickle' && !connectorActive(k) ? '26시간' : Math.round(pollLimit(k) / 60) + '분'}이 지났습니다. 앱의 예약 주기(${k === 'dots' ? '1시간' : k === 'pickle' && !connectorActive(k) ? '매일' : every((pollLimit(k) - 60) / 60)})와 실행 기록을 확인하세요.</p>`;
@@ -772,7 +782,7 @@ const automationCenter = (() => {
       <div class="ac-line">${copy('메시지 복사', 'prompt', now?.id === 'message' ? 'primary' : 'light')}${command('설정 순서 보기', 'flow', '', 'flat', attrs)}</div>
       <div class="ac-command" id="ac-rest-${k}-prompt" hidden>${h(row.prompt)}</div>
       <details class="ac-rest-log" data-panel="${logPanel}" ${logOpen ? 'open' : ''}>
-        <summary>실행 기록 · 최근 정기 조회 ${stamp(k === 'dots' ? latest(recent.last_poll, scheduledCheck('dots')) : recent.last_poll)}</summary>
+        <summary>실행 기록 · 최근 정기 조회 ${stamp(latest(recent.last_poll, scheduledCheck(k)))}</summary>
         ${restMetrics(row, recent)}${tone === 'ac-bad' ? restLate(k) : ''}${restDual(row)}
       </details></article>`;
     }
@@ -801,7 +811,34 @@ const automationCenter = (() => {
   // ---- 설정 순서: 비서마다 ‘이음 연결 → 메시지 → 시험 → 예약 → 도착 확인’을 한 흐름으로 ----
   // 단계 문구(제목·할 일·예시)는 GUIDE.setupFlow 한 곳에서 오고(/guide·안내서와 같음), 완료 여부는 이음이 받은 실제 기록으로 판정한다.
   // 예: 닷츠 1 이음 연결 ✓ → 2 메시지 ✓ → 3 시험 도착 ✓ 12:05 → 4 ChatGPT 예약 확인(지금 할 일) → 5 예약 조회 도착(대기)
-  // 상태: done(완료) · now(지금 할 일, 하나만 펼침) · wait(대기) · bad(조치 필요, 펼침)
+  // 상태: done(완료) · now(지금 할 일, 하나만 펼침) · sent(내가 할 일은 했고 기록을 기다림) · option(선택, 건너뛰어도 됨) · wait(대기) · bad(조치 필요, 펼침)
+  // 예: 그록 메시지 복사 → 2단계 '복사함' → 3단계가 지금 할 일('도착 기다리는 중') → ieum_checkin 도착 → 2·3단계 ✓
+  // 복사·확인 표시는 이 브라우저에만 두고(비밀값 없음), 기다릴 시간이 지나도 기록이 없으면 그 단계로 되돌린다.
+  const flowMarkKey = 'ieum-flow-marks';
+  let flowMarks = {};
+  try { flowMarks = JSON.parse(localStorage.getItem(flowMarkKey)) || {}; } catch {}
+  const flowNow = () => snapshot?.now || Math.floor(Date.now() / 1000);
+  const flowMark = (k, step) => {
+    const at = flowMarks[k + ':' + step];
+    return at && flowNow() - at < (step === 'schedule' ? Math.max(3600, appPollLimit(k)) : 3600) ? at : null;
+  };
+  function markFlow(k, step) {
+    flowMarks[k + ':' + step] = flowNow();
+    try { localStorage.setItem(flowMarkKey, JSON.stringify(flowMarks)); } catch {}
+    repaintStatus();
+    poll();
+  }
+  // 복사 버튼(app.js 'clip')이 알려 준다. 설정 순서의 문구가 아니면 null → 기본 안내.
+  function flowCopied(target) {
+    const [, a, b] = /^(?:ops-flow-([a-z]+)-(?:msg|keymsg)|ac-rest-([a-z]+)-prompt)$/.exec(target || '') || [], k = a || b;
+    if (target === 'ops-flow-duet-routine') {
+      markFlow('duet', 'routine');
+      return '듀엣 루틴의 지침 칸에 붙여 넣으세요. 다음은 API 트리거입니다.';
+    }
+    if (!k || !flowSpec(k)?.steps.some((s) => s.id === 'message')) return null;
+    markFlow(k, 'message');
+    return name(k) + ' 대화에 붙여 넣으세요. 도착하면 자동으로 다음 단계로 넘어갑니다.';
+  }
   const flowSpec = (k) => (typeof GUIDE !== 'undefined' && GUIDE.setupFlow?.roles?.[k]) || null;
   function flowFacts(k) {
     const conn = state?.agents?.find((a) => a.role === k) || panel(k) || {};
@@ -810,15 +847,16 @@ const automationCenter = (() => {
     const key = connectorActive(k) ? {} : row;
     const native = k === 'dots' ? {} : row.native || {};
     const [label, at, tone] = accessPath(k, conn);
-    const poll = k === 'dots' ? latest(scheduledCheck('dots'), key.last_poll) : latest(native.last_poll, key.last_poll);
-    // 닷츠 시험 = 메시지의 ieum_checkin_dots 한 번(ChatGPT 계정 경로의 통합 조회 기록). 연결 확인 문구(ieum_next_dots)와 구분된다.
-    const test = latest(native.last_test, key.last_test, poll, ...(k === 'dots' ? accountChecks('dots') : []));
+    const poll = latest(native.last_poll, key.last_poll, scheduledCheck(k));
+    // 닷츠·제미나이·그록 시험 = 메시지의 ieum_checkin 한 번(앱 연결의 통합 조회 기록). 연결 확인 문구(ieum_next_dots)와 구분된다.
+    const app = appChecks(k), test = latest(native.last_test, key.last_test, poll, ...app);
     // 정기 조회가 두 번 이상 왔는지. 첫 한 번은 수동으로 연 링크일 수 있어 ‘예약 확인’까지만 본다.
     // 예: 피클 09:00 첫 조회 → ④ 완료 · ⑤ ‘첫 조회 도착 · 다음 예약 대기’ → 다음 날 09:00 → ⑤ 완료
     const repeated = k === 'dots'
-      ? accountChecks('dots', true).length >= 2 || !!key.previous_poll || key.polls >= 2
-      : !!native.previous_poll || native.polls >= 2 || !!key.previous_poll || key.polls >= 2;
-    return { conn, row, poll, test, repeated, access: { label, at, ok: tone === 'ac-good', bad: tone === 'ac-bad' } };
+      ? appChecks('dots', true).length >= 2 || !!key.previous_poll || key.polls >= 2
+      // 제미나이·그록은 예약 없이 직접 요청해도 된다 → 10분 넘게 떨어진 조회 두 번. 설정 대화에서 연달아 부른 것은 한 번으로 본다.
+      : (askable(k) && Math.max(0, ...app) - Math.min(...app) >= 600) || !!native.previous_poll || native.polls >= 2 || !!key.previous_poll || key.polls >= 2;
+    return { conn, row, poll, test, app: latest(...app), repeated, access: { label, at, ok: tone === 'ac-good', bad: tone === 'ac-bad' } };
   }
   function flowModel(k) {
     const spec = flowSpec(k);
@@ -826,7 +864,9 @@ const automationCenter = (() => {
     const f = flowFacts(k), d = snapshot?.preferred?.duet || {}, work = lastWork(k);
     const museOAuth = k === 'muse' && !!f.conn.muse_oauth_work?.authorized_at;
     // 설정 순서는 앱 예약만 본다 → PC 도구가 켜져 있어도 앱 예약 주기로 판정. 예: 피클 매일 → 26시간
-    const slow = !!f.poll && !!snapshot && snapshot.now - f.poll > appPollLimit(k);
+    // 제미나이·그록은 예약이 멈춰도 그 뒤 직접 요청이 왔으면 멈춘 것이 아니다.
+    const last = askable(k) ? latest(f.poll, f.app) : f.poll;
+    const slow = !!f.poll && !!snapshot && snapshot.now - last > appPollLimit(k);
     const duetBad = k === 'duet' && preferredStatus('duet')?.tone === 'ac-bad' ? preferredStatus('duet').label : '';
     const checks = {
       connect: () => ({ done: f.access.ok, bad: f.access.bad && f.access.label, note: f.access.label + (f.access.at ? ' · ' + stamp(f.access.at) : '') }),
@@ -838,25 +878,32 @@ const automationCenter = (() => {
         ? { done: ['accepted', 'http_200_seen'].includes(d.last_outcome) || !!work, bad: duetBad,
           note: d.last_outcome === 'accepted' ? 'HTTP 200 · 루틴 세션 생성 확인 ' + stamp(d.last_attempt)
             : d.last_matched_check ? 'HTTP 200 · 조회 확인 ' + stamp(d.last_matched_check) : '처리 기록으로 확인' }
-        : { done: !!f.test, note: (k === 'dots' ? '최근 앱 연결 조회 ' : '최근 연결 시험 ') + stamp(f.test) + ' 도착' }),
+        : { done: !!f.test, waiting: '도착 기다리는 중', note: (appVia[k] ? '최근 앱 연결 조회 ' : '최근 연결 시험 ') + stamp(f.test) + ' 도착' }),
       schedule: () => ({ done: !!f.poll, note: '첫 예약 조회 ' + stamp(f.poll) }),
-      confirm: () => ({ done: f.repeated, bad: slow && '조회 지연 · 앱 예약 확인', pending: f.poll && '첫 조회 도착 · 다음 예약 대기',
-        note: (k === 'dots' ? '최근 예약 조회 ' : '최근 정기 조회 ') + stamp(f.poll) + ' 도착' }),
+      confirm: () => ({ done: f.repeated || (askable(k) && !!f.test && !!work), bad: slow && '조회 지연 · 앱 예약 확인', waiting: '첫 예약 조회 기다리는 중',
+        pending: f.poll ? '첫 조회 도착 · 다음 예약 대기' : askable(k) && f.test && '첫 조회 확인 · 10분 뒤 한 번 더',
+        note: (askable(k) ? '최근 조회 ' : k === 'dots' ? '최근 예약 조회 ' : '최근 정기 조회 ') + stamp(last) + ' 도착' }),
       routine: () => ({ done: !!d.connected, note: '루틴 연결됨' }),
       trigger: () => ({ done: !!d.connected, bad: d.ready === false && '호출 서버 설정 필요',
         note: 'API 트리거 연결됨' + (d.enabled === false ? ' · 자율 협업 꺼짐' : '') }),
       work: () => ({ done: !!work, note: '최근 처리 ' + stamp(work) }),
     };
-    let reached = false;
+    const sentLabel = { message: '복사함 · 붙여 넣기', routine: '복사함 · 루틴에 붙여 넣기', schedule: '확인함 · 첫 조회로 완료' };
+    let reached = false, sent = false;
     const steps = spec.steps.map((s, i) => {
       const r = (checks[s.id] || (() => ({ done: false })))();
-      const st = r.bad ? 'bad' : r.done ? 'done' : reached ? 'wait' : 'now';
+      const st = r.bad ? 'bad' : r.done ? 'done' : reached ? 'wait' : s.optional ? 'option' : sentLabel[s.id] && flowMark(k, s.id) ? 'sent' : 'now';
       if (st === 'now' || st === 'bad') reached = true;
-      const label = st === 'done' ? r.note || '완료' : st === 'bad' ? r.bad : st === 'now' ? r.pending || '지금 할 일' : '대기';
+      const label = st === 'done' ? r.note || '완료' : st === 'bad' ? r.bad : st === 'now' ? r.pending || (sent && r.waiting) || '지금 할 일'
+        : st === 'sent' ? sentLabel[s.id] : st === 'option' ? '선택 · 건너뛰어도 됨' : '대기';
+      if (st === 'sent') sent = true;
       return { ...s, n: i + 1, state: st, label };
     });
     const done = steps.filter((s) => s.state === 'done').length;
-    return { k, spec, steps, done, complete: done === steps.length, museOAuth, facts: f };
+    // 선택 단계는 실제로 했을 때만 개수에 넣는다. 예: 그록 직접 요청 4 / 4 · 예약까지 쓰면 5 / 5
+    const total = steps.filter((s) => !s.optional || s.state === 'done').length;
+    const current = steps.find((s) => s.state === 'now' || s.state === 'bad') || null;
+    return { k, spec, steps, done, total, current, complete: done === total, museOAuth, facts: f };
   }
   // 한 단계에 필요한 것만: 메시지 하나 또는 주소 하나, 그 단계의 버튼 하나.
   function flowCopy(k, caption, id, value, style = 'light') {
@@ -892,56 +939,85 @@ const automationCenter = (() => {
     const keyFold = (title) => `<details class="ops-flow-keyfold" data-panel="flow-key-${k}" ${expandedPanels.has('flow-key-' + k) || (keyRow(k)?.revision && !(typeof collapsedPanels !== 'undefined' && collapsedPanels.has('flow-key-' + k))) ? 'open' : ''}><summary>${title}</summary>${flowKey(k)}</details>`;
     const help = m.spec.help ? `<a class="inline-link" href="${h(m.spec.help)}" target="_blank" rel="noopener noreferrer">공식 안내 ↗</a>` : '';
     const refresh = command('기록 새로고침', 'refresh', 'refresh', 'flat');
+    // 지금 할 일의 버튼만 진하게. 예: 그록 메시지를 복사하면 ‘메시지 복사’는 옅어지고 3단계가 진해진다.
+    const lead = s.state === 'now' || s.state === 'bad';
     switch (s.id) {
       case 'connect':
-        return `<div class="ac-line">${command('① 연결 화면 열기', 'access', 'link', s.state === 'done' ? 'flat' : 'primary', role)}${k === 'duet' ? flowCopy(k, '연결 확인 문구 복사', 'ops-flow-duet-check', p.checkMcp) : ''}</div>`;
+        return `<div class="ac-line">${command('① 연결 화면 열기', 'access', 'link', lead ? 'primary' : 'flat', role)}${k === 'duet' ? flowCopy(k, '연결 확인 문구 복사', 'ops-flow-duet-check', p.checkMcp) : ''}</div>`;
       case 'key':
         return m.museOAuth ? '<p class="ops-flow-ok">‘이음 뮤즈 업무’ OAuth 연결됨 → 키 없이 진행하세요.</p>'
           : flowKey(k) + `<small>${h(GUIDE.setupFlow.secret)}</small>`;
       case 'message':
-        return `<div class="ac-line">${flowCopy(k, '메시지 복사', 'ops-flow-' + k + '-msg', p.recommended, s.state === 'done' ? 'light' : 'primary')}</div>
+        return `<div class="ac-line">${flowCopy(k, '메시지 복사', 'ops-flow-' + k + '-msg', p.recommended, lead ? 'primary' : 'light')}</div>
           <small>${h(k === 'muse' ? GUIDE.setupFlow.secret : '메시지 하나에 시험 → 예약 → 매 실행 처리 → 금지 사항 → 결과 알림이 순서대로 들어 있습니다.')}</small>`;
       case 'test':
-        if (k === 'duet') return `<div class="ac-line">${command('테스트', 'probe-tracking', '', s.state === 'done' ? 'flat' : 'primary', role)}</div>`;
+        if (k === 'duet') return `<div class="ac-line">${command('테스트', 'probe-tracking', '', lead ? 'primary' : 'flat', role)}</div>`;
         return `<div class="ac-line">${k === 'pickle' ? pickleLink('연결 시험', native[0])
           : k === 'muse' && m.museOAuth ? flowCopy(k, '시험 주소 복사', 'ops-flow-muse-test', native[0]) + '<small>헤더 X-Ieum-Poll: check</small>' : ''}${refresh}</div>
           ${k === 'pickle' ? keyFold('막힐 때만 · 전용 조회 키') : k === 'dots' ? keyFold('헤더를 붙일 수 있는 다른 앱 · 전용 조회 키') : ''}`;
       case 'schedule':
         return `<div class="ac-line">${k === 'pickle' ? pickleLink('예약 조회', native[1])
-          : k === 'muse' && m.museOAuth ? flowCopy(k, '예약 주소 복사', 'ops-flow-muse-poll', native[1]) + '<small>헤더 X-Ieum-Poll: poll</small>' : ''}${help}</div>`;
+          : k === 'muse' && m.museOAuth ? flowCopy(k, '예약 주소 복사', 'ops-flow-muse-poll', native[1]) + '<small>헤더 X-Ieum-Poll: poll</small>' : ''}${s.optional || !(lead || s.state === 'sent') ? '' : command(s.state === 'sent' ? '다시 확인했어요' : '예약 등록을 확인했어요', 'flow-checked', '', lead ? 'primary' : 'flat', role)}${help}</div>`;
       case 'confirm':
+        if (askable(k)) return `<div class="ac-line">${flowCopy(k, '조회 문구 복사', 'ops-flow-' + k + '-ask', '이음 업무 확인해줘', lead ? 'primary' : 'light')}${refresh}</div>`;
         return `<div class="ac-line">${command('자동 실행 테스트', 'probe-tracking', '', 'flat', role)}${refresh}</div>`;
       case 'routine':
-        return `<div class="ac-line"><a class="inline-link" href="https://claude.ai/code/routines" target="_blank" rel="noopener noreferrer">Claude Code 루틴 열기 ↗</a>${flowCopy(k, '시험 문구 복사', 'ops-flow-duet-routine', p.routineCheck, s.state === 'done' ? 'light' : 'primary')}</div>
+        return `<div class="ac-line"><a class="inline-link" href="https://claude.ai/code/routines" target="_blank" rel="noopener noreferrer">Claude Code 루틴 열기 ↗</a>${flowCopy(k, '시험 문구 복사', 'ops-flow-duet-routine', p.routineCheck, lead ? 'primary' : 'light')}</div>
           <small>허용 도메인 예: ${h(location.host)}</small>`;
       case 'trigger':
-        return `<div class="ac-line">${command(snapshot?.preferred?.duet?.connected ? '호출 연결 확인' : '호출 연결 창 열기', 'method', 'link', s.state === 'done' ? 'flat' : 'primary', role)}${help}</div>`;
+        return `<div class="ac-line">${command(snapshot?.preferred?.duet?.connected ? '호출 연결 확인' : '호출 연결 창 열기', 'method', 'link', lead ? 'primary' : 'flat', role)}${help}</div>`;
       case 'work':
-        return `<div class="ac-line">${flowCopy(k, '업무 처리 문구 복사', 'ops-flow-duet-work', p.routineWork, s.state === 'now' ? 'primary' : 'light')}</div>`;
+        return `<div class="ac-line">${flowCopy(k, '업무 처리 문구 복사', 'ops-flow-duet-work', p.routineWork, lead ? 'primary' : 'light')}</div>`;
     }
     return '';
+  }
+  // 단계가 바뀌면 지난 펼침 기록을 지운다: 끝난 단계는 접히고 새로 할 단계가 펼쳐진다.
+  const flowSeen = new Map(), flowDrawn = new Map();
+  function flowSettle(m) {
+    for (const s of m.steps) {
+      const id = 'flow-' + m.k + '-' + s.id;
+      if (flowSeen.has(id) && flowSeen.get(id) !== s.state) {
+        expandedPanels.delete(id);
+        if (typeof collapsedPanels !== 'undefined') collapsedPanels.delete(id);
+      }
+      flowSeen.set(id, s.state);
+    }
   }
   function setupGuide(k) {
     const m = flowModel(k);
     if (!m) return '';
-    const tone = { done: 'ac-good', bad: 'ac-bad', now: 'ac-current', wait: '' };
+    flowSettle(m);
+    const tone = { done: 'ac-good', bad: 'ac-bad', now: 'ac-current', sent: 'ac-sent', option: '', wait: '' };
     const closed = (id) => typeof collapsedPanels !== 'undefined' && collapsedPanels.has(id);
     const steps = m.steps.map((s) => {
       const id = 'flow-' + k + '-' + s.id;
       const open = expandedPanels.has(id) || ((s.state === 'now' || s.state === 'bad') && !closed(id));
       return `<li class="ops-flow-step ${s.state}" data-step="${s.id}"><details data-panel="${id}" ${open ? 'open' : ''}>
-        <summary>${stepMarker(s)}<b>${h(s.title)}</b><span class="ac-badge ${tone[s.state]}">${h(s.label)}</span></summary>
+        <summary${s === m.current ? ' aria-current="step"' : ''}>${stepMarker(s)}<b>${h(s.title)}</b><span class="ac-badge ${tone[s.state]}">${h(s.label)}</span></summary>
         <div class="ops-flow-body"><p>${h(s.do)}</p><p class="ops-flow-ex">${h(s.example)}</p>${flowExtras(k, s, m)}</div></details></li>`;
     }).join('');
-    return `<section class="ops-flow" id="ops-flow-${k}" tabindex="-1" aria-labelledby="ops-flow-title-${k}">
+    const html = `<section class="ops-flow" id="ops-flow-${k}" tabindex="-1" aria-labelledby="ops-flow-title-${k}">
       <div class="ac-between"><h3 id="ops-flow-title-${k}">설정 순서 · ${h(m.spec.way)}</h3>
-        <span class="ac-badge ${m.complete ? 'ac-good' : ''}">${m.complete ? '완료' : m.done + ' / ' + m.steps.length + ' 완료'}</span></div>
+        <span class="ops-flow-count">${m.current ? `<b>지금 ${m.current.n}단계</b>` : ''}<span class="ac-badge ${m.complete ? 'ac-good' : ''}">${m.complete ? '완료' : m.done + ' / ' + m.total + ' 완료'}</span></span></div>
       <p class="ops-flow-ready"><b>준비물</b> ${h(m.spec.ready)}</p>
       <ol class="ops-flow-steps" aria-label="${name(k)} 설정 순서">${steps}</ol>
-      ${m.complete ? `<p class="ops-flow-done" role="status">완료 · 이음이 ${name(k)}의 ${k === 'duet' ? '실제 처리' : '정기 조회'}를 받고 있습니다.</p>` : ''}
+      ${m.complete ? `<p class="ops-flow-done" role="status">완료 · 이음이 ${name(k)}의 ${k === 'duet' ? '실제 처리' : askable(k) ? '조회' : '정기 조회'}를 받고 있습니다.</p>` : ''}
       <details class="ops-flow-alt" data-panel="flow-alt-${k}" ${expandedPanels.has('flow-alt-' + k) ? 'open' : ''}><summary>안 될 때 · 대안</summary>
         <ul>${m.spec.alt.map((t) => `<li>${h(t)}</li>`).join('')}</ul></details>
     </section>`;
+    flowDrawn.set(k, html);
+    return html;
+  }
+  // 펼쳐 둔 설정 순서만 새 기록으로 다시 그린다. 버튼을 누른 직후에도 바뀌어야 하므로 초점은 같은 단계의 제목으로 옮겨 둔다.
+  function repaintFlow(k) {
+    const el = $('#ops-flow-' + k);
+    if (!el || window.getSelection?.()?.toString()) return;
+    const before = flowDrawn.get(k), next = setupGuide(k);
+    if (!next || next === before) return;
+    const focus = document.activeElement, inside = el.contains?.(focus);
+    const step = inside && focus.closest?.('[data-step]')?.dataset.step;
+    el.outerHTML = next;
+    if (inside) $('#ops-flow-' + k + (step ? ` [data-step="${step}"] summary` : ''))?.focus?.({ preventScroll: true });
   }
   function dotsCloudCard() {
     const c = snapshot?.dots_cloud;
@@ -1709,6 +1785,10 @@ const automationCenter = (() => {
       if (steps && !keep(steps)) steps.outerHTML = stepList(c.k, c.steps, true);
       const need = $('#ops-need-' + c.k);
       if (need && !keep(need)) need.outerHTML = needBox(c.k);
+      if (!expanded.has(c.k)) continue;
+      repaintFlow(c.k);
+      const row = keyRow(c.k), rest = row && $('#ac-rest-card-' + c.k);
+      if (rest && !keep(rest)) rest.outerHTML = restCard(row, true);
     }
     const all = $('#ops-need-all');
     if (all && !keep(all)) all.outerHTML = needTable();
@@ -1999,7 +2079,7 @@ const automationCenter = (() => {
   function page() {
     ensure();
     // 협업 운영: 연결·자동 실행 = '조치 필요' 띠 + 카드 · 활동·보고서 = 통합 업무 목록 + 실제 처리 기록(접힘)
-    if (mode === 'operations') return `<div id="automation" class="ac-stack ops-automation" ${isOwner() && operationSection() === 'skills' ? 'hidden' : ''}>
+    if (mode === 'operations') return `<div id="automation" class="ac-stack ops-automation" ${isOwner() && ['skills', 'security'].includes(operationSection()) ? 'hidden' : ''}>
       ${issue ? `<div class="ac-warning" role="alert">${h(issue)}</div>` : ''}
       ${!isOwner() ? rolePage() : operationSection() === 'connect' ? issueBand() + operationsContent() :
         !snapshot ? (issue ? '' : '<p role="status">기록 확인 중</p>') :
@@ -2130,6 +2210,11 @@ const automationCenter = (() => {
     const recovery = $('#ac-fix-' + k);
     if (recovery) recovery.hidden = changed;
   }
+  // 비서 세부 설정을 펼쳐 둔 화면: 통째로 다시 그리지 않고 바뀐 상태만 고친다(입력 중인 칸은 그대로).
+  function detailOpen() {
+    return live() && isOwner() && mode === 'operations' && operationSection() === 'connect' && !!snapshot && expanded.size > 0 &&
+      !(typeof ownerAway === 'function' && ownerAway()) && !busy && !modal.open && !document.hidden && !drafts.size;
+  }
   function idle() {
     return (
       live() &&
@@ -2147,7 +2232,9 @@ const automationCenter = (() => {
   function poll() {
     clearTimeout(timerId);
     if (live() && isOwner() && !document.hidden && !reading)
-      timerId = setTimeout(() => (idle() ? refresh(true) : poll()), backoff[failures]);
+      // 문구를 복사하고 도착을 기다리는 동안은 15초마다 본다. 예: 그록에 붙여 넣음 → 15초 안에 3단계 ✓
+      timerId = setTimeout(() => (idle() || detailOpen() ? refresh(true) : poll()),
+        !failures && [...expanded].some((k) => flowMark(k, 'message') && flowModel(k)?.current?.id === 'test') ? 15000 : backoff[failures]);
   }
   async function enter() {
     ensure();
@@ -2181,7 +2268,7 @@ const automationCenter = (() => {
           timeout = setTimeout(() => reject(Error('응답 시간이 지났습니다.')), 20000);
         }),
       ]);
-      if (!live() || token !== generation || (quiet && !idle())) return;
+      if (!live() || token !== generation || (quiet && !idle() && !detailOpen())) return;
       if (
         !Array.isArray(result?.agents) ||
         !Array.isArray(result.items) ||
@@ -2207,10 +2294,11 @@ const automationCenter = (() => {
       }
       if (state?.agents)
         state.agents = state.agents.map((a) => ({ ...a, monitor: panel(a.role)?.monitor || a.monitor }));
-      draw();
+      if (quiet && detailOpen()) repaintStatus();
+      else draw();
 
     } catch (e) {
-      if (!live() || token !== generation || (quiet && !idle())) return;
+      if (!live() || token !== generation || (quiet && !idle() && !detailOpen())) return;
       failures = Math.min(failures + 1, backoff.length - 1);
       issue =
         '최신 기록을 가져오지 못했습니다. ' +
@@ -2218,7 +2306,8 @@ const automationCenter = (() => {
         '화면을 열어 두면 ' +
         backoff[failures] / 1000 +
         '초 후 다시 확인합니다. 입력 중에는 잠시 멈춥니다.';
-      draw();
+      if (quiet && detailOpen()) repaintStatus();
+      else draw();
     } finally {
       clearTimeout(timeout);
       await reports;
@@ -2656,6 +2745,10 @@ const automationCenter = (() => {
       }
     }
     if (!labels.includes(k)) return;
+    if (op === 'flow-checked') {
+      markFlow(k, 'schedule');
+      return toast('확인했습니다. 첫 예약 조회가 도착하면 자동으로 완료됩니다.');
+    }
     if (['access','tracking','flow'].includes(op) && mode === 'operations') {
       openRole(k);
       // ② 자동 실행 설정은 ‘설정 순서’ 한 곳에서 이어서 한다. 예: 닷츠 2단계 설정하기 → 설정 순서 4단계(지금 할 일) 펼침
@@ -2690,6 +2783,6 @@ const automationCenter = (() => {
   function autorunLog() {
     return connectorOrder.flatMap((k) => (autorun?.roles?.[k]?.log || []).map((e) => ({ ...e, role: k })));
   }
-  return { page, enter, reset, input, refresh, click, openRole, repaintStatus, accessHelp: k => routes[k][1], connectUse, needTable, setupFlow: flowModel,
+  return { page, enter, reset, input, refresh, click, openRole, repaintStatus, accessHelp: k => routes[k][1], connectUse, needTable, setupFlow: flowModel, flowCopied,
     redraw: draw, autorunLog, issues };
 })();

@@ -13,6 +13,23 @@ async function pushCurrent() {
   const reg = await navigator.serviceWorker.getRegistration('/');
   return reg ? reg.pushManager.getSubscription() : null;
 }
+// 알림 받는 기기 목록. 예: 'Windows PC · Chrome 계열 · 12. 21. 10:37 등록 · 최근 알림 12. 21. 20:16 [알림 끄기]'
+const pushEsc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const pushTime = (t) => new Date(t * 1000).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+function pushDeviceName(s) {
+  const app = /apple/.test(s.host) ? 'Safari' : /mozilla/.test(s.host) ? 'Firefox' : /windows/.test(s.host) ? 'Edge' : 'Chrome 계열';
+  const label = (s.label || '이름 없는 기기').replace(/^Windows\b/, 'Windows PC');
+  return label.includes('·') ? label : label + ' · ' + app;
+}
+function pushDevicesHtml(subs, mine) {
+  const phone = subs.some((s) => /Android|iPhone|iPad|iOS/i.test(s.label || ''));
+  return `<section class="push-devices"><h3>알림 받는 기기 ${subs.length}대</h3>
+    ${subs.length ? `<ul>${subs.map((s) => `<li><div><b>${pushEsc(pushDeviceName(s))}</b>${s === mine ? ' <span class="sec-tag">이 기기</span>' : ''}
+      <small>${pushTime(s.created)} 등록${s.last_ok ? ' · 최근 알림 ' + pushTime(s.last_ok) : ' · 받은 알림 없음'}<br>${s.roles.map((r) => pushRoleNames[r]).join('·')}</small></div>
+      ${s === mine ? '' : `<button type="button" class="flat" data-push="remove" data-id="${pushEsc(s.id)}" aria-label="${pushEsc(pushDeviceName(s))} 알림 끄기">알림 끄기</button>`}</li>`).join('')}</ul>` : ''}
+    ${phone ? '' : '<p class="push-note"><b>휴대폰은 아직 등록되지 않았습니다.</b> 휴대폰에서 협업실에 로그인 → 협업 운영 → 휴대폰 알림 → ‘이 기기에서 알림 켜기’를 누르세요.</p>'}
+  </section>`;
+}
 async function pushOpen() {
   dialog('휴대폰 알림', '<div id="push-panel" aria-busy="true"><p>알림 설정을 불러오는 중…</p></div>');
   const [list, sub] = await Promise.all([api('push', { action: 'list' }), pushCurrent().catch(() => null)]);
@@ -23,7 +40,6 @@ async function pushOpen() {
   const roles = Object.keys(pushRoleNames)
     .map((r) => `<label class="push-role"><input type="checkbox" name="push-role" value="${r}" ${chosen.includes(r) ? 'checked' : ''}> ${pushRoleNames[r]}</label>`)
     .join('');
-  const others = list.subs.filter((s) => s !== mine);
   panel.outerHTML = `<div id="push-panel" class="push-panel">
     <p>이음이 직접 깨울 수 없는 비서에게 새 요청(자동 실행으로 보낸 업무, 토론 차례, 지목 댓글)이 생기면 이 기기로 알림을 보냅니다. 알림을 누르면 협업 운영이 열리고, 그 비서 앱에서 “이음 업무 확인해줘”라고 보내면 됩니다.</p>
     <p class="push-note">예: 예약 확인 간격을 1시간으로 늘려도, 급한 그록 요청은 알림으로 바로 알 수 있습니다. 듀엣(루틴 호출)·닷츠(이벤트 구독)는 이음이 직접 깨우므로 보통 끄셔도 됩니다.</p>
@@ -35,7 +51,7 @@ async function pushOpen() {
         : `<button type="button" class="primary" data-push="on" ${pushSupported() ? '' : 'disabled'}>이 기기에서 알림 켜기</button>`}
     </div>
     <p class="push-status" id="push-status" role="status" aria-live="polite">${mine ? '이 기기: 알림 켜짐' + (mine.last_ok ? ' · 최근 전달 ' + new Date(mine.last_ok * 1000).toLocaleString('ko-KR') : '') : '이 기기: 알림 꺼짐'}</p>
-    ${others.length ? `<p class="push-note">다른 기기 ${others.length}대도 알림을 받고 있습니다. (${others.map((s) => s.roles.map((r) => pushRoleNames[r]).join('·')).join(' / ')})</p>` : ''}
+    ${pushDevicesHtml(list.subs, mine)}
   </div>`;
 }
 async function pushClick(b) {
@@ -44,6 +60,11 @@ async function pushClick(b) {
     const el = document.getElementById('push-status');
     if (el) el.textContent = t;
   };
+  if (what === 'remove') {
+    if (!(await api('push', { action: 'remove', id: b.dataset.id }))) return;
+    toast('그 기기의 알림을 껐습니다.');
+    return pushOpen();
+  }
   const roles = [...document.querySelectorAll('input[name="push-role"]:checked')].map((x) => x.value);
   if (what === 'open') return pushOpen();
   if (['on', 'save'].includes(what) && !roles.length) return status('알림 받을 비서를 하나 이상 고르세요.');

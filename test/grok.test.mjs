@@ -57,6 +57,15 @@ test('휴대폰 알림 · 구독한 비서의 새 요청만 한 번 알리고, �
   const note = await f.api('/api/pushpeek', {});
   assert.match(note.title, /새 요청 1건/);
   assert.match(note.body, /그록 1건/);
+  // 다른 기기의 알림도 목록에서 끌 수 있다.
+  const other = endpoint.slice(0, -4) + 'zz99';
+  await f.api('/api/push', { action: 'subscribe', endpoint: other, roles: ['grok'], label: 'Windows' });
+  await f.api('/api/push', { action: 'subscribe', endpoint: other, roles: ['muse'] }); // 저장해도 기기 이름은 남는다
+  const row = (await f.api('/api/push', { action: 'list' })).subs.find((s) => s.roles[0] === 'muse');
+  assert.equal(row.label, 'Windows');
+  await f.api('/api/push', { action: 'remove', id: row.id });
+  assert.equal((await f.api('/api/push', { action: 'list' })).subs.length, 1);
+  await f.denied('/api/push', { action: 'remove', id: "x' OR 1=1" }, undefined, 400);
   await f.api('/api/push', { action: 'unsubscribe', endpoint });
   assert.equal((await f.api('/api/push', { action: 'list' })).subs.length, 0);
 });

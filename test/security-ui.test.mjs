@@ -227,3 +227,20 @@ test('패스키 삭제 · 그 패스키로 로그인한 기기도 끊긴다고 �
   // 끊긴 세션이 없으면(예전 로그인) 세션 목록 확인을 권한다.
   assert.match(ui.secPasskeyDeletedMessage({ ok: true, sessions: 0 }), /로그인 세션도 확인/);
 });
+
+const push = runInNewContext(readFileSync('ui/push.js', 'utf8') + '\n({ pushDevicesHtml })', { Date, String });
+test('알림 받는 기기 · 이름·등록 시각·끄기를 보여 주고, 휴대폰이 없으면 등록 방법을 알려 준다', () => {
+  const old = { id: 'abcdefghijkl', host: 'fcm.googleapis.com', label: 'Windows', roles: ['grok'], created: t0, last_ok: t0 + 60 };
+  let html = push.pushDevicesHtml([old], null);
+  assert.match(html, /알림 받는 기기 1대/);
+  assert.match(html, /Windows PC · Chrome 계열/);
+  assert.match(html, /data-push="remove" data-id="abcdefghijkl"/);
+  assert.match(html, /휴대폰은 아직 등록되지 않았습니다/);
+  // 지금 보고 있는 기기는 표시만 하고, 휴대폰이 있으면 안내를 뺀다.
+  const phone = { ...old, id: 'mnopqrstuvwx', label: 'Android · Chrome' };
+  html = push.pushDevicesHtml([old, phone], phone);
+  assert.match(html, /Android · Chrome<\/b> <span class="sec-tag">이 기기</);
+  assert.equal((html.match(/data-push="remove"/g) || []).length, 1);
+  assert.doesNotMatch(html, /아직 등록되지 않았습니다/);
+  assert.ok(!push.pushDevicesHtml([{ ...old, label: '<img>' }], null).includes('<img>'));
+});

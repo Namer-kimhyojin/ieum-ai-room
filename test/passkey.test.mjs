@@ -570,3 +570,10 @@ test('패스키 · PC 화면의 QR로 등록한 휴대폰은 보안 화면에 �
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(sql.prepare('SELECT label FROM ieum_passkey').get().label, '휴대폰 (QR로 등록)');
 });
+
+test('로그인 화면 · 설정 코드 파일이 없을 때 새로 받는 말을 알려 준다', async (t) => {
+  const html = (await setup(t).call('/login')).data;
+  assert.match(html, /코드가 없으면[\s\S]*?이음 설정 코드를 새로 만들어 줘[\s\S]*?ieum-setup-code\.txt/);
+  assert.match(html, /24시간/);
+  assert.doesNotMatch(html, /설치할 때 받은/);
+});

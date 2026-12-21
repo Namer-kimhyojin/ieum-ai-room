@@ -2,7 +2,7 @@
 const DEMO = location.pathname === '/demo';
 const personalSite = typeof PERSONAL_INSTALL !== 'undefined' && PERSONAL_INSTALL;
 const agentView = location.pathname === '/agent';
-const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|pickle|duet|muse|dots))?|automation|live|agents)$/;
+const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|security|pickle|duet|muse|dots))?|automation|live|agents|security)$/;
 const roomLogin =
   '/signin-with-chatgpt?return_to=' +
   encodeURIComponent('/room' + ((['#compose', '#debate'].includes(location.hash) || operationHash.test(location.hash)) ? location.hash : ''));
@@ -52,7 +52,8 @@ const icon = (key) =>
   paths[key] +
   '</svg>';
 const avatar = (key) => '<span class="avatar ' + key + '">' + icon(key) + '</span>';
-const brand = '<div class="brand"><b>' + icon('logo') + '</b>이음<span>AI 협업실</span></div>';
+// 로고와 제목을 누르면 이음 첫 화면(/)으로 간다.
+const brand = '<a class="brand" href="/" aria-label="이음 첫 화면" title="이음 첫 화면"><b>' + icon('logo') + '</b>이음<span>AI 협업실</span></a>';
 const now = () => Math.floor(Date.now() / 1000);
 const time = (t) =>
   new Intl.DateTimeFormat('ko-KR', {
@@ -911,12 +912,11 @@ function boardHeading() {
  ${planList()}
  <div id="tabs" class="stage-switch" aria-label="상태별 업무 보기"></div></div>`;
 }
-// 관리자 메뉴: 가끔 쓰는 것(보안·사용 안내·첫 화면·로그아웃)을 한곳에 모은다. 자동 새로고침 때 열린 메뉴는 그대로 둔다.
+// 관리자 메뉴: 가끔 쓰는 것(사용 안내·로그아웃)만 모은다. 첫 화면은 로고, 보안은 협업 운영 → 보안 탭. 자동 새로고침 때 열린 메뉴는 그대로 둔다.
 function ownerMenu(open) {
   return '<details class="owner-menu"' + (open ? ' open' : '') + '><summary aria-label="관리자 메뉴">' + avatar(role) +
     '<b>' + names[role] + '</b></summary><div class="owner-menu-list">' +
-    (DEMO ? '' : '<button type="button" class="flat" data-sec="open">보안</button>') +
-    '<a href="/guide">사용 안내</a><a href="/">이음 첫 화면</a>' +
+    '<a href="/guide">사용 안내</a>' +
     (state?.auth === 'passkey'
       ? '<hr>' + action('로그아웃', 'owner-logout', null, 'flat') +
         action('모든 기기에서 로그아웃', 'owner-logoutall', null, 'flat')
@@ -1967,23 +1967,27 @@ function approvalText(n) {
 // 협업 운영 3탭(자주 쓰는 순): 연결·자동 실행 → 활동·보고서 → 맞춤 지침. 운영 설정은 머리줄 버튼의 대화상자.
 // 옛 주소는 새 탭으로 넘긴다. 예: #operations-errors → #operations('조치 필요' 띠 펼침),
 // #operations-report → #operations-activity(담당별 기록 펼침)
-const legacyOperationHash = { '#operations-errors': ['#operations', 'ops-issues'], '#operations-report': ['#operations-activity', 'au-metrics'] };
+const legacyOperationHash = { '#operations-errors': ['#operations', 'ops-issues'], '#operations-report': ['#operations-activity', 'au-metrics'],
+  '#security': ['#operations-security'] };
 function migrateOperationHash() {
   const legacy = legacyOperationHash[location.hash];
   if (!legacy) return;
   const [next, panel] = legacy;
-  expandedPanels.add(panel);
-  collapsedPanels.delete(panel);
+  if (panel) {
+    expandedPanels.add(panel);
+    collapsedPanels.delete(panel);
+  }
   history.replaceState(null, '', location.pathname + location.search + next);
 }
 function operationSection() {
   if (!isOwner()) return 'agent';
   if (['#live', '#operations-activity', '#operations-report'].includes(location.hash)) return 'activity';
   if (location.hash === '#operations-skills') return 'skills';
+  if (['#operations-security', '#security'].includes(location.hash)) return 'security';
   return 'connect';
 }
 function operationNavigation(section) {
-  const sections = { connect: '연결·자동 실행', activity: '활동·보고서', skills: '맞춤 지침' };
+  const sections = { connect: '연결·자동 실행', activity: '활동·보고서', skills: '맞춤 지침', security: '보안' };
   return `<nav class="ops-nav" aria-label="협업 운영 메뉴">${Object.entries(sections).map(([key,title]) =>
     `<a href="#operations${key === 'connect' ? '' : '-' + key}" ${section === key ? 'aria-current="page"' : ''}>${title}</a>`).join('')}</nav>`;
 }
@@ -2039,12 +2043,14 @@ function operations() {
       <p>한국 시간 기준입니다. 개정은 지침을 수정한 시각이고, 전달은 이음이 지침을 응답에 포함한 시각입니다. 앱에서 실제로 적용했는지는 활동·보고서와 대조하세요.</p>
       <div class="ops-manual-grid">${labels.map(manualCard).join('')}</div></section>` : ''}
     ${isOwner() ? `<div ${section === 'activity' ? '' : 'hidden'}>${autonomy.panel()}</div>` : ''}
+    ${section === 'security' && typeof secSectionHtml === 'function' ? secSectionHtml() : ''}
   </section>`;
 }
 async function enterOperations() {
   // 외부 OAuth 주소 도달 확인은 백그라운드로만(대화상자 없음). 막혔을 때만 비서 카드와 '조치 필요' 띠에 한 줄.
   if (typeof checkOAuthReach === 'function') checkOAuthReach().catch(() => {});
   const hash = location.hash;
+  if (operationSection() === 'security' && typeof secLoad === 'function') secLoad().catch((e) => error(e.message));
   const k = hash.match(/^#operations-(pickle|duet|muse|dots)$/)?.[1];
   if (k && isOwner()) automationCenter.openRole(k);
   await Promise.all([automationCenter.enter(), liveHub.enter()]);
@@ -2069,6 +2075,7 @@ async function watchConnections() {
           a.mcp_issued,
           a.mcp_seen,
           a.account,
+          a.app,
           a.oauth,
           a.muse_oauth_work,
           a.muse_oauth_trial,
@@ -2849,12 +2856,13 @@ async function click(btn) {
         if (modal.open) btn.textContent = '복사됨';
         else if (target === 'install-request') toast('설치 요청을 복사했습니다. 설치 스킬을 가져온 대화에 붙여 넣으세요.');
         else if (target === 'muse-manual-request') toast('업무 번호를 넣었습니다. 뮤즈 대화에 붙여 넣으세요.');
-        else toast(target === 'dots-probe' ? '닷츠 대화에 붙여 넣어 주세요.' : '문구를 복사했습니다.');
+        else toast(target === 'dots-probe' ? '닷츠 대화에 붙여 넣어 주세요.' : automationCenter.flowCopied?.(target) || '문구를 복사했습니다.');
       } catch {
         const selection = $('#' + target);
         selection.hidden = false;
         getSelection().selectAllChildren(selection);
         toast('선택한 문구를 직접 복사해 주세요.');
+        automationCenter.flowCopied?.(target); // 선택이 풀리면 다음 단계가 켜진다
       }
       break;
     }
@@ -2899,7 +2907,7 @@ async function click(btn) {
       switchBoard(a);
       break;
     case 'refresh':
-      if (mode === 'operations') return Promise.all([watchConnections(), automationCenter.refresh(), liveHub.refresh()]);
+      if (mode === 'operations') return Promise.all([watchConnections(), automationCenter.refresh(), liveHub.refresh(), operationSection() === 'security' ? secLoad() : null]);
       if (mode === 'automation') return automationCenter.refresh();
       if (mode === 'debate') return discussion.refresh();
       if (mode === 'compose') return composer.refresh();
@@ -3609,7 +3617,7 @@ function guidePage() {
  <div class="skill-actions"><a class="inline-link" href="/room#operations">협업 운영 → PC 연결·관리</a></div></section>
  <section class="guide-block" id="security"><h2>보안</h2>
  ${guidePairs(g.security)}
- <div class="skill-actions"><a class="inline-link" href="/room#security">보안 화면 열기</a></div></section>
+ <div class="skill-actions"><a class="inline-link" href="/room#operations-security">보안 화면 열기</a></div></section>
  <section class="guide-block" id="help"><h2>문제 해결과 연결 해제</h2>
  ${g.faq.map(([name, body]) => `<details class="guide-more panel"><summary>${h(name)}</summary><p>${h(body)}</p></details>`).join('')}
  <details class="guide-more panel"><summary>외부 MCP 키를 사용하는 경우</summary><p>${h(g.key)}</p>
@@ -3627,7 +3635,7 @@ function publicPrivacy() {
   return `<div class="note">${icon('lock')}<p>${h(GUIDE.privacy)}</p></div>`;
 }
 function publicPage() {
-  const top = `<header><div class="bar wrap"><a href="/">${brand}</a><div class="account"><a href="/guide">사용 안내</a><a href="/agent">비서 입장</a><a class="cta" href="/room">내 협업실</a></div></div></header>`;
+  const top = `<header><div class="bar wrap">${brand}<div class="account"><a href="/guide">사용 안내</a><a href="/agent">비서 입장</a><a class="cta" href="/room">내 협업실</a></div></div></header>`;
   const footer =
     '<footer class="wrap"><span>이음 · AI 협업실</span><span class="eg-footlinks"><a class="inline-link" href="/guide">사용 안내</a><a class="inline-link" href="/guide/detail">자세한 안내</a><a class="inline-link" href="/privacy">개인정보 처리 안내</a></span></footer>';
   if (location.pathname === '/guide' || location.pathname === '/privacy') {

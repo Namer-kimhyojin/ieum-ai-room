@@ -32,7 +32,7 @@ const loginPage = `<!doctype html>
       <button type="button" class="second" id="setup-phone">휴대폰 QR로 등록</button>
       <p class="hint">PC에 지문이나 PIN이 없을 때 쓰세요. QR을 휴대폰 카메라로 찍으면 휴대폰에 패스키가 만들어집니다. 둘 다 블루투스와 인터넷이 켜져 있어야 합니다.</p>
     </div>
-    <p class="hint">설치할 때 받은 <b>ieum-setup-code.txt</b>의 코드를 넣으세요. 한 번만, 발급 후 24시간 안에 쓸 수 있습니다.</p>
+    <p class="hint"><b>코드가 없으면</b> 이음을 설치할 때 쓴 AI에게 “이음 설정 코드를 새로 만들어 줘”라고 말하세요. 설치 폴더에 새 <b>ieum-setup-code.txt</b> 파일이 생깁니다. 코드는 24시간 안에 한 번만 쓸 수 있어 예전 코드는 쓸 수 없습니다.</p>
   </section>
   <p class="message" id="message" role="status" aria-live="polite"></p>
 </main>

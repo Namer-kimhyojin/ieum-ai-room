@@ -200,6 +200,8 @@ em,
   gap: 54px;
 }
 .brand {
+  color: inherit;
+  text-decoration: none;
   font-size: 22px;
   letter-spacing: -0.06em;
   font-weight: 800;

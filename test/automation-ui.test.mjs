@@ -218,7 +218,7 @@ test('old owner addresses share one operations tab with per-role settings and no
   assert.doesNotMatch(b.html(), /자동 협업 검증|담당 추천 비교|모두 적용/);
   assert.deepEqual(b.calls, [{ action: 'overview' }]);
 });
-test('상단 메뉴 · 일하는 메뉴 4개만 보이고 보안·안내·로그아웃은 관리자 메뉴 하나에 모인다', async () => {
+test('상단 메뉴 · 일하는 메뉴 4개, 로고·제목은 첫 화면, 안내·로그아웃은 관리자 메뉴, 보안은 협업 운영 탭', async () => {
   const b = await board('owner', true);
   const html = b.node('#root').innerHTML, head = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
   const nav = head.slice(head.indexOf('<nav'), head.indexOf('</nav>'));
@@ -227,10 +227,13 @@ test('상단 메뉴 · 일하는 메뉴 4개만 보이고 보안·안내·로그
   assert.match(nav, /aria-current="page"[^>]*>(?:<svg[\s\S]*?<\/svg>)?협업 운영/);
   const menu = head.slice(head.indexOf('<details class="owner-menu"'), head.indexOf('</details>'));
   assert.match(menu, /<summary aria-label="관리자 메뉴">/);
-  for (const item of ['data-sec="open"', 'href="/guide"', 'href="/"']) assert.ok(menu.includes(item), item);
+  assert.ok(menu.includes('href="/guide"'));
+  // 첫 화면은 로고·제목으로, 보안은 협업 운영 탭으로 옮겼다. 메뉴에 두 번 두지 않는다.
+  assert.doesNotMatch(menu, /이음 첫 화면|보안/);
+  assert.match(head, /<a class="brand" href="\/" aria-label="이음 첫 화면"[^>]*><b>[\s\S]*?<\/b>이음<span>/);
+  assert.match(html, /<nav class="ops-nav"[\s\S]*?href="#operations-security"[^>]*>보안<\/a>/);
   // 새 연결·새 나라 알림은 메뉴를 열지 않아도 보인다.
   assert.ok(head.indexOf('id="security-badge"') < head.indexOf('<details class="owner-menu"'));
-  assert.equal(head.split('data-sec="open"').length, 2);
 });
 test('automation owner sees estimates, distinct scheduled observations and filterable, escaped queue titles', async () => {
   const b = await board();
@@ -359,6 +362,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     'const liveHub = { reset() {}, page: () => "", enter() {}, dotsControls: () => "<p>닷츠 앱 연결 구독</p>", guidanceControls: () => "" }; const autonomy = { panel: () => "", enter() {}, reset() {}, duetControls: () => "<p>듀엣 루틴</p>" };',
     read('ui/automation.js'),
     read('ui/connection-check.js'),
+    read('ui/security.js'),
     read('ui/app.js'),
   ].join('\n;\n');
   const clock = 100_000;
@@ -552,13 +556,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
 
   test('새 버전 알림 · 바뀐 점과 업데이트 문구를 보여 주고, 설치한 곳에 맞는 앱을 알려 준다', async () => {
     assert.doesNotMatch((await room()).html() + (await room()).node('#root').innerHTML, /새 버전/);
-    const release = { current: '1.21.0', latest: '1.23.0', changes: ['한마디 업데이트 <b>'] };
+    const release = { current: '1.21.0', latest: '1.24.0', changes: ['한마디 업데이트 <b>'] };
     for (const [sites, app, phrase] of [[false, 'Claude Code', '이음(https://example.test)을 최신 버전으로 업데이트해 줘.'],
       [true, 'ChatGPT', '$ieum-install 이음(https://example.test)을 최신 버전으로 업데이트해 줘.']]) {
       const f = await room({ sites, release });
       const html = f.node('#root').innerHTML;
       const box = html.slice(html.indexOf('class="release-note"')).split('</section>')[0];
-      assert.match(box, /새 버전 1\.23\.0/);
+      assert.match(box, /새 버전 1\.24\.0/);
       assert.match(box, /지금은 1\.21\.0/);
       assert.ok(box.includes('한마디 업데이트 &lt;b&gt;'));
       assert.ok(box.includes(app), app);
@@ -904,16 +908,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(f.timers.at(-1).ms, 60000);
   });
 
-  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.23.0', async () => {
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.24.0', async () => {
     const f = await room({ path: '/guide/detail' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
-    assert.equal(version, '1.23.0');
+    assert.equal(version, '1.24.0');
     assert.equal(JSON.parse(read('shared/guide.json')).version, version);
     assert.ok(html.includes('버전 ' + version));
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
-    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.23\.0[\s\S]*?ChatGPT Sites에 설치/);
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.24\.0[\s\S]*?ChatGPT Sites에 설치/);
     // 설치 스킬은 하나: 두 방법 모두 같은 ZIP을 받는다.
     assert.doesNotMatch(html, /ieum-install-cf/);
     assert.match(html, /href="\/ieum-install\.zip" download/);
@@ -945,12 +949,12 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
   };
   const cardsOf = (html) => html.slice(html.indexOf('class="ops-agent-grid"'), html.indexOf('id="ac-detail-'));
 
-  test('협업 운영 · 탭 3개(연결·자동 실행 → 활동·보고서 → 맞춤 지침)와 운영 설정 버튼, OAuth 연결 점검 버튼 없음', async () => {
+  test('협업 운영 · 탭 4개(연결·자동 실행 → 활동·보고서 → 맞춤 지침 → 보안)와 운영 설정 버튼, OAuth 연결 점검 버튼 없음', async () => {
     const f = await room();
     const root = f.node('#root').innerHTML;
     const tabs = [...root.matchAll(/<nav class="ops-nav"[\s\S]*?<\/nav>/g)][0][0];
     assert.deepEqual([...tabs.matchAll(/href="([^"]+)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]]),
-      [['#operations', '연결·자동 실행'], ['#operations-activity', '활동·보고서'], ['#operations-skills', '맞춤 지침']]);
+      [['#operations', '연결·자동 실행'], ['#operations-activity', '활동·보고서'], ['#operations-skills', '맞춤 지침'], ['#operations-security', '보안']]);
     assert.doesNotMatch(root, /오류 점검|운영 설정·보고서|OAuth 연결 점검|data-action="connectioncheck"|id="ops-count"|\/ 4 연결 확인/);
     assert.match(root, /<small id="ops-policy">[^<]+<\/small>[\s\S]*?data-action="opssettings"[^>]*>[\s\S]*?운영 설정/);
     // 브라우저 로그인 코드는 ① 이음 연결 고급 안으로 옮겼다.
@@ -1012,6 +1016,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(report.ctx.operationSection(), 'activity');
     assert.match(report.node('#root').innerHTML, /data-section="activity"/);
     assert.equal(runInContext('expandedPanels.has("au-metrics")', report.ctx), true);
+    // 보안 화면 옛 주소 → 협업 운영의 보안 탭. 창이 아니라 탭 안에 그린다.
+    const security = await room({ path: '/room#security' });
+    assert.deepEqual(security.replaced, ['/room#operations-security']);
+    assert.equal(security.ctx.operationSection(), 'security');
+    assert.match(security.node('#root').innerHTML, /data-section="security"[\s\S]*?<section class="ops-security"[^>]*>\s*<div id="sec-panel"/);
+    assert.match(security.node('#root').innerHTML, /id="automation"[^>]* hidden>/);
+    assert.equal(security.node('#modal').open, false);
     // 새 주소는 그대로 둔다.
     const now = await room({ path: '/room#operations-activity' });
     assert.deepEqual(now.replaced, []);

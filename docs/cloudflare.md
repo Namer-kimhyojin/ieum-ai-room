@@ -47,7 +47,7 @@ Cloudflare 화면에서 이 셋을 지우면 업무와 파일도 사라집니다
 - 지문이나 PIN이 없는 PC에서는 **휴대폰 QR로 로그인**을 누르세요. 휴대폰에 이음 패스키가 있어야 하고, PC와 휴대폰 모두 블루투스와 인터넷이 켜져 있어야 합니다.
 - 휴대폰에서 바로 쓸 때는 QR이 필요 없습니다. PC에서 **휴대폰 QR로 등록**을 한 번 해 두면, 휴대폰으로 주소를 열고 지문이나 얼굴로 바로 로그인합니다. 자주 쓰면 브라우저 메뉴에서 **홈 화면에 추가**하세요.
 - 기기를 바꿔도 업무와 파일은 그대로입니다.
-- 기기를 잃어버렸다면 오른쪽 위 관리자 메뉴의 **보안**에서 그 기기의 로그인을 끊으세요.
+- 기기를 잃어버렸다면 **협업 운영 → 보안**에서 그 기기의 로그인을 끊으세요.
 
 ## 새 버전으로 바꾸기
 
@@ -75,7 +75,7 @@ AI 앱 없이 설치할 때만 필요합니다. Windows PowerShell 기준입니�
 **1. 받아서 로그인하기**
 
 ```powershell
-git clone --branch v1.23.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.24.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 $env:PYTHONUTF8="1"
 npm ci
