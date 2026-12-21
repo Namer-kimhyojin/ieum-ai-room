@@ -44,6 +44,14 @@ function setup(t, bindings = {}) {
     }), { DB, BUCKET, ...bindings });
     return r.json();
   };
+  const page = async (body, { who = 'a', origin = site, env = {} } = {}) => {
+    const r = await worker.fetch(new Request(site + '/api/sitetools', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: origin, ...(who ? { 'oai-authenticated-user-id': who } : {}) },
+      body: JSON.stringify(body),
+    }), { DB, BUCKET, ...bindings, ...env });
+    return { status: r.status, ...(await r.json()) };
+  };
   const tool = async (name, args = {}, who = 'a') => {
     const { result } = await rpc('tools/call', { name, arguments: args }, who);
     return result;
@@ -53,7 +61,7 @@ function setup(t, bindings = {}) {
     assert.ok(!r.isError, r.content[0].text);
     return JSON.parse(r.content[0].text);
   };
-  return { sql, objects, calls, rpc, tool, ok, answer: (fn) => { reply = fn; } };
+  return { sql, objects, calls, rpc, page, tool, ok, answer: (fn) => { reply = fn; } };
 }
 const image = (url = 'https://files.oaiusercontent.com/file-1?sig=x', extra = {}) =>
   ({ download_url: url, file_id: 'file_1', mime_type: 'image/png', file_name: 'poster.png', ...extra });
@@ -231,4 +239,41 @@ test('연결 안내: 알림 준비 여부와 사이트 예약 문구를 비밀�
   const on = await setup(t, { IEUM_EVENTS_KEY: key }).ok('ieum_setup', { role: 'dots' });
   assert.equal(on.chatgpt.events.ready, true);
   assert.ok(!JSON.stringify(on).includes(key));
+});
+
+test('화면 도구: 플러그인과 같은 도구 가운데 업무 확인·처리에 필요한 것만 준다', async (t) => {
+  const { page, rpc } = setup(t);
+  const { status, tools } = await page({});
+  assert.equal(status, 200);
+  assert.deepEqual(tools.map((x) => x.name).sort(), ['ieum_board', 'ieum_checkin_dots', 'ieum_create', 'ieum_debate_dots', 'ieum_files_dots',
+    'ieum_get', 'ieum_next_dots', 'ieum_project_dots', 'ieum_read_dots', 'ieum_submit_dots', 'ieum_thread_dots']);
+  const same = new Map((await rpc('tools/list')).result.tools.map((x) => [x.name, x]));
+  for (const x of tools) {
+    assert.deepEqual(x.inputSchema, same.get(x.name).inputSchema, x.name);
+    assert.match(x.title, /[가-힣]/);
+    assert.equal(x.read, same.get(x.name).annotations.readOnlyHint, x.name);
+  }
+});
+
+test('화면 도구: 업무를 맡기고 현황을 보고, 오류는 그대로 알려 준다', async (t) => {
+  const { page, sql } = setup(t);
+  const made = await page({ name: 'ieum_create', args: job });
+  assert.equal(made.ok, true, made.text);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM ieum_job').get().n, 1);
+  const board = await page({ name: 'ieum_board' });
+  assert.match(board.text, /행사 안내문/);
+  assert.doesNotMatch(board.text, /비밀 원문/);
+  const wrong = await page({ name: 'ieum_get', args: { id: 999 } });
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.text, /[가-힣]/);
+  assert.doesNotMatch((await page({ name: 'ieum_board' }, { who: 'b' })).text, /행사 안내문/);
+});
+
+test('화면 도구: 소유자가 결정할 일과 다른 사이트의 요청, Sites가 아닌 설치에서는 막는다', async (t) => {
+  const { page } = setup(t);
+  for (const name of ['ieum_review', 'ieum_finalize', 'ieum_upload', 'ieum_cycle', 'toString', 7])
+    assert.equal((await page({ name })).status, 400, String(name));
+  assert.equal((await page({}, { origin: 'https://evil.example' })).status, 403);
+  assert.notEqual((await page({}, { who: null })).status, 200);
+  assert.notEqual((await page({}, { env: { IEUM_AUTH: 'passkey' } })).status, 200);
 });

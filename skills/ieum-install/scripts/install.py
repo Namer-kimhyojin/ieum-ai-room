@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 KIND = 'ieum-personal/v1'
-VERSION = '1.21.0'
+VERSION = '1.22.0'
 ROLES = ('pickle', 'duet', 'muse', 'dots', 'gemini', 'grok')
 SOURCE_SHA256 = '__SOURCE_SHA256__'
 HOME = Path(__file__).resolve().parents[1]
@@ -25,7 +25,7 @@ SLUG = re.compile(r'ieum-personal-[a-f0-9]{12}')
 ID = re.compile(r'appgprj_[a-zA-Z0-9_-]{12,100}')
 SAFE_NAME = re.compile(r'^[a-zA-Z0-9_./-]+$')
 MIGRATION = re.compile(r'drizzle/\d{4}_[a-z0-9_]+\.sql')
-LATEST_MIGRATION = 'drizzle/0044_grok_role.sql'
+LATEST_MIGRATION = 'drizzle/0047_plan_report.sql'
 
 
 def check(value, message):
@@ -151,7 +151,8 @@ def personalize(project, origin):
     tree['.openai/hosting.json'] = dump({'project_id': project, 'd1': 'DB', 'r2': 'BUCKET',
                                         'capabilities': ['mcp']})
     tree['ieum-install.json'] = dump({'kind': KIND, 'version': VERSION, 'project_id': project,
-                                       'origin': origin, 'template_sha256': sha})
+                                       'origin': origin, 'template_sha256': sha,
+                                       'files': {name: blob(body) for name, body in sorted(tree.items())}})
     return tree
 
 
@@ -233,17 +234,19 @@ def receive():
     return json.loads(sys.stdin.readline())
 
 
-def push(root, project, origin):
-    """Fallback only for Sites hosts without the native source workflow helper."""
-    tree = personalize(project, origin)
-    check(all((root / name).read_text(encoding='utf-8') == body for name,body in tree.items()),
-          'Installation source has changed since preparation')
-    generated = []
-    if origin != 'pending':
-        generated = ['ui/skill.zip', 'skills/ieum/references/setup.md']
-        generated.extend(f'downloads/ieum-{role}.zip' for role in ROLES)
-        run(['python3', 'scripts/materials.py', '--check'], root)
-    files = sorted([*tree, *generated])
+def blob(body):
+    """Git object id of a text file. Recorded per file so an update can tell what the owner edited."""
+    data = body.encode()
+    return hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest()
+
+
+def order(version):
+    check(re.fullmatch(r'\d+\.\d+\.\d+', version), 'Unexpected version')
+    return tuple(int(x) for x in version.split('.'))
+
+
+def access(project):
+    """Read the Site credential from hidden input. Returns the remote, branch and Git environments."""
     credential = receive()
     remote = credential['remote_url']
     host = urlsplit(remote)
@@ -264,34 +267,94 @@ def push(root, project, origin):
         check(token and not any(c.isspace() for c in token), 'Missing Site credential')
         auth.update(GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='http.'+remote+'.extraHeader',
                     GIT_CONFIG_VALUE_0='Authorization: Bearer '+token)
-    # A fresh Git directory prevents local hooks or extra files from entering the initial push.
+    return remote, branch, base, auth
+
+
+def git_in(folder, base, auth):
+    def git(*args, network=False):
+        return run(['git', '-c', 'core.hooksPath='+os.devnull, '-c', 'http.followRedirects=false',
+                    *args], folder, auth if network else base, 'Sites Git ' + args[0] + ' failed')
+    return git
+
+
+GENERATED = ['ui/skill.zip', 'skills/ieum/references/setup.md', *(f'downloads/ieum-{role}.zip' for role in ROLES)]
+
+
+def compare(git, sha, project, origin):
+    """What an update of this commit would change. Reads only the installed source."""
+    names = {}
+    for line in git('-c', 'core.quotePath=false', 'ls-tree', '-r', sha).splitlines():
+        meta, name = line.split('\t', 1)
+        names[name] = meta.split()[2]
+    check('ieum-install.json' in names, 'No completed Ieum installation on this Site. Finish the installation first')
+    info = json.loads(git('show', sha+':ieum-install.json'))
+    check(info.get('kind') == KIND and info.get('project_id') == project and info.get('origin') == origin,
+          'The Site source belongs to a different installation')
+    check(order(info['version']) <= order(VERSION),
+          'Installed version ' + info['version'] + ' is newer than this installer ' + VERSION)
+    tree = personalize(project, origin)
+    migrations = [n for n in sorted(names) if MIGRATION.fullmatch(n)]
+    # Applied migrations never change. A different one means this database cannot be upgraded by this release.
+    check(all(n in tree and blob(tree[n]) == names[n] for n in migrations), 'The installed database schema differs from this release')
+    files = info.get('files')
+    changed = None
+    if isinstance(files, dict):
+        known = {*files, *GENERATED, 'ieum-install.json'}
+        changed = sorted({n for n in files if names.get(n) != files[n]}
+                         | {n for n in names if n not in known and not n.startswith('dist/')})
+    return {'from': info['version'], 'to': VERSION, 'commit': sha, 'changed': changed,
+            'migrations': sorted(n for n in tree if MIGRATION.fullmatch(n) and n not in names)}
+
+
+def inspect_source(remote, branch, base, auth, project, origin):
+    with tempfile.TemporaryDirectory(prefix='ieum-inspect-') as tmp:
+        git = git_in(tmp, base, auth)
+        git('init', '-q')
+        git('fetch', '--quiet', remote, 'refs/heads/'+branch, network=True)
+        return {'project_id': project, **compare(git, git('rev-parse', 'FETCH_HEAD'), project, origin)}
+
+
+def inspect(root, project, origin):
+    identity(project, origin)
+    return inspect_source(*access(project), project, origin)
+
+
+def publish_source(root, files, project, origin, remote, branch, base, auth, update=None):
+    # A fresh Git directory prevents local hooks or extra files from entering the push.
     with tempfile.TemporaryDirectory(prefix='ieum-source-') as tmp:
         for name in files:
             dest = Path(tmp)/name
             dest.parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(root/name,dest)
-        def git(*args, network=False):
-            return run(['git', '-c', 'core.hooksPath='+os.devnull, '-c', 'http.followRedirects=false',
-                        *args], tmp, auth if network else base, 'Sites Git ' + args[0] + ' failed')
+        git = git_in(tmp, base, auth)
+        author = ('-c','user.name=Ieum Installer','-c','user.email=installer@example.invalid')
         git('init', '-q', '--initial-branch='+branch)
-        git('add', '--', *files)
-        git('-c','user.name=Ieum Installer','-c','user.email=installer@example.invalid',
-            'commit','-qm','Install Ieum personal workspace ' + VERSION)
+        git('add', '-f', '--', *files)
+        git(*author,'commit','-qm','Install Ieum personal workspace ' + VERSION)
         ref = 'refs/heads/'+branch
         heads = git('ls-remote','--heads',remote,network=True)
+        check(heads or not update, 'No completed Ieum installation on this Site. Finish the installation first')
         if heads:
             check(any(line.endswith('\t'+ref) for line in heads.splitlines()), 'Different Site branch found')
             git('fetch','--quiet',remote,ref,network=True)
             sha = git('rev-parse','FETCH_HEAD')
             if git('rev-parse','HEAD^{tree}') != git('rev-parse','FETCH_HEAD^{tree}'):
-                # Only the exact, empty address-registration commit may be advanced, never a user checkout.
-                initial = initial_tree(project)
-                check(origin != 'pending' and set(git('ls-tree','--name-only','-r',sha).splitlines()) == set(initial)
-                      and all(git('show',sha+':'+name) == content.strip() for name,content in initial.items())
-                      and len(git('rev-list','--parents','-n','1',sha).split()) == 1,
-                      'Existing Site source differs. No changes pushed.')
-                sha = git('-c','user.name=Ieum Installer','-c','user.email=installer@example.invalid',
-                          'commit-tree',git('rev-parse','HEAD^{tree}'),'-p',sha,'-m','Configure the private Ieum workspace')
+                if update:
+                    # The owner approved one exact commit. Anything newer needs a new look.
+                    check(sha == update['commit'], 'The Site source changed after the check. Check the update again')
+                    state = compare(git, sha, project, origin)
+                    check(state['changed'] == [] or update['replace'],
+                          'The Site source was edited, or its edits are unknown. Ask the owner before replacing it')
+                    message = 'Update Ieum personal workspace ' + state['from'] + ' to ' + VERSION
+                else:
+                    # Only the exact, empty address-registration commit may be advanced, never a user checkout.
+                    initial = initial_tree(project)
+                    check(origin != 'pending' and set(git('ls-tree','--name-only','-r',sha).splitlines()) == set(initial)
+                          and all(git('show',sha+':'+name) == content.strip() for name,content in initial.items())
+                          and len(git('rev-list','--parents','-n','1',sha).split()) == 1,
+                          'Existing Site source differs. No changes pushed.')
+                    message = 'Configure the private Ieum workspace'
+                sha = git(*author,'commit-tree',git('rev-parse','HEAD^{tree}'),'-p',sha,'-m',message)
                 git('push','--quiet',remote,sha+':'+ref,network=True)
         else:
             sha = git('rev-parse','HEAD')
@@ -300,12 +363,26 @@ def push(root, project, origin):
     return {'project_id': project, 'commit_sha': sha}
 
 
+def push(root, project, origin, update=None):
+    """Fallback for Sites hosts without the native source workflow helper, and the only path for updates."""
+    tree = personalize(project, origin)
+    check(all((root / name).read_text(encoding='utf-8') == body for name,body in tree.items()),
+          'Installation source has changed since preparation')
+    if origin != 'pending':
+        run(['python3', 'scripts/materials.py', '--check'], root)
+    files = sorted([*tree, *(GENERATED if origin != 'pending' else [])])
+    return publish_source(root, files, project, origin, *access(project), update)
+
+
 if __name__ == '__main__':
     cli = argparse.ArgumentParser()
     subs = cli.add_subparsers(dest='op',required=True)
     subs.add_parser('preflight')
-    for cmd in ('prepare','push'):
+    for cmd in ('prepare','push','inspect'):
         p = subs.add_parser(cmd)
+        if cmd == 'push':
+            p.add_argument('--approved-commit')
+            p.add_argument('--replace-source',action='store_true')
         for key in ('directory','project-id','origin'):
             p.add_argument('--'+key,required=True)
     args = cli.parse_args()
@@ -313,8 +390,9 @@ if __name__ == '__main__':
         if args.op == 'preflight':
             output = preflight()
         else:
-            fn = build if args.op == 'prepare' else push
-            output = fn(Path(args.directory).absolute(), args.project_id, args.origin)
+            fn = {'prepare': build, 'push': push, 'inspect': inspect}[args.op]
+            extra = [{'commit': args.approved_commit, 'replace': args.replace_source}] if getattr(args,'approved_commit',None) else []
+            output = fn(Path(args.directory).absolute(), args.project_id, args.origin, *extra)
         print(json.dumps(output,ensure_ascii=False))
     except (ValueError, KeyError, OSError, subprocess.SubprocessError, IndexError) as exc:
         reason = str(exc) if type(exc) is ValueError else type(exc).__name__

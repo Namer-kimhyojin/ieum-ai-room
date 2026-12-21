@@ -46,6 +46,17 @@ assert {f.stem for f in (WWW/'pages').glob('*.html')} == set(EASY), 'website/pag
 assert {f.stem for f in (WWW/'summary').glob('*.html')} == set(DOCS)-FULL, '만드는 사람용 문서마다 website/summary/{문서}.html 요약이 필요합니다'
 files['.nojekyll'] = b''
 files['downloads/ieum-install.zip'] = (ROOT/'downloads/ieum-install.zip').read_bytes()
+# 협업실이 새 버전을 알아채는 공개 파일. 바뀐 점은 README에서 가져온다.
+VERSION_NOW = json.loads((ROOT/'package.json').read_text(encoding='utf-8'))['version']
+readme = (ROOT/'README.md').read_text(encoding='utf-8')
+news = re.search(r'## ' + re.escape(VERSION_NOW) + r'에서 바뀐 점\n(.*?)\n(?:이전 버전|## )', readme, re.S)
+assert news, 'README에 이번 버전의 바뀐 점이 필요합니다'
+notes = [re.sub(r'\*\*|`', '', x).strip() for x in re.findall(r'^- (.+)$', news[1], re.M)]
+assert 1 <= len(notes) <= 5 and all(len(x) <= 160 for x in notes), 'README의 바뀐 점은 다섯 줄, 한 줄 160자까지입니다'
+files['version.json'] = (json.dumps({'version': VERSION_NOW, 'tag': 'v'+VERSION_NOW,
+    # ChatGPT Sites에서만 되는 기능은 따로 담아 Cloudflare 협업실에는 보이지 않게 한다.
+    'changes': [x for x in notes if '(ChatGPT Sites 설치)' not in x],
+    'sites': [x.replace('(ChatGPT Sites 설치)', '') for x in notes if '(ChatGPT Sites 설치)' in x]}, ensure_ascii=False, indent=1)+'\n').encode()
 # 예전 Cloudflare 전용 주소로 받아도 같은 파일이 내려간다.
 files['downloads/ieum-install-cf.zip'] = files['downloads/ieum-install.zip']
 with zipfile.ZipFile(io.BytesIO(files['downloads/ieum-install.zip'])) as archive:

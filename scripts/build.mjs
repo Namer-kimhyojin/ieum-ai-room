@@ -104,7 +104,8 @@ const classifier = 'const CAPABILITIES = ' + JSON.stringify(capabilities) + ';\n
 const js =
   'const PERSONAL_INSTALL = '+JSON.stringify(personal)+';\n'+classifier +
   'const GUIDE = ' +
-  JSON.stringify(guide) +
+  // ChatGPT 전용 안내는 Sites 설치본에만 넣는다.
+  JSON.stringify(personal ? guide : { ...guide, chatgptSite: undefined }) +
   ';\nconst PROMPTS = ' +
   JSON.stringify(prompts) +
   ';\n' +
@@ -213,7 +214,8 @@ let result =
   ';\n' +
   read('worker/oauth.js') +
   '\n' +
-  read('worker/muse.js')+'\n'+read('worker/metrics.js')+'\n'+read('worker/claude-wake.js')+'\n'+read('worker/autonomy.js')+'\n'+read('worker/access-auth.js')+'\n'+read('worker/d1-bucket.js')+'\n'+read('worker/passkey.js')+'\n'+read('worker/security.js')+'\n'+read('worker/lockdown.js')+'\n'+read('worker/login-page.js')+'\n'+read('worker/connect.js')+'\n'+read('worker/rest-v2.js')+'\n'+read('worker/dots-cloud.js')+'\n'+read('worker/plan.js')+'\n'+read('worker/deliverables.js')+'\n'+read('worker/devices.js')+'\n'+read('worker/runner.js')+'\n'+read('worker/autorun.js')+'\n'+read('worker/role-switch.js')+'\n'+read('worker/maintenance.js')+'\n'+read('worker/push.js')+'\n'+read('worker/usage.js')+
+  read('worker/muse.js')+'\n'+read('worker/metrics.js')+'\n'+read('worker/claude-wake.js')+'\n'+read('worker/autonomy.js')+'\n'+read('worker/access-auth.js')+'\n'+read('worker/d1-bucket.js')+'\n'+read('worker/passkey.js')+'\n'+read('worker/security.js')+'\n'+read('worker/lockdown.js')+'\n'+read('worker/login-page.js')+'\n'+read('worker/connect.js')+'\n'+read('worker/rest-v2.js')+'\n'+read('worker/dots-cloud.js')+'\n'+read('worker/plan.js')+'\n'+read('worker/deliverables.js')+'\n'+read('worker/devices.js')+'\n'+read('worker/runner.js')+'\n'+read('worker/autorun.js')+'\n'+read('worker/role-switch.js')+'\n'+read('worker/maintenance.js')+'\n'+read('worker/release.js')+'\n'+read('worker/push.js')+'\n'+read('worker/usage.js')+
+  '\nconst releaseVersion=' + JSON.stringify(version) + ';' +
   '\nconst dbMigrations=' + JSON.stringify(fs.readdirSync('drizzle').filter((n) => /^\d{4}_[a-z0-9_]+\.sql$/.test(n)).sort()) + ';\n';
 // Cloudflare builds receive the deployed origin at build time, as install.py does for Sites installs.
 const upstream = 'https://ieum.example.invalid';

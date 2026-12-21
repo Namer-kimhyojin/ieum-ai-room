@@ -224,6 +224,24 @@ async function chatgptUpload(env, user, args, dots) {
       : `아직 어느 비서에게도 보이지 않습니다. 함께 볼 담당을 정하면 ieum_files({op:'share',file_id:${file_id},roles})로 공유하세요.` };
 }
 
+// ---- 화면 도구(WebMCP) ----
+// ChatGPT 데스크톱 앱의 내장 브라우저로 협업실을 열어 두면, 플러그인 없이 이 도구를 쓴다. 화면이 닫히면 사라진다.
+// 권한은 /mcp와 같다. 보고 검토처럼 소유자가 정할 일은 화면에서 직접 누르도록 뺀다.
+const chatgptPageTools = ['ieum_board', 'ieum_create', 'ieum_get', 'ieum_checkin_dots', 'ieum_next_dots', 'ieum_read_dots', 'ieum_files_dots',
+  'ieum_thread_dots', 'ieum_submit_dots', 'ieum_debate_dots', 'ieum_project_dots'];
+async function chatgptPage(db, req, data, env) {
+  if (data.name === undefined) {
+    viewer(req);
+    return json({ tools: tools.filter((t) => chatgptPageTools.includes(t.name)).map((t) => ({
+      name: t.name, title: chatgptLabels[t.name][0], description: t.description, inputSchema: t.inputSchema, read: t.annotations.readOnlyHint === true })) });
+  }
+  ensure(chatgptPageTools.includes(data.name), 400, '이 화면에서 쓸 수 없는 도구입니다.');
+  const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: data.name, arguments: data.args ?? {} } };
+  const { result } = await (await mcp(db, req, call, env)).json();
+  const text = result.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+  return json({ ok: !result.isError, text: result.content.some((c) => c.type === 'image') ? text + '\n그림은 협업실 화면에서 확인하세요.' : text });
+}
+
 // 연결 안내(ieum_setup)에 붙는 ChatGPT 기능 상태. 비밀값은 준비 여부만 알린다.
 function chatgptFeatures(env) {
   return {

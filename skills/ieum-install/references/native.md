@@ -8,7 +8,7 @@
 
 ```sh
 work=$(mktemp -d)
-git clone --quiet --branch v1.21.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
+git clone --quiet --branch v1.22.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
 python3 -m zipfile -e "$work/ieum/downloads/ieum-install.zip" "$work/package"
 cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
 ```
@@ -55,9 +55,22 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
 6. 소유권과 버전을 다시 확인합니다. 정확히 같은 ID, 커밋과 배포 tar로 `save_version_and_deploy_private`를 사용합니다. 분리된 도구만 제공되면 `save_site_version` 후 `deploy_private_site_version`을 사용합니다. `pending`, `building`, `publishing` 동안에만 상태를 조회합니다. 실패 원인을 확인하기 전에 중복 생성·저장하지 마세요.
 7. `succeeded`와 실제 URL을 확인하고 `get_site`의 `include_mcp_connection=true`로 해당 주소의 `/mcp`를 확인합니다. `read_database_overview`에서 DB와 업무·연결·OAuth 테이블, `ieum_file`, `ieum_upload`, `ieum_drive`, `ieum_project`, `ieum_revision`, `ieum_event`, `ieum_approval`, `ieum_artifact`, `ieum_project_check`, `ieum_step_read`, `ieum_debate`, `ieum_debate_file`, `ieum_checkin`, `ieum_connect_client`, `ieum_connect_grant`, `ieum_dots_cloud`, `ieum_plan_request`, `ieum_connect_pair`의 존재를 확인합니다. `ieum_connect_pair`가 없으면 `drizzle/0035_connect_pair.sql`까지 적용되지 않은 것입니다. 완성본은 `drizzle/0000`부터 최신 번호까지 빠짐없이 번호순으로 담고 `drizzle/meta/_journal.json`에 같은 순서로 적습니다. 기존 자료와 인증 정보는 읽지 마세요. DB 스키마 확인만으로 R2 파일 전송이나 Google 인증이 완료됐다고 안내하지 마세요.
 
-## ChatGPT 전용 기능
+## 게시한 뒤 연결하기
 
-배포가 `succeeded`이면 `result.plugin_id`가 이 사이트의 플러그인입니다. 설치·연결은 사용자가 누릅니다. 이후 순서와 문구는 [Sites 설치 안내](sites.md)의 ‘ChatGPT 전용 기능 켜기’를 따르세요. 비밀값 `IEUM_EVENTS_KEY`는 사용자가 사이트 설정에 직접 넣습니다. `.openai/hosting.json`이나 소스에 넣지 마세요.
+배포가 `succeeded`이면 사용자가 메뉴를 찾아다니지 않도록 아래 순서로 이어 갑니다. 게시할 때 사이트의 플러그인이 자동으로 생기고, 이미 연결되어 있을 수도 있습니다. 별도 앱, MCP 주소, 키, OAuth 설정은 만들지 마세요.
+
+1. **먼저 시험하기** · 이음 도구가 보이면 읽기만 하는 `ieum_status`를 한 번 부릅니다. 답이 오면 연결이 끝난 것입니다. 업무를 만들거나 제출하지 마세요.
+2. **안 보일 때만 설치 화면 띄우기** · `result.plugin_id`로 `plugin_management.suggest_plugins`를 `{"plugin_ids": ["<result.plugin_id>"]}`로 부릅니다. Install과 Connect는 사용자가 누릅니다.
+   - ‘Already installed’가 나오면 새 대화에서 다시 시험합니다.
+   - 이 도구가 없으면 플러그인 → Personal → Created by you → 이음 → Install → Connect를 안내합니다.
+3. **예약 제안하기** · 1번이나 2번으로 연결을 확인한 뒤에만 합니다. `get_site`로 이 사이트의 `automations`를 봅니다.
+   - 값이 없거나 `null`이면 겹치는지 알 수 없으므로 만들지도 제안하지도 않습니다.
+   - 같은 일을 하는 예약이 있으면 그대로 둡니다. 멈춰 있어도 사용자가 부탁하기 전에는 다시 켜지 않습니다.
+   - 빈 목록이면 `offer_site_schedule`로 **한 번만** 제안합니다. 문구는 `ieum_setup`의 `chatgpt.schedule.text`를 그대로, 간격은 1시간, 시간대는 사용자의 것으로 합니다. 사용자가 단추로 수락하면 예약이 생기므로 `create_schedule`을 또 부르지 않습니다.
+   - 사용자가 처음부터 예약을 부탁했으면 `create_schedule`을 씁니다. 부르기 직전에 `automations`를 다시 확인합니다.
+   - 예약이 저장된 것과 실제로 돈 것은 다릅니다. 첫 실행 뒤 `/room#operations`의 닷츠 기록을 보라고 알립니다.
+
+나머지 순서와 문구는 [Sites 설치 안내](sites.md)의 ‘ChatGPT 전용 기능 켜기’를 따르세요. 비밀값 `IEUM_EVENTS_KEY`는 사용자가 사이트 설정에 직접 넣습니다. `.openai/hosting.json`이나 소스에 넣지 마세요.
 
 ## Google Drive
 

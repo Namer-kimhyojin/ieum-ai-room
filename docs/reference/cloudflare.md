@@ -1,6 +1,6 @@
 # Cloudflare에 이음 설치하기
 
-> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.21.0** · [설계안](../design-cloudflare-unified.md)
+> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.22.0** · [설계안](../design-cloudflare-unified.md)
 
 > **기본 정책** · 이음은 피클 중심 협업입니다. 기본은 REST API와 각 앱의 기본 기능으로 **PC 없이** 동작합니다. PC 연결 도구는 편의를 위한 **선택 사항**입니다.
 
@@ -29,7 +29,7 @@
 ## 1. 저장소 받기와 로그인
 
 ```sh
-git clone --branch v1.21.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.22.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 npm ci
 npx wrangler login
@@ -136,20 +136,24 @@ curl -X POST https://{내 협업실}/api/v2/tools/ieum_checkin \
 - 승인 화면 경고: 메시지로 받은 코드는 입력하지 마세요
 - 키 60일 미사용 시 만료 · 앱 연결 90일마다 재승인 · 키 복사 60초 뒤 클립보드 정리
 
-## 업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 · 1.18.0 · 1.19.0 · 1.20.0 → 1.21.0)
+## 업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 · 1.18.0 · 1.19.0 · 1.20.0 · 1.21.0 → 1.22.0)
 
 ```sh
-git clone --branch v1.21.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.21.0
-cd ieum-1.21.0
+git clone --branch v1.22.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.22.0
+cd ieum-1.22.0
 npm ci
-# 기존 wrangler.toml의 database_id 두 개(DB, FILES)와 Worker 이름을 옮겨 적기
-npx wrangler d1 migrations apply ieum --remote        # 0037 이후: 보안 강화·세션·키 유예·연결된 PC
-npx wrangler d1 migrations apply ieum-files --remote
-IEUM_ORIGIN=https://ieum.내계정.workers.dev npx wrangler deploy
+node scripts/update-cloudflare.mjs check --origin https://ieum.내계정.workers.dev                       # 읽기만 함
+node scripts/update-cloudflare.mjs apply --origin https://ieum.내계정.workers.dev --approved-from 1.21.0  # 확인한 버전
 ```
 
+- `check`: 지금 버전, 새 버전, 적용할 마이그레이션, 직접 바꾼 설정(`--from <예전 폴더>`)을 보여 줌
+- `apply`: 빌드 → 되돌릴 지점 기록(`ieum-update.json`) → 마이그레이션 → 배포 → 버전·OAuth 확인
+- 내 도메인, 다른 Worker 이름, R2, Cloudflare Access를 쓰면 설정을 합친 파일을 `--config`로 넘기기
+- 다른 버전으로 내려가거나, 확인한 버전과 지금 버전이 다르면 멈춤
+- 되돌리기: `npx wrangler rollback <previous_version_id> --name ieum` · 데이터까지 되돌리면 그 뒤 업무가 사라짐
 - `ieum-files`가 없던 설치는 2단계대로 먼저 만들기
 - 업무·토론·파일은 그대로 유지
+- 1.21.0 → 1.22.0은 마이그레이션 없음
 - 1.20.0 → 1.21.0은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨
 - 1.19.0 → 1.20.0은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨
 - 1.18.0 → 1.19.0은 새 마이그레이션 `0047_plan_report`(최종 정리 맡기기: 배정 요청에 열 1개 추가)가 있음 · **배포 전에** 같은 명령으로 적용, 기존 데이터는 그대로

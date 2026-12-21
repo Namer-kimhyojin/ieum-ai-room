@@ -72,7 +72,7 @@ test('PC 도구 업데이트 · 버전 조회는 공개·DB 없이, 업데이트
   if (sums) {
     assert.match(v.version, /^\d+\.\d+\.\d+$/);
     for (const [sum, name] of sums) assert.equal(v.files[name], sum);
-  } else assert.deepEqual(v, { version: null, files: null });
+  } else assert.deepEqual([v.version, v.files], [null, null]);
   assert.doesNotMatch(JSON.stringify(v), secret);
   // ChatGPT Sites는 내려받기가 없으니 버전도 없다
   assert.equal((await (await worker.fetch(new Request(origin + '/connect/version'), f.env)).json()).version, null);

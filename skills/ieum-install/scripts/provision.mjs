@@ -1,7 +1,11 @@
 // The Sites-enabled agent supplies its native tool bindings. No REST API token or model API is used.
 // This module uses no imports so it can also run in a host's isolated tool orchestration cell.
-export async function provision({tools, skillDir, sitesDir='/workspace/sites', progress=()=>{}, pause, workflowPath=null, resumeId=null}) {
+// update: 'check' reports what an update would change and publishes nothing.
+// update: 'apply' publishes this release to the existing Site after the owner approved that report (approvedCommit).
+export async function provision({tools, skillDir, sitesDir='/workspace/sites', progress=()=>{}, pause, workflowPath=null, resumeId=null,
+  update=null, approvedCommit=null, replaceSource=false, retryFailed=false}) {
   const need=(ok,msg)=>{if(!ok)throw Error(msg)};
+  need([null,'check','apply'].includes(update),'Unknown update step');
   const wait=pause || (ms=>new Promise(resolve=>setTimeout(resolve,ms)));
   const names=['list_sites','get_site','create_site','create_source_repository_write_credential',
     'save_version_and_deploy_private','list_site_versions','get_deployment_status'];
@@ -68,8 +72,9 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
   const owned=await pages();
   const matches=owned.filter(s=>marked(s)&&(!resumeId||s.id===resumeId));
   need(matches.length<=1,'Multiple personal installations found. Select the intended owner Site first.');
-  let site=matches[0], created=false, credential;
+  let site=matches[0], created=false, credential, info=null;
   if(!site){
+    need(!update,'Installed personal Site not found in the selected account');
     need(!resumeId,'The requested personal Site was not found in the selected account');
     need(!owned.find(s=>s.title===title||s.description?.includes('['+kind+']')||/^ieum-personal-/.test(s.slug)),
          'A similar owner Site already exists. Verify the existing installation first.');
@@ -104,11 +109,11 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
   const checkBase=()=>need(base.startsWith('https://'+site.slug+'.')&&/^https:\/\/[a-z0-9.-]+\.chatgpt(?:-team)?\.site$/.test(base),'Wait for the generated HTTPS Site address');
   if(base)checkBase();
   const finish=async(mode,deploy)=>{
-    const info=await get(true);
-    verify(info);
-    const url=(deploy?.url||info.current_live_url||'').replace(/\/$/,'');
+    const live=await get(true);
+    verify(live);
+    const url=(deploy?.url||live.current_live_url||'').replace(/\/$/,'');
     need(url===base,'Published origin does not match the registered installation');
-    const mcp=info.mcp_connection;
+    const mcp=live.mcp_connection;
     need(mcp?.mcp_url===base+'/mcp','Confirm the private MCP endpoint on this Site. No new Site created.');
     let schema=false;
     if(method('read_database_overview')){
@@ -126,7 +131,8 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
     }
     return {mode,project_id,url,room:url+'/room',guide:url+'/guide',agents:url+'/room#agents',
       skill:url+'/skill.zip',mcp:mcp?.mcp_url||null,plugin_id:mcp?.plugin_id||null,schema_verified:schema,
-      deployment_id:deploy?.id||null,version:info.latest_version_number};
+      deployment_id:deploy?.id||null,version:live.latest_version_number,
+      ...(info?{from:info.from,to:info.to,migrations:info.migrations}:{})};
   };
   const follow=async (d,addressOnly=false)=>{
     let deployment=d;
@@ -137,7 +143,9 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
       deployment=await call('get_deployment_status',{project_id,deployment_id:d.id});
       need(deployment.id===d.id && deployment.project_id===project_id,'Deployment identity mismatch');
     }
-    need(deployment.status==='succeeded' && deployment.url,'Check the failed deployment on the existing Site');
+    need(deployment.status==='succeeded' && deployment.url,update
+      ?'The update was not published. The previous version may still be live, but some database changes may be saved. Check the database before retrying.'
+      :'Check the failed deployment on the existing Site');
     if(addressOnly){
       base=deployment.url.replace(/\/$/,'');
       checkBase();
@@ -146,10 +154,10 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
       need(current.latest_version_number===1 && current.current_live_url?.replace(/\/$/,'')===base,'Recheck the first private version');
       return publish(false);
     }
-    return finish(created?'installed':'resumed',deployment);
+    return finish(update?'updated':created?'installed':'resumed',deployment);
   };
   async function publish(addressOnly){
-    const directory=sitesDir.replace(/\/$/,'')+'/'+site.slug+(addressOnly?'-address':'');
+    const directory=sitesDir.replace(/\/$/,'')+'/'+site.slug+(addressOnly?'-address':update?'-v'+info.to:'');
     const target=addressOnly?'pending':base;
     const previous=current;
     const argv=op=>['python3',script,op,'--directory',directory,'--origin',target,'--project-id',project_id];
@@ -159,10 +167,10 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
     progress({stage:addressOnly?'address_ready':'tested',passed:build.passed,project_id,worker_sha256:build.worker_sha256});
     if(!credential)credential=await call('create_source_repository_write_credential',{project_id});
     need(credential.remote_url && !credential.publish_on_push_accepted,'Reconcile any pending automatic publish first');
-    const release=workflowPath&&!addressOnly&&!current.current_live_url
+    const release=workflowPath&&!update&&!addressOnly&&!current.current_live_url
       ? await run(['node',workflowPath,'--project-id',project_id],directory,
           {credential,commands:[],archivePath:build.archive},true)
-      : await run(argv('push'),directory,credential);
+      : await run([...argv('push'),...(update?['--approved-commit',approvedCommit,...(replaceSource?['--replace-source']:[])]:[])],directory,credential);
     credential=null;
     need(release.project_id===project_id&&/^[a-f0-9]{40}$/.test(release.commit_sha),'Source push not verified');
     const payload={project_id,commit_sha:release.commit_sha,archive:release.archive||build.archive};
@@ -174,6 +182,36 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
     const saved=await call('save_site_version',payload);
     need(saved.project_id===project_id&&saved.id,'Saved version not confirmed');
     return follow(await call('deploy_private_site_version',{project_id,version_id:saved.id}),addressOnly);
+  }
+  if(update){
+    need(current.current_live_url&&current.latest_version_number>0,'Finish the installation before updating');
+    const latest=(await call('list_site_versions',{project_id,limit:1})).items?.[0];
+    need(latest?.project_id===project_id,'Saved Site version unavailable');
+    let deployment=null;
+    if(latest.deployment_id){
+      deployment=await call('get_deployment_status',{project_id,deployment_id:latest.deployment_id});
+      need(deployment?.id===latest.deployment_id&&deployment.project_id===project_id,'Deployment identity mismatch');
+    }
+    const last_deployment=deployment?.status||null;
+    credential=await call('create_source_repository_write_credential',{project_id});
+    need(credential.remote_url && !credential.publish_on_push_accepted,'Reconcile any pending automatic publish first');
+    info=await run(['python3',script,'inspect','--directory',sitesDir,'--origin',base,'--project-id',project_id],null,credential);
+    need(info.project_id===project_id&&/^[a-f0-9]{40}$/.test(info.commit)&&info.from&&info.to&&Array.isArray(info.migrations),'Installed version not verified');
+    credential=null;
+    // The source can be ahead of the live version when an earlier update stopped halfway.
+    const same=info.from===info.to;
+    const running=['pending','building','publishing'].includes(last_deployment);
+    const published=last_deployment==='succeeded'?(latest.commit_sha?latest.commit_sha===info.commit:null):false;
+    if(update==='check')return {mode:running?'update-running':same&&published!==false?'current':'update-available',
+      from:info.from,to:info.to,commit:info.commit,migrations:info.migrations,changed:info.changed,
+      last_deployment,published,project_id,url:base,room:base+'/room'};
+    need(approvedCommit,'Ask the owner to approve the checked update first');
+    need(approvedCommit===info.commit,'The Site source changed after the check. Check the update again');
+    if(running)return follow(deployment);
+    need(last_deployment!=='failed'||retryFailed,'The last deployment failed and may have saved some database changes. Check the database before retrying.');
+    if(same&&published)return finish('current');
+    need(info.changed?.length===0||replaceSource,'The Site source was edited, or its edits are unknown. Ask the owner before replacing it.');
+    return publish(false);
   }
   if(current.current_live_url && (current.mcp_connection || current.latest_version_number>2))return finish('existing');
   if(current.latest_version_number>0){

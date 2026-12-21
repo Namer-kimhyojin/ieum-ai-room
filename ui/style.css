@@ -4023,6 +4023,12 @@ dialog.stepup .error {
 .db-pending { display: grid; gap: 6px; margin: 16px 0 0; padding: 14px 16px; border-radius: 12px; background: #fff4e5; border: 1px solid #f3c98b; color: #6b3d00; line-height: 1.6; }
 .db-pending code { justify-self: start; padding: 6px 10px; border-radius: 8px; background: #fff; border: 1px solid #f0d3a8; font-size: .9rem; overflow-wrap: anywhere; }
 .db-pending small { color: #7a5320; }
+.release-note { margin: 16px 0 0; padding: 14px 16px; border-radius: 12px; background: #eef0ff; border: 1px solid #cfd3f7; line-height: 1.6; }
+.release-note small { color: var(--muted, #6b7080); }
+.release-note ul { margin: 6px 0; padding-left: 20px; }
+.release-note p { margin: 6px 0 10px; }
+.release-note .actions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+.release-note .actions a.secondary { min-height: 38px; padding: 0 14px; font-size: 14px; border-radius: 9px; }
 /* 처리 순서: 끌어서 옮기거나 ↑↓ 버튼으로 정한다. 선택하지 않은 비서는 흐리게. */
 .order-pick { display:grid; gap:6px; margin:10px 0; }
 .order-label { font-weight:700; }

@@ -205,7 +205,7 @@ test('one installation skill covers Cloudflare and ChatGPT Sites', { skip: perso
   const { version } = JSON.parse(read('package.json'));
   const prefix = 'ieum-install/';
   const zip = await archive('/ieum-install.zip', ['SKILL.md', 'references/cloudflare.md', 'references/sites.md',
-    'references/native.md', 'scripts/install.py'].map((name) => prefix + name));
+    'references/native.md', 'references/update.md', 'scripts/install.py'].map((name) => prefix + name));
   const [main, cloudflare, sites, native] = ['SKILL.md', 'references/cloudflare.md', 'references/sites.md', 'references/native.md']
     .map((name) => (assert.ok(zip[prefix + name], 'missing ' + name), zip[prefix + name]));
   // The entry file only chooses a target; each target has its own steps.
@@ -218,8 +218,17 @@ test('one installation skill covers Cloudflare and ChatGPT Sites', { skip: perso
   for (const word of ['Install → Connect', 'ieum_board', 'ieum_upload_dots', 'Create schedule', 'IEUM_EVENTS_KEY', 'More actions → Settings'])
     assert.ok(sites.includes(word), word);
   assert.match(native, /plugin_id[\s\S]*사용자가 누릅니다/);
+  // 설치한 AI가 연결을 먼저 시험하고, 안 될 때만 설치 화면을 띄우며, 예약은 겹치지 않게 제안한다.
+  for (const word of ['ieum_status', 'suggest_plugins', 'plugin_ids', 'offer_site_schedule', 'create_schedule', 'automations'])
+    assert.ok(native.includes(word), word);
+  // 업데이트 안내: 가장 새 태그를 찾고, 새 버전의 안내로 넘어가며, 바꾸기 전에 확인을 받는다.
+  const update = zip[prefix + 'references/update.md'];
+  assert.ok(main.includes('](references/update.md)') && /업데이트/.test(main.split('---')[1]));
+  for (const word of ['git ls-remote --tags', 'sha256sum -c', "update: 'check'", "update: 'apply'", 'approvedCommit', 'replaceSource',
+    'wrangler d1 time-travel info', '/connect/version', 'connect.ps1?update=1', '되돌'])
+    assert.ok(update.includes(word), word);
   // Every relative link inside the package resolves inside the package.
-  for (const [dir, body] of [['', main], ['references/', cloudflare], ['references/', sites], ['references/', native]])
+  for (const [dir, body] of [['', main], ['references/', cloudflare], ['references/', sites], ['references/', native], ['references/', update]])
     for (const [, target] of body.matchAll(/\]\((?!https?:|#)([^)#]+)(?:#[^)]*)?\)/g))
       assert.ok(posix.normalize(prefix + dir + target) in zip, 'broken link ' + target);
   // Both targets install the same release.

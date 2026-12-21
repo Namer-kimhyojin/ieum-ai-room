@@ -1240,8 +1240,9 @@ const automationCenter = (() => {
     return `<div class="chatgpt-box"><p>${h(g.intro)}</p><ol class="chatgpt-steps">
       ${step(g.plugin)}
       ${step(g.chat, g.chat.examples.map((x, i) => copy('“' + x + '” 복사', 'say-' + i, x)).join(''))}
-      ${step(g.schedule, copy('사이트 예약 문구 복사', 'schedule', g.schedule.text))}
+      ${step(g.schedule, copy('예약 부탁 문구 복사', 'schedule-ask', g.schedule.ask) + copy('직접 만들 때 넣을 문구 복사', 'schedule', g.schedule.text))}
       ${step(g.events, copy('키 만드는 명령 복사', 'key', g.events.command) + (PROMPTS.dots?.events ? copy('이벤트 설정 문구 복사', 'events', PROMPTS.dots.events) : ''))}
+      ${step(g.screen, copy('“' + g.screen.say + '” 복사', 'screen', g.screen.say))}
       </ol><p><b>안 되는 것</b></p><ul>${g.limits.map((x) => `<li>${h(x)}</li>`).join('')}</ul></div>`;
   }
   function waysPanel() {

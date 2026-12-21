@@ -31,7 +31,7 @@ FILES = (
     'worker/duet-debate.js', 'worker/bridge.js', 'worker/claude-client.json', 'worker/oauth.js', 'worker/muse.js',
     'worker/metrics.js', 'worker/claude-wake.js', 'worker/autonomy.js', 'worker/access-auth.js',
     'worker/d1-bucket.js', 'worker/passkey.js', 'worker/security.js', 'worker/lockdown.js', 'worker/login-page.js', 'worker/connect.js', 'worker/rest-v2.js',
-    'worker/dots-cloud.js', 'worker/plan.js', 'worker/deliverables.js', 'worker/devices.js', 'worker/runner.js', 'worker/autorun.js', 'worker/role-switch.js', 'worker/maintenance.js', 'worker/push.js', 'worker/usage.js', 'ui/push.js', 'ui/usage.js', 'ui/push-sw.js', 'ui/guide.js', 'ui/guide.css',
+    'worker/dots-cloud.js', 'worker/plan.js', 'worker/deliverables.js', 'worker/devices.js', 'worker/runner.js', 'worker/autorun.js', 'worker/role-switch.js', 'worker/maintenance.js', 'worker/release.js', 'worker/push.js', 'worker/usage.js', 'ui/push.js', 'ui/usage.js', 'ui/push-sw.js', 'ui/guide.js', 'ui/guide.css',
     # web page
     'ui/index.html', 'ui/chatgpt-board.html', 'ui/prompts.json', 'ui/app.js', 'ui/compose.js', 'ui/pilot.js',
     'ui/assignment-check.js', 'ui/connection-check.js', 'ui/auto-download.js', 'ui/automation.js',
@@ -47,7 +47,7 @@ FILES = (
     'test/auto-docs.test.mjs', 'test/automation-integrated.test.mjs', 'test/automation-queue.test.mjs',
     'test/automation-recovery-ui.test.mjs', 'test/automation-recovery.test.mjs', 'test/automation-ui.test.mjs',
     'test/automation-wiring.test.mjs', 'test/autonomy-ui.test.mjs', 'test/autonomy.test.mjs',
-    'test/chatgpt-site.test.mjs', 'test/claude-wake.test.mjs', 'test/compose-ui.test.mjs', 'test/connect-chatgpt.test.mjs',
+    'test/chatgpt-site.test.mjs', 'test/release.test.mjs', 'test/claude-wake.test.mjs', 'test/compose-ui.test.mjs', 'test/connect-chatgpt.test.mjs',
     'test/connect-installer.test.mjs', 'test/connect-pair.test.mjs', 'test/connect.test.mjs', 'test/connection-check.test.mjs',
     'test/coordination.test.mjs', 'test/mece.test.mjs', 'test/debate-chair-flow.test.mjs', 'test/debate-conclusions.test.mjs',
     'test/debate-files.test.mjs', 'test/debate-flow.test.mjs', 'test/debate-handoff.test.mjs',
@@ -67,11 +67,11 @@ FILES = (
 )
 # Tests that only make sense in this repository or on Cloudflare: wrangler.toml, the installer skill itself,
 # or the passkey sign-in (IEUM_AUTH=passkey) against the neutral template origin. Sites signs the owner in.
-REPO_ONLY_TESTS = ('test/connect-skill.test.mjs', 'test/d1-bucket.test.mjs', 'test/installer-host.test.mjs', 'test/passkey.test.mjs')
+REPO_ONLY_TESTS = ('test/connect-skill.test.mjs', 'test/d1-bucket.test.mjs', 'test/installer-host.test.mjs', 'test/installer-update.test.mjs', 'test/update-cloudflare.test.mjs', 'test/passkey.test.mjs')
 MIGRATION = re.compile(r'(\d{4})_[a-z0-9_]+\.sql')
 BREAKPOINT = '--> statement-breakpoint'
 SKILL_FILES = ('SKILL.md', 'agents/openai.yaml', 'scripts/install.py', 'scripts/provision.mjs',
-               'references/cloudflare.md', 'references/sites.md', 'references/native.md')
+               'references/cloudflare.md', 'references/sites.md', 'references/native.md', 'references/update.md')
 PRIVATE = re.compile(
     rb'https://[a-z0-9.-]+\.chatgpt(?:-team)?\.site|appgprj_[a-z0-9_-]{12,}|'
     rb'(?:ghp_|sk-|ieum_|irp_|ia_|imwa_)[a-z0-9]{36,}|BEGIN [^\n]*?PRIVATE KEY-----|'

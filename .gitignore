@@ -19,3 +19,7 @@ __pycache__/
 
 # Owner setup code (local only)
 ieum-setup-code.txt
+
+# Written by scripts/update-cloudflare.mjs
+wrangler.release.toml
+ieum-update.json

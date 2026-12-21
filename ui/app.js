@@ -751,10 +751,35 @@ async function load() {
   state = data;
   role = data.role;
   render();
+  offerSiteTools();
   if (typeof resumeDriveDebate !== 'undefined' && resumeDriveDebate) return resumeDriveSource();
   if (mode === 'debate') await discussion.enter();
   if (mode === 'operations') await enterOperations();
   if (mode === 'automation') await automationCenter.enter();
+}
+// 화면 도구(WebMCP): ChatGPT 데스크톱 앱의 내장 브라우저에서 이 화면을 열면, 플러그인 없이 이음 도구를 쓸 수 있다.
+// 지원하지 않는 브라우저에서는 아무 일도 하지 않는다. 등록하지 못해도 화면은 그대로 쓴다.
+let siteTools = null;
+async function offerSiteTools() {
+  const registry = document.modelContext;
+  if (!personalSite || DEMO || siteTools || !isOwner() || typeof registry?.registerTool !== 'function') return;
+  const page = (siteTools = new AbortController());
+  try {
+    const { tools } = await api('sitetools', {});
+    for (const t of tools)
+      await registry.registerTool({
+        name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema,
+        annotations: { readOnlyHint: t.read, untrustedContentHint: true },
+        async execute(args) {
+          const out = await api('sitetools', { name: t.name, args: args ?? {} });
+          if (!out?.ok) throw Error(out?.text || '로그인 상태를 확인하세요.');
+          if (!t.read) await syncOpenBoard();
+          return out.text;
+        },
+      }, { signal: page.signal });
+  } catch {
+    page.abort();
+  }
 }
 // Refresh an open board only when its data changed. This makes no requests to an AI provider.
 // 소유자 화면을 10분 넘게 만지지 않으면 자동 조회를 멈춘다(무료 DB 하루 읽기 한도 보호).
@@ -934,7 +959,7 @@ function render() {
     (isOwner() ? ownerMenu(menuOpen) : action('', 'leave', 'leave', 'icon', 'aria-label="로그아웃" title="로그아웃"')) +
     '</div></div></header>' +
     '<main class="wrap">' +
-    dbPendingBanner() +
+    dbPendingBanner() + releaseBanner() +
     (mode === 'operations'
       ? operations()
       : mode === 'automation'
@@ -1591,6 +1616,21 @@ function dbPendingBanner() {
   return '<section class="db-pending" role="alert"><b>데이터베이스 업데이트 필요</b> · 이 버전에 맞는 구조 변경 ' + list.length +
     '개가 아직 적용되지 않았습니다. 그대로 두면 일부 저장이 실패합니다.<code>npx wrangler d1 migrations apply ieum --remote</code>' +
     '<small>적용할 항목: ' + list.map((n) => h(n.replace(/\.sql$/, ''))).join(', ') + ' · 적용 후 10분 안에 이 안내가 사라집니다. 업무·파일은 그대로 유지됩니다.</small></section>';
+}
+// 새 버전 안내. 실제 업데이트는 설치 스킬이 확인을 받고 진행한다. 닫으면 그 버전은 다시 띄우지 않는다.
+function releaseBanner() {
+  const r = isOwner() ? state?.release : null;
+  if (!r) return '';
+  let closed = null;
+  try { closed = localStorage.getItem('ieum-release-closed'); } catch {}
+  if (closed === r.latest) return '';
+  const ask = (personalSite ? '$ieum-install ' : '') + '이음(' + location.origin + ')을 최신 버전으로 업데이트해 줘.';
+  return '<section class="release-note"><b>새 버전 ' + h(r.latest) + '이 나왔습니다</b> <small>지금은 ' + h(r.current) + '</small>' +
+    (r.changes?.length ? '<ul>' + r.changes.map((x) => '<li>' + h(x) + '</li>').join('') + '</ul>' : '') +
+    '<p>문구를 복사해 이음을 설치한 ' + (personalSite ? 'ChatGPT' : 'Claude Code') + '에 붙여 넣으세요. 바꾸기 전에 내용을 보여 주고 확인을 받습니다. 업무와 파일은 그대로입니다.</p>' +
+    '<div class="actions">' + action('업데이트 문구 복사', 'clip', 'copy', 'primary', 'data-target="update-request"') +
+    '<a class="secondary" href="https://namer-kimhyojin.github.io/ieum-ai-room/downloads/ieum-install.zip" rel="noopener noreferrer">새 설치 스킬 받기</a>' + action('닫기', 'release-close', 'close', 'light') +
+    '</div><div class="prose" id="update-request" hidden>' + h(ask) + '</div></section>';
 }
 function hasPath(a) {
   return !!(
@@ -2788,6 +2828,9 @@ async function click(btn) {
       history.replaceState(null, '', '/guide/detail#' + v);
       chooseRole(v);
       break;
+    case 'release-close':
+      try { localStorage.setItem('ieum-release-closed', state.release.latest); } catch {}
+      return render();
     case 'clip': {
       const txt = $(`#${target}`).textContent;
       try {

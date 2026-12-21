@@ -348,3 +348,97 @@ test('resuming a pending second version waits for the complete workspace and ver
   assert.equal(h.argsFor('create_site').length, 1);
   assert.equal(h.argsFor('save_version_and_deploy_private').length, 2);
 });
+
+// --- 기존 사이트 업데이트 -------------------------------------------------
+const old = 'e'.repeat(40);
+const plan = { from: '1.20.0', to: '1.22.0', commit: old, migrations: ['drizzle/0048_next.sql'], changed: [] };
+function updatable({ info = plan, deployed = {}, ...rest } = {}) {
+  const h = host({ site: { ...ownerSite, latest_version_number: 3, current_live_url: origin,
+    mcp_connection: { mcp_url: origin + '/mcp', plugin_id: 'fixture-plugin' } }, ...rest });
+  h.state.version = { project_id, id: 'v3', deployment_id: 'd3', commit_sha: old, archive_storage: { file_count: 8 } };
+  h.state.deployment = { project_id, id: 'd3', status: 'succeeded', url: origin, ...deployed };
+  const fresh = h.api.get_deployment_status;
+  h.api.get_deployment_status = (args) => (args.deployment_id === 'd3' ? h.state.deployment : fresh(args));
+  const { exec_command: exec, write_stdin: write } = h.tools;
+  let op = '';
+  h.dirs = [];
+  h.tools.exec_command = async (args) => {
+    if (args.cmd.includes("'inspect'") || args.cmd.includes("'push'")) {
+      op = args.cmd.includes("'inspect'") ? 'inspect' : 'push';
+      h.commands.push(args);
+      return { session_id: 17, output: 'Ready for private Site input' };
+    }
+    if (args.cmd.includes("'prepare'")) {
+      h.commands.push(args);
+      const dir = /'--directory' '([^']+)'/.exec(args.cmd)[1];
+      h.dirs.push(dir);
+      return { exit_code: 0, output: JSON.stringify({ project_id, origin, archive: dir + '/release.tgz', passed: 1 }) };
+    }
+    return exec(args);
+  };
+  h.tools.write_stdin = async (args) => {
+    if (op !== 'inspect') return write(args);
+    h.inputs.push(JSON.parse(args.chars));
+    return { exit_code: 0, output: JSON.stringify({ project_id, ...info }) };
+  };
+  return h;
+}
+
+test('update check reports the versions and publishes nothing', async () => {
+  const h = updatable();
+  const r = await h.run({ update: 'check' });
+  assert.equal(r.mode, 'update-available');
+  for (const k of ['from', 'to', 'commit', 'migrations', 'changed']) assert.deepEqual(r[k], plan[k], k);
+  assert.equal(r.room, origin + '/room');
+  assert.equal(h.argsFor('save_version_and_deploy_private').length, 0);
+  assert.equal(h.argsFor('create_site').length, 0);
+  assert.ok(!JSON.stringify([h.commands, h.calls, h.progress, r]).includes(credential.token));
+  assert.equal((await updatable({ info: { ...plan, from: '1.22.0' } }).run({ update: 'check' })).mode, 'current');
+});
+
+test('an approved update goes to the same Site in a fresh folder and verifies the result', async () => {
+  const h = updatable();
+  await assert.rejects(h.run({ update: 'apply' }), /approve/i);
+  assert.equal(h.argsFor('save_version_and_deploy_private').length, 0);
+  const r = await h.run({ update: 'apply', approvedCommit: old });
+  assert.equal(r.mode, 'updated');
+  assert.equal(r.from, '1.20.0');
+  assert.equal(r.to, '1.22.0');
+  assert.equal(r.version, 4);
+  assert.equal(r.url, origin);
+  assert.equal(r.schema_verified, true);
+  assert.deepEqual(h.dirs, [directory + '-v1.22.0']);
+  assert.equal(h.argsFor('create_site').length, 0);
+  assert.equal(h.argsFor('save_version_and_deploy_private').length, 1);
+  const push = h.commands.map((c) => c.cmd).find((c) => c.includes("'push'"));
+  assert.ok(push.includes("'--approved-commit' '" + old + "'") && !push.includes('--replace-source'));
+});
+
+test('an update stops for edited source, an unfinished install, or a failed release', async () => {
+  for (const changed of [null, ['ui/app.js']]) {
+    const h = updatable({ info: { ...plan, changed } });
+    await assert.rejects(h.run({ update: 'apply', approvedCommit: old }), /edited/i);
+    assert.equal(h.dirs.length, 0);
+    assert.equal((await h.run({ update: 'apply', approvedCommit: old, replaceSource: true })).mode, 'updated');
+    assert.ok(h.commands.some((c) => c.cmd.includes("'--replace-source'")));
+  }
+  await assert.rejects(updatable().run({ update: 'apply', approvedCommit: 'f'.repeat(40) }), /changed/i);
+  await assert.rejects(host({ site: ownerSite }).run({ update: 'check' }), /Finish the installation/);
+  await assert.rejects(host().run({ update: 'check' }), /not found/);
+  const failed = updatable({ deployed: { status: 'failed' } });
+  assert.equal((await failed.run({ update: 'check' })).last_deployment, 'failed');
+  await assert.rejects(failed.run({ update: 'apply', approvedCommit: old }), /database/i);
+});
+
+test('an interrupted update resumes the running release instead of publishing twice', async () => {
+  const h = updatable({ info: { ...plan, from: '1.22.0' }, deployed: { status: 'publishing' } });
+  let polls = 0;
+  h.api.get_deployment_status = () => ({ ...h.state.deployment, status: ++polls < 3 ? 'publishing' : 'succeeded' });
+  assert.equal((await h.run({ update: 'apply', approvedCommit: old })).mode, 'updated');
+  assert.equal(h.argsFor('save_version_and_deploy_private').length, 0);
+  // 소스는 올라갔지만 배포 전에 끊긴 경우: 지금 게시된 커밋이 다르면 이어서 게시한다.
+  const pushed = updatable({ info: { ...plan, from: '1.22.0', commit: commit_sha } });
+  assert.equal((await pushed.run({ update: 'check' })).mode, 'update-available');
+  assert.equal((await pushed.run({ update: 'apply', approvedCommit: commit_sha })).mode, 'updated');
+  assert.equal(pushed.argsFor('save_version_and_deploy_private').length, 1);
+});

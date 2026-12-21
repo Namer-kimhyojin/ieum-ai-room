@@ -658,10 +658,11 @@ function connectBatchFile(u) {
 }
 
 // GET /connect/version (public): PC 도구가 새 버전을 알아채도록 배포본 버전과 해시만 돌려줍니다. DB를 읽지 않습니다.
+// room은 협업실 버전이다. 업데이트 도구가 앞뒤 버전을 확인할 때 쓴다.
 function connectVersionInfo() {
   const files = connectServed();
   const version = files?.['ieum-connect.exe'] && typeof connectVersion === 'string' ? connectVersion : null;
-  return new Response(JSON.stringify({ version, files: version ? files : null }), {
+  return new Response(JSON.stringify({ version, files: version ? files : null, room: typeof releaseVersion === 'string' ? releaseVersion : null }), {
     headers: { ...head, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
   });
 }
