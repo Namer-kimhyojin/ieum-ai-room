@@ -72,6 +72,7 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 | 제미나이 `gemini` | agy | `agy … agy-settings-gemini.json` (Antigravity CLI · 개인 구글 계정) |
 | 그록 `grok` | claude | `claude … mcp__ieum-grok …` (Grok CLI가 없어 Claude Code가 그록 역할로 실행) |
 
+- 본래 AI: 듀엣=Claude Code · 닷츠=Codex · 제미나이=Antigravity/Gemini. 그 밖의 조합은 고른 AI가 역할 지침만 받아 **대신 답함** (0.7.2부터 설치 창에 표시, 예: `뮤즈 대신 Codex가 답합니다`)
 - 기본 CLI가 없으면 설치 제안 → 거절하면 (agy 대신 gemini 먼저) claude → codex → agy → gemini 순서로 있는 것 사용
 - Gemini CLI(API 키)로 쓰던 명령 `gemini … -p {prompt}`도 그대로 동작
 - 옵션은 설치된 버전의 `--help`로 확인해 지원하는 것만 넣음 (예: 오래된 codex면 `--ephemeral` 생략)

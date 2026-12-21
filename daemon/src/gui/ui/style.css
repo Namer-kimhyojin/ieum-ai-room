@@ -101,6 +101,9 @@ select { font: inherit; border: 1px solid var(--line); border-radius: 6px; paddi
 .row:first-child { border-top: 0; }
 .row .name { font-weight: 700; }
 .row .note { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rows + p.muted { margin-top: 10px; }
+.row .by { font-size: 12px; white-space: nowrap; color: var(--muted); }
+.row .by.sub { color: var(--warn); }
 .row.off .name, .row.none .name { color: var(--muted); }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--off); justify-self: center; flex: none; }
 .dot.big { width: 14px; height: 14px; }

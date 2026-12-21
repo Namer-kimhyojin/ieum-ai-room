@@ -70,6 +70,11 @@
       const name = el('span', 'name', r.label);
       const mid = el('span', 'side');
       mid.append(sel);
+      const who = el('span', 'by ' + (r.native ? 'own' : 'sub'), r.native ? '본래 AI' : `${r.label} 대신 ${CLI[r.cli]}가 답합니다`);
+      who.title = r.native
+        ? `${CLI[r.cli]}는 ${r.label} 자신의 AI입니다`
+        : `${CLI[r.cli]}가 ${r.label}의 역할 지침을 받아 답합니다. ${CLI[r.cli]} 사용 한도를 씁니다`;
+      mid.append(who);
       li.append(box, name, mid, side);
       list.appendChild(li);
     }

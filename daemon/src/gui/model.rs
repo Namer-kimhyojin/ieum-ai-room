@@ -95,6 +95,8 @@ pub struct SetupRow {
     pub installed: bool,
     /// ok | need | unknown
     pub login: &'static str,
+    /// 고른 실행 도구가 그 비서 자신의 AI인가 (아니면 역할만 맡아 대신 답함)
+    pub native: bool,
     pub fix: Fix,
 }
 
@@ -334,7 +336,7 @@ pub fn setup_rows(status: &ToolStatus, chosen: &BTreeMap<Role, Cli>) -> Vec<Setu
             } else {
                 Fix::None
             };
-            SetupRow { role: role.as_str(), label: role.label(), cli: cli.name(), installed, login, fix }
+            SetupRow { role: role.as_str(), label: role.label(), cli: cli.name(), installed, login, native: crate::clis::is_native(role, cli), fix }
         })
         .collect()
 }
@@ -488,6 +490,9 @@ mod tests {
         assert_eq!((r("duet").cli, r("duet").installed, r("duet").login), ("claude", true, "need"));
         assert_eq!(r("duet").fix, Fix::Login(Cli::Claude));
         assert_eq!(r("muse").cli, "claude");
+        // 본래 AI: 듀엣=Claude, 닷츠=Codex, 제미나이=Antigravity · 뮤즈·피클·그록은 늘 대신 실행
+        assert!(r("duet").native && r("dots").native && r("gemini").native);
+        assert!(!r("muse").native && !r("pickle").native && !r("grok").native);
         assert_eq!((r("dots").cli, r("dots").installed), ("codex", false));
         assert_eq!(r("dots").fix, Fix::InstallCli(Cli::Codex));
         assert_eq!((r("gemini").cli, r("gemini").login, r("gemini").fix.clone()), ("agy", "ok", Fix::None));
