@@ -1,6 +1,6 @@
 # Cloudflare에 이음 설치하기 (P0 · 시험 단계)
 
-> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.17.0** · [설계안](design-cloudflare-unified.md)
+> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.18.0** · [설계안](design-cloudflare-unified.md)
 
 > **기본 정책** · 이음은 피클 중심 협업입니다. 기본은 REST API와 각 앱의 기본 기능으로 **PC 없이** 동작합니다. PC 연결 도구는 편의를 위한 **선택 사항**입니다.
 
@@ -29,7 +29,7 @@
 ## 1. 저장소 받기와 로그인
 
 ```sh
-git clone --branch v1.17.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.18.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 npm ci
 npx wrangler login
@@ -51,11 +51,11 @@ npx wrangler d1 migrations apply ieum-files --remote
 ## 3. 첫 배포로 주소 확인
 
 ```sh
-npx wrangler deploy
+IEUM_ORIGIN=first npx wrangler deploy
 ```
 
-- `배포를 멈췄습니다`가 나오면(`v1.17.0` 뒤에 받은 소스) 주소를 아직 모른다고 알려 주고 한 번만 다시 배포: `IEUM_ORIGIN=first npx wrangler deploy` (PowerShell: `$env:IEUM_ORIGIN="first"; npx wrangler deploy`)
-- `v1.17.0`에서는 `first`를 쓰지 않음(주소로 읽어 빌드 오류가 남)
+- PowerShell: `$env:IEUM_ORIGIN="first"; npx wrangler deploy`
+- `first`는 주소를 아직 모르는 첫 배포에만 씀 · `v1.17.0` 이하 소스에서는 `first` 없이 `npx wrangler deploy`
 - 출력 예: `https://ieum.내계정.workers.dev`
 - 이 주소가 협업실 주소. OAuth와 Drive 콜백에 들어가므로 바로 다시 빌드해야 함
 
@@ -64,7 +64,7 @@ IEUM_ORIGIN=https://ieum.내계정.workers.dev npx wrangler deploy
 ```
 
 - PowerShell: `$env:IEUM_ORIGIN="https://ieum.내계정.workers.dev"; npx wrangler deploy`
-- 이후 배포할 때마다 같은 `IEUM_ORIGIN`을 지정. 빠지면 `v1.17.0`은 앱 연결이 모두 끊기고(404), 그 뒤 소스는 배포가 멈춰 사이트가 바뀌지 않음
+- 이후 배포할 때마다 같은 `IEUM_ORIGIN`을 지정. 빠지면 배포가 멈추고 사이트는 바뀌지 않음(`v1.17.0` 이하는 멈추지 않고 앱 연결이 모두 404가 됨)
 - 주소는 `wrangler deploy` 명령에 넣기. `npm run build`에만 넣으면 배포 때 다시 빌드하면서 빠짐
 
 ## 4. 소유자 로그인 (내장 · 설정 코드 + 패스키)
@@ -133,11 +133,11 @@ curl -X POST https://{내 협업실}/api/v2/tools/ieum_checkin \
 - 승인 화면 경고: 메시지로 받은 코드는 입력하지 마세요
 - 키 60일 미사용 시 만료 · 앱 연결 90일마다 재승인 · 키 복사 60초 뒤 클립보드 정리
 
-## 업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x → 1.17.0)
+## 업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 → 1.18.0)
 
 ```sh
-git clone --branch v1.17.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.17.0
-cd ieum-1.17.0
+git clone --branch v1.18.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.18.0
+cd ieum-1.18.0
 npm ci
 # 기존 wrangler.toml의 database_id 두 개(DB, FILES)와 Worker 이름을 옮겨 적기
 npx wrangler d1 migrations apply ieum --remote        # 0037 이후: 보안 강화·세션·키 유예·연결된 PC
@@ -147,7 +147,7 @@ IEUM_ORIGIN=https://ieum.내계정.workers.dev npx wrangler deploy
 
 - `ieum-files`가 없던 설치는 2단계대로 먼저 만들기
 - 업무·토론·파일은 그대로 유지
-- 1.17.0 이후(비서별 실행 방식 하나만 고르기)는 새 마이그레이션 `0046_role_runner`(표 1개 추가)가 있음 · **배포 전에** 같은 명령으로 적용, 기존 데이터는 그대로
+- 1.17.0 → 1.18.0은 새 마이그레이션 `0046_role_runner`(비서별 실행 방식: 표 1개·열 1개 추가)가 있음 · **배포 전에** 같은 명령으로 적용, 기존 데이터는 그대로
 - 1.14.x · 1.15.x · 1.16.x → 1.17.0은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨
 - 1.13.x에서 올 때는 새 마이그레이션 `0045_push_usage`(휴대폰 알림·비서별 사용량 표 5개 추가)가 있음 · 같은 명령으로 적용, 기존 데이터는 그대로
 - 1.12.x → 1.13.0은 새 마이그레이션 `0044_grok_role`(그록 결과 열 3개 추가)이 있음 · 위 `d1 migrations apply ieum --remote`로 적용, 기존 데이터는 그대로
