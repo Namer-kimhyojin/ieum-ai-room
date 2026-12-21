@@ -1,7 +1,7 @@
 # 설계안 · Cloudflare 이전과 연결 통합
 
 > 상태: 초안 · 기준 버전 1.11.0 · 작성 2026-12-17 · 현재 1.12.0에서 P0·서버 자동 실행 반영
-> P0 구현: `worker/access-auth.js`, `wrangler.toml`, 설치 안내 [cloudflare.md](cloudflare.md)
+> P0 구현: `worker/access-auth.js`, `wrangler.toml`, 설치 안내 [cloudflare.md](reference/cloudflare.md)
 
 ## 1. 목표
 

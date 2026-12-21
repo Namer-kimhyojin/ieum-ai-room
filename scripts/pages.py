@@ -14,11 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 WWW = ROOT / 'website'
 OUT = ROOT / 'dist/pages'
 DOCS = {
-    'cloudflare': ('Cloudflare 설치', '명령어로 직접 설치, 설정, 업데이트'),
-    'installation': ('ChatGPT Sites 설치', '되는 계정과 확인 항목'),
-    'connections': ('AI별 연결', '연결 방식, 권한, 자동 실행의 모든 조건'),
-    'user-guide': ('첫 업무 실습', '강연 안내문으로 처음부터 끝까지 따라 하기'),
-    'troubleshooting': ('문제 해결', '오류별 원인과 확인 방법'),
+    'cloudflare': ('Cloudflare 설치', '준비물, 직접 할 일, 업데이트, 명령어 설치'),
+    'installation': ('ChatGPT 설치', '되는 계정, 주의할 점, 안 될 때'),
+    'connections': ('비서 연결', '비서별 요금제와 연결 순서, 알림, 안전하게 끊기'),
+    'user-guide': ('사용법', '최종 정리, 토론 방식, 문서 만들기, 한도'),
+    'troubleshooting': ('문제 해결', '증상별로 할 일을 정리한 표'),
     'architecture': ('아키텍처', '자료별 권한과 버전 관리, 담당자 사이의 업무 흐름을 살펴보세요.'),
     'development': ('개발과 운영', '빌드, 테스트, 패키지 생성과 배포 절차를 확인하세요.'),
     'design-cloudflare-unified': ('설계안', 'Cloudflare 통합 구조와 보안 설계 초안을 살펴보세요.'),
@@ -28,15 +28,15 @@ DOCS = {
 # 문서에 쓸 수 있는 Workers 주소는 예시뿐이다. 실제 개인 주소가 들어가면 생성을 멈춘다.
 EXAMPLE_HOSTS = {'ieum.내계정.workers.dev', 'ieum.example.workers.dev'}
 REPO = 'https://github.com/Namer-kimhyojin/ieum-ai-room'
-# 쉬운 쪽(website/pages)이 있는 문서는 전체 문서를 {문서}-full.html로 낸다. 나머지는 만드는 사람용이라 이름을 그대로 쓴다.
+# 쉬운 쪽(website/pages)이 있는 문서는 자세한 문서를 {문서}-full.html로 낸다. 나머지는 만드는 사람용이라 이름을 그대로 쓴다.
 EASY = {
     'index': ('이음', 'AI 여섯이 나눠 일하고 한 장으로 보고하는 나만의 협업실, 이음을 소개합니다.'),
-    'cloudflare': ('설치하기', 'Claude Code에 한 줄만 말해 내 Cloudflare 무료 계정에 이음을 설치하는 방법입니다.'),
-    'installation': ('ChatGPT에 설치하기', 'ChatGPT만 쓸 때 이음을 설치하는 방법입니다.'),
+    'cloudflare': ('설치하기', '쓰고 있는 AI에게 한 줄만 말해 내 Cloudflare 무료 계정에 이음을 설치하는 방법입니다.'),
+    'installation': ('ChatGPT에 설치하기', 'ChatGPT 사용자가 이음을 설치하는 방법입니다.'),
     'connections': ('비서 연결하기', '피클, Claude, ChatGPT, Gemini, Grok, Meta AI를 이음에 연결하는 방법입니다.'),
     'user-guide': ('사용하기', '업무 맡기기, 토론, 문서 만들기, 자료 공유를 그림으로 설명합니다.'),
     'troubleshooting': ('문제 해결', '비서가 답하지 않거나 로그인이 안 될 때 증상으로 찾아보세요.'),
-    'more': ('자세한 문서', '정확한 조건과 명령이 필요할 때 보는 전체 문서 목록입니다.'),
+    'more': ('자세한 문서', '꼭 알아 둘 조건과 한도를 표로 정리한 문서 목록입니다.'),
 }
 NAV = {'cloudflare':'설치', 'connections':'연결', 'user-guide':'사용', 'troubleshooting':'문제 해결', 'more':'자세한 문서'}
 FULL = {k for k in EASY if k in DOCS}
@@ -102,12 +102,33 @@ def shot(m):
 def doclist(m):
     keys = [k for k in DOCS if (k in FULL)==(m[1]=='user')]
     return '<ul class="list">'+''.join(f'<li><a href="{k}{"-full" if k in FULL else ""}.html"><b>{DOCS[k][0]}</b><span>{DOCS[k][1]}</span></a></li>' for k in keys)+'</ul>'
+def one_line_each(body):
+    """쉬운 쪽은 한 문장을 한 줄에 둔다. 문장이 끝나면 줄을 바꾸고, 복사할 문장(pre)은 건드리지 않는다."""
+    out, pre = [], False
+    for part in re.split(r'(<[^>]+>)', body):
+        if part.startswith('<'):
+            pre = part.startswith('<pre') or (pre and part!='</pre>')
+        elif not pre:
+            part = re.sub(r'(?<=[가-힣][.?]) +(?=\S)', '<br>', part)
+            part = re.sub(r'(?<=[가-힣][.?]) +$', '<br>', part)
+            if part.startswith(' ') and len(out)>1 and re.match('</(b|strong|a)>', out[-1]) and re.search(r'[가-힣][.?]$', out[-2]):
+                part = '<br>'+part.lstrip()
+        out.append(part)
+    return ''.join(out)
+def label_cells(m):
+    """칸이 셋 이상인 표는 휴대폰에서 한 줄씩 카드로 풀어 보여 준다. 칸 이름을 data-label로 넣어 둔다."""
+    heads = [re.sub('<[^>]+>', '', h) for h in re.findall(r'<th[^>]*>(.*?)</th>', m[0], re.S)]
+    if len(heads)<3:
+        return m[0]
+    count = iter(range(10**6))
+    return re.sub(r'<td', lambda _: f'<td data-label="{escape(heads[next(count)%len(heads)])}"', m[0]).replace('<table>', '<table class="wide">')
 for key,(title,desc) in EASY.items():
     body = (WWW/'pages'/f'{key}.html').read_text()
     body = re.sub(r'\{\{role:(\w+)\}\}', avatar, body)
     body = re.sub(r'\{\{shot:([^}]+)\}\}', shot, body)
     body = re.sub(r'\{\{list:(\w+)\}\}', doclist, body).replace('{{v}}', VERSION)
     assert '{{' not in body, key
+    body = one_line_each(body)
     page(key, title, desc, body if key=='index' else f'<div class="page">{body}</div>',
          'cloudflare' if key=='installation' else key, f'{key}-full.html' if key in FULL else '')
 assert {f.stem for f in (ROOT/'docs').glob('*.md')} == set(DOCS)
@@ -119,6 +140,7 @@ for key,(title,desc) in DOCS.items():
     html = subprocess.run(['pandoc','-f','gfm-raw_html','-t','html5','--no-highlight','--wrap=none'],
                           text=True,input=src,check=True,capture_output=True).stdout
     html = re.sub(r'href="([\w-]+)\.md(#[^"]*)?"', lambda m: f'href="{m[1]}{"-full" if m[1] in FULL else ""}.html{m[2] or ""}"', html)
+    html = html.replace('href="reference/', f'href="{REPO}/blob/main/docs/reference/')
     html = html.replace('href="../README.md"', 'href="index.html"').replace('href="../downloads/', 'download href="downloads/')
     html = html.replace('<table>', '<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>').replace('</table>', '</table></div>')
     html = re.sub(r'<colgroup>.*?</colgroup>', '', html, flags=re.S)
@@ -130,7 +152,11 @@ for key,(title,desc) in DOCS.items():
     h1, rest = re.match(r'(<h1[^>]*>.*?</h1>)(.*)', html, re.S).groups()
     pre, *secs = re.split(r'(?=<h2 id=")', rest)
     if key in FULL:
-        html = h1 + f'<p class="back">모든 조건과 명령을 적은 긴 문서입니다. 처음이라면 <a href="{key}.html">쉬운 설명</a>부터 보세요.</p>'
+        # 쓰는 사람용 문서는 짧으므로 접지 않고, 쉬운 쪽처럼 한 문장을 한 줄에 둔다.
+        html = h1 + f'<p class="back">꼭 알아 둘 것만 모았습니다. 처음이라면 <a href="{key}.html">쉬운 설명</a>부터 보세요.</p>' + rest
+        html = re.sub(r'<table>.*?</table>', label_cells, one_line_each(html), flags=re.S)
+        page(key+'-full', title+' 자세히', desc, f'<div class="reader short"><aside><b>이 문서에서</b>{toc}</aside><article>{html}</article></div>', 'more')
+        continue
     else:
         glance = (WWW/'summary'/f'{key}.html').read_text()
         html = h1 + f'<section class="glance" aria-label="한눈에 보기"><h2>한눈에 보기</h2>{glance}</section>'
@@ -140,7 +166,7 @@ for key,(title,desc) in DOCS.items():
     for sec in secs:
         head, body = re.match(r'(<h2 id="[^"]+">.*?</h2>)(.*)', sec, re.S).groups()
         html += f'<details class="sec"><summary>{head}</summary><div class="body">{body}</div></details>'
-    page(key+'-full' if key in FULL else key, title+' 전체 문서' if key in FULL else title, desc, f'<div class="reader"><aside><b>이 문서에서</b>{toc}</aside><article>{html}</article></div>', 'more')
+    page(key, title, desc, f'<div class="reader"><aside><b>이 문서에서</b>{toc}</aside><article>{html}</article></div>', 'more')
 
 class LinkCheck(HTMLParser):
     def __init__(self):

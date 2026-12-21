@@ -1,4 +1,4 @@
-<div class="lead"><h1>설치하기</h1><p>Claude Code에 한 줄만 말하면 설치는 AI가 합니다. 내 계정에 나만 쓰는 협업실이 생깁니다.</p></div>
+<div class="lead"><h1>설치하기</h1><p>쓰고 있는 AI에게 한 줄만 말하면 설치는 AI가 합니다. 내 계정에 나만 쓰는 협업실이 생깁니다.</p></div>
 
 <div class="map" role="img" aria-label="내 PC와 휴대폰, AI 앱들이 내 Cloudflare 계정에 있는 이음 협업실에 연결되는 그림">
  <div class="card"><b>나</b><span>휴대폰이나 PC에서<br>지문으로 로그인</span></div><i class="to"></i>
@@ -7,31 +7,32 @@
 </div>
 
 <section id="where">
- <h2>어떤 앱을 쓰고 있나요?</h2>
+ <h2>어떤 AI를 쓰고 있나요?</h2>
  <div class="pick">
-  <div class="card best"><span class="tag">추천</span><h3>Claude Code를 쓴다</h3><p>Cloudflare에 설치합니다. 무료이고, 여섯 비서를 모두 연결할 수 있습니다</p><a class="btn on" href="#steps">아래 순서대로 하기</a></div>
-  <div class="card"><span class="tag">대안</span><h3>ChatGPT만 쓴다</h3><p>ChatGPT 안에 설치합니다. 되는 계정이 정해져 있고 일부 기능이 빠집니다</p><a class="btn off" href="installation.html">ChatGPT에 설치하기</a></div>
+  <div class="card best"><span class="tag">추천</span><h3>Claude·Gemini 사용자</h3><p>Cloudflare에 설치합니다. 무료이고, 여섯 비서를 모두 연결할 수 있습니다. ChatGPT를 함께 써도 이쪽을 고르세요.</p><a class="btn on" href="#steps">아래 순서대로 하기</a></div>
+  <div class="card"><span class="tag">다른 방법</span><h3>ChatGPT 사용자</h3><p>ChatGPT 안에 설치합니다. 되는 계정이 정해져 있고 일부 기능이 빠집니다.</p><a class="btn off" href="installation.html">ChatGPT에 설치하기</a></div>
  </div>
 </section>
 
 <section id="steps">
  <h2>Cloudflare에 설치하는 순서</h2>
  <ol class="path">
-  <li><h3>준비물 챙기기</h3><p>Cloudflare 계정(무료), Claude Code, 그리고 PC에 Node.js 24 이상 · Python 3.9 이상 · Git이 필요합니다. 없는 것은 설치할 때 AI가 알려 줍니다</p></li>
+  <li><h3>Cloudflare에 회원가입하기 <span class="tag">무료</span></h3><p>이음이 설치될 내 공간을 만드는 단계입니다. 이메일과 비밀번호로 가입하고, 받은 확인 메일의 링크를 누르세요. 카드 등록과 도메인 구매는 필요 없습니다. 이미 계정이 있으면 건너뛰세요.</p><a class="btn on" href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">Cloudflare 가입 페이지 열기</a></li>
+  <li><h3>PC에 AI 앱 준비하기</h3><p>Claude 사용자는 <a href="https://claude.com/claude-code" target="_blank" rel="noopener">Claude Code</a>를 설치하고 로그인합니다. Gemini 사용자는 Google의 <a href="https://antigravity.google/" target="_blank" rel="noopener">Antigravity</a>를 설치하고 로그인합니다. Node.js 24 이상, Python 3.9 이상, Git도 필요합니다. 빠진 것이 있으면 설치할 때 AI가 알려 줍니다.</p></li>
   <li><h3>설치 스킬 받기</h3><p>AI에게 설치 방법을 알려 주는 파일입니다</p><a class="btn on" href="downloads/ieum-install.zip" download>설치 스킬 받기 (ZIP, {{v}})</a></li>
-  <li><h3>Claude Code에 넣기</h3><p>압축을 풀어 나온 <code>ieum-install</code> 폴더를 아래 위치에 넣습니다. 맥은 <code>~/.claude/skills/</code>입니다</p><pre><code>C:\Users\내 이름\.claude\skills\</code></pre></li>
-  <li><h3>한 줄 말하기</h3><p>Claude Code 새 대화에 보냅니다. 중간에 Cloudflare 로그인 창이 뜨면 직접 로그인하세요</p><pre class="say"><code>이음을 Cloudflare에 설치해 줘.</code></pre></li>
-  <li><h3>내 지문 등록하기</h3><p>설치가 끝나면 받은 주소를 열고 설정 코드를 한 번 넣은 뒤 지문이나 PIN을 등록합니다. 빈 업무함이 보이면 끝입니다</p></li>
+  <li><h3>AI 앱에 넣기</h3><p>받은 파일의 압축을 풉니다. 나온 <code>ieum-install</code> 폴더를 내 앱의 위치에 넣습니다. <code>skills</code> 폴더가 없으면 새로 만드세요.</p><p><b>Claude 사용자</b></p><pre><code>C:\Users\내 이름\.claude\skills\</code></pre><p><b>Gemini 사용자</b></p><pre><code>C:\Users\내 이름\.agents\skills\</code></pre></li>
+  <li><h3>한 줄 말하기</h3><p>AI 앱의 새 대화에 아래 문장을 보냅니다. Cloudflare 로그인 창이 뜨면 1번에서 만든 계정으로 로그인하세요. 처음이면 주소에 쓸 이름을 물을 수 있습니다. 원하는 영문 이름을 정하면 됩니다.</p><pre class="say"><code>이음을 Cloudflare에 설치해 줘.</code></pre></li>
+  <li><h3>내 지문 등록하기</h3><p>설치가 끝나면 AI가 알려 준 주소를 엽니다. 설정 코드를 한 번 넣습니다. 지문이나 PIN을 등록합니다. 빈 업무함이 보이면 끝입니다.</p></li>
  </ol>
 </section>
 
 <section id="later">
  <h2>설치한 뒤에</h2>
  <div class="qa">
-  <details><summary>새 버전으로 바꾸고 싶어요</summary><div class="in"><p>새 설치 스킬로 바꿔 넣고 아래처럼 말하세요. 업무와 연결은 그대로 남습니다</p><pre class="say"><code>이음을 새 버전으로 업데이트해 줘.</code></pre></div></details>
+  <details><summary>새 버전으로 바꾸고 싶어요</summary><div class="in"><p>새 설치 스킬로 바꿔 넣고 아래처럼 말하세요. 업무와 연결은 그대로 남습니다.</p><pre class="say"><code>이음을 새 버전으로 업데이트해 줘.</code></pre></div></details>
   <details><summary>설치가 중간에 멈췄어요</summary><div class="in"><p>같은 말을 다시 보내면 이미 만든 것을 찾아 이어서 합니다</p></div></details>
-  <details><summary>휴대폰을 바꿔서 로그인이 안 돼요</summary><div class="in"><p>Claude Code에 “이음 설정 코드를 새로 만들어 줘”라고 말하고, 새 코드로 다시 등록하세요. 업무는 그대로입니다</p></div></details>
-  <details><summary>명령어로 직접 설치하고 싶어요</summary><div class="in"><p>명령을 하나씩 적은 <a href="cloudflare-full.html">자세한 설치 문서</a>를 보세요</p></div></details>
+  <details><summary>휴대폰을 바꿔서 로그인이 안 돼요</summary><div class="in"><p>설치할 때 쓴 AI에게 “이음 설정 코드를 새로 만들어 줘”라고 말하세요. 새 코드로 다시 등록하면 됩니다. 업무는 그대로입니다.</p></div></details>
+  <details><summary>명령어로 직접 설치하고 싶어요</summary><div class="in"><p>명령을 하나씩 적은 <a href="cloudflare-full.html#명령어로-직접-설치하기">설치 자세히</a>를 보세요</p></div></details>
  </div>
 </section>
 <div class="next"><b>설치가 끝났나요?</b><a class="btn on" href="connections.html">비서 연결하기</a></div>

@@ -1,6 +1,6 @@
 # 이음 AI 협업실 아키텍처
 
-이음은 한 업무의 원문, 담당자, 검토 결과와 진행 상태를 저장합니다. **이음이 다음 담당을 정하고, 해당 앱이 자기 차례에 업무를 가져옵니다.** [비서별 권장 방식](connections.md#비서별-권장-방식)은 피클·뮤즈의 5분 REST 조회, 듀엣의 Claude Code API 트리거, 닷츠의 MCP Events 구독입니다. 요청 전송, 실제 앱 실행, 결과 제출은 각각 따로 기록하고 확인합니다.
+이음은 한 업무의 원문, 담당자, 검토 결과와 진행 상태를 저장합니다. **이음이 다음 담당을 정하고, 해당 앱이 자기 차례에 업무를 가져옵니다.** [비서별 권장 방식](reference/connections.md#비서별-권장-방식)은 피클·뮤즈의 5분 REST 조회, 듀엣의 Claude Code API 트리거, 닷츠의 MCP Events 구독입니다. 요청 전송, 실제 앱 실행, 결과 제출은 각각 따로 기록하고 확인합니다.
 
 ## 요청이 처리되는 경로
 
@@ -29,13 +29,13 @@
 
 ## REST 조회와 권한
 
-기존 인증을 그대로 사용할 수 있는 앱에서는 [연결된 비서의 지침](connections.md#비서별-권장-방식)으로 처음 한 번만 설정합니다. 피클은 승인된 전용 브라우저가 세션을 유지한 채 `GET /role-api/pickle/check` 또는 예약용 `GET /role-api/pickle/poll`을 호출합니다. 뮤즈는 승인한 업무 커넥터가 기존 OAuth 인증으로 원래의 `GET /muse-work/bridge`에 `X-Ieum-Poll: check` 또는 예약용 `X-Ieum-Poll: poll`을 설정할 수 있을 때만 호출합니다. 시험용 OAuth는 제외합니다. 쿠키·토큰을 추출하거나 주소에 넣지 않습니다.
+기존 인증을 그대로 사용할 수 있는 앱에서는 [연결된 비서의 지침](reference/connections.md#비서별-권장-방식)으로 처음 한 번만 설정합니다. 피클은 승인된 전용 브라우저가 세션을 유지한 채 `GET /role-api/pickle/check` 또는 예약용 `GET /role-api/pickle/poll`을 호출합니다. 뮤즈는 승인한 업무 커넥터가 기존 OAuth 인증으로 원래의 `GET /muse-work/bridge`에 `X-Ieum-Poll: check` 또는 예약용 `X-Ieum-Poll: poll`을 설정할 수 있을 때만 호출합니다. 시험용 OAuth는 제외합니다. 쿠키·토큰을 추출하거나 주소에 넣지 않습니다.
 
 `ieum_rest_native`는 기존 인증으로 들어온 시험·정기 조회 시각과 정기 조회 횟수, 마지막 대기 수를 계정·역할별로 저장합니다. 독립된 전용 키의 `ieum_rest_poll` 기록과 구분합니다.
 
 ### 대체용 REST 키 관리
 
-소유자가 [5분 REST 조회](connections.md#피클과-뮤즈의-5분-rest-조회)에서 승인하면 `POST /api/rest`로 해당 역할의 읽기 전용 키를 발급합니다. 요청 필드는 `action`(`issue` 또는 `revoke`), `role`(`pickle` 또는 `muse`), `revision`입니다. 최초 발급에는 `null`, 교체나 해제에는 `/api/automation`의 `overview` 응답 중 `rest`에서 해당 역할의 최신 `revision`을 사용합니다. 변경 충돌 시 상태를 다시 읽고 확인하세요. 원문 키는 발급 응답에서 한 번만 제공합니다.
+소유자가 [5분 REST 조회](reference/connections.md#피클과-뮤즈의-5분-rest-조회)에서 승인하면 `POST /api/rest`로 해당 역할의 읽기 전용 키를 발급합니다. 요청 필드는 `action`(`issue` 또는 `revoke`), `role`(`pickle` 또는 `muse`), `revision`입니다. 최초 발급에는 `null`, 교체나 해제에는 `/api/automation`의 `overview` 응답 중 `rest`에서 해당 역할의 최신 `revision`을 사용합니다. 변경 충돌 시 상태를 다시 읽고 확인하세요. 원문 키는 발급 응답에서 한 번만 제공합니다.
 
 대체용 키는 `/api/v1/{role}/check` 또는 `/api/v1/{role}/poll` GET에서만 사용합니다. 인증 헤더는 `Authorization: Bearer {REST 키}` 또는 `X-Ieum-Key: {REST 키}` 중 하나만 허용합니다. 쿼리 문자열 없이 원래 사이트에 직접 요청하고 리디렉션을 따르지 마세요.
 
@@ -62,7 +62,7 @@
 1. 업무나 토론의 변경을 저장하면 현재 상태를 기준으로 요청을 갱신합니다. 직접 점검과 예약 점검은 재시도할 시각이 지난 순차 단계를 다시 열 수도 있습니다. 해당 담당만 다음 단계를 처리하며 이음은 비서의 접수·발언·투표·제출을 대신하지 않습니다.
 2. `ieum_policy`는 계정별 설정과 개정값을 저장합니다. `enabled`, `compile`, `documents`, `escalate`는 기본 활성화하고 `auto_finalize`는 기본 비활성화합니다. 기본 대기 시간은 30분입니다. `job_maker`(기본 `agent`)와 `debate_maker`(기본 `pickle`)는 결과보고 문서 담당이며 `agent`, `pickle` 또는 비서 이름을 받습니다. 담당 결과가 모두 모이면 `ieum_deliverable.eta`에 2시간 기한을 넣고 그때까지 피클의 최종 보고를 보류합니다. 업무 등록의 `report`(`{"role":"duet","format":"html"}`)는 이 설정보다 우선하며 `ieum_job.deliverables`에 저장합니다. 피클 배정 요청은 `ieum_plan_request.report`에 보관했다가 등록할 때 적용합니다. 배정하지 않은 정리 담당은 담당 결과가 모두 모인 뒤에만 업무를 읽습니다(`reportReader`). 파일은 비서가 보낸 본문으로 `shared/report-doc.js`가 만들고, html은 본문 제출만 받으며 협업실에서는 텍스트로만 제공합니다. 지연된 요청을 긴급 표시하는 기준은 순차 업무의 단계별 지연 기준과 별개입니다.
 3. `ieum_auto_output`은 계정·종류·번호별로 취합 내용의 해시와 생성 상태를 관리합니다. 제출한 결과에 담당과 출처를 붙여 모읍니다. 보고서 파일을 허용한 경우 DOCX를 보관하고 다른 형식은 요청 때 생성합니다. 최종 보고를 늦게 도착한 초안으로 덮어쓰지 않습니다.
-4. [자동 취합 보고 조건](user-guide.md#자동-취합-보고를-허용할-때)을 충족하면 현재 정책 개정값과 대상 상태, 내용 해시를 재확인합니다. 저장할 때 `final_via`에 ‘이음 자동 취합’을 남기고 완료 여부는 그대로 둡니다. 마감과 수정 요청은 소유자가 결정합니다.
+4. [자동 취합 보고 조건](reference/user-guide.md#자동-취합-보고를-허용할-때)을 충족하면 현재 정책 개정값과 대상 상태, 내용 해시를 재확인합니다. 저장할 때 `final_via`에 ‘이음 자동 취합’을 남기고 완료 여부는 그대로 둡니다. 마감과 수정 요청은 소유자가 결정합니다.
 5. `ieum_cycle` 테이블에는 최근 점검의 경로·시각·건수를 저장합니다. `ieum_progress`에는 계정·업무 또는 토론·역할·단계별 첫 처리 시각과 경로를 기록합니다. 기록 실패로 같은 제출을 반복하지 않습니다.
 
 ### 통계 해석
@@ -284,7 +284,7 @@ ieum_files({op:'submit',id,file_id,text:'좌석 수와 남은 준비 사항을 �
 
 이 테스트는 서버의 요청 처리와 저장 결과를 검증합니다. 외부 앱에서 예약이 실제로 실행됐는지는 해당 앱의 실행 기록과 이음의 단계 이력을 함께 대조해야 합니다.
 
-[첫 업무 실습](user-guide.md) · [문제 해결](troubleshooting.md) · [개발과 운영](development.md)
+[첫 업무 실습](reference/user-guide.md) · [문제 해결](reference/troubleshooting.md) · [개발과 운영](development.md)
 
 ## 문서 제작의 데이터와 권한
 

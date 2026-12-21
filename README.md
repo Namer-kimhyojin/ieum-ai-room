@@ -19,25 +19,28 @@ flowchart LR
 
 ## 설치하기
 
-1. Cloudflare 계정(무료, 카드 필요 없음)과 Claude Code를 준비합니다. PC에는 Node.js 24 이상, Python 3.9 이상, Git이 필요합니다
-2. [설치 스킬](downloads/ieum-install.zip)의 압축을 풀어 `ieum-install` 폴더를 `C:\Users\내 이름\.claude\skills\`에 넣습니다
-3. Claude Code에 이렇게 보냅니다
+Claude·Gemini 사용자는 Cloudflare에 설치합니다.
+
+1. [Cloudflare에 회원가입](https://dash.cloudflare.com/sign-up)합니다. 무료이고 카드 등록은 필요 없습니다. 이미 계정이 있으면 건너뛰세요
+2. PC에 AI 앱을 준비합니다. Claude 사용자는 Claude Code, Gemini 사용자는 [Antigravity](https://antigravity.google/)입니다. Node.js 24 이상, Python 3.9 이상, Git도 필요합니다
+3. [설치 스킬](downloads/ieum-install.zip)의 압축을 풀어 `ieum-install` 폴더를 넣습니다. Claude 사용자는 `C:\Users\내 이름\.claude\skills\`, Gemini 사용자는 `C:\Users\내 이름\.agents\skills\`입니다
+4. AI 앱에 아래 문장을 보냅니다. 로그인 창이 뜨면 1번에서 만든 계정으로 로그인하세요
 
 ```text
 이음을 Cloudflare에 설치해 줘.
 ```
 
-ChatGPT만 쓴다면 같은 스킬로 [ChatGPT에 설치](https://namer-kimhyojin.github.io/ieum-ai-room/installation.html)할 수 있습니다.
+ChatGPT 사용자는 같은 스킬로 [ChatGPT에 설치](https://namer-kimhyojin.github.io/ieum-ai-room/installation.html)할 수 있습니다.
 
 ## 어떤 설명이 필요한가요
 
-| 하고 싶은 일 | 쉬운 설명 | 모든 조건을 적은 문서 |
+| 하고 싶은 일 | 쉬운 설명 | 자세한 설명 |
 |---|---|---|
-| 설치 | [설치하기](https://namer-kimhyojin.github.io/ieum-ai-room/cloudflare.html) | [Cloudflare](docs/cloudflare.md) · [ChatGPT Sites](docs/installation.md) |
-| AI 연결 | [비서 연결하기](https://namer-kimhyojin.github.io/ieum-ai-room/connections.html) | [연결 문서](docs/connections.md) |
-| 업무·토론·문서 | [사용하기](https://namer-kimhyojin.github.io/ieum-ai-room/user-guide.html) | [실습 문서](docs/user-guide.md) |
-| 안 될 때 | [문제 해결](https://namer-kimhyojin.github.io/ieum-ai-room/troubleshooting.html) | [문제 해결 문서](docs/troubleshooting.md) |
-| 코드 고치기 | | [구조](docs/architecture.md) · [개발과 운영](docs/development.md) |
+| 설치 | [설치하기](https://namer-kimhyojin.github.io/ieum-ai-room/cloudflare.html) | [Cloudflare](docs/cloudflare.md) · [ChatGPT](docs/installation.md) |
+| AI 연결 | [비서 연결하기](https://namer-kimhyojin.github.io/ieum-ai-room/connections.html) | [비서 연결 자세히](docs/connections.md) |
+| 업무·토론·문서 | [사용하기](https://namer-kimhyojin.github.io/ieum-ai-room/user-guide.html) | [사용법 자세히](docs/user-guide.md) |
+| 안 될 때 | [문제 해결](https://namer-kimhyojin.github.io/ieum-ai-room/troubleshooting.html) | [문제 해결 자세히](docs/troubleshooting.md) |
+| 코드 고치기 | | [구조](docs/architecture.md) · [개발과 운영](docs/development.md) · [모든 조건을 적은 기술 문서](docs/reference) |
 
 ## 여섯 비서
 
