@@ -4,6 +4,8 @@ const capabilityRoleKeys = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const capabilityKinds = Object.keys(CAPABILITIES.kinds);
 const capabilityMax = 5;
 const capabilityDetail = 300;
+// 정리 맡기기(업무별 최종 정리)에서 고르는 문서 형식. 담당이 본문을 내면 이음이 파일로 만든다(shared/report-doc.js).
+const reportFormats = { docx: '워드 (docx)', html: '웹 문서 (html · A4)', txt: '텍스트 (txt)' };
 
 function capabilityLevel(role, kind) {
   return CAPABILITIES.roles[role]?.outputs?.[kind]?.level || '?';

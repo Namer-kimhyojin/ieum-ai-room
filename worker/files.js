@@ -58,7 +58,7 @@ function fileTool(role, accountDots = false) {
       (owner
         ? ''
         : '업로드 후 submit(id,file_id)으로 본인 결과를 확정합니다. 순차는 version 및 다음 담당용 handoff가 필요합니다. ' +
-          '결과물(brief.deliverables): accept(id,deliverable_id,eta_minutes)로 접수하고, begin·write에 deliverable_id를 넣어 올린 뒤 submit(id,deliverable_id,file_id)으로 제출합니다. 못 만들면 submit(id,deliverable_id,fallback_text,reason).'),
+          '결과물(brief.deliverables): accept(id,deliverable_id,eta_minutes)로 접수하고, begin·write에 deliverable_id를 넣어 올린 뒤 submit(id,deliverable_id,file_id)으로 제출합니다. 결과보고 문서(report)는 submit(id,deliverable_id,text)으로 본문만 내면 이음이 파일로 만듭니다. 못 만들면 submit(id,deliverable_id,fallback_text,reason).'),
     {
       op: { type: 'string', enum: ops },
       id: num,
@@ -136,7 +136,10 @@ function libraryMeta(row) {
   };
 }
 function libraryRoleSet(job) {
-  return ['pickle', ...JSON.parse(job.roles)];
+  const assigned = JSON.parse(job.roles);
+  // 배정하지 않은 정리 담당도 파일을 주고받는다. 열람은 visibleJob이 결과가 모인 뒤로 제한한다.
+  const writer = job.deliverables && JSON.parse(job.deliverables).find((d) => d.report)?.role;
+  return ['pickle', ...assigned, ...(writer && writer !== 'pickle' && !assigned.includes(writer) ? [writer] : [])];
 }
 function libraryRecipients(job, roles) {
   ensure(
@@ -156,6 +159,11 @@ function libraryReadable(row, user) {
     (user.role === 'owner' || user.role === row.author || JSON.parse(row.roles).includes(user.role))
   );
 }
+// 정리 담당은 담당이 결과로 낸 파일과, 담당에게 공유된 원문 파일을 함께 읽는다.
+function reportReadable(row, job, user) {
+  return workers.includes(user.role) && reportReader(job, user.role) &&
+    (row.kind === 'result' || (row.kind === 'source' && JSON.parse(row.roles).some((r) => r !== 'pickle')));
+}
 async function libraryJob(db, user, id) {
   ensure(Number.isSafeInteger(id) && id > 0);
   const job = await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND id=?', user.owner, id);
@@ -165,8 +173,9 @@ async function libraryJob(db, user, id) {
 async function libraryRow(db, user, fileId) {
   ensure(Number.isSafeInteger(fileId) && fileId > 0);
   const row = await first(db, 'SELECT * FROM ieum_file WHERE owner=? AND file_id=?', user.owner, fileId);
-  ensure(libraryReadable(row, user), 404, '열 수 있는 파일이 없습니다.');
+  ensure(row, 404, '열 수 있는 파일이 없습니다.');
   const job = await libraryJob(db, user, row.job_id);
+  ensure(libraryReadable(row, user) || reportReadable(row, job, user), 404, '열 수 있는 파일이 없습니다.');
   return { row, job };
 }
 function mayUpload(job, user) {
@@ -541,6 +550,7 @@ async function submitLibraryFile(db, user, job, row, data) {
   const args = { id: job.id, text, version: data.version, reviewed: data.reviewed, handoff: data.handoff };
   if (user.role === 'muse' && args.handoff)
     ensure(data.text, 400, '다음 담당자와 공유할 제출 문안의 본문을 포함하세요.');
+  // 피클이 직접 만든 파일로 보고하면 이음이 따로 문서를 만들지 않는다(final_file이 이미 있음).
   const result = await save(db, user, args, lead, row.file_id);
   return { ...result, file_id: row.file_id };
 }
@@ -563,7 +573,7 @@ async function libraryAction(env, user, data) {
       job.id,
     );
     return {
-      files: rows.filter((r) => libraryReadable(r, user)).map(libraryMeta),
+      files: rows.filter((r) => libraryReadable(r, user) || reportReadable(r, job, user)).map(libraryMeta),
       roles: libraryRoleSet(job),
       can_upload: mayUpload(job, user),
     };
@@ -587,12 +597,12 @@ async function libraryAction(env, user, data) {
   }
   // 결과물 접수·제출(worker/deliverables.js). 기존 submit(id,file_id)은 deliverable_id가 없을 때 그대로입니다.
   if (data.op === 'accept' || (data.op === 'submit' && data.deliverable_id !== undefined)) {
-    const { op, id, deliverable_id, eta_minutes, file_id, fallback_text, reason, ...rest } = data;
-    const extra = op === 'accept' ? [file_id, fallback_text, reason] : [eta_minutes];
+    const { op, id, deliverable_id, eta_minutes, file_id, fallback_text, reason, text, ...rest } = data;
+    const extra = op === 'accept' ? [file_id, fallback_text, reason, text] : [eta_minutes];
     ensure(!Object.keys(rest).length && extra.every((v) => v === undefined), 400, '결과물 ' + (op === 'accept' ? '접수' : '제출') + '에는 id·deliverable_id와 ' +
-      (op === 'accept' ? 'eta_minutes' : 'file_id 또는 fallback_text·reason') + '만 넣으세요.');
+      (op === 'accept' ? 'eta_minutes' : 'file_id, 결과보고 문서의 text, fallback_text·reason 중 하나') + '만 넣으세요.');
     return deliverableAction(env, user, { action: op, ...(id !== undefined ? { id } : {}), deliverable_id,
-      ...Object.fromEntries(Object.entries({ eta_minutes, file_id, fallback_text, reason }).filter(([, v]) => v !== undefined)) });
+      ...Object.fromEntries(Object.entries({ eta_minutes, file_id, fallback_text, reason, text }).filter(([, v]) => v !== undefined)) });
   }
   ensure(data.deliverable_id === undefined || ['begin', 'write'].includes(data.op), 400, 'deliverable_id는 accept·submit·begin·write에만 씁니다.');
   const { row, job } = await libraryRow(db, user, data.file_id);

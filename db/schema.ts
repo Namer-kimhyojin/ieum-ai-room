@@ -489,14 +489,14 @@ export const nativePoll = sqliteTable('ieum_rest_native',{
   polls:integer('polls').notNull().default(0), ready:integer('last_ready'),
 },t=>[primaryKey({columns:[t.owner,t.role]})]);
 
-// 피클 배정 요청(0033·0034·0041). 소유자가 고정한 담당·진행 방식·순서·결과물은 서버가 지킵니다.
+// 피클 배정 요청(0033·0034·0041·0047). 소유자가 고정한 담당·진행 방식·순서·결과물은 서버가 지킵니다.
 export const planRequest = sqliteTable('ieum_plan_request',{
   id:integer('id').primaryKey({autoIncrement:true}), owner:text('owner').notNull(),
   request:text('request_id').notNull(), title:text('title').notNull(), source:text('source').notNull(),
   directive:text('directive'), roles:text('roles').notNull(), rolesLocked:integer('roles_locked').notNull().default(0),
   workflow:text('workflow'), delay:integer('delay_minutes'), dispatch:integer('dispatch').notNull().default(1),
   created:integer('created_at').notNull(), job:integer('job_id'), cancelled:integer('cancelled_at'),
-  order:text('flow_order'), deliverables:text('deliverables'),
+  order:text('flow_order'), deliverables:text('deliverables'), report:text('report'),
 },t=>[uniqueIndex('ieum_plan_request_owner_request_id_unique').on(t.owner,t.request)]);
 
 // 파일 제작 의뢰(0041): 결과물별 담당과 상태. requested → accepted → submitted → confirmed | revision.

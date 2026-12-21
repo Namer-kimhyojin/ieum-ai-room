@@ -287,7 +287,7 @@ async function roleOperation(db, user, name, args, env) {
     return job;
   }
   if (name === 'ieum_create') return create(db, user, args);
-  if (name === 'ieum_finalize') return save(db, user, args, true);
+  if (name === 'ieum_finalize') return saveFinal(env, user, args);
   if (name === 'ieum_submit') {
     return save(db, user, args);
   }

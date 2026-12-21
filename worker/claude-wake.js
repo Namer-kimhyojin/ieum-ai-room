@@ -205,7 +205,7 @@ const claudeWakeEligible = () => `a.role='duet' AND a.done IS NULL AND a.seen IS
   AND ((a.scope='guidance' AND a.kind='refresh' AND a.item_id=0 AND a.ref IS NOT NULL)
   OR (a.scope='job' AND EXISTS (SELECT 1 FROM ieum_job j
     WHERE j.owner=a.owner AND j.id=a.item_id AND ${threadActiveJob} AND (j.automatic=1 OR (a.kind='job' AND j.test_until>?))
-    AND EXISTS (SELECT 1 FROM json_each(j.roles) WHERE value='duet')
+    AND (${duetReportDue} OR EXISTS (SELECT 1 FROM json_each(j.roles) WHERE value='duet'))
     AND (j.flow IS NULL OR ${duetReportDue} OR (json_extract(j.flow,'$.active')='duet' AND
       (NOT json_extract(j.flow,'$.blocked') OR json_extract(j.flow,'$.retry_at')<=?)))
     AND (a.kind='mention' OR (a.kind='job' AND (j.duet IS NULL OR ${duetReportDue}))

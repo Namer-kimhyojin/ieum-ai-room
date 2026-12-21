@@ -26,6 +26,7 @@ function setup() {
         },
       };
     },
+    batch: async (list) => list.map((st) => st.all()),
   };
   const responseHeaders = [];
   const call = async (path, body, who, code = 200, origin = site) => {
@@ -1752,4 +1753,30 @@ test('적던 새 업무는 목록에 다녀와도 남고, 배정 방식을 바�
   const blank = form('yes');
   ctx.restoreJobDraft(blank);
   assert.equal(blank.elements[0].value, '');
+});
+
+test('새 업무 · 최종 정리 담당과 형식을 고르고, 연결되지 않은 비서는 고를 수 없다', async () => {
+  const fixture = setup();
+  await fixture.call('/api/key', { role: 'duet' }, 'a');
+  const ui = await viewModel('/room', 'a', fixture);
+  await ui.click('handoff');
+  // 운영 설정의 업무함 담당(이 시험에서는 피클)이 먼저 골라져 있다.
+  assert.match(ui.html(), /name="report_role" value="pickle" checked/);
+  assert.match(ui.html(), /name="report_role" value="duet"><span>듀엣</);
+  assert.match(ui.html(), /name="report_role" value="grok" disabled><span>그록 · 연결 안 됨</);
+  for (const format of ['docx', 'html', 'txt']) assert.match(ui.html(), new RegExp('name="report_format" value="' + format + '"'));
+  const line = { textContent: '' };
+  ui.ctx.reportLine({ querySelector: () => line, elements: { report_role: { value: 'duet' }, report_format: { value: 'html' } } });
+  assert.equal(line.textContent, '담당 결과 → 듀엣 정리 → 피클 최종 보고 · 웹 문서 (html · A4)');
+});
+test('업무 상세 · 최종 정리 담당과 상태를 보여 주고, 문서 없이 보고하면 그렇게 적는다', async () => {
+  const fixture = setup();
+  await fixture.call('/api/key', { role: 'duet' }, 'a');
+  const { id } = await fixture.call('/api/jobs', { ...job, roles: ['muse'], report: { role: 'duet', format: 'html' } }, 'a');
+  const detail = async () => (await viewModel('/room', 'a', fixture)).html('#detail');
+  assert.match(await detail(), /최종 정리<\/b> 듀엣 · 웹 문서 \(html · A4\) · 담당 결과가 모이면 요청/);
+  await fixture.call('/api/result', { id, role: 'muse', text: '문안' }, 'a');
+  assert.match(await detail(), /듀엣의 정리 문서를 기다리고 있습니다/);
+  await fixture.call('/api/final', { id, text: '바로 보고' }, 'a');
+  assert.match(await detail(), /정리 없이 보고/);
 });

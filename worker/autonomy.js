@@ -353,6 +353,7 @@ async function runAutonomy(env, owner, via) {
       }
     }
   }
+  await reportSweep(env, owner);
   let queue = await liveSync(db, owner);
   stats.ready = queue.filter((e) => e.kind === 'report' && e.role === 'pickle').length;
   if (p.enabled && p.escalate) {

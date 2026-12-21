@@ -22,7 +22,7 @@ FILES = (
     # shared modules
     'shared/guide.json', 'shared/capabilities.json', 'shared/capabilities.js', 'shared/classify.js', 'shared/plan.js', 'shared/compose.js', 'shared/documents.js',
     'shared/notice.js', 'shared/hangul.js', 'shared/mece.js', 'shared/presentation.js', 'shared/poster.js', 'shared/debate.js',
-    'shared/auto-docs.js', 'shared/assignment.mjs', 'shared/pilot.mjs',
+    'shared/auto-docs.js', 'shared/report-doc.js', 'shared/assignment.mjs', 'shared/pilot.mjs',
     # worker modules (same order as scripts/build.mjs)
     'worker/index.js', 'worker/projects.js', 'worker/steps.js', 'worker/workflow.js', 'worker/coordination.js',
     'worker/files.js', 'worker/extract.js', 'worker/drive.js', 'worker/recovery.js', 'worker/guidance.js',

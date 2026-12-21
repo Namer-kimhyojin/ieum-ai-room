@@ -190,7 +190,7 @@ let result =
   JSON.stringify(skillZips) +
   ';\n' +
   classifier +
-  read('shared/auto-docs.js')+'\n'+read('worker/index.js') +
+  read('shared/auto-docs.js')+'\n'+read('shared/report-doc.js')+'\n'+read('worker/index.js') +
   '\n' +
   read('worker/projects.js') + '\n' + read('worker/steps.js') + '\n' +
   read('worker/workflow.js') +

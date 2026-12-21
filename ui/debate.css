@@ -680,6 +680,7 @@ button.dt-quote {
 .dt-auto b { color: #2f2f86; font-size: 14px; }
 .dt-auto p { margin: 4px 0 0; }
 .dt-auto .dt-auto-off { color: #8a4a0c; background: #fff4e6; border-radius: 8px; padding: 7px 10px; margin-top: 8px; }
+.dt-group input:disabled + span { border-style: dotted; opacity: .5; cursor: not-allowed; }
 .dt-auto-pick span { border-style: dashed; }
 .dt-auto-pick input:checked + span { border-style: solid; }
 .dt-pick { margin: 10px 0 4px; }

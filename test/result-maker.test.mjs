@@ -186,3 +186,204 @@ test('토론방 · 기본은 피클이 결론을 보고하고, 다른 비서를 
   assert.equal((await lead(args)).job_id, d.job_id);
   assert.equal(count(), 1);
 });
+
+// ── 정리 맡기기 ── 업무마다 최종 정리 담당과 문서 형식(txt·docx·html)을 고른다.
+const markdown = [
+  '# 강연 정리', '', '요약 **핵심** 문장 <script>alert(1)</script>', '', '- 장소: 시민회관', '- 정원: 40명', '',
+  '| 항목 | 금액 |', '|---|---|', '| 강사료 | 60만 원 |', '', '## 남은 결정', '1. 접수 방법',
+].join('\n');
+async function stored(f, fileId) {
+  const file = f.sql.prepare('SELECT * FROM ieum_file WHERE file_id=?').get(fileId);
+  return { file, bytes: Buffer.from(await (await f.env.BUCKET.get(file.object_key)).arrayBuffer()) };
+}
+
+test('정리 맡기기 · 배정하지 않은 비서도 결과가 모인 뒤에만 자료를 보고, 본문을 내면 A4 HTML이 최종 보고에 붙는다', async (t) => {
+  const { f, tool, refused, create, row, docs } = await setup(t);
+  const { id, deliverables } = await create(['muse', 'dots'], { report: { role: 'duet', format: 'html' } });
+  assert.deepEqual(deliverables.map((d) => [d.kind, d.format, d.role, d.report]), [['doc', 'html', 'duet', true]]);
+  const [doc] = await docs(id);
+
+  await tool('muse', 'ieum_submit', { id, text: '뮤즈 문안' });
+  await refused('duet', 'ieum_get', { id });
+  assert.equal((await tool('duet', 'ieum_next')).job, null);
+  assert.equal((await tool('duet', 'ieum_checkin')).deliverables, undefined);
+
+  await tool('dots', 'ieum_submit', { id, text: '닷츠 검증' });
+  const { job } = await tool('duet', 'ieum_next');
+  assert.deepEqual([job.id, job.brief.action, job.source], [id, 'report', '12월 20일 14시 시민회관']);
+  assert.deepEqual(job.brief.report_sources, { muse: '뮤즈 문안', dots: '닷츠 검증' });
+  assert.match(job.brief.task, /근거/);
+  assert.match(job.brief.deliverable_guide.report_text, new RegExp('"deliverable_id":' + doc.id + ',"text"'));
+  assert.equal(job.brief.deliverable_guide.upload_mcp, undefined); // 웹 문서는 파일로 받지 않는다.
+  assert.equal((await tool('duet', 'ieum_checkin')).suggested_next.id, id);
+  assert.deepEqual(f.sql.prepare('SELECT role,ref FROM ieum_attention WHERE owner=? AND done IS NULL').all(owner).map((e) => ({ ...e })), [{ role: 'duet', ref: doc.id }]);
+  // 정리 담당은 업무 결과를 낼 수 없고, 정리와 상관없는 비서는 계속 볼 수 없다.
+  await refused('duet', 'ieum_submit', { id, text: '끼어들기' });
+  assert.match(await refused('pickle', 'ieum_finalize', { id, text: '이른 보고' }), /듀엣의 결과보고 문서를 기다리세요/);
+
+  await tool('duet', 'ieum_files', { op: 'submit', id, deliverable_id: doc.id, text: markdown });
+  const [done] = await docs(id);
+  assert.equal(done.status, 'submitted');
+  // 이미 낸 문서를 다시 하라고 추천하지 않는다.
+  assert.equal((await tool('duet', 'ieum_checkin')).suggested_next, null);
+  assert.equal((await tool('duet', 'ieum_next')).job, null);
+  assert.equal((await tool('duet', 'ieum_list', { details: true })).next_id, null);
+  const { file, bytes } = await stored(f, done.file_id);
+  const html = bytes.toString('utf8');
+  assert.match(file.name, /\.html$/);
+  assert.match(file.mime, /^text\/plain/); // 협업실 안에서는 실행하지 않는다.
+  assert.match(html, /@page\s*\{\s*size:\s*A4/);
+  assert.match(html, /contenteditable="true"/);
+  assert.match(html, /<strong>핵심<\/strong>/);
+  assert.match(html, /<li>장소: 시민회관<\/li>/);
+  assert.match(html, /<td>60만 원<\/td>/);
+  assert.match(html, /<h2>남은 결정<\/h2>/);
+  assert.match(html, /&lt;script&gt;alert\(1\)/);
+  assert.doesNotMatch(html, /<script>alert/);
+
+  assert.match((await tool('pickle', 'ieum_next')).job.brief.task, /다시 쓰지/);
+  await tool('pickle', 'ieum_finalize', { id, text: '요약과 남은 결정' });
+  assert.equal(row(id).final_file, done.file_id);
+});
+
+test('정리 맡기기 · 본문을 내면 고른 형식(txt·docx)의 파일이 된다', async (t) => {
+  const { f, tool, create, docs } = await setup(t);
+  for (const format of ['txt', 'docx']) {
+    const { id } = await create(['muse'], { report: { role: 'duet', format } });
+    await tool('muse', 'ieum_submit', { id, text: '뮤즈 문안' });
+    await tool('duet', 'ieum_files', { op: 'submit', id, deliverable_id: (await docs(id))[0].id, text: markdown });
+    const { file, bytes } = await stored(f, (await docs(id))[0].file_id);
+    assert.ok(file.name.endsWith('.' + format));
+    const text = bytes.toString('utf8');
+    if (format === 'txt') {
+      assert.match(text, /요약 핵심 문장 <script>alert\(1\)<\/script>/);
+      assert.match(text, /■ 남은 결정/);
+    } else {
+      assert.equal(bytes.readUInt32LE(0), 0x04034b50);
+      for (const part of ['word/document.xml', '<w:tbl>', '60만 원', '남은 결정']) assert.ok(text.includes(part), part);
+      assert.doesNotMatch(text, /\*\*핵심|\|---/);
+    }
+  }
+});
+
+test('정리 맡기기 · 파일로 낼 때는 형식을 확인하고, 웹 문서(html)는 본문으로만 받는다', async (t) => {
+  const { f, tool, refused, upload, create, docs } = await setup(t);
+  const { id } = await create(['muse'], { report: { role: 'duet', format: 'html' } });
+  await tool('muse', 'ieum_submit', { id, text: '문안' });
+  const [doc] = await docs(id);
+  assert.equal((await upload('duet', doc.id)).status, 400);
+  assert.match(await refused('duet', 'ieum_files', { op: 'submit', id, deliverable_id: doc.id, text: '<!DOCTYPE html><html><body>x</body></html>' }), /본문/);
+  assert.match(await refused('duet', 'ieum_files', { op: 'write', id, name: '정리.html', kind: 'result', deliverable_id: doc.id, text: '<script>1</script>' }), /본문/);
+  assert.equal((await docs(id))[0].status, 'requested');
+  // 결과보고 문서가 아닌 결과물에는 본문을 받지 않는다.
+  const other = await create(['muse'], { deliverables: [{ kind: 'doc', role: 'muse' }] });
+  await refused('muse', 'ieum_files', { op: 'submit', id: other.id, deliverable_id: (await docs(other.id))[0].id, text: '본문' });
+  assert.equal(f.sql.prepare('SELECT count(*) n FROM ieum_file').get().n, 0);
+});
+
+test('정리 맡기기 · 피클에게 맡기면 기다리지 않고, 최종 보고 글이 고른 형식의 파일이 된다', async (t) => {
+  const { f, tool, create, row, docs } = await setup(t);
+  const { id } = await create(['duet'], { report: { role: 'pickle', format: 'html' } });
+  await tool('duet', 'ieum_submit', { id, text: '듀엣 결과' });
+  assert.equal((await tool('pickle', 'ieum_checkin')).deliverables, undefined);
+  assert.equal((await tool('pickle', 'ieum_next')).job.brief.action, 'finalize');
+  await tool('pickle', 'ieum_finalize', { id, text: '## 결론\n장소 확정' });
+  const [doc] = await docs(id);
+  assert.deepEqual([doc.status, row(id).final_file], ['submitted', doc.file_id]);
+  assert.match((await stored(f, doc.file_id)).bytes.toString('utf8'), /<h2>결론<\/h2>/);
+  // 같은 보고를 다시 보내도 파일은 하나다.
+  await tool('pickle', 'ieum_finalize', { id, text: '## 결론\n장소 확정' });
+  assert.equal(f.sql.prepare('SELECT count(*) n FROM ieum_file').get().n, 1);
+});
+
+test('정리 맡기기 · 고른 비서가 연결되지 않았거나 꺼져 있으면 말없이 바꾸지 않고 등록을 거절한다', async (t) => {
+  const { f, create } = await setup(t, ['muse', 'dots']);
+  const body = (report) => ({ request_id: crypto.randomUUID(), title: '정리', source: '원문', roles: ['muse'], report });
+  assert.match(await f.denied('/api/jobs', body({ role: 'duet', format: 'docx' }), undefined, 409), /듀엣.*연결/);
+  assert.match(await f.denied('/api/pickleplan', { action: 'create', ...body({ role: 'duet' }) }, undefined, 409), /듀엣.*연결/);
+  await f.denied('/api/jobs', body({ role: 'muse', format: 'pdf' }), undefined, 400);
+  await f.denied('/api/jobs', body({ role: 'owner' }), undefined, 400);
+  await f.api('/api/roleswitch', { action: 'set', role: 'dots', enabled: false });
+  assert.match(await f.denied('/api/jobs', body({ role: 'dots' }), undefined, 409), /꺼져/);
+  // 자동 추천은 배정한 비서 안에서만 고르고, 고를 비서가 없으면 피클이 정리한다. 형식은 지킨다.
+  const auto = async (roles) => (await create(roles, { report: { role: 'agent', format: 'txt' } })).deliverables.map((d) => [d.role, d.format]);
+  assert.deepEqual(await auto(['muse']), [['muse', 'txt']]);
+  assert.deepEqual(await auto(['duet']), [['pickle', 'txt']]);
+});
+
+test('정리 맡기기 · 순차 협업에서 결과를 반려하면 배정하지 않은 정리 담당은 다시 볼 수 없다', async (t) => {
+  const { f, tool, refused, create, row } = await setup(t);
+  const { id } = await create(['muse', 'dots'], { workflow: 'sequential', dispatch: undefined, report: { role: 'duet', format: 'txt' } });
+  const version = () => JSON.parse(row(id).flow).version;
+  await tool('muse', 'ieum_submit', { id, version: version(), text: '문안', handoff: '문안' });
+  await refused('duet', 'ieum_get', { id });
+  await tool('dots', 'ieum_submit', { id, version: version(), text: '검증' });
+  assert.equal((await tool('duet', 'ieum_get', { id })).job?.brief?.action ?? (await tool('duet', 'ieum_get', { id })).brief.action, 'report');
+  await f.api('/api/flow', { id, version: version(), action: 'return', target: 'dots', reason: '근거 보완' });
+  await refused('duet', 'ieum_get', { id });
+});
+
+test('정리 맡기기 · 피클 배정에서도 사용자가 정한 정리 담당과 형식을 지킨다', async (t) => {
+  const { f, tool, refused, docs } = await setup(t);
+  const { plan } = await f.api('/api/pickleplan', { action: 'create', request_id: crypto.randomUUID(), title: '강연', source: '원문',
+    roles: ['muse', 'dots'], report: { role: 'duet', format: 'html' } });
+  assert.deepEqual(plan.report, { role: 'duet', format: 'html' });
+  assert.match(plan.rules.join('\n'), /최종 정리.*듀엣/);
+  const args = { plan_id: plan.id, request_id: plan.request_id, title: plan.title, source: plan.source, roles: ['muse'] };
+  assert.match(await refused('pickle', 'ieum_create', { ...args, report: { role: 'pickle' } }), /정리/);
+  const { id } = await tool('pickle', 'ieum_create', args);
+  assert.deepEqual((await docs(id)).map((d) => [d.role, d.format, d.report]), [['duet', 'html', true]]);
+});
+
+test('정리 맡기기 · 기한이 지나 문서 없이 보고하면 표시하고, 수정 요청은 같은 담당과 형식을 잇는다', async (t) => {
+  const { f, tool, create, docs, tick } = await setup(t);
+  const { id } = await create(['muse'], { report: { role: 'duet', format: 'html' } });
+  await tool('muse', 'ieum_submit', { id, text: '문안' });
+  assert.equal((await docs(id))[0].missed, undefined);
+  tick(2 * 3600 + 1);
+  await tool('pickle', 'ieum_finalize', { id, text: '문서 없는 보고' });
+  const job = (await f.api('/api/state')).jobs.find((j) => j.id === id);
+  assert.deepEqual([job.deliverables[0].missed, job.deliverables_waiting], [true, 0]);
+  const next = await f.api('/api/review', { id, action: 'followup', roles: ['muse'], feedback: '보완' });
+  assert.deepEqual((await docs(next.followup_id)).map((d) => [d.role, d.format]), [['duet', 'html']]);
+});
+
+test('정리 맡기기 · 정리 담당은 담당이 결과로 낸 파일을 결과가 모인 뒤에 읽고, 꺼지면 피클이 이어받는다', async (t) => {
+  const { f, tool, refused, create, docs } = await setup(t);
+  const { id } = await create(['muse', 'dots'], { report: { role: 'duet', format: 'txt' } });
+  const { file } = await tool('muse', 'ieum_files', { op: 'write', id, name: '문안.txt', kind: 'result', text: '뮤즈 파일 본문', reviewed: true });
+  await tool('muse', 'ieum_files', { op: 'submit', id, file_id: file.file_id, reviewed: true });
+  await refused('duet', 'ieum_files', { op: 'text', file_id: file.file_id });
+  await tool('dots', 'ieum_submit', { id, text: '검증' });
+  assert.deepEqual((await tool('duet', 'ieum_files', { op: 'list', id })).files.map((x) => x.file_id), [file.file_id]);
+  assert.match(JSON.stringify(await tool('duet', 'ieum_files', { op: 'text', file_id: file.file_id })), /뮤즈 파일 본문/);
+
+  await f.api('/api/roleswitch', { action: 'set', role: 'duet', enabled: false });
+  assert.deepEqual((await docs(id)).map((d) => [d.role, d.format]), [['pickle', 'txt']]);
+  await tool('pickle', 'ieum_finalize', { id, text: '피클 정리' });
+  assert.equal((await docs(id))[0].status, 'submitted');
+});
+
+test('정리 맡기기 · 배정을 맡긴 뒤 정리 담당을 끄면 피클이 정리한다', async (t) => {
+  const { f, tool, docs } = await setup(t);
+  const { plan } = await f.api('/api/pickleplan', { action: 'create', request_id: crypto.randomUUID(), title: '강연', source: '원문',
+    roles: ['muse'], report: { role: 'duet', format: 'html' } });
+  await f.api('/api/roleswitch', { action: 'set', role: 'duet', enabled: false });
+  const { id } = await tool('pickle', 'ieum_create', { plan_id: plan.id, request_id: plan.request_id, title: plan.title, source: plan.source, roles: ['muse'] });
+  assert.deepEqual((await docs(id)).map((d) => [d.role, d.format]), [['pickle', 'html']]);
+});
+
+test('정리 맡기기 · 같은 요청 번호로 다른 담당이나 형식을 보내면 거절하고, 같은 선택이면 그대로 돌려준다', async (t) => {
+  const { f } = await setup(t);
+  const report = { role: 'duet', format: 'html' };
+  const base = { title: '강연', source: '원문', roles: ['muse'], request_id: 'same-job' };
+  const plan = { ...base, action: 'create', request_id: 'same-plan' };
+  const made = await f.api('/api/jobs', { ...base, report });
+  assert.equal((await f.api('/api/jobs', { ...base, report })).id, made.id);
+  const asked = await f.api('/api/pickleplan', { ...plan, report });
+  assert.equal((await f.api('/api/pickleplan', { ...plan, report })).plan.id, asked.plan.id);
+  for (const other of [{ role: 'dots', format: 'html' }, { role: 'duet', format: 'docx' }]) {
+    await f.denied('/api/jobs', { ...base, report: other }, undefined, 409);
+    await f.denied('/api/pickleplan', { ...plan, report: other }, undefined, 409);
+  }
+});

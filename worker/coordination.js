@@ -7,7 +7,10 @@ const jobSelect = `SELECT j.*, (SELECT c.id FROM ieum_job c
 const taskByRole = Object.fromEntries(workers.map((k) => [k, CAPABILITIES.roles[k].task]));
 function receiptFor(row, role) {
   const keys = JSON.parse(row.roles).filter((k) => isLeadRole(role) || role === k);
-  const path = keys.map((k) => roleNames[k]).join(row.flow ? ' → ' : '·');
+  // 예) 뮤즈·닷츠 → 듀엣 정리 → 피클 취합
+  const writer = row.deliverables && JSON.parse(row.deliverables).find((d) => d.report && d.role !== 'pickle')?.role;
+  const path = [keys.map((k) => roleNames[k]).join(row.flow ? ' → ' : '·'),
+    writer && (isLeadRole(role) || role === writer) ? roleNames[writer] + ' 정리' : ''].filter(Boolean).join(' → ');
   return (
     '#' +
     row.id +
@@ -43,6 +46,9 @@ function coordination(row, role, keys) {
   const docReady = !primary && doc?.role === role && deliverableOpen.includes(doc.status) && !row.final && reportOthersIn(row, role);
   const shown = made.filter((d) => primary || (d.role === role && (!d.report || docReady)));
   const waitDoc = ready ? reportWaiting(row) : null;
+  // 정리 담당의 문서가 왔으면 피클은 다시 쓰지 않고 확인만 한다. 기한이 지났으면 그 사실을 보고에 적는다.
+  const tidied = doc && doc.role !== 'pickle' && doc.file_id && ['submitted', 'confirmed'].includes(doc.status) ? doc : null;
+  const late = doc && !tidied && doc.role !== 'pickle' && deliverableOpen.includes(doc.status) ? doc : null;
   let action = 'submit',
     task = taskOf(role);
   if (primary) {
@@ -63,16 +69,22 @@ function coordination(row, role, keys) {
       followup: '수정 요청으로 이어진 새 업무의 진행 상황을 확인하세요.',
       review: '최종 보고가 저장되었습니다. 사용자의 완료 확정 또는 수정 요청을 기다리세요.',
       blocked: '진행이 멈춘 단계의 사유를 확인하세요. 필요한 결정만 사용자에게 요청하세요.',
-      finalize: '원문과 취합본을 대조하고 최종 문안·정정 근거·남은 결정을 한 번만 보고하세요.',
+      finalize: tidied
+        ? roleNames[tidied.role] + '의 결과보고 문서(파일 #' + tidied.file_id + ')를 원문과 대조해 빠진 것만 확인하세요. 문서를 다시 쓰지 말고, 요약과 남은 결정만 한 번 보고하세요. 문서는 보고에 자동으로 붙습니다.'
+        : late
+          ? roleNames[late.role] + '의 정리가 기한 안에 오지 않았습니다. 원문과 취합본을 대조해 직접 보고하고, 첫 줄에 ‘정리 없이 보고’라고 적으세요.'
+          : '원문과 취합본을 대조하고 최종 문안·정정 근거·남은 결정을 한 번만 보고하세요.' +
+            (doc?.role === 'pickle' ? ' 저장하면 이음이 보고 글을 ' + doc.format + ' 파일로 만들어 붙입니다. 제목 #, 목록 -, 표 |, 굵게 **만 쓰세요.' : ''),
       wait: waitDoc
         ? roleNames[waitDoc.role] + '의 결과보고 문서를 기다리세요. 문서가 제출되거나 기한이 지나면 최종 보고하세요.'
         : '미제출 담당의 결과를 기다리세요. 다른 담당의 결과를 대신 작성하지 마세요.',
     }[action];
-  } else if (row[role]) {
+  } else if (row[role] || !keys.includes(role)) {
     action = docReady ? 'report' : 'submitted';
     task = docReady
-      ? '담당 결과가 모두 모였습니다. report_sources와 원문을 정리해 결과보고 문서(' + doc.format + ')를 만들고 결과물 번호 ' + doc.id +
-        '로 제출하세요. 업무 결과는 다시 제출하지 마세요. 최종 보고는 피클이 합니다.'
+      ? '담당 결과가 모두 모였습니다. report_sources와 원문을 비교해 하나로 정리하고, 결과보고 문서(' + doc.format + ')로 결과물 번호 ' + doc.id +
+        '에 제출하세요. 담당끼리 다르면 근거가 분명한 쪽을 고르고 이유를 적으세요. 확인하지 못한 내용은 ‘확인 필요’로, 사용자가 정할 일은 ‘남은 결정’으로 나누세요. ' +
+        '첨부 파일은 ieum_files list로 확인하세요. 업무 결과는 따로 제출하지 마세요. 최종 보고는 피클이 합니다.'
       : '이미 제출했습니다. 같은 결과를 다시 제출하지 마세요.';
   } else if (flow?.blocked) {
     action = 'blocked';
@@ -118,6 +130,7 @@ function suggestedNext(rows, role) {
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i];
     if (!lead && (row.automatic || row.report_requested) && reportDue(row, role)) return row.id;
+    if (!lead && !JSON.parse(row.roles).includes(role)) continue; // 정리만 맡은 비서는 자기 결과가 없다.
     if (row.final || !(row.automatic || (lead && row.report_requested))) continue;
     if (lead && JSON.parse(row.roles).every((k) => row[k]) && reportWaiting(row)) continue;
     if (row.flow) {
@@ -179,7 +192,10 @@ async function reviewFinal(db, user, data) {
   const flow = sequential ? JSON.stringify(newFlow(selected, {}, user.role, now)) : null;
   const assigned = JSON.stringify(selected);
   // 수정 요청 업무도 운영 설정의 담당이 결과보고 문서를 다시 만든다.
-  const made = await reportAdd(db, owner, [], selected);
+  // 업무에서 직접 고른 정리 담당과 형식은 그대로 잇는다.
+  const prior = await first(db, 'SELECT deliverables FROM ieum_job WHERE owner=? AND id=?', owner, id);
+  const chosen = prior?.deliverables && JSON.parse(prior.deliverables).find((d) => d.report && d.want);
+  const made = await reportAdd(db, owner, [], selected, null, chosen ? { role: chosen.want, format: chosen.format } : null);
   // Both competing decisions are checked inside their respective SQL statements.
   await run(
     db,

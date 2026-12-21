@@ -60,6 +60,7 @@ async function roleDropFromWork(db, owner, role) {
       JSON.stringify(list), flow, owner, j.id);
     if (saved) jobCount++;
   }
+  await reportHandBack(db, owner, role);
   await run(db, "UPDATE ieum_attention SET done=? WHERE owner=? AND role=? AND done IS NULL", now, owner, role);
   const debates = await all(db, `SELECT id,body,version FROM ieum_debate WHERE owner=? AND status IN ('open','paused','report')
     AND EXISTS (SELECT 1 FROM json_each(participants) a WHERE a.value=?)`, owner, role);

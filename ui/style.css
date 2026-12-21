@@ -3245,6 +3245,20 @@ main > .role-skill,
   line-height: 1.65;
   color: #435571;
 }
+/* 정리 담당 화면: 정리할 자료(다른 담당의 결과) */
+.report-source {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid #dce4ee;
+  border-radius: 10px;
+}
+.report-source summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.report-source .avatar {
+  vertical-align: middle;
+}
 .job-brief dt {
   color: var(--primary);
   font-weight: 650;

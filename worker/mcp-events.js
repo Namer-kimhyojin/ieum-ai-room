@@ -183,7 +183,7 @@ async function dotsEventVisible(db, owner, scope, id) {
     return visibleJob(
       await first(
         db,
-        'SELECT roles,flow,dots IS NOT NULL AS dots FROM ieum_job WHERE owner=? AND id=?',
+        `SELECT roles,flow,deliverables,test_until,${workers.map((k) => k + ' IS NOT NULL AS ' + k).join(',')} FROM ieum_job WHERE owner=? AND id=?`,
         owner,
         id,
       ),

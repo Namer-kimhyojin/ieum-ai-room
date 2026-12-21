@@ -392,15 +392,19 @@ async function state(db, user) {
   const single = workers.includes(role);
   const rows = await all(
     db,
-    jobSelect + (single ? ' AND instr(j.roles,?)>0' : '') + ' ORDER BY j.id DESC',
+    jobSelect + (single ? ` AND (instr(j.roles,?)>0 OR EXISTS (SELECT 1 FROM json_each(coalesce(j.deliverables,'[]')) x
+      WHERE json_extract(x.value,'$.report')=1 AND json_extract(x.value,'$.role')=?))` : '') + ' ORDER BY j.id DESC',
     owner,
-    ...(single ? [role] : []),
+    ...(single ? [role, role] : []),
   );
   const visible = rows.filter((row) => !row.test_until && visibleJob(row, role));
   return {
     role,
     ...(role === 'owner'
-      ? { skills: roleSkills, pickle_reports: await pendingPickleReports(db,owner), role_off: await roleOffList(db, owner), role_switchable: roleSwitchable() }
+      ? { skills: roleSkills, pickle_reports: await pendingPickleReports(db,owner), role_off: await roleOffList(db, owner), role_switchable: roleSwitchable(),
+          // 새 업무 화면의 '최종 정리' 고르기: 운영 설정의 기본 담당과, 지금 연결된 비서.
+          report_maker: (await autoSettings(db, owner)).policy.job_maker,
+          report_ready: await memo(db, 'report-ready:' + owner, () => deliverableReach(db, owner)) }
       : { skill: roleSkills[role], next_id: await preferredJob(db, user, visible) }),
     ...(role === 'muse' && user.channel !== 'MCP' ? { browser_write: canSubmitMuseDraft(user) } : {}),
     ...(role === 'pickle' ? { overdue: await overdueChecks(db, owner) } : {}),
@@ -451,7 +455,9 @@ async function create(db, user, data, reportBy = null) {
   // Reserved owner-only template. Delivery tests must never enter the result queue.
   const test = req === 'ieum-delivery-test-v1';
   ensure(!test || !planned.length, 400);
-  const made = test ? planned : await reportAdd(db, owner, planned, selected, reportBy);
+  // 정리 맡기기: 업무마다 고른 최종 정리 담당과 형식. 배정 요청에서 온 것은 요청할 때 이미 확인했다.
+  const ask = test ? null : delegated?.plan.report ? JSON.parse(delegated.plan.report) : await reportChoice(db, owner, data.report);
+  const made = test ? planned : await reportAdd(db, owner, planned, selected, reportBy, ask);
   if (test) ensure(user.role === 'owner' && user.channel === 'ChatGPT' &&
     data.workflow === 'parallel' && !data.auto_assign && assigned === '["duet","dots"]' &&
     title === '듀엣·닷츠 전달 시험' && source === '가상 자료 · 가온홀 정원 40명. 전달 확인 전용이며 제출과 외부 작업은 없습니다.');
@@ -674,7 +680,7 @@ async function route(db, req, agent, path, data, env) {
     return reply(out);
   }
   if (path === 'flow') return reply(await flowAction(db, user, data));
-  if (path === 'result' || path === 'final') return reply(await save(db, user, data, path === 'final'));
+  if (path === 'result' || path === 'final') return reply(path === 'final' ? await saveFinal(env, user, data) : await save(db, user, data));
   if (role !== 'owner') throw permission();
   // Sensitive owner work needs a passkey check within 5 minutes (passkey sign-in only).
   if (ownerStepUpPaths.includes(path) || ownerStepUpWhen(path, data)) requireStepUp(env);
@@ -924,6 +930,15 @@ const tools = [
           additionalProperties: false,
         },
       },
+      report: {
+        type: 'object',
+        description: '최종 정리(선택). 담당 결과가 모두 모이면 이 비서가 비교·정리해 문서로 내고 피클이 보고합니다. 배정하지 않은 비서도 됩니다. agent는 배정한 비서 중 자동 추천, pickle은 피클이 직접. 예) {"role":"duet","format":"html"}. 사용자가 말한 경우에만 넣고, 배정 요청에서 정한 값은 바꾸지 마세요.',
+        properties: {
+          role: { type: 'string', enum: ['agent', ...roles] },
+          format: { type: 'string', enum: Object.keys(reportFormats) },
+        },
+        additionalProperties: false,
+      },
     },
     ['title', 'source', 'request_id'],
     false,
@@ -1156,7 +1171,7 @@ async function invoke(db, req, name, a, env, as = null) {
     await recordDotsSubmit(db, user.owner);
     return saved;
   }
-  if (name === 'ieum_finalize') return save(db, user, a, true);
+  if (name === 'ieum_finalize') return saveFinal(env, user, a);
   throw new Issue(400, '등록되지 않은 도구입니다.');
 }
 // An app approved as Dots on /mcp gets the Dots account tools (the same set the

@@ -34,7 +34,7 @@ async function automationQueue(db, user) {
       j.final IS NOT NULL AS reported, j.closed_at IS NOT NULL AS closed,
       ${lead ? 'j.roles,j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,j.gemini IS NOT NULL AS gemini,j.grok IS NOT NULL AS grok,' : ''}
       c.id AS followup_id, j.flow IS NOT NULL AS sequential,
-      ${lead ? `(${reportWaitSql('rd.role')})` : `(CASE WHEN j.${role} IS NOT NULL THEN '${role}' END)`} AS report_role,
+      ${lead ? `(${reportWaitSql('rd.role')})` : `(CASE WHEN j.${role} IS NOT NULL OR instr(j.roles,'"${role}"')=0 THEN '${role}' END)`} AS report_role,
       json_extract(j.flow,'$.active') AS active, json_extract(j.flow,'$.blocked') AS blocked,
       json_extract(j.flow,'$.due_at') AS due_at, json_extract(j.flow,'$.retry_at') AS retry_at,
       coalesce(j.closed_at,c.created_at,json_extract(j.flow,'$.updated_at'),j.created_at) AS updated

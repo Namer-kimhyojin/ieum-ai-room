@@ -32,7 +32,9 @@ function isLeadRole(role) {
 function visibleJob(row, role) {
   if (!row) return false;
   if (isLeadRole(role)) return true;
-  if (!workers.includes(role) || !JSON.parse(row.roles).includes(role)) return false;
+  if (!workers.includes(role)) return false;
+  // 배정하지 않은 정리 담당은 결과가 모두 모인 뒤에만 본다(worker/deliverables.js).
+  if (!JSON.parse(row.roles).includes(role)) return reportReader(row, role);
   return !row.flow || !!row[role] || JSON.parse(row.flow).active === role;
 }
 function flowView(row, role) {
@@ -40,7 +42,7 @@ function flowView(row, role) {
     primary = isLeadRole(role),
     current = f.active === role;
   const canSee = primary || current;
-  const end = primary ? f.sequence.length : f.sequence.indexOf(role);
+  const end = primary ? f.sequence.length : Math.max(0, f.sequence.indexOf(role));
   // Only the designated review packets are shared downstream. Never reuse the
   // raw results, approval log or the archived work of another assistant here.
   return {

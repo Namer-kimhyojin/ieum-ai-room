@@ -330,6 +330,13 @@
       "when": 1797840000000,
       "tag": "0046_role_runner",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1797850000000,
+      "tag": "0047_plan_report",
+      "breakpoints": true
     }
   ]
 }

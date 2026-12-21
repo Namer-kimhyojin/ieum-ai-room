@@ -99,13 +99,15 @@ function ready(j) {
 function reportDoc(j) {
   if (j.final || !ready(j)) return null;
   const d = (j.deliverables || []).find((d) => d.report);
-  return d && ['requested', 'accepted', 'revision'].includes(d.status) && (!d.eta || d.eta * 1000 > Date.now()) ? d : null;
+  return d && d.role !== 'pickle' && ['requested', 'accepted', 'revision'].includes(d.status) && (!d.eta || d.eta * 1000 > Date.now()) ? d : null;
 }
 function flowAlert(j) {
   if (!j.flow?.active || j.final) return '';
   return j.flow.blocked ? '문제 발생' : j.flow.stalled ? '지연' : '';
 }
 function stage(j) {
+  if (reportTurn(j)) return '정리 차례';
+  if (reportOnly(j)) return '완료';
   if (canPost() && j.final) {
     if (j.lifecycle === 'awaiting_review') return '확인 대기';
     if (j.lifecycle === 'followup') return '수정 요청';
@@ -860,7 +862,7 @@ function planList() {
   if (DEMO || !list.length || !(isOwner() || role === 'pickle')) return '';
   return `<section class="plan-queue" aria-label="피클 배정 대기"><h2>피클 배정 대기 <small>${list.length}건</small></h2>
     ${list.map((p) => `<article class="plan-item"><div><b>${h(p.title)}</b>
-      <small>후보 ${p.roles.map((k) => names[k]).join('·')}${p.roles_locked ? ' (고정)' : ''} · ${p.workflow ? (p.workflow === 'sequential' ? '순차 (지정)' : '병렬 (지정)') : '진행 방식 피클 결정'}${p.order ? ' · 순서 ' + p.order.map((k) => names[k]).join(' → ') + ' (지정)' : p.workflow !== 'parallel' ? ' · 순서 피클 결정' : ''}</small>
+      <small>후보 ${p.roles.map((k) => names[k]).join('·')}${p.roles_locked ? ' (고정)' : ''}${p.report ? ' · 정리 ' + (p.report.role === 'agent' ? '자동 추천' : names[p.report.role]) + '(' + p.report.format + ')' : ''} · ${p.workflow ? (p.workflow === 'sequential' ? '순차 (지정)' : '병렬 (지정)') : '진행 방식 피클 결정'}${p.order ? ' · 순서 ' + p.order.map((k) => names[k]).join(' → ') + ' (지정)' : p.workflow !== 'parallel' ? ' · 순서 피클 결정' : ''}</small>
       ${p.directive ? `<p>요청 사항: ${h(p.directive)}</p>` : ''}</div>
       ${role === 'pickle' ? action('역할 배분해 등록', 'plan-assign', 'pickle', 'primary', 'data-plan="' + p.id + '"') : action('취소', 'plan-cancel', null, 'flat', 'data-plan="' + p.id + '"')}</article>`).join('')}
   </section>`;
@@ -1015,9 +1017,7 @@ function draw() {
           h(jobCue(j)) +
           '</div><div class="row"><span class="faces">' +
           Object.keys(j.results).map(avatar).join('') +
-          '</span><small>' +
-          statusLine(j) +
-          ' 제출</small></div></button>',
+          '</span>' + (reportOnly(j) ? '' : '<small>' + statusLine(j) + ' 제출</small>') + '</div></button>',
       )
       .join('') ||
     '<div class="empty">' +
@@ -1039,7 +1039,12 @@ function draw() {
           : '배정과 현재 차례를 확인하세요. 일반 업무는 목록에서 직접 엽니다.') +
         '</p></div>');
 }
+// 결과보고 문서를 만들 차례인 비서 화면.
+const reportTurn = (j) => !canPost() && j.brief?.action === 'report';
+const reportOnly = (j) => !canPost() && !Object.keys(j.results).length;
 function jobCue(j) {
+  if (reportTurn(j)) return '결과보고 문서를 정리할 차례';
+  if (reportOnly(j)) return '결과보고 문서 정리 완료';
   if (canPost() && reportDoc(j) && !j.flow?.blocked) return names[reportDoc(j).role] + '의 결과보고 문서 대기 · 이후 피클 최종 보고';
   if (j.flow?.active) {
     const active = j.flow.active;
@@ -1260,7 +1265,23 @@ function jobBrief(j) {
     ${b.request ? '<p class="plan-directive"><b>사용자 요청 사항 (가장 우선)</b><br>' + h(b.request) + '</p>' : ''}
     <p>${h(b.task)}</p>
     ${tasks.length ? '<dl>' + tasks.map((a) => '<dt>' + names[a.role] + (a.by === 'pickle' ? ' <small>피클 지시</small>' : '') + '</dt><dd>' + h(a.task) + '</dd>').join('') + '</dl>' : ''}
+    ${reportTurn(j) ? reportSources(j) : ''}
   </section>`;
+}
+// 정리할 자료(다른 담당의 결과)와 본문 제출.
+function reportSources(j) {
+  return Object.entries(j.brief.report_sources || {}).map(([k, text]) =>
+    `<details class="report-source" open><summary>${avatar(k)} ${names[k]} 결과</summary><div class="prose">${h(text)}</div></details>`).join('') +
+    (readOnlyMuse() ? '' : action('정리 본문 제출', 'reporttext', 'plus', 'primary'));
+}
+function reportTextDialog() {
+  const j = job(), d = (j?.deliverables || []).find((d) => d.report);
+  if (!d || !reportTurn(j)) throw Error('지금은 정리할 차례가 아닙니다. 새로고침하세요.');
+  dialog('정리 본문 제출', `<form id="report-text" data-id="${j.id}" data-deliverable="${d.id}">
+    <p>#${j.id} · ${h(j.title)}</p>
+    <label>정리 본문<textarea name="text" rows="14" required maxlength="60000" placeholder="# 결론&#10;- 확정된 내용&#10;&#10;## 남은 결정"></textarea></label>
+    <small>이음이 ${reportFormats[d.format] || d.format} 파일로 만듭니다. 제목 #, 목록 -, 표 |, 굵게 **를 쓸 수 있습니다.</small>
+    <div class="actions">${action('취소', 'close', null, 'light')}<button class="primary">제출</button></div></form>`);
 }
 function canRequestReport(j) {
   return !DEMO && isOwner() && j?.automatic === false && !j.flow && !j.final && !!j.report && ready(j);
@@ -1304,6 +1325,16 @@ function feedbackNote(j) {
 }
 function canReview(j) {
   return !DEMO && isOwner() && j?.final && j.lifecycle === 'awaiting_review' && !j.closed_at && !j.followup_id;
+}
+// 최종 정리 상태 한 줄. 예) 최종 정리 · 듀엣 · 웹 문서 (html · A4) · 제출됨
+function reportNote(j) {
+  const d = (j.deliverables || []).find((d) => d.report);
+  if (!d) return '';
+  const wait = !Object.values(j.results).every(Boolean);
+  const status = d.missed ? '정리 없이 보고' : ['submitted', 'confirmed'].includes(d.status) ? '문서 제출됨'
+    : d.role === 'pickle' ? (j.final ? '파일 준비 중' : '최종 보고 때 만듦') : wait ? '담당 결과가 모이면 요청' : d.status_label;
+  return '<p class="report-note"><b>최종 정리</b> ' + names[d.role] + ' · ' + (reportFormats[d.format] || d.format) + ' · ' + status +
+    (d.format === 'html' && d.file_id ? '<br><small>자료실에서 내려받아 열면 A4 종이 모양에서 바로 고치고 인쇄할 수 있습니다.</small>' : '') + '</p>';
 }
 function reviewStatus(j) {
   if (!canPost() || !j.final || !j.lifecycle) return '';
@@ -1384,13 +1415,14 @@ function details(j) {
             : due
               ? '아직 ' + due + '건의 결과를 기다리고 있습니다.'
               : reportDoc(j)
-                ? names[reportDoc(j).role] + '의 결과보고 문서를 기다리고 있습니다. 제출되면 피클이 그 문서를 붙여 최종 보고합니다(결과가 모두 모인 뒤 2시간이 지나면 문서 없이 보고 가능).'
+                ? names[reportDoc(j).role] + '의 정리 문서를 기다리고 있습니다. 제출되면 피클이 그 문서를 붙여 최종 보고합니다(결과가 모두 모인 뒤 2시간이 지나면 문서 없이 보고 가능).'
               : role === 'pickle'
                 ? '모든 결과가 도착했습니다. 원문과 취합본을 대조하고 최종 보고를 작성하세요.'
                 : j.report_requested
                   ? '취합을 요청했습니다. 피클의 최종 보고를 기다리고 있습니다.'
                   : '결과가 모두 도착했습니다. 피클이 내용을 확인한 뒤 최종 보고를 작성할 수 있습니다.') +
           '</p>') +
+      reportNote(j) +
       '</section>'
     : '';
   return (
@@ -1450,7 +1482,7 @@ function details(j) {
       </div>
       <small>파일을 공유하고 댓글로 참여자에게 의견을 요청하세요.</small></section>`) +
     flowInputs(j) +
-    '<div class="row count"><h3>' +
+    (!assigned.length ? '' : '<div class="row count"><h3>' +
     (canPost() ? '담당별 결과' : '내 결과') +
     '</h3><div class="meter"><progress aria-label="결과 제출 수" max="' +
     assigned.length +
@@ -1458,7 +1490,7 @@ function details(j) {
     n +
     '"></progress>' +
     statusLine(j) +
-    '</div></div>' +
+    '</div></div>') +
     cards +
     (j.report && canPost()
       ? '<details class="auto-report" ' +
@@ -2111,6 +2143,7 @@ if (agentView) {
 }
 function refreshAssignment(form = $('#new')) {
   if (!form || DEMO) return;
+  reportLine(form);
   const selected = [...form.querySelectorAll('[name="roles"]:checked')].map((el) => el.value);
   for (const el of form.querySelectorAll('[data-task-role]')) el.hidden = !selected.includes(el.dataset.taskRole);
   // '피클이 배정' 화면에는 순차 협업 선택이 없다.
@@ -2209,10 +2242,10 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
 function orderPick(value, roles) {
   return value ? value.split(',').filter((k) => roles.includes(k)) : null;
 }
-// 새 토론과 같은 고르기 단추. 예) jobChips('workflow', [['parallel','각자 검토'], ...], 'parallel')
+// 새 토론과 같은 고르기 단추. 셋째 값이 참이면 고를 수 없다. 예) jobChips('workflow', [['parallel','각자 검토'], ...], 'parallel')
 function jobChips(name, items, current) {
-  return `<div class="dt-group">${items.map(([value, text]) =>
-    `<label class="${name !== 'workflow' && ['', 'pickle'].includes(value) ? 'dt-auto-pick' : ''}"><input type="radio" name="${name}" value="${value}"${value === current ? ' checked' : ''}><span>${text}</span></label>`).join('')}</div>`;
+  return `<div class="dt-group">${items.map(([value, text, locked]) =>
+    `<label class="${['', 'agent'].includes(value) || (name === 'assign_mode' && value === 'pickle') ? 'dt-auto-pick' : ''}"><input type="radio" name="${name}" value="${value}"${value === current ? ' checked' : ''}${locked ? ' disabled' : ''}><span>${text}</span></label>`).join('')}</div>`;
 }
 function flowSetup() {
   return `<fieldset><legend>진행 방식</legend>
@@ -2227,6 +2260,28 @@ function flowSetup() {
       <p>등록하면 ‘다음 업무’에 포함됩니다. 해당 앱의 자동화 설정을 확인하거나 직접 요청하세요.</p>
     </div></fieldset>`;
 }
+// 정리 맡기기: 담당 결과를 모아 결과보고 문서를 만들 비서와 형식. 최종 보고는 언제나 피클이 한다.
+function reportSetup() {
+  const ready = state?.report_ready || [], off = state?.role_off || [];
+  const usable = (k) => ready.includes(k) && !off.includes(k);
+  const wanted = state?.report_maker || 'agent';
+  return `<fieldset id="report-setup"><legend>최종 정리</legend>
+    ${jobChips('report_role', [['agent', '자동 추천'], ['pickle', '피클이 직접'],
+      ...workers.filter((k) => !off.includes(k)).map((k) => [k, names[k] + (usable(k) ? '' : ' · 연결 안 됨'), !usable(k)])],
+    wanted === 'pickle' || usable(wanted) ? wanted : 'agent')}
+    ${jobChips('report_format', Object.entries(reportFormats), 'docx')}
+    <p class="dt-tip"><b id="report-line" aria-live="polite"></b></p>
+    <p class="dt-tip">담당 결과가 모두 모이면 고른 비서가 원문과 모든 결과를 비교해 문서로 정리합니다. 담당으로 배정하지 않은 비서도 됩니다. 어떤 모델로 쓸지는 그 비서의 앱에서 정합니다.</p></fieldset>`;
+}
+// 예) 담당 결과 → 듀엣 정리 (웹 문서) → 피클 최종 보고
+function reportLine(f) {
+  const line = f.querySelector?.('#report-line'), role = f.elements?.report_role?.value;
+  if (!line || !role) return;
+  line.textContent = '담당 결과 → ' + (role === 'pickle' ? '피클이 정리해 최종 보고' :
+    (role === 'agent' ? '배정한 비서 중 추천한 한 명이 정리' : names[role] + ' 정리') + ' → 피클 최종 보고') +
+    ' · ' + reportFormats[f.elements.report_format.value];
+}
+const reportPick = (get) => (get('report_role') ? { report: { role: get('report_role'), format: get('report_format') || 'docx' } } : {});
 function planOptions() {
   return `<fieldset><legend>진행 방식</legend>
     ${jobChips('plan_workflow', [['', '피클이 정함'], ['parallel', '동시에 · 각자 검토'], ['sequential', '차례대로 · 이어서']], '')}
@@ -2268,6 +2323,8 @@ function keepJobDraft(f = $('#new')) {
   const fields = [...f.elements].filter((el) => el.name && el.name !== 'assign_mode');
   if (!f.dataset.plan)
     jobDrafts.text = Object.fromEntries(fields.filter((el) => jobTextFields.includes(el.name)).map((el) => [el.name, el.value]));
+  const picked = fields.filter((el) => el.name.startsWith('report_') && el.checked);
+  if (picked.length) jobDrafts.report = picked.map(({ name, value }) => ({ name, value }));
   jobDrafts.forms = {
     ...jobDrafts.forms,
     [jobDraftKey(f)]: {
@@ -2285,6 +2342,10 @@ function restoreJobDraft(f = $('#new')) {
     if (!el) continue;
     if (choice) el.checked = checked;
     else el.value = value;
+  }
+  for (const { name, value } of jobDrafts.report || []) {
+    const el = all.find((x) => x.name === name && x.value === value && !x.disabled);
+    if (el) el.checked = true;
   }
   if (draft?.suggested) f.dataset.suggested = draft.suggested;
   if (!f.dataset.plan)
@@ -2349,6 +2410,7 @@ function jobPage() {
         ${jobChips('assign_mode', [['pickle', '피클이 배정'], ['owner', '직접 배정']], handoff ? 'pickle' : 'owner')}
         <p class="dt-tip">${handoff ? '기본값입니다. 요청 사항과 비서별 특성에 맞춰 피클이 담당·진행 방식·담당별 지시를 정합니다. 직접 고른 항목은 그대로 따릅니다.' : '내가 고른 담당에게 바로 등록합니다.'}</p></fieldset>` : ''}
       ${DEMO ? '' : handoff ? planOptions() : plan?.workflow ? planFlow : flowSetup()}
+      ${owner ? reportSetup() : plan?.report ? `<p class="plan-directive">최종 정리: ${plan.report.role === 'agent' ? '배정한 비서 중 자동 추천' : names[plan.report.role]} · ${reportFormats[plan.report.format]} (사용자 지정)</p>` : ''}
       ${DEMO ? '' : '<div class="dt-info file-note"><b>파일이 있나요?</b> 업무가 등록되면 그 업무의 ‘공동 자료실’에서 올리고 볼 담당을 고르세요.</div>'}
     </section>
     <div class="dt-stack"><section class="dt-card dt-stack">
@@ -2365,7 +2427,7 @@ function jobPage() {
       <div id="ordinary-note" class="dt-info">${DEMO
         ? '체험용 자료입니다. 실제 협업실에 등록되지 않습니다.'
         : handoff
-          ? '<b>맡기면 이렇게 진행됩니다</b><ol class="handoff-steps"><li>피클이 다음에 이음을 확인할 때 요청을 받습니다.</li><li>요청 사항을 먼저 반영해 담당·진행 방식·담당별 지시를 정하고 업무로 등록합니다.</li><li>담당에게 자동으로 요청합니다.</li></ol>'
+          ? '<b>맡기면 이렇게 진행됩니다</b><ol class="handoff-steps"><li>피클이 다음에 이음을 확인할 때 요청을 받습니다.</li><li>요청 사항을 먼저 반영해 담당·진행 방식·담당별 지시를 정하고 업무로 등록합니다.</li><li>담당에게 자동으로 요청합니다.</li><li>결과가 모두 모이면 ‘최종 정리’에서 고른 비서가 문서를 만들고, 피클이 최종 보고합니다.</li></ol>'
           : role === 'pickle'
             ? '선택한 담당이 원문을 각자 검토합니다. 비서별 권장 방식을 설정하거나 직접 요청하세요. 모두 제출하면 취합본이 만들어집니다.'
             : '<label class="dt-consent"><input type="checkbox" name="dispatch" value="yes" checked><b>미제출 담당에게 자동 요청</b></label><p>모두 제출하면 피클에게 취합을 요청합니다. 각 앱 연결과 실행 설정이 필요합니다. 체크를 끄면 직접 요청합니다.</p>'}</div>
@@ -2919,6 +2981,9 @@ async function click(btn) {
       $('#new').dataset.req = crypto.randomUUID?.() || String(Date.now());
       $('#new [name=title]').focus();
       break;
+    case 'reporttext':
+      reportTextDialog();
+      break;
     case 'new':
       showJobForm();
       break;
@@ -3078,6 +3143,7 @@ document.addEventListener('change', async (e) => {
     $('#new [name="assign_mode"]:checked')?.focus();
     return;
   }
+  if (form?.id === 'new' && ['report_role', 'report_format'].includes(e.target.name)) return reportLine(form);
   if (form?.id === 'new' && e.target.name === 'plan_workflow') {
     const field = form.querySelector('#plan-order-field');
     if (field) field.hidden = e.target.value === 'parallel';
@@ -3164,6 +3230,7 @@ document.addEventListener('submit', async (e) => {
         directive: get('directive') || undefined, roles, roles_locked: get('roles_locked') === 'yes',
         workflow, ...(workflow === 'sequential' ? { delay_minutes: 120 } : {}), dispatch: true,
         ...(workflow !== 'parallel' && get('plan_order') ? { order: orderPick(get('plan_order'), roles) } : {}),
+        ...reportPick(get),
       });
       if (!res) return;
       finishJobForm(f);
@@ -3196,7 +3263,7 @@ document.addEventListener('submit', async (e) => {
       const automatic = suggest && roles.length === recommended.length && roles.every((k) => recommended.includes(k));
       if (!roles.length || !get('source') || !get('title'))
         throw Error('제목과 원문을 입력하고 담당 비서를 선택하세요.');
-      const options = automatic ? { auto_assign: true } : {};
+      const options = { ...(automatic ? { auto_assign: true } : {}), ...(!DEMO && isOwner() ? reportPick(get) : {}) };
       if (!DEMO && get('workflow') === 'sequential') {
         const delay = Number(get('delay_minutes') || 120);
         if (!Number.isInteger(delay) || delay < 5 || delay > 10080)
@@ -3233,6 +3300,10 @@ document.addEventListener('submit', async (e) => {
       filter = '전체';
       term = '';
       mobileDetail = true;
+    } else if (f.id === 'report-text') {
+      const body = { id: Number(f.dataset.id), deliverable_id: Number(f.dataset.deliverable), text: get('text') };
+      if (!body.text) throw Error('정리 본문을 입력하세요.');
+      res = await agentCall('ieum_files', { op: 'submit', ...body });
     } else if (f.id === 'write') {
       if (!get('text')) throw Error('내용을 입력하세요.');
       const kind = f.dataset.kind;

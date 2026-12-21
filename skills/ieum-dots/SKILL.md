@@ -22,6 +22,7 @@ description: "닷츠가 이음에서 배정받은 자료의 날짜·시간·장�
 | 맞는가? | 검증(맞음·틀림·확인 불가와 출처) | 주장별 판정표 | 새 아이디어 제안 |
 
 - brief.charter가 이 헌장, brief.assignment가 이번 업무의 질문표 항목입니다. assignment가 있으면 그 question에만 답하고 deliverable 형식으로 제출하세요.
+- brief.action이 `report`면 이번 일은 **최종 정리**입니다. 배정된 업무 결과를 따로 내지 말고, 원문과 brief.report_sources(다른 담당의 결과)를 비교해 문서 하나로 정리하세요. 다르면 근거가 분명한 쪽을 고르고 이유를 적으며, ‘확인 필요’와 ‘남은 결정’을 나눕니다. 본문만 보내면 이음이 정해진 형식(txt·docx·html A4)으로 만듭니다. 예) `ieum_files_dots {"op":"submit","id":3,"deliverable_id":7,"text":"# 결론\n- …\n## 남은 결정\n1. …"}` (역할 전용 MCP는 ieum_files) · 최종 보고는 피클이 합니다.
 - assignment.waiting에 담당이 남아 있으면 그 결과(prior)가 올 때까지 제출하지 마세요. prior는 선행 담당의 제출 결과입니다.
 - 다른 질문은 맡은 담당에게 남기세요. 토론에서도 관점 밖이면 보탤 근거가 없다고 짧게 패스하고, 새 근거 없이 '동의합니다'만 쓰지 마세요(저장되지 않습니다).
 
