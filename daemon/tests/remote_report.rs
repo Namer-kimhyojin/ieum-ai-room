@@ -406,3 +406,22 @@ fn forbidden_report_does_not_stop_role() {
     assert!(st.roles.values().all(|s| s.stopped.is_none()));
     let _ = std::fs::remove_dir_all(&r.dir);
 }
+
+/// PC 창에서 연결 끊기: 끊을 역할 자신의 키로 알리고, 옛 협업실·통신 오류를 구분한다
+#[test]
+fn disconnect_tells_the_room_with_its_own_key() {
+    use ieum_connect::remote::push_disconnect;
+    let m = Mock::start();
+    m.set(200, r#"{"ok":true}"#);
+    assert_eq!(push_disconnect(&m.origin, DOTS_KEY, Role::Dots, "0123"), Ok(true));
+    let seen = m.seen();
+    assert_eq!(seen[0].path, "POST /api/v1/device/disconnect");
+    assert_eq!(seen[0].auth, format!("Bearer {DOTS_KEY}"));
+    assert_eq!(seen[0].body, serde_json::json!({"role": "dots", "device": "0123"}));
+    m.set(401, "{}");
+    assert_eq!(push_disconnect(&m.origin, DOTS_KEY, Role::Dots, "0123"), Ok(true), "이미 끊긴 키");
+    m.set(404, "{}");
+    assert_eq!(push_disconnect(&m.origin, DOTS_KEY, Role::Dots, "0123"), Ok(false), "옛 협업실");
+    m.set(503, "{}");
+    assert!(push_disconnect(&m.origin, DOTS_KEY, Role::Dots, "0123").is_err());
+}

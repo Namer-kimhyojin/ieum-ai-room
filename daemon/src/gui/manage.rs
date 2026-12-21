@@ -194,15 +194,58 @@ pub fn save_key(secrets: &dyn SecretStore, role: Role, mcp: bool, raw: &str) -> 
     Ok(format!("{} {}를 저장했습니다{warn}", role.label(), kind.label()))
 }
 
-/// 이 PC에서 역할 연결 끊기: 키(조회·MCP) 삭제, 설정에서 끔. 협업실의 연결 기록은 그대로
-pub fn forget(config_path: &Path, secrets: &dyn SecretStore, role: Role) -> Result<String, String> {
-    for kind in [KeyKind::Rest, KeyKind::Mcp] {
-        secrets.clear_kind(role, kind)?;
+/// 이 PC에 연결된 역할: 키가 있거나 설정에서 켜진 것
+pub fn connected(config_path: &Path, secrets: &dyn SecretStore) -> Vec<Role> {
+    let on = config::load_config(config_path).map(|c| c.enabled_roles()).unwrap_or_default();
+    let has = |r: Role, k: KeyKind| secrets.get_kind(r, k).ok().flatten().is_some();
+    Role::ALL.into_iter().filter(|r| on.contains(r) || has(*r, KeyKind::Rest) || has(*r, KeyKind::Mcp)).collect()
+}
+
+/// 이 PC에서 역할 연결 끊기: 키(조회·MCP) 삭제, 설정에서 끔, 협업실에도 알려 조회 키 폐기.
+/// 이 PC에서 먼저 끊으므로 협업실에 닿지 않아도 이 PC는 더 일하지 않는다.
+/// tell(역할, 조회 키): 협업실에 알리기 (Ok(true)만 반영된 것)
+pub fn forget(
+    config_path: &Path,
+    secrets: &dyn SecretStore,
+    state: &StateStore,
+    roles: &[Role],
+    tell: &dyn Fn(Role, &str) -> Result<bool, String>,
+) -> Result<String, String> {
+    if roles.is_empty() {
+        return Err("이 PC에 연결된 비서가 없습니다".into());
     }
+    let keys: Vec<(Role, Option<String>)> = roles.iter().map(|&r| (r, secrets.get(r).ok().flatten())).collect();
     if config_path.is_file() {
-        crate::remote::disable_roles_in_config(config_path, &[role])?;
+        crate::remote::disable_roles_in_config(config_path, roles)?;
     }
-    Ok(format!("{} 연결을 이 PC에서 끊었습니다 · 다시 쓰려면 '연결하기'", role.label()))
+    let mut left = None;
+    for &r in roles {
+        for kind in [KeyKind::Rest, KeyKind::Mcp] {
+            if let Err(e) = secrets.clear_kind(r, kind) {
+                left = Some(format!("{} {}를 지우지 못했습니다 · {e}", r.label(), kind.label()));
+            }
+        }
+        state.clear_notice_for(r);
+        state.update(r, |s| {
+            s.stopped = None;
+            s.last_error = None;
+            s.hold = None;
+        });
+    }
+    let missed: Vec<&str> = keys
+        .iter()
+        .filter(|(r, k)| k.as_deref().is_some_and(|k| !matches!(tell(*r, k), Ok(true))))
+        .map(|(r, _)| r.label())
+        .collect();
+    if let Some(e) = left {
+        return Err(e);
+    }
+    let names = roles.iter().map(|r| r.label()).collect::<Vec<_>>().join("·");
+    Ok(if missed.is_empty() {
+        format!("{names} 연결을 끊었습니다 · 협업실에도 반영")
+    } else {
+        format!("{names} 연결을 이 PC에서 끊었습니다 · 협업실 '보안'에서도 끊어 주세요 ({})", missed.join("·"))
+    })
 }
 
 /// 실행 도구에 할 일
@@ -353,15 +396,43 @@ mod tests {
     #[test]
     fn forget_removes_both_keys_and_turns_the_role_off() {
         let p = config_file("forget", CFG);
+        let st = StateStore::load(p.with_file_name("state-forget.json"));
         let store = MemoryStore::new();
         store.set(Role::Dots, "a").unwrap();
         store.set_kind(Role::Dots, KeyKind::Mcp, "b").unwrap();
         store.set(Role::Duet, "c").unwrap();
-        forget(&p, &store, Role::Dots).unwrap();
+        st.set_notice("협업실에서 연결을 해제했습니다", &[Role::Dots]);
+        let told = std::cell::RefCell::new(Vec::new());
+        let tell = |r: Role, k: &str| {
+            // 협업실에 알릴 때 이 PC에서는 이미 끊겨 있다
+            assert!(store.get(r).unwrap().is_none());
+            told.borrow_mut().push((r, k.to_string()));
+            Ok(true)
+        };
+        let said = forget(&p, &store, &st, &[Role::Dots], &tell).unwrap();
+        assert!(said.contains("닷츠") && said.contains("협업실에도 반영"), "{said}");
+        assert_eq!(*told.borrow(), [(Role::Dots, "a".to_string())]);
         assert!(store.get(Role::Dots).unwrap().is_none() && store.get_kind(Role::Dots, KeyKind::Mcp).unwrap().is_none());
         assert!(store.get(Role::Duet).unwrap().is_some(), "다른 비서 키는 그대로");
         assert!(config::load_config(&p).unwrap().enabled_roles().is_empty());
+        assert!(st.snapshot().notice.is_none(), "끊은 비서의 지난 알림은 지움");
         assert!(!check_role("https://x.dev", &store, Role::Dots).0, "키가 없으면 요청하지 않음");
+    }
+
+    #[test]
+    fn forget_all_covers_every_connected_role_even_offline() {
+        let p = config_file("forget-all", CFG);
+        let st = StateStore::load(p.with_file_name("state-forget-all.json"));
+        let store = MemoryStore::new();
+        store.set(Role::Duet, "c").unwrap();
+        store.set_kind(Role::Grok, KeyKind::Mcp, "d").unwrap();
+        // 닷츠: 키 없이 켜져 있음 · 듀엣: 꺼져 있지만 키 있음 · 그록: MCP 키만
+        let all = connected(&p, &store);
+        assert_eq!(all, [Role::Duet, Role::Dots, Role::Grok]);
+        let said = forget(&p, &store, &st, &all, &|_, _| Err("네트워크 오류".into())).unwrap();
+        assert!(said.contains("협업실 '보안'에서도 끊어 주세요 (듀엣)"), "조회 키가 있던 비서만 안내: {said}");
+        assert!(connected(&p, &store).is_empty());
+        assert!(forget(&p, &store, &st, &[], &|_, _| Ok(true)).is_err());
     }
 
     #[test]

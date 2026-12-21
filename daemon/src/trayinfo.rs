@@ -100,6 +100,8 @@ pub fn look_and_tip(snap: &Snapshot) -> (Look, String) {
     } else if !snap.busy.is_empty() {
         let names: Vec<String> = snap.busy.iter().map(|r| r.label().to_string()).collect();
         (Look::Busy, format!("이음 연결 · 작업 처리 중 ({})", names.join(", ")))
+    } else if snap.roles.is_empty() && snap.state.notice.is_none() {
+        (Look::Paused, "이음 연결 · 연결한 비서 없음".to_string())
     } else if let Some(n) = snap.state.notice_line() {
         (Look::Ok, format!("이음 연결 · {n}"))
     } else {

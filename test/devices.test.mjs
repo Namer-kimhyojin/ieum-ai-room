@@ -209,6 +209,42 @@ test('연결 해제 · 본인 재확인 필요, PC가 ack 하면 그 역할 조�
   assert.equal((await f.send('/api/v1/pickle/check', { headers: { Authorization: 'Bearer ' + fresh } })).status, 200);
 });
 
+test('PC 창에서 연결 끊기 · 보낸 조회 키만 폐기하고 PC 목록에서도 바로 빠진다', async (t) => {
+  const f = setup(t);
+  const dots = await f.issue('dots');
+  const duet = await f.issue('duet');
+  const device = hex(16);
+  await f.reportOk(dots, pc(device, { status: { dots: { state: 'ok', text: '조회 중' }, duet: { state: 'rest', text: '쉼' } } }));
+  const leave = (key, data, method) =>
+    f.send('/api/v1/device/disconnect', { data, method, headers: key ? { Authorization: 'Bearer ' + key } : {} });
+  const alive = async (role, key) => (await f.send(`/api/v1/${role}/check`, { headers: { Authorization: 'Bearer ' + key } })).status;
+  assert.equal((await leave(null, { device, role: 'dots' })).status, 401);
+  assert.equal((await leave(dots, undefined, 'GET')).status, 405);
+  assert.equal((await leave(dots, { device, role: 'duet' })).status, 400, '다른 역할은 끊지 못함');
+  assert.equal((await leave(dots, { device: 'nope', role: 'dots' })).status, 400);
+  assert.equal(await alive('dots', dots), 200);
+
+  assert.equal((await leave(dots, { device, role: 'dots' })).status, 200);
+  assert.equal(await alive('dots', dots), 401, '닷츠 키 폐기');
+  assert.equal(await alive('duet', duet), 200, '듀엣 키는 그대로');
+  let row = (await f.api('devices', {})).devices[0];
+  assert.deepEqual([row.roles, Object.keys(row.cli), Object.keys(row.status)], [['duet'], ['duet'], ['duet']]);
+  assert.equal(f.count('ieum_security_log', "event='device_revoke'"), 1);
+  assert.equal((await leave(dots, { device, role: 'dots' })).status, 401, '이미 끊긴 키');
+
+  // 다른 소유자의 키로는 내 PC 기록을 바꾸지 못한다
+  const foreign = 'irp_' + hex(20);
+  f.sql.prepare('INSERT INTO ieum_rest_poll(owner,role,digest,revision,issued_at) VALUES(?,?,?,?,?)').run('other', 'duet', sha(foreign), hex(20), now());
+  assert.equal((await leave(foreign, { device, role: 'duet' })).status, 200);
+  assert.deepEqual((await f.api('devices', {})).devices[0].roles, ['duet']);
+  assert.equal(await alive('duet', duet), 200);
+
+  // 마지막 비서까지 끊으면 PC는 목록에 남고 맡은 비서만 없다
+  assert.equal((await leave(duet, { device, role: 'duet' })).status, 200);
+  row = (await f.api('devices', {})).devices[0];
+  assert.deepEqual([row.roles, row.host], [[], 'OFFICE-PC']);
+});
+
 test('연결 해제 · 같은 역할을 다른 PC에 다시 연결했으면 그 PC의 새 키는 지우지 않는다', async (t) => {
   const f = setup(t);
   const dotsA = await f.issue('dots');

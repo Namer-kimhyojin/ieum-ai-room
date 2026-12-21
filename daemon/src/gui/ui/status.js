@@ -2,10 +2,28 @@
 (function () {
   const WORD = { ok: '조회 중', busy: '작업 중', off: '꺼짐', error: '오류', hold: '대기', paused: '일시 중지', rest: '쉼', none: '안 씀' };
   const RUNNER = { app: '앱 예약', server: '서버 자동 실행', pc: '이 PC' };
-  let paused = false, tab = 'roles', logTimer = null, lastLogs = '';
+  let linked = [], paused = false, tab = 'roles', logTimer = null, lastLogs = '';
 
   function badge(state) {
     return el('span', 'badge ' + state, WORD[state] || state);
+  }
+
+  // 연결 끊기: 비서 하나(role) 또는 이 PC 전체(role 없음)
+  function askForget(role, names, resting) {
+    const who = names.join('·');
+    askSure({
+      title: role ? `${who} 연결을 끊을까요?` : '이 PC의 연결을 모두 끊을까요?',
+      notes: [
+        `이 PC에 저장된 ${who} 키를 지우고 협업실에도 반영합니다.`,
+        resting ? '앱 예약·서버 자동 실행 설정은 그대로입니다. 단, 같은 조회 키를 앱에도 넣었다면 그 앱도 끊깁니다.' : '이 PC가 맡던 비서는 협업실에서 다른 실행 방식을 고를 때까지 새 업무를 확인하지 않습니다.',
+        '업무·토론·파일은 그대로 남습니다. 다시 쓰려면 ‘연결하기’로 승인을 받습니다.',
+      ],
+      yes: role ? '연결 끊기' : '모두 끊기',
+      onYes: () => {
+        said(who + ' 연결을 끊는 중…');
+        send(role ? { cmd: 'forget', role } : { cmd: 'forget_all' });
+      },
+    });
   }
 
   function card(r) {
@@ -52,6 +70,10 @@
     }
     const fb = fixButton(r.fix, setup);
     const act = el('div', 'act');
+    const cut = el('button', 'small quiet', '연결 끊기');
+    cut.setAttribute('aria-label', r.label + ' 연결 끊기');
+    cut.addEventListener('click', () => askForget(r.role, [r.label], r.state === 'rest'));
+    act.append(cut);
     if (fb) act.append(fb);
     if (!fb || r.fix.fix === 'open_room') act.append(setupButton('다시 설정'));
     li.append(act);
@@ -75,7 +97,17 @@
     // 쓰는 비서를 먼저, 안 쓰는 비서는 뒤로
     const back = (r) => ({ rest: 1, none: 2 }[r.state] || 0);
     const rows = [...v.rows].sort((a, b) => back(a) - back(b));
+    // 2초마다 다시 그리므로 초점을 같은 버튼으로 되돌린다
+    const at = document.activeElement, li = at && at.closest('#cards > li');
+    const spot = li && [li.dataset.role, [...li.querySelectorAll('button')].indexOf(at)];
     list.replaceChildren(...rows.map(card));
+    if (spot) {
+      const b = list.querySelector(`[data-role="${spot[0]}"]`)?.querySelectorAll('button')[spot[1]];
+      if (b) b.focus({ preventScroll: true });
+    }
+    linked = rows.filter((r) => r.state !== 'none');
+    $('#cut-all').classList.toggle('hidden', !linked.length);
+    $('#cut-all-text').textContent = `이 PC에 연결된 비서 ${linked.length}명`;
   });
 
   ieum.on('busy', (d) => { $('#foot').textContent = (d && d.text) || ''; });
@@ -196,7 +228,7 @@
       );
       const who = el('p', 'muted wide', r.runner && r.runner !== 'pc'
         ? `지금은 ${RUNNER[r.runner]}이 맡아 이 PC는 쉽니다. `
-        : '확인 간격는 협업실과 같은 값입니다. 여기서 바꾸면 협업실에도 바뀝니다. ');
+        : '확인 간격은 협업실과 같은 값입니다. 여기서 바꾸면 협업실에도 바뀝니다. ');
       who.append(button('협업실에서 실행 방식 바꾸기', () => send({ cmd: 'open_room' }), 'link'));
       f.append(who);
       const save = el('button', 'primary small', '저장');
@@ -217,14 +249,7 @@
       onSave: (key, kind) => send({ cmd: 'set_key', role: r.role, mcp: kind === 'mcp', key }),
     })));
     if (r.key || r.mcp) {
-      // 두 번 눌러야 지움
-      const off = button('이 PC 연결 끊기', () => {
-        if (off.dataset.sure) return send({ cmd: 'forget', role: r.role });
-        off.dataset.sure = '1';
-        off.textContent = '키를 지웁니다 · 한 번 더 누르세요';
-        setTimeout(() => { delete off.dataset.sure; off.textContent = '이 PC 연결 끊기'; }, 5000);
-      }, 'small danger');
-      acts.append(off);
+      acts.append(button('연결 끊기', () => askForget(r.role, [r.label], !r.enabled || (r.runner && r.runner !== 'pc')), 'small danger'));
     }
     d.append(acts);
     const c = checks[r.role];
@@ -292,6 +317,7 @@
     send({ cmd: 'update' });
     setTimeout(() => { $('#update-go').disabled = false; }, 15000);
   });
+  $('#cut-all-go').addEventListener('click', () => askForget(null, linked.map((r) => r.label), linked.every((r) => r.state === 'rest')));
   $('#pause').addEventListener('click', () => send({ cmd: paused ? 'resume' : 'pause' }));
   $('#logs').addEventListener('click', () => send({ cmd: 'open_logs' }));
   $('#room').addEventListener('click', () => send({ cmd: 'open_room' }));

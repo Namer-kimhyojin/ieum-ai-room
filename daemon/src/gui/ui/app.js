@@ -77,6 +77,25 @@
     d.showModal();
     input.focus();
   };
+  // 확인 창: 되돌릴 수 없는 일 앞에. 처음 초점은 '취소'에 둔다
+  window.askSure = ({ title, notes, yes, onYes }) => {
+    const d = el('dialog', 'ask');
+    const h = el('h2', null, title);
+    h.id = 'ask-title';
+    d.setAttribute('aria-labelledby', h.id);
+    const list = el('ul', 'notes');
+    for (const n of notes) list.append(el('li', null, n));
+    const row = el('div', 'side end');
+    const no = el('button', null, '취소'), go = el('button', 'stop', yes);
+    no.addEventListener('click', () => d.close());
+    go.addEventListener('click', () => { d.close(); onYes(); });
+    row.append(no, go);
+    d.addEventListener('close', () => d.remove());
+    d.append(h, list, row);
+    document.body.append(d);
+    d.showModal();
+    no.focus();
+  };
   // 진행 기록 (최근 300줄, 맨 아래로 따라감)
   window.addLog = (box, line) => {
     box.append(el('div', null, line));

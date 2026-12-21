@@ -15,7 +15,7 @@ use crate::state::State;
 use crate::lock::{self, InstanceLock};
 use crate::logger::{Logger, DEFAULT_MAX_BYTES, LOG_FILE};
 use crate::secrets::KeyringStore;
-use crate::{clis::Cli, install, merge, schedule};
+use crate::{clis::Cli, install, merge, remote, schedule};
 use crate::service::Service;
 use crate::state::{StateStore, STATE_FILE};
 use crate::trayinfo::{self, Look, Snapshot};
@@ -137,6 +137,12 @@ impl App {
                     return;
                 }
             }
+        }
+        // 비서를 모두 끊은 상태는 오류가 아니다 (협업실이 끊었으면 아래에서 그 알림을 보인다)
+        if cfg.enabled_roles().is_empty() && self.state.snapshot().notice.is_none() {
+            self.cfg = Some(cfg);
+            self.error = None;
+            return;
         }
         match Service::start(
             &cfg,
@@ -503,7 +509,7 @@ fn manage_cmd(win: isize, cmd: UiCommand) {
     // 설정·키가 바뀌면 작업자를 다시 시작하므로, 에이전트가 일하는 중에는 바꾸지 않는다
     let changes = matches!(
         cmd,
-        UiCommand::SaveRole { .. } | UiCommand::Forget { .. } | UiCommand::SetKey { .. } | UiCommand::Upgrade { .. } | UiCommand::Install { .. }
+        UiCommand::SaveRole { .. } | UiCommand::Forget { .. } | UiCommand::ForgetAll | UiCommand::SetKey { .. } | UiCommand::Upgrade { .. } | UiCommand::Install { .. }
     );
     if working && changes {
         return say(false, "에이전트가 작업을 처리하는 중입니다 · 끝난 뒤 다시 누르세요");
@@ -521,6 +527,27 @@ fn manage_cmd(win: isize, cmd: UiCommand) {
             let ok = r.is_ok();
             let text = r.unwrap_or_else(|e| e);
             gwin::post_from_thread(win, "tool_end", &serde_json::json!({ "ok": ok, "text": text }));
+        });
+    };
+    // 연결 끊기 (None = 이 PC의 비서 모두). 협업실에 알리는 동안 창이 멈추지 않게 뒤 스레드에서
+    let forget = |role: Option<Role>| {
+        let (path, state, settings) = (path.clone(), state.clone(), settings.clone());
+        let origin = cfg.as_ref().map(|c| c.origin.clone());
+        let logger = with_app(|a| a.logger.clone());
+        std::thread::spawn(move || {
+            let roles = role.map(|r| vec![r]).unwrap_or_else(|| manage::connected(&path, &KeyringStore));
+            let device = remote::device_id(path.parent().unwrap_or(Path::new(".")));
+            let r = manage::forget(&path, &KeyringStore, &state, &roles, &|r, key| match &origin {
+                Some(o) => remote::push_disconnect(o, key, r, &device),
+                None => Ok(false),
+            });
+            config::signal_reload(&path);
+            let text = r.as_ref().unwrap_or_else(|e| e);
+            if let Some(l) = logger {
+                l.log("tray", text);
+            }
+            say(r.is_ok(), text);
+            settings();
         });
     };
     // 결과 안내 → 새 설정 값 → (바뀌었으면) 다시 읽기
@@ -582,9 +609,10 @@ fn manage_cmd(win: isize, cmd: UiCommand) {
         }
         UiCommand::Forget { role } => {
             if let Ok(r) = Role::parse(&role) {
-                finish(manage::forget(&path, &KeyringStore, r));
+                forget(Some(r));
             }
         }
+        UiCommand::ForgetAll => forget(None),
         UiCommand::SetKey { role, mcp, key } => {
             if let Ok(r) = Role::parse(&role) {
                 finish(manage::save_key(&KeyringStore, r, mcp, &key.0));

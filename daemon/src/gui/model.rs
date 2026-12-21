@@ -212,10 +212,12 @@ pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
     let on = rows.iter().filter(|r| matches!(r.state, "ok" | "busy")).count();
     StatusView {
         // 분모는 이 PC에서 쓰는 비서 수 (예: 듀엣·제미나이만 쓰면 '조회 중 2/2')
-        title: match rows.iter().filter(|r| !matches!(r.state, "none" | "rest")).count() {
+        title: if rows.iter().all(|r| r.state == "none") {
+            "이 PC에 연결한 비서 없음".to_string()
+        } else { match rows.iter().filter(|r| !matches!(r.state, "none" | "rest")).count() {
             0 => "이 PC가 맡은 비서 없음".to_string(),
             used => format!("조회 중 {on}/{used}"),
-        },
+        } },
         look: look_name(look),
         rows,
         // 트레이 메뉴와 같은 기준: 협업실 일시 중지도 '다시 시작'으로 풀 수 있게

@@ -2,6 +2,7 @@
 // - POST /api/v1/device/report (Bearer: 그 소유자의 REST 조회 키 irp_…, 아무 역할)
 //   본문 {device,host,version,roles,cli,status?,paused,runs[≤20],acked[]} → {commands:[{id,type,roles?}],runners:{역할:{runner,interval}}}
 //   status: {역할:{state,text}} · PC 창에 보이는 상태 그대로(state는 deviceStates)
+// - POST /api/v1/device/disconnect (Bearer: 끊을 역할 자신의 조회 키) {device,role} → 그 키만 폐기 (PC 창의 '연결 끊기')
 // - 소유자 API: devices · devicecommand {device,type,roles?} · devicedelete {device}
 // PC는 404/405를 '원격 관리 미지원'으로, 401을 '이 역할 키 거부'로 본다. 그 밖의 오류에 두 코드를 쓰지 않는다.
 // 명령은 멈춤·재개·지금 확인·연결 해제뿐이고 PC에서 임의 명령을 실행하는 통로는 없다.
@@ -186,6 +187,35 @@ async function deviceReport(db, req) {
       return roles ? { id: c.id, type: c.type, roles } : { id: c.id, type: c.type };
     }),
   });
+}
+// PC 창에서 연결 끊기. 보낸 조회 키 하나만 폐기한다: 같은 역할의 다른 키, MCP 키, 앱 연결, 실행 방식은 그대로.
+async function deviceLeave(db, req) {
+  if (req.method !== 'POST') return json({ error: 'POST only' }, 405, { Allow: 'POST' });
+  const token = /^Bearer (irp_[a-f0-9]{40})$/.exec(req.headers.get('authorization') || '')?.[1];
+  const digest = token && (await hash(token));
+  const actor = digest && (await first(db, 'SELECT owner,role,revision FROM ieum_rest_poll WHERE digest=?', digest));
+  if (!actor) return json({ error: '이미 끊긴 연결입니다.' }, 401, { 'WWW-Authenticate': 'Bearer realm="ieum-rest"' });
+  ensure(Number(req.headers.get('content-length') || 0) <= 1024, 413);
+  const input = await req.json().catch(() => null);
+  ensure(input && typeof input === 'object' && Object.keys(input).length === 2 && input.role === actor.role &&
+    typeof input.device === 'string' && deviceIdPattern.test(input.device), 400, '요청 형식을 확인하세요.');
+  const { owner, role } = actor;
+  const row = await first(db, 'SELECT host,roles,cli,status,keys FROM ieum_connect_device WHERE owner=? AND device=?', owner, input.device);
+  const writes = [q(db, 'DELETE FROM ieum_rest_poll WHERE digest=? AND owner=?', digest, owner)];
+  if (row) {
+    // 다음 보고를 기다리지 않고 협업실 PC 목록에서도 바로 뺀다 (마지막 비서면 더 보고하지 않는다)
+    const without = (text) => {
+      const v = deviceJson(text, null);
+      if (v && typeof v === 'object') delete v[role];
+      return v && JSON.stringify(v);
+    };
+    writes.push(q(db, 'UPDATE ieum_connect_device SET roles=?,cli=?,status=?,keys=?,last_seen=? WHERE owner=? AND device=?',
+      JSON.stringify(deviceRolesOf(deviceJson(row.roles, [])).filter((r) => r !== role)),
+      without(row.cli) || '{}', without(row.status), without(row.keys) || '{}', stamp(), owner, input.device));
+  }
+  await db.batch(writes);
+  await securityLog(db, owner, 'device_revoke', req, { roles: [role], host: row?.host });
+  return json({ ok: true, role });
 }
 function deviceView(row, runs, pending) {
   return {

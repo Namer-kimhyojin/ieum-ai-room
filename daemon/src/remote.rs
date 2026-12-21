@@ -376,6 +376,24 @@ pub fn push_interval(origin: &str, key: &str, role: Role, seconds: u64) -> Resul
     }
 }
 
+/// 협업실에 연결 끊기를 알려 이 조회 키를 폐기한다. Ok(false): 이 기능이 없는 옛 협업실
+pub fn push_disconnect(origin: &str, key: &str, role: Role, device: &str) -> Result<bool, String> {
+    let agent = ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(10)).user_agent(crate::USER_AGENT).build();
+    let r = agent
+        .post(&format!("{}/api/v1/device/disconnect", origin.trim_end_matches('/')))
+        .set("Authorization", &format!("Bearer {key}"))
+        .set("Content-Type", "application/json")
+        .send_string(&json!({ "role": role.as_str(), "device": device }).to_string());
+    match r {
+        // 401: 협업실에서 이미 끊긴 키
+        Ok(r) if r.status() == 200 => Ok(true),
+        Err(ureq::Error::Status(401, _)) => Ok(true),
+        Err(ureq::Error::Status(404 | 405, _)) => Ok(false),
+        Ok(r) | Err(ureq::Error::Status(_, r)) => Err(format!("HTTP {}", r.status())),
+        Err(ureq::Error::Transport(t)) => Err(format!("네트워크 오류: {}", t.kind())),
+    }
+}
+
 /// 설정 파일에서 역할들의 enabled를 false로 (주석·다른 값 유지)
 pub fn disable_roles_in_config(config_path: &Path, roles: &[Role]) -> Result<bool, String> {
     let text = std::fs::read_to_string(config_path).map_err(|e| format!("설정 읽기 실패: {e}"))?;

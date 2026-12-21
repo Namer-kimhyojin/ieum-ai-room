@@ -59,6 +59,8 @@ pub enum UiCommand {
     },
     CheckRole { role: String },
     Forget { role: String },
+    /// 이 PC에 연결된 비서를 모두 끊기
+    ForgetAll,
     SetKey { role: String, mcp: bool, key: Secret },
     /// 로그온 자동 실행 켜기·끄기
     Autostart { on: bool },
@@ -155,6 +157,7 @@ mod tests {
         );
         let k = parse_command(r#"{"cmd":"gemini_key","key":"SECRETVALUE"}"#).unwrap();
         assert!(!format!("{k:?}").contains("SECRETVALUE"), "키는 디버그 출력에도 나오지 않음");
+        assert_eq!(parse_command(r#"{"cmd":"forget_all"}"#).unwrap(), UiCommand::ForgetAll);
         assert_eq!(parse_command(r#"{"cmd":"console"}"#).unwrap(), UiCommand::Console);
         assert_eq!(parse_command(r#"{"cmd":"login","cli":"claude"}"#).unwrap(), UiCommand::Login { cli: "claude".into() });
     }

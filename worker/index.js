@@ -1407,6 +1407,7 @@ async function ieumRequest(req,env) {
       // PC connector status report and room commands (worker/devices.js). Bearer: a REST poll key.
       if (path === '/api/v1/device/report') return await deviceReport(env.DB, req);
       if (path === '/api/v1/device/interval') return await runnerDeviceInterval(env.DB, req);
+      if (path === '/api/v1/device/disconnect') return await deviceLeave(env.DB, req);
       // 결과물 파일 직접 올리기(바이너리 본문). 역할 MCP 키 또는 같은 출처의 소유자 로그인(worker/deliverables.js).
       if (path === CAPABILITIES.upload.direct_path) return await deliverableUpload(env, req, u);
       const pairing = path.match(/^\/api\/v1\/pair\/(start|poll)$/);
