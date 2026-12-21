@@ -2,7 +2,7 @@
 
 **AI 여섯이 나눠 하고, 보고는 한 장으로.** 피클에게 업무를 한 번 맡기면 Claude, ChatGPT 같은 AI가 나눠서 하고 피클이 모아 보고합니다.
 
-**[그림으로 보는 설명서](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.22.0** · [설치 스킬 받기](downloads/ieum-install.zip)
+**[그림으로 보는 설명서](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.23.0** · [설치 스킬 받기](downloads/ieum-install.zip)
 
 ```mermaid
 flowchart LR
@@ -56,12 +56,11 @@ ChatGPT 사용자는 같은 스킬로 [ChatGPT에 설치](https://namer-kimhyoji
 - 여섯을 모두 연결하지 않아도 됩니다. PC를 켜 두지 않아도 됩니다
 - 업무와 파일은 내 계정에 저장됩니다. 업무를 맡은 AI 앱은 그 내용을 읽으니 개인정보는 넣지 마세요
 
-## 1.22.0에서 바뀐 점
+## 1.23.0에서 바뀐 점
 
-- **한마디로 업데이트**: “이음 업데이트해 줘”라고 하면 바뀌는 내용을 보여 주고, 동의하면 새 버전으로 바꿉니다
-- **새 버전 알림**: 새 버전이 나오면 협업실 맨 위에서 알려 줍니다
-- **ChatGPT 연결 줄이기**(ChatGPT Sites 설치): 설치한 AI가 연결을 먼저 시험하고 예약까지 제안합니다. 화면을 열어 두면 플러그인 없이도 씁니다
+- **휴대폰 QR 로그인**: PC에 지문이나 PIN이 없어도, 화면에 뜬 QR을 휴대폰으로 찍어 등록하고 로그인합니다
+- **휴대폰으로 본인 확인**: 연결 승인처럼 중요한 작업의 확인도 휴대폰으로 할 수 있습니다
 
-실제 ChatGPT 계정에서는 아직 시험하지 않았습니다.
+QR을 쓰려면 PC와 휴대폰 모두 블루투스와 인터넷이 켜져 있어야 합니다. ChatGPT Sites는 ChatGPT 계정으로 로그인하므로 해당하지 않습니다.
 
 이전 버전 기록은 [CHANGELOG.md](CHANGELOG.md)에 있습니다.

@@ -351,7 +351,7 @@ async function passkeyEndpoint(req, env, url) {
     });
   }
   if (path === '/auth/register/verify') {
-    ensure(data.reset === undefined || typeof data.reset === 'boolean', 400, '형식을 확인하세요.');
+    for (const k of ['reset', 'phone']) ensure(data[k] === undefined || typeof data[k] === 'boolean', 400, '형식을 확인하세요.');
     const ch = await takeChallenge(db, data.id, 'register');
     const code = await checkSetupCode(env, data.code);
     ensure(ch.code === code, 403, '설정 코드를 확인하세요.');
@@ -374,7 +374,8 @@ async function passkeyEndpoint(req, env, url) {
       code,
     );
     ensure(used, 403, '이미 사용한 설정 코드입니다. 새 코드를 발급하세요.');
-    const label = uaLabel(req.headers.get('user-agent'));
+    // PC 화면의 QR로 등록했으면 패스키는 휴대폰에 있다.
+    const label = data.phone ? '휴대폰 (QR로 등록)' : uaLabel(req.headers.get('user-agent'));
     await run(
       db,
       'INSERT INTO ieum_passkey(id,jwk,alg,sign_count,created,label) VALUES(?,?,?,?,?,?)',

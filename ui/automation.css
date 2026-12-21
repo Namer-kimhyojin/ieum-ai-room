@@ -925,6 +925,7 @@ button.ac-item {
 .oauth-screen .oauth-note { font-size:.9rem; color:var(--muted, #6b7080); }
 .oauth-stepup { display:grid; gap:8px; margin-top:18px; padding:14px 16px; border-radius:12px; background:#f3f4ff; }
 .oauth-screen .oauth-stepup p { margin:0; }
+.oauth-stepup #stepup-phone { width:100%; }
 .oauth-stepup-msg { min-height:1.4em; color:#9b1c1c; font-size:.9rem; }
 .oauth-screen button:disabled { opacity:.55; cursor:not-allowed; }
 

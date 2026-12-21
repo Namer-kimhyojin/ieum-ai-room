@@ -1,0 +1,124 @@
+// 휴대폰 QR: 브라우저의 표준 패스키 창을 휴대폰(QR)부터 열도록 부탁하는지 확인한다.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import worker from '../dist/server/index.js';
+
+const site = 'https://ieum.example.invalid';
+const wait = () => new Promise((r) => setTimeout(r, 5));
+const buf = new Uint8Array([1, 2, 3]).buffer;
+const page = async (path) => (await worker.fetch(new Request(site + path), { IEUM_AUTH: 'passkey' })).text();
+
+// 로그인·승인 화면 스크립트를 실제로 돌리는 작은 브라우저 흉내.
+function browser({ mobile = false, registered = true, fail, transports = ['hybrid', 'internal'] } = {}) {
+  const asked = [], sent = [], nodes = {};
+  const node = (id) => (nodes[id] ??= {
+    id, hidden: true, disabled: false, value: '', checked: false, textContent: '', className: '', dataset: {}, on: {},
+    addEventListener(k, f) { this.on[k] = f; }, focus() {}, querySelector: (s) => (s.includes('approve') ? node('approve') : null),
+  });
+  const answer = (publicKey, more) => {
+    asked.push(publicKey);
+    if (fail) throw Object.assign(Error('browser text'), { name: fail });
+    return { id: 'AQID', authenticatorAttachment: 'cross-platform', response: { clientDataJSON: buf, ...more } };
+  };
+  const ctx = vm.createContext({
+    URLSearchParams, Uint8Array, atob, btoa, String, Object, Error, confirm: () => true, PublicKeyCredential: class {},
+    location: { search: '', replace: (to) => sent.push(['go', to]) },
+    document: { getElementById: node, querySelector: (s) => node(s.replace(/^#/, '')), querySelectorAll: () => [] },
+    navigator: {
+      userAgentData: { mobile },
+      userAgent: '',
+      credentials: {
+        get: async ({ publicKey }) => answer(publicKey, { authenticatorData: buf, signature: buf }),
+        create: async ({ publicKey }) => answer(publicKey, { attestationObject: buf, getTransports: () => transports }),
+      },
+    },
+    fetch: async (path, init) => {
+      const body = JSON.parse(init.body);
+      sent.push([path, body]);
+      const publicKey = { challenge: 'AQID', user: { id: 'AQID' }, authenticatorSelection: { userVerification: 'required' }, allowCredentials: [{ type: 'public-key', id: 'AQID' }], excludeCredentials: [] };
+      return { ok: true, json: async () => (path === '/auth/status' ? { registered, signed_in: false } : path.endsWith('/options') ? { id: 'q', publicKey } : { ok: true, next: '/room' }) };
+    },
+  });
+  ctx.window = ctx;
+  return { ctx, node, asked, sent, click: async (id) => { await node(id).on.click?.(); await wait(); } };
+}
+const open = async (path, opts) => {
+  const b = browser(opts);
+  vm.runInContext(await page(path), b.ctx);
+  await wait();
+  return b;
+};
+const plain = (x) => JSON.parse(JSON.stringify(x));
+
+test('휴대폰 QR · 로그인 화면에서 QR 단추는 휴대폰 확인만 부탁하고, 기본 단추는 그대로 둔다', async () => {
+  const b = await open('/login.js');
+  await b.click('signin-phone');
+  assert.deepEqual(plain(b.asked[0].hints), ['hybrid']);
+  assert.deepEqual(plain(b.asked[0].allowCredentials[0].transports), ['hybrid']);
+  assert.ok(b.sent.some(([p]) => p === '/auth/login/verify'));
+  await b.click('signin-button');
+  assert.equal(b.asked[1].hints, undefined);
+  assert.equal(b.asked[1].allowCredentials[0].transports, undefined);
+});
+
+test('휴대폰 QR · 등록도 QR로 할 수 있고, 휴대폰으로 만든 패스키라고 알린다', async () => {
+  const b = await open('/login.js', { registered: false });
+  b.node('code').value = 'ABCD';
+  await b.click('setup-phone');
+  assert.deepEqual(plain(b.asked[0].hints), ['hybrid']);
+  assert.deepEqual(plain(b.asked[0].authenticatorSelection), { userVerification: 'required', authenticatorAttachment: 'cross-platform' });
+  const verify = () => b.sent.filter(([p]) => p === '/auth/register/verify').at(-1)[1];
+  assert.equal(verify().phone, true);
+  const key = await open('/login.js', { registered: false, transports: ['usb'] });
+  key.node('code').value = 'ABCD';
+  await key.click('setup-button');
+  assert.equal(key.asked[0].hints, undefined);
+  assert.equal(key.sent.at(-2)[1].phone, false);
+});
+
+test('휴대폰 QR · 휴대폰에서 열면 QR 단추를 숨기고, PC에서는 보여 준다', async () => {
+  const at = async (mobile) => { const b = await open('/login.js', { mobile }); return [b.node('phone-signin').hidden, b.node('phone-setup').hidden]; };
+  assert.deepEqual(await at(false), [false, false]);
+  assert.deepEqual(await at(true), [true, true]);
+  const html = await page('/login');
+  assert.match(html, /id="phone-signin" hidden[\s\S]*휴대폰 QR로 로그인[\s\S]*블루투스/);
+  assert.match(html, /id="phone-setup" hidden[\s\S]*휴대폰 QR로 등록/);
+});
+
+test('휴대폰 QR · 끝나지 않으면 블루투스를 확인하라고 알리고, 이미 등록한 기기는 한국말로 알린다', async () => {
+  const b = await open('/login.js', { fail: 'NotAllowedError' });
+  await b.click('signin-phone');
+  assert.match(b.node('message').textContent, /블루투스/);
+  await b.click('signin-button');
+  assert.doesNotMatch(b.node('message').textContent, /블루투스/);
+  const c = await open('/login.js', { fail: 'InvalidStateError' });
+  c.node('code').value = 'ABCD';
+  await c.click('setup-phone');
+  assert.match(c.node('message').textContent, /이미 등록/);
+});
+
+test('휴대폰 QR · AI 연결 승인 화면에서도 휴대폰으로 본인 확인을 할 수 있다', async () => {
+  const b = await open('/connect/consent.js');
+  await b.click('stepup-phone');
+  assert.deepEqual(plain(b.asked[0].hints), ['hybrid']);
+  assert.equal(b.node('stepup').hidden, true);
+  assert.equal(b.node('stepup-phone-box').hidden, false);
+});
+
+test('휴대폰 QR · 협업실 본인 확인 창에서도 휴대폰을 고를 수 있다', async () => {
+  const app = fs.readFileSync('ui/app.js', 'utf8');
+  const code = app.slice(app.indexOf('const b64uBytes'), app.indexOf('let stepUpWait'));
+  const b = browser();
+  vm.runInContext(code + ';globalThis.run = passkeyStepUp;', b.ctx);
+  await b.ctx.run(true);
+  await b.ctx.run();
+  assert.deepEqual(plain(b.asked[0].hints), ['hybrid']);
+  assert.equal(b.asked[1].hints, undefined);
+  assert.match(app, /data-step="phone"[^\n]*휴대폰 QR로 확인/);
+});
+
+test('로그인 화면 · 숨긴 항목은 모양 지정이 있어도 보이지 않는다', async () => {
+  assert.match(await page('/login.css'), /\[hidden\]\{display:none!important\}/);
+});

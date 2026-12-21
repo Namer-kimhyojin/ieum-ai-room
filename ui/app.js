@@ -517,11 +517,16 @@ async function authPost(path, body) {
   if (!r.ok) throw Error(data.error || '잠시 후 다시 시도하세요.');
   return data;
 }
-async function passkeyStepUp() {
+// 휴대폰 QR: 브라우저의 표준 패스키 창을 QR부터 열도록 부탁한다. QR은 브라우저가 만든다.
+async function passkeyStepUp(phone) {
   if (!window.PublicKeyCredential) throw Error('이 브라우저는 패스키를 지원하지 않습니다. 최신 Chrome, Edge, Safari를 사용하세요.');
   const { id, publicKey } = await authPost('/auth/stepup/options');
   publicKey.challenge = b64uBytes(publicKey.challenge);
   publicKey.allowCredentials = publicKey.allowCredentials.map((c) => ({ ...c, id: b64uBytes(c.id) }));
+  if (phone) {
+    publicKey.hints = ['hybrid'];
+    publicKey.allowCredentials = publicKey.allowCredentials.map((c) => ({ ...c, transports: ['hybrid'] }));
+  }
   const cred = await navigator.credentials.get({ publicKey });
   await authPost('/auth/stepup/verify', {
     id,
@@ -537,6 +542,7 @@ let stepUpWait = null;
 // Resolves true after a passkey check, false if the owner cancels.
 function stepUp() {
   if (stepUpWait) return stepUpWait;
+  const onPhone = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   let box = document.getElementById('stepup');
   if (!box) {
     box = document.createElement('dialog');
@@ -549,6 +555,7 @@ function stepUp() {
     '<p>중요한 작업이라 한 번 더 확인합니다. 예: 전용 키 발급, PC 연결 승인, 모든 기기 로그아웃</p>' +
     '<p>지문/PIN으로 확인하면 5분 동안 다시 묻지 않습니다.</p>' +
     '<div class="actions"><button type="button" class="light" data-step="cancel">취소</button>' +
+    (onPhone ? '' : '<button type="button" class="light" data-step="phone">휴대폰 QR로 확인</button>') +
     '<button type="button" class="primary" data-step="go">' + icon('lock') + '지문/PIN으로 확인</button></div>' +
     '<div class="error" role="alert"></div>';
   stepUpWait = new Promise((resolve) => {
@@ -565,15 +572,19 @@ function stepUp() {
       const b = e.target.closest('button[data-step]');
       if (!b || b.disabled) return;
       if (b.dataset.step === 'cancel') return finish(false);
-      b.disabled = true;
+      const phone = b.dataset.step === 'phone';
+      const lock = (on) => box.querySelectorAll('button[data-step]').forEach((x) => (x.disabled = on && x.dataset.step !== 'cancel'));
+      lock(true);
       box.querySelector('.error').textContent = '';
       try {
-        await passkeyStepUp();
+        await passkeyStepUp(phone);
         finish(true);
       } catch (err) {
         box.querySelector('.error').textContent =
-          err.name === 'NotAllowedError' ? '확인을 취소했거나 시간이 지났습니다. 다시 누르세요.' : err.message;
-        b.disabled = false;
+          err.name !== 'NotAllowedError' ? err.message : phone
+            ? 'QR 확인이 끝나지 않았습니다. PC와 휴대폰의 블루투스와 인터넷이 켜져 있는지 보고 다시 누르세요.'
+            : '확인을 취소했거나 시간이 지났습니다. 다시 누르세요.';
+        lock(false);
       }
     };
     box.showModal();

@@ -559,3 +559,14 @@ test('보안 기록 · IP 원문과 비밀값 없이 남기고, 최근 7일 새 
   await f.call('/auth/logout', {}, { cookie: a });
   assert.ok(f.sql.prepare("SELECT 1 FROM ieum_security_log WHERE event='logout'").get());
 });
+
+test('패스키 · PC 화면의 QR로 등록한 휴대폰은 보안 화면에 휴대폰으로 적힌다', async (t) => {
+  const { call, code, sql } = setup(t);
+  const device = await authenticator();
+  const o = await call('/auth/register/options', { code });
+  const body = { id: o.data.id, code, credential: device.create(o.data) };
+  assert.equal((await call('/auth/register/verify', { ...body, phone: 'yes' })).status, 400);
+  const r = await call('/auth/register/verify', { ...body, phone: true });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(sql.prepare('SELECT label FROM ieum_passkey').get().label, '휴대폰 (QR로 등록)');
+});

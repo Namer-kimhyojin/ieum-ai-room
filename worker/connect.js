@@ -168,7 +168,7 @@ async function consentFresh(db, req) {
 // Shown above the approve button when a passkey check is needed; /connect/consent.js runs it.
 const consentStepUpBlock = () =>
   `<div class="oauth-stepup" id="stepup"><p><b>본인 확인이 필요합니다</b> · 지문/PIN으로 확인한 뒤 승인 버튼이 켜집니다.</p>
- <button type="button" id="stepup-button" class="primary">지문/PIN으로 확인</button><p class="oauth-stepup-msg" id="stepup-msg" role="status" aria-live="polite"></p></div>`;
+ <button type="button" id="stepup-button" class="primary">지문/PIN으로 확인</button><div id="stepup-phone-box" hidden><button type="button" id="stepup-phone" class="light">휴대폰 QR로 확인</button></div><p class="oauth-stepup-msg" id="stepup-msg" role="status" aria-live="polite"></p></div>`;
 const consentStepUpProblem = (page, back) =>
   page(
     '본인 확인이 필요합니다',
@@ -198,14 +198,18 @@ const consentScript = `(() => {
     if (!r.ok) throw new Error(data.error || '잠시 후 다시 시도하세요.');
     return data;
   }
-  const button = $('#stepup-button'), msg = $('#stepup-msg');
-  if (button) button.addEventListener('click', async () => {
-    button.disabled = true;
+  const button = $('#stepup-button'), phoneButton = $('#stepup-phone'), msg = $('#stepup-msg');
+  // 휴대폰 QR: 브라우저의 표준 패스키 창을 QR부터 열도록 부탁한다. QR은 브라우저가 만든다.
+  const byPhone = (k) => Object.assign(k, { hints: ['hybrid'], allowCredentials: k.allowCredentials.map((c) => ({ ...c, transports: ['hybrid'] })) });
+  const onPhone = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const check = async (phone) => {
+    button.disabled = phoneButton.disabled = true;
     msg.textContent = '';
     try {
       const { id, publicKey } = await post('/auth/stepup/options');
       publicKey.challenge = bytes(publicKey.challenge);
       publicKey.allowCredentials = publicKey.allowCredentials.map((c) => ({ ...c, id: bytes(c.id) }));
+      if (phone) byPhone(publicKey);
       const cred = await navigator.credentials.get({ publicKey });
       await post('/auth/stepup/verify', { id, credential: { id: cred.id,
         clientDataJSON: text(cred.response.clientDataJSON), authenticatorData: text(cred.response.authenticatorData),
@@ -215,11 +219,16 @@ const consentScript = `(() => {
       sync();
       if (approve) approve.focus();
     } catch (e) {
-      msg.textContent = e.name === 'NotAllowedError' ? '확인을 취소했거나 시간이 지났습니다. 다시 누르세요.' : e.message;
+      msg.textContent = e.name === 'NotAllowedError' && phone ? 'QR 확인이 끝나지 않았습니다. PC와 휴대폰의 블루투스와 인터넷이 켜져 있는지 보고 다시 누르세요.' : e.name === 'NotAllowedError' ? '확인을 취소했거나 시간이 지났습니다. 다시 누르세요.' : e.message;
     } finally {
-      button.disabled = false;
+      button.disabled = phoneButton.disabled = false;
     }
-  });
+  };
+  if (button) {
+    $('#stepup-phone-box').hidden = onPhone;
+    button.addEventListener('click', () => check());
+    phoneButton.addEventListener('click', () => check(true));
+  }
   sync();
 })();
 `;

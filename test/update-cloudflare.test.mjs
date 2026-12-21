@@ -26,7 +26,7 @@ function setup({ live = '1.20.0', dbs = ['ieum', 'ieum-files', 'other'], pending
     if (a === 'd1' && c === 'apply') { pending[d] = []; return { code: 0, out: 'done' }; }
     if (a === 'deploy') {
       assert.equal(env.IEUM_ORIGIN, origin);
-      if (!stuck) version = '1.22.0';
+      if (!stuck) version = '1.23.0';
       return { code: 0, out: 'Deployed' };
     }
     throw Error('unexpected ' + cmd.join(' '));
@@ -39,7 +39,7 @@ function setup({ live = '1.20.0', dbs = ['ieum', 'ieum-files', 'other'], pending
     if (path === '/.well-known/oauth-authorization-server') return Response.json({ issuer: origin });
     throw Error('unexpected ' + path);
   };
-  const run = (step, extra = {}) => update({ step, origin, version: '1.22.0', template, sh, get, oldConfig,
+  const run = (step, extra = {}) => update({ step, origin, version: '1.23.0', template, sh, get, oldConfig,
     write: (name, body) => { files[name] = body; }, wait: async () => {}, now: () => '2026-12-21T00:00:00Z', ...extra });
   return { run, log, files };
 }
@@ -48,13 +48,13 @@ const changes = (log) => log.filter((x) => /apply|deploy(?!ments)/.test(x));
 test('확인 · 지금 버전, 새 버전, 적용할 데이터 구조를 알려 주고 아무것도 바꾸지 않는다', async () => {
   const f = setup();
   const r = await f.run('check');
-  assert.deepEqual(r, { mode: 'update-available', from: '1.20.0', to: '1.22.0', worker: 'ieum', url: origin,
+  assert.deepEqual(r, { mode: 'update-available', from: '1.20.0', to: '1.23.0', worker: 'ieum', url: origin,
     migrations: { ieum: ['0048_next.sql'], 'ieum-files': [] }, custom: [] });
   assert.deepEqual(changes(f.log), []);
   assert.doesNotMatch(JSON.stringify(r), /aaaaaaaa/);
-  assert.equal((await setup({ live: '1.22.0', pending: { ieum: [], 'ieum-files': [] } }).run('check')).mode, 'current');
+  assert.equal((await setup({ live: '1.23.0', pending: { ieum: [], 'ieum-files': [] } }).run('check')).mode, 'current');
   // 버전만 같고 데이터 구조가 빠졌으면 아직 끝난 것이 아니다.
-  assert.equal((await setup({ live: '1.22.0' }).run('check')).mode, 'update-available');
+  assert.equal((await setup({ live: '1.23.0' }).run('check')).mode, 'update-available');
   assert.equal((await setup({ legacy: true }).run('check')).from, '1.20.0');
 });
 
@@ -68,7 +68,7 @@ test('올리기 · 빌드와 되돌릴 지점이 먼저, 그다음 데이터 구
   assert.match(f.files['wrangler.toml'], new RegExp('binding = "DB"[\\s\\S]*?' + id('a') + '[\\s\\S]*?binding = "FILES"[\\s\\S]*?' + id('b')));
   assert.doesNotMatch(f.files['wrangler.toml'], /REPLACE_WITH/);
   const receipt = JSON.parse(f.files['ieum-update.json']);
-  assert.deepEqual(receipt, { at: '2026-12-21T00:00:00Z', from: '1.20.0', to: '1.22.0', worker: 'ieum', previous_version_id: id('e'),
+  assert.deepEqual(receipt, { at: '2026-12-21T00:00:00Z', from: '1.20.0', to: '1.23.0', worker: 'ieum', previous_version_id: id('e'),
     bookmarks: { ieum: 'mark-ieum', 'ieum-files': 'mark-ieum-files' } });
 });
 
@@ -80,8 +80,8 @@ test('올리기 · 동의한 버전이 아니거나 이미 더 새 버전이면 
     await assert.rejects(f.run('apply', extra), error);
     assert.deepEqual(changes(f.log), []);
   }
-  const same = setup({ live: '1.22.0', pending: { ieum: [], 'ieum-files': [] } });
-  assert.equal((await same.run('apply', { approvedFrom: '1.22.0' })).mode, 'current');
+  const same = setup({ live: '1.23.0', pending: { ieum: [], 'ieum-files': [] } });
+  assert.equal((await same.run('apply', { approvedFrom: '1.23.0' })).mode, 'current');
   assert.deepEqual(changes(same.log), []);
 });
 
