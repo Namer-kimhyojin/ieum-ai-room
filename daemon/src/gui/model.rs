@@ -218,7 +218,7 @@ pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
         rows,
         // 트레이 메뉴와 같은 기준: 협업실 일시 중지도 '다시 시작'으로 풀 수 있게
         paused: snap.paused || !snap.state.remote_paused.is_empty(),
-        notice: snap.state.notice.as_deref().map(mask_keys),
+        notice: snap.state.notice_line().as_deref().map(mask_keys),
         latest: snap
             .roles
             .iter()

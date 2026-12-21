@@ -67,6 +67,16 @@ pub struct StateStore {
     busy: Mutex<std::collections::BTreeSet<Role>>,
 }
 
+impl State {
+    /// 화면에 보일 알림. 어느 비서 이야기인지 앞에 붙인다 (예: "닷츠 · 협업실에서 연결을 해제했습니다")
+    pub fn notice_line(&self) -> Option<String> {
+        let text = self.notice.as_deref()?;
+        let names: Vec<&str> =
+            Role::ALL.iter().filter(|r| self.notice_roles.iter().any(|x| x == r.as_str())).map(|r| r.label()).collect();
+        Some(if names.is_empty() { text.to_string() } else { format!("{} · {text}", names.join("·")) })
+    }
+}
+
 impl StateStore {
     pub fn load(path: PathBuf) -> Self {
         let st = read_state(&path).unwrap_or_default();
@@ -218,11 +228,14 @@ mod tests {
         let s = StateStore::load(p.clone());
         assert_eq!(s.snapshot().roles["dots"].last_poll_result.as_deref(), Some("x"));
         s.set_notice("협업실에서 연결을 해제했습니다", &[Role::Dots, Role::Duet]);
+        assert_eq!(s.snapshot().notice_line().as_deref(), Some("듀엣·닷츠 · 협업실에서 연결을 해제했습니다"));
         s.clear_notice_for(Role::Muse);
         assert!(read_state(&p).unwrap().notice.is_some());
         s.clear_notice_for(Role::Dots);
         assert!(s.snapshot().notice.is_some());
+        assert_eq!(s.snapshot().notice_line().as_deref(), Some("듀엣 · 협업실에서 연결을 해제했습니다"));
         s.clear_notice_for(Role::Duet);
+        assert_eq!(s.snapshot().notice_line(), None);
         let back = read_state(&p).unwrap();
         assert_eq!(back.notice, None);
         assert!(back.notice_roles.is_empty());

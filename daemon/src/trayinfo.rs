@@ -100,7 +100,7 @@ pub fn look_and_tip(snap: &Snapshot) -> (Look, String) {
     } else if !snap.busy.is_empty() {
         let names: Vec<String> = snap.busy.iter().map(|r| r.label().to_string()).collect();
         (Look::Busy, format!("이음 연결 · 작업 처리 중 ({})", names.join(", ")))
-    } else if let Some(n) = &snap.state.notice {
+    } else if let Some(n) = snap.state.notice_line() {
         (Look::Ok, format!("이음 연결 · {n}"))
     } else {
         let last = latest_poll(snap).map(|t| format!(" · 최근 확인 {t}")).unwrap_or_default();
@@ -138,7 +138,7 @@ pub fn status_text(snap: &Snapshot, cfg: Option<&Config>, config_path: &str, log
     }
     let (_, tip) = look_and_tip(snap);
     s.push_str(&format!("상태: {}\n", tip.trim_start_matches("이음 연결 · ")));
-    if let Some(n) = &snap.state.notice {
+    if let Some(n) = snap.state.notice_line() {
         s.push_str(&format!("알림: {n}\n"));
     }
     let roles: Vec<Role> = match cfg {
@@ -306,9 +306,10 @@ mod tests {
         assert_eq!(look_and_tip(&rp).1, "이음 연결 · 3개 역할 · 일시 중지 1개 · 최근 확인 02:25");
         let mut n = s.clone();
         n.state.notice = Some("협업실에서 연결을 해제했습니다".into());
-        assert_eq!(look_and_tip(&n).1, "이음 연결 · 협업실에서 연결을 해제했습니다");
+        n.state.notice_roles = vec!["dots".into()];
+        assert_eq!(look_and_tip(&n).1, "이음 연결 · 닷츠 · 협업실에서 연결을 해제했습니다");
         let t = status_text(&n, None, "c", "l");
-        assert!(t.contains("알림: 협업실에서 연결을 해제했습니다"), "{t}");
+        assert!(t.contains("알림: 닷츠 · 협업실에서 연결을 해제했습니다"), "{t}");
         let mut long = s.clone();
         long.error = Some("가".repeat(300));
         let (_, tip) = look_and_tip(&long);

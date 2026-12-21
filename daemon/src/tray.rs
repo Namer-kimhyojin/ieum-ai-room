@@ -150,7 +150,7 @@ impl App {
                 self.error = None;
             }
             // 협업실이 모든 역할 연결을 해제한 경우 등: 알림을 우선 표시
-            Err(e) => self.error = Some(self.state.snapshot().notice.unwrap_or(e)),
+            Err(e) => self.error = Some(self.state.snapshot().notice_line().unwrap_or(e)),
         }
         self.cfg = Some(cfg);
     }

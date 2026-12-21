@@ -874,7 +874,7 @@ fn cmd_status(path: &Path) -> Result<(), String> {
     if let Ok(id) = std::fs::read_to_string(config::sibling(path, ieum_connect::remote::DEVICE_ID_FILE)) {
         println!("기기 ID: {} (협업실 원격 관리용, 비밀 아님)", id.trim());
     }
-    if let Some(n) = &state.notice {
+    if let Some(n) = state.notice_line() {
         println!("알림: {n}");
     }
     if !state.remote_paused.is_empty() {

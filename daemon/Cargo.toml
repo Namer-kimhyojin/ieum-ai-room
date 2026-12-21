@@ -1,6 +1,6 @@
 [package]
 name = "ieum-connect"
-version = "0.7.0"
+version = "0.7.1"
 edition = "2021"
 description = "이음 AI 협업실 통합 PC 연결 도구: 역할별 REST 조회 후 업무가 있을 때만 로컬 AI 에이전트 CLI를 실행"
 license = "UNLICENSED"
