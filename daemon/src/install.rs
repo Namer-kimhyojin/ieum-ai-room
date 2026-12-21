@@ -223,6 +223,28 @@ pub fn save_gemini_key(gemini_dir: &Path, key: &str) -> Result<(), String> {
     std::fs::write(&set_path, text + "\n").map_err(|e| format!("{}: {e}", set_path.display()))
 }
 
+/// Google에 키를 한 번 확인(모델 목록 1개, 키는 주소가 아니라 머리글로)한 뒤 저장. 돌려주는 값은 안내 문구
+pub fn check_and_save_gemini_key(gemini_dir: &Path, raw: &str) -> Result<String, String> {
+    let key = raw.trim().trim_matches('"');
+    if key.len() < 20 || key.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("키 모양이 아닙니다(공백·짧음) · 저장하지 않았습니다".into());
+    }
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(15)).user_agent(crate::USER_AGENT).build();
+    let note = match agent
+        .get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1")
+        .set("x-goog-api-key", key)
+        .call()
+    {
+        Ok(_) => "키를 확인하고 저장했습니다",
+        Err(ureq::Error::Status(code, _)) if [400, 401, 403].contains(&code) => {
+            return Err(format!("Google이 키를 거부했습니다 (HTTP {code}) · 저장하지 않았습니다 · 키를 다시 복사해 보세요"));
+        }
+        Err(_) => "Google에 연결하지 못해 확인 없이 저장했습니다",
+    };
+    save_gemini_key(gemini_dir, key)?;
+    Ok(note.into())
+}
+
 /// Gemini 로그인 추정
 /// - 인증 방식이 oauth-personal(구글 개인 로그인)이면 지원 종료라 로그인 안 됨으로 본다
 /// - API 키(환경 변수·~/.gemini/.env)나 OAuth 자격 파일(Vertex 등)이 있으면 로그인됨
@@ -279,6 +301,8 @@ pub struct ToolEnv<'a> {
     /// true: 설치 출력을 화면에 그대로 보이고, 새 PATH를 이 프로세스 환경에도 반영 (실제 사용)
     /// false: 출력을 모아 결과만 표시, 프로세스 환경은 건드리지 않음 (시험)
     pub live: bool,
+    /// 있으면 설치 창(콘솔)을 띄우지 않고 출력 한 줄마다 부른다 (창 화면의 진행 기록)
+    pub progress: Option<&'a dyn Fn(&str)>,
     /// 로그인 창 실행 (새 콘솔, 끝날 때까지 대기)
     pub open_login: &'a LoginFn<'a>,
     /// 환경 변수 확인 (Gemini API 키 추정용)
@@ -289,6 +313,8 @@ pub struct ToolEnv<'a> {
 pub struct InstallHooks<'a> {
     /// true: 설치 출력을 화면에 그대로, 새 PATH를 이 프로세스에도 반영 (실제 사용)
     pub live: bool,
+    /// 있으면 설치 출력을 콘솔 대신 여기로 (창 화면)
+    pub progress: Option<&'a dyn Fn(&str)>,
     /// winget으로 Node.js를 설치한 뒤 PATH에 더할 폴더
     pub node_dirs: Vec<PathBuf>,
     /// 로그인 창 실행 (새 콘솔, 끝날 때까지 대기)
@@ -302,6 +328,7 @@ impl InstallHooks<'static> {
     pub fn from_process() -> Self {
         InstallHooks {
             live: true,
+            progress: None,
             node_dirs: ["ProgramFiles", "ProgramW6432"]
                 .iter()
                 .filter_map(std::env::var_os)
@@ -321,6 +348,7 @@ impl<'a> InstallHooks<'a> {
             gemini_dir,
             node_dirs: self.node_dirs.clone(),
             live: self.live,
+            progress: self.progress,
             open_login: self.open_login,
             has_env: self.has_env,
         }
@@ -365,7 +393,9 @@ impl<'a> ToolEnv<'a> {
 
     /// 설치 명령 실행. live면 화면에 그대로 (사용자가 진행 상황·동의 질문을 봄), 아니면 출력을 모음
     fn run_install(&self, program: &Path, args: &[String]) -> Result<(bool, String), String> {
-        if self.live {
+        if let Some(progress) = self.progress {
+            run_lines(program, args, progress)
+        } else if self.live {
             let mut cmd = std::process::Command::new(program);
             cmd.args(args);
             for name in foreign_mcp_key_vars("", std::env::vars_os().filter_map(|(k, _)| k.into_string().ok())) {
@@ -391,6 +421,78 @@ impl<'a> ToolEnv<'a> {
         let (_, out, err) = run_capture(program, &["--version".to_string()], QUICK).ok()?;
         parse_version(&out).or_else(|| parse_version(&err))
     }
+}
+
+/// 콘솔 창 없이 실행하면서 출력 한 줄마다 progress를 부른다. (성공 여부, 실패 때 마지막 줄)
+fn run_lines(program: &Path, args: &[String], progress: &dyn Fn(&str)) -> Result<(bool, String), String> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    for name in foreign_mcp_key_vars("", std::env::vars_os().filter_map(|(k, _)| k.into_string().ok())) {
+        cmd.env_remove(name);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("실행 실패 {}: {e}", program.display()))?;
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    let pipes: [Option<Box<dyn Read + Send>>; 2] = [
+        child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+        child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+    ];
+    for mut p in pipes.into_iter().flatten() {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let (mut buf, mut line) = ([0u8; 4096], Vec::new());
+            while let Ok(n) = p.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                for &b in &buf[..n] {
+                    // 진행 막대는 줄바꿈 없이 \r로 덮어쓰므로 둘 다 줄 끝으로 본다
+                    if b == b'\n' || b == b'\r' {
+                        let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+                        line.clear();
+                    } else {
+                        line.push(b);
+                    }
+                }
+            }
+            let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+        });
+    }
+    drop(tx);
+    let mut last = String::new();
+    for l in rx {
+        let l = clean_line(&l);
+        // 회전 표시·진행 막대만 있는 줄은 뺀다
+        if l != last && l.chars().any(char::is_alphanumeric) {
+            progress(&l);
+            last = l;
+        }
+    }
+    let st = child.wait().map_err(|e| format!("실행 결과 확인 실패: {e}"))?;
+    Ok((st.success(), if st.success() { String::new() } else { last }))
+}
+
+/// 터미널 색·커서 코드를 빼고 200자까지
+fn clean_line(l: &str) -> String {
+    let mut out = String::new();
+    let mut it = l.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\u{1b}' {
+            if it.next_if_eq(&'[').is_some() {
+                while it.next().is_some_and(|c| !('@'..='~').contains(&c)) {}
+            }
+        } else if !c.is_control() {
+            out.push(c);
+        }
+    }
+    out.trim().chars().take(200).collect()
 }
 
 /// 입출력과 동의 방식
@@ -609,6 +711,40 @@ pub fn ensure_cli(cli: Cli, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
     if !ask.confirm(&format!("  {}가 없습니다. 지금 설치할까요? ({})", cli.product(), install_text(cli))) {
         return InstallResult::Declined;
     }
+    install_cli(cli, env, ask)
+}
+
+/// Node.js(npm 포함) 설치 또는 최신 LTS로 바꾸기
+pub fn ensure_node(env: &mut ToolEnv, ask: &mut Ask) -> Result<(), String> {
+    match install_node(env, ask, "Node.js를 설치할까요?") {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err("Node.js를 설치했지만 npm을 찾지 못했습니다 → PC를 다시 시작한 뒤 확인하세요".into()),
+        Err(InstallResult::Failed(m)) => Err(m),
+        Err(_) => Err("설치하지 않았습니다".into()),
+    }
+}
+
+/// 설치된 CLI를 최신 버전으로. npm으로 설치한 것은 npm으로, 아니면 그 CLI의 update 명령으로
+/// (npm으로 덮어 설치하면 같은 CLI가 두 벌 생김)
+pub fn upgrade_cli(cli: Cli, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
+    let Some(path) = env.find(cli.name()) else {
+        return InstallResult::Failed(format!("{}가 설치되어 있지 않습니다", cli.product()));
+    };
+    if upgrades_by_npm(cli, &path) {
+        return install_cli(cli, env, ask);
+    }
+    match env.run_install(&path, &["update".to_string()]) {
+        Ok((true, _)) => InstallResult::Installed(path),
+        Ok((false, m)) => InstallResult::Failed(format!("{} update 실패 {m}", cli.name()).trim().to_string()),
+        Err(e) => InstallResult::Failed(e),
+    }
+}
+
+fn upgrades_by_npm(cli: Cli, path: &Path) -> bool {
+    cli == Cli::Gemini || (cli != Cli::Antigravity && path.with_file_name("node_modules").is_dir())
+}
+
+fn install_cli(cli: Cli, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
     if cli == Cli::Antigravity {
         return install_antigravity(env, ask);
     }
@@ -759,6 +895,35 @@ pub fn ensure_login(cli: Cli, d: &Detected, env: &ToolEnv, ask: &mut Ask, always
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lines_are_cleaned_and_streamed() {
+        assert_eq!(clean_line("\u{1b}[32madded 1 package\u{1b}[0m "), "added 1 package");
+        assert_eq!(clean_line(&"가".repeat(300)).chars().count(), 200);
+        let seen = std::cell::RefCell::new(Vec::new());
+        let add = |l: &str| seen.borrow_mut().push(l.to_string());
+        let (prog, args): (&str, &[&str]) = if cfg!(windows) {
+            ("cmd.exe", &["/C", "echo one& echo ---& echo two 1>&2& exit 3"])
+        } else {
+            ("/bin/sh", &["-c", "echo one; echo ---; echo two >&2; exit 3"])
+        };
+        let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        let (ok, last) = run_lines(Path::new(prog), &args, &add).unwrap();
+        let mut got = seen.into_inner();
+        got.sort();
+        assert!(!ok && !last.is_empty());
+        assert_eq!(got, ["one", "two"], "글자 없는 줄은 뺌");
+    }
+
+    #[test]
+    fn upgrade_keeps_the_original_install_method() {
+        let d = std::env::temp_dir().join(format!("ieum-upg-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("npm/node_modules")).unwrap();
+        assert!(upgrades_by_npm(Cli::Codex, &d.join("npm/codex.cmd")));
+        assert!(!upgrades_by_npm(Cli::Claude, &d.join("bin/claude.exe")), "자체 설치본은 claude update");
+        assert!(!upgrades_by_npm(Cli::Antigravity, &d.join("npm/agy.exe")));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn package_and_commands() {

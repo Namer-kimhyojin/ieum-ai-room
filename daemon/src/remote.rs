@@ -2,9 +2,11 @@
 //!
 //! 계약 (서버 쪽은 별도 구현. 서버가 404/405면 조용히 끔):
 //! - POST <origin>/api/v1/device/report, Authorization: Bearer <활성 역할 하나의 REST 조회 키 irp_…>
-//! - 본문 {"device","host","version","roles","cli","paused","runs","acked"}
+//! - 본문 {"device","host","version","roles","cli","status","paused","runs","acked"}
+//!   status: 역할별 {"state","text"} · PC 창에 보이는 값 그대로 (rolestate.rs)
 //!   runs: 아직 보내지 않은 최근 실행 요약 최대 20건 (역할·시각·결과·초만. 작업 내용·출력·키 없음)
 //! - 응답 {"commands":[{"id","type":"pause|resume|check_now|disconnect","roles":[…]?}]}
+//!   "runners": 역할별 {"runner","interval"} (협업실에서 정한 실행 방식·조회 간격)
 //!   처리한 명령 id는 다음 보고의 acked에 넣는다.
 //!
 //! 명령은 이 PC의 동작을 멈추거나(일시 중지·연결 해제) 다시 켜는(다시 시작·지금 확인) 것뿐이며,
@@ -127,6 +129,8 @@ struct Inner {
     halted: BTreeMap<Role, String>,
     runs: VecDeque<RunSummary>,
     report_due: bool,
+    /// 사용자가 이 PC에서 일시 중지함 → 끝나기 전에 협업실에도 알린다
+    pausing: bool,
     /// 역할 → 마지막으로 실행한 CLI (대신 실행 포함). 보고의 cli를 덮어씀
     engines: BTreeMap<String, String>,
 }
@@ -258,6 +262,15 @@ impl Control {
     }
 
     /// 조회했으니 보고할 때가 됨
+    /// PC에서 일시 중지: 멈추면서 '일시 중지'를 한 번 보고하게 한다
+    pub fn set_pausing(&self) {
+        self.lock().pausing = true;
+    }
+
+    pub fn pausing(&self) -> bool {
+        self.lock().pausing
+    }
+
     pub fn mark_report_due(&self) {
         self.lock().report_due = true;
     }
@@ -330,6 +343,37 @@ pub fn parse_commands(body: &str) -> Vec<(String, Command)> {
         out.push((id.to_string(), cmd));
     }
     out
+}
+
+/// 응답의 runners: 역할 → (실행 방식, 조회 간격). 옛 서버면 None
+pub fn parse_runners(body: &str) -> Option<Vec<(Role, Option<String>, Option<u64>)>> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    let map = v.get("runners")?.as_object()?;
+    Some(
+        map.iter()
+            .filter_map(|(k, v)| {
+                let runner = v.get("runner").and_then(Value::as_str).filter(|r| ["app", "server", "pc"].contains(r));
+                Some((Role::parse(k).ok()?, runner.map(String::from), v.get("interval").and_then(Value::as_u64)))
+            })
+            .collect(),
+    )
+}
+
+/// 조회 간격을 협업실에 저장 (그 역할의 조회 키로). Ok(false): 이 기능이 없는 옛 협업실
+pub fn push_interval(origin: &str, key: &str, role: Role, seconds: u64) -> Result<bool, String> {
+    let agent = ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(15)).user_agent(crate::USER_AGENT).build();
+    let r = agent
+        .post(&format!("{}/api/v1/device/interval", origin.trim_end_matches('/')))
+        .set("Authorization", &format!("Bearer {key}"))
+        .set("Content-Type", "application/json")
+        .send_string(&json!({ "role": role.as_str(), "seconds": seconds }).to_string());
+    match r {
+        Ok(r) if r.status() == 200 => Ok(true),
+        Err(ureq::Error::Status(404 | 405, _)) => Ok(false),
+        Err(ureq::Error::Status(401, _)) => Err(format!("확인 간격을 저장하지 못했습니다 · {DISCONNECTED_MSG}")),
+        Ok(r) | Err(ureq::Error::Status(_, r)) => Err(format!("확인 간격을 저장하지 못했습니다 · HTTP {}", r.status())),
+        Err(ureq::Error::Transport(t)) => Err(format!("확인 간격을 저장하지 못했습니다 · 네트워크 오류: {}", t.kind())),
+    }
 }
 
 /// 설정 파일에서 역할들의 enabled를 false로 (주석·다른 값 유지)
@@ -548,13 +592,25 @@ impl Reporter {
         // 역할별 CLI: 설정값 위에 실제로 실행한 도구(대신 실행 포함)를 덮어씀
         let mut cli = self.cli.clone();
         cli.extend(self.control.engines());
+        let (state, busy) = (self.state.snapshot(), self.state.busy_roles());
+        let pausing = self.control.pausing();
+        let status: BTreeMap<&str, Value> = self
+            .roles
+            .iter()
+            .map(|r| {
+                let st = state.roles.get(r.as_str()).cloned().unwrap_or_default();
+                let paused = pausing || self.control.is_paused(*r);
+                (r.as_str(), crate::rolestate::report(&st, paused, busy.contains(r)))
+            })
+            .collect();
         json!({
             "device": self.device,
             "host": self.host,
             "version": env!("CARGO_PKG_VERSION"),
             "roles": self.roles.iter().map(|r| r.as_str()).collect::<Vec<_>>(),
             "cli": cli,
-            "paused": self.control.all_paused(),
+            "status": status,
+            "paused": pausing || self.control.all_paused(),
             "runs": runs,
             "acked": acked,
         })
@@ -611,6 +667,7 @@ impl Reporter {
         let _ = resp.into_reader().take(MAX_RESPONSE_BYTES).read_to_string(&mut text);
         // 보낸 acked는 서버가 받았으므로 비운다
         self.pending_acks.retain(|a| !acked.contains(a));
+        self.apply_runners(&text);
         let mut disconnected = false;
         let cmds = parse_commands(&text);
         let n = cmds.len();
@@ -644,6 +701,25 @@ impl Reporter {
             self.control.mark_report_due();
         }
         ReportOutcome::Sent(n)
+    }
+
+    /// 협업실에서 실행 방식·간격을 바꿨으면 기록하고 그 역할을 바로 다시 확인하게 한다
+    fn apply_runners(&self, body: &str) {
+        for (role, runner, interval) in parse_runners(body).unwrap_or_default() {
+            if !self.roles.contains(&role) {
+                continue;
+            }
+            let old = self.state.snapshot().roles.get(role.as_str()).cloned().unwrap_or_default();
+            if old.runner == runner && old.room_interval == interval {
+                continue;
+            }
+            self.state.update(role, |s| {
+                s.runner = runner;
+                s.room_interval = interval;
+            });
+            self.log(&format!("{} 실행 방식·확인 간격이 협업실에서 바뀜", role.label()));
+            self.control.request_check(Some(&[role]));
+        }
     }
 
     fn save_acks(&self) {
@@ -728,6 +804,10 @@ impl Reporter {
                     self.log(&format!("상태 보고 실패: {e} · {}초 뒤 재시도", d.as_secs()));
                 }
             }
+        }
+        // PC에서 일시 중지: 협업실에도 바로 '일시 중지'로 보이게 한 번 알린다 (멈추는 일을 붙잡지 않도록 따로)
+        if self.control.pausing() {
+            std::thread::spawn(move || self.report_once());
         }
     }
 }

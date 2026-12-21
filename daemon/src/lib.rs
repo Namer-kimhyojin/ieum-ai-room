@@ -23,6 +23,7 @@ pub mod pair;
 pub mod policy;
 pub mod prompt;
 pub mod remote;
+pub mod rolestate;
 pub mod schedule;
 pub mod secrets;
 pub mod service;

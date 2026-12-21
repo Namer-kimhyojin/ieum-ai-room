@@ -31,6 +31,12 @@ pub struct RoleState {
     /// 마지막으로 실행한 도구 (예: "Claude Code · 대신 실행")
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
+    /// 협업실이 정한 실행 방식 (app | server | pc). 정하지 않았으면 None
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner: Option<String>,
+    /// 협업실에 저장된 PC 조회 간격(초). 정하지 않았으면 None
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_interval: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

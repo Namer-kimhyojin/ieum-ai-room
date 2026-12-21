@@ -23,7 +23,7 @@ fn no_env(_: &str) -> bool {
 }
 
 fn env_with<'a>(dirs: Vec<PathBuf>, node_dirs: Vec<PathBuf>, gemini_dir: PathBuf, login: &'a LoginFn<'a>) -> ToolEnv<'a> {
-    InstallHooks { live: false, node_dirs, open_login: login, has_env: &no_env }.tool_env(dirs, ".COM;.EXE;.BAT;.CMD".into(), gemini_dir)
+    InstallHooks { live: false, progress: None, node_dirs, open_login: login, has_env: &no_env }.tool_env(dirs, ".COM;.EXE;.BAT;.CMD".into(), gemini_dir)
 }
 
 /// 가짜 codex: 버전·도움말, login status는 로그인 표시 파일이 있으면 로그인됨, login은 표시 파일 만들기

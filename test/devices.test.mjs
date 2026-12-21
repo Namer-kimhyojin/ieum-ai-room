@@ -126,7 +126,8 @@ test('명령 전달 · ack 전에는 다시 보내고 ack 뒤에는 다시 보�
   const key = await f.issue('dots');
   const device = hex(16);
   const first = await f.reportOk(key, pc(device, { runs: [{ role: 'dots', at: new Date().toISOString(), outcome: 'ok', seconds: 12 }] }));
-  assert.deepEqual(first, { commands: [] });
+  assert.deepEqual(first.commands, []);
+  assert.deepEqual(first.runners.dots, { runner: null, interval: null });
   const log = f.sql.prepare("SELECT detail FROM ieum_security_log WHERE event='device_new'").all();
   assert.equal(log.length, 1);
   assert.match(log[0].detail, /OFFICE-PC/);

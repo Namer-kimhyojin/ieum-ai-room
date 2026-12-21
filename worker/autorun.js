@@ -62,8 +62,10 @@ function autorunDuetFailure(outcome) {
 // never an event already sent. cron (manual=false) also waits 15 minutes after the last call.
 async function autorunDuet(env, owner, manual) {
   const db = env.DB, start = stamp();
+  const lane = await runnerRow(db, owner, 'duet');
+  if (runnerRests(lane, 'server')) return manual ? { outcome: 'skipped', detail: runnerWho[lane.runner] + ' 듀엣을 맡고 있어 부르지 않았습니다.' } : null;
   if (await roleIsOff(db, owner, 'duet')) return manual ? { outcome: 'skipped', detail: '듀엣이 꺼져 있어 부르지 않았습니다. 협업 운영에서 켜세요.' } : null;
-  if (!manual && ((await autorunDuetLast(db, owner)) || 0) > start - autorunDuetGap) return null;
+  if (!manual && ((await autorunDuetLast(db, owner)) || 0) > start - (lane?.server_interval || autorunDuetGap)) return null;
   let result;
   try {
     await deliverClaudeWake(env, owner);
@@ -93,7 +95,7 @@ async function autorunDuet(env, owner, manual) {
 }
 async function autorunStatus(env, owner) {
   const db = env.DB, now = stamp();
-  const [polls, natives, settings, logs, routine, policy, cloud, account, events, duetLast] = await Promise.all([
+  const [polls, natives, settings, logs, routine, policy, cloud, account, events, duetLast, runners] = await Promise.all([
     all(db, 'SELECT role,last_poll FROM ieum_rest_poll WHERE owner=?', owner),
     all(db, 'SELECT role,last_poll FROM ieum_rest_native WHERE owner=?', owner),
     all(db, 'SELECT role,enabled FROM ieum_autorun WHERE owner=?', owner),
@@ -107,7 +109,9 @@ async function autorunStatus(env, owner) {
       ? first(db, `SELECT count(*) AS n FROM ieum_dots_subscription s WHERE s.owner=? AND ${dotsEventActive}`, owner, now)
       : null,
     autorunDuetLast(db, owner),
+    runnerRows(db, owner),
   ]);
+  const lane = (role) => runners.find((r) => r.role === role);
   const lastPoll = (role) =>
     Math.max(polls.find((r) => r.role === role)?.last_poll || 0, natives.find((r) => r.role === role)?.last_poll || 0) || null;
   const log = (role) => logs.filter((r) => r.role === role).slice(0, autorunLogKeep).map(({ role: _, ...r }) => r);
@@ -130,17 +134,21 @@ async function autorunStatus(env, owner) {
   };
   const policyOn = policy.policy.enabled !== false;
   const duetSaved = settings.find((r) => r.role === 'duet');
-  const duetOn = duetSaved ? !!duetSaved.enabled : true;
+  const duetCheck = duetSaved ? !!duetSaved.enabled : true;
+  const duetRests = runnerRests(lane('duet'), 'server');
+  const duetOn = duetCheck && !duetRests, duetGap = lane('duet')?.server_interval || autorunDuetGap;
   const duet = routine
     ? {
         mode: 'routine', available: true, enabled: duetOn, last_run: duetLast,
-        next_run: duetOn && policyOn ? Math.max(autorunNextTick(now), (duetLast || 0) + autorunDuetGap) : null,
+        next_run: duetOn && policyOn ? Math.max(autorunNextTick(now), (duetLast || 0) + duetGap) : null,
         late: false,
-        note: !duetOn
+        note: duetRests
+          ? `${runnerWho[lane('duet').runner]} 듀엣을 맡고 있어 서버는 루틴을 부르지 않습니다.`
+          : !duetOn
           ? '5분 점검이 꺼져 있습니다. 새 요청이 생길 때의 즉시 호출은 계속됩니다. 모두 멈추려면 듀엣 자동 실행에서 루틴 연결을 해제하세요.'
           : !policyOn
             ? '자율 협업이 꺼져 있어 부르지 않습니다. 협업 운영 > 운영 설정에서 자율 협업을 켜세요.'
-            : '새 요청이 생기면 바로 부르고, 놓친 차례는 5분 점검으로 다시 확인합니다(점검 호출은 최소 15분 간격). 같은 건은 다시 부르지 않습니다.',
+            : `새 요청이 생기면 바로 부르고, 놓친 차례는 5분 점검으로 다시 확인합니다(점검 호출은 최소 ${duetGap / 60}분 간격). 같은 건은 다시 부르지 않습니다.`,
         log: log('duet'),
       }
     : lastPoll('duet')
@@ -158,8 +166,8 @@ async function autorunStatus(env, owner) {
   const dotsBase = { available: ai, enabled: !!cloud?.enabled, model: cloud?.model || dotsCloudModels[0], events: eventsInfo, log: log('dots') };
   const dotsPoll = Math.max(lastPoll('dots') || 0, account?.last_read || 0) || null;
   const dots = ai && cloud?.enabled
-    ? { ...dotsBase, mode: 'cloud', last_run: cloud.last_run ?? null, next_run: autorunNextTick(now), late: false,
-        note: '5분마다 닷츠 대기 건을 확인해 Workers AI로 처리합니다.' + eventsNote }
+    ? { ...dotsBase, mode: 'cloud', last_run: cloud.last_run ?? null, next_run: Math.max(autorunNextTick(now), Math.ceil(((cloud.last_check || 0) + (lane('dots')?.server_interval || 300) - 60) / autorunTick) * autorunTick), late: false,
+        note: (lane('dots')?.server_interval || 300) / 60 + '분마다 닷츠 대기 건을 확인해 Workers AI로 처리합니다.' + eventsNote }
     : active
       ? { ...dotsBase, mode: 'events', last_run: dotsPoll, next_run: null, late: false,
           note: `MCP 이벤트 구독 ${active}건으로 새 요청을 바로 알립니다.` + (ai ? ' 클라우드 실행을 켜면 서버가 직접 처리합니다.' : '') }
@@ -171,7 +179,7 @@ async function autorunStatus(env, owner) {
             note: ai ? '클라우드 실행을 켜면 PC 없이 서버가 닷츠 요청을 처리합니다.'
               : '닷츠 앱의 조회 기록이 아직 없습니다. 예: 닷츠 앱 예약 작업에 "1시간마다 이음 조회" 등록' };
   if (!ai && dots.mode !== 'none') dots.note += ' Workers AI 연결이 없어 클라우드 실행은 쓸 수 없습니다.';
-  return { checked_at: now, roles: { pickle: appPoll('pickle'), duet, muse: appPoll('muse'), dots } };
+  return { checked_at: now, runners: runnerView(env, runners, !!routine, duetCheck), roles: { pickle: appPoll('pickle'), duet, muse: appPoll('muse'), dots } };
 }
 const autorunAppOnly = (role) =>
   `${autorunNames[role]}는 앱이 직접 조회합니다. 서버가 앱을 깨우거나 켜고 끌 수 없습니다. 예: ${autorunNames[role]} 앱에서 "이음 확인" 실행`;
@@ -195,6 +203,7 @@ async function autorunAction(env, owner, path, data) {
       await run(db, `INSERT INTO ieum_autorun(owner,role,enabled,updated) VALUES(?,?,?,?)
         ON CONFLICT(owner,role) DO UPDATE SET enabled=excluded.enabled,updated=excluded.updated`,
       owner, role, Number(data.enabled), stamp());
+      if (data.enabled) await runnerSave(db, owner, role, { runner: 'server' });
     } else {
       ensure(!data.enabled || env.AI, 409, 'Workers AI 연결이 없어 닷츠 클라우드 실행을 켤 수 없습니다.');
       const saved = await dotsCloudRow(db, owner);

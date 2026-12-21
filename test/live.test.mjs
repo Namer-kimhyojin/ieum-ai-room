@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { account, fixture, other, owner } from './project-fixture.mjs';
+import { account, fixture, other, owner, pickleMakes } from './project-fixture.mjs';
 
 // In-memory Worker requests only. Live synchronization must never execute a task.
 const uuid = () => crypto.randomUUID();
@@ -118,6 +118,7 @@ test('실시간 · 모드 만료와 소유자 권한을 확인하고 짧은 갱�
 
 test('실시간 · 통합 점검, 다음 업무, 브라우저에서 같은 긴급 업무를 우선하며 일반 업무는 직접 지시가 필요하다', async (t) => {
   const { f, manage, overview, tick, dots } = board(t);
+  pickleMakes(f.sql, owner);
   const browser = await f.browser('dots');
   const check = dots('ieum_checkin_dots');
   const next = dots('ieum_next_dots');

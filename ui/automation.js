@@ -364,16 +364,41 @@ const automationCenter = (() => {
     && snapshot.rest.find((r) => r?.role === k);
   // The unified PC connector (ieum-connect) uses the same read-only key for every role.
   const keyRow = (k) => Array.isArray(snapshot?.rest) && snapshot.rest.find((r) => r?.role === k);
-  // Connected PCs come from /api/devices. A REST key alone (for example the ChatGPT schedule) is not a PC.
-  const pcDevice = (k) => Array.isArray(devices) && snapshot
-    ? devices.find((d) => d.roles.includes(k) && snapshot.now - d.last_seen < 900) : null;
+  // PC 상태는 PC 연결 도구 창과 같은 값(state·text)과 같은 낱말을 쓴다. 예) 듀엣 'error · 키 없음' → 두 화면 모두 '오류 · 키 없음'
+  const pcWord = { ok: '조회 중', busy: '작업 중', hold: '대기', error: '오류', off: '꺼짐', paused: '일시 중지', rest: '쉼' };
+  const pcTone = { ok: 'ac-good', busy: 'ac-good', error: 'ac-bad' };
+  const pcRank = ['busy', 'ok', 'hold', 'paused', 'rest', 'off', 'error'];
+  // 상태를 보고하지 않는 옛 PC 도구(0.6.0 이하): 조회 키가 없거나 그 키로 조회가 끊겼으면 조회 중으로 보지 않는다.
+  function legacyRole(d, k) {
+    if (d.paused) return { state: 'paused', text: '' };
+    const r = keyRow(k);
+    if (!r?.revision) return { state: 'error', text: '키 없음 · PC 연결 도구에서 ‘다시 연결’' };
+    if (!r.last_poll || snapshot.now - r.last_poll > (k === 'dots' ? 7200 : 1500)) return { state: 'error', text: '조회 기록이 끊겼습니다 · PC 연결 도구를 업데이트하세요' };
+    return { state: 'ok', text: '' };
+  }
+  function pcRoleOn(d, k) {
+    const st = d.status ? d.status[k] || { state: 'error', text: '상태 보고 없음' } : legacyRole(d, k);
+    // 방금 앱·서버로 바꿨으면 PC의 다음 보고(최대 5분) 전에도 쉬는 것으로 본다.
+    return chosen(k) && chosen(k) !== 'pc' && ['ok', 'busy', 'hold'].includes(st.state) ? { state: 'rest', text: '' } : st;
+  }
+  // 최근 15분 안에 보고한 PC들 중 이 비서를 가장 잘 맡고 있는 PC와 그 상태. 없으면 null
+  function pcRole(k) {
+    if (!Array.isArray(devices) || !snapshot) return null;
+    return devices.filter((d) => d.roles.includes(k) && snapshot.now - d.last_seen < 900).map((d) => ({ d, ...pcRoleOn(d, k) }))
+      .sort((a, b) => pcRank.indexOf(a.state) - pcRank.indexOf(b.state))[0] || null;
+  }
+  // PC가 실제로 이 비서를 맡고 있는가(오류·꺼짐·쉼은 아님)
   const connectorActive = (k) => {
-    if (Array.isArray(devices)) return !!pcDevice(k);
+    if (Array.isArray(devices)) return ['ok', 'busy', 'hold', 'paused'].includes(pcRole(k)?.state);
     const r = keyRow(k);
     return !!(r?.revision && r.last_poll && snapshot.now - r.last_poll < 900);
   };
-  // 정기 조회가 늦었다고 볼 시간(초). 앱 예약의 실제 주기 + 여유. 예: 닷츠 1시간 → 65분 · 피클 앱 매일 → 26시간 · PC·뮤즈 5분 → 6분
-  const pollLimit = (k) => (k === 'dots' ? 3900 : k === 'pickle' && !connectorActive(k) ? 93600 : 360);
+  // 사용자가 고른 실행 방식과 간격(/api/autorun runners). 예) { runner:'pc', pc_interval:300 }
+  const lane = (k) => autorun?.runners?.[k] || null;
+  const chosen = (k) => lane(k)?.runner || null;
+  const pcEvery = (k) => lane(k)?.pc_interval || (k === 'dots' ? 3600 : 300);
+  // 정기 조회가 늦었다고 볼 시간(초). 앱 예약의 실제 주기 + 여유. 예: 닷츠 1시간 → 65분 · 피클 앱 매일 → 26시간 · 뮤즈 5분 → 6분 · PC는 정한 간격
+  const pollLimit = (k) => (connectorActive(k) && k !== 'dots' ? pcEvery(k) + 60 : k === 'dots' ? 3900 : k === 'pickle' ? 93600 : 360);
   // 앱 예약만의 주기 + 여유(PC 연결 도구 여부와 무관). 설정 순서의 ‘정기 조회 도착’ 판정에 쓴다.
   const appPollLimit = (k) => ({ dots: 3900, pickle: 93600, gemini: 93600, grok: 93600 })[k] || 360;
   // 앱 예약이 남긴 통합 조회(scheduled=true). 예: 닷츠 ChatGPT 예약의 ieum_checkin_dots({scheduled:true}) → 13:00
@@ -382,9 +407,10 @@ const automationCenter = (() => {
   const accountChecks = (k, scheduled) => (panel(k)?.activity?.history || [])
     .filter((r) => r?.kind === 'integrated' && r.via === 'account' && (!scheduled || r.scheduled)).map((r) => r.at);
   const scheduledCheck = (k) => latest(...accountChecks(k, true));
-  // Same defaults as the wizard (daemon/src/clis.rs preferred_cli): 듀엣·그록 claude · 닷츠 codex · 피클·뮤즈·제미나이 gemini.
-  const defaultCli = { pickle: 'gemini', duet: 'claude', muse: 'gemini', dots: 'codex', gemini: 'gemini', grok: 'claude' };
-  const cliNames = ['claude', 'codex', 'gemini'];
+  // Same defaults as the wizard (daemon/src/clis.rs preferred_cli): 듀엣·그록 claude · 닷츠 codex · 피클·뮤즈·제미나이 agy(Antigravity).
+  const defaultCli = { pickle: 'agy', duet: 'claude', muse: 'agy', dots: 'codex', gemini: 'agy', grok: 'claude' };
+  const cliNames = ['claude', 'codex', 'agy', 'gemini'];
+  const cliLabel = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity (agy)', gemini: 'Gemini CLI' };
   const cliPick = {};
   function cliOf(k) {
     if (cliNames.includes(cliPick[k])) return cliPick[k];
@@ -394,22 +420,29 @@ const automationCenter = (() => {
   const connectorOrder = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
   // One pairing box for the whole PC: the wizard shows one code for every role it connects.
   // pairPick: roles the owner ticked. 피클 starts unticked (every job, job registration); MCP keys too.
-  let pairCode = '', pairPeek = null, pairMcp = false, pairPick = new Set();
+  // One pairing box for the whole PC: the wizard shows one code for every role it connects.
+  // pairPick: roles the owner ticked. 피클 starts unticked (every job, job registration); MCP keys too.
+  let pairCode = '', pairPeek = null, pairMcp = false, pairRun = true, pairPick = new Set();
   // Owner-only extras for 협업 운영 > 연결·자동 실행: server auto-run (/api/autorun) and connected PCs (/api/devices).
   let autorun = null, devices = null, deviceAsk = null;
   const pairPlain = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  // [낱말, 색, 이유]. PC 연결 도구 창과 같은 낱말
   function connectorState(k) {
     if (Array.isArray(devices)) {
-      const d = pcDevice(k), old = devices.find((x) => x.roles.includes(k));
-      if (d) return d.paused ? ['일시 중지', ''] : ['조회 중', 'ac-good'];
-      if (old) return ['연락 없음 15분+', 'ac-bad'];
+      const r = pcRole(k), old = devices.find((x) => x.roles.includes(k));
+      if (r) return [pcWord[r.state] || '오류', pcTone[r.state] || '', r.text === pcWord[r.state] ? '' : r.text];
+      if (old) return ['연락 없음 15분+', 'ac-bad', '최근 보고 ' + stamp(old.last_seen) + ' · PC가 켜져 있는지 확인하세요'];
+      return ['미연결', '', ''];
     }
-    const r = keyRow(k), on = !Array.isArray(devices) && connectorActive(k);
-    if (on) return ['조회 중', 'ac-good'];
-    if (!Array.isArray(devices) && r?.revision && r.last_poll) return ['조회 지연', 'ac-bad'];
-    return ['미연결', ''];
+    const r = keyRow(k);
+    if (connectorActive(k)) return ['조회 중', 'ac-good', ''];
+    if (r?.revision && r.last_poll) return ['조회 지연', 'ac-bad', ''];
+    return ['미연결', '', ''];
   }
   function connectorToml(k) {
+    // agy는 이음 연결 설정 파일(--settings)을 PC 연결 도구가 만들어야 하므로 비서 하나 설정(setup --roles)을 권함
+    if (cliOf(k) === 'agy')
+      return `# agy는 설정 파일을 직접 쓰지 말고 ieum-connect setup --roles ${k} --cli ${k}=agy 로 만드세요\n[roles.${k}]\nenabled = true\ncommand = ["agy", "-p", "{prompt}", "--no-server"]\ntimeout_seconds = 900`;
     const cmd = cliOf(k) === 'claude'
       ? `["claude", "-p", "{prompt}", "--allowedTools", "mcp__ieum-${k}"]`
       : cliOf(k) === 'gemini'
@@ -422,18 +455,27 @@ const automationCenter = (() => {
   // IEUM_<ROLE>_MCP_KEY reference; ieum-connect puts the key into that variable at run time.
   const cliPackage = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex', gemini: '@google/gemini-cli' };
   const cliNode = { claude: 18, codex: 16, gemini: 20 };
+  const agyInstall = 'irm https://antigravity.google/cli/install.ps1 | iex';
   function cliSteps(k) {
     const cli = cliOf(k), url = location.origin + '/bridge', env = 'IEUM_' + k.toUpperCase() + '_MCP_KEY';
     const login = {
       codex: ['codex login', '확인: codex login status'],
       claude: ['claude auth login', '확인: claude auth status --json · 옛 버전은 claude 실행 → 로그인 → /exit'],
+      agy: ['agy login', '확인: agy login --status · 구글 계정으로 로그인'],
       gemini: ['ieum-connect cli gemini-key', '구글 개인 로그인은 지원 종료 · aistudio.google.com/apikey에서 만든 무료 API 키를 붙여 넣기 (PC 연결 도구 없이: %USERPROFILE%\\.gemini\\.env에 GEMINI_API_KEY=키)'],
     }[cli];
     const mcp = {
       codex: `codex mcp add ieum_${k} --url ${url} --bearer-token-env-var ${env}`,
       claude: `claude mcp add --transport http --scope user ieum-${k} ${url} --header 'Authorization: Bearer \${${env}}'`,
+      agy: `ieum-connect setup --roles ${k} --cli ${k}=agy`,
       gemini: JSON.stringify({ ['ieum-' + k]: { url, type: 'http', headers: { Authorization: 'Bearer ${' + env + '}' } } }),
     }[cli];
+    if (cli === 'agy') return [
+      { id: 'install', title: '① CLI 설치', cmd: agyInstall, note: '구글 공식 설치 스크립트 · Node.js 필요 없음 · 설치 후 새 PowerShell 창에서 계속' },
+      { id: 'login', title: '② 로그인', cmd: login[0], note: login[1] },
+      { id: 'mcp', title: '③ MCP 등록', cmd: mcp, note: 'agy는 이음 연결 설정 파일이 필요해 PC 연결 도구가 만들고 코드 연결·시험까지 함께 합니다' },
+      { id: 'check', title: '④ 시험', cmd: `ieum-connect check ${k}`, note: '연결 정상이 나오면 완료' },
+    ];
     return [
       { id: 'node', title: '① CLI 설치 · Node.js 확인', cmd: 'node -v',
         note: `v${cliNode[cli]} 이상이면 다음으로 · 없으면 winget install -e --id OpenJS.NodeJS.LTS` },
@@ -447,14 +489,24 @@ const automationCenter = (() => {
   }
   function connectorManual(k) {
     const cli = cliOf(k), panel = 'ops-pc-manual-' + k;
-    const options = cliNames.map((c) => `<option value="${c}" ${c === cli ? 'selected' : ''}>${c}</option>`).join('');
+    const options = cliNames.map((c) => `<option value="${c}" ${c === cli ? 'selected' : ''}>${h(cliLabel[c])}</option>`).join('');
     const steps = cliSteps(k).map((s) => `<li><b>${h(s.title)}</b>
         <div class="ac-command ops-cli-cmd" id="ac-cli-${k}-${s.id}">${h(s.cmd)}</div>
         <div class="ac-line">${action('명령 복사', 'clip', 'copy', 'flat', `data-target="ac-cli-${k}-${s.id}" aria-label="${name(k)} ${h(s.title)} 명령 복사"`)}<small>${h(s.note)}</small></div></li>`).join('');
     return `<details class="ops-pc-manual" data-panel="${panel}" ${expandedPanels.has(panel) ? 'open' : ''}>
       <summary>직접 설정</summary>
-      <p>마법사 없이 PowerShell에서 차례대로 실행합니다. ${name(k)} · <label>CLI <select data-ac="clipick" data-role="${k}" aria-label="${name(k)} CLI 선택">${options}</select></label></p>
+      <p>${name(k)} · <label>실행 도구 <select data-ac="clipick" data-role="${k}" aria-label="${name(k)} 실행 도구 선택">${options}</select></label></p>
+      <div class="ops-pc-run">
+        <p><b>바로 실행</b> · 설치 → 로그인 → 코드 연결 → 이음 등록 → 시험을 한 번에</p>
+        <ul>
+          <li>PC 연결 도구에서: 트레이 아이콘 → <b>비서</b> 또는 <b>설정</b> 탭 → ${name(k)} <b>연결하기·다시 설정</b> (AI 도구 설치·로그인은 <b>실행 도구</b> 탭)</li>
+          ${connectReady() ? `<li>창이 안 열리거나 막히면: <a class="ops-dl" href="/connect.cmd?role=${k}&amp;cli=${cli}" download="ieum-connect-${k}.cmd">배치 파일 받기</a>
+            <small>받은 파일을 더블클릭 · ‘Windows의 PC 보호’가 뜨면 추가 정보 → 실행 · 명령 창에서 단계마다 진행이 보이고, 승인 코드는 ② 코드 입력 칸에 넣습니다</small></li>` : ''}
+        </ul>
+      </div>
+      <details class="ops-pc-steps-each"><summary>명령어 하나씩 실행</summary>
       <ol class="ops-cli-steps">${steps}</ol>
+      </details>
       <details class="ops-pc-config"><summary>PC 연결 도구 설정 파일 (선택)</summary>
         <p><code>ieum-connect init --origin ${h(location.origin)}</code> → 설정 파일에 아래 추가 → <code>ieum-connect pair ${k}</code> → ② 코드 입력</p>
         <div class="ac-command" id="ac-connector-${k}-toml">${h(connectorToml(k))}</div>
@@ -490,16 +542,19 @@ const automationCenter = (() => {
       <fieldset class="ops-pair-roles"><legend>연결할 역할 (체크한 역할만 연결)</legend>${pairPeek.roles.map(roleBox).join('')}</fieldset>
       ${pairPeek.mcp ? `<label class="ops-pair-mcp"><input type="checkbox" id="ac-pair-mcp" data-ac="pairmcp" ${pairMcp ? 'checked' : ''}>
         MCP 키도 함께 발급 (해당 역할의 기존 MCP 키는 교체됨)</label>` : '<small>PC가 MCP 키를 요청하지 않았습니다. 조회 키만 발급합니다.</small>'}
+      <label class="ops-pair-mcp"><input type="checkbox" id="ac-pair-run" data-ac="pairrun" ${pairRun ? 'checked' : ''}>
+        자동 실행도 이 PC가 맡기 (위에서 체크한 역할 · 서버와 앱 예약은 쉼)</label>
       <div class="ac-line">${command('연결 승인', 'pair-approve', 'lock', 'primary')}${command('취소', 'pair-cancel', '', 'flat')}</div>
     </div>`;
   }
   function connectorRow(k) {
     const d = Array.isArray(devices) && devices.find((x) => x.roles.includes(k));
-    const [label, tone] = connectorState(k);
+    const [label, tone, why] = connectorState(k);
     const seen = d ? '최근 확인 ' + stamp(d.last_seen) + ' · ' + (d.cli[k] || cliOf(k)) : '연결된 PC 없음 · 기본 CLI ' + cliOf(k);
     return `<li class="ops-pc-role" id="ac-pc-role-${k}">
       <div class="ac-between"><span>${avatar(k)} <b>${name(k)}</b> <small>${h(seen)}</small></span>
         <span class="ac-badge ${tone}">${label}</span></div>
+      ${why ? `<small class="ops-pc-why">${h(why)}</small>` : ''}
       ${connectorManual(k)}</li>`;
   }
   // Set by the server only when this site serves a wizard-capable ieum-connect.exe (not on ChatGPT Sites).
@@ -507,20 +562,21 @@ const automationCenter = (() => {
   function pcInstall() {
     if (!connectReady())
       return `<li><b>① 설치</b> · 이 협업실은 PC 연결 도구를 배포하지 않습니다
-          <small>Cloudflare 설치본에서 관리자가 배포할 때만 제공 · 지금은 위 ① 앱 기본 방식을 쓰세요</small></li>`;
+          <small>Cloudflare 설치본에서 관리자가 배포할 때만 제공 · 지금은 앱이나 서버 방식을 쓰세요</small></li>`;
     const install = 'irm ' + location.origin + '/connect.ps1 | iex';
     return `<li><b>① 설치</b> · PowerShell에 붙여 넣고 Enter
           <div class="ac-command" id="ops-pc-install">${h(install)}</div>
           <div class="ac-line">${action('명령 복사', 'clip', 'copy', 'light', 'data-target="ops-pc-install"')}
+            <a class="ops-dl" href="/connect.cmd" download="ieum-connect.cmd">배치 파일 받기</a>
             <a class="inline-link" href="/downloads/ieum-connect.exe" download>실행 파일 직접 받기</a></div>
-          <small>처음 실행 시 Windows 보호 화면이 나오면 ‘추가 정보 → 실행’ · 마법사가 CLI 설치·로그인·MCP 등록까지 안내</small></li>`;
+          <small>PowerShell 대신 배치 파일을 더블클릭해도 같습니다 · 처음 실행 시 Windows 보호 화면이 나오면 ‘추가 정보 → 실행’ · 연결 창이 CLI 설치·로그인·MCP 등록까지 처리</small></li>`;
   }
   // ③ PC 연결 도구 (선택 · PC 필요): 설치 → 코드 입력 → 역할 상태·직접 설정 → 연결된 PC 원격 관리.
   function pcPanel() {
     const on = connectorOrder.filter(connectorActive).length;
     return `<div class="ops-pc" id="ops-pc" tabindex="-1" aria-labelledby="ops-pc-title">
       <div class="ac-between"><h3 id="ops-pc-title">PC 연결 도구 · Windows</h3><span class="ac-badge ${on ? 'ac-good' : ''}">${on} / ${connectorOrder.length} 조회 중</span></div>
-      <p>앱 기본 방식 대신 PC 한 대로 여섯 비서를 함께 실행합니다. 1~5분마다 이음을 확인하고, 할 일이 있을 때만 Claude·Codex·Gemini를 실행합니다. 원래 CLI가 막히면(사용 한도·로그인) 설치된 다른 CLI가 그 역할로 대신 실행하고 결과에 ‘대신 실행’을 표시합니다. 예) 닷츠(Codex 한도) → Claude Code가 대신 실행. PC가 켜져 있어야 합니다.</p>
+      <p>앱 기본 방식 대신 PC 한 대로 여섯 비서를 함께 실행합니다. 정한 간격마다 이음을 확인하고, 할 일이 있을 때만 Claude·Codex·Gemini를 실행합니다. 원래 CLI가 막히면(사용 한도·로그인) 설치된 다른 CLI가 그 역할로 대신 실행하고 결과에 ‘대신 실행’을 표시합니다. 예) 닷츠(Codex 한도) → Claude Code가 대신 실행. PC가 켜져 있어야 합니다.</p>
       <ol class="ops-pc-steps">
         ${pcInstall()}
         <li><b>② 코드 입력</b> · 마법사 화면의 8자리 코드 (예: ABCD-2345) · 코드 하나로 여러 비서 연결
@@ -544,13 +600,18 @@ const automationCenter = (() => {
   }
   function deviceCard(d) {
     const [label, tone] = deviceState(d), attrs = `data-device="${d.device}"`;
-    const roles = d.roles.map((k) => name(k) + ' ' + (d.cli[k] || '—')).join(' · ') || '역할 없음';
+    const seen = snapshot && snapshot.now - d.last_seen < 900;
+    const roles = d.roles.map((k) => {
+      const st = pcRoleOn(d, k);
+      return `<li>${avatar(k)} <b>${name(k)}</b> <small>${h(d.cli[k] || '—')}</small> <span class="ac-badge ${seen ? pcTone[st.state] || '' : ''}">${seen ? pcWord[st.state] : '확인 안 됨'}</span>${
+        seen && st.text && st.text !== pcWord[st.state] ? ` <small>${h(st.text)}</small>` : ''}</li>`;
+    }).join('') || '<li>역할 없음</li>';
     const runs = d.runs.slice(0, 10);
     return `<article class="ops-device" id="ac-device-${d.device}">
       <div class="ac-between"><span><b>${d.host ? h(d.host) : '이름 없는 PC'}</b> <small class="ops-pair-unverified">(PC가 밝힌 이름 · 확인 안 됨)</small></span>
         <span class="ac-badge ${tone}">${label}</span></div>
+      <ul class="ops-device-roles" aria-label="맡은 비서">${roles}</ul>
       <dl class="ac-log">
-        <div><dt>역할·CLI</dt><dd>${h(roles)}</dd></div>
         <div><dt>버전</dt><dd>${d.version ? h(d.version) : '—'}</dd></div>
         <div><dt>최근 확인</dt><dd>${stamp(d.last_seen)} · ${countryName(d.country)}</dd></div>
       </dl>
@@ -583,8 +644,8 @@ const automationCenter = (() => {
     const [label, tone] = connectorState(k);
     return `<article class="ac-rest-role ops-connector" id="ac-connector-${k}">
       <div class="ac-between"><small>ieum-connect · ${name(k)} · 선택 사항</small><span class="ac-badge ${tone}">${label}</span></div>
-      <p>PC가 켜져 있을 때 여섯 비서가 같은 PC 도구를 씁니다. 연결(MCP 키)·조회(REST)·실행을 PC 하나로 모두 맡습니다. 설치와 코드 입력은 아래 ‘③ PC 연결 도구’에서 한 번에 합니다.${r.revision ? ' 다시 연결하면 기존 조회 키는 교체됩니다.' : ''}</p>
-      <p class="ops-pair-note"><small>PC에 확인 코드(예: ABCD-2345)가 보이면 ③ PC 연결 도구 → ② 코드 입력에 넣고 ‘확인’ → ‘연결 승인’</small></p>
+      <p>PC가 켜져 있을 때 여섯 비서가 같은 PC 도구를 씁니다. 연결(MCP 키)·조회(REST)·실행을 PC 하나로 모두 맡습니다. 설치와 코드 입력은 아래 ‘PC 연결·관리’에서 한 번에 합니다.${r.revision ? ' 다시 연결하면 기존 조회 키는 교체됩니다.' : ''}</p>
+      <p class="ops-pair-note"><small>PC에 확인 코드(예: ABCD-2345)가 보이면 PC 연결·관리 → ② 코드 입력에 넣고 ‘확인’ → ‘연결 승인’</small></p>
       <div class="ac-line">${command('PC 연결 도구로 이동', 'pc-open', 'link', 'light', `data-role="${k}"`)}</div>
       <dl class="ac-log">
         <div><dt>최근 조회</dt><dd>${stamp(r.last_poll)}</dd></div>
@@ -596,13 +657,18 @@ const automationCenter = (() => {
   // so the title, badge and hint always name the same cadence. Example: 닷츠 ChatGPT 예약 → 1시간.
   const every = (m) => (m >= 1440 ? '하루' : m >= 60 ? m / 60 + '시간' : m + '분');
   function cadence(k) {
-    if (k === 'dots' && (autorun?.roles?.dots?.mode === 'cloud' ? autorun.roles.dots.enabled : snapshot?.dots_cloud?.enabled))
-      return { via: 'cloud', minutes: 5, title: '클라우드 실행 · 5분', where: '서버 자동 실행 기록' };
-    // ieum-connect polls at the server's poll_after_seconds (worker/rest-poll.js): 닷츠 1시간 · 그 외 5분.
-    if (connectorActive(k)) {
-      const m = k === 'dots' ? 60 : 5;
+    const pick = chosen(k);
+    const cloudOn = k === 'dots' && (autorun?.roles?.dots?.mode === 'cloud' ? autorun.roles.dots.enabled : snapshot?.dots_cloud?.enabled);
+    if (pick === 'server' ? k === 'dots' : !pick && cloudOn) {
+      const m = (lane(k)?.server_interval || 300) / 60;
+      return { via: 'cloud', minutes: m, title: '클라우드 실행 · ' + every(m), where: '서버 자동 실행 기록' };
+    }
+    // ieum-connect polls at the interval the owner picked (worker/runner.js): 기본 닷츠 1시간 · 그 외 5분.
+    if (pick ? pick === 'pc' : connectorActive(k)) {
+      const m = pcEvery(k) / 60;
       return { via: 'pc', minutes: m, title: 'PC 연결 도구 · ' + every(m), where: 'PC 트레이 상태와 로그' };
     }
+    if (pick === 'app' && k === 'duet') return { via: 'self', minutes: 0, title: 'Claude 앱에서 직접 요청', where: 'Claude 대화 기록' };
     return appCadence(k);
   }
   // 앱 기본 방식 고정값(다른 방식이 켜져 있어도 바뀌지 않음). ② ‘앱 기본 방식’ 카드 제목에 쓴다.
@@ -619,24 +685,24 @@ const automationCenter = (() => {
   }
   // ② 자동 실행 방식: 앱 기본 방식(추천) → 서버 자동 실행 → PC 연결 도구(선택, 맨 뒤·기본 접힘).
   function methodChooser(k, native) {
-    const cloud = k === 'dots' ? snapshot?.dots_cloud : null;
+    const cloud = k === 'dots' ? snapshot?.dots_cloud : null, pick = chosen(k);
     // 듀엣 루틴은 PC와 별개로 돈다. 피클·뮤즈·닷츠의 REST 기록은 PC 도구도 남기므로 PC가 돌면 앱 방식으로 세지 않는다.
     const nativeOn = (() => { const st = preferredStatus(k); return st?.tone === 'ac-good' && (k === 'duet' || !connectorActive(k)); })();
     const items = [
       { id: 'app', title: '앱 기본 방식 · ' + { pickle: '전용 브라우저 · REST 매일', duet: 'Claude 루틴 호출', muse: '뮤즈 앱 · REST 5분', dots: 'ChatGPT 예약 · 1시간', gemini: 'Gemini 앱 연결 · 직접 요청', grok: 'Grok 앱 연결 · 직접 요청' }[k],
-        meta: { pickle: '피클 앱 예약(매일)이 조회 · 추천 · PC·키 불필요', duet: '이음이 Claude 루틴을 호출 · 추천 · PC 불필요', muse: '뮤즈 앱이 조회 · 추천 · PC 불필요', dots: 'ChatGPT 예약이 앱 연결로 조회 · 최소 1시간 · 추천 · PC·키 불필요', gemini: 'Gemini 대화나 예약 작업이 앱 연결로 조회 · PC·키 불필요', grok: 'Grok 대화나 예약 작업이 앱 연결로 조회 · PC·키 불필요' }[k], on: nativeOn, body: native },
-      ...(cloud ? [{ id: 'cloud', title: '서버 자동 실행 · 클라우드', meta: '5분 · PC·앱 없이 · Workers AI 모델이 처리 · PC 불필요', on: !!cloud.enabled, body: dotsCloudCard() }] : []),
+        meta: { pickle: '피클 앱 예약(매일)이 조회 · 추천 · PC·키 불필요', duet: '이음이 Claude 루틴을 호출 · 추천 · PC 불필요', muse: '뮤즈 앱이 조회 · 추천 · PC 불필요', dots: 'ChatGPT 예약이 앱 연결로 조회 · 최소 1시간 · 추천 · PC·키 불필요', gemini: 'Gemini 대화나 예약 작업이 앱 연결로 조회 · PC·키 불필요', grok: 'Grok 대화나 예약 작업이 앱 연결로 조회 · PC·키 불필요' }[k], on: pick ? pick === 'app' || (pick === 'server' && k === 'duet') : nativeOn, body: native },
+      ...(cloud ? [{ id: 'cloud', title: '서버 자동 실행 · 클라우드', meta: '5분 · PC·앱 없이 · Workers AI 모델이 처리 · PC 불필요', on: pick ? pick === 'server' : !!cloud.enabled, body: dotsCloudCard() }] : []),
       // PC 연결 도구는 여섯 비서 모두 연결·조회·실행을 맡는다(그록은 Grok CLI가 없어 다른 CLI가 대신 실행).
-      { id: 'pc', title: 'PC 연결 도구 (공통)', meta: k === 'grok' ? '선택 · PC 필요 · Claude Code 등이 그록 역할로 대신 실행' : '선택 · PC 필요 · PC 켜져 있을 때 · 원래 CLI가 막히면 대신 실행', on: connectorActive(k), body: connectorCard(k) },
+      { id: 'pc', title: 'PC 연결 도구 (공통)', meta: k === 'grok' ? '선택 · PC 필요 · Claude Code 등이 그록 역할로 대신 실행' : '선택 · PC 필요 · PC 켜져 있을 때 · 원래 CLI가 막히면 대신 실행', on: pick ? pick === 'pc' : connectorActive(k), body: connectorCard(k) },
     ].filter((x) => x.body);
-    const chosen = items.some((y) => expandedPanels.has('ops-choice-' + k + '-' + y.id));
+    const opened = items.some((y) => expandedPanels.has('ops-choice-' + k + '-' + y.id));
     // Default open: the method in use other than the PC tool, else the app method. The PC tool never opens by itself.
     const lead = items.find((x) => x.on && x.id !== 'pc') || items[0];
-    return `<div class="ops-choices" role="list" aria-label="${name(k)} 자동 실행 방식">${items.map((x) => {
+    return `${wayPicker(k, 'detail')}<div class="ops-choices" role="list" aria-label="${name(k)} 자동 실행 방식">${items.map((x) => {
       const panel = 'ops-choice-' + k + '-' + x.id;
-      const open = chosen ? expandedPanels.has(panel) : x === lead && x.id !== 'pc';
+      const open = opened ? expandedPanels.has(panel) : x === lead && x.id !== 'pc';
       return `<details class="ops-choice${x.on ? ' on' : ''}" role="listitem" data-panel="${panel}" data-way="${x.id}" ${open ? 'open' : ''}>
-        <summary><span><b>${h(x.title)}</b><small>${h(x.meta)}</small></span><span class="ac-badge ${x.on ? 'ac-good' : ''}">${x.on ? '사용 중' : x.id === 'pc' ? '선택 사항' : '선택'}</span></summary>
+        <summary><span><b>${h(x.title)}</b><small>${h(x.meta)}</small></span><span class="ac-badge ${x.on ? 'ac-good' : ''}">${x.on ? '사용 중' : pick ? '쉼' : x.id === 'pc' ? '선택 사항' : '선택'}</span></summary>
         ${x.body}</details>`;
     }).join('')}</div>`;
   }
@@ -672,7 +738,7 @@ const automationCenter = (() => {
         ${row.role === 'dots' ? `<div><dt>최근 ChatGPT 예약 조회</dt><dd>${stamp(scheduledCheck('dots'))}</dd></div>` : ''}
       </dl>`;
   }
-  const restLate = (k) => `<p class="ac-rest-late">최근 조회 후 ${k === 'dots' ? '65분' : k === 'pickle' && !connectorActive(k) ? '26시간' : '6분'}이 지났습니다. 앱의 예약 주기(${k === 'dots' ? '1시간' : k === 'pickle' && !connectorActive(k) ? '매일' : '5분'})와 실행 기록을 확인하세요.</p>`;
+  const restLate = (k) => `<p class="ac-rest-late">최근 조회 후 ${k === 'dots' ? '65분' : k === 'pickle' && !connectorActive(k) ? '26시간' : Math.round(pollLimit(k) / 60) + '분'}이 지났습니다. 앱의 예약 주기(${k === 'dots' ? '1시간' : k === 'pickle' && !connectorActive(k) ? '매일' : every((pollLimit(k) - 60) / 60)})와 실행 기록을 확인하세요.</p>`;
   const restDual = (row) => row.native && row.role !== 'dots' && row.revision && (row.native.last_poll || row.native.last_test)
     ? `<p>기존 인증 · 최근 조회 ${stamp(row.native.last_poll)} · 시험 ${stamp(row.native.last_test)}<br>조회 키 · 최근 조회 ${stamp(row.last_poll)} · 시험 ${stamp(row.last_test)}</p>` : '';
   const restHandoff = { pickle: '처리할 일이 있으면 승인된 전용 브라우저로 이어갑니다.', dots: '처리할 일이 있으면 앱 연결(/mcp)로 이어갑니다.', gemini: '처리할 일이 있으면 앱 연결(/mcp)로 이어갑니다.', grok: '처리할 일이 있으면 앱 연결(/mcp)로 이어갑니다.',
@@ -903,48 +969,142 @@ const automationCenter = (() => {
   // 예: "듀엣 · Claude 루틴 · 켜짐 · 최근 10:05 처리 1건", "피클 · 앱 예약 조회 · 최근 10:05 · 다음 예상 10:10"
   const autorunModes = { app_poll: '앱 예약 조회', routine: 'Claude 루틴', cloud: '클라우드 실행', events: '이벤트 구독', none: '미설정' };
   const autorunOutcome = { ok: '처리', error: '오류', timeout: '시간 초과', skipped: '건너뜀', idle: '대기 없음' };
-  function autorunRow(k) {
-    const r = autorun?.roles?.[k];
-    if (!r) return '';
-    const mode = autorunModes[r.mode] || autorunModes.none;
-    const log = r.log.slice(0, 20), recent = log[0];
-    // 닷츠의 켜기·지금 실행은 언제나 클라우드 실행(Workers AI)이다. 앱이 조회 중이어도 스위치는 클라우드 켜짐 여부.
-    // 예: '닷츠 · 앱 예약 조회 · 앱이 조회 중 · 클라우드 실행 꺼짐 · 최근 10:05'
-    const cloudSwitch = k === 'dots' && r.mode !== 'cloud';
-    const state = r.mode === 'app_poll' ? (!r.last_run ? '조회 기록 없음' : r.late ? '조회 지연' : '앱이 조회 중')
-      : r.mode === 'events' ? '사용 중'
-      : r.mode === 'none' ? ''
-      : r.enabled ? '켜짐' : '꺼짐';
-    const line = [name(k) + ' · ' + mode, state,
-      cloudSwitch && (r.available || r.enabled) ? '클라우드 실행 ' + (r.enabled ? '켜짐' : '꺼짐') : '',
-      r.last_run ? '최근 ' + stamp(r.last_run) + (recent?.detail ? ' ' + recent.detail : '') : '실행 기록 없음',
-      r.next_run ? '다음 예상 ' + stamp(r.next_run) : ''].filter(Boolean).join(' · ');
-    const what = cloudSwitch ? '클라우드 실행' : mode;
-    const toggle = r.available || r.enabled
-      ? `<label class="ops-switch"><input type="checkbox" role="switch" id="ac-autorun-${k}" data-ac="autorun" data-role="${k}" ${r.enabled ? 'checked' : ''} ${r.available ? '' : 'disabled'} aria-label="${name(k)} ${what} 켜기">${cloudSwitch ? '클라우드 실행 켜기' : '켜기'}</label>` : '';
-    const now = cloudSwitch ? '클라우드로 지금 실행' : '지금 실행';
-    const panel = 'ops-run-log-' + k;
-    return `<li class="ops-run-row ${r.enabled ? 'on' : ''}" id="ac-autorun-row-${k}">
-      <div class="ac-between"><span>${avatar(k)} <b>${h(line)}</b></span>
-        <span class="ac-line">${toggle}${r.available ? command(now, 'autorun-now', 'refresh', 'light', `data-role="${k}" aria-label="${name(k)} ${now}"`) : ''}</span></div>
-      ${r.note ? `<small>${h(r.note)}</small>` : ''}
-      <details class="ops-run-log" data-panel="${panel}" ${expandedPanels.has(panel) ? 'open' : ''}><summary>최근 기록 ${log.length}건</summary>
-        ${log.length ? `<ol>${log.map((e) => `<li><time>${stamp(e.at)}</time> <b>${h(autorunOutcome[e.outcome] || '기록')}</b>${e.detail ? ' · ' + h(e.detail) : ''}</li>`).join('')}</ol>` : '<p>아직 기록이 없습니다.</p>'}
+  // 비서 한 명 = 한 줄: 누가 실행하나(앱·서버·PC 중 하나) · 지금 상태 · 확인 간격 · 할 일 버튼 · 접힌 기록.
+  // 예) 듀엣 [앱|서버|●PC] · PC 오류 · 키 없음 → [PC 연결하기]
+  const wayWord = { app: '앱', server: '서버', pc: 'PC' };
+  const wayBy = { app: '앱이', server: '서버가', pc: 'PC가' };
+  const everyWord = (s) => (s ? every(s / 60) + '마다' : '새 요청 때만');
+  function pcStatus(k) {
+    const [label, tone, why] = connectorState(k), r = pcRole(k);
+    if (label === '미연결') return { label: 'PC 연결 필요', tone: 'ac-bad', note: '이 비서를 맡을 PC가 아직 없습니다', act: 'pc-open' };
+    const seen = r?.d.last_seen || keyRow(k)?.last_poll;
+    return { label: 'PC ' + label, tone, note: why || (seen ? '최근 보고 ' + stamp(seen) : ''),
+      ...(r?.state === 'error' && /키 없음|연결/.test(r.text) ? { act: 'pc-open' } : {}) };
+  }
+  // 지금 실제로 돌고 있는 방식들. 고르기 전에는 겹칠 수 있다. 예) 듀엣 ['server','pc']
+  function activeWays(k) {
+    const r = autorun?.roles?.[k], out = [];
+    if ((k === 'duet' && r?.mode === 'routine' && r.enabled) || (k === 'dots' && (r?.enabled || snapshot?.dots_cloud?.enabled))) out.push('server');
+    if (connectorActive(k)) out.push('pc');
+    else if (k !== 'duet' && preferredStatus(k)?.tone === 'ac-good') out.push('app');
+    return out;
+  }
+  const wayNow = (k) => chosen(k) || activeWays(k)[0] || 'app';
+  const pcReady = (k) => (Array.isArray(devices) ? !!pcRole(k) && !['error', 'off'].includes(pcRole(k).state) : connectorActive(k));
+  function wayStatus(k, way) {
+    if (way === 'pc') return pcStatus(k);
+    if (way === 'server') {
+      const r = autorun?.roles?.[k], last = r?.log?.[0];
+      if (!lane(k)?.server.ok) return { label: '서버 설정 필요', tone: 'ac-bad', note: lane(k)?.server.why || '', act: 'tracking' };
+      if (last && ['error', 'timeout'].includes(last.outcome)) return { label: '최근 실행 ' + autorunOutcome[last.outcome], tone: 'ac-bad', note: last.detail };
+      return { label: '서버가 확인 중', tone: 'ac-good',
+        note: [r?.last_run ? '최근 ' + stamp(r.last_run) : '실행 기록 없음', r?.next_run ? '다음 ' + stamp(r.next_run) : ''].filter(Boolean).join(' · ') };
+    }
+    if (['duet', 'gemini', 'grok'].includes(k))
+      return { label: '직접 요청', tone: '', note: (k === 'duet' ? 'Claude' : name(k)) + ' 앱에서 “이음 업무 확인해줘”라고 보내면 처리' };
+    const st = preferredStatus(k) || {}, good = st.tone === 'ac-good';
+    return { label: good ? '앱이 확인 중' : st.tone === 'ac-bad' ? '앱 조회 멈춤' : '앱 예약 필요', tone: st.tone === 'ac-current' ? '' : st.tone || '',
+      note: st.note || (good ? '' : name(k) + ' 앱에 예약 작업을 만드세요'), ...(good ? {} : { act: 'tracking' }) };
+  }
+  function wayPicker(k, where) {
+    const at = lane(k);
+    if (!at) return '';
+    const never = !['duet', 'dots'].includes(k), now = at.runner ? [] : activeWays(k);
+    return `<div class="run-pick" role="radiogroup" aria-label="${name(k)} 실행 방식">${['app', 'server', 'pc'].map((way) => {
+      const off = way === 'server' && never;
+      return `<label class="${off ? 'off' : now.includes(way) ? 'now' : ''}" ${off ? `title="${h(at.server.why)}"` : now.includes(way) ? 'title="지금 켜져 있음"' : ''}><input type="radio" name="runner-${where}-${k}" id="ac-runner-${where}-${k}-${way}" data-ac="runner" data-role="${k}" data-way="${way}" ${at.runner === way ? 'checked' : ''} ${off || !isOwner() ? 'disabled' : ''} aria-label="${name(k)} · ${wayBy[way]} 실행${off ? ' · 지원 안 함' : now.includes(way) ? ' · 지금 켜져 있음' : ''}"><span>${wayWord[way]}</span></label>`;
+    }).join('')}</div>`;
+  }
+  function wayEvery(k, way) {
+    const at = lane(k);
+    if (way === 'app') {
+      const m = { pickle: 1440, muse: 5, dots: 60 }[k];
+      return `<span class="run-every"><small>확인 간격</small><b>${m ? (m >= 1440 ? '하루 한 번' : every(m) + '마다') : '요청할 때'}</b><small>앱에서 정함</small></span>`;
+    }
+    const [key, list, now] = way === 'pc' ? ['pcevery', at.pc_intervals, pcEvery(k)] : ['serverevery', at.server_intervals, at.server_interval ?? 300];
+    const all = list.includes(now) ? list : [...list, now].sort((a, b) => a - b);
+    return `<label class="run-every"><small>확인 간격</small><select id="ac-${key}-${k}" data-ac="${key}" data-role="${k}" ${isOwner() ? '' : 'disabled'} aria-label="${name(k)} 확인 간격">${
+      all.map((s) => `<option value="${s}" ${s === now ? 'selected' : ''}>${everyWord(s)}</option>`).join('')}</select></label>`;
+  }
+  function runRow(k) {
+    const at = lane(k);
+    if ((state.role_off || []).includes(k))
+      return `<li class="run-row is-off" id="ac-run-${k}" tabindex="-1"><span class="run-who">${avatar(k)}<b>${name(k)}</b></span><small>꺼 둔 비서입니다 · 위 카드에서 켜면 다시 고를 수 있습니다</small></li>`;
+    const way = wayNow(k), st = wayStatus(k, way), active = at.runner ? [] : activeWays(k), r = autorun.roles[k];
+    const log = (r?.log || []).slice(0, 20), panel = 'ops-run-log-' + k;
+    const act = st.act === 'pc-open' ? command('PC 연결하기', 'pc-open', '', 'light', `data-role="${k}" aria-label="${name(k)} PC 연결하기"`)
+      : st.act ? command('설정하기', st.act, '', 'light', `data-role="${k}" aria-label="${name(k)} ${wayWord[way]} 설정하기"`)
+        : way === 'server' && r?.available ? command('지금 실행', 'autorun-now', 'refresh', 'light', `data-role="${k}" aria-label="${name(k)} 지금 실행"`) : '';
+    const unset = active.length > 1
+      ? `<p class="run-hint"><b>${active.map((w) => wayWord[w]).join('와 ')}가 함께 켜져 있습니다.</b> 하나를 고르면 나머지는 쉽니다.</p>` : '';
+    // 앱 예약은 이음이 끌 수 없다. 이음이 '할 일 없음'으로 답해 겹치지 않게 한다.
+    const appNote = at.runner && at.runner !== 'app' && ['pickle', 'muse', 'dots'].includes(k)
+      ? `<p>${name(k)} 앱에 만든 예약이 있으면 앱에서 끄세요. 남아 있어도 REST 조회에는 ‘할 일 없음’으로 답합니다.</p>` : '';
+    return `<li class="run-row" id="ac-run-${k}" tabindex="-1">
+      <span class="run-who">${avatar(k)}<b>${name(k)}</b></span>
+      ${wayPicker(k, 'row')}
+      <span class="run-state"><span class="ac-badge ${st.tone}">${h(st.label)}</span>${st.note ? `<small>${h(st.note)}</small>` : ''}</span>
+      ${wayEvery(k, way)}
+      <span class="run-act">${act}</span>
+      ${unset}
+      <details class="ops-run-log" data-panel="${panel}" ${expandedPanels.has(panel) ? 'open' : ''}><summary>자세히${log.length ? ' · 서버 실행 기록 ' + log.length + '건' : ''}</summary>
+        ${r?.note && way !== 'pc' ? `<p>${h(r.note)}</p>` : ''}${appNote}
+        ${log.length ? `<ol>${log.map((e) => `<li><time>${stamp(e.at)}</time> <b>${h(autorunOutcome[e.outcome] || '기록')}</b>${e.detail ? ' · ' + h(e.detail) : ''}</li>`).join('')}</ol>` : ''}
+        ${command('방식별 설정 방법 보기', 'tracking', '', 'flat', `data-role="${k}" aria-label="${name(k)} 방식별 설정 방법 보기"`)}
       </details></li>`;
   }
+  const unsetRoles = () => connectorOrder.filter((k) => lane(k) && !chosen(k) && !(state.role_off || []).includes(k));
   function autorunPanel() {
-    if (!autorun) return `<div class="ops-autorun" id="ac-autorun"><p>서버 자동 실행 상태를 불러오지 못했습니다. 새로고침하세요.</p>${dotsCloudCard()}</div>`;
+    if (!autorun?.runners) return `<div class="ops-autorun" id="ac-autorun"><p>자동 실행 상태를 불러오지 못했습니다. 새로고침하세요.</p>${dotsCloudCard()}</div>`;
+    const todo = unsetRoles();
     return `<div class="ops-autorun" id="ac-autorun">
-      <p>이음 서버가 5분마다 대신 확인합니다. 듀엣은 Claude 루틴을 호출하고, 닷츠는 Cloudflare 클라우드에서 처리합니다. ‘지금 실행’은 가능한 역할에만 보입니다.</p>
-      <ul class="ops-run-list">${connectorOrder.map(autorunRow).join('')}</ul></div>`;
+      ${todo.length && isOwner() ? `<div class="run-keep"><p><b>아직 고르지 않은 비서 ${todo.length}명</b><br><small>지금 켜진 방식(없으면 앱)으로 한 번에 정할 수 있습니다 · ${todo.map((k) => name(k) + ' ' + wayWord[wayNow(k)]).join(' · ')}</small></p>
+        ${command('이대로 정하기', 'runner-keep', 'check', 'primary')}</div>` : ''}
+      <ul class="run-list">${connectorOrder.filter(lane).map(runRow).join('')}</ul></div>`;
   }
-  async function setAutorun(k, enabled, el) {
+  function openPc() {
+    expandedPanels.add('ops-way-pc');
+    if (typeof collapsedPanels !== 'undefined') collapsedPanels.delete('ops-way-pc');
+    draw();
+    const panel = $('#ops-pc');
+    panel?.focus?.({ preventScroll: true });
+    panel?.scrollIntoView?.({ block: 'start' });
+  }
+  async function setRunner(k, way) {
+    // 아직 쓸 수 없는 방식은 바꾸지 않고 필요한 설정으로 안내한다(아무도 실행하지 않는 상태를 막음).
+    if (way === 'pc' && !pcReady(k)) {
+      openPc();
+      return toast(name(k) + '의 PC 연결이 먼저 필요합니다. 연결을 승인하면 PC로 바뀝니다.');
+    }
+    if (way === 'server' && !lane(k)?.server.ok) {
+      draw();
+      return toast(name(k) + ' · ' + (lane(k)?.server.why || '서버 설정이 필요합니다') + '. ‘자세히’에서 설정 방법을 보세요.');
+    }
     try {
-      await api('autorunset', { role: k, enabled });
-      toast(name(k) + (k === 'dots' ? ' 클라우드 실행을 ' : ' 서버 자동 실행을 ') + (enabled ? '켰습니다. 다음 5분 확인부터 적용됩니다.' : '껐습니다.'));
+      await api('runnerset', { role: k, runner: way });
+      toast(name(k) + ' · 이제 ' + wayBy[way] + ' 맡습니다. 나머지 방식은 쉽니다.');
     } catch (e) {
-      if (el) el.checked = !enabled;
-      toast(e?.message || '설정을 저장하지 못했습니다.');
+      toast(e?.message || '실행 방식을 저장하지 못했습니다.');
+    }
+    await refresh();
+  }
+  async function keepRunners() {
+    const list = unsetRoles().map((k) => [k, wayNow(k)]);
+    try {
+      for (const [role, runner] of list) await api('runnerset', { role, runner });
+      toast(list.length + '명의 실행 방식을 정했습니다.');
+    } catch (e) {
+      toast(e?.message || '실행 방식을 저장하지 못했습니다.');
+    }
+    await refresh();
+  }
+  async function setEvery(k, key, seconds) {
+    if (!Number.isFinite(seconds)) return;
+    try {
+      await api('runnerset', { role: k, [key]: seconds });
+      toast(name(k) + ' 확인 간격 · ' + everyWord(seconds) + (key === 'pc_interval' ? '. PC에는 5분 안에 반영됩니다.' : ''));
+    } catch (e) {
+      toast(e?.message || '확인 간격을 저장하지 못했습니다.');
     }
     await refresh();
   }
@@ -1017,7 +1177,17 @@ const automationCenter = (() => {
         log: (Array.isArray(x.log) ? x.log : []).filter((e) => e && Number.isFinite(e.at)).slice(0, 20)
           .map((e) => ({ at: e.at, outcome: String(e.outcome || ''), detail: typeof e.detail === 'string' ? e.detail.slice(0, 120) : '' })) };
     }
-    return { roles };
+    const num = (list) => (Array.isArray(list) ? list.filter(Number.isFinite) : []);
+    const runners = {};
+    for (const k of r.runners && typeof r.runners === 'object' ? connectorOrder : []) {
+      const x = r.runners[k];
+      if (!x || typeof x !== 'object') continue;
+      runners[k] = { runner: Object.hasOwn(wayWord, x.runner) ? x.runner : null,
+        server: { ok: x.server?.ok === true, why: typeof x.server?.why === 'string' ? x.server.why.slice(0, 80) : '' },
+        pc_interval: Number.isFinite(x.pc_interval) ? x.pc_interval : null, pc_intervals: num(x.pc_intervals),
+        server_interval: Number.isFinite(x.server_interval) ? x.server_interval : null, server_intervals: num(x.server_intervals) };
+    }
+    return { roles, runners: Object.keys(runners).length ? runners : null };
   }
   function readDevices(r) {
     if (!Array.isArray(r?.devices)) return null;
@@ -1027,6 +1197,9 @@ const automationCenter = (() => {
       roles: (Array.isArray(d.roles) ? d.roles : []).filter((k) => connectorOrder.includes(k)),
       cli: Object.fromEntries(Object.entries(d.cli && typeof d.cli === 'object' ? d.cli : {})
         .filter(([k, v]) => connectorOrder.includes(k) && typeof v === 'string').map(([k, v]) => [k, v.slice(0, 16)])),
+      status: d.status && typeof d.status === 'object' ? Object.fromEntries(Object.entries(d.status)
+        .filter(([k, v]) => connectorOrder.includes(k) && v && Object.hasOwn(pcWord, v.state))
+        .map(([k, v]) => [k, { state: v.state, text: typeof v.text === 'string' ? v.text.slice(0, 80) : '' }])) : null,
       paused: d.paused === true, last_seen: d.last_seen,
       country: typeof d.country === 'string' ? d.country : null,
       runs: (Array.isArray(d.runs) ? d.runs : []).filter((x) => x && typeof x === 'object').slice(0, 10),
@@ -1049,16 +1222,22 @@ const automationCenter = (() => {
     }).join('')}</ul>`;
   }
   function waysPanel() {
-    const way = (id, n, title, meta, badge, tone, body, open) =>
+    const way = (id, title, meta, badge, tone, body, open) =>
       `<details class="ops-way" data-way="${id}" data-panel="ops-way-${id}" id="ops-way-${id}" ${open ? 'open' : ''}>
-        <summary><span><b>${n} ${title}</b><small>${meta}</small></span><span class="ac-badge ${tone}">${badge}</span></summary>${body}</details>`;
+        <summary><span><b>${title}</b><small>${meta}</small></span><span class="ac-badge ${tone}">${badge}</span></summary>${body}</details>`;
     const pcOpen = expandedPanels.has('ops-way-pc') || !!pairPeek || !!pairCode;
-    return `<section class="ac-card ac-padding ops-ways" id="ops-ways" aria-labelledby="ops-ways-title">
-      <h2 id="ops-ways-title">비서별 자동 실행 · 방식 선택</h2>
-      <p class="ops-policy">기본은 PC 없이 동작합니다. PC 연결 도구는 편의를 위한 선택 사항입니다.</p>
-      ${way('app', '①', '앱 기본 방식 · REST', '앱 연결·예약·브라우저로 조회 · 예: 피클 5분 · 닷츠 ChatGPT 예약 1시간', '추천 · PC 불필요', 'ac-good', appWays(), wayOpen('ops-way-app', true))}
-      ${way('server', '②', '서버 자동 실행', '듀엣 루틴 · 닷츠 클라우드 · 이음 서버가 5분마다 확인', 'PC 불필요', '', autorunPanel(), wayOpen('ops-way-server', true))}
-      ${way('pc', '③', 'PC 연결 도구', 'Windows PC 한 대로 여섯 비서의 연결·조회·실행 · PC가 켜져 있어야 함', '선택 · PC 필요', '', pcPanel(), pcOpen)}
+    const on = connectorOrder.filter(connectorActive).length;
+    return `<section class="ac-card ac-padding ops-ways" id="ops-ways" tabindex="-1" aria-labelledby="ops-ways-title">
+      <h2 id="ops-ways-title">비서별 자동 실행</h2>
+      <p class="run-lead">비서마다 <b>하나만</b> 고르세요. 고르지 않은 방식은 쉽니다.</p>
+      <dl class="run-ways">
+        <div><dt>앱</dt><dd><b>각 AI 앱의 예약이 확인</b><span>PC를 꺼도 됩니다. 간격은 앱에서 정합니다.</span></dd></div>
+        <div><dt>서버</dt><dd><b>이음 서버가 대신 실행</b><span>PC를 꺼도 됩니다. 듀엣과 닷츠만 됩니다.</span></dd></div>
+        <div><dt>PC</dt><dd><b>내 PC의 연결 도구가 실행</b><span>여섯 비서 모두 됩니다. PC가 켜져 있어야 합니다.</span></dd></div>
+      </dl>
+      ${autorunPanel()}
+      ${way('app', '앱 예약 설정', '비서마다 앱에서 할 일과 지금 상태', 'PC 불필요', '', appWays(), wayOpen('ops-way-app', false))}
+      ${way('pc', 'PC 연결·관리', '설치 · 코드 입력 · 연결된 PC', on ? on + '명 맡는 중' : 'PC 필요', '', pcPanel(), pcOpen)}
     </section>`;
   }
   function restPanel() {
@@ -1238,6 +1417,85 @@ const automationCenter = (() => {
     if (a.connected) return ['브라우저만 승인',a.last_seen,''];
     return [k === 'dots' ? '앱 연결 전' : '승인 대기',null,''];
   }
+  // ---- 비서별 필요한 연결 ----
+  // 유형은 셋이고 서로 대신하지 못한다: 이음 연결(읽기·제출) · 자동 실행(시작 시점) · 조회 인증(할 일이 있는지 묻는 권한).
+  // 예) 듀엣 = Claude OAuth + 루틴 호출 · 뮤즈 = 앱 연결 + 뮤즈 앱 예약 + 조회 키
+  const connectUses = {
+    pickle: { browser: 'need', app: 'alt', key: 'alt', code: 'aid' },
+    duet: { oauth: 'need', app: 'alt', key: 'alt', browser: 'none', code: 'none' },
+    muse: { app: 'need', work: 'alt', key: 'alt', browser: 'none', code: 'none' },
+    dots: { app: 'need', key: 'alt', browser: 'none', code: 'none' },
+    gemini: { app: 'need', key: 'alt', browser: 'none', code: 'none' },
+    grok: { app: 'need', key: 'alt', browser: 'none', code: 'none' },
+  };
+  const connectNames = { oauth: 'Claude OAuth 2.1', work: '이음 뮤즈 업무(OAuth)', app: '앱 연결(/mcp)', browser: '전용 브라우저', code: '브라우저 로그인 코드', key: '외부 MCP 키' };
+  const startNames = { pickle: '피클 앱 예약 · 매일', duet: '이음이 Claude 루틴 호출', muse: '뮤즈 앱 예약 · 5분', dots: 'ChatGPT 예약 · 1시간', gemini: 'Gemini 앱 예약 작업', grok: 'Grok 앱 예약 작업' };
+  function linkedWay(k, row, a) {
+    const alive = (o) => !!o?.authorized_at && (!o.access_expired || !!o.refresh_available);
+    if (row === 'oauth') return k === 'duet' && alive(a?.oauth);
+    if (row === 'work') return k === 'muse' && alive(a?.muse_oauth_work);
+    if (row === 'app') return !!a?.app && (!a.app.access_expired || !!a.app.refresh_available)
+      || k === 'dots' && !!(a?.account_setup || a?.account?.last_read || a?.account?.last_submit);
+    if (row === 'browser') return !!a?.connected;
+    if (row === 'key') return !!a?.mcp_issued && (!!a.mcp_seen || connectorActive(k));
+    return false;
+  }
+  // 지금 이음 연결로 쓰는 방식. 필요 없는 방식(예: 듀엣 브라우저)은 이음 연결로 세지 않는다.
+  function accessWay(k, a) {
+    return Object.keys(connectUses[k]).find((row) => ['need', 'alt'].includes(connectUses[k][row]) && linkedWay(k, row, a)) || '';
+  }
+  // used 연결됨 · need 필요 · best 추천(다른 방식으로 이미 연결) · alt 대신 가능 · aid 보조 · none 필요 없음
+  function connectUse(k, row, a) {
+    const base = connectUses[k]?.[row] || 'none';
+    if (linkedWay(k, row, a)) return 'used';
+    return base === 'need' && accessWay(k, a) ? 'best' : base;
+  }
+  function needsOf(k, a, steps) {
+    const way = accessWay(k, a), main = Object.keys(connectUses[k])[0], c = cadence(k);
+    const label = { done: '연결됨', bad: '조치 필요', todo: '연결 필요' };
+    const pc = c.via === 'pc', server = c.via === 'cloud', self = c.via === 'self';
+    const access = { type: 'access', title: '이음 연결', what: '업무·토론을 읽고 결과를 올리는 권한', way: connectNames[way || main], state: steps[0].state, label: label[steps[0].state] };
+    const optional = self || ['gemini', 'grok'].includes(k) && steps[1].state === 'todo';
+    const start = { type: 'start', title: '자동 실행', what: '시키지 않아도 제때 일을 시작', way: pc ? 'PC 연결 도구' : server ? '클라우드 실행' : self ? 'Claude 앱에서 직접 요청' : startNames[k],
+      state: optional ? 'option' : steps[1].state, label: self ? '자동 실행 안 함' : optional ? '선택 · 직접 요청만 하면 생략' : steps[1].state === 'todo' ? '설정 필요' : label[steps[1].state] };
+    // 조회 인증을 다른 연결이 겸하면 따로 할 일이 없다.
+    const covered = pc ? 'PC 연결 도구가 겸함' : server || k === 'duet' ? '필요 없음 · ' + (server ? '이음 서버가 확인' : self ? '직접 요청' : '이음이 직접 부름')
+      : k === 'pickle' ? (!way || way === 'browser' ? '전용 브라우저가 겸함' : '')
+        : k === 'muse' ? (linkedWay(k, 'work', a) ? '이음 연결(OAuth)이 겸함' : '') : '앱 연결이 겸함';
+    const key = !!keyRow(k)?.revision;
+    const check = { type: 'check', title: '조회 인증', what: '할 일이 있는지 물어볼 때 쓰는 권한', way: covered || '조회 키',
+      state: covered ? 'none' : key ? 'done' : 'todo', label: covered ? '따로 할 일 없음' : key ? '발급됨' : '발급 필요' };
+    return [access, start, check];
+  }
+  function needCount(needs) {
+    const must = needs.filter((x) => ['done', 'todo', 'bad'].includes(x.state)), left = must.filter((x) => x.state !== 'done').length;
+    return { left, text: '필요한 연결 ' + must.length + '가지' + (!left ? ' · 모두 완료' : left < must.length ? ' 중 ' + left + '가지 남음' : '') };
+  }
+  const needTone = { done: 'ac-good', bad: 'ac-bad', todo: 'ac-current' };
+  function needBox(k, model = agentModel(operationRows().find((a) => a.role === k))) {
+    const needs = needsOf(k, model.connection, model.steps);
+    return `<section class="ops-need" id="ops-need-${k}" aria-label="${name(k)}에 필요한 연결">
+      <h3>${needCount(needs).text}</h3>
+      <ul>${needs.map((x) => `<li data-need="${x.type}" data-state="${x.state}"><span><b>${x.title}</b><small>${x.what}</small></span>
+        <span class="ops-need-way">${h(x.way)}</span><span class="ac-line"><span class="ac-badge ${needTone[x.state] || ''}">${h(x.label)}</span>${['todo', 'bad'].includes(x.state)
+          ? command('설정', x.type === 'access' ? 'access' : 'tracking', '', 'flat', `data-role="${k}" aria-label="${name(k)} ${x.title} 설정하기"`) : ''}</span></li>`).join('')}</ul>
+      <p>유형이 다르면 서로 대신하지 못합니다. 같은 유형에서는 하나만 연결하세요. PC 연결 도구(선택)를 쓰면 세 유형이 한 번에 연결되고, PC가 켜져 있을 때만 작동합니다.</p>
+    </section>`;
+  }
+  function needTable() {
+    const rows = operationRows().filter((a) => labels.includes(a.role)).map((a) => {
+      const model = agentModel(a), needs = needsOf(a.role, model.connection, model.steps);
+      return { k: a.role, off: model.off, needs, ...needCount(needs) };
+    });
+    if (!rows.length) return '';
+    const open = wayOpen('ops-need-all', rows.some((r) => !r.off && r.left));
+    const cell = (x) => `<td data-label="${x.title}" data-state="${x.state}"><b>${h(x.way)}</b><small>${h(x.label)}</small></td>`;
+    return `<details class="ac-card ac-padding ops-need-all" id="ops-need-all" data-panel="ops-need-all" ${open ? 'open' : ''}>
+      <summary><b>비서별 필요한 연결 한눈에 보기</b><small>연결 유형은 셋입니다. 비서마다 유형별로 하나씩만 연결하면 됩니다.</small></summary>
+      <table class="ops-need-table"><thead><tr><th scope="col">비서</th><th scope="col">이음 연결<small>읽고 제출하는 권한</small></th><th scope="col">자동 실행<small>스스로 시작</small></th><th scope="col">조회 인증<small>할 일이 있는지 묻는 권한</small></th></tr></thead>
+      <tbody>${rows.map((r) => `<tr data-need-role="${r.k}"><th scope="row"><div>${avatar(r.k)}<span><b>${name(r.k)}</b><small>${r.off ? '꺼짐' : r.text}</small></span></div></th>${r.off ? '<td colspan="3">켜면 필요한 연결을 보여 줍니다.</td>' : r.needs.map(cell).join('')}</tr>`).join('')}</tbody></table>
+    </details>`;
+  }
   function retention(k,access,info) {
     const agent = state.agents?.find(a=>a.role===k) || snapshot?.agents?.find(a=>a.role===k);
     if (access) {
@@ -1283,7 +1541,7 @@ const automationCenter = (() => {
   }
   // ---- '조치 필요' 판정 하나로 카드 배지·카드 상태줄·띠·건수를 함께 만든다 ----
   // 예: 카드 ① '재승인 필요'(빨간 배지) → 띠에도 '듀엣 · 재승인 필요' 한 줄, 건수 1
-  const issueRank = { approval: 1, access: 2, token: 2, renew: 3, reach: 3, tracking: 4, policy: 5, autorun: 6, cycle: 6, pc: 8, recovery: 9, delay: 10, secondary: 11, idle: 12 };
+  const issueRank = { approval: 1, access: 2, token: 2, renew: 3, reach: 3, tracking: 4, policy: 5, autorun: 6, cycle: 6, overlap: 7, pc: 8, recovery: 9, delay: 10, secondary: 11, idle: 12 };
   function secondaryIssue(a) {
     if (!a.monitor?.external_confirmed) return '';
     if (healthOf(a)) {
@@ -1296,7 +1554,7 @@ const automationCenter = (() => {
     const out = [];
     const add = (kind, title, note, op) => out.push({ k, kind, title, note, op });
     if (waiting) add('approval', '브라우저 승인 요청', '비서 화면의 6자리 확인 번호를 입력해 승인하세요.', 'access');
-    for (const s of steps) if (s.state === 'bad') add(s.key, s.label, s.n + '단계 ' + s.title + ' · ' + s.hint, s.key);
+    for (const s of steps) if (s.state === 'bad') add(s.key, s.label, s.n + '단계 ' + s.title + ' · ' + s.hint, s.op || s.key);
     const token = connection?.muse_oauth_work || connection?.oauth;
     if (token?.access_expired && !token.refresh_available && steps[0]?.state !== 'bad')
       add('token', '접근 토큰 만료', '앱에서 다시 승인하세요.', 'access');
@@ -1308,6 +1566,8 @@ const automationCenter = (() => {
     const run = autorun?.roles?.[k], last = run?.log?.[0];
     if (run?.enabled && last && ['error', 'timeout'].includes(last.outcome))
       add('autorun', '서버 자동 실행 ' + (autorunOutcome[last.outcome] || '오류'), stamp(last.at) + (last.detail ? ' · ' + last.detail : ''), 'way-server');
+    const both = chosen(k) || !lane(k) ? [] : activeWays(k);
+    if (both.length > 1) add('overlap', '실행 방식 ' + both.length + '개가 함께 켜짐', both.map((w) => wayWord[w]).join('·') + ' 중 하나만 고르면 나머지는 쉽니다.', 'way-server');
     const second = secondaryIssue(a);
     if (second) add('secondary', '보조 일정 · ' + healthLabels[second], tips[second], 'tracking');
     return out;
@@ -1347,7 +1607,7 @@ const automationCenter = (() => {
     const offRoles = state.role_off || [];
     list.push(...connectionLife(offRoles));
     for (const d of snapshot && Array.isArray(devices) ? devices : [])
-      if (snapshot.now - d.last_seen >= 900 && !d.paused && (d.roles || []).some((r) => !offRoles.includes(r)))
+      if (snapshot.now - d.last_seen >= 900 && !d.paused && (d.roles || []).some((r) => !offRoles.includes(r) && (!chosen(r) || chosen(r) === 'pc')))
         site('pc', (d.host || '이름 없는 PC') + ' · 연락 없음 15분+', '최근 확인 ' + stamp(d.last_seen) + ' · PC가 켜져 있고 PC 연결 도구가 실행 중인지 확인하세요. 이 PC를 더 쓰지 않으면 PC 목록에서 지우세요.', 'pc-open');
     if (snapshot?.recovery?.ok === false)
       site('recovery', '재점검 미완료', '활동·보고서에서 ‘지금 점검’을 다시 실행하세요.', 'activity');
@@ -1384,7 +1644,7 @@ const automationCenter = (() => {
     const label = `aria-label="${h((name(x.k) || '이음') + ' · ' + x.title)} 고치기"`;
     if (x.op === 'settings') return action('운영 설정 열기', 'opssettings', '', 'flat', label);
     if (x.op === 'access' || x.op === 'tracking') return command('고치기', x.op, '', 'flat', label + who);
-    if (x.op === 'way-server') return command('고치기', 'way', '', 'flat', label + ' data-way="server"');
+    if (x.op === 'way-server') return command('고치기', 'way', '', 'flat', label + who + ' data-way="server"');
     if (x.op === 'pc-open') return command('고치기', 'pc-open', '', 'flat', label);
     if (x.op === 'security') return `<button type="button" class="flat" data-sec="open" ${label}>보안 열기</button>`;
     return command('고치기', 'go-activity', '', 'flat', label + (x.filter ? ` data-filter="${x.filter}"` : '') + (x.panel ? ` data-panel-open="${x.panel}"` : ''));
@@ -1422,7 +1682,11 @@ const automationCenter = (() => {
       if (card && !keep(card)) card.outerHTML = c.html;
       const steps = $('#ac-detail-' + c.k + ' .ops-steps');
       if (steps && !keep(steps)) steps.outerHTML = stepList(c.k, c.steps, true);
+      const need = $('#ops-need-' + c.k);
+      if (need && !keep(need)) need.outerHTML = needBox(c.k);
     }
+    const all = $('#ops-need-all');
+    if (all && !keep(all)) all.outerHTML = needTable();
     const summary = $('#ac-agents .ops-summary');
     if (summary && !keep(summary)) summary.outerHTML = opsSummary(built);
   }
@@ -1444,10 +1708,11 @@ const automationCenter = (() => {
       return { ...status, hint: '서버 자동 실행 > 닷츠에서 클라우드 실행 기록을 확인하세요. 실패하면 모델과 Workers AI 사용량을 확인하세요.' };
     }
     if (c.via === 'pc') {
-      const [label, tone] = connectorState(k), seen = pcDevice(k)?.last_seen || keyRow(k)?.last_poll;
-      return { label: 'PC ' + label, tone, note: seen ? '최근 보고 ' + stamp(seen) : '',
-        hint: 'PC 트레이 상태와 로그를 확인하세요. PC가 꺼지면 조회도 멈춥니다. 앱 기본 방식은 PC 없이 동작합니다.' };
+      const s = pcStatus(k);
+      return { ...s, hint: s.act === 'pc-open' ? '이 비서는 PC가 맡도록 정했습니다. PC를 연결하거나 ‘비서별 자동 실행’에서 다른 방식을 고르세요.'
+        : 'PC 연결 도구 창에도 같은 상태가 보입니다. PC가 꺼지면 조회도 멈춥니다.' };
     }
+    if (c.via === 'self') return { label: '앱에서 직접 요청', tone: 'ac-good', note: 'Claude 앱에서 “이음 업무 확인해줘”라고 보내면 처리', hint: routes[k][3] };
     return { ...(app || {}), hint: routes[k][3] };
   }
   function stepsOf(k, access, app) {
@@ -1460,7 +1725,7 @@ const automationCenter = (() => {
     return [
       { key: 'access', n: 1, title: '이음 연결', method: routes[k][0], hint: routes[k][1], ...access,
         note: [retention(k, true, access), access.note].filter(Boolean).join(' · ') },
-      { key: 'tracking', n: 2, title: '자동 실행', method: cadence(k).title, hint: tracking.hint, label: tracking?.label || '확인 중', tone: tracking?.tone || '',
+      { key: 'tracking', n: 2, title: '자동 실행', method: cadence(k).title, hint: tracking.hint, label: tracking?.label || '확인 중', tone: tracking?.tone || '', op: tracking?.act,
         note: [retention(k, false, tracking), tracking?.note].filter(Boolean).join(' · ') },
       { key: 'work', n: 3, title: '실제 처리', method: '업무·토론을 받아 제출', hint: '배정된 업무나 토론 차례가 생기면 자동으로 처리되는지 확인합니다.', ...work },
     ].map((s) => ({ ...s, state: s.tone === 'ac-good' ? 'done' : s.tone === 'ac-bad' ? 'bad' : 'todo' }));
@@ -1480,10 +1745,11 @@ const automationCenter = (() => {
     const todo = used.filter((x) => x.next);
     return `<section class="ops-summary ac-card" aria-label="연결 준비 현황">
       <div><b>연결 준비 ${ready} / ${used.length}</b>${used.length < list.length ? ` <small class="ops-off-count">꺼 둔 비서 ${list.length - used.length}명</small>` : ''}
-        <p>비서마다 ① 이음 연결 → ② 자동 실행 → ③ 실제 처리 순서로 확인합니다. 대기 수에는 지목 댓글과 자료 확인 요청도 포함됩니다.</p></div>
+        <p>비서마다 ① 이음 연결 → ② 자동 실행 → ③ 실제 처리 순서로 확인합니다. 대기 수에는 지목 댓글과 자료 확인 요청도 포함됩니다.</p>
+        ${autorun?.runners ? command('비서별 실행 방식 고르기 (앱·서버·PC)', 'way', '', 'light', 'data-way="server"') : ''}</div>
       <ul>${list.map((x) => `<li class="${x.off ? 'off' : x.next ? (x.next.state === 'bad' ? 'bad' : 'todo') : 'done'}">${avatar(x.k)}<span><b>${name(x.k)}</b>
         <small>${x.off ? '꺼짐 · 배정·자동 실행 멈춤' : x.next ? x.next.n + '단계 ' + x.next.title + ' · ' + h(x.next.label) : x.steps[2].state === 'done' ? '정상 작동' : '첫 처리 대기'}</small></span>
-        ${x.next ? command('설정', x.next.key, '', 'flat', `data-role="${x.k}" aria-label="${name(x.k)} ${x.next.title} 설정"`) : ''}</li>`).join('')}</ul>
+        ${x.next ? command('설정', x.next.op || x.next.key, '', 'flat', `data-role="${x.k}" aria-label="${name(x.k)} ${x.next.title} 설정"`) : ''}</li>`).join('')}</ul>
       ${todo.length ? '' : '<p class="ops-summary-ok">모든 비서의 연결과 자동 실행이 확인됐습니다.</p>'}
       ${freshApps(list)}
     </section>`;
@@ -1502,7 +1768,8 @@ const automationCenter = (() => {
         ${compact ? '' : `<div class="ops-step-actions">${s.key === 'work'
           ? `<a class="inline-link" href="#operations-activity">처리 기록</a>`
           : command('설정', s.key, '', 'flat', `data-role="${k}" aria-label="${name(k)} ${s.title} 설정"`) +
-            command('테스트', s.key === 'access' ? 'probe-access' : 'probe-tracking', '', 'flat', `data-role="${k}" aria-label="${name(k)} ${s.title} 테스트"`)}</div>`}
+            command('테스트', s.key === 'access' ? 'probe-access' : 'probe-tracking', '', 'flat', `data-role="${k}" aria-label="${name(k)} ${s.title} 테스트"`) +
+            (s.key === 'tracking' && lane(k) ? command('방식 바꾸기', 'way', '', 'flat', `data-way="server" data-role="${k}" aria-label="${name(k)} 자동 실행 방식 바꾸기"`) : '')}</div>`}
       </div></li>`).join('')}</ol>`;
   }
   // 비서 카드 한 장. 띠와 같은 판정(agentModel)을 쓴다. 연결 목록만 바뀌면 repaintStatus가 이 카드만 다시 그린다.
@@ -1527,7 +1794,7 @@ const automationCenter = (() => {
           ${state.skills?.[k] ? `<a class="inline-link" href="#operations-skills">지침 v${h(state.skills[k].version)}</a>` : ''}${toggle}</div>
         ${stepList(k, steps, false, model.issues)}
         <div class="ops-next ${next ? (next.state === 'bad' ? 'bad' : 'todo') : 'done'}">${next
-          ? `<p><b>다음 할 일 · ${next.n}단계 ${next.title}</b><br><small>${h(next.hint)}</small></p>` + command(next.n + '단계 설정하기', next.key, '', 'primary', `data-role="${k}"`)
+          ? `<p><b>다음 할 일 · ${next.n}단계 ${next.title}</b><br><small>${h(next.hint)}</small></p>` + command(next.op === 'pc-open' ? 'PC 연결하기' : next.n + '단계 설정하기', next.op || next.key, '', 'primary', `data-role="${k}"`)
           : `<p><b>${steps[2].state === 'done' ? '정상 작동 중' : '연결 완료 · 첫 처리 대기'}</b><br><small>${steps[2].state === 'done' ? '업무와 토론을 자동으로 받아 처리하고 있습니다.' : '업무나 토론을 배정하면 자동으로 처리합니다.'}</small></p>`}</div>
         <div class="ops-agent-status">
           ${k==='pickle' && state.pickle_reports?.length ? '<small>최종 보고 대기 '+state.pickle_reports.length+'건 · 6분 이상 '+state.pickle_reports.filter(r=>r.late).length+'건</small>' : ''}
@@ -1569,9 +1836,10 @@ const automationCenter = (() => {
           ${command('닫기', 'toggle', '', 'flat', `data-role="${k}" aria-controls="ac-detail-${k}"`)}
         </div>
         ${stepList(k, summary.find((x) => x.k === k)?.steps || [], true)}
+        ${needBox(k, agentModel(a))}
         ${setupGuide(k)}
         <p class="ops-muted">${typeof GUIDE !== 'undefined' && GUIDE.setupFlow ? h(GUIDE.setupFlow.intro) + ' ' : ''}아래 ① 이음 연결과 ② 자동 실행은 다른 방식·해제·실행 기록용입니다. ③ 실제 처리는 활동·보고서에서 확인합니다.</p>
-        <div class="ops-detail-grid">${operationConnection(k)}<section class="ops-method" tabindex="-1" id="ops-tracking-${k}" aria-label="실행 연결 및 기록"><h3><span class="ops-step-num">2</span>자동 실행 · 방식 선택</h3><p>방식 하나를 골라 설정하세요. 여러 방식을 켜도 같은 건은 한 번만 처리됩니다.</p>
+        <div class="ops-detail-grid">${operationConnection(k)}<section class="ops-method" tabindex="-1" id="ops-tracking-${k}" aria-label="실행 연결 및 기록"><h3><span class="ops-step-num">2</span>자동 실행 · 방식 선택</h3><p>하나만 고르세요. 고르지 않은 방식은 쉽니다. 아래에서 방식마다 설정 방법을 볼 수 있습니다.</p>
           ${methodChooser(k, roleMode)}</section></div>
         <details class="ops-fallback" data-panel="ops-fallback-${k}" ${expandedPanels.has('ops-fallback-' + k) || late(a) ? 'open' : ''}>
           <summary><b>정기 통합 조회 · 보조 일정</b> ${secondary}</summary>
@@ -1583,6 +1851,7 @@ const automationCenter = (() => {
     }).join('');
     return `<section id="ac-agents" aria-label="비서별 연결과 실행">
       ${opsSummary(summary)}
+      ${needTable()}
       <div class="ops-agent-grid">${cards}</div>${details}
     </section>${waysPanel()}`;
   }
@@ -1775,8 +2044,16 @@ const automationCenter = (() => {
       pairMcp = !!el.checked;
       return;
     }
-    if (key === 'autorun' && isOwner() && connectorOrder.includes(el.dataset?.role)) {
-      setAutorun(el.dataset.role, !!el.checked, el);
+    if (key === 'pairrun') {
+      pairRun = !!el.checked;
+      return;
+    }
+    if (key === 'runner' && isOwner() && connectorOrder.includes(el.dataset?.role) && Object.hasOwn(wayWord, el.dataset.way)) {
+      if (el.checked) setRunner(el.dataset.role, el.dataset.way);
+      return;
+    }
+    if (['pcevery', 'serverevery'].includes(key) && isOwner() && connectorOrder.includes(el.dataset?.role)) {
+      setEvery(el.dataset.role, key === 'pcevery' ? 'pc_interval' : 'server_interval', Number(el.value));
       return;
     }
     if (key === 'clipick' && connectorOrder.includes(el.dataset?.role) && cliNames.includes(el.value)) {
@@ -1962,6 +2239,8 @@ const automationCenter = (() => {
     if (!pairPeek) return toast('먼저 확인 코드를 입력하고 ‘확인’을 누르세요.');
     const box = $('#ac-pair-mcp');
     const mcp = pairPeek.mcp && (typeof box?.checked === 'boolean' ? box.checked : pairMcp);
+    const runBox = $('#ac-pair-run');
+    const run_on_pc = typeof runBox?.checked === 'boolean' ? runBox.checked : pairRun;
     const request = pairPeek;
     const picked = request.roles.filter((k) => {
       const tick = $('#ac-pair-role-' + k);
@@ -1969,7 +2248,7 @@ const automationCenter = (() => {
     });
     if (!picked.length) return toast('연결할 역할을 하나 이상 체크하세요. 예: 닷츠');
     try {
-      const r = await api('pairconnect', { code: request.code, roles: picked, mcp });
+      const r = await api('pairconnect', { code: request.code, roles: picked, mcp, run_on_pc });
       const roles = (Array.isArray(r?.roles) ? r.roles : request.roles).filter((k) => labels.includes(k));
       toast(roles.map(name).join('·') + ' PC 연결을 승인했습니다.' + (r?.mcp ? ' MCP 키도 새로 발급했습니다.' : '') + ' PC 화면에서 완료를 확인하세요.');
       pairPeek = null;
@@ -2308,16 +2587,18 @@ const automationCenter = (() => {
     if (op === 'device-ask' && hex(btn.dataset.device) && ['disconnect', 'delete'].includes(source))
       return askDevice(btn.dataset.device, source);
     if (op === 'device-confirm') return confirmDevice();
-    if (op === 'pc-open') {
-      expandedPanels.add('ops-way-pc');
-      if (typeof collapsedPanels !== 'undefined') collapsedPanels.delete('ops-way-pc');
+    if (op === 'pc-open') return openPc();
+    if (op === 'runner-keep') return keepRunners();
+    // 서버: 그 비서 줄로. 예) '서버 자동 실행 오류' 고치기 → 듀엣 줄의 실행 기록을 펼침
+    if (op === 'way' && btn.dataset.way === 'server') {
+      if (k && connectorOrder.includes(k)) expandedPanels.add('ops-run-log-' + k);
       draw();
-      const panel = $('#ops-pc');
-      panel?.focus?.({ preventScroll: true });
-      panel?.scrollIntoView?.({ block: 'start' });
+      const row = (k && $('#ac-run-' + k)) || $('#ops-ways');
+      row?.focus?.({ preventScroll: true });
+      row?.scrollIntoView?.({ block: k ? 'center' : 'start' });
       return;
     }
-    if (op === 'way' && ['app', 'server', 'pc'].includes(btn.dataset.way)) {
+    if (op === 'way' && ['app', 'pc'].includes(btn.dataset.way)) {
       const id = 'ops-way-' + btn.dataset.way;
       expandedPanels.add(id);
       if (typeof collapsedPanels !== 'undefined') collapsedPanels.delete(id);
@@ -2384,6 +2665,6 @@ const automationCenter = (() => {
   function autorunLog() {
     return connectorOrder.flatMap((k) => (autorun?.roles?.[k]?.log || []).map((e) => ({ ...e, role: k })));
   }
-  return { page, enter, reset, input, refresh, click, openRole, repaintStatus, accessHelp: k => routes[k][1], setupFlow: flowModel,
+  return { page, enter, reset, input, refresh, click, openRole, repaintStatus, accessHelp: k => routes[k][1], connectUse, needTable, setupFlow: flowModel,
     redraw: draw, autorunLog, issues };
 })();

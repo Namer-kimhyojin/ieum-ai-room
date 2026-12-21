@@ -1,6 +1,6 @@
 // 설치 창: ① 비서 고르기 → ② 협업실 승인 → ③ 완료
 (function () {
-  let page = 1, rows = [], timer = null, left = 0, results = [], doneOk = null, initial = null, failText = '', waiting = false;
+  let page = 1, rows = [], timer = null, left = 0, results = [], doneOk = null, initial = null, failText = '', warnings = [], waiting = false, warned = false;
   const STEP_TEXT = { 4: '설정 저장', 5: '협업실과 연결', 6: '실행 도구에 이음 등록', 7: '연결 확인', 8: '자동 실행 등록', 9: '정리' };
 
   function show(n) {
@@ -16,12 +16,22 @@
     refreshNext();
   }
 
+  // 고른 비서의 도구 중 로그인이 안 된 것 (있으면 한 번 알리고, 다시 누르면 진행)
+  function needLogin() {
+    const on = new Set(picked());
+    return [...new Set(rows.filter((r) => on.has(r.role) && r.installed && r.login === 'need').map((r) => CLI[r.cli]))];
+  }
+
   function picked() {
     return [...document.querySelectorAll('#rows input[type=checkbox]')].filter((c) => c.checked).map((c) => c.dataset.role);
   }
   function refreshNext() {
     const next = $('#next');
-    if (page === 1) next.disabled = picked().length === 0 || rows.length === 0;
+    if (page === 1) {
+      next.disabled = picked().length === 0 || rows.length === 0;
+      warned = false;
+      next.textContent = '다음';
+    }
     else next.disabled = false;
   }
 
@@ -105,9 +115,16 @@
       list.appendChild(li);
     }
     if (!results.length) list.appendChild(el('li', 'wait', '확인한 비서가 없습니다'));
+    // 등록 실패 같은 경고는 연결 확인이 성공해도 보여 준다 (예: codex ieum_dots 등록 실패)
+    $('#warnings').replaceChildren(...warnings.map((w) => el('li', null, w)));
+    const bad = !doneOk || warnings.length > 0;
+    $('#retry').classList.toggle('hidden', !bad);
+    if (bad) $('#logbox').open = true;
   }
 
   ieum.on('rows', (d) => { rows = d.rows || []; if (initial === null) initial = d.picked || []; renderRows(); });
+  ieum.on('log', (line) => { $('#logbox').classList.remove('hidden'); addLog($('#term'), line); });
+  ieum.on('warnings', (d) => { warnings = d || []; if (page === 3) renderResults(); });
   ieum.on('failed', (d) => { failText = (d && d.text) || ''; if (page === 3) renderResults(); });
   ieum.on('busy', (d) => {
     const t = (d && d.text) || '';
@@ -118,6 +135,7 @@
   // 새 코드·다시 연결: 화면을 ②로 되돌리고, 새 작업이 ①부터 시작할 때까지 앞 작업의 늦은 결과는 버린다
   function restart(cmd) {
     results = [];
+    warnings = [];
     failText = '';
     doneOk = null;
     waiting = true;
@@ -170,7 +188,15 @@
 
   $('#next').addEventListener('click', () => {
     if (page === 1) {
+      const need = needLogin();
+      if (need.length && !warned) {
+        warned = true;
+        $('#busy').textContent = `${need.join(', ')} 로그인이 필요합니다. 로그인하지 않으면 연결은 되지만 일을 처리하지 못합니다.`;
+        $('#next').textContent = '그대로 계속';
+        return;
+      }
       results = [];
+      warnings = [];
       failText = '';
       send({ cmd: 'choose', roles: picked(), cli: clis() });
       send({ cmd: 'start' });
@@ -181,5 +207,7 @@
   $('#cancel').addEventListener('click', () => send({ cmd: 'close' }));
   $('#open-room').addEventListener('click', () => send({ cmd: 'open_room' }));
   $('#new-code').addEventListener('click', () => restart('new_code'));
+  $('#again').addEventListener('click', () => { show(1); send({ cmd: 'detect' }); });
+  $('#console').addEventListener('click', () => send({ cmd: 'console' }));
   show(1);
 })();

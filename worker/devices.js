@@ -1,12 +1,15 @@
 // PC 연결 도구(ieum-connect) 원격 관리. 계약: daemon/src/remote.rs
 // - POST /api/v1/device/report (Bearer: 그 소유자의 REST 조회 키 irp_…, 아무 역할)
-//   본문 {device,host,version,roles,cli,paused,runs[≤20],acked[]} → {commands:[{id,type,roles?}]}
+//   본문 {device,host,version,roles,cli,status?,paused,runs[≤20],acked[]} → {commands:[{id,type,roles?}],runners:{역할:{runner,interval}}}
+//   status: {역할:{state,text}} · PC 창에 보이는 상태 그대로(state는 deviceStates)
 // - 소유자 API: devices · devicecommand {device,type,roles?} · devicedelete {device}
 // PC는 404/405를 '원격 관리 미지원'으로, 401을 '이 역할 키 거부'로 본다. 그 밖의 오류에 두 코드를 쓰지 않는다.
 // 명령은 멈춤·재개·지금 확인·연결 해제뿐이고 PC에서 임의 명령을 실행하는 통로는 없다.
 // host·version·cli는 PC가 스스로 밝힌 표시용 값: 길이·문자를 제한해 저장하고 신뢰하지 않는다.
 const deviceRoleList = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const deviceCommandTypes = ['pause', 'resume', 'check_now', 'disconnect'];
+// PC 창과 같은 낱말 (daemon/src/gui/model.rs role_state): 조회 중·작업 중·대기·오류·꺼짐·일시 중지·쉼
+const deviceStates = ['ok', 'busy', 'hold', 'error', 'off', 'paused', 'rest'];
 const deviceOutcomes = ['ok', 'error', 'timeout', 'skipped'];
 // 소유자당 기기 수, 기기당 대기 명령 수, 기기당 실행 기록(최근 200건·30일)
 const deviceLimit = 20;
@@ -61,6 +64,15 @@ function deviceInput(input) {
       const v = input.cli[role];
       if (typeof v === 'string' && /^[A-Za-z0-9_.+-]{1,24}$/.test(v)) cli[role] = v.toLowerCase();
     }
+  // 옛 PC 도구(0.6.0 이하)는 status를 보내지 않는다 → null
+  let status = null;
+  if (input.status && typeof input.status === 'object' && !Array.isArray(input.status)) {
+    status = {};
+    for (const role of roles) {
+      const v = input.status[role];
+      if (v && typeof v === 'object' && deviceStates.includes(v.state)) status[role] = { state: v.state, text: deviceText(v.text, 80) || '' };
+    }
+  }
   const version = typeof input.version === 'string' && /^[0-9A-Za-z.+_-]{1,32}$/.test(input.version) ? input.version : null;
   const now = stamp();
   const runs = [];
@@ -82,6 +94,7 @@ function deviceInput(input) {
     version,
     roles,
     cli,
+    status,
     paused: input.paused === true,
     runs,
     acked,
@@ -140,12 +153,13 @@ async function deviceReport(db, req) {
   // The key this report came with belongs to this PC (the server never sees the PC's other keys).
   const keys = { ...deviceKeysOf(known?.keys), [actor.role]: actor.revision };
   const writes = [
-    q(db, `INSERT INTO ieum_connect_device(owner,device,host,version,roles,cli,paused,first_seen,last_seen,ip_hash,country,keys)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,device) DO UPDATE SET host=excluded.host,version=excluded.version,
+    q(db, `INSERT INTO ieum_connect_device(owner,device,host,version,roles,cli,paused,first_seen,last_seen,ip_hash,country,keys,status)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,device) DO UPDATE SET host=excluded.host,version=excluded.version,
       roles=excluded.roles,cli=excluded.cli,paused=excluded.paused,last_seen=excluded.last_seen,
-      ip_hash=excluded.ip_hash,country=excluded.country,keys=excluded.keys`,
+      ip_hash=excluded.ip_hash,country=excluded.country,keys=excluded.keys,status=excluded.status`,
     owner, input.device, input.host, input.version, JSON.stringify(input.roles), JSON.stringify(input.cli),
-    Number(input.paused), now, now, meta.ip_hash, meta.country, JSON.stringify(keys)),
+    Number(input.paused), now, now, meta.ip_hash, meta.country, JSON.stringify(keys),
+    input.status && JSON.stringify(input.status)),
   ];
   for (const r of input.runs)
     writes.push(q(db, `INSERT OR IGNORE INTO ieum_connect_run(owner,device,role,at,outcome,seconds) VALUES(?,?,?,?,?,?)`,
@@ -166,6 +180,7 @@ async function deviceReport(db, req) {
   const pending = await all(db, `SELECT id,type,roles FROM ieum_connect_command WHERE owner=? AND device=? AND ${deviceOpen}
     ORDER BY created,rowid LIMIT ${devicePendingLimit}`, owner, input.device);
   return json({
+    runners: runnerForPc(await runnerRows(db, owner)),
     commands: pending.map((c) => {
       const roles = c.roles ? deviceRolesOf(deviceJson(c.roles, [])) : null;
       return roles ? { id: c.id, type: c.type, roles } : { id: c.id, type: c.type };
@@ -179,6 +194,7 @@ function deviceView(row, runs, pending) {
     version: row.version || '',
     roles: deviceRolesOf(deviceJson(row.roles, [])),
     cli: deviceJson(row.cli, {}),
+    status: row.status ? deviceJson(row.status, null) : null,
     paused: !!row.paused,
     first_seen: row.first_seen,
     last_seen: row.last_seen,

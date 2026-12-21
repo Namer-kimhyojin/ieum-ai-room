@@ -188,7 +188,7 @@ select { font: inherit; border: 1px solid var(--line); border-radius: 6px; paddi
 .facts dd.bad { color: var(--bad); }
 .problem { margin: 0; font-size: 12px; color: var(--bad); background: var(--bad-bg); border-radius: 6px; padding: 6px 8px; overflow-wrap: anywhere; }
 .card.off .problem { color: var(--muted); background: var(--bg); }
-.act { display: flex; justify-content: flex-end; }
+.act { display: flex; justify-content: flex-end; gap: 6px; }
 
 /* 활동 기록 */
 .toolbar { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
@@ -213,3 +213,56 @@ select { font: inherit; border: 1px solid var(--line); border-radius: 6px; paddi
 .line.ok .text { color: var(--ok); }
 .line.run .text { color: var(--busy); }
 .line.warn .text { color: var(--muted); }
+
+/* 설치 창 ③: 경고와 콘솔 재실행 */
+.warnings { margin: 10px 0 0; padding: 0; }
+.warnings li { list-style: none; margin: 0 0 6px; padding: 6px 8px; font-size: 12px; background: var(--warn-bg); color: var(--text); border-radius: 6px; overflow-wrap: anywhere; }
+.retry { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.retry.hidden { display: none; }
+
+/* 실행 도구 · 설정 탭 */
+h2 { font-size: 14px; margin: 16px 0 8px; }
+section > h2:first-child { margin-top: 0; }
+.tools .row { grid-template-columns: 1fr auto auto; gap: 12px; }
+.tools .who { min-width: 0; display: flex; flex-direction: column; }
+.said { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.said.ok { color: var(--ok); }
+.said.bad, footer .grow.bad { color: var(--bad); }
+footer .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term {
+  margin-top: 8px; padding: 8px 10px; max-height: 180px; overflow: auto; background: var(--card); border: 1px solid var(--line);
+  border-radius: 8px; font: 12px/1.5 Consolas, 'Malgun Gothic', monospace; overflow-wrap: anywhere; user-select: text;
+}
+.logbox { margin-top: 12px; font-size: 13px; color: var(--muted); }
+.logbox summary, .set summary { cursor: pointer; }
+.sets > li { list-style: none; border-top: 1px solid var(--line); }
+.sets > li:first-child { border-top: 0; }
+.sets .wait { border: 0; }
+.set { padding: 0 14px; }
+.set summary { padding: 10px 0; }
+.set summary b { display: inline-block; min-width: 72px; }
+.set[open] { padding-bottom: 12px; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; align-items: center; margin: 4px 0 12px; }
+.fields .field { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.fields .check { color: var(--text); }
+.fields > button { grid-column: 2; justify-self: end; }
+.side.wrap { flex-wrap: wrap; }
+.side.end { justify-content: flex-end; margin-top: 14px; }
+button.danger { color: var(--bad); }
+.line-set { display: flex; align-items: center; gap: 10px; padding: 8px 14px; min-height: 44px; border-top: 1px solid var(--line); font-size: 13px; }
+.line-set:first-child { border-top: 0; }
+.line-set b { display: inline-block; min-width: 84px; }
+.line-set .path { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+input[type='url'], input[type='password'] {
+  font: inherit; flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; background: var(--card); color: var(--text);
+}
+dialog.ask { width: min(420px, 90vw); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; background: var(--card); color: var(--text); }
+dialog.ask::backdrop { background: rgba(10, 14, 24, 0.45); }
+dialog.ask h2 { margin: 0 0 6px; }
+dialog.ask label { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; white-space: nowrap; }
+
+/* 다른 방식(앱·서버)이 맡아 이 PC는 쉬는 비서 */
+.card.rest { box-shadow: none; }
+.card.rest .problem { color: var(--muted); background: var(--bg); }
+.fields .wide { grid-column: 1 / -1; margin: 0; }
+button.link { border: 0; background: none; padding: 0; color: var(--primary); text-decoration: underline; font-size: 13px; }

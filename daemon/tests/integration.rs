@@ -225,6 +225,23 @@ fn runs(out: &Path) -> Vec<String> {
 const IDLE: &str = r#"{"role":"dots","checked_at":1734500000000,"poll_after_seconds":3600,"needs_attention":false,"scheduled":true,"ready":0,"mentions":0,"signals":0,"truncated":false,"next":null,"revision":"rev1"}"#;
 const BUSY: &str = r#"{"role":"dots","checked_at":1734500000000,"poll_after_seconds":3600,"needs_attention":true,"scheduled":true,"ready":1,"mentions":0,"signals":1,"truncated":false,"next":{"scope":"job","id":7},"revision":"rev1"}"#;
 
+/// 협업실이 다른 방식을 고르면 할 일이 있어도 실행하지 않고, 간격은 협업실 값을 PC 설정보다 먼저 쓴다
+#[test]
+fn resting_role_never_runs_and_room_interval_wins() {
+    let server = MockServer::start();
+    let dir = temp_dir("rest");
+    let out = dir.join("runs.txt");
+    let mut w = worker(Role::Dots, &server.origin, &dir, &out);
+    server.set(200, &BUSY.replace("\"needs_attention\":true", "\"needs_attention\":true,\"resting\":true,\"runner\":\"server\""));
+    let s = w.step();
+    assert!(matches!(s, Step::Idle(d) if d.as_secs() == 300), "{s:?}");
+    assert!(runs(&out).is_empty());
+    server.set(200, &IDLE.replace("3600", "60").replace("\"ready\"", "\"runner\":\"pc\",\"interval_set\":true,\"ready\""));
+    let s = w.step();
+    assert!(matches!(s, Step::Idle(d) if d.as_secs() == 60), "{s:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn poll_run_dedupe_and_unauthorized() {
     let server = MockServer::start();
@@ -277,14 +294,14 @@ fn poll_run_dedupe_and_unauthorized() {
     server.set(401, r#"{"error":"이 역할의 REST 조회 키를 확인하세요."}"#);
     let s = w.step();
     match s {
-        Step::Stop(reason) => assert!(reason.contains("키 확인 필요"), "{reason}"),
+        Step::Stop(reason) => assert!(reason.contains("다시 연결"), "{reason}"),
         other => panic!("중지되어야 함: {other:?}"),
     }
     assert_eq!(runs(&out).len(), 1);
 
     // 로그·상태 파일에 키가 남지 않음
     let log = std::fs::read_to_string(dir.join("test.log")).unwrap();
-    assert!(log.contains("키 확인 필요"));
+    assert!(log.contains("다시 연결"));
     assert!(!log.contains(TEST_KEY));
     let state = std::fs::read_to_string(dir.join("state.json")).unwrap();
     assert!(!state.contains(TEST_KEY));
@@ -356,7 +373,7 @@ fn missing_key_stops_role() {
         )
     };
     match w.step() {
-        Step::Stop(reason) => assert!(reason.contains("key set duet"), "{reason}"),
+        Step::Stop(reason) => assert!(reason.starts_with("키 없음"), "{reason}"),
         other => panic!("{other:?}"),
     }
     assert!(server.requests().is_empty(), "키 없으면 서버 호출 안 함");
@@ -563,7 +580,7 @@ fn unauthorized_waits_for_rotated_key() {
     let t = std::time::Instant::now();
     w.run_loop();
     assert!(t.elapsed() < Duration::from_secs(5));
-    assert!(stopped(&state).unwrap_or_default().contains("키 확인 필요"));
+    assert!(stopped(&state).unwrap_or_default().contains("다시 연결"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

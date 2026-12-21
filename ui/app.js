@@ -95,6 +95,12 @@ function complete(j) {
 function ready(j) {
   return j.flow ? j.flow.active === 'pickle' || !!j.final : Object.values(j.results).every(Boolean);
 }
+// 담당 결과는 모두 모였고 결과보고 문서를 기다리는 중(worker/deliverables.js). 기한이 지나면 피클 차례다.
+function reportDoc(j) {
+  if (j.final || !ready(j)) return null;
+  const d = (j.deliverables || []).find((d) => d.report);
+  return d && ['requested', 'accepted', 'revision'].includes(d.status) && (!d.eta || d.eta * 1000 > Date.now()) ? d : null;
+}
 function flowAlert(j) {
   if (!j.flow?.active || j.final) return '';
   return j.flow.blocked ? '문제 발생' : j.flow.stalled ? '지연' : '';
@@ -108,7 +114,7 @@ function stage(j) {
   if (j.flow && !canPost() && !complete(j) && j.flow.active !== role) return '순서 대기';
   return complete(j)
     ? '완료'
-    : canPost() && ready(j)
+    : canPost() && ready(j) && !reportDoc(j)
       ? '취합 대기'
       : role === 'muse'
         ? '검토 대기'
@@ -124,7 +130,7 @@ function tag(j) {
   const label = stage(j);
   return (
     '<span class="tag ' +
-    (flowAlert(j) ? 'attention' : label === '완료' ? 'done' : canPost() && ready(j) ? 'waiting' : '') +
+    (flowAlert(j) ? 'attention' : label === '완료' ? 'done' : canPost() && ready(j) && !reportDoc(j) ? 'waiting' : '') +
     '">' +
     label +
     '</span>'
@@ -1012,6 +1018,7 @@ function draw() {
         '</p></div>');
 }
 function jobCue(j) {
+  if (canPost() && reportDoc(j) && !j.flow?.blocked) return names[reportDoc(j).role] + '의 결과보고 문서 대기 · 이후 피클 최종 보고';
   if (j.flow?.active) {
     const active = j.flow.active;
     return (
@@ -1354,6 +1361,8 @@ function details(j) {
             ? '문제 해결 후 취합을 진행할 수 있습니다.'
             : due
               ? '아직 ' + due + '건의 결과를 기다리고 있습니다.'
+              : reportDoc(j)
+                ? names[reportDoc(j).role] + '의 결과보고 문서를 기다리고 있습니다. 제출되면 피클이 그 문서를 붙여 최종 보고합니다(결과가 모두 모인 뒤 2시간이 지나면 문서 없이 보고 가능).'
               : role === 'pickle'
                 ? '모든 결과가 도착했습니다. 원문과 취합본을 대조하고 최종 보고를 작성하세요.'
                 : j.report_requested
@@ -1540,8 +1549,11 @@ function hasPath(a) {
     a?.account?.last_submit
   );
 }
-function connectRow(title, desc, actions, style = '') {
-  return `<div class="connection-line ${style}"><div><strong>${title}</strong><div>${desc}</div></div><div class="actions">${actions}</div></div>`;
+// 방식마다 이 비서에 필요한지 적는다. 예) 듀엣: Claude OAuth ‘필요’ · 앱 연결 ‘대신 가능’ · 전용 브라우저 ‘필요 없음’
+const connectUseText = { used: '연결됨', need: '필요', best: '추천 · 지금은 없어도 됨', alt: '대신 가능', aid: '보조', none: '필요 없음' };
+function connectRow(title, desc, actions, style = '', k = '', row = '', a = null) {
+  const use = row && automationCenter.connectUse?.(k, row, a);
+  return `<div class="connection-line ${style}"${use ? ` data-connect="${row}" data-use="${use}"` : ''}><div><strong>${title}${use ? `<span class="connect-use">${connectUseText[use]}</span>` : ''}</strong><div>${desc}</div></div><div class="actions">${actions}</div></div>`;
 }
 const appBridge = 'https://ieum.example.invalid/mcp';
 // Any MCP app (ChatGPT connector, Claude, others) can take a role through /mcp.
@@ -1557,7 +1569,7 @@ function appConnection(k, a, primary = false) {
     action('주소 복사', 'clip', 'copy', primary && !app ? 'primary' : 'light', `data-target="app-url-${k}"`) +
       (k === 'dots' ? `<span hidden id="dots-probe">${h(PROMPTS.dots.checkMcp)}</span>` + action('조회 문구 복사', 'clip', 'copy', app ? 'primary' : 'light', 'data-target="dots-probe"') : '') +
       (app ? action('해제', 'connectoff', null, 'flat', forRole(k)) : ''),
-    'account-method',
+    'account-method', k, 'app', a,
   );
 }
 function dotsLink() {
@@ -1596,7 +1608,7 @@ function duetConnection(a) {
     'Claude OAuth 2.1 <span class="no-key">키 입력 불필요</span>',
     status + oauthExpiry(o) + '<span hidden id="duet-probe">' + h(PROMPTS.duet.checkMcp) + '</span>',
     buttons,
-    'account-method duet-method',
+    'account-method duet-method', 'duet', 'oauth', a,
   );
 }
 function duetOAuthDialog() {
@@ -1656,7 +1668,7 @@ function museWorkConnection(work) {
       action('연결 문구 복사', 'clip', 'copy', 'light', 'data-target="muse-work-start"') +
       action('확인 문구 복사', 'clip', 'copy', work ? 'primary' : 'light', 'data-target="muse-work-probe"') +
       (work ? action('업무 OAuth 해제', 'askmuseworkoff', null, 'flat', forRole('muse')) : ''),
-    'account-method muse-work-method',
+    'account-method muse-work-method', 'muse', 'work', { muse_oauth_work: work },
   );
 }
 function museWorkLabel(a) {
@@ -1760,6 +1772,7 @@ function operationConnection(k) {
           !primary && k === 'pickle' ? 'primary' : 'light',
           opts,
         )) + (a?.connected ? action('브라우저만 해제', 'askbrowseroff', null, 'flat', opts) : ''),
+    '', k, 'browser', a,
   );
   const key = connectRow(
     '외부 MCP 키',
@@ -1767,38 +1780,42 @@ function operationConnection(k) {
       ? '최근 도구 호출 ' + time(a.mcp_seen)
       : a?.mcp_issued
         ? '발급됨 · 첫 호출 대기'
-        : 'OAuth를 못 쓰는 앱용 · MCP(/bridge)와 REST(/api/v2)에서 같은 키 사용',
+        : 'OAuth를 못 쓰는 앱용 · MCP(/bridge)와 REST(/api/v2)에서 같은 키 사용 · PC 연결 도구는 자동 발급',
     action('MCP 설정', 'mcpconfig', null, 'light', opts) +
       (a?.mcp_issued ? action('MCP 해제', 'askoff', null, 'flat', opts) : ''),
+    '', k, 'key', a,
   );
   // 브라우저 로그인 코드: 비서 브라우저에 직접 입력할 때만 쓰는 고급 수단(옛 협업 운영 맨 아래 접힌 상자에서 옮김).
   const code = DEMO ? '' : connectRow('브라우저 로그인 코드', '비서 브라우저에 직접 입력할 때만 발급하세요.',
-    action(names[k] + ' 코드 발급', 'invite', null, 'light', opts));
+    action(names[k] + ' 코드 발급', 'invite', null, 'light', opts), '', k, 'code', a);
   const allOff =
     a?.connected && a?.mcp_issued
       ? action(['pickle','muse'].includes(k) ? '브라우저와 MCP 키 함께 해제' : '브라우저와 키 함께 해제', 'revoke', null, 'flat remove-both', opts)
       : '';
-  // One recommended path per assistant; every other path sits under ‘다른 연결 방식(고급)’.
-  const appRow = appConnection(k, a, k === 'dots' || k === 'muse');
-  const advanced = (title, body) =>
-    `<details data-panel="extra-${k}" ${expandedPanels.has('extra-' + k) || pair ? 'open' : ''}><summary>${title}</summary>${body}</details>`;
+  // 위에는 필요한 방식(과 지금 쓰는 방식), 나머지는 ‘다른 연결 방식(고급)’ 안에 대신 가능 → 필요 없음 순서로 모두 보여 준다.
+  const rows = {
+    ...(k === 'duet' ? { oauth: duetConnection(a) } : {}),
+    app: appConnection(k, a, k === 'dots' || k === 'muse'),
+    ...(k === 'muse' ? { work: museWorkConnection(a?.muse_oauth_work) } : {}),
+    browser, code, key,
+  };
+  const use = (row) => automationCenter.connectUse?.(k, row, a) || 'none';
+  const pick = (...kinds) => Object.keys(rows).filter((row) => rows[row] && kinds.includes(use(row)));
+  // 필요 없는 방식(예: 듀엣 전용 브라우저)은 연결돼 있어도 아래 묶음에 둔다.
+  const plain = automationCenter.connectUse?.(k, 'browser', null) === 'none' ? ['browser', 'code'] : [];
+  const inUse = pick('used').filter((row) => !plain.includes(row));
+  const lead = [...inUse, ...pick('need', 'best')];
+  const others = pick('alt', 'aid'), unused = Object.keys(rows).filter((row) => rows[row] && !lead.includes(row) && !others.includes(row));
+  const group = (title, list) => list.length ? `<div class="connect-group"><h4>${title}</h4>${list.map((row) => rows[row]).join('')}</div>` : '';
   const account = '';
   const reach = typeof oauthReachWarning === 'function' ? oauthReachWarning(k) : '';
-  const more =
-    k === 'duet'
-      ? duetConnection(a) + advanced('다른 연결 방식 (고급) · 다른 앱·브라우저·전용 키', appRow + browser + code + key + allOff)
-      : k === 'dots'
-        ? appRow + advanced('다른 연결 방식 (고급) · 브라우저·전용 키', browser + code + key + allOff)
-        : k === 'muse'
-          ? appRow +
-            advanced(
-              '다른 연결 방식 (고급) · Meta 전용 OAuth·전용 키·브라우저',
-              museWorkConnection(a?.muse_oauth_work) + key + browser + code + allOff,
-            ) +
-            (a?.muse_oauth_trial?.authorized_at
-              ? `<details data-panel="trial-muse" ${expandedPanels.has('trial-muse') ? 'open' : ''}><summary>기존 뮤즈 상태 조회 시험</summary>${museTrialConnection(a.muse_oauth_trial)}</details>`
-              : '')
-          : browser + advanced('다른 연결 방식 (고급) · 앱 연결·로그인 코드·전용 키', appRow + code + key + allOff);
+  const more = `<p class="connect-one">아래 방식 중 하나만 연결하면 됩니다.${inUse.length ? ' 지금은 이미 연결돼 있습니다.' : ' ‘필요’ 표시부터 하세요.'}</p>` +
+    lead.map((row) => rows[row]).join('') +
+    `<details data-panel="extra-${k}" ${expandedPanels.has('extra-' + k) || pair ? 'open' : ''}><summary>다른 연결 방식 (고급) · 대신 가능 ${others.length} · 필요 없음 ${unused.length}</summary>` +
+    group('대신 쓸 수 있는 방식', others) + group('이 비서에는 필요 없는 방식', unused) + allOff + '</details>' +
+    (k === 'muse' && a?.muse_oauth_trial?.authorized_at
+      ? `<details data-panel="trial-muse" ${expandedPanels.has('trial-muse') ? 'open' : ''}><summary>기존 뮤즈 상태 조회 시험</summary>${museTrialConnection(a.muse_oauth_trial)}</details>`
+      : '');
   return `<div class="ops-connection" tabindex="-1" id="ops-connection-${k}">
     <div class="ac-between"><h3><span class="ops-step-num">1</span>이음 연결 · 업무·토론 접근 권한</h3><span class="pair-status ${pairWaiting(pair) ? 'holding' : primary ? 'enabled' : ''}">${h(label)}</span></div>
     <p>${h(automationCenter.accessHelp?.(k) || '')}</p><p>${h(permissions[k])}</p>${reach ? `<p class="ops-reach-warn" role="status">${h(names[k] + ' · ' + reach)}</p>` : ''}${pairBox(k, pair)}${account}${more}
@@ -1873,6 +1890,7 @@ function operationPolicyText() {
     p ? '자율 협업 ' + (p.enabled ? '켬' : '끔') : '',
     m ? m + ' 모드' : '',
     p ? (p.enabled && p.auto_finalize ? '자동 보고 ' + p.delay + '분' : '자동 보고 끔') : '',
+    p && autonomy.makerLine ? autonomy.makerLine(p) : '',
   ].filter(Boolean);
   return parts.length ? parts.join(' · ') : '운영 설정 확인 중';
 }
@@ -3353,10 +3371,10 @@ function guidePage() {
  <div class="snippet"><div class="row"><h3>시민 강연 안내문 검토</h3>${action('예시 복사', 'clip', 'copy', 'light', 'data-target="guide-example"')}</div><div id="guide-example" class="prose">${h(g.example)}</div></div>
  </details>
  <div class="buttons"><a class="cta" href="/room">내 협업실로 이동</a><a href="#connect" class="secondary">앱별 실행 문구 보기</a></div></section></section>
- <section class="guide-block" id="schedule"><h2>비서별 자동 실행 · 방식 선택</h2>
- <p>기본은 PC 없이 동작합니다. PC 연결 도구는 편의를 위한 선택 사항입니다. 아래 순서로 고르세요.</p>
+ <section class="guide-block" id="schedule"><h2>비서별 자동 실행</h2>
+ <p>기본은 PC 없이 동작합니다. PC 연결 도구는 편의를 위한 선택 사항입니다. 비서마다 <b>하나만</b> 고르세요. 고르지 않은 방식은 쉽니다.</p>
  <ol class="guide-order">${g.connectOrder.map(([t, b, d]) => `<li><b>${h(t)}</b><span class="guide-badge${b.startsWith('선택') ? ' optional' : ''}">${h(b)}</span><br>${h(d)}</li>`).join('')}</ol>
- <h3>① 앱 기본 방식 · 비서별 권장 문구</h3>
+ <h3>앱을 골랐을 때 · 비서별 권장 문구</h3>
  <p>아래는 설정만 따로 요청하는 문구입니다. 이미 지침을 보냈다면 중복 전송하지 마세요. 권장 문구는 실제 예약이나 구독을 요청할 수 있습니다. 기존 설정을 먼저 확인하고 같은 요청을 두 번 처리하지 않도록 하세요.</p>
  <div class="method-grid">${labels.map(k => recommendedSetup(k, 'schedule')).join('')}</div>
  <p>피클·뮤즈는 처리할 요청이 있을 때만 기존 업무 연결을 사용합니다. 5분은 권장 조회 간격입니다. 각 앱의 실행 시각과 최종 응답 시각은 달라질 수 있습니다.</p>
@@ -3365,9 +3383,9 @@ function guidePage() {
  <div class="schedule-list panel">${g.schedule.map(([role, time, title, url, desc]) => `<div><time>${time}</time><div><a class="inline-link" href="/guide#${role}">${names[role]} 설정 문구</a><p>${h(desc)}</p></div><a class="inline-link" href="${h(url)}" aria-label="${h(title)} 공식 안내" target="_blank" rel="noopener noreferrer">공식 안내 ↗</a></div>`).join('')}</div>
  </details><p>${h(g.check)}</p><p><a class="inline-link" href="https://ai.meta.com/muse/" target="_blank" rel="noopener noreferrer">Meta 뮤즈 기능 안내 ↗</a></p><p>${h(g.limits)}</p><p><a class="inline-link" href="/room#operations">연결 기록 확인</a></p></section>
  <section class="guide-block" id="pc"><h2>PC 연결 도구 (ieum-connect) · 선택 사항</h2>
- <p>없어도 ① 앱 기본 방식과 ② 서버 자동 실행으로 모두 쓸 수 있습니다. Windows PC가 켜져 있을 때 여섯 비서의 연결·조회·실행을 한 대에서 맡기고 싶을 때만 쓰세요. ChatGPT Sites 설치본은 실행 파일을 배포하지 않습니다.</p>
+ <p>없어도 앱·서버 방식으로 쓸 수 있습니다. Windows PC가 켜져 있을 때 여섯 비서의 연결·조회·실행을 한 대에서 맡기고 싶을 때만 쓰세요. ChatGPT Sites 설치본은 실행 파일을 배포하지 않습니다.</p>
  ${guidePairs(g.pcTool)}
- <div class="skill-actions"><a class="inline-link" href="/room#operations">협업 운영 → ③ PC 연결 도구</a></div></section>
+ <div class="skill-actions"><a class="inline-link" href="/room#operations">협업 운영 → PC 연결·관리</a></div></section>
  <section class="guide-block" id="security"><h2>보안</h2>
  ${guidePairs(g.security)}
  <div class="skill-actions"><a class="inline-link" href="/room#security">보안 화면 열기</a></div></section>

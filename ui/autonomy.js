@@ -18,6 +18,15 @@ var autonomy = (() => {
     escalate: ['지연 알림', '아래 대기 시간이 지난 업무·발언·댓글·보고 요청을 활동·보고서에서 긴급으로 표시합니다.'],
     auto_finalize: ['이음 자동 취합 보고 허용', '대기 시간이 지나면 적격 업무의 취합본을 이음 내부 보고로 등록합니다.'],
   };
+  // 결과물(결과보고 문서)을 만드는 비서. 최종 보고는 두 곳 모두 피클이 한다.
+  const makers = {
+    job_maker: ['업무함', 'agent', '예) 듀엣이 결과보고 문서(docx) 제출 → 피클이 그 문서를 붙여 최종 보고'],
+    debate_maker: ['토론방', 'pickle', '예) 피클이 결론을 취합해 바로 보고. 다른 비서를 고르면 결론 뒤 문서 업무가 업무함에 생깁니다.'],
+  };
+  const makerText = v => v === 'pickle' ? '피클이 직접' : v === 'agent' ? '다른 비서 (자동 추천)' : names[v];
+  // 예: '결과물 담당 업무함=다른 비서 (자동 추천), 토론방=피클이 직접'
+  const makerLine = (p) => '결과물 담당 ' + Object.keys(makers).map(k=>makers[k][0]+'='+makerText(makerOf(p,k))).join(', ');
+  const makerOf = (p, k) => p?.[k] || makers[k][1];
   let identity, snapshot, expanded, notice, issue, pending, current;
   let sequence = 0, viewId = 0;
   const allowed = () => !DEMO && !!role && isOwner();
@@ -209,7 +218,7 @@ var autonomy = (() => {
         <div><div class="au-actions">
           ${badge(p.enabled ? '자율 협업 사용' : '자율 협업 끔',p.enabled ? 'ok' : '')}
           ${badge(p.enabled && p.auto_finalize ? '이음 자동 취합 보고 · '+waitText(p.delay)+' 대기' : '자동 보고 끔')}
-        </div><small>${['compile','documents','escalate'].map(k=>settings[k][0]+' '+(p[k]?'켬':'끔')).join(' · ')}</small></div>
+        </div><small>${['compile','documents','escalate'].map(k=>settings[k][0]+' '+(p[k]?'켬':'끔')).join(' · ')}<br>결과물 담당 · ${Object.keys(makers).map(k=>makers[k][0]+' '+makerText(makerOf(p,k))).join(' · ')}</small></div>
         <div class="au-actions">${btn('운영 설정','settings') }${btn('지금 점검','run','check','primary')}</div></div>
         ${routes(snapshot.claude||{},snapshot.dots||{})}
         ${metrics(snapshot.metrics)}${reports(snapshot.items)}${cycles(snapshot.cycles)}`}
@@ -263,12 +272,22 @@ var autonomy = (() => {
     const field = k => `<label class="au-setting">
       <input type="checkbox" id="au-${k}" ${p[k] ? 'checked' : ''}>
       <span><b>${settings[k][0]}</b><small>${settings[k][1]}</small></span></label>`;
+    const maker = k => `<label class="au-line">${makers[k][0]}
+          <select id="au-${k}">${[...new Set([makers[k][1],'agent','pickle',...labels.filter(r=>r!=='pickle')])].map(v=>`<option value="${v}" ${v===makerOf(p,k)?'selected':''}>${h(makerText(v))}</option>`).join('')}</select>
+        </label>
+        <small>${makers[k][2]}</small>`;
     // 운영 설정 = 운영 모드(바로 적용) + 자율 협업 정책(설정 저장). 자율 협업 주 스위치는 듀엣 스위치와 따로 둔다.
     const modeBox = mode === 'operations' && typeof liveHub !== 'undefined' && liveHub.modeControls ? liveHub.modeControls() : '';
     show('settings','운영 설정',`
       ${modeBox ? `<section class="au-settings-mode">${modeBox}</section><h3 class="au-settings-title">자율 협업 정책</h3>` : ''}
       <p class="au-info">듀엣 5분 점검 = 자율 협업 + 서버 자동 실행 둘 다 켬. 예: 자율 협업을 끄면 서버 자동 실행이 켜져 있어도 듀엣을 부르지 않습니다. <a class="inline-link" href="/guide#automation">사용 안내</a></p>
       ${['enabled','compile','documents','escalate'].map(field).join('')}
+      <div class="au-consent">
+        <b>결과물 담당</b>
+        <small>누가 결과보고 문서를 만들지 정합니다. 최종 보고는 언제나 피클이 합니다.</small>
+        ${Object.keys(makers).map(maker).join('')}
+        <small>업무함은 그 업무에 배정되고 연결된 비서에게만 맡깁니다. 고른 비서가 없으면 자동 추천, 아무도 없으면 피클이 정리합니다. 문서 담당에게는 다른 담당의 결과도 보여 줍니다. 결과가 모두 모인 뒤 2시간 안에 문서가 오지 않으면 피클이 문서 없이 보고할 수 있습니다. 이미 등록한 업무는 바뀌지 않습니다.</small>
+      </div>
       <div class="au-consent">
         ${field('auto_finalize')}
         <label class="au-line">보고 전 대기 시간
@@ -392,6 +411,7 @@ var autonomy = (() => {
   function policyBody() {
     const policy = Object.fromEntries(Object.keys(settings).map(k=>[k, $('#au-'+k).checked===true]));
     policy.delay = Number($('#au-delay').value);
+    for (const k of Object.keys(makers)) policy[k] = $('#au-'+k).value || makerOf(snapshot?.policy,k);
     if (!delays.includes(policy.delay)) {
       error('보고 전 대기 시간을 선택하세요.');
       return;
@@ -555,5 +575,5 @@ var autonomy = (() => {
     const row = list(snapshot?.items).find((i) => i.scope === scope && i.id === id);
     return row ? { reported: !!row.reported, compiled: !!row.compiled } : null;
   }
-  return { panel, item, enter, reset, click, openDuet, duetControls, openSettings, policy, reportOf, redraw: draw };
+  return { panel, item, enter, reset, click, openDuet, duetControls, openSettings, policy, makerLine, reportOf, redraw: draw };
 })();

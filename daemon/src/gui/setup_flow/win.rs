@@ -1,12 +1,13 @@
 //! 설치 창 (Windows): 화면 명령을 받아 뒤 스레드에서 설치하고 진행을 화면으로 보낸다.
 use super::{restart_tray_after_close, SetupJob};
-use crate::clis::{self, cli_of_command, Cli};
+use crate::clis::{cli_of_command, Cli};
 use crate::config::{self, Role};
 use crate::gui::bridge::{choices, UiCommand};
+use crate::gui::manage::{self, LineWriter, ToolJob};
 use crate::gui::model::{fix_for, setup_rows};
 use crate::gui::window::{self, post_from_thread, GuiWindow};
 use crate::gui::SETUP_HTML;
-use crate::install::{self, Ask, ToolEnv, ToolStatus};
+use crate::install::{self, ToolEnv, ToolStatus};
 use crate::secrets::KeyringStore;
 use crate::setup::{self, Io, SetupEnv, SetupEvent, SetupOptions};
 use crate::{lock, merge, pair, schedule};
@@ -82,37 +83,24 @@ fn detect(ctx: &Ctx, hwnd: isize) {
     });
 }
 
-/// 실행 도구 설치·로그인 (콘솔 창에서 진행이 보이고, 끝나면 목록 갱신)
-fn tool_action(ctx: &Ctx, hwnd: isize, cli: Cli, login: bool) {
+fn log_line(hwnd: isize, line: &str) {
+    post_from_thread(hwnd, "log", &line);
+}
+
+/// 실행 도구 설치·로그인 (설치 출력은 창의 진행 기록에, 끝나면 목록 갱신)
+fn tool_action(ctx: &Ctx, hwnd: isize, job: ToolJob) {
     if ctx.tool_busy.swap(true, Ordering::SeqCst) {
         return;
     }
     let (flag, cache, map, picked) = (ctx.tool_busy.clone(), ctx.status.clone(), ctx.cli.clone(), ctx.picked.clone());
-    busy(hwnd, &format!("{} {} 중… 열린 창의 안내를 따르세요", cli.product(), if login { "로그인" } else { "설치" }));
+    busy(hwnd, &job.text());
     std::thread::spawn(move || {
-        let mut env = ToolEnv::from_process();
-        let (mut out, mut input) = (std::io::sink(), std::io::empty());
-        let mut ask = Ask { out: &mut out, input: &mut input, yes: true };
-        let result = if login {
-            match clis::detect_all(&env.path_dirs, &env.pathext).into_iter().find(|(c, _)| *c == cli) {
-                Some((_, d)) => {
-                    install::ensure_login(cli, &d, &env, &mut ask, true);
-                    String::new()
-                }
-                None => format!("{}가 설치되어 있지 않습니다", cli.product()),
-            }
-        } else {
-            match install::ensure_cli(cli, &mut env, &mut ask) {
-                install::InstallResult::Failed(m) => m,
-                _ => String::new(),
-            }
-        };
-        let st = install::status(&env);
+        let (st, result) = manage::run_tool(job, &|l| log_line(hwnd, l));
         send_rows(hwnd, &st, &map, &picked);
         if let Ok(mut c) = cache.lock() {
             *c = Some(st);
         }
-        busy(hwnd, &result);
+        busy(hwnd, &result.unwrap_or_else(|e| e));
         flag.store(false, Ordering::SeqCst);
     });
 }
@@ -152,7 +140,9 @@ fn start_job(ctx: &mut Ctx, hwnd: isize) {
         let mut env = SetupEnv::from_process(&store, &open, &autostart, &start_tray);
         env.events = &events;
         env.cancelled = cancelled;
-        let (mut out, mut input) = (std::io::sink(), std::io::empty());
+        let progress = |l: &str| log_line(hwnd, l);
+        env.install.progress = Some(&progress);
+        let (mut out, mut input) = (LineWriter::new(progress), std::io::empty());
         let mut io = Io { out: &mut out, input: &mut input };
         let r = setup::run_setup(&opts, &env, &mut io);
         let fixes: BTreeMap<&str, _> = results
@@ -165,6 +155,9 @@ fn start_job(ctx: &mut Ctx, hwnd: isize) {
             })
             .unwrap_or_default();
         post_from_thread(hwnd, "results_fix", &json!({ "fix": fixes }));
+        if let Ok(rep) = &r {
+            post_from_thread(hwnd, "warnings", &rep.warnings);
+        }
         if let Err(e) = r {
             if ![pair::PAIR_CANCELLED, pair::PAIR_EXPIRED, pair::PAIR_TIMEOUT].contains(&e.as_str()) {
                 post_from_thread(hwnd, "failed", &json!({ "text": e }));
@@ -195,12 +188,34 @@ fn on_cmd(ctx: &Rc<RefCell<Ctx>>, win: &Rc<Cell<Option<GuiWindow>>>, cmd: UiComm
         UiCommand::Start | UiCommand::NewCode | UiCommand::Reconnect => start_job(&mut c, hwnd),
         UiCommand::Install { cli } => {
             if let Some(t) = Cli::parse(&cli) {
-                tool_action(&c, hwnd, t, false);
+                tool_action(&c, hwnd, ToolJob::Install(t));
             }
         }
         UiCommand::Login { cli } => {
             if let Some(t) = Cli::parse(&cli) {
-                tool_action(&c, hwnd, t, true);
+                tool_action(&c, hwnd, ToolJob::Login(t));
+            }
+        }
+        UiCommand::OpenKeyPage => crate::tray::open_url(manage::GEMINI_KEY_PAGE),
+        UiCommand::GeminiKey { key } => {
+            let (cache, cli, picked) = (c.status.clone(), c.cli.clone(), c.picked.clone());
+            busy(hwnd, "Gemini API 키 확인 중…");
+            std::thread::spawn(move || {
+                let r = install::check_and_save_gemini_key(&manage::gemini_dir(), &key.0);
+                let st = install::status(&ToolEnv::from_process());
+                send_rows(hwnd, &st, &cli, &picked);
+                if let Ok(mut c) = cache.lock() {
+                    *c = Some(st);
+                }
+                busy(hwnd, &r.unwrap_or_else(|e| e));
+            });
+        }
+        UiCommand::Console => {
+            if c.job.as_ref().is_some_and(|j| j.is_running()) {
+                return;
+            }
+            if open_console(&console_args(&c.origin, &c.roles, &c.cli), c.custom.as_deref()) != 0 {
+                busy(hwnd, "ieum-connect.exe를 찾을 수 없습니다 · 협업실에서 다시 설치하세요");
             }
         }
         UiCommand::OpenRoom => crate::tray::open_url(&format!("{}/room#operations", c.origin)),
@@ -235,15 +250,30 @@ fn existing_choices(config_path: &Path) -> (Vec<Role>, BTreeMap<Role, Cli>) {
     (picked, map)
 }
 
-/// 창을 못 띄우면 콘솔 마법사로 대신한다
-fn console_fallback(origin: &str, custom: Option<&Path>) -> i32 {
+/// 콘솔 마법사 인자. 고른 비서·실행 도구가 없으면 마법사가 묻는다
+fn console_args(origin: &str, roles: &[Role], cli: &BTreeMap<Role, Cli>) -> Vec<String> {
+    let mut args = vec!["setup".to_string(), "--origin".into(), origin.into()];
+    if !roles.is_empty() {
+        args.push("--roles".into());
+        args.push(roles.iter().map(|r| r.as_str()).collect::<Vec<_>>().join(","));
+        let picks: Vec<String> = roles.iter().filter_map(|r| cli.get(r).map(|c| format!("{}={}", r.as_str(), c.name()))).collect();
+        if !picks.is_empty() {
+            args.push("--cli".into());
+            args.push(picks.join(","));
+        }
+    }
+    args
+}
+
+/// 새 콘솔 창에서 마법사 실행 (창을 못 띄웠거나, 설치 창에서 실패해 자세히 볼 때)
+fn open_console(args: &[String], custom: Option<&Path>) -> i32 {
     let Some(exe) = std::env::current_exe().ok().map(|e| e.with_file_name("ieum-connect.exe")).filter(|p| p.is_file()) else {
         return 1;
     };
     use std::os::windows::process::CommandExt;
     const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
     let mut cmd = std::process::Command::new(exe);
-    cmd.args(["setup", "--origin", origin]);
+    cmd.args(args);
     if let Some(c) = custom {
         cmd.arg("--config").arg(c);
     }
@@ -254,7 +284,7 @@ fn console_fallback(origin: &str, custom: Option<&Path>) -> i32 {
 }
 
 /// 설치 창 실행. 종료 코드를 돌려준다.
-pub fn run_setup_window(origin: Option<String>, config_path: PathBuf, custom: bool) -> i32 {
+pub fn run_setup_window(origin: Option<String>, only: Option<Role>, config_path: PathBuf, custom: bool) -> i32 {
     window::set_dpi_aware();
     let custom = custom.then(|| config_path.clone());
     let origin = origin
@@ -280,7 +310,10 @@ pub fn run_setup_window(origin: Option<String>, config_path: PathBuf, custom: bo
         }
     };
     let had_config = config_path.is_file();
-    let (picked, cli) = existing_choices(&config_path);
+    let (mut picked, cli) = existing_choices(&config_path);
+    if let Some(r) = only {
+        picked = vec![r];
+    }
     let ctx = Rc::new(RefCell::new(Ctx {
         origin: origin.clone(),
         config_path,
@@ -295,9 +328,9 @@ pub fn run_setup_window(origin: Option<String>, config_path: PathBuf, custom: bo
     }));
     let win: Rc<Cell<Option<GuiWindow>>> = Rc::new(Cell::new(None));
     let (c2, w2) = (ctx.clone(), win.clone());
-    match window::open(TITLE, SETUP_HTML, (640, 560), Box::new(move |cmd| on_cmd(&c2, &w2, cmd))) {
+    match window::open(TITLE, SETUP_HTML, (680, 620), Box::new(move |cmd| on_cmd(&c2, &w2, cmd))) {
         Ok(w) => win.set(Some(w)),
-        Err(_) => return console_fallback(&origin, custom.as_deref()),
+        Err(_) => return open_console(&console_args(&origin, &[], &BTreeMap::new()), custom.as_deref()),
     }
     // 화면이 'ready'를 보내기 전에 열렸을 수도 있어 한 번 더 찾기
     if let Some(w) = win.get() {

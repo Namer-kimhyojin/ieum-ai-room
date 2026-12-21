@@ -22,7 +22,8 @@ function deliverableSpec(list) {
   return out.items;
 }
 // 결과물 비교용 고정 표현(담당·추천 사유 제외). 같은 요청 번호로 다른 결과물을 보내면 거절합니다.
-const deliverableKey = (list) => JSON.stringify((list || []).map((d) => [d.kind, d.format, d.options]));
+// 이음이 붙인 결과보고 문서(report)는 설정·연결 상태에 따라 달라지므로 비교하지 않습니다.
+const deliverableKey = (list) => JSON.stringify((list || []).filter((d) => !d.report).map((d) => [d.kind, d.format, d.options]));
 
 // 연결된 역할: 브라우저·MCP 키·앱 연결·OAuth·REST 조회 키·ChatGPT 계정(닷츠) 중 하나라도 살아 있으면 연결로 봅니다.
 // 앱 연결·OAuth는 토큰이 유효하거나 갱신할 수 있을 때만(projectConnections와 같은 기준) 연결로 봅니다.
@@ -60,6 +61,104 @@ async function deliverablePlan(db, owner, items, jobRoles) {
     return { kind: item.kind, format: item.format, options: item.options, role: pick.role, fixed: !!item.role,
       fallback: pick.fallback, reason: pick.reason };
   });
+}
+// ── 결과보고 문서(report) ── 최종 보고는 피클이 하고, 보고에 붙일 문서는 운영 설정의 담당이 만든다.
+// 예) 뮤즈·듀엣 결과 제출 → 듀엣이 docx 제출 → 피클이 그 문서를 붙여 최종 보고
+// 담당 결과가 모두 모인 때부터 기한(eta)까지만 기다린다. 기한이 지나면 피클이 문서 없이 보고할 수 있다.
+const reportWindow = 2 * 3600;
+const reportAsk = '모든 담당 결과가 모이면 결과보고 문서로 정리';
+const reportFlag = (job, row) => `json_extract(${job}.deliverables,'$['||${row}.position||'].report')=1`;
+const reportOpen = "('requested','accepted','revision')";
+// 아직 기다리는 결과보고 문서(job = 업무 표 이름). column 예) '1', 'rd.role'
+function reportWaitSql(column, job = 'j') {
+  return `SELECT ${column} FROM ieum_deliverable rd WHERE rd.owner=${job}.owner AND rd.job_id=${job}.id
+    AND rd.status IN ${reportOpen} AND (rd.eta IS NULL OR rd.eta>${stamp()}) AND ${reportFlag(job, 'rd')}`;
+}
+// 역할을 뺀 나머지 담당의 결과가 모두 모였는지(업무 별칭 j).
+const reportOthersSql = (role) => workers.filter((k) => k !== role)
+  .map((k) => `(instr(j.roles,'${k}')=0 OR j.${k} IS NOT NULL)`).join(' AND ');
+// 이 역할이 자기 결과를 낸 뒤 결과보고 문서를 만들 차례인 업무(별칭 j).
+function reportDueSql(role) {
+  return `(j.${role} IS NOT NULL AND j.final IS NULL AND j.closed_at IS NULL AND ${reportOthersSql(role)}
+    AND EXISTS (SELECT 1 FROM ieum_deliverable rd WHERE rd.owner=j.owner AND rd.job_id=j.id AND rd.role='${role}'
+      AND rd.status IN ${reportOpen} AND ${reportFlag('j', 'rd')}))`;
+}
+const reportItem = (row) => deliverableItems(row).find((d) => d.report) || null;
+const reportOthersIn = (row, role) => JSON.parse(row.roles).every((k) => k === role || row[k]);
+// 피클이 기다려야 하는 문서. 없으면 null.
+function reportWaiting(row) {
+  const d = reportItem(row);
+  return d && deliverableOpen.includes(d.status) && (!d.eta || d.eta > stamp()) ? d : null;
+}
+function reportDue(row, role) {
+  const d = reportItem(row);
+  return d && d.role === role && deliverableOpen.includes(d.status) && !row.final && !row.closed_at &&
+    !row.followup_id && row[role] && reportOthersIn(row, role) ? d : null;
+}
+// 결과보고 문서 담당 고르기. 연결된 비서만 고르고, 없으면 null(피클이 직접 정리).
+async function reportMaker(db, owner, maker, candidates) {
+  if (maker === 'pickle') return null;
+  const connected = await deliverableReach(db, owner);
+  const allowed = candidates.filter((r) => connected.includes(r));
+  if (!allowed.length) return null;
+  return capabilityPick('doc', { allowed, connected, fixed: allowed.includes(maker) ? maker : null });
+}
+const reportSpec = (pick, fixed) => ({ kind: 'doc', format: 'docx', options: { detail: reportAsk }, role: pick.role,
+  fixed, fallback: pick.fallback, reason: pick.reason, report: true });
+// 새 업무의 결과물 목록에 결과보고 문서를 더한다. 사용자가 보고서를 직접 지정했거나 자리가 없으면 그대로 둔다.
+async function reportAdd(db, owner, made, jobRoles, forced) {
+  if (made.some((d) => d.kind === 'doc') || made.length >= capabilityMax) return made;
+  const maker = forced || (await autoSettings(db, owner)).policy.job_maker;
+  const pick = await reportMaker(db, owner, maker, jobRoles);
+  return pick ? [...made, reportSpec(pick, pick.role === maker)] : made;
+}
+// 마지막 담당 결과가 모이면 기한을 시작한다. 담당이 미리 더 늦은 시각을 알렸으면 그대로 둔다.
+async function reportStart(db, owner, jobId, onlyMissing = false) {
+  const due = stamp() + reportWindow;
+  await run(db, `UPDATE ieum_deliverable SET eta=max(coalesce(eta,0),?) WHERE owner=? AND job_id=? AND status IN ${reportOpen}
+    ${onlyMissing ? 'AND eta IS NULL' : ''}
+    AND EXISTS (SELECT 1 FROM ieum_job j WHERE j.owner=ieum_deliverable.owner AND j.id=ieum_deliverable.job_id
+      AND j.final IS NULL AND ${autoResultsSql} AND ${reportFlag('j', 'ieum_deliverable')})`, due, owner, jobId);
+}
+// 담당 결과를 되돌리면 이미 낸 문서도 새 결과로 다시 정리하게 한다. 기한은 결과가 다시 모일 때 시작한다.
+async function reportReopen(db, owner, jobId) {
+  await run(db, `UPDATE ieum_deliverable SET revision=revision+(status IN ('submitted','confirmed')),
+    note=CASE WHEN status IN ('submitted','confirmed') THEN '담당 결과가 바뀌어 다시 정리' ELSE note END,
+    status=CASE WHEN status IN ('submitted','confirmed') THEN 'revision' ELSE status END,eta=NULL,updated_at=?
+    WHERE owner=? AND job_id=? AND EXISTS (SELECT 1 FROM ieum_job j WHERE j.owner=ieum_deliverable.owner
+      AND j.id=ieum_deliverable.job_id AND ${reportFlag('j', 'ieum_deliverable')})`, stamp(), owner, jobId);
+}
+// 토론 결론은 피클이 쓴다. 운영 설정에서 다른 비서를 고르면 그 결론을 문서로 만드는 업무를 하나 등록한다.
+// 예) 피클 결론 저장 → 업무 '토론 결과보고서 · 제목'(듀엣) → 듀엣 docx 제출 → 피클 최종 보고
+async function reportDebate(db, user, id, state) {
+  const { owner } = user, { room } = state;
+  const maker = (await autoSettings(db, owner)).policy.debate_maker;
+  if (maker === 'pickle' || room.job_id || !room.report) return null;
+  const off = await roleOffList(db, owner);
+  const pick = await reportMaker(db, owner, maker, workers.filter((r) => !off.includes(r)));
+  if (!pick) return null;
+  const job = await create(db, user, {
+    title: ('토론 결과보고서 · ' + room.title).slice(0, 160),
+    source: '토론 #' + id + '에서 피클이 저장한 결론입니다.\n\n' + autoReportText(room.report),
+    roles: [pick.role],
+    tasks: { [pick.role]: '토론 결론에서 확정된 내용과 남은 결정을 구분해 요약하세요. 이어서 결과보고 문서를 만드세요.' },
+    request_id: 'debate-' + state.link,
+  }, pick.role);
+  return first(db, `UPDATE ieum_debate SET body=json_set(body,'$.room.job_id',?) WHERE owner=? AND id=? AND status='final'
+    AND json_extract(body,'$.room.job_id') IS NULL RETURNING *`, job.id, owner, id);
+}
+// 최종 보고 직전 확인. 피클은 문서(또는 기한)를 기다리고, 소유자는 바로 보고할 수 있다.
+// 돌려주는 값: 최종 보고에 붙일 문서의 파일 번호(없으면 null).
+async function reportGate(db, user, job) {
+  if (!job.deliverables) return null;
+  if (job.final) return job.final_file ?? null;
+  await reportStart(db, user.owner, job.id, true);
+  const row = await first(db, `SELECT j.*, ${deliverableStateSql('j')} FROM ieum_job j WHERE j.owner=? AND j.id=?`, user.owner, job.id);
+  const wait = reportWaiting(row);
+  ensure(!wait || user.role === 'owner', 409, wait &&
+    roleNames[wait.role] + '의 결과보고 문서를 기다리세요. 문서가 제출되거나 기한이 지나면 최종 보고할 수 있습니다.');
+  const d = reportItem(row);
+  return d && ['submitted', 'confirmed'].includes(d.status) ? d.file_id ?? null : null;
 }
 // 업무 행에 적힌 결과물 요청으로 상태 행을 만듭니다. 이미 있으면 그대로 둡니다(재시도 안전).
 async function deliverableEnsure(db, owner, job) {
@@ -110,6 +209,7 @@ function deliverableView(d, role) {
     note: d.note ?? null,
     revision: d.revision ?? 0,
     expects_fallback: !!d.fallback,
+    ...(d.report ? { report: true } : {}),
     ...(d.reason ? { reason: d.reason } : {}),
     request: capabilityAsk(d),
     updated_at: d.updated_at ?? null,
@@ -156,7 +256,8 @@ function deliverableBrief(items, role, jobId) {
         ? { search: '조사는 담당이 출처를 붙여 냅니다. 취합할 때 출처 URL·확인일만 확인하고 직접 검색하지 마세요.' }
         : {}),
     ...(lead
-      ? { report: '취합 기준: ① 받은 파일 ② 대체로 받은 것 ③ 사용자가 할 일(예: 닷츠 앱에서 포스터를 내려받아 업무함 결과물 카드의 대신 올리기)' }
+      ? { report: '취합 기준: ① 받은 파일 ② 대체로 받은 것 ③ 사용자가 할 일(예: 닷츠 앱에서 포스터를 내려받아 업무함 결과물 카드의 대신 올리기)' +
+        (items.some((d) => d.report) ? ' ④ 제출된 결과보고 문서는 최종 보고에 자동으로 붙으니 내용을 검토해 보고' : '') }
       : {}),
   };
   return { deliverables: items.map((d) => deliverableView(d, role)), deliverable_guide: guide };
@@ -173,6 +274,7 @@ async function deliverableQueue(db, owner, role) {
      WHERE d.owner=? AND d.role=? AND d.status IN ('requested','accepted','revision')
        AND j.closed_at IS NULL AND j.test_until IS NULL${visible}
        AND NOT EXISTS (SELECT 1 FROM ieum_job c WHERE c.owner=j.owner AND c.parent_id=j.id)
+       AND (coalesce(${reportFlag('j', 'd')},0)=0 OR ((j.final IS NULL OR d.status='revision') AND ${reportOthersSql(role)}))
      ORDER BY d.status='revision' DESC, d.status='requested' DESC, d.id LIMIT 20`,
     owner,
     role,
@@ -181,7 +283,7 @@ async function deliverableQueue(db, owner, role) {
     const d = deliverableFromRow({ deliverables: spec }, row);
     return { id: d.id, job_id: d.job_id, kind: d.kind, label: CAPABILITIES.kinds[d.kind]?.label || d.kind, format: d.format,
       status: d.status, revision: d.revision, note: d.note ?? null, eta: d.eta ?? null,
-      request: capabilityAsk(d), expects_fallback: !!d.fallback };
+      request: capabilityAsk(d), expects_fallback: !!d.fallback, ...(d.report ? { report: true } : {}) };
   });
 }
 // 결과물 한 건과 그 업무. 소유자·피클은 모두, 담당은 자기 결과물만 봅니다.
@@ -320,7 +422,9 @@ async function deliverableAction(env, user, data) {
     const minutes = data.eta_minutes;
     ensure(minutes === undefined || (Number.isInteger(minutes) && minutes >= 1 && minutes <= deliverableEtaMinutes), 400,
       '예상 시간(eta_minutes)은 1~43200분입니다. 예: 60');
-    const saved = await first(db, `UPDATE ieum_deliverable SET status='accepted',eta=coalesce(?,eta),updated_at=?
+    // 결과보고 문서는 기한을 앞당기지 않는다(피클이 문서 없이 먼저 보고하지 않게).
+    const eta = deliverableFromRow(job, d).report ? 'max(coalesce(?,0),coalesce(eta,0))' : 'coalesce(?,eta)';
+    const saved = await first(db, `UPDATE ieum_deliverable SET status='accepted',eta=nullif(${eta},0),updated_at=?
       WHERE owner=? AND id=? AND status IN ('requested','accepted','revision') RETURNING *`,
     minutes === undefined ? null : t + minutes * 60, t, user.owner, d.id);
     ensure(saved, 409, d.status === 'confirmed' ? '확인이 끝난 결과물입니다.' : '이미 제출한 결과물입니다. 수정 요청을 기다리세요.');
@@ -354,8 +458,9 @@ async function deliverableAction(env, user, data) {
   }
   if (action === 'revise') {
     const reason = valid(data.reason ?? '', 1000);
-    const saved = await first(db, `UPDATE ieum_deliverable SET status='revision',note=?,eta=NULL,revision=revision+1,updated_at=?
-      WHERE owner=? AND id=? AND status IN ('submitted','confirmed') RETURNING *`, reason, t, user.owner, d.id);
+    const saved = await first(db, `UPDATE ieum_deliverable SET status='revision',note=?,eta=?,revision=revision+1,updated_at=?
+      WHERE owner=? AND id=? AND status IN ('submitted','confirmed') RETURNING *`, reason,
+    deliverableFromRow(job, d).report ? t + reportWindow : null, t, user.owner, d.id);
     ensure(saved, 409, '제출된 결과물에만 수정 요청을 할 수 있습니다.');
     return view(saved);
   }

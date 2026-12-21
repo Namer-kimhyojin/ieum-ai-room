@@ -86,7 +86,7 @@ async function lockdown(db, owner, env, req, options = {}) {
     sessions: signOut ? rows(13).length : null,
     kept: '업무·토론·파일·지침은 그대로입니다.',
     // The PC connector gets 401 on its next poll; the room shows this line and the one-line installer.
-    pc_notice: 'PC 연결 도구는 마법사로 다시 연결하세요.',
+    pc_notice: 'PC 연결 도구에서 ‘다시 연결’을 누르세요.',
     // PC 연결 도구를 내려받을 수 없는 설치본(ChatGPT Sites 등)에는 실행 명령을 보여 주지 않는다.
     ...(connectReady() ? { pc_command: 'irm ' + oauthIssuer + '/connect.ps1 | iex' } : {}),
   };

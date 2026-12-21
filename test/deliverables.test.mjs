@@ -1,7 +1,7 @@
 // 파일 제작 의뢰(결과물): 담당 고르기, 검증, 상태 전환, 권한, 직접 업로드, MCP·REST 접수·제출, 피클 배정.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { account, fixture, origin, owner, worker } from './project-fixture.mjs';
+import { account, fixture, origin, owner, pickleMakes, worker } from './project-fixture.mjs';
 
 const png = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.alloc(32, 7)]);
 const m4a = Buffer.concat([Buffer.from('00000018', 'hex'), Buffer.from('ftypM4A '), Buffer.alloc(32, 1)]);
@@ -9,6 +9,7 @@ const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(64, 2)]);
 
 async function setup(t) {
   const f = fixture(t);
+  pickleMakes(f.sql, owner);
   const keys = {};
   for (const role of ['duet', 'dots']) keys[role] = (await f.api('/api/key', { role })).key;
   const bearer = (role) => ({ Authorization: 'Bearer ' + keys[role] });

@@ -195,6 +195,12 @@ fn run_key_delete_args() -> Vec<String> {
     ["delete", RUN_KEY, "/v", TASK_NAME, "/f"].iter().map(|s| s.to_string()).collect()
 }
 
+/// 로그온 자동 실행이 등록돼 있는가 (작업 스케줄러 또는 시작 프로그램)
+pub fn registered() -> bool {
+    let query: Vec<String> = ["/Query", "/TN", TASK_NAME].iter().map(|s| s.to_string()).collect();
+    run_schtasks(&query).is_ok() || current_run_value().as_deref().is_some_and(points_to_ieum_connect)
+}
+
 pub fn uninstall() -> Result<String, String> {
     let task = run_schtasks(&delete_args());
     // 다른 프로그램이 같은 이름을 쓰면 지우지 않는다

@@ -115,6 +115,11 @@ function projectBucket(objects) {
   };
 }
 
+// 결과물 담당을 '피클이 직접'으로 둔다. 결과보고 문서 의뢰와 상관없는 흐름을 확인하는 시험에 쓴다.
+const pickleMakes = (sql, ...owners) => {
+  for (const who of owners)
+    sql.prepare(`INSERT INTO ieum_policy(owner,settings,changed,revision) VALUES(?,'{"job_maker":"pickle"}',0,'maker')`).run(who);
+};
 const account = (who) => ({ 'oai-authenticated-user-id': who });
 const receiver = (p, step_id) => ({
   id: p.id,
@@ -270,4 +275,4 @@ function checkPackage(bytes, artifacts) {
   }
 }
 
-export { fixture, account, owner, other, education, permission, checkPackage, sha, origin, worker };
+export { fixture, account, owner, other, education, permission, checkPackage, sha, origin, worker, pickleMakes };

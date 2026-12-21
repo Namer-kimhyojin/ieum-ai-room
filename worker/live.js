@@ -15,7 +15,8 @@ async function liveSources(db, owner, targetRole = null) {
       j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,j.gemini IS NOT NULL AS gemini,j.grok IS NOT NULL AS grok,
       json_extract(j.flow,'$.version') AS version,json_extract(j.flow,'$.active') AS active,
       json_extract(j.flow,'$.blocked') AS blocked,json_extract(j.flow,'$.retry_at') AS retry_at,
-      json_extract(j.flow,'$.updated_at') AS updated
+      json_extract(j.flow,'$.updated_at') AS updated,
+      (${reportWaitSql('rd.id')}) AS report_id,(${reportWaitSql('rd.role')}) AS report_role
       FROM ieum_job j WHERE owner=? AND ${threadActiveJob}`,
       owner,
     ),
@@ -66,6 +67,11 @@ async function liveSources(db, owner, targetRole = null) {
     }
     const todo = j.version ? [j.active] : participants.filter((k) => !j[k]);
     if (!todo.length) todo.push('pickle');
+    // 담당 결과가 모두 모였고 결과보고 문서를 기다리는 중이면 피클 대신 문서 담당을 부른다.
+    if (todo[0] === 'pickle' && j.report_role && participants.every((k) => j[k]) && (j.automatic || j.report_requested)) {
+      add(j.report_role, 'job', j.id, 'job', j.report_id, j.version || 0);
+      continue;
+    }
     if (j.blocked && (!j.retry_at || j.retry_at > stamp())) continue;
     for (const role of todo)
       if (roles.includes(role) && (j.automatic || (role === 'pickle' && j.report_requested)))

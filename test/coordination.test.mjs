@@ -30,6 +30,8 @@ function fixture(t) {
     }
     sql.exec(readFileSync('drizzle/' + f, 'utf8'));
   }
+  // 결과보고 문서 의뢰(운영 설정 '결과물 담당')는 result-maker.test.mjs에서 확인한다.
+  sql.exec(`INSERT INTO ieum_policy(owner,settings,revision,changed) VALUES('a','{"job_maker":"pickle"}','maker',0)`);
   const DB = {
     prepare: (s) => ({
       bind: (...params) => {

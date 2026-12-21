@@ -213,7 +213,7 @@ fn no_env(_: &str) -> bool {
 
 /// 시험용 설치 훅: 출력 수집, 프로세스 PATH 그대로, 로그인 창 없음
 fn test_hooks(node_dirs: Vec<PathBuf>) -> InstallHooks<'static> {
-    InstallHooks { live: false, node_dirs, open_login: &no_login, has_env: &no_env }
+    InstallHooks { live: false, progress: None, node_dirs, open_login: &no_login, has_env: &no_env }
 }
 
 fn temp_dir(tag: &str) -> PathBuf {

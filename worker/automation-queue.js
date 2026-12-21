@@ -20,10 +20,10 @@ async function automationQueue(db, user) {
   // array. Filter before LIMIT so other roles cannot crowd out this role's work.
   const jobScope = lead
     ? ''
-    : `AND j.final IS NULL AND j.closed_at IS NULL AND j.${role} IS NULL
+    : `AND ((j.final IS NULL AND j.closed_at IS NULL AND j.${role} IS NULL
     AND EXISTS (SELECT 1 FROM json_each(j.roles) a WHERE a.value=?)
     AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')=?
-      AND (json_extract(j.flow,'$.blocked')=0 OR json_extract(j.flow,'$.retry_at')<=?)))`;
+      AND (json_extract(j.flow,'$.blocked')=0 OR json_extract(j.flow,'$.retry_at')<=?)))) OR ${reportDueSql(role)})`;
   const debateScope = admin
     ? ''
     : `AND instr(participants,?)>0 ${lead ? '' : "AND status IN ('open','report') AND (turn=? OR EXISTS (SELECT 1 FROM json_each(body,'$.room.pending') WHERE value=?))"}`;
@@ -34,13 +34,14 @@ async function automationQueue(db, user) {
       j.final IS NOT NULL AS reported, j.closed_at IS NOT NULL AS closed,
       ${lead ? 'j.roles,j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,j.gemini IS NOT NULL AS gemini,j.grok IS NOT NULL AS grok,' : ''}
       c.id AS followup_id, j.flow IS NOT NULL AS sequential,
+      ${lead ? `(${reportWaitSql('rd.role')})` : `(CASE WHEN j.${role} IS NOT NULL THEN '${role}' END)`} AS report_role,
       json_extract(j.flow,'$.active') AS active, json_extract(j.flow,'$.blocked') AS blocked,
       json_extract(j.flow,'$.due_at') AS due_at, json_extract(j.flow,'$.retry_at') AS retry_at,
       coalesce(j.closed_at,c.created_at,json_extract(j.flow,'$.updated_at'),j.created_at) AS updated
       FROM ieum_job j LEFT JOIN ieum_job c ON c.owner=j.owner AND c.parent_id=j.id
       WHERE j.owner=? AND j.test_until IS NULL ${jobScope}
       ORDER BY (j.closed_at IS NOT NULL OR c.id IS NOT NULL),
-      ${role==='pickle' ? `(j.final IS NULL AND (j.automatic=1 OR j.report_requested=1) AND ${autoReadySql}
+      ${role==='pickle' ? `(j.final IS NULL AND (j.automatic=1 OR j.report_requested=1) AND ${autoReadySql()}
         AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='pickle' AND NOT coalesce(json_extract(j.flow,'$.blocked'),0)))) DESC,` : ''}
       updated DESC,j.id DESC LIMIT ?`,
       owner,
@@ -83,6 +84,8 @@ async function automationQueue(db, user) {
         actors = workers.filter((k) => assigned.includes(k) && !j[k]);
         if (!actors.length) actors = ['pickle'];
       }
+      // 피클 차례 앞에 결과보고 문서를 기다리면 문서 담당의 차례로 보여 준다.
+      if (j.report_role && (!lead || (actors[0] === 'pickle' && JSON.parse(j.roles).every((k) => j[k])))) actors = [j.report_role];
       if (j.blocked) status = 'blocked';
       else if (actors.includes('pickle')) status = 'finalize';
       else if (role === 'pickle') status = 'waiting';

@@ -50,6 +50,9 @@ async function dotsCloudManage(env, owner, data) {
     await run(db, `INSERT INTO ieum_dots_cloud(owner,enabled,model,updated) VALUES(?,?,?,?)
       ON CONFLICT(owner) DO UPDATE SET enabled=excluded.enabled, model=excluded.model, updated=excluded.updated`,
       owner, data.enabled ? 1 : 0, model, stamp());
+    // 실행 방식도 같은 값으로: 켜면 서버, 끄면(서버였을 때) 앱
+    if (data.enabled) await runnerSave(db, owner, 'dots', { runner: 'server' });
+    else if ((await runnerRow(db, owner, 'dots'))?.runner === 'server') await runnerSave(db, owner, 'dots', { runner: 'app' });
   }
   return dotsCloudView(await dotsCloudRow(db, owner), env);
 }
@@ -212,12 +215,16 @@ async function dotsCloudRun(env, owner, model, force = false) {
 }
 async function dotsCloudTick(env) {
   const db = env.DB;
-  const rows = await all(db, 'SELECT owner,model,last_ok,last_result,last_run FROM ieum_dots_cloud WHERE enabled=1');
+  const rows = await all(db, 'SELECT owner,model,last_ok,last_result,last_run,last_check FROM ieum_dots_cloud WHERE enabled=1');
   const now = stamp();
   for (const row of rows) {
     // 무료 한도를 다 쓴 날은 다음 충전(한국 시간 오전 9시)까지 5분마다 다시 부르지 않는다. '지금 실행'은 그대로 된다.
     if (row.last_ok === 0 && dotsCloudView(row, {}).paused_until > now) continue;
     if (await roleIsOff(db, row.owner, 'dots')) continue;
+    const lane = await runnerRow(db, row.owner, 'dots');
+    if (runnerRests(lane, 'server')) continue;
+    // 정한 간격(기본 5분). 점검 시각의 흔들림 1분은 봐준다.
+    if (lane?.server_interval > 300 && now - (row.last_check || 0) < lane.server_interval - 60) continue;
     await dotsCloudRun(env, row.owner, row.model);
   }
 }

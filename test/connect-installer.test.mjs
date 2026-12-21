@@ -240,8 +240,7 @@ test('협업 운영 · 설치 한 줄, PC 전체에 코드 입력 하나, 역할
   assert.doesNotMatch(html, /ac-pair-code-(pickle|duet|muse|dots)/);
   // PC 연결 도구는 선택 사항: 비서 카드와 앱 기본 방식 뒤, 맨 끝에 접힌 채로 둔다.
   assert.ok(html.indexOf('id="ops-pc"') > html.indexOf('id="ac-agents"'));
-  assert.ok(html.indexOf('id="ops-way-app"') < html.indexOf('id="ops-way-server"'));
-  assert.ok(html.indexOf('id="ops-way-server"') < html.indexOf('id="ops-way-pc"'));
+  assert.ok(html.indexOf('id="ops-way-app"') < html.indexOf('id="ops-way-pc"'));
   assert.match(html, /<details class="ops-way" data-way="pc" data-panel="ops-way-pc" id="ops-way-pc" >/);
   for (const k of ['pickle', 'duet', 'muse', 'dots']) assert.match(html, new RegExp('id="ac-pc-role-' + k + '"'));
   assert.match(html, /id="ac-pc-role-dots"[\s\S]*?조회 중/);
@@ -251,7 +250,12 @@ test('협업 운영 · 설치 한 줄, PC 전체에 코드 입력 하나, 역할
   assert.ok(html.includes('codex mcp add ieum_dots --url https://example.test/bridge --bearer-token-env-var IEUM_DOTS_MCP_KEY'));
   // 키 값은 설정 파일에 남기지 않고 환경 변수 참조만 등록한다(마법사와 같은 항목).
   assert.ok(html.includes("claude mcp add --transport http --scope user ieum-duet https://example.test/bridge --header &#39;Authorization: Bearer ${IEUM_DUET_MCP_KEY}&#39;"));
-  assert.ok(html.includes('{&quot;ieum-muse&quot;:{&quot;url&quot;:&quot;https://example.test/bridge&quot;,&quot;type&quot;:&quot;http&quot;,&quot;headers&quot;:{&quot;Authorization&quot;:&quot;Bearer ${IEUM_MUSE_MCP_KEY}&quot;}}}'));
+  // 뮤즈 기본 도구는 agy: 연결 설정 파일은 PC 연결 도구가 만든다.
+  assert.ok(html.includes('ieum-connect setup --roles muse --cli muse=agy'));
+  // 하나씩 실행 대신 PC 연결 도구에서 바로 실행하는 방법과 배치 파일을 먼저 보여 준다.
+  assert.match(html, /<b>바로 실행<\/b>[\s\S]*?트레이 아이콘/);
+  assert.match(html, /href="\/connect\.cmd\?role=dots&amp;cli=codex" download="ieum-connect-dots\.cmd"/);
+  assert.ok(html.indexOf('바로 실행</b>') < html.indexOf('명령어 하나씩 실행'));
   assert.doesNotMatch(html, /gemini mcp add --|MCP 키&gt;|Bearer &lt;|Bearer ieum_/);
   assert.match(html, /키 값은 붙여 넣지 않음/);
   assert.ok(html.includes('mcp__ieum-duet'));
@@ -297,7 +301,7 @@ test('협업 운영 · 코드 확인 → 요청 내용 표시 → MCP 선택 →
   assert.match(html, /기존 조회 키 교체: 닷츠/);
   // 그대로 승인: 닷츠만, MCP 키 없이.
   await b.click('pair-approve');
-  assert.deepEqual(b.calls.filter((c) => c.path === '/api/pairconnect'), [{ path: '/api/pairconnect', code: 'ABCD-2345', roles: ['dots'], mcp: false }]);
+  assert.deepEqual(b.calls.filter((c) => c.path === '/api/pairconnect'), [{ path: '/api/pairconnect', code: 'ABCD-2345', roles: ['dots'], mcp: false, run_on_pc: true }]);
   assert.match(b.toasts.at(-1), /닷츠 PC 연결을 승인했습니다/);
   assert.doesNotMatch(b.html(), /연결을 요청합니다/);
   // 피클을 직접 체크하고 MCP도 체크하면 함께 승인한다. 아무 역할도 없으면 보내지 않는다.
@@ -308,7 +312,7 @@ test('협업 운영 · 코드 확인 → 요청 내용 표시 → MCP 선택 →
   b.node('#ac-pair-mcp').checked = true;
   b.node('#ac-pair-role-pickle').checked = true;
   await b.click('pair-approve');
-  assert.deepEqual(b.calls.filter((c) => c.path === '/api/pairconnect').at(-1), { path: '/api/pairconnect', code: 'ABCD-2345', roles: ['pickle', 'dots'], mcp: true });
+  assert.deepEqual(b.calls.filter((c) => c.path === '/api/pairconnect').at(-1), { path: '/api/pairconnect', code: 'ABCD-2345', roles: ['pickle', 'dots'], mcp: true, run_on_pc: true });
   b.node('#ac-pair-role-pickle').checked = undefined;
   b.node('#ac-pair-mcp').checked = undefined;
   b.type('#ac-pair-code', 'paircode', 'ABCD-2345');

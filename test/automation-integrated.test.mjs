@@ -2,7 +2,7 @@
 // clock. The shared fixture disables outbound requests and asserts none were tried.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { account, fixture, owner, other } from './project-fixture.mjs';
+import { account, fixture, owner, other, pickleMakes } from './project-fixture.mjs';
 
 const overview = (f, who = owner) => f.api('/api/automation', { action: 'overview' }, account(who));
 const intervals = (f, minutes) => f.api('/api/automation', { action: 'intervals', minutes });
@@ -333,6 +333,7 @@ test('통합 점검 · 점검 시각 저장에 실패하면 이력도 함께 되
 
 test('REST handoff to an active legacy Pickle browser checks in without changing the browser grant', async (t) => {
   const f = fixture(t);
+  pickleMakes(f.sql, owner);
   const pickle = await f.browser('pickle');
   const worker = await bridge(f, 'duet');
   const job = await f.api('/role-api/jobs', {

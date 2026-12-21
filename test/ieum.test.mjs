@@ -10,6 +10,9 @@ function setup() {
   const sql = new DatabaseSync(':memory:');
   for (const f of fs.readdirSync('drizzle').filter((n) => n.endsWith('.sql')))
     sql.exec(fs.readFileSync('drizzle/' + f, 'utf8'));
+  // 결과보고 문서 의뢰(운영 설정 '결과물 담당')는 result-maker.test.mjs에서 확인한다.
+  for (const who of ['a', 'b'])
+    sql.prepare(`INSERT INTO ieum_policy(owner,settings,revision,changed) VALUES(?,'{"job_maker":"pickle"}','maker',0)`).run(who);
   const DB = {
     prepare(s) {
       const st = sql.prepare(s);

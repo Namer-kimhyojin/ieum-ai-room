@@ -98,6 +98,53 @@ pub fn merge_config(existing: Option<&str>, origin: &str, plans: &[RolePlan]) ->
     Ok(doc.to_string())
 }
 
+/// 상태 창 설정 탭에서 바꾸는 역할 값
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleEdit {
+    pub role: Role,
+    pub enabled: bool,
+    /// None이면 협업실 권장 주기
+    pub interval_seconds: Option<u64>,
+    pub timeout_seconds: u64,
+    pub fallback: bool,
+}
+
+/// 역할 하나의 사용·주기·제한 시간·대신 실행만 바꾼다 (주석·command·다른 역할은 그대로).
+/// 결과를 설정 검증에 통과시킨 뒤에만 돌려준다.
+pub fn edit_role(text: &str, e: &RoleEdit) -> Result<String, String> {
+    let mut doc = parse_doc(Some(text))?;
+    let roles = roles_table(&mut doc)?;
+    let none = || format!("{}: 이 PC에 연결한 적이 없습니다 · 먼저 '연결하기'를 누르세요", e.role.label());
+    let key = role_key(roles, e.role).ok_or_else(none)?;
+    let t = roles.get_mut(&key).and_then(Item::as_table_like_mut).ok_or_else(none)?;
+    if e.enabled && read_command(t).is_none_or(|c| c.is_empty()) {
+        return Err(none());
+    }
+    fn set(t: &mut dyn toml_edit::TableLike, k: &str, v: Value) {
+        // 값 옆 주석을 지키려고 꾸밈을 옮긴다
+        let mut v = v;
+        if let Some(old) = t.get(k).and_then(Item::as_value) {
+            *v.decor_mut() = old.decor().clone();
+        }
+        t.insert(k, Item::Value(v));
+    }
+    set(t, "enabled", e.enabled.into());
+    set(t, "timeout_seconds", (e.timeout_seconds as i64).into());
+    match e.interval_seconds {
+        Some(s) => set(t, "interval_seconds", (s as i64).into()),
+        None => {
+            t.remove("interval_seconds");
+        }
+    }
+    // 기본값(true)이면 줄을 새로 만들지 않는다
+    if !e.fallback || t.contains_key("fallback") {
+        set(t, "fallback", e.fallback.into());
+    }
+    let out = doc.to_string();
+    crate::config::parse_config(&out)?;
+    Ok(out)
+}
+
 /// 설정의 역할별 (enabled, command) 읽기 (검증 없이, 알 수 없는 항목이 있어도)
 pub fn read_roles(text: &str) -> Vec<(Role, bool, Option<Vec<String>>)> {
     let Ok(doc) = text.parse::<DocumentMut>() else {
@@ -240,6 +287,19 @@ command = ["claude", "-p", "{prompt}", "--allowedTools", "mcp__ieum-duet", "--mo
 [future_section]
 unknown_key = "keep me"
 "#;
+
+    #[test]
+    fn edit_role_changes_only_that_role() {
+        let src = "origin = \"https://x.dev\"\n[roles.dots]\nenabled = true # 쓰는 중\ncommand = [\"codex\", \"exec\", \"{prompt}\"]\ninterval_seconds = 300\n[roles.duet]\nenabled = false\ncommand = []\n";
+        let e = RoleEdit { role: Role::Dots, enabled: false, interval_seconds: None, timeout_seconds: 1800, fallback: false };
+        let out = edit_role(src, &e).unwrap();
+        assert!(out.contains("enabled = false # 쓰는 중") && out.contains("timeout_seconds = 1800") && out.contains("fallback = false"));
+        assert!(!out.contains("interval_seconds") && out.contains("[roles.duet]\nenabled = false\ncommand = []"));
+        // 검증 실패(60초 미만)·연결한 적 없는 역할은 바꾸지 않음
+        assert!(edit_role(src, &RoleEdit { interval_seconds: Some(10), ..e.clone() }).is_err());
+        assert!(edit_role(src, &RoleEdit { role: Role::Duet, enabled: true, ..e.clone() }).unwrap_err().contains("연결하기"));
+        assert!(edit_role(src, &RoleEdit { role: Role::Muse, ..e }).unwrap_err().contains("연결하기"));
+    }
 
     #[test]
     fn merge_preserves_custom_values_and_unknown_keys() {

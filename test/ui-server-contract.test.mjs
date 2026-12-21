@@ -137,7 +137,7 @@ test('계약 · 연결된 PC: 실제 PC 보고 → 화면 표시 → 화면 버�
   const card = () => html.slice(html.indexOf('id="ac-device-' + device + '"')).split('</article>')[0];
   assert.ok(html.includes('id="ac-device-' + device + '"'), '서버 devices 응답을 화면이 읽는다');
   assert.match(card(), /<b>DESKTOP-1<\/b>/);
-  assert.match(card(), /닷츠 codex/);
+  assert.match(card(), /<b>닷츠<\/b> <small>codex<\/small>/);
   assert.match(card(), /<td>닷츠<\/td><td>완료<\/td><td>12초<\/td>/);
 
   // 지금 확인 · 일시 중지 → 서버 200, 대기 명령으로 보인다
@@ -165,21 +165,27 @@ test('계약 · 연결된 PC: 실제 PC 보고 → 화면 표시 → 화면 버�
   assert.deepEqual((await srv.api('devices', {})).devices, []);
 });
 
-test('계약 · 서버 자동 실행: 화면의 켜기·지금 실행이 서버에서 처리되고, 409 이유가 한국어 그대로 보인다', async (t) => {
+test('계약 · 서버 자동 실행: 화면의 방식 고르기·간격·지금 실행이 서버에서 처리되고, 409 이유가 한국어 그대로 보인다', async (t) => {
   const srv = server(t);
   const f = await room(srv);
   const html = f.html();
   assert.ok(html.includes('id="ac-autorun"'), '서버 autorun 응답을 화면이 읽는다');
-  for (const k of ['pickle', 'duet', 'muse', 'dots']) assert.ok(html.includes('id="ac-autorun-row-' + k + '"'), k);
-  assert.doesNotMatch(html, /서버 자동 실행 상태를 불러오지 못했습니다/);
+  for (const k of ['pickle', 'duet', 'muse', 'dots']) assert.ok(html.includes('id="ac-run-' + k + '"'), k);
+  assert.doesNotMatch(html, /자동 실행 상태를 불러오지 못했습니다/);
 
-  // 닷츠 클라우드 켜기: Workers AI가 없는 서버는 409 → 한국어 이유 토스트, 스위치 되돌림
-  await f.input('#ac-autorun-dots', 'autorun', true, { role: 'dots' });
-  assert.deepEqual(f.calls.find((c) => c.path === '/api/autorunset'), { path: '/api/autorunset', role: 'dots', enabled: true });
-  const off = await srv.send('/api/autorunset', { body: JSON.stringify({ role: 'dots', enabled: true }) });
+  // Workers AI가 없는 서버: 서버 방식을 고르면 저장하지 않고 서버가 알려 준 이유를 보여 준다.
+  await f.input('#ac-runner-row-dots-server', 'runner', true, { role: 'dots', way: 'server' });
+  assert.equal(f.calls.some((c) => c.path === '/api/runnerset'), false);
+  assert.match(f.toasts.at(-1), /Workers AI 연결이 없습니다/);
+  const off = await srv.send('/api/runnerset', { body: JSON.stringify({ role: 'dots', runner: 'server' }) });
   assert.equal(off.status, 409);
-  assert.equal(f.toasts.at(-1), (await off.json()).error, '서버가 준 이유를 그대로 보여 준다');
-  assert.match(f.toasts.at(-1), /[가-힣]/);
+  assert.match((await off.json()).error, /Workers AI 연결이 없습니다/);
+  // 앱을 고르면 서버에 저장되고 다시 그린 화면에 선택이 남는다.
+  await f.input('#ac-runner-row-dots-app', 'runner', true, { role: 'dots', way: 'app' });
+  assert.match(f.html(), /id="ac-runner-row-dots-app"[^>]* checked/);
+  assert.equal((await srv.api('autorun', {})).runners.dots.runner, 'app');
+  f.node('#ac-pcevery-duet').value = '600';
+  assert.equal((await srv.api('runnerset', { role: 'duet', pc_interval: 600 })).runners.duet.pc_interval, 600);
   // 듀엣 지금 실행: 루틴이 없으면 409 한국어 이유
   await f.click('autorun-now', { role: 'duet' });
   assert.deepEqual(f.calls.find((c) => c.path === '/api/autorunnow'), { path: '/api/autorunnow', role: 'duet' });

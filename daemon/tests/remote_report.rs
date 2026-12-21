@@ -171,11 +171,12 @@ fn report_body_has_status_only() {
     assert_eq!(seen[0].auth, format!("Bearer {DOTS_KEY}"), "활성 역할 중 첫 역할의 조회 키");
     let b = &seen[0].body;
     let keys: Vec<&str> = b.as_object().unwrap().keys().map(String::as_str).collect();
-    assert_eq!(keys, ["device", "host", "version", "roles", "cli", "paused", "runs", "acked"]);
+    assert_eq!(keys, ["device", "host", "version", "roles", "cli", "status", "paused", "runs", "acked"]);
     assert_eq!(b["device"], "0123456789abcdef0123456789abcdef");
     assert_eq!(b["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(b["roles"], serde_json::json!(["dots", "duet"]));
     assert_eq!(b["cli"], serde_json::json!({"dots": "codex", "duet": "claude"}));
+    assert_eq!(b["status"], serde_json::json!({"dots": {"state": "ok", "text": "조회 중"}, "duet": {"state": "ok", "text": "조회 중"}}));
     assert_eq!(b["paused"], false);
     assert_eq!(b["acked"], serde_json::json!([]));
     let runs = b["runs"].as_array().unwrap();
@@ -192,6 +193,44 @@ fn report_body_has_status_only() {
     rep.report_once();
     assert!(m.seen()[1].body["runs"].as_array().unwrap().is_empty());
     let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+/// 협업실과 PC 창이 같은 값: 키 없는 비서는 '조회 중'이 아니라 오류로 보고하고, 협업실의 방식·간격을 받아 적는다
+#[test]
+fn room_and_window_share_one_state() {
+    let m = Mock::start();
+    let r = rig("shared");
+    r.state.update(Role::Duet, |s| s.stopped = Some("키 없음 · '다시 연결'로 협업실 승인을 받으세요".into()));
+    r.control.halt(Role::Duet, "키 없음");
+    let mut rep = reporter(&r, &m.origin);
+    m.set(200, r#"{"commands":[],"runners":{"dots":{"runner":"server","interval":600},"duet":{"runner":null,"interval":null},"owner":{"runner":"pc"}}}"#);
+    rep.report_once();
+    assert_eq!(m.seen()[0].body["status"]["duet"]["state"], "error");
+    let dots = r.state.snapshot().roles["dots"].clone();
+    assert_eq!((dots.runner.as_deref(), dots.room_interval), (Some("server"), Some(600)));
+    assert!(r.control.take_check(Role::Dots), "바뀐 비서는 바로 다시 확인");
+    assert!(!r.control.take_check(Role::Duet));
+    rep.report_once();
+    assert_eq!(m.seen()[1].body["status"]["dots"]["state"], "rest");
+    assert!(!r.control.take_check(Role::Dots), "그대로면 다시 확인하지 않음");
+    // PC에서 일시 중지
+    r.control.set_pausing();
+    rep.report_once();
+    assert_eq!(m.seen()[2].body["paused"], true);
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
+fn interval_is_saved_in_the_room() {
+    let m = Mock::start();
+    m.set(200, r#"{"ok":true}"#);
+    assert_eq!(ieum_connect::remote::push_interval(&m.origin, DOTS_KEY, Role::Dots, 600), Ok(true));
+    let s = &m.seen()[0];
+    assert_eq!((s.path.as_str(), s.body.clone()), ("POST /api/v1/device/interval", serde_json::json!({"role": "dots", "seconds": 600})));
+    m.set(404, "{}");
+    assert_eq!(ieum_connect::remote::push_interval(&m.origin, DOTS_KEY, Role::Dots, 600), Ok(false), "옛 협업실");
+    m.set(401, "{}");
+    assert!(ieum_connect::remote::push_interval(&m.origin, DOTS_KEY, Role::Dots, 600).is_err());
 }
 
 #[test]
@@ -284,7 +323,7 @@ fn unauthorized_stops_role_and_backs_off() {
     let st = r.state.snapshot();
     assert_eq!(st.roles["dots"].stopped.as_deref(), Some(DISCONNECTED_MSG));
     assert_eq!(st.notice.as_deref(), Some(DISCONNECTED_MSG));
-    assert_eq!(DISCONNECTED_MSG, "연결이 해제되었습니다 · 마법사로 다시 연결하세요");
+    assert_eq!(DISCONNECTED_MSG, "연결이 해제되었습니다 · '다시 연결'을 누르세요");
     assert!(!log_text(&r.dir).contains(DOTS_KEY));
 
     // 유예 안에 새 키가 저장되면(마법사 재연결) 중지하지 않음

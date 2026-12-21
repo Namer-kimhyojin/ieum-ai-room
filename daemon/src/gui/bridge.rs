@@ -8,6 +8,17 @@ use std::collections::BTreeMap;
 /// 화면이 보낼 수 있는 메시지 최대 길이
 pub const MAX_MESSAGE: usize = 2048;
 
+/// 화면에서 받은 비밀값 (디버그 출력에 값이 나오지 않게)
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("•••")
+    }
+}
+
 /// 화면이 보내는 명령
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
@@ -29,6 +40,36 @@ pub enum UiCommand {
     Pause,
     Resume,
     Reconnect,
+    /// 실행 도구 탭: 상태 보내기 · 최신 버전으로 · Node.js 설치
+    Tools,
+    Upgrade { cli: String },
+    InstallNode,
+    /// Gemini API 키 확인·저장, 키 만드는 곳 열기
+    GeminiKey { key: Secret },
+    OpenKeyPage,
+    /// 설정 탭: 자료 보내기 · 역할 값 저장 · 연결 시험 · 이 PC 연결 끊기(키 삭제) · 키 직접 넣기
+    Settings,
+    SaveRole {
+        role: String,
+        enabled: bool,
+        #[serde(default)]
+        interval_seconds: Option<u64>,
+        timeout_seconds: u64,
+        fallback: bool,
+    },
+    CheckRole { role: String },
+    Forget { role: String },
+    SetKey { role: String, mcp: bool, key: Secret },
+    /// 로그온 자동 실행 켜기·끄기
+    Autostart { on: bool },
+    /// 협업실 주소 바꾸기 → 그 주소로 설치 창
+    ChangeOrigin { origin: String },
+    CheckUpdate,
+    OpenConfig,
+    /// 상태 창 비서 카드의 '연결하기·다시 설정' → 그 비서만 고른 설치 창
+    SetupRole { role: String },
+    /// 설치 창 ③의 '콘솔로 다시 실행' → 진행이 모두 보이는 콘솔 마법사
+    Console,
     OpenLogs,
     /// 새 버전으로 업데이트 (협업실의 /connect.ps1?update=1)
     Update,
@@ -50,8 +91,18 @@ pub fn parse_command(raw: &str) -> Result<UiCommand, String> {
         UiCommand::Choose { .. } => {
             choices(&c)?;
         }
-        UiCommand::Login { cli } | UiCommand::Install { cli } => {
+        UiCommand::Login { cli } | UiCommand::Install { cli } | UiCommand::Upgrade { cli } => {
             Cli::parse(cli).ok_or_else(|| format!("알 수 없는 실행 도구: {cli}"))?;
+        }
+        UiCommand::ChangeOrigin { origin } => {
+            crate::config::validate_origin(origin)?;
+        }
+        UiCommand::SetupRole { role }
+        | UiCommand::SaveRole { role, .. }
+        | UiCommand::CheckRole { role }
+        | UiCommand::Forget { role }
+        | UiCommand::SetKey { role, .. } => {
+            Role::parse(role)?;
         }
         _ => {}
     }
@@ -97,6 +148,14 @@ mod tests {
         assert_eq!(parse_command(r#"{"cmd":"update"}"#).unwrap(), UiCommand::Update);
         assert_eq!(parse_command(r#"{"cmd":"logs"}"#).unwrap(), UiCommand::Logs { polls: false });
         assert_eq!(parse_command(r#"{"cmd":"logs","polls":true}"#).unwrap(), UiCommand::Logs { polls: true });
+        assert_eq!(parse_command(r#"{"cmd":"setup_role","role":"dots"}"#).unwrap(), UiCommand::SetupRole { role: "dots".into() });
+        assert_eq!(
+            parse_command(r#"{"cmd":"save_role","role":"dots","enabled":true,"interval_seconds":null,"timeout_seconds":900,"fallback":true}"#).unwrap(),
+            UiCommand::SaveRole { role: "dots".into(), enabled: true, interval_seconds: None, timeout_seconds: 900, fallback: true }
+        );
+        let k = parse_command(r#"{"cmd":"gemini_key","key":"SECRETVALUE"}"#).unwrap();
+        assert!(!format!("{k:?}").contains("SECRETVALUE"), "키는 디버그 출력에도 나오지 않음");
+        assert_eq!(parse_command(r#"{"cmd":"console"}"#).unwrap(), UiCommand::Console);
         assert_eq!(parse_command(r#"{"cmd":"login","cli":"claude"}"#).unwrap(), UiCommand::Login { cli: "claude".into() });
     }
 
@@ -106,7 +165,11 @@ mod tests {
             r#"{"cmd":"choose","roles":["owner"],"cli":{}}"#.to_string(),
             r#"{"cmd":"choose","roles":["muse"],"cli":{"muse":"bash"}}"#.to_string(),
             r#"{"cmd":"rm"}"#.to_string(),
+            r#"{"cmd":"setup_role","role":"--config"}"#.to_string(),
             r#"{"cmd":"install","cli":"powershell"}"#.to_string(),
+            r#"{"cmd":"upgrade","cli":"powershell"}"#.to_string(),
+            r#"{"cmd":"forget","role":"owner"}"#.to_string(),
+            r#"{"cmd":"change_origin","origin":"http://evil.example/x"}"#.to_string(),
             format!(r#"{{"cmd":"choose","roles":["{}"],"cli":{{}}}}"#, "a".repeat(3000)),
         ] {
             assert!(parse_command(&raw).is_err(), "{raw}");

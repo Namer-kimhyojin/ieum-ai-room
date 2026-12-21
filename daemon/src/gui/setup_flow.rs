@@ -3,13 +3,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
+use crate::config::Role;
+
 /// 트레이 exe 실행 방식
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayMode {
     /// 평소: 알림 영역 상주
     Normal,
-    /// 설치 창 (`--setup [--origin 주소]`)
-    Setup { origin: Option<String> },
+    /// 설치 창 (`--setup [--origin 주소] [--role 비서]`). role이 있으면 그 비서만 고른 채로 연다
+    Setup { origin: Option<String>, role: Option<Role> },
 }
 
 /// 트레이 exe 인자 해석 (`--config`는 따로 읽음)
@@ -17,16 +19,18 @@ pub fn tray_args(args: &[String]) -> TrayMode {
     if !args.iter().any(|a| a == "--setup") {
         return TrayMode::Normal;
     }
-    let mut origin = None;
+    let (mut origin, mut role) = (None, None);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if a == "--origin" {
             origin = it.next().cloned();
         } else if let Some(o) = a.strip_prefix("--origin=") {
             origin = Some(o.to_string());
+        } else if a == "--role" {
+            role = it.next().and_then(|r| Role::parse(r).ok());
         }
     }
-    TrayMode::Setup { origin }
+    TrayMode::Setup { origin, role }
 }
 
 /// 설치 창을 닫은 뒤 트레이를 다시 띄울까: 창을 열 때 이미 설정이 있던 경우만
@@ -102,11 +106,13 @@ mod tests {
 
     #[test]
     fn tray_args_modes() {
-        assert_eq!(tray_args(&s(&["--setup", "--origin", "https://x.dev"])), TrayMode::Setup { origin: Some("https://x.dev".into()) });
-        assert_eq!(tray_args(&s(&["--setup", "--origin=https://y.dev", "--config", "c.toml"])), TrayMode::Setup { origin: Some("https://y.dev".into()) });
+        assert_eq!(tray_args(&s(&["--setup", "--origin", "https://x.dev"])), TrayMode::Setup { origin: Some("https://x.dev".into()), role: None });
+        assert_eq!(tray_args(&s(&["--setup", "--origin=https://y.dev", "--config", "c.toml"])), TrayMode::Setup { origin: Some("https://y.dev".into()), role: None });
         assert_eq!(tray_args(&s(&[])), TrayMode::Normal);
         assert_eq!(tray_args(&s(&["--config", "c.toml"])), TrayMode::Normal);
-        assert_eq!(tray_args(&s(&["--setup"])), TrayMode::Setup { origin: None });
+        assert_eq!(tray_args(&s(&["--setup"])), TrayMode::Setup { origin: None, role: None });
+        assert_eq!(tray_args(&s(&["--setup", "--role", "dots"])), TrayMode::Setup { origin: None, role: Some(Role::Dots) });
+        assert_eq!(tray_args(&s(&["--setup", "--role", "bash"])), TrayMode::Setup { origin: None, role: None }, "모르는 비서는 무시");
     }
 
     #[test]

@@ -392,6 +392,14 @@ async function debateAction(env, user, a, duetSpeech = false) {
     if (saved){
       if(!admin&&['speak','moderate','conclude','vote'].includes(action))
         await trackProgress(db,owner,'debate',id,role,action==='conclude'?'reported':action==='vote'?'reviewed':'submitted',checkVia(user));
+      if (action === 'conclude') {
+        // 결론은 이미 저장됐다. 문서 업무 등록이 실패해도 소유자가 '후속 업무'로 직접 만들 수 있다.
+        const linked = await reportDebate(db, user, id, state).catch(() => {
+          console.warn('Could not register the debate report document');
+          return null;
+        });
+        if (linked) return response(linked);
+      }
       return response(saved);
     }
     const latest = await fetchRow();

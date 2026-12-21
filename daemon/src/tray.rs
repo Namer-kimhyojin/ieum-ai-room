@@ -6,15 +6,16 @@
 //!
 //! Win32(windows-sys)만 쓰며 창은 보이지 않는다.
 
-use crate::config::{self, Config};
+use crate::config::{self, Config, Role};
 use crate::gui::notify::{self as gnotify, Balloon, Notifier};
 use crate::gui::window::{self as gwin, GuiWindow};
-use crate::gui::{bridge::UiCommand, model::{activity, status_view}, setup_flow, STATUS_HTML};
+use crate::gui::{bridge::UiCommand, manage::{self, ToolJob}, model::{activity, status_view}, setup_flow, STATUS_HTML};
 use crate::update;
 use crate::state::State;
 use crate::lock::{self, InstanceLock};
 use crate::logger::{Logger, DEFAULT_MAX_BYTES, LOG_FILE};
 use crate::secrets::KeyringStore;
+use crate::{clis::Cli, install, merge, schedule};
 use crate::service::Service;
 use crate::state::{StateStore, STATE_FILE};
 use crate::trayinfo::{self, Look, Snapshot};
@@ -58,6 +59,8 @@ const ID_UPDATE: usize = 9;
 /// 업데이트 확인 스레드가 찾은 최신 버전 (트레이 스레드가 tick에서 읽음)
 static LATEST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 static CHECKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// 실행 도구 설치·업데이트·로그인은 한 번에 하나만
+static TOOL_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -83,6 +86,8 @@ struct App {
     taskbar_created: u32,
     /// 상태 창 (하나만)
     status_win: Option<GuiWindow>,
+    /// 상태 창이 준비되면 열 탭 (트레이 메뉴 'AI 실행 도구 관리')
+    open_tab: Option<&'static str>,
     notifier: Notifier,
     /// 알림 비교용 직전 상태
     last_state: Option<State>,
@@ -148,6 +153,15 @@ impl App {
             Err(e) => self.error = Some(self.state.snapshot().notice.unwrap_or(e)),
         }
         self.cfg = Some(cfg);
+    }
+
+    /// 사용자가 일시 중지: 협업실에도 알리고 멈춘다
+    fn pause(&mut self) {
+        self.paused = true;
+        if let Some(s) = &self.service {
+            s.control().set_pausing();
+        }
+        self.stop();
     }
 
     /// 작업자 정지 (실행 중인 에이전트도 정리). 잠금은 놓는다.
@@ -323,12 +337,6 @@ impl App {
                 .and_then(|t| crate::merge::read_origin(&t))
         })
     }
-
-    fn console_exe(&self) -> Option<PathBuf> {
-        let me = std::env::current_exe().ok()?;
-        let name = if cfg!(windows) { "ieum-connect.exe" } else { "ieum-connect" };
-        Some(me.with_file_name(name)).filter(|p| p.is_file())
-    }
 }
 
 fn notify(hwnd: HWND, msg: u32, icon: HICON, tip: &str) -> bool {
@@ -377,8 +385,8 @@ fn balloon(hwnd: HWND, b: &Balloon) {
 }
 
 /// 설치 창을 별도 프로세스로 열기 (이미 열려 있으면 그 창이 앞으로 옴)
-fn open_setup_window() {
-    let Some((origin, custom, cfg)) = with_app(|a| (a.origin(), a.custom_config, a.config_path.clone())) else {
+fn open_setup_window(role: Option<Role>, new_origin: Option<String>) {
+    let Some((origin, custom, cfg)) = with_app(|a| (new_origin.or_else(|| a.origin()), a.custom_config, a.config_path.clone())) else {
         return;
     };
     let Ok(me) = std::env::current_exe() else { return };
@@ -390,6 +398,9 @@ fn open_setup_window() {
     if custom {
         args.extend(["--config", cfg_s.as_str()]);
     }
+    if let Some(r) = role {
+        args.extend(["--role", r.as_str()]);
+    }
     spawn_detached(&me.display().to_string(), &args, false);
 }
 
@@ -398,7 +409,12 @@ fn on_status_cmd(from: isize, cmd: UiCommand) {
     let Some(hwnd) = with_app(|a| a.hwnd) else { return };
     match cmd {
         UiCommand::Ready => {
-            with_app(|a| a.push_status());
+            with_app(|a| {
+                a.push_status();
+                if let (Some(w), Some(t)) = (a.status_win, a.open_tab.take()) {
+                    w.send("tab", &t);
+                }
+            });
         }
         UiCommand::CheckNow => {
             let busy = with_app(|a| !a.state.busy_roles().is_empty()).unwrap_or(false);
@@ -419,9 +435,8 @@ fn on_status_cmd(from: isize, cmd: UiCommand) {
         UiCommand::Pause => {
             with_app(|a| {
                 if !a.paused {
-                    a.paused = true;
                     a.log("일시 중지 (상태 창)");
-                    a.stop();
+                    a.pause();
                 }
                 a.refresh();
                 a.push_status();
@@ -457,7 +472,9 @@ fn on_status_cmd(from: isize, cmd: UiCommand) {
                 }
             });
         }
-        UiCommand::Reconnect | UiCommand::Install { .. } | UiCommand::Login { .. } => open_setup_window(),
+        UiCommand::Reconnect => open_setup_window(None, None),
+        UiCommand::SetupRole { role } => open_setup_window(Role::parse(&role).ok(), None),
+        UiCommand::ChangeOrigin { origin } => open_setup_window(None, config::validate_origin(&origin).ok()),
         UiCommand::Close => {
             // 닫힌 그 창일 때만 비움
             with_app(|a| {
@@ -466,6 +483,151 @@ fn on_status_cmd(from: isize, cmd: UiCommand) {
                 }
             });
         }
+        other => manage_cmd(from, other),
+    }
+}
+
+/// 실행 도구 탭·설정 탭 명령. 오래 걸리는 일은 뒤 스레드에서 하고 결과만 화면으로 보낸다
+fn manage_cmd(win: isize, cmd: UiCommand) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let Some((path, custom, working, cfg, state)) =
+        with_app(|a| (a.config_path.clone(), a.custom_config, !a.state.busy_roles().is_empty(), a.cfg.clone(), a.state.clone()))
+    else {
+        return;
+    };
+    let say = move |ok: bool, text: &str| gwin::post_from_thread(win, "said", &serde_json::json!({ "ok": ok, "text": text }));
+    let settings = {
+        let (path, state) = (path.clone(), state.clone());
+        move || gwin::post_from_thread(win, "settings", &manage::settings_view(&path, &KeyringStore, schedule::registered(), &state.snapshot()))
+    };
+    // 설정·키가 바뀌면 작업자를 다시 시작하므로, 에이전트가 일하는 중에는 바꾸지 않는다
+    let changes = matches!(
+        cmd,
+        UiCommand::SaveRole { .. } | UiCommand::Forget { .. } | UiCommand::SetKey { .. } | UiCommand::Upgrade { .. } | UiCommand::Install { .. }
+    );
+    if working && changes {
+        return say(false, "에이전트가 작업을 처리하는 중입니다 · 끝난 뒤 다시 누르세요");
+    }
+    let tool = |job: ToolJob| {
+        if TOOL_BUSY.swap(true, SeqCst) {
+            return say(false, "다른 설치·로그인이 진행 중입니다");
+        }
+        gwin::post_from_thread(win, "tool_start", &job.text());
+        let cfg = cfg.clone();
+        std::thread::spawn(move || {
+            let (st, r) = manage::run_tool(job, &|l| gwin::post_from_thread(win, "tool_log", &l));
+            TOOL_BUSY.store(false, SeqCst);
+            gwin::post_from_thread(win, "tools", &manage::tools_view(&st, cfg.as_ref()));
+            let ok = r.is_ok();
+            let text = r.unwrap_or_else(|e| e);
+            gwin::post_from_thread(win, "tool_end", &serde_json::json!({ "ok": ok, "text": text }));
+        });
+    };
+    // 결과 안내 → 새 설정 값 → (바뀌었으면) 다시 읽기
+    let finish = |r: Result<String, String>| {
+        if r.is_ok() {
+            config::signal_reload(&path);
+        }
+        say(r.is_ok(), r.as_ref().unwrap_or_else(|e| e));
+        std::thread::spawn(settings.clone());
+    };
+    match cmd {
+        UiCommand::Tools => {
+            std::thread::spawn(move || {
+                let st = install::status(&install::ToolEnv::from_process());
+                gwin::post_from_thread(win, "tools", &manage::tools_view(&st, cfg.as_ref()));
+            });
+        }
+        UiCommand::Install { cli } => {
+            if let Some(c) = Cli::parse(&cli) {
+                tool(ToolJob::Install(c));
+            }
+        }
+        UiCommand::Upgrade { cli } => {
+            if let Some(c) = Cli::parse(&cli) {
+                tool(ToolJob::Upgrade(c));
+            }
+        }
+        UiCommand::Login { cli } => {
+            if let Some(c) = Cli::parse(&cli) {
+                tool(ToolJob::Login(c));
+            }
+        }
+        UiCommand::InstallNode => tool(ToolJob::Node),
+        UiCommand::OpenKeyPage => open_url(manage::GEMINI_KEY_PAGE),
+        UiCommand::GeminiKey { key } => {
+            say(true, "Gemini API 키 확인 중…");
+            std::thread::spawn(move || {
+                let r = install::check_and_save_gemini_key(&manage::gemini_dir(), &key.0);
+                say(r.is_ok(), r.as_ref().unwrap_or_else(|e| e));
+                let st = install::status(&install::ToolEnv::from_process());
+                gwin::post_from_thread(win, "tools", &manage::tools_view(&st, cfg.as_ref()));
+            });
+        }
+        UiCommand::Settings => {
+            std::thread::spawn(settings);
+        }
+        UiCommand::SaveRole { role, enabled, interval_seconds, timeout_seconds, fallback } => {
+            let Ok(role) = Role::parse(&role) else { return };
+            let e = merge::RoleEdit { role, enabled, interval_seconds, timeout_seconds, fallback };
+            // 조회 간격은 협업실에 저장하므로 통신이 끝날 때까지 뒤 스레드에서
+            std::thread::spawn(move || {
+                let r = manage::save_role(&path, &KeyringStore, &state, e);
+                if r.is_ok() {
+                    config::signal_reload(&path);
+                }
+                say(r.is_ok(), r.as_ref().unwrap_or_else(|e| e));
+                settings();
+            });
+        }
+        UiCommand::Forget { role } => {
+            if let Ok(r) = Role::parse(&role) {
+                finish(manage::forget(&path, &KeyringStore, r));
+            }
+        }
+        UiCommand::SetKey { role, mcp, key } => {
+            if let Ok(r) = Role::parse(&role) {
+                finish(manage::save_key(&KeyringStore, r, mcp, &key.0));
+            }
+        }
+        UiCommand::CheckRole { role } => {
+            let (Ok(r), Some(cfg)) = (Role::parse(&role), cfg) else { return };
+            std::thread::spawn(move || {
+                let (ok, text) = manage::check_role(&cfg.origin, &KeyringStore, r);
+                gwin::post_from_thread(win, "checked", &serde_json::json!({ "role": r.as_str(), "ok": ok, "text": text }));
+            });
+        }
+        UiCommand::Autostart { on } => {
+            std::thread::spawn(move || {
+                let r = if on {
+                    std::env::current_exe()
+                        .map_err(|e| e.to_string())
+                        .and_then(|exe| schedule::install_tray(&exe, custom.then_some(path.as_path())))
+                        .map(|_| "PC를 켜면 자동으로 시작합니다")
+                } else {
+                    schedule::uninstall().map(|_| "자동 시작을 껐습니다 · 지금 실행 중인 것은 그대로입니다")
+                };
+                say(r.is_ok(), r.as_ref().map(|s| *s).unwrap_or_else(|e| e.as_str()));
+                settings();
+            });
+        }
+        UiCommand::CheckUpdate => {
+            let origin = cfg.map(|c| c.origin).unwrap_or_else(|| config::DEFAULT_ORIGIN.into());
+            std::thread::spawn(move || match update::fetch_latest(&origin) {
+                Ok(v) => {
+                    let new = v.clone().filter(|v| update::newer(v, update::CURRENT));
+                    if let Ok(mut g) = LATEST.lock() {
+                        *g = v;
+                    }
+                    match new {
+                        Some(v) => say(true, &format!("새 버전 {v}이 있습니다 · 위의 '지금 업데이트'를 누르세요")),
+                        None => say(true, &format!("최신 버전입니다 (v{})", update::CURRENT)),
+                    }
+                }
+                Err(e) => say(false, &format!("업데이트 확인 실패 · {e}")),
+            });
+        }
+        UiCommand::OpenConfig => spawn_detached("notepad.exe", &[&path.display().to_string()], false),
         _ => {}
     }
 }
@@ -475,6 +637,9 @@ fn show_status(hwnd: HWND) {
     let open = with_app(|a| a.status_win.filter(|w| w.is_open())).flatten();
     if let Some(w) = open {
         w.focus();
+        if let Some(t) = with_app(|a| a.open_tab.take()).flatten() {
+            w.send("tab", &t);
+        }
         return;
     }
     if OPENING.with(|o| o.replace(true)) {
@@ -483,7 +648,7 @@ fn show_status(hwnd: HWND) {
     // 창 만들기는 메시지를 돌리므로 with_app 밖에서
     let me: Rc<std::cell::Cell<isize>> = Rc::default();
     let me2 = me.clone();
-    let opened = gwin::open("이음 PC 연결 도구", STATUS_HTML, (760, 600), Box::new(move |cmd| on_status_cmd(me2.get(), cmd)));
+    let opened = gwin::open("이음 PC 연결 도구", STATUS_HTML, (820, 660), Box::new(move |cmd| on_status_cmd(me2.get(), cmd)));
     OPENING.with(|o| o.set(false));
     match opened {
         Ok(w) => {
@@ -588,7 +753,7 @@ fn show_menu(hwnd: HWND) {
         AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
         item(ID_LOGS, "로그 폴더 열기", true);
         item(ID_ROOM, "협업실 열기", has_cfg);
-        item(ID_CLI, "CLI 설치·로그인", true);
+        item(ID_CLI, "AI 실행 도구 관리", true);
         item(ID_SETUP, "비서 연결 다시 하기", true);
         AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
         item(ID_EXIT, "종료", true);
@@ -623,11 +788,11 @@ fn on_command(hwnd: HWND, cmd: usize) {
                     // 협업실 일시 중지를 PC에서 풂 (보고가 끊겨 협업실이 다시 시작을 못 보내는 경우 대비)
                     a.resume_remote_pause();
                 } else {
-                    a.paused = !a.paused;
-                    if a.paused {
+                    if !a.paused {
                         a.log("일시 중지");
-                        a.stop();
+                        a.pause();
                     } else {
+                        a.paused = false;
                         a.log("다시 시작");
                         a.resume_remote_pause();
                         a.start();
@@ -646,7 +811,7 @@ fn on_command(hwnd: HWND, cmd: usize) {
                 open_url(&format!("{o}/room#operations"));
             }
         }
-        ID_SETUP => open_setup_window(),
+        ID_SETUP => open_setup_window(None, None),
         ID_UPDATE => {
             if let Some(text) = with_app(|a| a.run_update()) {
                 if !text.starts_with("업데이트 창") {
@@ -655,19 +820,8 @@ fn on_command(hwnd: HWND, cmd: usize) {
             }
         }
         ID_CLI => {
-            let r = with_app(|a| (a.console_exe(), a.custom_config, a.config_path.clone()));
-            match r {
-                Some((Some(exe), custom, cfg)) => {
-                    let cfg_s = cfg.display().to_string();
-                    // CLI 설치·로그인: 콘솔 창에서 상태를 보이고 필요한 것만 동의를 받아 설치·로그인
-                    let mut args = vec!["cli"];
-                    if custom {
-                        args.extend(["--config", cfg_s.as_str()]);
-                    }
-                    spawn_detached(&exe.display().to_string(), &args, true);
-                }
-                _ => message_box(hwnd, "같은 폴더에 ieum-connect.exe가 없습니다. 설치를 다시 하세요.", true),
-            }
+            with_app(|a| a.open_tab = Some("tools"));
+            show_status(hwnd);
         }
         ID_EXIT => {
             with_app(|a| {
@@ -736,8 +890,8 @@ pub fn main() -> i32 {
     let (config_path, custom_config) = parse_args();
     gwin::set_dpi_aware();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let setup_flow::TrayMode::Setup { origin } = setup_flow::tray_args(&args) {
-        return setup_flow::run_setup_window(origin, config_path, custom_config);
+    if let setup_flow::TrayMode::Setup { origin, role } = setup_flow::tray_args(&args) {
+        return setup_flow::run_setup_window(origin, role, config_path, custom_config);
     }
     // 트레이 중복 실행 방지 (이미 떠 있으면 조용히 끝냄)
     let _tray_lock = match lock::acquire(&config::sibling(&config_path, crate::tray_lock_file())) {
@@ -806,6 +960,7 @@ pub fn main() -> i32 {
         icon_added: false,
         taskbar_created,
         status_win: None,
+        open_tab: None,
         notifier: Notifier::default(),
         last_state: None,
         update: None,

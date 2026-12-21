@@ -265,8 +265,9 @@ async function changeStep(db, user, row, data, action, systemRetry = false, file
         409,
         '담당별 검토가 먼저 필요합니다.',
       );
+      const doc = await reportGate(db, user, row);
       changes.final = value;
-      changes.final_file = fileId;
+      changes.final_file = fileId ?? doc;
       changes.final_via = originLabel(user);
       f.active = null;
     } else {
@@ -302,6 +303,7 @@ async function changeStep(db, user, row, data, action, systemRetry = false, file
     clearFlowProblem(f);
   }
   const saved=await commitStep(db,row,f,changes,event,receipt);
+  if(action==='return' && row.deliverables)await reportReopen(db,user.owner,row.id);
   if(action==='return')await trackProgress(db,user.owner,'job',row.id,data.target,'returned',user.role==='owner'?'owner':checkVia(user));
   return saved;
 }
@@ -323,7 +325,7 @@ async function findNext(db, user, requestedId) {
   // 결과물 상태(deliverable_state)도 함께 읽어 brief에 넣습니다.
   const query = `SELECT *, ${deliverableStateSql('ieum_job')} FROM ieum_job WHERE owner=? ${specific ? 'AND id=?' : ''} AND closed_at IS NULL
    AND test_until IS NULL AND NOT EXISTS (SELECT 1 FROM ieum_job child WHERE child.owner=ieum_job.owner AND child.parent_id=ieum_job.id)
-   AND ${lead ? '(automatic=1 OR report_requested=1)' : 'automatic=1'} AND final IS NULL
+   AND ${lead ? `(automatic=1 OR report_requested=1) AND NOT EXISTS (${reportWaitSql('1', 'ieum_job')})` : 'automatic=1'} AND final IS NULL
    AND ((flow IS NULL AND (${legacy})) OR
    (flow IS NOT NULL AND json_extract(flow,'$.active')=? AND
    (json_extract(flow,'$.blocked')=0 ${specific ? '' : "OR json_extract(flow,'$.retry_at')<=?"})))
@@ -344,6 +346,13 @@ async function findNext(db, user, requestedId) {
     }
   }
   if (row && visibleJob(row,role) && (role!=='dots' || row.dots===null)) return { role, job: present(row, role) };
+  // 새 업무가 없으면, 담당 결과가 모두 모여 결과보고 문서를 만들 차례인 업무를 준다.
+  if (!lead) {
+    const due = await first(db, `SELECT j.*, ${deliverableStateSql('j')} FROM ieum_job j WHERE j.owner=? ${specific ? 'AND j.id=?' : ''}
+      AND (j.automatic=1 OR j.report_requested=1) AND j.test_until IS NULL AND ${threadActiveJob} AND ${reportDueSql(role)}
+      ORDER BY j.id LIMIT 1`, owner, ...(specific ? [requestedId] : []));
+    if (due) return { role, job: present(due, role) };
+  }
   if (lead) {
     const pending = await first(
       db,

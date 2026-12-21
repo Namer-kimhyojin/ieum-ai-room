@@ -10,7 +10,7 @@ const source = (name) => readFileSync('worker/' + name + '.js', 'utf8');
 const build = compileFunction(
   source('index').split('const cookie =')[0] +
     '\n' +
-    ['thread', 'drive', 'duet-debate', 'live', 'mcp-events', 'claude-wake'].map(source).join('\n') +
+    ['thread', 'drive', 'duet-debate', 'deliverables', 'live', 'mcp-events', 'runner', 'claude-wake'].map(source).join('\n') +
     '\nreturn {claudeWakeConfig,deliverClaudeWake,liveSync};',
   ['fetch', 'oauthIssuer', 'Date'],
 );

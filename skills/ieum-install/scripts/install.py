@@ -73,7 +73,7 @@ def source():
            'test/files.test.mjs', 'test/extract.test.mjs', 'test/drive.test.mjs',
            'worker/access-auth.js','worker/d1-bucket.js','worker/passkey.js','worker/login-page.js','worker/connect.js',
            'worker/rest-v2.js','worker/dots-cloud.js','worker/plan.js','test/plan.test.mjs','test/connect-pair.test.mjs',
-           'shared/capabilities.json','shared/capabilities.js','worker/deliverables.js','test/deliverables.test.mjs',
+           'shared/capabilities.json','shared/capabilities.js','worker/deliverables.js','test/deliverables.test.mjs','test/result-maker.test.mjs',
            *(f'skills/ieum-{role}/SKILL.md' for role in ROLES),
            'ui/prompts.json', 'shared/guide.json', 'skills/ieum/SKILL.md'}.issubset(tree),
           'Application template incomplete')

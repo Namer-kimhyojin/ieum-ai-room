@@ -121,7 +121,15 @@ async function restRead(db, req, role, scheduled) {
   if (!actor) return rejected();
   const owner = actor.owner;
   if (await roleIsOff(db, owner, role)) return json({ error: roleOffMessage(role), role_off: true }, 403);
-  const signal = await restSignals(db, owner, role, scheduled);
+  // 이 비서를 맡은 방식만 일을 받는다. 다른 방식의 정기 조회에는 '할 일 없음'으로 답하고 정기 조회로 세지 않는다.
+  const via = runnerOf(req), lane = await runnerRow(db, owner, role);
+  const extra = via === 'pc'
+    ? { runner: lane?.runner ?? null, interval_set: !!lane?.pc_interval, ...(lane?.pc_interval ? { poll_after_seconds: lane.pc_interval } : {}) } : {};
+  if (scheduled && runnerRests(lane, via)) {
+    const kept = await first(db, 'UPDATE ieum_rest_poll SET grace=? WHERE owner=? AND role=? AND digest=? RETURNING role', stamp(), owner, role, digest);
+    return kept ? json({ ...restResting(role, lane.runner), ...extra, scheduled }) : rejected();
+  }
+  const signal = { ...(await restSignals(db, owner, role, scheduled)), ...extra };
   const { checked_at: now, ready } = signal;
   await usageCheck(db, owner, role, ready);
   // Use the live credential in the final conditional update to catch a key
@@ -152,6 +160,12 @@ async function restRead(db, req, role, scheduled) {
   if (!recorded) return rejected();
   return json({ ...signal, scheduled });
 }
+// 쉬는 방식에 주는 답. 예: 듀엣을 서버가 맡으면 PC에는 {needs_attention:false, runner:'server'}
+const restResting = (role, runner) => ({
+  role, checked_at: stamp(), poll_after_seconds: 300, needs_attention: false, ready: 0, mentions: 0, signals: 0,
+  truncated: false, next: null, revision: roleSkills[role].revision, resting: true, runner,
+  note: '이음 설정에서 ' + runnerBy[runner] + ' 실행하도록 정했습니다. 지금은 처리하지 마세요.',
+});
 async function restSignals(db, owner, role, scheduled) {
   // Reconstruct today's requests without marking events as seen, performing
   // a full check-in, restarting work or triggering a downstream delivery.
@@ -202,6 +216,8 @@ async function restSignals(db, owner, role, scheduled) {
 // the work OAuth resource each authenticate their own request. No credential
 // or delegated grant ever crosses between the two or into setup instructions.
 async function restNative(db, owner, role, scheduled, condition, bindings) {
+  const lane = scheduled ? await runnerRow(db, owner, role) : null;
+  if (runnerRests(lane, 'app')) return json({ ...restResting(role, lane.runner), scheduled });
   const signal = await restSignals(db, owner, role, scheduled);
   const { checked_at: at, ready } = signal;
   await usageCheck(db, owner, role, ready);
@@ -382,8 +398,9 @@ async function pairPeek(db, owner, input, req) {
 // The owner approves only the roles ticked in the room (a subset of the request). roles omitted:
 // every requested role (older rooms). mcp: also issue each chosen role's MCP key, if the PC asked.
 async function pairApprove(db, owner, input) {
-  ensure(Object.keys(input).every((k) => ['code', 'mcp', 'roles'].includes(k)), 400, '요청 형식을 확인하세요.');
+  ensure(Object.keys(input).every((k) => ['code', 'mcp', 'roles', 'run_on_pc'].includes(k)), 400, '요청 형식을 확인하세요.');
   ensure(input.mcp === undefined || typeof input.mcp === 'boolean', 400, 'mcp 값은 true 또는 false입니다.');
+  ensure(input.run_on_pc === undefined || typeof input.run_on_pc === 'boolean', 400, '요청 형식을 확인하세요.');
   const row = await pairFind(db, input.code);
   let roles = row.roles;
   if (input.roles !== undefined) {
@@ -399,6 +416,11 @@ async function pairApprove(db, owner, input) {
     WHERE device=? AND approved IS NULL AND created>=? RETURNING device`,
   owner, now, JSON.stringify(roles), roles[0], Number(withMcp), row.device, now - pairTtl);
   ensure(claimed, 409, '이미 처리됐거나 만료된 요청입니다. PC에서 다시 연결을 시작하세요.');
+  // 승인하면서 이 비서들의 자동 실행을 PC가 맡게 한다(서버·앱은 쉼).
+  if (input.run_on_pc) for (const role of roles) {
+    await runnerSave(db, owner, role, { runner: 'pc' });
+    if (role === 'dots') await runnerDotsCloud(db, owner, false);
+  }
   return { ok: true, role: roles[0], roles, mcp: withMcp, from: row.country ?? null };
 }
 
@@ -406,11 +428,80 @@ async function pairApprove(db, owner, input) {
 // Worker's static assets, checks SHA-256 and starts the setup wizard. Nothing else runs.
 // files: { 'ieum-connect.exe': sha256, 'ieum-connect-tray.exe'?: sha256 } from scripts/build.mjs, or null.
 // update=true (/connect.ps1?update=1, PC 도구의 '업데이트' 버튼): 같은 내려받기·검증·교체 뒤 설치 창 없이 트레이만 다시 켠다.
-function connectScript(origin, files, update = false) {
+// pick {role, cli} (/connect.ps1?role=dots&cli=codex, 홈페이지의 배치 파일): 이 비서만 콘솔에서 끝까지 설정한다.
+//   ① CLI 설치(없을 때만) ② 로그인(안 돼 있을 때만) → PC 연결 도구 설치(없거나 옛 버전일 때만)
+//   → `ieum-connect setup --roles X --cli X=Y` (설정 저장·코드 연결·MCP 등록·연결 확인·자동 실행)
+const pcScriptRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
+const connectClis = ['claude', 'codex', 'agy', 'gemini'];
+// PC 도구의 기본 실행 도구와 같음 (daemon/src/clis.rs preferred_cli)
+const connectDefaultCli = { pickle: 'agy', duet: 'claude', muse: 'agy', dots: 'codex', gemini: 'agy', grok: 'claude' };
+function connectPick(u) {
+  const role = u.searchParams.get('role');
+  if (!pcScriptRoles.includes(role)) return null;
+  const cli = u.searchParams.get('cli');
+  return { role, cli: connectClis.includes(cli) ? cli : connectDefaultCli[role] };
+}
+// 고른 CLI 설치·로그인 (PowerShell 5.1: .ps1 대신 .cmd/.exe를 직접 부름 · 실패해도 마법사로 이어감)
+function connectCliSteps(cli) {
+  const pkg = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex', gemini: '@google/gemini-cli' }[cli];
+  const product = { claude: 'Claude Code', codex: 'Codex CLI', agy: 'Antigravity CLI', gemini: 'Gemini CLI' }[cli];
+  const status = { claude: "@('auth', 'status')", codex: "@('login', 'status')", agy: "@('login', '--status')" }[cli];
+  const login = { claude: "@('auth', 'login')", codex: "@('login')", agy: "@('login')" }[cli];
+  return [
+    "  function Find-Tool([string]$n) { Get-Command ($n + '.cmd'), ($n + '.exe') -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 }",
+    // 방금 설치한 프로그램은 새 창부터 PATH에 잡히므로 이 창에도 더한다
+    "  function Update-ToolPath { $env:Path = @([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), (Join-Path $env:APPDATA 'npm'), (Join-Path $env:LOCALAPPDATA 'agy\\bin'), (Join-Path $env:USERPROFILE '.local\\bin')) -join ';' }",
+    '  Update-ToolPath',
+    "  Write-Host ''",
+    "  Write-Host '① " + product + " 설치 확인' -ForegroundColor Cyan",
+    "  $tool = Find-Tool '" + cli + "'",
+    '  if ($tool) { Write-Host (\'  있음 · \' + $tool.Source) }',
+    '  else {',
+    ...(cli === 'agy'
+      ? [
+          "    Write-Host '  설치 중 · 구글 공식 설치 스크립트'",
+          "    powershell -NoProfile -Command 'irm https://antigravity.google/cli/install.ps1 | iex'",
+        ]
+      : [
+          "    if (-not (Find-Tool 'npm')) {",
+          "      if (Find-Tool 'winget') {",
+          "        Write-Host '  Node.js 설치 중 · Windows 확인 창이 뜨면 허용하세요'",
+          "        winget install -e --id OpenJS.NodeJS.LTS",
+          '        Update-ToolPath',
+          "      } else { Write-Host '  Node.js가 필요합니다 · https://nodejs.org 에서 LTS를 설치한 뒤 다시 실행하세요' -ForegroundColor Yellow }",
+          '    }',
+          "    $npm = Find-Tool 'npm'",
+          "    if ($npm) { Write-Host '  설치 중 · npm install -g " + pkg + "'; & $npm.Source install -g '" + pkg + "' }",
+        ]),
+    '    Update-ToolPath',
+    "    $tool = Find-Tool '" + cli + "'",
+    "    if ($tool) { Write-Host '  설치됨' -ForegroundColor Green } else { Write-Host '  설치하지 못했습니다 · 연결 도구가 한 번 더 시도합니다' -ForegroundColor Yellow }",
+    '  }',
+    "  Write-Host ''",
+    "  Write-Host '② 로그인 확인' -ForegroundColor Cyan",
+    ...(cli === 'gemini'
+      ? ["  Write-Host '  Gemini CLI는 API 키를 씁니다 · 이어지는 연결 도구 창에서 안내합니다'"]
+      : [
+          '  if ($tool) {',
+          '    $null = & $tool.Source ' + status + ' 2>&1',
+          "    if ($LASTEXITCODE -eq 0) { Write-Host '  로그인됨' }",
+          '    else {',
+          "      Write-Host '  로그인합니다 · 열린 브라우저에서 로그인을 마치세요'",
+          '      & $tool.Source ' + login,
+          '    }',
+          '  }',
+        ]),
+    "  Write-Host ''",
+    "  Write-Host '③ PC 연결 도구 · 코드 연결 · 이음 등록 · 시험' -ForegroundColor Cyan",
+  ];
+}
+
+function connectScript(origin, files, update = false, pick = null, version = null) {
   const sha = /^[a-f0-9]{64}$/;
   const names = ['ieum-connect.exe', 'ieum-connect-tray.exe'].filter((n) => sha.test(files?.[n] || ''));
   const valid = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin);
-  const head = ['# 이음 PC 연결 도구 ' + (update ? '업데이트' : '설치'), '# 사용법: irm ' + (valid ? origin : '<협업실 주소>') + '/connect.ps1 | iex', ''];
+  const title = update ? '업데이트' : pick ? '설정 · ' + pick.role + ' · ' + pick.cli : '설치';
+  const head = ['# 이음 PC 연결 도구 ' + title, '# 사용법: irm ' + (valid ? origin : '<협업실 주소>') + '/connect.ps1 | iex', ''];
   if (!valid || !names.includes('ieum-connect.exe'))
     return [...head,
       '& {',
@@ -419,8 +510,12 @@ function connectScript(origin, files, update = false) {
       "  Write-Host '대신 협업 운영 > 역할별 세부 설정 > 자동 실행의 [앱 자체 방식]을 쓰세요.'",
       '}', ''].join('\r\n');
   const q = (s) => "'" + s.replaceAll("'", "''") + "'";
+  // 비서 설정: 같은 버전 이상이 이미 있으면 내려받지 않는다 (트레이를 멈추지 않음)
+  const fresh = pick && /^\d+\.\d+\.\d+$/.test(version || '');
+  const ifOld = (lines) => (fresh ? ['  if ($need) {', ...lines.map((l) => '  ' + l), '  }'] : lines);
   return [...head,
     '& {',
+    ...(pick ? [...connectCliSteps(pick.cli)] : []),
     "  $ErrorActionPreference = 'Stop'",
     "  $ProgressPreference = 'SilentlyContinue'",
     '  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12',
@@ -430,7 +525,17 @@ function connectScript(origin, files, update = false) {
     names.map((n) => '    @{ Name = ' + q(n) + '; Sha256 = ' + q(files[n]) + ' }').join(',\r\n'),
     '  )',
     "  Write-Host ('이음 PC 연결 도구 " + (update ? '업데이트' : '설치') + " · ' + $origin)",
-    '  New-Item -ItemType Directory -Force -Path $dir | Out-Null',
+    ...(fresh
+      ? [
+          "  $exe = Join-Path $dir 'ieum-connect.exe'",
+          '  $need = $true',
+          '  if (Test-Path -LiteralPath $exe) {',
+          "    try { $have = ((& $exe --version) -split ' ')[-1]; $need = [version]$have -lt [version]'" + version + "' } catch { $need = $true }",
+          "    if (-not $need) { Write-Host ('  이미 최신 · v' + $have) }",
+          '  }',
+        ]
+      : []),
+    ...ifOld(['  New-Item -ItemType Directory -Force -Path $dir | Out-Null',
     '  foreach ($f in $files) {',
     '    $target = Join-Path $dir $f.Name',
     "    $temp = $target + '.download'",
@@ -478,8 +583,16 @@ function connectScript(origin, files, update = false) {
     '    }',
     '  }',
     "  Get-ChildItem -LiteralPath $dir -Filter '*.old' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue",
-    "  Write-Host ('설치 완료 · ' + $dir) -ForegroundColor Green",
-    ...(update && names.includes('ieum-connect-tray.exe')
+    "  Write-Host ('설치 완료 · ' + $dir) -ForegroundColor Green"]),
+    ...(pick
+      ? [
+          // 이 창에서 그대로 마법사를 실행해 모든 진행이 보인다 (설정·코드 연결·MCP 등록·확인·자동 실행·트레이)
+          "  $ErrorActionPreference = 'Continue'",
+          "  & (Join-Path $dir 'ieum-connect.exe') setup --origin $origin --roles '" + pick.role + "' --cli '" + pick.role + '=' + pick.cli + "'",
+          "  if ($LASTEXITCODE -eq 0) { Write-Host '모두 마쳤습니다 · 트레이 아이콘에서 상태를 볼 수 있습니다' -ForegroundColor Green }",
+          "  else { Write-Host '일부 단계가 끝나지 않았습니다 · 위의 안내를 확인하고 이 파일을 다시 실행하세요' -ForegroundColor Yellow }",
+        ]
+      : update && names.includes('ieum-connect-tray.exe')
       ? [
           // 설정은 그대로 두고 트레이만 다시 켭니다(승인 다시 받지 않음).
           "  $run = Join-Path $dir 'ieum-connect-tray.exe'",
@@ -506,9 +619,31 @@ const connectServed = () => (authMode === 'sites' || typeof connectFiles === 'un
 const connectReady = () => !!connectServed()?.['ieum-connect.exe'];
 function connectInstaller(u) {
   const files = connectServed();
-  return new Response(connectScript(u.origin, files, u.searchParams.get('update') === '1'), {
+  const update = u.searchParams.get('update') === '1';
+  const version = typeof connectVersion === 'string' ? connectVersion : null;
+  return new Response(connectScript(u.origin, files, update, update ? null : connectPick(u), version), {
     headers: { ...head, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
       'Content-Disposition': 'inline; filename="connect.ps1"' },
+  });
+}
+
+// GET /connect.cmd (public, 홈페이지의 '배치 파일 받기'): 더블클릭하면 PowerShell로 /connect.ps1을 실행한다.
+// cmd 파일은 코드 페이지에 따라 한글이 깨지므로 ASCII만 쓰고, 안내 문구는 PowerShell 스크립트가 보여 준다.
+function connectBatch(origin, pick) {
+  if (!/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin)) return null;
+  const url = origin + '/connect.ps1' + (pick ? '?role=' + pick.role + '&cli=' + pick.cli : '');
+  return ['@echo off', 'title IEUM PC connector' + (pick ? ' - ' + pick.role : ''), 'echo IEUM PC connector: ' + url.replace('&', '^&'), 'echo.',
+    'powershell -NoProfile -Command "irm \'' + url + '\' | iex"',
+    'if errorlevel 1 echo PowerShell failed. Open PowerShell and run: irm ' + url.replace('&', '^&') + ' ^| iex',
+    'echo.', 'pause', ''].join('\r\n');
+}
+function connectBatchFile(u) {
+  const body = connectReady() ? connectBatch(u.origin, connectPick(u)) : null;
+  if (!body) return new Response('PC connector is not served here.', { status: 404, headers: { ...head, 'Content-Type': 'text/plain; charset=utf-8' } });
+  const pick = connectPick(u);
+  return new Response(body, {
+    headers: { ...head, 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store',
+      'Content-Disposition': 'attachment; filename="ieum-connect' + (pick ? '-' + pick.role : '') + '.cmd"' },
   });
 }
 

@@ -1,7 +1,7 @@
 // Isolated in-process regression tests. No HTTP client, real account or persistent DB.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fixture as projectFixture, owner, other, worker } from './project-fixture.mjs';
+import { fixture as projectFixture, owner, other, pickleMakes, worker } from './project-fixture.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 
 const origin = 'https://ieum.example.invalid';
@@ -21,6 +21,7 @@ const json = async (response) => {
 
 function setup(t, beforeUpgrade) {
   const project = projectFixture(t, beforeUpgrade);
+  pickleMakes(project.sql, owner);
   const { DB } = project.env;
   const send = (path, { who, form, data, bearer } = {}) => {
     const headers = {};

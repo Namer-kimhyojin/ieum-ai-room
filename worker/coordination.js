@@ -33,12 +33,16 @@ function coordination(row, role, keys) {
   const tasks = row.tasks ? JSON.parse(row.tasks) : {};
   // 결과물이 있는 담당은 피클 지시가 없으면 결과물 중심 기본 지시를 받습니다.
   const made = deliverableItems(row);
-  const own = (k) => made.filter((d) => d.role === k);
+  const own = (k) => made.filter((d) => d.role === k && !d.report);
   const taskOf = (k) => (tasks[k] && meceTaskText(tasks[k])) || (own(k).length ? deliverableTask(own(k)) : taskByRole[k]);
   // 질문표 항목(객체)이면 담당에게 질문·산출물·관점·금지와 선행 담당의 제출 결과만 함께 줍니다.
   const mine = !primary && tasks[role] && typeof tasks[role] === 'object' ? tasks[role] : null;
   const prior = mine?.after ? Object.fromEntries(mine.after.filter((k) => keys.includes(k) && row[k]).map((k) => [k, row[k]])) : null;
-  const shown = made.filter((d) => primary || d.role === role);
+  // 결과보고 문서는 다른 담당 결과가 모두 모인 뒤에만 담당에게 요청하고, 그때 정리할 결과를 함께 준다.
+  const doc = made.find((d) => d.report);
+  const docReady = !primary && doc?.role === role && deliverableOpen.includes(doc.status) && !row.final && reportOthersIn(row, role);
+  const shown = made.filter((d) => primary || (d.role === role && (!d.report || docReady)));
+  const waitDoc = ready ? reportWaiting(row) : null;
   let action = 'submit',
     task = taskOf(role);
   if (primary) {
@@ -51,7 +55,7 @@ function coordination(row, role, keys) {
             ? 'review'
             : flow?.blocked
               ? 'blocked'
-              : ready
+              : ready && !waitDoc
                 ? 'finalize'
                 : 'wait';
     task = {
@@ -60,11 +64,16 @@ function coordination(row, role, keys) {
       review: '최종 보고가 저장되었습니다. 사용자의 완료 확정 또는 수정 요청을 기다리세요.',
       blocked: '진행이 멈춘 단계의 사유를 확인하세요. 필요한 결정만 사용자에게 요청하세요.',
       finalize: '원문과 취합본을 대조하고 최종 문안·정정 근거·남은 결정을 한 번만 보고하세요.',
-      wait: '미제출 담당의 결과를 기다리세요. 다른 담당의 결과를 대신 작성하지 마세요.',
+      wait: waitDoc
+        ? roleNames[waitDoc.role] + '의 결과보고 문서를 기다리세요. 문서가 제출되거나 기한이 지나면 최종 보고하세요.'
+        : '미제출 담당의 결과를 기다리세요. 다른 담당의 결과를 대신 작성하지 마세요.',
     }[action];
   } else if (row[role]) {
-    action = 'submitted';
-    task = '이미 제출했습니다. 같은 결과를 다시 제출하지 마세요.';
+    action = docReady ? 'report' : 'submitted';
+    task = docReady
+      ? '담당 결과가 모두 모였습니다. report_sources와 원문을 정리해 결과보고 문서(' + doc.format + ')를 만들고 결과물 번호 ' + doc.id +
+        '로 제출하세요. 업무 결과는 다시 제출하지 마세요. 최종 보고는 피클이 합니다.'
+      : '이미 제출했습니다. 같은 결과를 다시 제출하지 마세요.';
   } else if (flow?.blocked) {
     action = 'blocked';
     task = '중단된 단계입니다. 재개되기 전에는 제출하지 마세요.';
@@ -98,6 +107,7 @@ function coordination(row, role, keys) {
             },
           }
         : {}),
+      ...(docReady ? { report_sources: Object.fromEntries(keys.filter((k) => k !== role).map((k) => [k, row[k]])) } : {}),
       ...(shown.length ? deliverableBrief(shown, role, row.id) : {}),
     },
   };
@@ -107,7 +117,9 @@ function suggestedNext(rows, role) {
   const lead = role === 'pickle';
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i];
+    if (!lead && (row.automatic || row.report_requested) && reportDue(row, role)) return row.id;
     if (row.final || !(row.automatic || (lead && row.report_requested))) continue;
+    if (lead && JSON.parse(row.roles).every((k) => row[k]) && reportWaiting(row)) continue;
     if (row.flow) {
       const flow = JSON.parse(row.flow);
       if (flow.active === role && !flow.blocked) return row.id;
@@ -166,12 +178,14 @@ async function reviewFinal(db, user, data) {
   const sequential = data.workflow === 'sequential';
   const flow = sequential ? JSON.stringify(newFlow(selected, {}, user.role, now)) : null;
   const assigned = JSON.stringify(selected);
+  // 수정 요청 업무도 운영 설정의 담당이 결과보고 문서를 다시 만든다.
+  const made = await reportAdd(db, owner, [], selected);
   // Both competing decisions are checked inside their respective SQL statements.
   await run(
     db,
     `INSERT INTO ieum_job
-    (owner,request_id,title,source,created_at,roles,automatic,created_via,flow,parent_id,feedback)
-    SELECT owner,?,title,source,?,?,1,?,?,id,? FROM ieum_job
+    (owner,request_id,title,source,created_at,roles,automatic,created_via,flow,parent_id,feedback,deliverables)
+    SELECT owner,?,title,source,?,?,1,?,?,id,?,? FROM ieum_job
     WHERE owner=? AND id=? AND final IS NOT NULL AND closed_at IS NULL
     ON CONFLICT(owner,parent_id) DO NOTHING`,
     random(),
@@ -180,6 +194,7 @@ async function reviewFinal(db, user, data) {
     originLabel(user),
     flow,
     feedback,
+    made.length ? JSON.stringify(made) : null,
     owner,
     id,
   );
@@ -189,6 +204,7 @@ async function reviewFinal(db, user, data) {
     409,
     '이미 완료했거나 다른 수정 요청이 접수되었습니다. 새로고침한 뒤 확인하세요.',
   );
+  await deliverableEnsure(db, owner, child);
   await trackProgress(db,owner,'job',id,'owner','returned','owner');
   return { ok: true, id, followup_id: child.id, receipt: receiptFor(child, user.role) };
 }
@@ -294,7 +310,7 @@ async function pendingPickleReports(db,owner) {
     LEFT JOIN ieum_progress p ON p.owner=j.owner AND p.scope='job' AND p.item_id=j.id
       AND p.role='pickle' AND p.stage='accepted' AND p.at>=a.at
     WHERE j.owner=? AND j.test_until IS NULL AND (j.automatic=1 OR j.report_requested=1)
-      AND ${threadActiveJob} AND ${autoReadySql}
+      AND ${threadActiveJob} AND ${autoReadySql()}
       AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='pickle'
         AND NOT coalesce(json_extract(j.flow,'$.blocked'),0)))
     ORDER BY a.at,j.id`,owner);

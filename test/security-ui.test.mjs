@@ -94,13 +94,13 @@ test('모두 끊기 · 확인 대화상자와 결과 문구', () => {
     pc: { approved: 0, waiting: 1 },
     sessions: 2,
     kept: '업무·토론·파일·지침은 그대로입니다.',
-    pc_notice: 'PC 연결 도구는 마법사로 다시 연결하세요.',
+    pc_notice: 'PC 연결 도구에서 ‘다시 연결’을 누르세요.',
     pc_command: 'irm https://ieum.example.invalid/connect.ps1 | iex',
   };
   assert.equal(ui.secLockdownMessage(out), '피클 3개·듀엣 2개·닷츠 1개·PC 연결 요청 1개 연결을 끊었습니다.');
   assert.equal(ui.secLockdownMessage({ counts: { pickle: 0 }, pc: { approved: 0, waiting: 0 } }), '끊을 연결이 없었습니다.');
   const result = ui.secLockdownResultHtml(out);
-  assert.match(result, /PC 연결 도구는 마법사로 다시 연결하세요/);
+  assert.match(result, /PC 연결 도구에서 ‘다시 연결’을 누르세요/);
   // 설치본마다 주소가 바뀌므로(ChatGPT Sites 설치 스크립트가 예시 주소를 바꿈) 입력값 그대로 비교한다.
   assert.ok(result.includes(out.pc_command));
   assert.ok(!ui.secLockdownResultHtml({ ...out, pc_command: undefined }).includes('connect.ps1'));

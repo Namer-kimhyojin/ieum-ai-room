@@ -4,6 +4,7 @@ use crate::api::{DISCONNECTED_MSG, ROLE_OFF_PREFIX};
 use crate::clis::{cli_of_command, preferred_cli, Cli};
 use crate::config::{Config, Role};
 use crate::install::{Login, ToolStatus};
+use crate::rolestate::{remote_paused, role_state};
 use crate::trayinfo::{hhmm, look_and_tip, Look, Snapshot};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -36,7 +37,7 @@ impl Serialize for Cli {
 pub struct RoleRow {
     pub role: &'static str,
     pub label: &'static str,
-    /// ok | busy | off | error | paused | none
+    /// ok | busy | hold | off | error | paused | rest | none
     pub state: &'static str,
     /// 한 줄 (80자 이내)
     pub text: String,
@@ -51,6 +52,8 @@ pub struct RoleRow {
     /// 최근 처리가 실패했는가
     pub run_failed: bool,
     pub fix: Fix,
+    /// 조회 간격(초)
+    pub every: Option<u64>,
 }
 
 /// 활동 기록 한 줄 (최신이 먼저)
@@ -128,7 +131,7 @@ pub fn mask_keys(s: &str) -> String {
     out
 }
 
-fn cut(s: &str, max: usize) -> String {
+pub fn cut(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_string();
     }
@@ -141,7 +144,7 @@ fn cut(s: &str, max: usize) -> String {
 pub fn fix_for(error: &str, cli: Option<Cli>) -> Fix {
     if error.starts_with(ROLE_OFF_PREFIX) {
         Fix::OpenRoom
-    } else if error.contains(DISCONNECTED_MSG) || error.starts_with("키 없음") || error.contains("HTTP 401") || error.contains("HTTP 403") {
+    } else if error.contains(DISCONNECTED_MSG) || error.contains("연결을 해제했습니다") || error.starts_with("키 없음") || error.contains("HTTP 401") || error.contains("HTTP 403") {
         Fix::Reconnect
     } else if error.contains("찾을 수 없습니다") {
         cli.map(Fix::InstallCli).unwrap_or(Fix::None)
@@ -155,7 +158,6 @@ pub fn fix_for(error: &str, cli: Option<Cli>) -> Fix {
 /// 상태 창 자료
 pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
     let (look, _) = look_and_tip(snap);
-    let remote_all = snap.state.remote_paused.iter().any(|p| p == "*");
     let today = crate::timefmt::now_kst();
     let rows: Vec<RoleRow> = Role::ALL
         .iter()
@@ -163,27 +165,15 @@ pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
             let st = snap.state.roles.get(role.as_str()).cloned().unwrap_or_default();
             let running = snap.roles.contains(&role);
             let cli = cfg.and_then(|c| c.roles.get(&role)).and_then(|rc| cli_of_command(&rc.command));
-            let problem = st.stopped.clone().or_else(|| st.last_error.clone()).map(|e| mask_keys(&e));
-            let remote = remote_all || snap.state.remote_paused.iter().any(|p| p == role.as_str());
             let (state, full) = if !running {
                 ("none", "이 PC에서 쓰지 않음".to_string())
-            } else if problem.as_deref().is_some_and(|p| p.starts_with(ROLE_OFF_PREFIX)) {
-                ("off", problem.clone().unwrap_or_default())
-            } else if st.stopped.is_some() {
-                ("error", problem.clone().unwrap_or_default())
-            } else if snap.paused || remote {
-                ("paused", "일시 중지".to_string())
-            } else if snap.busy.contains(&role) {
-                ("busy", "작업 처리 중".to_string())
-            } else if let Some(h) = &st.hold {
-                ("hold", mask_keys(h))
-            } else if let Some(p) = &problem {
-                ("error", p.clone())
             } else {
-                ("ok", "조회 중".to_string())
+                // 협업실에 보고하는 값과 같은 규칙
+                role_state(&st, snap.paused || remote_paused(&snap.state, role), snap.busy.contains(&role))
             };
             let fix = match state {
                 "off" | "error" | "hold" => fix_for(&full, cli),
+                "rest" => Fix::OpenRoom,
                 _ => Fix::None,
             };
             let run = st.last_run_target.as_deref().map(|t| {
@@ -201,8 +191,8 @@ pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
                 full,
                 last: st.last_poll_at.as_deref().and_then(|t| when(t, &today)),
                 // 실제로 실행한 도구(대신 실행 포함)가 있으면 그것, 없으면 설정한 도구
-                cli: st.engine.clone().or_else(|| {
-                    cli.map(|c| {
+                cli: st.engine.clone().filter(|_| running).or_else(|| {
+                    cli.filter(|_| running).map(|c| {
                         if crate::clis::is_native(role, c) {
                             c.product().to_string()
                         } else {
@@ -213,14 +203,15 @@ pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
                 run,
                 run_failed,
                 fix,
+                every: running.then(|| every_seconds(role, &st, cfg)),
             }
         })
         .collect();
     let on = rows.iter().filter(|r| matches!(r.state, "ok" | "busy")).count();
     StatusView {
         // 분모는 이 PC에서 쓰는 비서 수 (예: 듀엣·제미나이만 쓰면 '조회 중 2/2')
-        title: match rows.iter().filter(|r| r.state != "none").count() {
-            0 => "이 PC에서 쓰는 비서 없음".to_string(),
+        title: match rows.iter().filter(|r| !matches!(r.state, "none" | "rest")).count() {
+            0 => "이 PC가 맡은 비서 없음".to_string(),
             used => format!("조회 중 {on}/{used}"),
         },
         look: look_name(look),
@@ -238,6 +229,13 @@ pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
         version: crate::update::CURRENT,
         update: snap.update.clone().filter(|v| crate::update::newer(v, crate::update::CURRENT)),
     }
+}
+
+/// 실제로 쓰는 조회 간격: 협업실에서 정한 값 → 이 PC 설정 → 기본(닷츠 1시간, 그 밖 5분)
+pub fn every_seconds(role: Role, st: &crate::state::RoleState, cfg: Option<&Config>) -> u64 {
+    st.room_interval
+        .or_else(|| cfg.and_then(|c| c.roles.get(&role)).and_then(|rc| rc.interval_seconds))
+        .unwrap_or(if role == Role::Dots { 3600 } else { 300 })
 }
 
 /// 오늘이면 "11:47", 다른 날이면 "12-18 16:09" (today는 now_kst() 형식)
@@ -357,8 +355,8 @@ mod tests {
 
     #[test]
     fn fix_for_maps_errors() {
-        assert_eq!(fix_for("HTTP 401 · 연결이 해제되었습니다 · 마법사로 다시 연결하세요", None), Fix::Reconnect);
-        assert_eq!(fix_for("키 없음 · 'ieum-connect key set dots'로 REST 조회 키를 등록하세요", None), Fix::Reconnect);
+        assert_eq!(fix_for("HTTP 401 · 연결이 해제되었습니다 · '다시 연결'을 누르세요", None), Fix::Reconnect);
+        assert_eq!(fix_for("키 없음 · '다시 연결'로 협업실 승인을 받으세요", None), Fix::Reconnect);
         assert_eq!(fix_for("꺼짐 · 협업실 협업 운영에서 이 비서를 켜면 다시 조회합니다", None), Fix::OpenRoom);
         assert_eq!(fix_for("PATH에서 'codex'을 찾을 수 없습니다.", Some(Cli::Codex)), Fix::InstallCli(Cli::Codex));
         assert_eq!(fix_for("HTTP 503 서버 오류", None), Fix::None);

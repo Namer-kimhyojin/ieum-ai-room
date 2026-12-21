@@ -29,7 +29,16 @@
   <section id="p3" class="hidden">
     <p class="result" id="result"></p>
     <ul class="rows" id="results"></ul>
+    <ul class="warnings" id="warnings"></ul>
+    <div class="retry hidden" id="retry">
+      <button class="small" id="console">콘솔로 실행</button>
+      <button class="small" id="again">처음부터 다시</button>
+    </div>
   </section>
+  <details class="logbox hidden" id="logbox">
+    <summary>진행 기록</summary>
+    <div class="term" id="term"></div>
+  </details>
 </main>
 <footer>
   <span class="grow" id="foot">선택 사항 · PC 없이도 협업실 앱 연결로 쓸 수 있습니다</span>

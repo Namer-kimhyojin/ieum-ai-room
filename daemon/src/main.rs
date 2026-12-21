@@ -50,6 +50,9 @@ enum Cmd {
         /// 묻지 않고 기본값으로 진행
         #[arg(long, short = 'y')]
         yes: bool,
+        /// 역할별 CLI 지정 (예: --cli dots=codex,gemini=agy). 생략하면 기존 설정이나 기본 CLI
+        #[arg(long, value_delimiter = ',', value_parser = setup::parse_cli_choice)]
+        cli: Vec<(Role, ieum_connect::clis::Cli)>,
         /// 자동 실행 등록·트레이 시작 건너뛰기
         #[arg(long)]
         skip_autostart: bool,
@@ -193,10 +196,11 @@ fn main() -> ExitCode {
         origin: None,
         roles: None,
         yes: false,
+        cli: Vec::new(),
         skip_autostart: false,
     });
-    if let Cmd::Setup { origin, roles, yes, skip_autostart } = cmd {
-        let r = cmd_setup(&config_path, custom_config.as_deref(), origin, roles, yes, skip_autostart);
+    if let Cmd::Setup { origin, roles, yes, cli, skip_autostart } = cmd {
+        let r = cmd_setup(&config_path, custom_config.as_deref(), origin, roles, yes, cli, skip_autostart);
         if let Err(e) = &r {
             eprintln!("오류: {e}");
         }
@@ -409,29 +413,17 @@ fn cmd_gemini_key() -> Result<(), String> {
         pause();
         return Ok(());
     }
-    if key.chars().any(|c| c.is_whitespace() || c.is_control()) || key.len() < 20 {
-        println!("  키 모양이 아닙니다(공백·짧음). 저장하지 않았습니다.");
-        pause();
-        return Err("키 모양이 아님".into());
-    }
-    // 키를 Google에 한 번 확인 (모델 목록 1개). 키는 주소가 아니라 머리글로 보낸다.
-    let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(15)).user_agent(ieum_connect::USER_AGENT).build();
-    match agent
-        .get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1")
-        .set("x-goog-api-key", &key)
-        .call()
-    {
-        Ok(_) => println!("  키 확인됨"),
-        Err(ureq::Error::Status(code, _)) if code == 400 || code == 401 || code == 403 => {
-            println!("  Google이 키를 거부했습니다 (HTTP {code}). 저장하지 않았습니다. 키를 다시 복사해 보세요.");
-            pause();
-            return Err(format!("키 거부 HTTP {code}"));
-        }
-        Err(e) => println!("  키 확인을 못 했습니다({e}) · 일단 저장합니다"),
-    }
     let dir = ieum_connect::mcpreg::gemini_settings_path().parent().map(|p| p.to_path_buf()).ok_or("Gemini 설정 폴더를 찾지 못했습니다")?;
-    ieum_connect::install::save_gemini_key(&dir, &key)?;
+    let saved = ieum_connect::install::check_and_save_gemini_key(&dir, &key);
     drop(key);
+    match saved {
+        Ok(note) => println!("  {note}"),
+        Err(e) => {
+            println!("  {e}");
+            pause();
+            return Err(e);
+        }
+    }
     println!("  저장: {}\\.env (Gemini CLI가 실행 때 읽음) · 인증 방식을 API 키로 바꿈", dir.display());
     println!("  트레이 상태 창에서 '지금 확인'을 누르면 바로 다시 실행합니다.");
     pause();
@@ -444,6 +436,7 @@ fn cmd_setup(
     origin: Option<String>,
     roles: Option<Vec<Role>>,
     yes: bool,
+    cli: Vec<(Role, ieum_connect::clis::Cli)>,
     skip_autostart: bool,
 ) -> Result<bool, String> {
     let exe = std::env::current_exe().map_err(|e| format!("실행 파일 경로 확인 실패: {e}"))?;
@@ -481,7 +474,7 @@ fn cmd_setup(
         roles,
         yes,
         skip_autostart,
-        cli: Default::default(),
+        cli: cli.into_iter().collect(),
     };
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
@@ -996,6 +989,21 @@ mod key_input_tests {
                 assert!(yes);
             }
             _ => panic!(),
+        }
+        // 협업실 배치 파일이 쓰는 형식
+        let c = Cli::try_parse_from(["ieum-connect", "setup", "--roles", "dots,gemini", "--cli", "dots=codex,gemini=agy", "--yes"]).unwrap();
+        match c.cmd {
+            Some(Cmd::Setup { cli, .. }) => assert_eq!(
+                cli,
+                vec![
+                    (ieum_connect::Role::Dots, ieum_connect::clis::Cli::Codex),
+                    (ieum_connect::Role::Gemini, ieum_connect::clis::Cli::Antigravity)
+                ]
+            ),
+            _ => panic!(),
+        }
+        for bad in ["dots", "dots=bash", "owner=codex"] {
+            assert!(Cli::try_parse_from(["ieum-connect", "setup", "--cli", bad]).is_err(), "{bad}");
         }
         let c = Cli::try_parse_from(["ieum-connect", "pair", "dots"]).unwrap();
         assert!(matches!(c.cmd, Some(Cmd::Pair { ref roles, mcp: false }) if roles.len() == 1));

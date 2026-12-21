@@ -183,7 +183,7 @@ function summaryFor(j, role) {
         : j.flow?.stalled
           ? '지연'
           : !pending.length
-            ? '취합 대기'
+            ? isLeadRole(role) && j.brief?.action === 'wait' ? '결과보고 문서 대기' : '취합 대기'
             : '진행 중',
   };
 }

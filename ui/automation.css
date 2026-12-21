@@ -928,10 +928,9 @@ button.ac-item {
 .oauth-stepup-msg { min-height:1.4em; color:#9b1c1c; font-size:.9rem; }
 .oauth-screen button:disabled { opacity:.55; cursor:not-allowed; }
 
-/* 비서별 자동 실행 · 방식 선택: ① 앱 기본 방식(추천) → ② 서버 자동 실행 → ③ PC 연결 도구(선택, 맨 뒤) */
+/* 비서별 자동 실행: 비서 한 명 = 한 줄(앱·서버·PC 중 하나) + 접힌 앱 설정·PC 관리 */
 .ops-ways { display:grid; gap:10px; }
 .ops-ways h2 { margin:0; }
-.ops-policy { margin:0; padding:8px 12px; border-radius:8px; background:#eef6f1; color:#1f5c3f; }
 .ops-way { border:1px solid var(--line, #e3e5ee); border-radius:12px; background:var(--panel, #fff); }
 .ops-way > summary { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 14px; cursor:pointer; list-style:none; }
 .ops-way > summary::-webkit-details-marker { display:none; }
@@ -940,16 +939,68 @@ button.ac-item {
 .ops-way[open] > summary { border-bottom:1px solid var(--line, #e3e5ee); }
 .ops-way > :not(summary) { margin:12px 14px 14px; }
 .ops-way[data-way="pc"] > summary .ac-badge { background:#f3f4f8; color:var(--muted, #6b7080); }
-.ops-app-ways, .ops-run-list { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
-.ops-app-ways > li, .ops-run-row { display:grid; gap:4px; padding:8px 10px; border:1px solid var(--line, #e3e5ee); border-radius:10px; }
+.ops-app-ways { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.ops-app-ways > li { display:grid; gap:4px; padding:8px 10px; border:1px solid var(--line, #e3e5ee); border-radius:10px; }
 .ops-app-ways > li { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
-.ops-app-ways small, .ops-run-row > small { color:var(--muted, #6b7080); }
-.ops-run-row.on { border-color:var(--good, #2f9e6b); }
+.ops-app-ways small { color:var(--muted, #6b7080); }
 .ops-run-log summary { cursor:pointer; color:var(--muted, #6b7080); font-size:.875rem; }
 .ops-run-log ol { margin:6px 0 0; padding-left:18px; font-size:.875rem; }
-.ops-switch { display:inline-flex; align-items:center; gap:6px; font-size:.9rem; }
-.ops-switch input { width:18px; height:18px; }
 .ops-autorun > p { margin:0 0 8px; color:var(--muted, #6b7080); }
+.run-lead { margin:0; }
+.run-ways { display:grid; grid-template-columns:repeat(3, 1fr); margin:0; border:1px solid var(--line, #e0e5ed); border-radius:12px; }
+.run-ways > div { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; align-items:start; padding:12px 14px; }
+.run-ways > div + div { border-left:1px solid var(--line, #e0e5ed); }
+.run-ways dt { min-width:42px; padding:2px 8px; border-radius:7px; background:var(--shade, #f0f1ff); color:var(--primary, #4a49c9); font-weight:700; font-size:.9rem; text-align:center; }
+.run-ways dd { display:grid; gap:2px; margin:0; font-size:.9rem; }
+.run-ways dd span { color:var(--muted, #637083); }
+.run-keep { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px; padding:12px 14px; border-radius:12px; background:var(--shade, #f0f1ff); }
+.ops-autorun .run-keep p { margin:0; }
+.run-keep button { flex:none; }
+.run-list { display:grid; margin:0; padding:0; list-style:none; border:1px solid var(--line, #e0e5ed); border-radius:12px; }
+.run-row { display:grid; grid-template-columns:112px 190px minmax(0, 1fr) 150px 112px; gap:8px 16px; align-items:center; padding:12px 14px; scroll-margin:80px; }
+.run-row + .run-row { border-top:1px solid var(--line, #e0e5ed); }
+.run-row.is-off { grid-template-columns:112px 1fr; color:var(--muted, #637083); }
+.run-who { display:flex; align-items:center; gap:8px; }
+.run-who .avatar { width:32px; height:32px; }
+.run-pick { display:grid; grid-template-columns:repeat(3, 1fr); max-width:220px; padding:3px; border:1px solid var(--line, #e0e5ed); border-radius:10px; background:var(--bg, #f5f6fa); }
+.run-pick label { position:relative; display:grid; cursor:pointer; }
+.run-pick input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; }
+.run-pick span { display:grid; place-items:center; min-height:36px; border-radius:8px; font-size:.9rem; font-weight:600; color:var(--muted, #637083); }
+.run-pick label:hover span { color:var(--text, #1a2436); }
+.run-pick label.now span { box-shadow:inset 0 0 0 1.5px var(--primary, #4a49c9); color:var(--primary, #4a49c9); background:#fff; }
+.run-pick input:checked + span { background:var(--primary, #4a49c9); color:#fff; }
+.run-pick input:focus-visible + span { outline:2px solid var(--primary, #4a49c9); outline-offset:2px; }
+.run-pick label.off { cursor:not-allowed; }
+.run-pick label.off span { color:#8b95a5; font-weight:400; text-decoration:line-through; }
+.ops-method > .run-pick { margin:10px 0; }
+.run-state { display:grid; gap:4px; justify-items:start; min-width:0; }
+.run-state small, .run-every small { color:var(--muted, #637083); font-size:.8125rem; }
+.run-every { display:grid; gap:2px; font-size:.9rem; }
+.run-every b { font-weight:600; }
+.run-every select { width:100%; min-height:36px; padding:4px 8px; border:1px solid var(--line, #e0e5ed); border-radius:8px; background:#fff; }
+.run-act { justify-self:end; }
+.run-row > .run-hint, .run-row > .ops-run-log { grid-column:2 / -1; margin:0; }
+.run-hint { font-size:.875rem; color:#6b4a00; }
+.run-row > .ops-run-log p { margin:6px 0 0; font-size:.875rem; color:var(--muted, #637083); }
+.ops-pc-why { display:block; color:#9b1c1c; }
+.ops-device-roles { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
+.ops-device-roles .avatar { width:22px; height:22px; vertical-align:middle; }
+.ops-device-roles small { color:var(--muted, #6b7080); }
+.ops-summary > div > button { margin-top:10px; }
+@media (max-width:1000px) {
+  .run-row { grid-template-columns:minmax(0, 1fr) auto; }
+  .run-pick { justify-self:end; width:200px; }
+  .run-act { align-self:end; }
+  .run-state { grid-column:1 / -1; }
+  .run-every { width:160px; }
+  .run-row > .run-hint, .run-row > .ops-run-log { grid-column:1 / -1; }
+}
+@media (max-width:640px) {
+  .run-ways { grid-template-columns:1fr; }
+  .run-ways > div + div { border-left:0; border-top:1px solid var(--line, #e0e5ed); }
+  .run-keep { display:grid; }
+  .run-pick span, .run-every select { min-height:44px; }
+}
 .ops-devices { display:grid; gap:10px; }
 .ops-devices h3 { margin:6px 0 0; font-size:1rem; }
 .ops-device { display:grid; gap:6px; padding:10px 12px; border:1px solid var(--line, #e3e5ee); border-radius:10px; }

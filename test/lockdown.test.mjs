@@ -172,7 +172,7 @@ test('모두 끊기 · 모든 연결 자격이 401/404가 되고 업무·파일�
   assert.deepEqual(out.pc, { approved: 1, waiting: 1 });
   assert.equal(out.total, 12);
   assert.equal(out.sessions, null);
-  assert.match(out.pc_notice, /마법사로 다시 연결/);
+  assert.match(out.pc_notice, /‘다시 연결’/);
 
   // 자격 하나씩 확인
   assert.equal(await f.rpc('/bridge', key), 401, 'MCP 키');

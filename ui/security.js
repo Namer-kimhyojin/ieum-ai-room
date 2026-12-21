@@ -298,7 +298,7 @@ function secLockdownResultHtml(out) {
     (out.sessions != null ? '<li><b>다른 기기 로그인</b> ' + out.sessions + '곳 종료</li>' : '') +
     (out.devices ? '<li><b>연결된 PC 목록</b> ' + out.devices + '대 비움' + (out.device_commands ? ' · 대기 명령 ' + out.device_commands + '건 취소' : '') + '</li>' : '') +
     '</ul><p class="sec-note">' + secEsc(out.kept || '업무·토론·파일·지침은 그대로입니다.') + '</p>' +
-    '<p class="sec-pc">' + secIcon('link') + 'PC 연결 도구는 마법사로 다시 연결하세요(쓰던 경우만, 선택 사항). 조회 키가 폐기되어 PC는 다음 확인 때 401로 멈춥니다. 연결된 PC 목록·대기 명령도 지웠습니다(실행 기록은 남음).</p>' +
+    '<p class="sec-pc">' + secIcon('link') + 'PC 연결 도구에서 ‘다시 연결’을 누르세요(쓰던 경우만, 선택 사항). 조회 키가 폐기되어 PC는 다음 확인 때 401로 멈춥니다. 연결된 PC 목록·대기 명령도 지웠습니다(실행 기록은 남음).</p>' +
     (out.pc_command ? '<p class="sec-note">예: PowerShell에서 아래 한 줄 실행 → 마법사에서 다시 연결</p><div class="token">' + secEsc(out.pc_command) + '</div>' : '') +
     '<p class="sec-note">다른 비서도 협업 운영 &gt; 연결·자동 실행에서 다시 연결하세요. 예: 피클 브라우저 연결 시작, MCP 키 새로 발급</p>' +
     '<div class="actions"><button type="button" class="light" data-sec="open">보안 화면으로</button>' +

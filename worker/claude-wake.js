@@ -195,6 +195,9 @@ async function claudeWakeConfig(env, user, a) {
 
 // Check the live source again at the atomic claim, including the current
 // audience. An old queue snapshot cannot reopen a closed task or a cast vote.
+// 결과보고 문서 요청: ref가 결과물 번호다(worker/live.js).
+const duetReportDue = `(a.kind='job' AND EXISTS (SELECT 1 FROM ieum_deliverable rd WHERE rd.owner=a.owner AND rd.id=a.ref
+  AND rd.job_id=j.id AND rd.role='duet' AND rd.status IN ('requested','accepted','revision')))`;
 const claudeWakeEligible = () => `a.role='duet' AND a.done IS NULL AND a.seen IS NULL
   AND (a.kind!='mention' OR EXISTS (SELECT 1 FROM ieum_comment c
     WHERE c.owner=a.owner AND c.comment_id=a.ref AND c.scope=a.scope AND c.item_id=a.item_id
@@ -203,9 +206,9 @@ const claudeWakeEligible = () => `a.role='duet' AND a.done IS NULL AND a.seen IS
   OR (a.scope='job' AND EXISTS (SELECT 1 FROM ieum_job j
     WHERE j.owner=a.owner AND j.id=a.item_id AND ${threadActiveJob} AND (j.automatic=1 OR (a.kind='job' AND j.test_until>?))
     AND EXISTS (SELECT 1 FROM json_each(j.roles) WHERE value='duet')
-    AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='duet' AND
+    AND (j.flow IS NULL OR ${duetReportDue} OR (json_extract(j.flow,'$.active')='duet' AND
       (NOT json_extract(j.flow,'$.blocked') OR json_extract(j.flow,'$.retry_at')<=?)))
-    AND (a.kind='mention' OR (a.kind='job' AND j.duet IS NULL)
+    AND (a.kind='mention' OR (a.kind='job' AND (j.duet IS NULL OR ${duetReportDue}))
       OR (a.kind='file' AND EXISTS (SELECT 1 FROM ieum_file f
         WHERE f.owner=a.owner AND f.job_id=j.id AND f.file_id=a.ref AND f.object_key IS NOT NULL
         AND f.author!='duet' AND EXISTS (SELECT 1 FROM json_each(f.roles) WHERE value='duet')
@@ -289,6 +292,8 @@ async function deliverClaudeWake(env, owner, queue) {
   const db = env.DB,
     row = await claudeWakeRow(db, owner);
   if (!row) return;
+  // 듀엣을 앱·PC가 맡기로 했으면 서버는 부르지 않는다 (worker/runner.js)
+  if (runnerRests(await runnerRow(db, owner, 'duet'), 'server')) return;
   const pending = queue ?? (await liveSync(db, owner));
   const keys = pending
     .filter(

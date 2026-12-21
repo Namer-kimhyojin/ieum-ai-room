@@ -409,7 +409,7 @@ async function state(db, user) {
     jobs: visible.map((row) => present(row, role)),
   };
 }
-async function create(db, user, data) {
+async function create(db, user, data, reportBy = null) {
   if (!['owner', 'pickle'].includes(user.role)) throw permission();
   // A plan request the owner delegated to Pickle: owner locks and directive win.
   const delegated = data?.plan_id !== undefined ? await planMerge(db, user, data) : null;
@@ -446,10 +446,12 @@ async function create(db, user, data) {
     assigned = JSON.stringify(selected);
   const directive = planDirective(data.directive), tasks = planTasks(data.tasks, selected);
   // 결과물(선택): 역량표로 담당을 정합니다(사용자 지정 > 1순위 > 미연결이면 2순위 > 대체 결과).
-  const made = await deliverablePlan(db, owner, deliverableSpec(data.deliverables), selected);
+  // 여기에 운영 설정의 '결과물 담당'에게 맡길 결과보고 문서를 더합니다(worker/deliverables.js).
+  const planned = await deliverablePlan(db, owner, deliverableSpec(data.deliverables), selected);
   // Reserved owner-only template. Delivery tests must never enter the result queue.
   const test = req === 'ieum-delivery-test-v1';
-  ensure(!test || !made.length, 400);
+  ensure(!test || !planned.length, 400);
+  const made = test ? planned : await reportAdd(db, owner, planned, selected, reportBy);
   if (test) ensure(user.role === 'owner' && user.channel === 'ChatGPT' &&
     data.workflow === 'parallel' && !data.auto_assign && assigned === '["duet","dots"]' &&
     title === '듀엣·닷츠 전달 시험' && source === '가상 자료 · 가온홀 정원 40명. 전달 확인 전용이며 제출과 외부 작업은 없습니다.');
@@ -507,7 +509,7 @@ async function create(db, user, data) {
     receipt: receiptFor(j, user.role),
     ...(mece.length ? { mece } : {}),
     ...(delegated ? { plan_id: delegated.plan.id } : {}),
-    ...(j.deliverables ? { deliverables: JSON.parse(j.deliverables).map(({ kind, format, role, fallback, reason }) => ({ kind, format, role, fallback, reason })) } : {}),
+    ...(j.deliverables ? { deliverables: JSON.parse(j.deliverables).map(({ kind, format, role, fallback, reason, report }) => ({ kind, format, role, fallback, reason, ...(report ? { report } : {}) })) } : {}),
     ...(sequential || data.auto_assign || user.role === 'pickle'
       ? { roles: selected, ...flowSummary(present(j, user.role)) }
       : {}),
@@ -544,6 +546,7 @@ async function save(db, user, data, final = false, fileId = null) {
     if (['return', 'issue', 'retry'].includes(action)) return changeStep(db, user, row, data, action);
     ensure(action === (final ? 'final' : 'submit'));
     const saved=await changeStep(db, user, row, data, action, false, fileId);
+    if (!final && row.deliverables) await reportStart(db, user.owner, row.id);
     await trackProgress(db,user.owner,'job',row.id,final?'pickle':user.role==='owner'?data.role:user.role,final?'reported':'submitted',user.role==='owner'?'owner':checkVia(user));
     return saved;
   }
@@ -569,8 +572,10 @@ async function save(db, user, data, final = false, fileId = null) {
       '기존 뮤즈 브라우저는 읽기 전용입니다. 소유자가 연결 관리에서 새로 연결해야 합니다.',
     );
   }
-  if (final) ensure(Object.values(j.results).every(Boolean), 409, '모든 담당 결과가 필요합니다.');
-  else if (!Object.hasOwn(j.results, key)) throw permission();
+  if (final) {
+    ensure(Object.values(j.results).every(Boolean), 409, '모든 담당 결과가 필요합니다.');
+    fileId ??= await reportGate(db, user, row);
+  } else if (!Object.hasOwn(j.results, key)) throw permission();
   const saved = await first(
     db,
     'UPDATE ieum_job SET ' +
@@ -601,6 +606,7 @@ async function save(db, user, data, final = false, fileId = null) {
     fileId,
   );
   ensure(saved, 409, '이미 제출한 결과는 덮어쓸 수 없습니다.');
+  if (!final && row.deliverables) await reportStart(db, user.owner, j.id);
   await trackProgress(db,user.owner,'job',j.id,final?'pickle':key,final?'reported':'submitted',user.role==='owner'?'owner':checkVia(user));
   return { ok: true, id: j.id };
 }
@@ -697,6 +703,8 @@ async function route(db, req, agent, path, data, env) {
   // PC connector remote management (worker/devices.js) and server autorun (worker/autorun.js).
   if (devicePaths.includes(path)) return json(await deviceAction(db, owner, path, data, req));
   if (autorunPaths.includes(path)) return json(await autorunAction(env, owner, path, data));
+  // 비서별 실행 방식·간격 (worker/runner.js)
+  if (path === 'runnerset') { await runnerSet(env, owner, data); return json(await autorunStatus(env, owner)); }
   if (path === 'key' || path === 'keyoff') {
     const out = await manageKey(db, owner, path, data);
     if (path === 'key') await securityLog(db, owner, 'key_issue', req, { role: data.role });
@@ -730,7 +738,7 @@ async function route(db, req, agent, path, data, env) {
     const changed = await first(db,
       `UPDATE ieum_job AS j SET automatic=1,auto_started=?
        WHERE owner=? AND id=? AND flow IS NULL AND test_until IS NULL AND parent_id IS NULL
-       AND ${threadActiveJob} AND NOT (${autoReadySql})
+       AND ${threadActiveJob} AND NOT (${autoReadySql()})
        AND (automatic=0 OR (auto_started=? AND auto_started<=?)) RETURNING id`,
       now,owner,data.id,data.previous ?? null,now-1800);
     ensure(changed,409,'배정 상태가 변경됐거나 재요청 대기 중입니다. 새로고침하세요.');
@@ -1106,7 +1114,7 @@ async function invoke(db, req, name, a, env, as = null) {
             : j.flow?.stalled
               ? '지연'
               : Object.values(j.results).every(Boolean)
-                ? '취합 대기'
+                ? j.brief?.action === 'wait' ? '결과보고 문서 대기' : '취합 대기'
                 : '진행 중',
       })),
     };
@@ -1394,8 +1402,11 @@ async function ieumRequest(req,env) {
       if(signedPoll)return await restPickle(env.DB,req,signedPoll[1]==='poll');
       // Public PC tool installer: `irm <origin>/connect.ps1 | iex`. No sign-in, no secrets.
       if (path === '/connect.ps1' && req.method === 'GET') return connectInstaller(u);
+      // 같은 설치를 더블클릭으로: /connect.cmd?role=dots&cli=codex (비서 하나를 끝까지 설정)
+      if (path === '/connect.cmd' && req.method === 'GET') return connectBatchFile(u);
       // PC connector status report and room commands (worker/devices.js). Bearer: a REST poll key.
       if (path === '/api/v1/device/report') return await deviceReport(env.DB, req);
+      if (path === '/api/v1/device/interval') return await runnerDeviceInterval(env.DB, req);
       // 결과물 파일 직접 올리기(바이너리 본문). 역할 MCP 키 또는 같은 출처의 소유자 로그인(worker/deliverables.js).
       if (path === CAPABILITIES.upload.direct_path) return await deliverableUpload(env, req, u);
       const pairing = path.match(/^\/api\/v1\/pair\/(start|poll)$/);

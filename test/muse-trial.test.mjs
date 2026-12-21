@@ -1,7 +1,7 @@
 // In-process Worker, synthetic clients and a fresh in-memory D1 fixture for every test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fixture as projectFixture, owner, other, worker } from './project-fixture.mjs';
+import { fixture as projectFixture, owner, other, pickleMakes, worker } from './project-fixture.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 
 const origin = 'https://ieum.example.invalid';
@@ -28,6 +28,7 @@ async function json(response, expected = 200) {
 
 function setup(t, BUCKET) {
   const project = projectFixture(t);
+  pickleMakes(project.sql, owner);
   const { DB } = project.env;
   function send(path, { who, data, form, auth } = {}) {
     const headers = {};

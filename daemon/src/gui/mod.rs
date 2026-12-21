@@ -24,6 +24,7 @@ pub const SETUP_HTML: &str = page!("이음 PC 연결 도구 · 설치", "ui/setu
 /// 상태 창
 pub const STATUS_HTML: &str = page!("이음 PC 연결 도구", "ui/status.html", "ui/status.js");
 pub mod bridge;
+pub mod manage;
 pub mod notify;
 pub mod setup_flow;
 #[cfg(windows)]

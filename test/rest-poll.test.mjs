@@ -2,7 +2,7 @@
 // origin, account or cookies, just like a role's scheduled HTTP client.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { account, fixture, origin, owner, other, worker } from './project-fixture.mjs';
+import { account, fixture, origin, owner, other, worker, pickleMakes } from './project-fixture.mjs';
 
 const header = (token) => ({ Authorization: 'Bearer ' + token });
 const path = (role, action = 'poll') => '/api/v1/' + role + '/' + action;
@@ -176,6 +176,7 @@ test('REST · 교체와 폐기는 현재 키에만 적용하고 다른 계정과
 
 test('REST · 뮤즈 배정에서 피클 보고까지 기존 문안 승인과 제출 이력을 유지한다', async (t) => {
   const f = setup(t);
+  pickleMakes(f.sql, owner);
   const muse = await issue(f, 'muse');
   const lead = await issue(f, 'pickle');
   const peer = await issue(f, 'muse', null, other);

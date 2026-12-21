@@ -7,6 +7,10 @@ const autoDefaults = Object.freeze({
   escalate: true,
   auto_finalize: false,
   delay: 30,
+  // 결과물(결과보고 문서)을 만드는 비서. 최종 보고는 언제나 피클이 한다.
+  // 'agent' = 다른 비서(역량표 자동 추천) · 'pickle' = 피클이 직접 · 비서 이름 = 그 비서
+  job_maker: 'agent',
+  debate_maker: 'pickle',
 });
 const autoFormats = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -19,7 +23,7 @@ const autoFormats = {
 async function autoSettings(db, owner) {
   const value = await first(db, 'SELECT settings,changed,revision FROM ieum_policy WHERE owner=?', owner);
   return {
-    policy: value ? JSON.parse(value.settings) : autoDefaults,
+    policy: value ? { ...autoDefaults, ...JSON.parse(value.settings) } : autoDefaults,
     changed: value?.changed || 0,
     revision: value?.revision || null,
   };
@@ -31,14 +35,20 @@ function autoPolicyValid(p) {
     !Array.isArray(p) &&
     Object.keys(p).length === Object.keys(autoDefaults).length &&
     Object.keys(autoDefaults).every((k) =>
-      k === 'delay' ? [15, 30, 60, 120].includes(p[k]) : typeof p[k] === 'boolean',
+      k === 'delay'
+        ? [15, 30, 60, 120].includes(p[k])
+        : k === 'job_maker' || k === 'debate_maker'
+          ? ['agent', 'pickle', ...workers].includes(p[k])
+          : typeof p[k] === 'boolean',
     ) &&
     (!p.auto_finalize || p.compile)
   );
 }
-const autoReadySql = workers
+const autoResultsSql = workers
   .map((k) => "(instr(j.roles,'" + k + "')=0 OR j." + k + ' IS NOT NULL)')
   .join(' AND ');
+// 피클이 최종 보고할 차례: 담당 결과가 모두 있고, 기다릴 결과보고 문서가 없다(worker/deliverables.js).
+const autoReadySql = () => `${autoResultsSql} AND NOT EXISTS (${reportWaitSql('1')})`;
 const autoSafeSql = `j.auto_started IS NULL AND j.automatic=1 AND j.flow IS NULL AND j.final IS NULL AND j.closed_at IS NULL
   AND j.parent_id IS NULL AND j.duet_file IS NULL AND j.muse_file IS NULL AND j.dots_file IS NULL AND j.gemini_file IS NULL AND j.grok_file IS NULL
   AND NOT EXISTS(SELECT 1 FROM ieum_file f WHERE f.owner=j.owner AND f.job_id=j.id)
@@ -232,7 +242,7 @@ async function autoSaveIfDue(db, owner, d, row, settings) {
   const saved = await first(
     db,
     `UPDATE ieum_job AS j SET final=?,final_via='이음 자동 취합'
-    WHERE j.owner=? AND j.id=? AND ${autoSafeSql} AND ${autoReadySql}
+    WHERE j.owner=? AND j.id=? AND ${autoSafeSql} AND ${autoReadySql()}
     AND EXISTS(SELECT 1 FROM ieum_policy p WHERE p.owner=j.owner AND p.revision=?)
     AND EXISTS(SELECT 1 FROM ieum_auto_output o WHERE o.owner=j.owner AND o.scope='job' AND o.item_id=j.id AND o.digest=?)
     RETURNING id`,
@@ -255,7 +265,7 @@ async function autoPending(db, owner, p, via) {
      SELECT 'job' AS scope,j.id,CASE WHEN j.final IS NULL THEN 'draft' ELSE 'final' END AS kind
      FROM ieum_job j WHERE (j.owner=? AND j.final IS NOT NULL AND ?)
       OR (j.owner=? AND j.automatic=1 AND j.final IS NULL AND j.closed_at IS NULL AND ?
-        AND (${autoReadySql}) AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='pickle' AND json_extract(j.flow,'$.blocked')=0)))
+        AND (${autoReadySql()}) AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='pickle' AND json_extract(j.flow,'$.blocked')=0)))
      UNION ALL SELECT 'debate',d.id,'final' FROM ieum_debate d WHERE d.owner=? AND d.status='final' AND ?
     ) s LEFT JOIN ieum_auto_output o ON o.owner=? AND o.scope=s.scope AND o.item_id=s.id
     WHERE o.digest IS NULL OR o.kind<>s.kind OR (s.kind='draft' AND ? AND o.at<=?)
@@ -495,8 +505,8 @@ async function autoOverview(env, user) {
       (a.kind='final') AS reported, o.generated
       FROM (SELECT 'job' AS scope,j.id,j.title,j.created_at AS at,
         CASE WHEN j.closed_at IS NOT NULL THEN '완료' WHEN j.final_via='이음 자동 취합' THEN '이음 자동 취합 · 확인 대기'
-        WHEN j.final IS NOT NULL THEN '최종 보고 저장' WHEN ${autoReadySql} AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='pickle' AND json_extract(j.flow,'$.blocked')=0)) THEN '피클 취합 대기' ELSE '담당 결과 대기' END AS status,
-        CASE WHEN j.final IS NOT NULL THEN 'final' WHEN ${autoReadySql} AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='pickle' AND json_extract(j.flow,'$.blocked')=0)) THEN 'draft' ELSE 'pending' END AS kind
+        WHEN j.final IS NOT NULL THEN '최종 보고 저장' WHEN ${autoReadySql()} AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='pickle' AND json_extract(j.flow,'$.blocked')=0)) THEN '피클 취합 대기' ELSE '담당 결과 대기' END AS status,
+        CASE WHEN j.final IS NOT NULL THEN 'final' WHEN ${autoReadySql()} AND (j.flow IS NULL OR (json_extract(j.flow,'$.active')='pickle' AND json_extract(j.flow,'$.blocked')=0)) THEN 'draft' ELSE 'pending' END AS kind
         FROM ieum_job j WHERE j.owner=? AND (j.automatic=1 OR j.report_requested=1 OR j.final IS NOT NULL)
         UNION ALL SELECT 'debate',id,json_extract(body,'$.room.title'),updated,
         CASE status WHEN 'final' THEN '토론 보고 저장' WHEN 'report' THEN '피클 토론 보고 대기'
@@ -575,9 +585,13 @@ async function autoAction(env, user, a) {
   }
   if (a.action === 'policy') {
     fields('policy', 'confirm');
-    ensure(a.confirm === true && autoPolicyValid(a.policy), 400, '자동화 설정을 확인하세요.');
+    // 결과물 담당을 모르는 이전 화면에서 저장해도 지금 담당 설정을 유지한다.
+    const { job_maker, debate_maker } = (await autoSettings(db, owner)).policy;
+    const policy = a.policy && typeof a.policy === 'object' && !Array.isArray(a.policy)
+      ? { job_maker, debate_maker, ...a.policy } : null;
+    ensure(a.confirm === true && autoPolicyValid(policy), 400, '자동화 설정을 확인하세요.');
     const settings = JSON.stringify(
-      Object.fromEntries(Object.keys(autoDefaults).map((k) => [k, a.policy[k]])),
+      Object.fromEntries(Object.keys(autoDefaults).map((k) => [k, policy[k]])),
     );
     await run(
       db,

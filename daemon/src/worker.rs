@@ -87,6 +87,8 @@ pub struct RoleWorker {
     dedupe: Dedupe,
     backoff: Backoff,
     last_server_interval: Option<u64>,
+    /// 위 값이 협업실에서 사용자가 정한 간격인가
+    room_interval: bool,
     /// 키 오류로 멈춘 키의 지문 (새 키가 들어오면 이어서 실행)
     rejected_key: Option<u64>,
     key_grace: Duration,
@@ -118,6 +120,7 @@ impl RoleWorker {
             blocked_logged: None,
             backoff: Backoff::new(),
             last_server_interval: None,
+            room_interval: false,
             rejected_key: None,
             key_grace: KEY_GRACE,
             control: Arc::new(Control::default()),
@@ -204,7 +207,8 @@ impl RoleWorker {
     }
 
     fn interval(&self) -> Duration {
-        poll_interval(self.rc.interval_seconds, self.last_server_interval)
+        // 협업실에서 정한 간격이 이 PC 설정보다 우선 (두 화면이 같은 값을 쓴다)
+        poll_interval(self.rc.interval_seconds.filter(|_| !self.room_interval), self.last_server_interval)
     }
 
     /// 조회 1회와 필요 시 실행 1회
@@ -213,9 +217,7 @@ impl RoleWorker {
         let key = match self.env.secrets.get(role) {
             Ok(Some(k)) => k,
             Ok(None) => {
-                return self.stop(format!(
-                    "키 없음 · 'ieum-connect key set {role}'로 REST 조회 키를 등록하세요"
-                ))
+                return self.stop("키 없음 · '다시 연결'로 협업실 승인을 받으세요".into())
             }
             Err(e) => {
                 let d = self.backoff.fail();
@@ -263,6 +265,20 @@ impl RoleWorker {
         self.backoff.reset();
         self.env.state.clear_notice_for(role);
         self.last_server_interval = resp.poll_after_seconds;
+        let resting = resp.resting == Some(true);
+        self.room_interval = resp.interval_set == Some(true);
+        self.env.state.update(role, |s| {
+            s.runner = resp.runner.clone();
+            s.room_interval = resp.poll_after_seconds.filter(|_| resp.interval_set == Some(true));
+        });
+        if resting {
+            // 앱이나 서버가 이 비서를 맡음: 실행하지 않고, 바뀌었는지 보려고 확인만 이어간다
+            self.log("쉼 · 협업실에서 다른 실행 방식을 골랐습니다");
+            self.clear_hold();
+            self.env.state.update(role, |s| s.last_error = None);
+            self.env.state.record_poll(role, "쉼");
+            return Step::Idle(self.interval().min(Duration::from_secs(300)));
+        }
         let summary = resp.summary();
         self.log(&format!("조회: {summary}"));
         self.env.state.record_poll(role, &summary);

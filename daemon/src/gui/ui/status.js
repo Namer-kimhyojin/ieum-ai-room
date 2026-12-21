@@ -1,6 +1,7 @@
-// 상태 창: 비서 카드 + 활동 기록. 프로그램이 2초마다 'status'를, 요청하면 'logs'를 보냄
+// 상태 창: 비서 카드 · 실행 도구 · 설정 · 활동 기록. 프로그램이 2초마다 'status'를, 요청하면 'logs'를 보냄
 (function () {
-  const WORD = { ok: '조회 중', busy: '작업 중', off: '꺼짐', error: '오류', hold: '대기', paused: '일시 중지', none: '안 씀' };
+  const WORD = { ok: '조회 중', busy: '작업 중', off: '꺼짐', error: '오류', hold: '대기', paused: '일시 중지', rest: '쉼', none: '안 씀' };
+  const RUNNER = { app: '앱 예약', server: '서버 자동 실행', pc: '이 PC' };
   let paused = false, tab = 'roles', logTimer = null, lastLogs = '';
 
   function badge(state) {
@@ -16,7 +17,22 @@
     who.append(el('b', null, r.label), el('span', 'muted', r.cli || (r.state === 'none' ? '이 PC에서 쓰지 않음' : '실행 도구 미확인')));
     top.append(face, who, badge(r.state));
     li.append(top);
-    if (r.state === 'none') return li;
+    const setup = () => {
+      send({ cmd: 'setup_role', role: r.role });
+      $('#foot').textContent = r.label + ' 설정 창을 엽니다';
+    };
+    const setupButton = (text) => {
+      const b = el('button', 'small', text);
+      b.title = 'CLI 설치 · 로그인 · 이음 등록 · 시험을 차례로 실행';
+      b.addEventListener('click', setup);
+      return b;
+    };
+    if (r.state === 'none') {
+      const act = el('div', 'act');
+      act.append(setupButton('연결하기'));
+      li.append(act);
+      return li;
+    }
     const facts = el('dl', 'facts');
     const fact = (k, v, cls) => {
       if (!v) return;
@@ -25,20 +41,20 @@
       d.title = v;
       facts.append(d);
     };
+    if (r.state !== 'rest') fact('확인 간격', every(r.every) + '마다');
     fact('최근 확인', r.last || '아직 없음');
     fact('최근 처리', r.run || '아직 없음', r.run_failed ? 'bad' : null);
     li.append(facts);
-    if (['error', 'off', 'hold'].includes(r.state)) {
+    if (['error', 'off', 'hold', 'rest'].includes(r.state)) {
       const p = el('p', 'problem', r.text);
       p.title = r.full;
       li.append(p);
     }
-    const fb = fixButton(r.fix);
-    if (fb) {
-      const act = el('div', 'act');
-      act.append(fb);
-      li.append(act);
-    }
+    const fb = fixButton(r.fix, setup);
+    const act = el('div', 'act');
+    if (fb) act.append(fb);
+    if (!fb || r.fix.fix === 'open_room') act.append(setupButton('다시 설정'));
+    li.append(act);
     return li;
   }
 
@@ -57,7 +73,8 @@
     n.textContent = v.notice || '';
     const list = $('#cards');
     // 쓰는 비서를 먼저, 안 쓰는 비서는 뒤로
-    const rows = [...v.rows].sort((a, b) => (a.state === 'none') - (b.state === 'none'));
+    const back = (r) => ({ rest: 1, none: 2 }[r.state] || 0);
+    const rows = [...v.rows].sort((a, b) => back(a) - back(b));
     list.replaceChildren(...rows.map(card));
   });
 
@@ -82,9 +99,179 @@
 
   function askLogs() { send({ cmd: 'logs', polls: $('#polls').checked }); }
 
+  // ── 실행 도구 ──
+  const button = (text, fn, cls) => {
+    const b = el('button', cls || 'small', text);
+    b.type = 'button';
+    b.addEventListener('click', fn);
+    return b;
+  };
+  let toolBusy = false, tools = null;
+
+  function toolRow(t) {
+    const li = el('li', 'row');
+    const who = el('div', 'who');
+    const about = t.installed ? [t.version && 'v' + t.version, t.used.length ? t.used.join('·') + ' 사용' : t.id === 'node' ? '도구 설치에 필요' : '쓰는 비서 없음'] : ['설치 안 됨'];
+    who.append(el('b', null, t.name), el('span', 'muted', about.filter(Boolean).join(' · ')));
+    who.title = t.path || '';
+    const chip = !t.installed ? el('span', 'chip bad', '설치 필요')
+      : t.login === 'need' ? el('span', 'chip bad', '로그인 필요')
+      : t.login === 'ok' ? el('span', 'chip ok', '준비됨') : el('span', 'chip', '설치됨');
+    const side = el('span', 'side');
+    if (t.id === 'node') side.append(button(t.installed ? '업데이트' : '설치', () => send({ cmd: 'install_node' })));
+    else if (!t.installed) side.append(button('설치', () => send({ cmd: 'install', cli: t.id })));
+    else {
+      side.append(button(t.id === 'gemini' ? 'API 키' : t.login === 'ok' ? '계정 바꾸기' : '로그인', () => login(t.id)));
+      side.append(button('업데이트', () => send({ cmd: 'upgrade', cli: t.id })));
+    }
+    for (const b of side.children) b.disabled = toolBusy;
+    li.append(who, chip, side);
+    return li;
+  }
+  function drawTools() { if (tools) $('#tools').replaceChildren(...tools.map(toolRow)); }
+  function toolSaid(text, ok) {
+    $('#tool-said').textContent = text;
+    $('#tool-said').className = 'said ' + (ok === undefined ? '' : ok ? 'ok' : 'bad');
+  }
+  ieum.on('tools', (v) => { tools = v; drawTools(); });
+  ieum.on('tool_start', (text) => {
+    toolBusy = true;
+    show('tools');
+    drawTools();
+    toolSaid(text);
+    $('#tool-term').replaceChildren();
+    $('#tool-term').classList.add('hidden');
+  });
+  ieum.on('tool_log', (l) => { $('#tool-term').classList.remove('hidden'); addLog($('#tool-term'), l); });
+  ieum.on('tool_end', (d) => { toolBusy = false; drawTools(); toolSaid(d.text, d.ok); });
+
+  // ── 설정 ──
+  const EVERY = [[60, '1분'], [180, '3분'], [300, '5분'], [600, '10분'], [900, '15분'], [1800, '30분'], [3600, '1시간'], [10800, '3시간']];
+  const LIMIT = [[300, '5분'], [900, '15분'], [1800, '30분'], [3600, '1시간'], [7200, '2시간']];
+  const every = (s) => (EVERY.find(([v]) => v === s) || [0, s % 60 ? s + '초' : s / 60 + '분'])[1];
+  const checks = {};
+
+  function choose(list, value, name) {
+    const s = el('select');
+    s.name = name;
+    const all = list.some(([v]) => v === value) ? list : [...list, [value, every(value)]];
+    for (const [v, t] of all) {
+      const o = el('option', null, t);
+      o.value = v;
+      o.selected = v === value;
+      s.append(o);
+    }
+    return s;
+  }
+
+  function setRow(r) {
+    const li = el('li');
+    li.dataset.role = r.role;
+    const d = el('details', 'set');
+    const sum = el('summary');
+    const keys = r.key === null ? '키 확인 불가' : r.key ? '키 있음' : '키 없음';
+    sum.append(el('b', null, r.label), el('span', 'muted', r.configured
+      ? [r.enabled ? '사용' : '꺼짐', r.cli || '직접 지정한 명령', r.runner && r.runner !== 'pc' ? RUNNER[r.runner] + '이 맡음' : '확인 ' + every(r.interval_seconds) + '마다', keys].join(' · ')
+      : '이 PC에 연결하지 않음'));
+    d.append(sum);
+    const setup = button(r.configured ? '다시 설정' : '연결하기', () => send({ cmd: 'setup_role', role: r.role }));
+    setup.title = '실행 도구 바꾸기 · 협업실 승인 · 이음 등록';
+    const acts = el('div', 'side wrap');
+    if (r.configured) {
+      const f = el('form', 'fields');
+      const box = (name, on, text) => {
+        const l = el('label', 'check'), c = el('input');
+        c.type = 'checkbox';
+        c.name = name;
+        c.checked = on;
+        l.append(c, text);
+        return l;
+      };
+      const field = (text, node) => { const l = el('label', 'field', text); l.append(node); return l; };
+      f.append(
+        box('enabled', r.enabled, '이 비서 사용'),
+        box('fallback', r.fallback, '이 도구가 막히면 다른 도구로 대신 실행'),
+        field('확인 간격', choose(EVERY, r.interval_seconds, 'every')),
+        field('한 작업 제한 시간', choose(LIMIT, r.timeout_seconds, 'limit')),
+      );
+      const who = el('p', 'muted wide', r.runner && r.runner !== 'pc'
+        ? `지금은 ${RUNNER[r.runner]}이 맡아 이 PC는 쉽니다. `
+        : '확인 간격는 협업실과 같은 값입니다. 여기서 바꾸면 협업실에도 바뀝니다. ');
+      who.append(button('협업실에서 실행 방식 바꾸기', () => send({ cmd: 'open_room' }), 'link'));
+      f.append(who);
+      const save = el('button', 'primary small', '저장');
+      f.append(save);
+      f.addEventListener('submit', (e) => {
+        e.preventDefault();
+        send({
+          cmd: 'save_role', role: r.role, enabled: f.enabled.checked, fallback: f.fallback.checked,
+          interval_seconds: Number(f.every.value), timeout_seconds: Number(f.limit.value),
+        });
+      });
+      d.append(f);
+      acts.append(button('연결 시험', () => { said(r.label + ' 연결 시험 중…'); send({ cmd: 'check_role', role: r.role }); }));
+    }
+    acts.append(setup, button('키 직접 넣기', () => askSecret({
+      title: r.label + ' 키', note: '협업실에서 발급한 키를 붙여 넣습니다. Windows 자격 증명 관리자에만 저장합니다.',
+      kinds: [['rest', '조회 키'], ['mcp', 'MCP 키']],
+      onSave: (key, kind) => send({ cmd: 'set_key', role: r.role, mcp: kind === 'mcp', key }),
+    })));
+    if (r.key || r.mcp) {
+      // 두 번 눌러야 지움
+      const off = button('이 PC 연결 끊기', () => {
+        if (off.dataset.sure) return send({ cmd: 'forget', role: r.role });
+        off.dataset.sure = '1';
+        off.textContent = '키를 지웁니다 · 한 번 더 누르세요';
+        setTimeout(() => { delete off.dataset.sure; off.textContent = '이 PC 연결 끊기'; }, 5000);
+      }, 'small danger');
+      acts.append(off);
+    }
+    d.append(acts);
+    const c = checks[r.role];
+    if (c) d.append(el('p', 'said ' + (c.ok ? 'ok' : 'bad'), c.text));
+    li.append(d);
+    return li;
+  }
+
+  let settings = null;
+  function drawSettings() {
+    if (!settings) return;
+    const open = new Set([...document.querySelectorAll('#sets details[open]')].map((d) => d.parentElement.dataset.role));
+    $('#sets').replaceChildren(...settings.roles.map(setRow));
+    for (const li of document.querySelectorAll('#sets > li')) $('details', li).open = open.has(li.dataset.role);
+    $('#autostart').checked = settings.autostart;
+    $('#origin').value = settings.origin;
+    $('#version').textContent = 'v' + settings.version;
+    $('#config-path').textContent = settings.config_path;
+    if (settings.error) said(settings.error, false);
+  }
+  function said(text, ok) {
+    $('#foot').textContent = text;
+    $('#foot').title = text;
+    $('#foot').className = 'grow ' + (ok === false ? 'bad' : '');
+  }
+  ieum.on('settings', (v) => { settings = v; drawSettings(); });
+  ieum.on('said', (d) => { said(d.text, d.ok); if (tab === 'tools') toolSaid(d.text, d.ok); });
+  ieum.on('checked', (d) => { checks[d.role] = d; said(`${LABEL[d.role]} · ${d.text}`, d.ok); drawSettings(); });
+  ieum.on('tab', (t) => show(t));
+  $('#tools-refresh').addEventListener('click', () => { toolSaid('다시 찾는 중…'); send({ cmd: 'tools' }); setTimeout(() => { if (!toolBusy) toolSaid(''); }, 4000); });
+  $('#autostart').addEventListener('change', (e) => send({ cmd: 'autostart', on: e.target.checked }));
+  $('#origin-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const origin = $('#origin').value.trim();
+    if (settings && origin.replace(/\/+$/, '') === settings.origin) return said('지금 쓰는 주소와 같습니다');
+    said('설치 창에서 새 협업실의 승인을 받으면 주소가 바뀝니다');
+    send({ cmd: 'change_origin', origin });
+  });
+  $('#check-update').addEventListener('click', () => { said('새 버전 확인 중…'); send({ cmd: 'check_update' }); });
+  $('#open-config').addEventListener('click', () => send({ cmd: 'open_config' }));
+
+  const TABS = ['roles', 'tools', 'settings', 'logs'];
   function show(next) {
+    if (!TABS.includes(next)) return;
+    const moved = tab !== next;
     tab = next;
-    for (const t of ['roles', 'logs']) {
+    for (const t of TABS) {
       $('#tab-' + t).setAttribute('aria-selected', String(t === next));
       $('#page-' + t).classList.toggle('hidden', t !== next);
     }
@@ -93,10 +280,11 @@
       askLogs();
       logTimer = setInterval(askLogs, 5000);
     }
+    if (moved && next === 'tools') send({ cmd: 'tools' });
+    if (moved && next === 'settings') send({ cmd: 'settings' });
   }
 
-  $('#tab-roles').addEventListener('click', () => show('roles'));
-  $('#tab-logs').addEventListener('click', () => show('logs'));
+  for (const t of TABS) $('#tab-' + t).addEventListener('click', () => show(t));
   $('#polls').addEventListener('change', askLogs);
   $('#logs-refresh').addEventListener('click', askLogs);
   $('#update-go').addEventListener('click', () => {
@@ -115,6 +303,6 @@
   $('#check').addEventListener('click', check);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'F5') check();
-    if (e.ctrlKey && (e.key === '1' || e.key === '2')) show(e.key === '1' ? 'roles' : 'logs');
+    if (e.ctrlKey && TABS[e.key - 1]) show(TABS[e.key - 1]);
   });
 })();

@@ -192,6 +192,13 @@ pub fn parse_roles(s: &str) -> Result<Vec<Role>, String> {
     Ok(out)
 }
 
+/// `--cli` 값 하나: 역할=CLI (예: dots=codex)
+pub fn parse_cli_choice(s: &str) -> Result<(Role, Cli), String> {
+    let (r, c) = s.split_once('=').ok_or_else(|| "역할=CLI 형식으로 적으세요 (예: dots=codex)".to_string())?;
+    let cli = Cli::parse(c.trim()).ok_or_else(|| format!("알 수 없는 CLI: {c} (claude·codex·agy·gemini)"))?;
+    Ok((Role::parse(r.trim())?, cli))
+}
+
 fn roles_text(roles: &[Role]) -> String {
     roles.iter().map(|r| r.as_str()).collect::<Vec<_>>().join(",")
 }

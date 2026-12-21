@@ -6,7 +6,7 @@ use std::fmt;
 use std::time::Duration;
 
 /// 키가 거부(401/403)되었을 때 트레이·status에 보이는 안내 (협업실에서 '모두 끊기' 등)
-pub const DISCONNECTED_MSG: &str = "연결이 해제되었습니다 · 마법사로 다시 연결하세요";
+pub const DISCONNECTED_MSG: &str = "연결이 해제되었습니다 · '다시 연결'을 누르세요";
 
 /// 사용자가 협업실에서 꺼 둔 비서의 상태 문구 앞머리 (창 화면이 이 값으로 '꺼짐'을 알아본다)
 pub const ROLE_OFF_PREFIX: &str = "꺼짐";
@@ -66,6 +66,15 @@ pub struct PollResponse {
     pub plans: Option<i64>,
     #[serde(default)]
     pub revision: Option<String>,
+    /// 협업실이 정한 실행 방식 (app | server | pc)
+    #[serde(default)]
+    pub runner: Option<String>,
+    /// 다른 방식이 맡아 이 PC는 쉬어야 하는가
+    #[serde(default)]
+    pub resting: Option<bool>,
+    /// poll_after_seconds가 사용자가 협업실에서 정한 값인가 (PC 설정보다 우선)
+    #[serde(default)]
+    pub interval_set: Option<bool>,
 }
 
 impl PollResponse {
@@ -127,7 +136,7 @@ impl fmt::Display for PollError {
         match self {
             PollError::Unauthorized(c) => write!(
                 f,
-                "HTTP {c} · {DISCONNECTED_MSG} (키 확인 필요: 'ieum-connect setup' 또는 'ieum-connect pair <역할>')"
+                "HTTP {c} · {DISCONNECTED_MSG}"
             ),
             PollError::RoleMismatch { expected, got } => write!(
                 f,
@@ -441,7 +450,6 @@ mod tests {
         assert!(role_off_body(r#"{"error":"꺼짐","role_off":true}"#));
         assert!(!role_off_body(r#"{"error":"forbidden"}"#));
         assert!(PollError::RoleOff.to_string().contains("꺼짐"));
-        assert!(classify_status(401).to_string().contains("키 확인 필요"));
         assert!(classify_status(401).to_string().contains(DISCONNECTED_MSG));
     }
 

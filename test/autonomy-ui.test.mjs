@@ -101,6 +101,8 @@ test('자동 보고는 직접 허용한 설정을 저장한 뒤에만 적용한�
   await f.click('toggle');
   await f.click('settings');
   assert.match(f.modal.innerHTML,/이음 자동 취합 보고 허용/);
+  assert.match(f.modal.innerHTML,/<select id="au-job_maker"><option value="agent" selected>다른 비서 \(자동 추천\)/);
+  assert.match(f.modal.innerHTML,/<select id="au-debate_maker"><option value="pickle" selected>피클이 직접/);
   assert.doesNotMatch(f.modal.innerHTML,/id="au-auto_finalize" checked/);
   for(const k of ['enabled','documents','escalate','auto_finalize']) f.node('#au-'+k).checked=true;
   f.node('#au-delay').value='30';
@@ -111,11 +113,14 @@ test('자동 보고는 직접 허용한 설정을 저장한 뒤에만 적용한�
   await f.click('save');
   assert.equal(f.calls.length,1);
   f.node('#au-delay').value='60';
+  f.node('#au-job_maker').value='dots';
   await f.click('save');
   assert.deepEqual(f.calls[1],{
     action:'policy',confirm:true,
-    policy:{enabled:true,compile:true,documents:true,escalate:true,auto_finalize:true,delay:60},
+    policy:{enabled:true,compile:true,documents:true,escalate:true,auto_finalize:true,delay:60,job_maker:'dots',debate_maker:'pickle'},
   });
+  // 결과물 담당: 업무함은 다른 비서, 토론방은 피클이 기본값. 저장하면 요약 줄에 나온다.
+  assert.match(f.html(),/결과물 담당 · 업무함 닷츠 · 토론방 피클이 직접/);
   assert.match(f.html(),/이음 자동 취합 보고 · 60분/);
   assert.equal(f.modal.open,false);
   assert.equal(f.calls.at(-1).action,'overview');
