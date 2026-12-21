@@ -1417,7 +1417,7 @@ async function ieumRequest(req,env) {
       if (path === '/mcp' && req.method === 'GET' && /text\/html/.test(req.headers.get('accept') || ''))
         return connectPage(
           '앱에 넣는 주소입니다',
-          `<p>이 주소는 브라우저로 여는 페이지가 아닙니다. 닷츠·뮤즈로 쓸 앱의 <b>커넥터 추가</b> 화면에 붙여 넣으세요.</p><div class="token">${u.origin}/mcp</div><ol><li>ChatGPT 예: 설정 → 앱 및 커넥터 → 고급 설정에서 개발자 모드 켜기 → 만들기</li><li>MCP 서버 URL에 위 주소, 인증은 OAuth</li><li>이음 승인 화면에서 역할을 고르고 연결 승인</li></ol><p><a href="/room#operations">협업 운영으로 돌아가기</a></p>`,
+          `<p>이 주소는 브라우저로 여는 페이지가 아닙니다. 닷츠·뮤즈로 쓸 앱의 <b>커넥터 추가</b> 화면에 붙여 넣으세요.</p><div class="token">${u.origin}/mcp</div><ol><li>ChatGPT 예: PC 웹에서 chatgpt.com/plugins → ＋ → Add custom MCP server</li><li>Server URL에 위 주소, 인증은 OAuth → Create as a plugin → 설치</li><li>이음 승인 화면에서 역할을 고르고 연결 승인</li></ol><p><a href="/room#operations">협업 운영으로 돌아가기</a></p>`,
         );
       const connected = path === '/mcp' && /^Bearer iga_/i.test(req.headers.get('authorization') || '');
       if (path === '/mcp' && authMode !== 'sites' && !connected && !req.headers.get('oai-authenticated-user-id'))

@@ -100,7 +100,7 @@ node scripts/setup-code.mjs                      # 설정 코드 발급
 | 피클 | 전용 브라우저 `/agent` | 협업 운영 → 피클 → 연결 시작 → 피클 화면의 6자리 번호 직접 입력 → 승인 |
 | 듀엣 | Claude 맞춤 커넥터 `/bridge` (OAuth) | claude.ai → 설정 → 커넥터 → 맞춤 커넥터 추가 → `https://{내 협업실}/bridge` |
 | 뮤즈 | 앱 연결 `/mcp` (OAuth, 역할 선택) | 앱의 커넥터 추가 → `https://{내 협업실}/mcp` → 이음 승인 화면에서 ‘뮤즈’ |
-| 닷츠 | 앱 연결 `/mcp` (OAuth, 역할 선택) | ChatGPT → 설정 → 앱·커넥터 → 고급 설정에서 개발자 모드 → 커넥터 만들기 → `https://{내 협업실}/mcp` → ‘닷츠’ |
+| 닷츠 | 앱 연결 `/mcp` (OAuth, 역할 선택) | PC 웹에서 `chatgpt.com/plugins` → ＋ → Add custom MCP server → `https://{내 협업실}/mcp` · OAuth → Create as a plugin → 설치 → ‘닷츠’ |
 | 제미나이 | 앱 연결 `/mcp` (OAuth, 역할 선택) | Gemini → 설정 → 앱(커넥터) → 맞춤 앱 추가 → `https://{내 협업실}/mcp` → ‘제미나이’ · 메뉴가 없으면 Gemini CLI |
 | 그록 | 앱 연결 `/mcp` (OAuth, 역할 선택) | Grok → 커넥터 → 새 커넥터 → 맞춤(Custom) → `https://{내 협업실}/mcp` → ‘그록’ · 유료 요금제 |
 
