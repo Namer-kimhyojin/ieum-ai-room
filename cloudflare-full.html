@@ -125,16 +125,39 @@
 <li>기기를 잃어버렸다면 오른쪽 위 관리자 메뉴의 <strong>보안</strong>에서 그 기기의 로그인을 끊으세요.</li>
 </ul>
 <h2 id="새-버전으로-바꾸기">새 버전으로 바꾸기</h2>
-<ol type="1">
-<li><a download href="downloads/ieum-install.zip">설치 스킬</a>을 새로 받아 예전 <code>ieum-install</code> 폴더와 바꿉니다.</li>
-<li>설치할 때 쓴 AI에게 아래처럼 말합니다.</li>
-</ol>
-<pre class="text"><code>이음을 새 버전으로 업데이트해 줘.</code></pre>
+<p>새 버전이 나오면 협업실 맨 위에 알림이 뜹니다.<br><strong>업데이트 문구 복사</strong>를 눌러 설치할 때 쓴 AI에게 붙여 넣으면 됩니다.<br>알림을 기다리지 않고 이렇게 말해도 됩니다.</p>
+<pre class="text"><code>이음 업데이트해 줘.</code></pre>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>무엇이</th>
+<th>어떻게 바뀌나요</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>홈페이지</td>
+<td>AI가 지금 버전과 새 버전을 보여 주고, 동의하면 바꿉니다.<br>바꾸기 전에 되돌릴 지점을 기록합니다.</td>
+</tr>
+<tr>
+<td>비서 스킬</td>
+<td>다시 설치하지 않아도 됩니다.<br>연결된 비서가 접속할 때 새 지침을 받습니다.</td>
+</tr>
+<tr>
+<td>PC 연결 도구</td>
+<td>홈페이지가 바뀌면 알림이 뜹니다.<br><strong>업데이트</strong>를 누릅니다.</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>1.21.0까지의 설치 스킬을 쓰고 있다면 <a download href="downloads/ieum-install.zip">새 설치 스킬</a>로 한 번만 바꾸세요.<br>그다음부터는 스킬이 가장 새 버전을 스스로 찾습니다.</li>
+<li>저절로 바뀌지는 않습니다.<br>데이터 구조가 함께 바뀔 수 있어서 한 번은 직접 확인하게 했습니다.</li>
+</ul>
 <p>업무, 토론, 파일, 비서 연결은 그대로 남습니다.<br>업데이트할 때는 <strong>지금 쓰는 협업실 주소</strong>를 꼭 그대로 써야 합니다.<br>주소가 바뀌면 비서 연결이 모두 끊깁니다.</p>
 <h2 id="명령어로-직접-설치하기">명령어로 직접 설치하기</h2>
 <p>AI 앱 없이 설치할 때만 필요합니다.<br>Windows PowerShell 기준입니다.</p>
 <p><strong>1. 받아서 로그인하기</strong></p>
-<pre class="powershell"><code>git clone --branch v1.21.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+<pre class="powershell"><code>git clone --branch v1.22.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 $env:PYTHONUTF8=&quot;1&quot;
 npm ci
@@ -153,5 +176,5 @@ $env:IEUM_ORIGIN=&quot;https://ieum.내계정.workers.dev&quot;; npx wrangler de
 <pre class="powershell"><code>node scripts/setup-code.mjs</code></pre>
 <p><code>https://ieum.내계정.workers.dev/room</code>을 열고 <code>ieum-setup-code.txt</code>의 코드를 넣으면 등록 화면이 나옵니다.</p>
 </article></div></main>
-<footer><div class="wrap"><span>이음 1.21.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.22.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>
