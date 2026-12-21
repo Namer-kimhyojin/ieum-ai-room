@@ -136,11 +136,6 @@ def contents():
         name = 'ieum-' + role
         source = (ROOT / 'skills' / name / 'SKILL.md').read_bytes()
         result[ROOT / 'downloads' / (name + '.zip')] = skill_archive(name, {'SKILL.md': source})
-    # Cloudflare install skill (Claude Code): /guide, README and /skills/ieum-install-cf.zip serve this file.
-    cf = ROOT / 'skills/ieum-install-cf'
-    if (cf / 'SKILL.md').exists():
-        files = {p.relative_to(cf).as_posix(): p.read_bytes() for p in sorted(cf.rglob('*')) if p.is_file()}
-        result[ROOT / 'downloads/ieum-install-cf.zip'] = skill_archive('ieum-install-cf', files)
     return result
 
 

@@ -1,6 +1,6 @@
 # Cloudflare에 이음 설치하기 (P0 · 시험 단계)
 
-> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.18.0** · [설계안](design-cloudflare-unified.md)
+> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.19.0** · [설계안](design-cloudflare-unified.md)
 
 > **기본 정책** · 이음은 피클 중심 협업입니다. 기본은 REST API와 각 앱의 기본 기능으로 **PC 없이** 동작합니다. PC 연결 도구는 편의를 위한 **선택 사항**입니다.
 
@@ -8,7 +8,7 @@
 
 | 방법 | 언제 | 시작 |
 |---|---|---|
-| 스킬로 설치 (추천) | Claude Code가 있을 때 | [ieum-install-cf.zip](../downloads/ieum-install-cf.zip) 추가 → `이음을 Cloudflare에 설치해 줘.` |
+| 스킬로 설치 (추천) | Claude Code가 있을 때 | [ieum-install.zip](../downloads/ieum-install.zip) 추가 → `이음을 Cloudflare에 설치해 줘.` |
 | 직접 설치 | 명령을 직접 실행할 때 | 아래 1~5단계 |
 
 ## 이 단계에서 되는 것과 안 되는 것
@@ -29,7 +29,7 @@
 ## 1. 저장소 받기와 로그인
 
 ```sh
-git clone --branch v1.18.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.19.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 npm ci
 npx wrangler login
@@ -133,11 +133,11 @@ curl -X POST https://{내 협업실}/api/v2/tools/ieum_checkin \
 - 승인 화면 경고: 메시지로 받은 코드는 입력하지 마세요
 - 키 60일 미사용 시 만료 · 앱 연결 90일마다 재승인 · 키 복사 60초 뒤 클립보드 정리
 
-## 업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 → 1.18.0)
+## 업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 · 1.18.0 → 1.19.0)
 
 ```sh
-git clone --branch v1.18.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.18.0
-cd ieum-1.18.0
+git clone --branch v1.19.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.19.0
+cd ieum-1.19.0
 npm ci
 # 기존 wrangler.toml의 database_id 두 개(DB, FILES)와 Worker 이름을 옮겨 적기
 npx wrangler d1 migrations apply ieum --remote        # 0037 이후: 보안 강화·세션·키 유예·연결된 PC
@@ -147,7 +147,7 @@ IEUM_ORIGIN=https://ieum.내계정.workers.dev npx wrangler deploy
 
 - `ieum-files`가 없던 설치는 2단계대로 먼저 만들기
 - 업무·토론·파일은 그대로 유지
-- 1.18.0 다음 판(최종 정리 맡기기)은 새 마이그레이션 `0047_plan_report`(배정 요청에 열 1개 추가)가 있음 · **배포 전에** 같은 명령으로 적용, 기존 데이터는 그대로
+- 1.18.0 → 1.19.0은 새 마이그레이션 `0047_plan_report`(최종 정리 맡기기: 배정 요청에 열 1개 추가)가 있음 · **배포 전에** 같은 명령으로 적용, 기존 데이터는 그대로
 - 1.17.0 → 1.18.0은 새 마이그레이션 `0046_role_runner`(비서별 실행 방식: 표 1개·열 1개 추가)가 있음 · **배포 전에** 같은 명령으로 적용, 기존 데이터는 그대로
 - 1.14.x · 1.15.x · 1.16.x → 1.17.0은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨
 - 1.13.x에서 올 때는 새 마이그레이션 `0045_push_usage`(휴대폰 알림·비서별 사용량 표 5개 추가)가 있음 · 같은 명령으로 적용, 기존 데이터는 그대로

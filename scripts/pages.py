@@ -31,7 +31,8 @@ files = {n:(WWW/n).read_bytes() for n in ('flow.svg','icon.svg','guide.css','gui
 assert {f.stem for f in (WWW/'summary').glob('*.html')} == set(DOCS), '문서마다 website/summary/{문서}.html 요약이 필요합니다'
 files['.nojekyll'] = b''
 files['downloads/ieum-install.zip'] = (ROOT/'downloads/ieum-install.zip').read_bytes()
-files['downloads/ieum-install-cf.zip'] = (ROOT/'downloads/ieum-install-cf.zip').read_bytes()
+# 예전 Cloudflare 전용 주소로 받아도 같은 파일이 내려간다.
+files['downloads/ieum-install-cf.zip'] = files['downloads/ieum-install.zip']
 with zipfile.ZipFile(io.BytesIO(files['downloads/ieum-install.zip'])) as archive:
     assert archive.testzip() is None
     for line in archive.read('ieum-install/assets/SHA256SUMS').decode().splitlines():

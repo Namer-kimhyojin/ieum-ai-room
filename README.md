@@ -2,7 +2,7 @@
 
 피클에 일을 한 번 맡기고 듀엣의 준비 목록, 뮤즈의 문안, 닷츠의 검토 결과를 한 업무 번호로 확인하세요. 피클이 원문과 결과를 대조해 최종 보고를 남깁니다. 필요한 앱만 골라 역할을 나눌 수도 있습니다.
 
-**[GitHub Pages에서 전체 설명서 읽기](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.18.0** · [Cloudflare 설치 스킬](downloads/ieum-install-cf.zip) · [ChatGPT Sites 설치 스킬](downloads/ieum-install.zip)
+**[GitHub Pages에서 전체 설명서 읽기](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.19.0** · [설치 스킬 받기](downloads/ieum-install.zip) (Cloudflare·ChatGPT Sites 공용)
 
 설치 방법과 앱별 설정 문구, 가상 예제는 모두 이 저장소에 있습니다. GitHub Pages에서는 로그인 없이 설명서를 읽을 수 있습니다. 실제 업무는 본인 계정에 설치한 비공개 협업실에 저장됩니다.
 
@@ -12,25 +12,28 @@
 
 ## 설치 두 가지
 
+설치 스킬은 [ieum-install.zip](downloads/ieum-install.zip) **하나**입니다. 어디에 설치할지 말하면 그곳에 맞는 순서로 진행하고, 분명하지 않으면 한 번 묻습니다.
+
 | 구분 | Cloudflare (추천) | ChatGPT Sites |
 |---|---|---|
 | 요금 | 무료 요금제 · 카드 등록 없음 | Sites 계정 조건 |
 | 로그인 | 설정 코드로 등록한 패스키(지문·PIN) | ChatGPT 계정 |
-| 설치 스킬 | [ieum-install-cf](downloads/ieum-install-cf.zip) · Claude Code | [ieum-install](downloads/ieum-install.zip) · ZIP에 소스 포함 |
-| 소스 | GitHub 고정 태그 `v1.18.0` | 스킬 ZIP 안의 `assets/source.json` |
+| 스킬을 넣을 앱 | Claude Code | ChatGPT |
+| 보낼 말 | `이음을 Cloudflare에 설치해 줘.` | `$ieum-install 내 ChatGPT 계정에 독립된 이음 AI 협업실을 설치해 줘.` |
+| 소스 | GitHub 고정 태그 `v1.19.0` | 스킬 ZIP 안의 `assets/source.json` |
 | 저장소 | D1 2개(`ieum`, 파일용 `ieum-files`) | D1 + R2 |
 | 서버 자동 실행(5분) | 됨 | 안 됨 (앱 기본 방식 사용) |
 
 ### Cloudflare에 설치 (1분 요청)
 
 1. Cloudflare 계정(무료 요금제)과 Node.js 24, Git, Claude Code를 준비하세요.
-2. [ieum-install-cf.zip](downloads/ieum-install-cf.zip)의 스킬을 Claude Code에 추가하고 아래 한 줄을 보내세요. 스킬이 고정 태그를 받아 설치합니다.
+2. [ieum-install.zip](downloads/ieum-install.zip)의 스킬을 Claude Code에 추가하고 아래 한 줄을 보내세요. 스킬이 고정 태그를 받아 설치합니다.
 
 ```text
 이음을 Cloudflare에 설치해 줘.
 ```
 
-- 스킬이 실행하는 소스 받기: `git clone --branch v1.18.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git`
+- 스킬이 실행하는 소스 받기: `git clone --branch v1.19.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git`
 - 설치가 끝나면 `node scripts/setup-code.mjs`로 받은 설정 코드로 패스키를 등록해 로그인합니다.
 - 협업실 주소 예: `https://ieum.내계정.workers.dev`
 - 자세한 순서·업데이트(0037 이후 마이그레이션)·비서 연결은 [Cloudflare 설치 안내](docs/cloudflare.md)
@@ -71,7 +74,7 @@ $ieum-install 내 ChatGPT 계정에 독립된 이음 AI 협업실을 설치해 �
 
 빌드와 비공개 배포에는 추가 시간이 걸릴 수 있습니다. 완료되면 개인 주소를 저장하고 [앱별 연결과 설정 문구](docs/connections.md)를 따라 한 앱씩 확인하세요. 같은 계정에서 다시 요청하면 기존 설치를 먼저 찾습니다.
 
-**다음 판** · **PC 연결 도구 0.8.0**: 비서를 연결할 때 없는 CLI를 공식 방법으로 설치하고 로그인 창까지 이어서 엽니다. 로그인이 안 끝나면 완료로 표시하지 않습니다. 그록은 Grok Build, 뮤즈는 Muse Code를 실행 도구로 고를 수 있습니다(둘 다 유료 구독이나 API 키 필요, 실제 계정 시험 전). **최종 정리 맡기기**(새 업무): 담당 결과를 모아 문서로 정리할 비서(피클·듀엣·뮤즈·닷츠·제미나이·그록·자동 추천)와 형식(워드 docx·A4 편집 html·텍스트 txt)을 업무마다 고릅니다. 배정하지 않은 비서도 되고, 최종 보고는 피클이 합니다. [사용법](docs/user-guide.md#최종-정리-맡기기)
+**1.19.0** · **설치 스킬 통합**: Cloudflare용과 ChatGPT Sites용 설치 스킬을 `ieum-install` 하나로 합쳤고, 어느 쪽이든 같은 버전을 설치합니다. 예전 `ieum-install-cf` 스킬은 지우고 새 ZIP으로 바꾸세요. **PC 연결 도구 0.8.0**: 비서를 연결할 때 없는 CLI를 공식 방법으로 설치하고 로그인 창까지 이어서 엽니다. 로그인이 안 끝나면 완료로 표시하지 않습니다. 그록은 Grok Build, 뮤즈는 Muse Code를 실행 도구로 고를 수 있습니다(둘 다 유료 구독이나 API 키 필요, 실제 계정 시험 전). **최종 정리 맡기기**(새 업무): 담당 결과를 모아 문서로 정리할 비서(피클·듀엣·뮤즈·닷츠·제미나이·그록·자동 추천)와 형식(워드 docx·A4 편집 html·텍스트 txt)을 업무마다 고릅니다. 배정하지 않은 비서도 되고, 최종 보고는 피클이 합니다. [사용법](docs/user-guide.md#최종-정리-맡기기) 기존 설치는 마이그레이션 `0047_plan_report`를 적용하세요.
 
 **1.18.0** · **결과물 담당**(운영 설정): 최종 보고는 항상 피클이 하고, 결과보고 문서를 만들 비서를 업무함(기본: 다른 비서 자동 추천)과 토론방(기본: 피클)에서 따로 정합니다. **비서별 실행 방식**(PC 연결 도구 0.7.0): 비서마다 실행 방식을 앱·서버·PC 중 **하나만** 고릅니다(협업 운영 → 비서별 자동 실행). 고르지 않은 방식은 `쉼`이 되어 같은 일을 두 번 하지 않고, 확인 간격도 같은 줄에서 바꿉니다. PC 창에 `실행 도구`(설치·로그인·업데이트)와 `설정`(확인 간격·제한 시간·대신 실행·자동 시작·협업실 주소) 탭을 더해 명령을 직접 치지 않아도 됩니다. 협업실은 PC 창과 같은 낱말(조회 중·작업 중·대기·오류·꺼짐·쉼)과 이유를 보여 줍니다. PC 창으로 안 되면 협업실에서 배치 파일(`ieum-connect.cmd`)을 받아 두 번 누르세요. 새 마이그레이션 `0046_role_runner`(표 1개 추가)가 있습니다. PC 연결 도구 0.7.1: 연결 해제 안내에 비서 이름을 함께 보여 줍니다(예: `닷츠 · 협업실에서 연결을 해제했습니다`). PC 연결 도구 0.7.2: 설치 창에서 고른 실행 도구가 그 비서의 `본래 AI`인지, 역할만 맡아 대신 답하는지(예: `뮤즈 대신 Codex가 답합니다`) 보여 줍니다. **비서별 필요한 연결**: 비서마다 꼭 필요한 연결과 남은 개수를 한 표로 보여 줍니다. **배포 멈춤 장치**: 협업실 주소(`IEUM_ORIGIN`) 없이 배포하면 멈춰, 앱 연결이 모두 끊기는 일을 막습니다. 주소를 모르는 첫 배포만 `IEUM_ORIGIN=first`로 합니다.
 

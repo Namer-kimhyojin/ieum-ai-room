@@ -1,4 +1,4 @@
-"""Build a portable skill. Only explicitly listed UTF-8 application sources are distributed."""
+"""Build the one installation skill (Cloudflare and ChatGPT Sites). Only explicitly listed UTF-8 application sources are distributed."""
 import argparse
 import hashlib
 import io
@@ -71,7 +71,7 @@ REPO_ONLY_TESTS = ('test/d1-bucket.test.mjs', 'test/installer-host.test.mjs', 't
 MIGRATION = re.compile(r'(\d{4})_[a-z0-9_]+\.sql')
 BREAKPOINT = '--> statement-breakpoint'
 SKILL_FILES = ('SKILL.md', 'agents/openai.yaml', 'scripts/install.py', 'scripts/provision.mjs',
-               'references/native.md')
+               'references/cloudflare.md', 'references/sites.md', 'references/native.md')
 PRIVATE = re.compile(
     rb'https://[a-z0-9.-]+\.chatgpt(?:-team)?\.site|appgprj_[a-z0-9_-]{12,}|'
     rb'(?:ghp_|sk-|ieum_|irp_|ia_|imwa_)[a-z0-9]{36,}|BEGIN [^\n]*?PRIVATE KEY-----|'

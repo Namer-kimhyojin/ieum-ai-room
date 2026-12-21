@@ -4,7 +4,7 @@
 
 ## 공개 범위와 버전
 
-현재 설치 스킬 릴리스는 **1.18.0**입니다. Cloudflare 설치는 GitHub 태그 `v1.18.0`을 받습니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
+현재 설치 스킬 릴리스는 **1.19.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.19.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
 
 공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. `.openai/hosting.json`의 `YOUR_SITES_PROJECT_ID`는 새 환경에서 채울 예시값입니다.
 
@@ -186,7 +186,7 @@ python3 scripts/package-installer.py --check
 | 역할별 MCP와 OAuth | `worker/bridge.js`, `worker/oauth.js`, `worker/muse.js` |
 | DB 스키마와 마이그레이션 | `db/schema.ts`, `drizzle/` |
 | 사용 안내 원본과 각 앱에 보낼 문구 | `shared/guide.json`, `ui/prompts.json` |
-| 설치 스킬 지침과 설치 처리 | `skills/ieum-install/SKILL.md`, `skills/ieum-install/scripts/install.py`, `skills/ieum-install/scripts/provision.mjs` |
+| 설치 스킬 지침과 설치 처리 | `skills/ieum-install/SKILL.md`(설치할 곳 고르기), `skills/ieum-install/references/cloudflare.md`, `skills/ieum-install/references/sites.md`, `skills/ieum-install/scripts/install.py`, `skills/ieum-install/scripts/provision.mjs` |
 | 설치 스킬 배포 파일 생성 | `scripts/package-installer.py` |
 | 기존 협업실 사용 스킬과 표시 정보 | `skills/ieum/SKILL.md`, `skills/ieum/agents/openai.yaml` |
 | 앱별 지침 원본 | `skills/ieum-pickle/SKILL.md`, `skills/ieum-duet/SKILL.md`, `skills/ieum-muse/SKILL.md`, `skills/ieum-dots/SKILL.md` |
@@ -197,7 +197,7 @@ python3 scripts/package-installer.py --check
 
 | 파일 | 원본과 용도 |
 |---|---|
-| `downloads/ieum-install.zip` | 설치 지침·실행 파일과 배포용 소스 묶음 `assets/source.json`, 검증용 `assets/SHA256SUMS`를 담습니다. 저장소와 GitHub Pages에서 같은 릴리스 파일을 제공합니다. |
+| `downloads/ieum-install.zip` | 설치 지침·실행 파일과 배포용 소스 묶음 `assets/source.json`, 검증용 `assets/SHA256SUMS`를 담습니다. 저장소와 GitHub Pages에서 같은 릴리스 파일을 제공합니다. 예전 주소 `/skills/ieum-install-cf.zip`(협업실)과 `downloads/ieum-install-cf.zip`(GitHub Pages)에서도 같은 파일을 받습니다. |
 | `downloads/ieum-{role}.zip` | 역할마다 하나의 ZIP으로 배포합니다. `{role}`은 `pickle`, `duet`, `muse`, `dots`입니다. 이음에서도 `/skills/ieum-{role}.zip` 경로로 받을 수 있습니다. |
 | `ui/skill.zip` | `skills/ieum/`의 업무 지침과 안내서를 묶습니다. 개인 배포본의 `/skill.zip`과 `/setup.md`가 해당 개인 주소를 가리키는지 확인하세요. |
 
@@ -207,7 +207,7 @@ python3 scripts/package-installer.py --check
 2. 공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 `python3 scripts/package-installer.py`를 사용합니다.
 3. `git status --short`에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.
 
-### Sites 설치 ZIP 구성 (1.18.0)
+### 설치 ZIP 구성 (1.19.0)
 
 `scripts/package-installer.py`가 `assets/source.json`에 담는 범위입니다.
 

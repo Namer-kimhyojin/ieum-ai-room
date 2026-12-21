@@ -64,8 +64,6 @@ for (const role of ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok']) {
     updated_at: Date.parse(meta[1]) / 1000, automation: { job: meta[2], debate: meta[3] } };
   skillZips['/skills/' + name + '.zip'] = fs.readFileSync('downloads/' + name + '.zip').toString('base64');
 }
-if (fs.existsSync('downloads/ieum-install-cf.zip'))
-  skillZips['/skills/ieum-install-cf.zip'] = fs.readFileSync('downloads/ieum-install-cf.zip').toString('base64');
 const page = read('ui/index.html').replace(
   '<!-- page-description -->',
   '<meta name="description" content="' +

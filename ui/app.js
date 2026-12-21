@@ -3448,15 +3448,20 @@ function guideLinks(prefix = '') {
 function guideList(lines) {
   return '<ol>' + lines.map((s) => '<li>' + h(s) + '</li>').join('') + '</ol>';
 }
-// 설치 두 가지: Cloudflare(ieum-install-cf · GitHub 고정 태그) / ChatGPT Sites(ieum-install · ZIP에 소스 포함).
+// 설치할 곳은 두 가지, 설치 스킬은 ieum-install 하나. 개인 Sites 설치본에는 ZIP이 없어 GitHub로 안내한다.
+function installZipLink(cls, text) {
+  return personalSite
+    ? '<a class="' + cls + '" href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/downloads/ieum-install.zip" target="_blank" rel="noopener noreferrer">' + text + ' · GitHub ↗</a>'
+    : '<a class="' + cls + '" href="/ieum-install.zip" download>' + text + ' · ZIP</a>';
+}
 function installWays() {
   const repoUrl = 'https://github.com/Namer-kimhyojin/ieum-ai-room';
   return `<div class="install-ways">${GUIDE.installWays.map((w) => `<article id="install-${h(w.id)}">
       <h3>${h(w.title)}<span class="guide-badge${w.id === 'sites' ? ' optional' : ''}">${h(w.badge)}</span></h3>
       <ul>${w.points.map((p) => '<li>' + h(p) + '</li>').join('')}</ul>
       ${w.id === 'cloudflare'
-        ? '<div class="skill-actions"><a class="cta" href="/skills/ieum-install-cf.zip" download>설치 스킬 받기 · ZIP</a><a class="inline-link" href="' + repoUrl + '/tree/v' + h(GUIDE.version) + '" target="_blank" rel="noopener noreferrer">소스 v' + h(GUIDE.version) + ' ↗</a></div>'
-        : '<div class="skill-actions"><a class="inline-link" href="' + repoUrl + '" target="_blank" rel="noopener noreferrer">ieum-install 스킬 받기 · GitHub ↗</a></div>'}
+        ? '<div class="skill-actions">' + installZipLink('cta', '설치 스킬 받기') + '<a class="inline-link" href="' + repoUrl + '/tree/v' + h(GUIDE.version) + '" target="_blank" rel="noopener noreferrer">소스 v' + h(GUIDE.version) + ' ↗</a></div>'
+        : '<div class="skill-actions">' + installZipLink('inline-link', '같은 설치 스킬 받기') + '</div>'}
     </article>`).join('')}</div>`;
 }
 function skillDownloads(home = false) {
@@ -3469,8 +3474,8 @@ function skillDownloads(home = false) {
       </div>`
     : `<div class="skill-intro">
         <h2>내 계정에 이음 설치하기 · 두 가지 방법</h2>
-        <p>Cloudflare(무료 요금제·패스키 로그인) 또는 ChatGPT Sites 중 하나를 고르세요. 어느 쪽이든 별도 PC 없이 앱 연결로 사용합니다.</p>
-        <div class="skill-actions"><a class="cta" href="/skills/ieum-install-cf.zip" download>Cloudflare 설치 스킬 받기 · ZIP</a><a class="inline-link" href="${home ? '/guide/detail' : ''}#install">설치 두 가지 비교 →</a></div>
+        <p>Cloudflare(무료 요금제·패스키 로그인) 또는 ChatGPT Sites 중 하나를 고르세요. 설치 스킬은 하나이고, 어느 쪽이든 별도 PC 없이 앱 연결로 사용합니다.</p>
+        <div class="skill-actions">${installZipLink('cta', '설치 스킬 받기')}<a class="inline-link" href="${home ? '/guide/detail' : ''}#install">설치 두 가지 비교 →</a></div>
         <div class="install-command"><code id="install-request">${h(request)}</code>${action('설치 요청 문구 복사', 'clip', 'copy', 'light', 'data-target="install-request"')}</div>
       </div>`;
   return `<section class="skill-downloads panel${home ? ' home-skills' : ' guide-block'}" id="download">
