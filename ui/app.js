@@ -3482,13 +3482,13 @@ function skillDownloads(home = false) {
     ${install}
     <div class="skill-usage">
       <h2>사용 스킬 · 선택 사항</h2>
-      <p>웹과 앱 연결만으로 모두 쓸 수 있습니다. 스킬을 따로 가져오는 앱(예: 로컬 Codex)에서만 받으세요.</p>
+      <p>웹과 앱 연결만으로 모두 쓸 수 있습니다. 스킬을 따로 가져오는 앱(예: Claude Code, Codex)에서만 받으세요. 스킬을 넣고 ‘이음 연결해 줘’라고 보내면 연결까지 이어서 돕습니다.</p>
       <div class="skill-actions"><a class="secondary" href="/skill.zip" download>사용 스킬 받기 · ZIP</a>
       ${home ? '<a class="inline-link" href="/guide/detail#download">스킬 사용 안내 →</a>' : '<a class="inline-link" href="/setup.md" download>전체 안내서 받기 · MD</a>'}</div>
       ${home ? '' : '<details class="skill-help"><summary>설치 스킬·사용 스킬과 앱 연결 방법</summary>' + guideList(GUIDE.install) + '</details>'}
     </div>
     ${home ? '' : `<section class="role-downloads"><h2>역할별 스킬 ZIP · 선택 사항</h2>
-      <p>비서가 연결하면 이음이 최신 역할 지침을 자동으로 보냅니다. ZIP은 스킬을 따로 설치하는 앱에서만 쓰세요.</p>
+      <p>비서가 연결하면 이음이 최신 역할 지침을 자동으로 보냅니다. ZIP은 스킬을 따로 설치하는 앱에서만 쓰세요. 이음이 아직 연결되지 않은 앱이면 스킬이 연결 방법부터 안내합니다.</p>
       <div class="skill-actions">${labels.map((k) => '<a class="secondary" href="/skills/ieum-' + k + '.zip" download>' + names[k] + ' · ZIP</a>').join('')}</div></section>`}
     <div class="skill-limits">${icon('lock')}<span>협업실은 소유자 패스키로만 열립니다. 비서는 승인한 앱 연결·키로 자기 역할 범위만 씁니다. 연결과 자동 실행은 협업 운영에서 확인하세요.</span></div>
   </section>`;

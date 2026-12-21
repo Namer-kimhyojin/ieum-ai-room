@@ -40,6 +40,9 @@ if (personal) {
   execFileSync('python3',['scripts/package-installer.py'],{stdio:'inherit'});
 }
 execFileSync('python3', ['scripts/materials.py'], { stdio: 'inherit' });
+// 협업실에서 내려받는 스킬에는 내 주소를 채운다. 주소를 모르는 빌드와 downloads/의 공개용 ZIP은 빈칸으로 둔다.
+const roomSkills = originInput && originInput !== 'first' ? 'dist/skills' : '';
+if (roomSkills) execFileSync('python3', ['scripts/materials.py', '--origin', originInput, '--out', roomSkills], { stdio: 'inherit' });
 const read = (p) => fs.readFileSync(p, 'utf8');
 const dir = 'dist/server';
 fs.mkdirSync(dir, { recursive: true });
@@ -62,7 +65,7 @@ for (const role of ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok']) {
   assert.ok(meta && Number.isFinite(Date.parse(meta[1])), 'Missing automation scope for ' + name);
   roleSkills[role] = { role, name, version, revision, summary, instructions,
     updated_at: Date.parse(meta[1]) / 1000, automation: { job: meta[2], debate: meta[3] } };
-  skillZips['/skills/' + name + '.zip'] = fs.readFileSync('downloads/' + name + '.zip').toString('base64');
+  skillZips['/skills/' + name + '.zip'] = fs.readFileSync((roomSkills || 'downloads') + '/' + name + '.zip').toString('base64');
 }
 const page = read('ui/index.html').replace(
   '<!-- page-description -->',
@@ -181,7 +184,7 @@ let result =
   ';\nconst prompts=' +
   JSON.stringify(prompts) +
   ';\nconst skillZip=' +
-  JSON.stringify(fs.readFileSync('ui/skill.zip').toString('base64')) +
+  JSON.stringify(fs.readFileSync(roomSkills ? roomSkills + '/ieum.zip' : 'ui/skill.zip').toString('base64')) +
   ';\nconst roleSkills=' +
   JSON.stringify(roleSkills) +
   ';\nconst skillZips=' +

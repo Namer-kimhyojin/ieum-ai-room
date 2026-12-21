@@ -39,7 +39,7 @@ FILES = (
     'ui/debate-report.js', 'ui/security.js', 'ui/style.css', 'ui/compose.css', 'ui/debate.css', 'ui/debate-files.css',
     'ui/debate-report.css', 'ui/debate-sources.css', 'ui/automation.css', 'ui/autonomy.css', 'ui/live.css', 'ui/security.css',
     # usage and role skills
-    'skills/ieum/SKILL.md', 'skills/ieum/agents/openai.yaml',
+    'skills/ieum/SKILL.md', 'skills/ieum/agents/openai.yaml', 'skills/ieum/references/connect.md',
     'skills/ieum-pickle/SKILL.md', 'skills/ieum-duet/SKILL.md', 'skills/ieum-muse/SKILL.md', 'skills/ieum-dots/SKILL.md', 'skills/ieum-gemini/SKILL.md', 'skills/ieum-grok/SKILL.md',
     # tests run by the installer in the generated project
     'test/project-fixture.mjs',
@@ -67,7 +67,7 @@ FILES = (
 )
 # Tests that only make sense in this repository or on Cloudflare: wrangler.toml, the installer skill itself,
 # or the passkey sign-in (IEUM_AUTH=passkey) against the neutral template origin. Sites signs the owner in.
-REPO_ONLY_TESTS = ('test/d1-bucket.test.mjs', 'test/installer-host.test.mjs', 'test/passkey.test.mjs')
+REPO_ONLY_TESTS = ('test/connect-skill.test.mjs', 'test/d1-bucket.test.mjs', 'test/installer-host.test.mjs', 'test/passkey.test.mjs')
 MIGRATION = re.compile(r'(\d{4})_[a-z0-9_]+\.sql')
 BREAKPOINT = '--> statement-breakpoint'
 SKILL_FILES = ('SKILL.md', 'agents/openai.yaml', 'scripts/install.py', 'scripts/provision.mjs',
@@ -163,6 +163,8 @@ def pack():
         data[name] = path.read_bytes().replace(b'\r\n', b'\n')
         if PRIVATE.search(data[name]):
             raise ValueError('Remove live Site identifiers or credentials from installation skill')
+    # One connection guide for every skill: the usage skill keeps the original.
+    data['references/connect.md'] = (ROOT / 'skills/ieum/references/connect.md').read_bytes().replace(b'\r\n', b'\n')
     data['scripts/install.py'] = data['scripts/install.py'].replace(b'__SOURCE_SHA256__', digest.encode())
     data['assets/source.json'] = src
     data['assets/SHA256SUMS'] = ''.join(

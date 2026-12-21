@@ -26,6 +26,8 @@
 3. **주소 이름**: 처음 쓰는 계정이면 주소에 쓸 이름을 물을 수 있습니다. 예: `내계정`으로 정하면 `https://ieum.내계정.workers.dev`가 됩니다.
 4. **지문 등록**: 협업실을 열고 설정 코드를 넣은 뒤 지문, 얼굴, PIN 중 하나를 등록합니다.
 
+지문 등록까지 끝나면 AI가 “지금 쓰는 이 앱에 이음을 연결할까요?”라고 묻습니다. 좋다고 하면 주소를 직접 추가하고 승인 화면을 엽니다. 역할을 고르고 **연결 승인**만 누르세요.
+
 > 설정 코드는 설치 폴더의 `ieum-setup-code.txt`에 있습니다. 한 번만 쓸 수 있고, 다른 사람이나 AI 대화에 보내면 안 됩니다.
 
 ## 내 계정에 생기는 것
@@ -63,7 +65,7 @@ AI 앱 없이 설치할 때만 필요합니다. Windows PowerShell 기준입니�
 **1. 받아서 로그인하기**
 
 ```powershell
-git clone --branch v1.19.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.20.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 $env:PYTHONUTF8="1"
 npm ci

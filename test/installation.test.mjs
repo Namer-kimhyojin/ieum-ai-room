@@ -72,9 +72,13 @@ test('a fresh install can serve the UI and all role instructions without Drive s
   }
   for (const role of ['pickle', 'duet', 'muse', 'dots']) {
     const path = 'ieum-' + role + '/SKILL.md';
-    const skill = await archive('/skills/ieum-' + role + '.zip', [path]);
-    assert.deepEqual(Object.keys(skill), [path]);
-    assert.ok(skill[path] === read('skills/' + path), 'stale role skill ' + role);
+    const guide = 'ieum-' + role + '/references/connect.md';
+    const skill = await archive('/skills/ieum-' + role + '.zip', [path, guide]);
+    assert.deepEqual(Object.keys(skill).filter((name) => !name.endsWith('/agents/openai.yaml')), [path, guide]);
+    // The download adds a first-connection step above the instructions the room itself serves.
+    const source = read('skills/' + path);
+    assert.ok(skill[path].endsWith(source.slice(source.indexOf('\n---\n') + 5)), 'stale role skill ' + role);
+    if (personal) assert.ok(skill[guide].includes(origin + '/mcp') && !skill[guide].includes('{내 협업실 주소}'), guide);
   }
 });
 
@@ -104,7 +108,9 @@ test('app, setup guide and usage skill point to the same role endpoints', async 
   const skill = await archive('/skill.zip', files);
   assert.ok(setup === skill['ieum/references/setup.md'], 'setup guide differs from the archived copy');
   for (const file of files) {
-    assert.ok(skill[file] === read('skills/' + file), 'missing or stale ' + file);
+    // An installed room adds its own address to openai.yaml so that Codex can offer the connection.
+    const added = personal && file.endsWith('.yaml');
+    assert.ok(added ? skill[file].startsWith(read('skills/' + file).trimEnd()) && skill[file].includes(origin + '/mcp') : skill[file] === read('skills/' + file), 'missing or stale ' + file);
     if (personal) assert.ok(!skill[file].includes(publicHost), file);
   }
   for (const text of [app, setup, skill['ieum/SKILL.md']]) {

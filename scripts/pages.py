@@ -60,10 +60,11 @@ for role in ('pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'):
     entry = f'ieum-{role}/SKILL.md'
     files[path] = (ROOT / path).read_bytes()
     with zipfile.ZipFile(io.BytesIO(files[path])) as archive:
-        assert archive.namelist() == [entry], path
-        body = archive.read(entry)
-        assert body == (ROOT / 'skills' / entry).read_bytes(), path
-        assert not re.search(rb'https?://|appgprj_', body, re.I), path
+        assert archive.namelist() == [entry, f'ieum-{role}/references/connect.md'], path
+        assert archive.read(entry).endswith((ROOT / 'skills' / entry).read_text().split('\n---\n', 1)[1].encode()), path
+        for name in archive.namelist():
+            # 공개용 스킬에는 실제 협업실 주소가 들어가면 안 된다.
+            assert not re.search(r'https?://(?!`|ieum\.내계정\.workers\.dev)|appgprj_', archive.read(name).decode(), re.I), name
 
 def page(key, title, desc, body, nav=None, full=''):
     links = ''.join(f'<a href="{k}.html"'+(' aria-current="page"' if k==nav else '')+f'>{name}</a>' for k,name in NAV.items())

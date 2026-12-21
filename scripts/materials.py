@@ -4,6 +4,7 @@ from pathlib import Path
 import argparse
 import json
 import re
+import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -12,6 +13,9 @@ GUIDE = json.loads((ROOT / 'shared/guide.json').read_text())
 PROMPTS = json.loads((ROOT / 'ui/prompts.json').read_text())
 SKILL = ROOT / 'skills/ieum'
 ROLES = ('pickle', 'duet', 'muse', 'dots', 'gemini', 'grok')
+# Split so that a personal install, which rewrites the address in this file, leaves it alone.
+NEUTRAL = 'https://ieum.example' + '.invalid'
+BLANK = '{내 협업실 주소}'
 
 
 def manual():
@@ -110,7 +114,9 @@ def manual():
     if BASE.endswith('.invalid'):
         body = body.replace(BASE + '/skills/ieum-', '../../../downloads/ieum-')
         body = re.sub(r'\[([^]]+)\]\(https://[^)]+\)', r'\1', body)
-        body = body.replace(BASE, '{내 협업실 주소}')
+        body = body.replace(BASE, BLANK)
+    else:
+        body = body.replace(NEUTRAL, BASE)
         body = '> 저장소의 예시 문서입니다. [설치 안내](../../../docs/installation.md)를 따라 설치하면 내 주소가 적용된 문서와 사용 스킬을 받을 수 있습니다.\n\n' + body
     return body.encode()
 
@@ -127,22 +133,86 @@ def skill_archive(name, files):
     return buf.getvalue()
 
 
+def text(path):
+    return path.read_text(encoding='utf-8').replace('\r\n', '\n')
+
+
+def known():
+    """The room address, or '' while only the neutral placeholder is known (GitHub downloads)."""
+    return '' if BASE.endswith('.invalid') else BASE
+
+
+def connect_guide():
+    body = text(SKILL / 'references/connect.md')
+    return (body.replace(BLANK, known()) if known() else body).encode()
+
+
+def codex_dependency(yaml):
+    """Codex offers to add a missing connection when a skill declares it. Needs the real address."""
+    if not known():
+        return yaml.encode()
+    return (yaml.rstrip('\n') + f"""
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "ieum"
+      description: "이음 협업실 연결"
+      transport: "streamable_http"
+      url: "{known()}/mcp"
+""").encode()
+
+
+def role_skill(role):
+    """The downloadable copy adds a first-connection step. The copy the room serves to connected
+    assistants stays as written, so this step never reaches an assistant that is already connected."""
+    name = GUIDE['roles'][role]['name']
+    source = text(ROOT / 'skills' / ('ieum-' + role) / 'SKILL.md')
+    head, body = re.fullmatch(r'(---\n[\s\S]*?\n---\n)([\s\S]+)', source).groups()
+    assert head.count('사용합니다."\n') == 1, role
+    head = head.replace('사용합니다."\n', '사용합니다. 이음 연결을 요청받았거나 이음 도구가 없을 때도 사용합니다."\n')
+    step = f"""
+# 처음 한 번 · 이음 연결
+
+- `ieum_`으로 시작하는 도구가 보이면 이미 연결된 것입니다. 이 단계를 건너뛰세요.
+- 도구가 없으면 [이음 연결하기](references/connect.md)를 읽고 {name} 역할로 연결하세요. 명령을 실행할 수 있는 앱이면 사용자 동의를 받아 직접 추가하고, 아니면 주소를 채워 순서를 안내하세요.
+- 연결되기 전에는 업무를 처리한 것처럼 답하지 마세요. 아래의 연결 변경 금지는 연결을 마친 뒤의 규칙입니다.
+"""
+    return (head + step + body).encode()
+
+
 def contents():
     doc = manual()
-    files = {name: (SKILL / name).read_bytes() for name in ('SKILL.md', 'agents/openai.yaml')}
+    files = {'SKILL.md': text(SKILL / 'SKILL.md').replace(NEUTRAL, known() or NEUTRAL).encode(),
+             'agents/openai.yaml': codex_dependency(text(SKILL / 'agents/openai.yaml')),
+             'references/connect.md': connect_guide()}
     files['references/setup.md'] = doc
     result = {SKILL / 'references/setup.md': doc, ROOT / 'ui/skill.zip': skill_archive('ieum', files)}
     for role in ROLES:
         name = 'ieum-' + role
-        source = (ROOT / 'skills' / name / 'SKILL.md').read_bytes()
-        result[ROOT / 'downloads' / (name + '.zip')] = skill_archive(name, {'SKILL.md': source})
+        files = {'SKILL.md': role_skill(role), 'references/connect.md': connect_guide()}
+        if role == 'dots' and known():
+            files['agents/openai.yaml'] = codex_dependency('interface:\n  display_name: "이음 닷츠"\n')
+        result[ROOT / 'downloads' / (name + '.zip')] = skill_archive(name, files)
     return result
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--origin', help='room address for the skills that this room serves')
+    parser.add_argument('--out', type=Path, help='folder for those skills')
     args = parser.parse_args()
+    if (args.origin is None) != (args.out is None):
+        raise SystemExit('Use --origin and --out together: the ZIPs in downloads/ stay neutral')
+    if args.origin is not None:
+        if not re.fullmatch(r'https://[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?', args.origin):
+            raise SystemExit('--origin must be a plain https address without a path')
+        BASE = args.origin
+        args.out.mkdir(parents=True, exist_ok=True)
+        for path, data in contents().items():
+            if path.suffix == '.zip':
+                (args.out / ('ieum.zip' if path.name == 'skill.zip' else path.name)).write_bytes(data)
+        sys.exit()
     for path, data in contents().items():
         if not path.exists() or path.read_bytes() != data:
             if args.check:
