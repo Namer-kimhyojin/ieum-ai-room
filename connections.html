@@ -39,7 +39,7 @@
 <p><strong>Cloudflare 설치 기준 연결 요약</strong></p>
 <ul>
 <li>피클: 전용 브라우저 <code>/agent</code> · 듀엣: Claude 맞춤 커넥터 <code>/bridge</code> · 뮤즈·닷츠: 앱 커넥터에 <code>/mcp</code> 입력 후 이음 승인 화면에서 역할 선택</li>
-<li>ChatGPT 계정 플러그인(Sites 전용)은 Cloudflare 설치에서 쓰지 않습니다. 닷츠는 ChatGPT 커넥터(개발자 모드)에 <code>/mcp</code>를 넣어 연결합니다. 기존 닷츠 도구(<code>ieum_checkin_dots</code> 등)는 그대로 제공됩니다.</li>
+<li>ChatGPT 계정 플러그인(Sites 전용)은 Cloudflare 설치에서 쓰지 않습니다. 닷츠는 ChatGPT 플러그인(<code>chatgpt.com/plugins</code> → ＋ → Add custom MCP server)에 <code>/mcp</code>를 넣어 연결합니다. 기존 닷츠 도구(<code>ieum_checkin_dots</code> 등)는 그대로 제공됩니다.</li>
 <li>MCP를 못 쓰는 환경은 REST v2(<code>/api/v2/tools/{도구}</code>, 같은 토큰)를 씁니다. 자세한 내용은 <a href="cloudflare.html#6-비서-연결">Cloudflare 설치 안내</a>를 보세요.</li>
 <li>아래 본문의 ‘ChatGPT 계정’ 설명은 ChatGPT Sites 설치에 해당합니다.</li>
 </ul>
@@ -270,11 +270,11 @@
 <h3 id="닷츠--chatgpt-예약--1시간--이음-앱-연결-조회">닷츠 · ChatGPT 예약 · 1시간 · 이음 앱 연결 조회</h3>
 <p><strong>준비물</strong> ChatGPT 유료 요금제(예약 최소 1시간 · Free는 하루 1회) · 활성 예약 Plus 5개·Pro 15개 · PC·키 불필요</p>
 <ol type="1">
-<li><strong>이음 연결</strong> ChatGPT 설정 → 앱·커넥터 → 커넥터 만들기 → 주소 …/mcp → 인증 OAuth → 이음 승인 화면에서 역할 ‘닷츠’
+<li><strong>이음 연결</strong> PC 웹 브라우저에서 chatgpt.com/plugins → ＋ → Add custom MCP server → 주소 …/mcp → 인증 OAuth → Create as a plugin → 설치 → 이음 승인 화면에서 역할 ‘닷츠’
 <ul>
 <li>확인: ① 이음 연결에 ‘계정 호출 확인’</li>
 </ul></li>
-<li><strong>닷츠에게 보낼 메시지</strong> ‘메시지 복사’ → ChatGPT 새 대화에 붙여넣기 → ChatGPT가 매시간 예약 작업을 만듭니다.
+<li><strong>닷츠에게 보낼 메시지</strong> ‘메시지 복사’ → ChatGPT 새 대화에서 @를 입력해 이음 선택 → 붙여넣기 → ChatGPT가 매시간 예약 작업을 만듭니다.
 <ul>
 <li>키 없음: 예약이 이음 앱 연결 도구 ieum_checkin_dots를 부릅니다.</li>
 </ul></li>
@@ -293,6 +293,9 @@
 </ol>
 <p>메시지 붙여넣을 곳: ChatGPT 새 대화 · 안 될 때:</p>
 <ul>
+<li>‘이음 도구가 없다’고 답하면: 연결이 안 된 것 → chatgpt.com/plugins에 이음이 설치됐는지 확인 → @로 이음을 골라 다시 보내기</li>
+<li>Add custom MCP server가 안 보이면: 요금제·작업 공간에서 막혀 있을 수 있음 → 비서별 자동 실행에서 ‘서버’나 ‘PC’ 선택</li>
+<li>직접 추가한 연결을 예약에서 쓸 수 있는지는 공식 안내에 없음 → 첫 예약 조회가 이음에 도착하는지 꼭 확인</li>
 <li>ChatGPT 예약 작업에서 헤더를 붙인 HTTP 조회는 공식 문서에 없습니다 → 전용 조회 키는 헤더를 지원하는 다른 앱에서만</li>
 <li>5분 처리가 필요하면: 서버 자동 실행 · 클라우드 실행</li>
 <li>승인이 필요한 동작이 있으면 예약이 일시정지 → ChatGPT에서 승인</li>
