@@ -873,9 +873,39 @@ function boardHeading() {
  ${planList()}
  <div id="tabs" class="stage-switch" aria-label="상태별 업무 보기"></div></div>`;
 }
+// 관리자 메뉴: 가끔 쓰는 것(보안·사용 안내·첫 화면·로그아웃)을 한곳에 모은다. 자동 새로고침 때 열린 메뉴는 그대로 둔다.
+function ownerMenu(open) {
+  return '<details class="owner-menu"' + (open ? ' open' : '') + '><summary aria-label="관리자 메뉴">' + avatar(role) +
+    '<b>' + names[role] + '</b></summary><div class="owner-menu-list">' +
+    (DEMO ? '' : '<button type="button" class="flat" data-sec="open">보안</button>') +
+    '<a href="/guide">사용 안내</a><a href="/">이음 첫 화면</a>' +
+    (state?.auth === 'passkey'
+      ? '<hr>' + action('로그아웃', 'owner-logout', null, 'flat') +
+        action('모든 기기에서 로그아웃', 'owner-logoutall', null, 'flat')
+      : '') +
+    '</div></details>';
+}
+// 메뉴 밖을 누르거나 항목을 고르거나 Esc를 누르면 닫는다.
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  const shut = (focus) => {
+    const menu = $('.owner-menu');
+    if (menu?.open !== true) return;
+    menu.open = false;
+    if (focus) menu.querySelector('summary')?.focus();
+  };
+  document.addEventListener('click', (e) => {
+    if (e?.target?.closest?.('.owner-menu summary')) return;
+    shut(!!e?.target?.closest?.('.owner-menu-list button'));
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e?.key === 'Escape') shut(true); });
+}
 function render() {
   keepJobDraft();
-  const tab = (id, label, sym) => action(label, id, sym, 'nav ' + (mode === id || (id === 'operations' && mode === 'automation') ? 'active' : ''));
+  const menuOpen = $('.owner-menu')?.open === true;
+  const tab = (id, label, sym) => {
+    const here = mode === id || (id === 'operations' && mode === 'automation');
+    return action(label, id, sym, 'nav ' + (here ? 'active' : ''), here ? 'aria-current="page"' : '');
+  };
   root.innerHTML =
     (DEMO
       ? '<aside><b>체험판</b><span>기본 협업 예시입니다. 실제 AI를 호출하지 않으며 새로고침하면 초기화됩니다. <a class="inline-link" href="/guide/detail#workflow">순차 협업 안내</a></span><label>역할 <select id="switch">' +
@@ -889,32 +919,17 @@ function render() {
         action('초기화', 'reset', 'refresh', 'mini') +
         '</aside>'
       : '') +
-    '<header><div class="wrap bar">' +
+    '<header><div class="wrap bar room-bar">' +
     brand +
-    '<nav>' +
+    '<nav aria-label="협업실 메뉴">' +
     tab('jobs', '업무함', 'box') +
     (DEMO ? '' : tab('debate', 'AI 토론방', 'chat') + tab('compose', '문서 제작', 'paper') +
       tab('operations', '협업 운영<span class="live-count" id="live-count" hidden></span>', 'pulse')) +
-    (isOwner()
-      ? '<a href="/guide" class="nav guide-link">사용 안내</a>'
-      : '') +
     '</nav><div class="account">' +
-    avatar(role) +
-    '<b>' +
-    names[role] +
-    '</b>' +
+    // Slot for the security badge (new connections, new sign-in countries).
+    (isOwner() ? '<span id="security-badge" class="security-badge" hidden></span>' : avatar(role) + '<b>' + names[role] + '</b>') +
     action('', 'refresh', 'refresh', 'icon', 'aria-label="새로고침" title="새로고침"') +
-    (isOwner()
-      ? // Slot for the security badge (new connections, new sign-in countries).
-        '<span id="security-badge" class="security-badge" hidden></span>' +
-        '<a href="/" class="flat">홈</a>' +
-        (state?.auth === 'passkey'
-          ? '<details class="owner-menu"><summary class="flat">계정</summary><div class="owner-menu-list">' +
-            action('로그아웃', 'owner-logout', null, 'flat') +
-            action('모든 기기에서 로그아웃', 'owner-logoutall', null, 'flat') +
-            '</div></details>'
-          : '')
-      : action('', 'leave', 'leave', 'icon', 'aria-label="로그아웃" title="로그아웃"')) +
+    (isOwner() ? ownerMenu(menuOpen) : action('', 'leave', 'leave', 'icon', 'aria-label="로그아웃" title="로그아웃"')) +
     '</div></div></header>' +
     '<main class="wrap">' +
     dbPendingBanner() +

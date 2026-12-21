@@ -1,5 +1,5 @@
 // 보안 화면: 연결 한눈에 보기 · 모든 에이전트 연결 끊기 · 로그인 세션 · 패스키 · 보안 기록 · 새 연결 알림 배지.
-// 상단 '보안' 버튼, 상단 알림 배지, 협업 운영 머리글, /room#security 에서 엽니다. 서버 호출은 모두 app.js의 api()를 거치므로
+// 상단 관리자 메뉴의 '보안', 상단 알림 배지, 협업 운영 머리글, /room#security 에서 엽니다. 서버 호출은 모두 app.js의 api()를 거치므로
 // 본인 확인(지문/PIN)이 필요한 작업(모두 끊기·세션 끊기·패스키 삭제)은 확인 창이 자동으로 뜹니다.
 // 버튼은 data-sec 속성만 쓰고 app.js의 data-action 처리와 섞지 않습니다(모든 기기 로그아웃만 app.js 처리 재사용).
 const secRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
@@ -442,11 +442,10 @@ async function secRefreshAlerts(force) {
 }
 function secMount() {
   if ((typeof DEMO !== 'undefined' && DEMO) || typeof isOwner !== 'function' || !isOwner()) return;
-  // 협업 운영 머리줄에는 넣지 않는다. 비서 세부 설정 맨 아래 '전체 연결·모두 끊기 → 보안'과 상단 '보안' 버튼으로 연다.
+  // 협업 운영 머리줄에는 넣지 않는다. 비서 세부 설정 맨 아래 '전체 연결·모두 끊기 → 보안'과 상단 관리자 메뉴의 '보안'으로 연다(app.js ownerMenu).
   const badge = document.getElementById('security-badge');
   if (!badge || badge.dataset.sec === 'on') return;
   badge.dataset.sec = 'on';
-  badge.insertAdjacentHTML('afterend', '<button type="button" class="flat sec-open" data-sec="open" title="연결 확인·모두 끊기·로그인 기록">' + secIcon('lock') + '보안</button>');
   secRefreshAlerts(false);
   if (!secHashOpened && location.hash === '#security') {
     secHashOpened = true;

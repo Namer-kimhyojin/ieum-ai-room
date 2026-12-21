@@ -942,10 +942,6 @@ a.secondary {
 .account .cta {
   padding: 9px 15px;
 }
-.guide-link {
-  display: flex;
-  align-items: center;
-}
 .front {
   display: grid;
   grid-template-columns: 1.15fr 1fr;
@@ -1209,9 +1205,6 @@ select {
   }
   .title {
     font-size: 1.3rem;
-  }
-  .guide-link {
-    font-size: 0.88rem;
   }
 }
 
@@ -3638,26 +3631,6 @@ dialog .file-advice {
 .pilot .pilot-rows p {font-size:.875rem}
 .assignment-check #assignment-request:not([hidden]) {display:block; white-space:pre-wrap; overflow-wrap:anywhere; max-height:12rem; overflow:auto}
 
-/* Keep the five workspace destinations within narrow headers. */
-@media (min-width: 741px) and (max-width: 990px) {
-  header nav:has([data-action='debate']) {
-    gap: 8px;
-  }
-  header nav:has([data-action='debate']) .nav svg {
-    display: none;
-  }
-}
-@media (max-width: 420px) {
-  header nav:has([data-action='debate']) {
-    overflow-x: auto;
-    scrollbar-width: thin;
-  }
-  header nav:has([data-action='debate']) .nav {
-    flex-shrink: 0;
-    padding-inline: 2px;
-    font-size: clamp(12px, 3.55vw, 13px);
-  }
-}
 .drive-simple {
   margin: 12px 0;
   padding: 16px;
@@ -3730,56 +3703,6 @@ dialog .file-advice {
   font-size: 11px;
   text-align: center;
 }
-header .bar:has([data-action='operations']) {
-  gap: 12px;
-}
-header .bar nav:has([data-action='operations']) {
-  gap: 8px;
-}
-header .bar nav:has([data-action='operations']) .nav {
-  gap: 5px;
-  white-space: nowrap;
-}
-@media (max-width: 1200px) {
-  header nav:has([data-action='operations']) .nav svg,
-  header .bar:has([data-action='operations']) .brand span { display: none; }
-}
-@media (max-width: 966px) {
-  header .bar:has([data-action='operations']) {
-    height: auto;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 10px 0 0;
-  }
-  header .bar nav:has([data-action='operations']) {
-    order: 3;
-    width: 100%;
-    height: 42px;
-    justify-content: space-between;
-    gap: 2px;
-  }
-}
-@media (max-width: 638px) {
-  header .bar nav:has([data-action='operations']) {
-    height: auto;
-    display: grid;
-    grid-template-columns: repeat(3,minmax(0,1fr));
-    overflow: visible;
-  }
-  header .bar nav:has([data-action='operations']):has(.guide-link) {
-    grid-template-columns: repeat(4,minmax(0,1fr));
-  }
-  header .bar nav [data-action='operations'] {
-    grid-column: span 2;
-  }
-  header .bar nav:has([data-action='operations']) .nav {
-    height: 38px;
-    justify-content: center;
-    font-size: clamp(12px, 3.55vw, 14px);
-    padding: 2px;
-  }
-}
-
 /* Use the same setup block in the guide, the role picker and the owner dialog. */
 .method-grid {
   display: grid;
@@ -3934,40 +3857,7 @@ header .bar nav:has([data-action='operations']) .nav {
 .ops-pc-manual[open] { display: grid; gap: 6px; }
 .ops-pc-manual .ac-command { margin: 0; font-size: 12px; white-space: pre-wrap; }
 
-/* 소유자 계정 메뉴 · 본인 확인(재확인) 창 · 보안 배지 자리 */
-.owner-menu {
-  position: relative;
-}
-.owner-menu summary {
-  list-style: none;
-  cursor: pointer;
-  padding: 6px 10px;
-  border-radius: 8px;
-}
-.owner-menu summary::-webkit-details-marker {
-  display: none;
-}
-.owner-menu[open] summary {
-  background: #f2f4f8;
-}
-.owner-menu-list {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 20;
-  display: grid;
-  min-width: 190px;
-  padding: 6px;
-  background: white;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 12px 30px #16183e1f;
-}
-.owner-menu-list button {
-  justify-content: flex-start;
-  text-align: left;
-  width: 100%;
-}
+/* 본인 확인(재확인) 창 · 보안 배지 자리 */
 dialog.stepup {
   width: min(420px, 96%);
 }
@@ -4025,9 +3915,73 @@ dialog.stepup .error {
 #new .plan-directive { margin: 0; }
 #new .error:empty { display: none; }
 
-/* 상단 메뉴: 메뉴 이름은 한 줄로. 좁으면 보안 배지 문구를 줄이고, 더 좁으면 메뉴가 다음 줄로 내려갑니다(위 operations 규칙). */
-header .bar .nav { white-space: nowrap; }
-header .bar .account { flex-wrap: nowrap; white-space: nowrap; min-width: 0; }
+/* 협업실 상단 메뉴: 왼쪽은 일하는 메뉴 4개, 오른쪽은 새로고침과 관리자 메뉴만 둔다. 좁으면 메뉴가 둘째 줄로 내려간다. */
+.room-bar { height: 64px; gap: 36px; }
+.room-bar .brand span,
+.room-bar .nav svg { display: none; }
+.room-bar nav { gap: 6px; }
+.room-bar .nav { padding: 3px 12px 0; gap: 6px; color: #48566b; font-size: 0.95rem; font-weight: 500; white-space: nowrap; }
+.room-bar .nav.active { color: var(--primary); font-weight: 700; }
+.room-bar .account { flex: 1 1 0; flex-wrap: nowrap; justify-content: flex-end; gap: 6px; min-width: 0; white-space: nowrap; }
+.room-bar .account .icon,
+.room-bar .owner-menu { flex: none; }
+.room-bar .security-badge { min-width: 0; }
+.room-bar .security-badge .sec-badge-open { flex: 0 1 auto; min-width: 0; }
+.room-bar .security-badge .sec-badge-ack { flex: none; }
+.owner-menu { position: relative; }
+.owner-menu summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.owner-menu summary::-webkit-details-marker { display: none; }
+.owner-menu summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin: -3px 2px 0;
+  border-right: 1.5px solid #637083;
+  border-bottom: 1.5px solid #637083;
+  transform: rotate(45deg);
+}
+.owner-menu[open] summary::after { margin-top: 3px; transform: rotate(225deg); }
+.owner-menu summary b { margin: 0; font-weight: 600; }
+.owner-menu summary:hover,
+.owner-menu[open] summary { background: #f2f4f8; }
+.owner-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  display: grid;
+  min-width: 210px;
+  padding: 6px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 30px #16183e1f;
+}
+.owner-menu-list a,
+.owner-menu-list button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 42px;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+.owner-menu-list a:hover,
+.owner-menu-list button:hover { background: #f2f4f8; }
+.owner-menu-list hr { width: 100%; margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
 /* 보안 배지는 한 줄 · 넘치면 말줄임(전체 문구는 마우스를 올리면 보입니다) */
 .security-badge .sec-badge-open {
   display: inline-block;
@@ -4038,8 +3992,17 @@ header .bar .account { flex-wrap: nowrap; white-space: nowrap; min-width: 0; }
   vertical-align: bottom;
 }
 @media (max-width: 1100px) {
-  header .bar .account > b { display: none; }
+  .room-bar { gap: 20px; }
   .security-badge .sec-badge-open { max-width: 130px; }
+}
+@media (max-width: 860px) {
+  .room-bar { height: auto; flex-wrap: wrap; gap: 2px 6px; padding: 8px 0 0; }
+  .room-bar nav { order: 3; width: 100%; height: 44px; gap: 0; }
+  .room-bar .nav { flex: 1 1 0; justify-content: center; padding: 3px 2px 0; font-size: clamp(13px, 3.8vw, 15px); }
+  .room-bar .nav:only-child { flex: none; padding-inline: 12px; }
+}
+@media (max-width: 480px) {
+  .room-bar .account:has(.security-badge:not([hidden])) .owner-menu summary b { display: none; }
 }
 
 /* 데이터베이스 업데이트 필요 안내 */

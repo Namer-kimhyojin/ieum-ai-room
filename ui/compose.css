@@ -562,12 +562,6 @@ dialog:has(.cp-confirm) {
 .cp .cp-mobile {
   display: none;
 }
-@media (min-width: 741px) and (max-width: 955px) {
-  header .bar:has(.nav[data-action='compose']) .brand span,
-  header .bar:has(.nav[data-action='compose']) .account b {
-    display: none;
-  }
-}
 @media (max-width: 1040px) {
   .cp .cp-types {
     display: grid;

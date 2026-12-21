@@ -218,6 +218,20 @@ test('old owner addresses share one operations tab with per-role settings and no
   assert.doesNotMatch(b.html(), /자동 협업 검증|담당 추천 비교|모두 적용/);
   assert.deepEqual(b.calls, [{ action: 'overview' }]);
 });
+test('상단 메뉴 · 일하는 메뉴 4개만 보이고 보안·안내·로그아웃은 관리자 메뉴 하나에 모인다', async () => {
+  const b = await board('owner', true);
+  const html = b.node('#root').innerHTML, head = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+  const nav = head.slice(head.indexOf('<nav'), head.indexOf('</nav>'));
+  assert.deepEqual([...nav.matchAll(/data-action="(\w+)"/g)].map((m) => m[1]), ['jobs', 'debate', 'compose', 'operations']);
+  assert.doesNotMatch(nav, /사용 안내/);
+  assert.match(nav, /aria-current="page"[^>]*>(?:<svg[\s\S]*?<\/svg>)?협업 운영/);
+  const menu = head.slice(head.indexOf('<details class="owner-menu"'), head.indexOf('</details>'));
+  assert.match(menu, /<summary aria-label="관리자 메뉴">/);
+  for (const item of ['data-sec="open"', 'href="/guide"', 'href="/"']) assert.ok(menu.includes(item), item);
+  // 새 연결·새 나라 알림은 메뉴를 열지 않아도 보인다.
+  assert.ok(head.indexOf('id="security-badge"') < head.indexOf('<details class="owner-menu"'));
+  assert.equal(head.split('data-sec="open"').length, 2);
+});
 test('automation owner sees estimates, distinct scheduled observations and filterable, escaped queue titles', async () => {
   const b = await board();
   assert.deepEqual(b.calls, [{ action: 'overview' }]);

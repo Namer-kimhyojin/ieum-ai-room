@@ -440,7 +440,7 @@ button.sec-danger:hover {
   }
 }
 
-/* 상단 배지·보안 버튼 */
+/* 상단 배지 */
 .security-badge button {
   padding: 0;
   font-size: inherit;
@@ -452,13 +452,7 @@ button.sec-danger:hover {
   text-decoration: underline;
   font-weight: 500;
 }
-.sec-open {
-  gap: 4px;
-}
 @media (max-width: 640px) {
-  .sec-open {
-    font-size: 0;
-  }
   .security-badge .sec-badge-open {
     max-width: 150px;
     overflow: hidden;
