@@ -54,6 +54,8 @@ npx wrangler d1 migrations apply ieum-files --remote
 npx wrangler deploy
 ```
 
+- `배포를 멈췄습니다`가 나오면(`v1.17.0` 뒤에 받은 소스) 주소를 아직 모른다고 알려 주고 한 번만 다시 배포: `IEUM_ORIGIN=first npx wrangler deploy` (PowerShell: `$env:IEUM_ORIGIN="first"; npx wrangler deploy`)
+- `v1.17.0`에서는 `first`를 쓰지 않음(주소로 읽어 빌드 오류가 남)
 - 출력 예: `https://ieum.내계정.workers.dev`
 - 이 주소가 협업실 주소. OAuth와 Drive 콜백에 들어가므로 바로 다시 빌드해야 함
 
@@ -62,7 +64,8 @@ IEUM_ORIGIN=https://ieum.내계정.workers.dev npx wrangler deploy
 ```
 
 - PowerShell: `$env:IEUM_ORIGIN="https://ieum.내계정.workers.dev"; npx wrangler deploy`
-- 이후 배포할 때마다 같은 `IEUM_ORIGIN`을 지정 (빠지면 기본 주소 `ieum.example.invalid`로 빌드됨)
+- 이후 배포할 때마다 같은 `IEUM_ORIGIN`을 지정. 빠지면 `v1.17.0`은 앱 연결이 모두 끊기고(404), 그 뒤 소스는 배포가 멈춰 사이트가 바뀌지 않음
+- 주소는 `wrangler deploy` 명령에 넣기. `npm run build`에만 넣으면 배포 때 다시 빌드하면서 빠짐
 
 ## 4. 소유자 로그인 (내장 · 설정 코드 + 패스키)
 

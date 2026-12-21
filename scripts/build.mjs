@@ -4,6 +4,19 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
+// wrangler deploy는 이 빌드를 다시 돌린다. 그때 주소가 없으면 OAuth 연결이 모두 404가 되므로 올리기 전에 멈춘다.
+// 주소를 아직 모르는 첫 배포만 IEUM_ORIGIN=first로 통과한다. wrangler는 실행 중인 명령을 WRANGLER_COMMAND로 알려 준다.
+const originInput = process.env.IEUM_ORIGIN?.trim() || '';
+if (!originInput && /^(deploy|versions)\b/.test(process.env.WRANGLER_COMMAND || '')) {
+  console.error(`
+배포를 멈췄습니다: 협업실 주소(IEUM_ORIGIN)가 없습니다. 사이트는 바뀌지 않았습니다.
+주소를 deploy 명령에 함께 넣어 다시 실행하세요. 빌드할 때만 넣으면 배포 때 빠집니다.
+  Bash        IEUM_ORIGIN=https://ieum.내계정.workers.dev npx wrangler deploy
+  PowerShell  $env:IEUM_ORIGIN="https://ieum.내계정.workers.dev"; npx wrangler deploy
+주소를 아직 모르는 첫 배포라면 IEUM_ORIGIN=first 로 한 번만 배포해 주소를 확인하세요.
+`);
+  process.exit(1);
+}
 const personal = fs.existsSync('ieum-install.json');
 // ChatGPT Sites builds carry .openai/hosting.json. Cloudflare builds use wrangler.toml instead.
 const sitesHosting = fs.existsSync('.openai/hosting.json');
@@ -200,7 +213,7 @@ let result =
   '\nconst dbMigrations=' + JSON.stringify(fs.readdirSync('drizzle').filter((n) => /^\d{4}_[a-z0-9_]+\.sql$/.test(n)).sort()) + ';\n';
 // Cloudflare builds receive the deployed origin at build time, as install.py does for Sites installs.
 const upstream = 'https://ieum.example.invalid';
-const origin = process.env.IEUM_ORIGIN?.trim();
+const origin = originInput === 'first' ? '' : originInput;
 if (origin) {
   assert(!personal, 'IEUM_ORIGIN is for Cloudflare builds, not personal Sites installs.');
   const parsed = new URL(origin);

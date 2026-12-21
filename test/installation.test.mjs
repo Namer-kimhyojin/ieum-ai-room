@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, posix } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
@@ -322,4 +322,26 @@ console.log(JSON.stringify({ anon: anon.status, login: login.status, scheduled: 
   assert.equal(out.anon, 401);
   assert.notEqual(out.login, 302, 'Sites mode must not redirect to the passkey sign-in');
   assert.equal(out.scheduled, 'function');
+});
+
+// 2026-12-20 장애: 주소 없이 배포되어 OAuth 연결이 모두 404가 됐다. 빈 폴더에서 돌려 검사만 확인한다(실제 빌드는 하지 않음).
+test('배포 명령은 IEUM_ORIGIN이 없으면 멈추고, 첫 배포(first)·주소 지정·일반 빌드는 막지 않는다', { skip: personal }, (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'ieum-origin-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const run = (extra) => {
+    const env = { ...process.env, ...extra };
+    for (const key of ['IEUM_ORIGIN', 'WRANGLER_COMMAND']) if (!(key in extra)) delete env[key];
+    return spawnSync(process.execPath, [resolve('scripts/build.mjs')], { cwd, env, encoding: 'utf8' });
+  };
+  const stopped = /배포를 멈췄습니다/;
+  for (const command of ['deploy', 'versions upload'])
+    for (const origin of [{}, { IEUM_ORIGIN: ' ' }]) {
+      const out = run({ WRANGLER_COMMAND: command, ...origin });
+      assert.equal(out.status, 1);
+      assert.match(out.stderr, stopped);
+      assert.match(out.stderr, /IEUM_ORIGIN=https:/);
+    }
+  for (const env of [{}, { WRANGLER_COMMAND: 'dev' }, { WRANGLER_COMMAND: 'deploy', IEUM_ORIGIN: 'first' },
+    { WRANGLER_COMMAND: 'deploy', IEUM_ORIGIN: 'https://room.example.com' }])
+    assert.doesNotMatch(run(env).stderr, stopped, JSON.stringify(env));
 });

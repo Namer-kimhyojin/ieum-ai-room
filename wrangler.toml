@@ -5,7 +5,7 @@ main = "dist/server/index.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
 
-# 배포 전에 Worker를 빌드합니다. IEUM_ORIGIN 환경 변수에 배포 주소를 넣고 실행하세요.
+# 배포 전에 Worker를 빌드합니다. IEUM_ORIGIN 환경 변수에 배포 주소를 넣고 실행하세요. 빠지면 배포가 멈춥니다.
 [build]
 command = "node scripts/build.mjs"
 

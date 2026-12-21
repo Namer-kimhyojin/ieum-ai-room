@@ -48,9 +48,9 @@ description: "Claude Code에서 내 Cloudflare 계정에 이음 AI 협업실(Wor
 
 ## 3. 배포와 주소 고정
 
-1. `npx wrangler deploy`로 첫 배포를 한다. 출력에서 `https://….workers.dev` 주소를 찾는다.
+1. `npx wrangler deploy`로 첫 배포를 한다. `배포를 멈췄습니다`가 나올 때만 `IEUM_ORIGIN=first npx wrangler deploy`로 한 번 다시 배포한다 (PowerShell은 `$env:IEUM_ORIGIN="first"`). `v1.17.0`은 `first`를 모르므로 처음부터 넣지 않는다. 출력에서 `https://….workers.dev` 주소를 찾는다.
 2. 같은 주소로 다시 빌드·배포한다: `IEUM_ORIGIN=<주소> npx wrangler deploy` (PowerShell은 `$env:IEUM_ORIGIN="<주소>"`).
-3. 주소를 사용자에게 알리고, 이후 배포에도 같은 `IEUM_ORIGIN`이 필요하다고 안내한다.
+3. 주소를 사용자에게 알리고, 이후 배포에도 같은 `IEUM_ORIGIN`을 `wrangler deploy` 명령에 넣어야 한다고 안내한다. 빠지면 `v1.17.0`은 앱 연결이 모두 끊긴다(404).
 4. 빌드가 `downloads/*.zip`, `ui/skill.zip`을 다시 만들 수 있다. 정상이다.
 5. 확인 주소 예: `<주소>/.well-known/oauth-authorization-server`의 `issuer`가 협업실 주소인지 본다.
 
