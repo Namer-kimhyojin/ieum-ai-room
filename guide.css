@@ -23,7 +23,7 @@ nav a:hover{color:var(--ink)}nav a[aria-current]{color:var(--main);font-weight:6
 
 /* 공통 */
 .page{padding:56px 0 96px}.lead{margin-bottom:40px}.lead h1{font-size:clamp(28px,4.4vw,40px)}
-.lead p{margin-top:12px;color:var(--sub);font-size:18px;max-width:36em}
+.lead p{margin-top:12px;color:var(--sub);font-size:18px;max-width:46em}
 section{margin-top:72px}section>h2{font-size:clamp(23px,3vw,28px)}section>h2+p{margin-top:8px;color:var(--sub);max-width:48em}p,dd{text-wrap:pretty}
 section>h2~:is(.path,.team,.tiles,.shot,.pick,.qa,.modes,.facts,.split,.files,.map,.ask){margin-top:24px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:24px}
@@ -64,7 +64,7 @@ code{font:500 .9em/1.6 ui-monospace,SFMono-Regular,Consolas,"D2Coding","Malgun G
 .path>li:last-child{padding-bottom:0}
 .path>li::before{content:counter(n);position:absolute;left:0;top:0;width:40px;height:40px;display:grid;place-items:center;border-radius:50%;background:var(--main);color:#fff;font-weight:600;z-index:1}
 .path>li:not(:last-child)::after{content:"";position:absolute;left:18.5px;top:40px;bottom:0;width:3px;background:var(--main)}
-.path h3{font-size:19px;padding-top:7px}.path p{color:var(--sub);margin-top:4px;max-width:38em}.path .btn,.path .copybox,.path pre{margin-top:12px}
+.path h3{font-size:19px;padding-top:7px}.path p{color:var(--sub);margin-top:4px;max-width:46em}.path .btn,.path .copybox,.path pre{margin-top:12px}
 @media(min-width:861px){.path.row{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0}.path.row>li{padding:56px 24px 0 0}.path.row>li:not(:last-child)::after{left:40px;right:0;top:18.5px;bottom:auto;width:auto;height:3px}.path.row h3{padding-top:0}.path.row p{font-size:16px}}
 
 /* 비서 소개 */
@@ -145,3 +145,11 @@ footer{border-top:1px solid var(--line);background:var(--card);padding:28px 0;co
 @media print{header,aside,footer,.copybox button,.next,.expand{display:none}.reader{display:block}.page{padding:0}}
 @media(min-width:641px){.split.side{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:40px}}
 @media(max-width:860px){.glance .map{grid-template-columns:minmax(0,1fr)}.glance .arrow{transform:rotate(90deg)}}
+/* 자세한 문서(쓰는 사람용): 짧으므로 접지 않고 제목 사이를 넓게 둔다. */
+.short article h2{margin:56px 0 16px;font-size:23px}.short article .back+h2{margin-top:32px}.short article li{margin:6px 0}
+.short .scroll{margin:16px 0 20px}.short td{min-width:92px;vertical-align:top}.short td:first-child{font-weight:500;color:var(--ink)}
+.path .copybox+p{margin-top:16px}
+.short blockquote p{margin:0}
+@media(max-width:640px){.short .wide,.short .wide tbody,.short .wide tr,.short .wide td{display:block}.short .wide thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.short .wide tr{padding:12px 14px;border-bottom:1px solid var(--line)}.short .wide tr:last-child{border-bottom:0}.short .wide td{padding:4px 0;border:0}
+.short .wide td:first-child{font-weight:600}.short .wide td+td::before{content:attr(data-label);display:block;color:var(--sub);font-size:13px}}

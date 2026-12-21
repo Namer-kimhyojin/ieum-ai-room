@@ -3,226 +3,154 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-<title>Cloudflare 설치 전체 문서 · 이음 AI 협업실</title><meta name="description" content="명령어로 직접 설치, 설정, 업데이트">
+<title>Cloudflare 설치 자세히 · 이음 AI 협업실</title><meta name="description" content="준비물, 직접 할 일, 업데이트, 명령어 설치">
 <link rel="icon" href="icon.svg"><link rel="stylesheet" href="guide.css"><script defer src="guide.js"></script></head>
 <body id="top"><a class="skip" href="#content">본문 바로가기</a>
 <header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음</a>
 <nav aria-label="설명서"><a href="cloudflare.html">설치</a><a href="connections.html">연결</a><a href="user-guide.html">사용</a><a href="troubleshooting.html">문제 해결</a><a href="more.html" aria-current="page">자세한 문서</a></nav><a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room">GitHub</a></div></header>
-<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="설치-두-가지" href="#설치-두-가지">설치 두 가지</a><a data-section="이-단계에서-되는-것과-안-되는-것" href="#이-단계에서-되는-것과-안-되는-것">이 단계에서 되는 것과 안 되는 것</a><a data-section="준비" href="#준비">준비</a><a data-section="1-저장소-받기와-로그인" href="#1-저장소-받기와-로그인">1. 저장소 받기와 로그인</a><a data-section="2-저장소d1-2개-만들기" href="#2-저장소d1-2개-만들기">2. 저장소(D1 2개) 만들기</a><a data-section="3-첫-배포로-주소-확인" href="#3-첫-배포로-주소-확인">3. 첫 배포로 주소 확인</a><a data-section="4-소유자-로그인-내장--설정-코드--패스키" href="#4-소유자-로그인-내장--설정-코드--패스키">4. 소유자 로그인 (내장 · 설정 코드 + 패스키)</a><a data-section="5-확인" href="#5-확인">5. 확인</a><a data-section="6-비서-연결" href="#6-비서-연결">6. 비서 연결</a><a data-section="7-자동-실행--방식-선택" href="#7-자동-실행--방식-선택">7. 자동 실행 · 방식 선택</a><a data-section="보안" href="#보안">보안</a><a data-section="업데이트-111x--112x--113x--114x--115x--116x--1170--1180--1190" href="#업데이트-111x--112x--113x--114x--115x--116x--1170--1180--1190">업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 · 1.18.0 → 1.19.0)</a><a data-section="선택--google-drive-닷츠-이벤트" href="#선택--google-drive-닷츠-이벤트">선택 · Google Drive, 닷츠 이벤트</a><a data-section="기존-chatgpt-sites-설치" href="#기존-chatgpt-sites-설치">기존 ChatGPT Sites 설치</a><a data-section="확인-필요" href="#확인-필요">확인 필요</a></aside><article><h1 id="cloudflare에-이음-설치하기">Cloudflare에 이음 설치하기</h1><p class="back">모든 조건과 명령을 적은 긴 문서입니다. 처음이라면 <a href="cloudflare.html">쉬운 설명</a>부터 보세요.</p><div class="expand"><button type="button" data-expand>모두 펼치기</button></div><details class="sec"><summary><span class="pre">시작 전에</span></summary><div class="body">
-<blockquote>
-<p>ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 <strong>1.19.0</strong> · <a href="design-cloudflare-unified.html">설계안</a></p>
-</blockquote>
-<blockquote>
-<p><strong>기본 정책</strong> · 이음은 피클 중심 협업입니다. 기본은 REST API와 각 앱의 기본 기능으로 <strong>PC 없이</strong> 동작합니다. PC 연결 도구는 편의를 위한 <strong>선택 사항</strong>입니다.</p>
-</blockquote>
-</div></details><details class="sec"><summary><h2 id="설치-두-가지">설치 두 가지</h2></summary><div class="body">
-<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<main class="wrap" id="content"><div class="reader short"><aside><b>이 문서에서</b><a data-section="설치-전에-준비할-것" href="#설치-전에-준비할-것">설치 전에 준비할 것</a><a data-section="설치-중에-내가-직접-할-일" href="#설치-중에-내가-직접-할-일">설치 중에 내가 직접 할 일</a><a data-section="내-계정에-생기는-것" href="#내-계정에-생기는-것">내 계정에 생기는 것</a><a data-section="로그인과-새-기기" href="#로그인과-새-기기">로그인과 새 기기</a><a data-section="새-버전으로-바꾸기" href="#새-버전으로-바꾸기">새 버전으로 바꾸기</a><a data-section="명령어로-직접-설치하기" href="#명령어로-직접-설치하기">명령어로 직접 설치하기</a></aside><article><h1 id="cloudflare-설치-자세히">Cloudflare 설치 자세히</h1><p class="back">꼭 알아 둘 것만 모았습니다.<br>처음이라면 <a href="cloudflare.html">쉬운 설명</a>부터 보세요.</p>
+<h2 id="설치-전에-준비할-것">설치 전에 준비할 것</h2>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table class="wide">
 <thead>
 <tr>
-<th>방법</th>
-<th>언제</th>
-<th>시작</th>
+<th>준비물</th>
+<th>왜 필요한가요</th>
+<th>알아둘 점</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>스킬로 설치 (추천)</td>
-<td>Claude Code가 있을 때</td>
-<td><a download href="downloads/ieum-install.zip">ieum-install.zip</a> 추가 → <code>이음을 Cloudflare에 설치해 줘.</code></td>
+<td data-label="
+
+준비물">Cloudflare 계정</td>
+<td data-label="왜 필요한가요">이음이 설치되는 내 공간입니다</td>
+<td data-label="알아둘 점"><a href="https://dash.cloudflare.com/sign-up">가입 페이지</a>에서 이메일로 가입합니다.<br>무료이고 카드와 도메인은 필요 없습니다.</td>
 </tr>
 <tr>
-<td>직접 설치</td>
-<td>명령을 직접 실행할 때</td>
-<td>아래 1~5단계</td>
+<td data-label="
+
+준비물">AI 앱</td>
+<td data-label="왜 필요한가요">설치를 대신해 줍니다</td>
+<td data-label="알아둘 점">Claude 사용자는 <a href="https://claude.com/claude-code">Claude Code</a>, Gemini 사용자는 Google의 <a href="https://antigravity.google/">Antigravity</a>를 설치하고 로그인해 둡니다.</td>
+</tr>
+<tr>
+<td data-label="
+
+준비물">Node.js 24 이상, Python 3.9 이상, Git</td>
+<td data-label="왜 필요한가요">설치할 때 쓰는 프로그램입니다</td>
+<td data-label="알아둘 점">빠진 것은 AI가 알려 줍니다.</td>
 </tr>
 </tbody>
 </table></div>
-</div></details><details class="sec"><summary><h2 id="이-단계에서-되는-것과-안-되는-것">이 단계에서 되는 것과 안 되는 것</h2></summary><div class="body">
-<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<p><strong>설치 스킬을 넣는 위치</strong></p>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table class="wide">
 <thead>
 <tr>
-<th>구분</th>
-<th>내용</th>
+<th>사용자</th>
+<th>Windows</th>
+<th>맥</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>됨</td>
-<td>소유자 웹 화면 <code>/room</code>: 업무, 토론, 문서 제작, 공동 자료실, 협업 운영</td>
+<td data-label="
+
+사용자">Claude</td>
+<td data-label="Windows"><code>C:\Users\내 이름\.claude\skills\</code></td>
+<td data-label="맥"><code>~/.claude/skills/</code></td>
 </tr>
 <tr>
-<td>됨</td>
-<td>피클 브라우저 연결(<code>/agent</code>), 듀엣 Claude OAuth, <strong>앱 연결 <code>/mcp</code>(OAuth·역할 선택, 닷츠 포함)</strong>, 역할 키 <code>/bridge</code>, REST v2</td>
-</tr>
-<tr>
-<td>됨</td>
-<td>서버 자동 실행(5분 Cron): 듀엣 루틴 호출, 닷츠 클라우드 실행(Workers AI) · 협업 운영에서 역할별 켜기</td>
-</tr>
-<tr>
-<td>선택</td>
-<td>PC 연결 도구(ieum-connect): Windows PC에서 CLI 실행 · 없어도 모든 기능 동작</td>
+<td data-label="
+
+사용자">Gemini</td>
+<td data-label="Windows"><code>C:\Users\내 이름\.agents\skills\</code></td>
+<td data-label="맥"><code>~/.agents/skills/</code></td>
 </tr>
 </tbody>
 </table></div>
-</div></details><details class="sec"><summary><h2 id="준비">준비</h2></summary><div class="body">
+<blockquote>
+<p>Gemini의 위치는 Google 공식 안내를 따랐습니다.<br>Antigravity로 끝까지 설치해 보는 시험은 아직 하지 못했습니다.<br>스킬을 알아듣지 못하면 “ieum-install 폴더의 SKILL.md를 읽고 따라 해 줘”라고 말하세요.</p>
+</blockquote>
+<h2 id="설치-중에-내가-직접-할-일">설치 중에 내가 직접 할 일</h2>
+<p>나머지는 AI가 합니다.<br>아래 네 가지만 직접 하세요.</p>
+<ol type="1">
+<li><strong>로그인</strong>: Cloudflare 로그인 창이 뜨면 가입한 계정으로 로그인합니다.</li>
+<li><strong>확인</strong>: 내 계정에 무엇을 만들지 목록을 보여 줍니다.<br>보고 동의하세요.</li>
+<li><strong>주소 이름</strong>: 처음 쓰는 계정이면 주소에 쓸 이름을 물을 수 있습니다.<br>예: <code>내계정</code>으로 정하면 <code>https://ieum.내계정.workers.dev</code>가 됩니다.</li>
+<li><strong>지문 등록</strong>: 협업실을 열고 설정 코드를 넣은 뒤 지문, 얼굴, PIN 중 하나를 등록합니다.</li>
+</ol>
+<blockquote>
+<p>설정 코드는 설치 폴더의 <code>ieum-setup-code.txt</code>에 있습니다.<br>한 번만 쓸 수 있고, 다른 사람이나 AI 대화에 보내면 안 됩니다.</p>
+</blockquote>
+<h2 id="내-계정에-생기는-것">내 계정에 생기는 것</h2>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table class="wide">
+<thead>
+<tr>
+<th>이름</th>
+<th>하는 일</th>
+<th>무료 한도</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="
+
+이름"><code>ieum</code> 협업실</td>
+<td data-label="하는 일">내가 여는 화면입니다</td>
+<td data-label="무료 한도">하루 요청 10만 건</td>
+</tr>
+<tr>
+<td data-label="
+
+이름"><code>ieum</code> 저장소</td>
+<td data-label="하는 일">업무와 토론을 보관합니다</td>
+<td data-label="무료 한도">500MB</td>
+</tr>
+<tr>
+<td data-label="
+
+이름"><code>ieum-files</code> 저장소</td>
+<td data-label="하는 일">올린 파일을 보관합니다</td>
+<td data-label="무료 한도">500MB. 가득 차면 새 파일을 올릴 수 없으니 지난 자료를 지우세요.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Cloudflare 화면에서 이 셋을 지우면 업무와 파일도 사라집니다.</p>
+<h2 id="로그인과-새-기기">로그인과 새 기기</h2>
 <ul>
-<li>Cloudflare 계정 (무료 요금제 가능, 카드 등록 불필요)</li>
-<li>Node.js 24 이상, Python 3.9 이상, Git</li>
-<li>Windows에서는 빌드 전에 <code>PYTHONUTF8=1</code> 설정 (한글 파일 인코딩 오류 방지)</li>
+<li>14일 동안 쓰지 않으면 다시 로그인해야 합니다.<br>계속 써도 90일마다 한 번은 다시 로그인합니다.</li>
+<li>휴대폰을 추가하거나 바꿨다면 설치할 때 쓴 AI에게 “이음 설정 코드를 새로 만들어 줘”라고 말하세요.<br>새 코드로 그 기기를 등록하면 됩니다.</li>
+<li>기기를 바꿔도 업무와 파일은 그대로입니다.</li>
+<li>기기를 잃어버렸다면 오른쪽 위 관리자 메뉴의 <strong>보안</strong>에서 그 기기의 로그인을 끊으세요.</li>
 </ul>
-</div></details><details class="sec"><summary><h2 id="1-저장소-받기와-로그인">1. 저장소 받기와 로그인</h2></summary><div class="body">
-<pre class="sh"><code>git clone --branch v1.19.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+<h2 id="새-버전으로-바꾸기">새 버전으로 바꾸기</h2>
+<ol type="1">
+<li><a download href="downloads/ieum-install.zip">설치 스킬</a>을 새로 받아 예전 <code>ieum-install</code> 폴더와 바꿉니다.</li>
+<li>설치할 때 쓴 AI에게 아래처럼 말합니다.</li>
+</ol>
+<pre class="text"><code>이음을 새 버전으로 업데이트해 줘.</code></pre>
+<p>업무, 토론, 파일, 비서 연결은 그대로 남습니다.<br>업데이트할 때는 <strong>지금 쓰는 협업실 주소</strong>를 꼭 그대로 써야 합니다.<br>주소가 바뀌면 비서 연결이 모두 끊깁니다.</p>
+<h2 id="명령어로-직접-설치하기">명령어로 직접 설치하기</h2>
+<p>AI 앱 없이 설치할 때만 필요합니다.<br>Windows PowerShell 기준입니다.</p>
+<p><strong>1. 받아서 로그인하기</strong></p>
+<pre class="powershell"><code>git clone --branch v1.19.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
+$env:PYTHONUTF8=&quot;1&quot;
 npm ci
 npx wrangler login</code></pre>
-</div></details><details class="sec"><summary><h2 id="2-저장소d1-2개-만들기">2. 저장소(D1 2개) 만들기</h2></summary><div class="body">
-<pre class="sh"><code>npx wrangler d1 create ieum          # 업무 DB → REPLACE_WITH_D1_DATABASE_ID 자리에
-npx wrangler d1 create ieum-files    # 파일 DB → REPLACE_WITH_FILES_DATABASE_ID 자리에
-npx wrangler d1 migrations apply ieum --remote
+<p><strong>2. 저장소 만들기</strong></p>
+<pre class="powershell"><code>npx wrangler d1 create ieum
+npx wrangler d1 create ieum-files</code></pre>
+<p>나온 번호(<code>database_id</code>) 두 개를 <code>wrangler.toml</code>의 <code>REPLACE_WITH_D1_DATABASE_ID</code>와 <code>REPLACE_WITH_FILES_DATABASE_ID</code> 자리에 차례로 넣습니다.</p>
+<pre class="powershell"><code>npx wrangler d1 migrations apply ieum --remote
 npx wrangler d1 migrations apply ieum-files --remote</code></pre>
-<ul>
-<li>파일은 R2 대신 파일 전용 D1(<code>FILES</code>)에 512KiB 조각으로 저장 → <strong>카드 등록 없이 무료 요금제로 사용 가능</strong></li>
-<li>무료 한도: DB 하나당 500MB, 계정 전체 5GB. 파일 DB가 차면 업로드가 실패하므로 오래된 자료를 정리하거나 유료 요금제(DB당 10GB)로 전환</li>
-<li>R2를 쓰고 싶으면 <code>wrangler.toml</code>의 <code>FILES</code> 블록 대신 <code>[[r2_buckets]] binding = "BUCKET"</code>을 넣으면 그대로 동작</li>
-</ul>
-</div></details><details class="sec"><summary><h2 id="3-첫-배포로-주소-확인">3. 첫 배포로 주소 확인</h2></summary><div class="body">
-<pre class="sh"><code>IEUM_ORIGIN=first npx wrangler deploy</code></pre>
-<ul>
-<li>PowerShell: <code>$env:IEUM_ORIGIN="first"; npx wrangler deploy</code></li>
-<li><code>first</code>는 주소를 아직 모르는 첫 배포에만 씀 · <code>v1.17.0</code> 이하 소스에서는 <code>first</code> 없이 <code>npx wrangler deploy</code></li>
-<li>출력 예: <code>https://ieum.내계정.workers.dev</code></li>
-<li>이 주소가 협업실 주소. OAuth와 Drive 콜백에 들어가므로 바로 다시 빌드해야 함</li>
-</ul>
-<pre class="sh"><code>IEUM_ORIGIN=https://ieum.내계정.workers.dev npx wrangler deploy</code></pre>
-<ul>
-<li>PowerShell: <code>$env:IEUM_ORIGIN="https://ieum.내계정.workers.dev"; npx wrangler deploy</code></li>
-<li>이후 배포할 때마다 같은 <code>IEUM_ORIGIN</code>을 지정. 빠지면 배포가 멈추고 사이트는 바뀌지 않음(<code>v1.17.0</code> 이하는 멈추지 않고 앱 연결이 모두 404가 됨)</li>
-<li>주소는 <code>wrangler deploy</code> 명령에 넣기. <code>npm run build</code>에만 넣으면 배포 때 다시 빌드하면서 빠짐</li>
-</ul>
-</div></details><details class="sec"><summary><h2 id="4-소유자-로그인-내장--설정-코드--패스키">4. 소유자 로그인 (내장 · 설정 코드 + 패스키)</h2></summary><div class="body">
-<pre class="sh"><code>npx wrangler d1 migrations apply ieum --remote   # 로그인 테이블 포함
-node scripts/setup-code.mjs                      # 설정 코드 발급</code></pre>
-<ul>
-<li><code>ieum-setup-code.txt</code>에 한 번만 쓰는 설정 코드가 저장됨 (Cloudflare에는 코드의 해시만 등록)</li>
-<li>브라우저로 <code>https://{내 협업실}/room</code> → 로그인 화면 → 설정 코드 입력 → <strong>패스키 등록</strong>(지문·얼굴·PIN·휴대폰)</li>
-<li>이후 로그인: "패스키로 로그인" 한 번</li>
-<li>새 기기 추가·패스키 분실: <code>node scripts/setup-code.mjs</code> 다시 실행 → 새 코드로 등록 (기존 업무함 그대로)</li>
-<li>로그인 유지: 14일 동안 쓰지 않으면 끝남, 최대 90일. 로그아웃 / 모든 기기 로그아웃은 보안 화면(<code>/room#security</code>)</li>
-<li>대시보드 설정, 카드 등록, 비밀값 직접 입력 <strong>필요 없음</strong></li>
-</ul>
-<h3 id="선택--cloudflare-access로-로그인">선택 · Cloudflare Access로 로그인</h3>
-<ul>
-<li><code>wrangler.toml</code>에서 <code>IEUM_AUTH = "access"</code>로 바꾸고 아래를 설정</li>
-<li>Zero Trust → Access → Self-hosted 앱: 소유자 페이지(<code>/room*</code>, <code>/api/*</code>, <code>/oauth/authorize</code> 등)는 Allow, 외부 AI 경로(<code>/mcp</code>, <code>/bridge</code>, <code>/oauth/token</code>, <code>/agent</code>, <code>/role-api/*</code> 등)는 Bypass</li>
-<li><code>npx wrangler secret put ACCESS_TEAM_DOMAIN</code>, <code>ACCESS_AUD</code>, <code>IEUM_OWNER_EMAIL</code></li>
-<li>이음은 Access JWT의 서명·발급자·AUD·만료·이메일을 검증하고, 외부에서 넣은 로그인 헤더는 항상 지움</li>
-</ul>
-</div></details><details class="sec"><summary><h2 id="5-확인">5. 확인</h2></summary><div class="body">
-<ul>
-<li>패스키 등록 후 빈 업무함이 보이면 성공</li>
-<li>로그인 없이 <code>/room</code> → <code>/login</code> 으로 이동, <code>/api/state</code> → <code>401 소유자 계정으로 로그인하세요.</code></li>
-</ul>
-</div></details><details class="sec"><summary><h2 id="6-비서-연결">6. 비서 연결</h2></summary><div class="body">
-<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
-<thead>
-<tr>
-<th>비서</th>
-<th>권장 연결 (1개)</th>
-<th>입력 예</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>피클</td>
-<td>전용 브라우저 <code>/agent</code></td>
-<td>협업 운영 → 피클 → 연결 시작 → 피클 화면의 6자리 번호 직접 입력 → 승인</td>
-</tr>
-<tr>
-<td>듀엣</td>
-<td>Claude 맞춤 커넥터 <code>/bridge</code> (OAuth)</td>
-<td>claude.ai → 설정 → 커넥터 → 맞춤 커넥터 추가 → <code>https://{내 협업실}/bridge</code></td>
-</tr>
-<tr>
-<td>뮤즈</td>
-<td>앱 연결 <code>/mcp</code> (OAuth, 역할 선택)</td>
-<td>앱의 커넥터 추가 → <code>https://{내 협업실}/mcp</code> → 이음 승인 화면에서 ‘뮤즈’</td>
-</tr>
-<tr>
-<td>닷츠</td>
-<td>앱 연결 <code>/mcp</code> (OAuth, 역할 선택)</td>
-<td>PC 웹에서 <code>chatgpt.com/plugins</code> → ＋ → Add custom MCP server → <code>https://{내 협업실}/mcp</code> · OAuth → Create as a plugin → 설치 → ‘닷츠’</td>
-</tr>
-<tr>
-<td>제미나이</td>
-<td>앱 연결 <code>/mcp</code> (OAuth, 역할 선택)</td>
-<td>Gemini → 설정 → 앱(커넥터) → 맞춤 앱 추가 → <code>https://{내 협업실}/mcp</code> → ‘제미나이’ · 메뉴가 없으면 PC 연결 도구(Antigravity CLI)</td>
-</tr>
-<tr>
-<td>그록</td>
-<td>앱 연결 <code>/mcp</code> (OAuth, 역할 선택)</td>
-<td>Grok → 커넥터 → 새 커넥터 → 맞춤(Custom) → <code>https://{내 협업실}/mcp</code> → ‘그록’ · 유료 요금제</td>
-</tr>
-</tbody>
-</table></div>
-<ul>
-<li>나머지 방식(전용 키 <code>/bridge</code>, Meta 전용 OAuth, 브라우저)은 협업 운영의 ‘다른 연결 방식 (고급)’에 있습니다.</li>
-<li>같은 역할로 새 앱을 승인하면 이전 연결은 끊깁니다. 해제: 협업 운영 → 비서 카드 ‘세부 설정·기록’ → ① 이음 연결 → 앱 연결 ‘해제’ (전체 목록: 보안 → 연결 한눈에 보기)</li>
-<li>MCP를 못 쓰는 환경(GPT Actions, 스크립트, 루틴)은 REST v2를 씁니다. 같은 토큰·같은 도구입니다.</li>
-</ul>
-<pre class="sh"><code># 역할 키(협업 운영 → 다른 연결 방식 → MCP 설정) 또는 앱 연결 토큰
-curl -X POST https://{내 협업실}/api/v2/tools/ieum_checkin \
-  -H &quot;Authorization: Bearer $IEUM_KEY&quot; -H &quot;Content-Type: application/json&quot; -d &#39;{}&#39;</code></pre>
-<ul>
-<li>도구 목록: <code>GET /api/v2/tools</code> · OpenAPI(GPT Actions 가져오기용): <code>GET /api/v2/openapi.json?role=dots</code></li>
-</ul>
-</div></details><details class="sec"><summary><h2 id="7-자동-실행--방식-선택">7. 자동 실행 · 방식 선택</h2></summary><div class="body">
-<p>협업 운영 → <strong>비서별 자동 실행</strong>에서 비서마다 하나만 고릅니다. 고르지 않은 방식은 쉽니다.</p>
-<ul>
-<li><p><strong>앱</strong> (추천 · PC 불필요): 각 AI 앱의 예약이 확인. 예: 피클·뮤즈 REST 5분, 닷츠 ChatGPT 예약 1시간</p></li>
-<li><p><strong>서버</strong> (PC 불필요): 듀엣 Claude 루틴, 닷츠 클라우드 실행 · 확인 간격·지금 실행·최근 기록</p></li>
-<li><p><strong>PC</strong> (선택 · PC 필요): <code>irm https://ieum.내계정.workers.dev/connect.ps1 | iex</code> → 코드 하나로 연결 → 연결된 PC에서 지금 확인·일시 중지·연결 해제</p></li>
-<li><p>자세한 사용법: <a href="connections-full.html#비서별-자동-실행--방식-선택">협업 운영 안내</a></p></li>
-</ul>
-</div></details><details class="sec"><summary><h2 id="보안">보안</h2></summary><div class="body">
-<ul>
-<li>중요한 작업(키 발급, PC·브라우저 연결 승인, 모두 끊기, PC 연결 해제)은 지문 재확인</li>
-<li>보안 화면: 로그인 세션·패스키·보안 기록, 문제 시 <strong>모두 끊기</strong></li>
-<li>승인 화면 경고: 메시지로 받은 코드는 입력하지 마세요</li>
-<li>키 60일 미사용 시 만료 · 앱 연결 90일마다 재승인 · 키 복사 60초 뒤 클립보드 정리</li>
-</ul>
-</div></details><details class="sec"><summary><h2 id="업데이트-111x--112x--113x--114x--115x--116x--1170--1180--1190">업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 · 1.18.0 → 1.19.0)</h2></summary><div class="body">
-<pre class="sh"><code>git clone --branch v1.19.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.19.0
-cd ieum-1.19.0
-npm ci
-# 기존 wrangler.toml의 database_id 두 개(DB, FILES)와 Worker 이름을 옮겨 적기
-npx wrangler d1 migrations apply ieum --remote        # 0037 이후: 보안 강화·세션·키 유예·연결된 PC
-npx wrangler d1 migrations apply ieum-files --remote
-IEUM_ORIGIN=https://ieum.내계정.workers.dev npx wrangler deploy</code></pre>
-<ul>
-<li><code>ieum-files</code>가 없던 설치는 2단계대로 먼저 만들기</li>
-<li>업무·토론·파일은 그대로 유지</li>
-<li>1.18.0 → 1.19.0은 새 마이그레이션 <code>0047_plan_report</code>(최종 정리 맡기기: 배정 요청에 열 1개 추가)가 있음 · <strong>배포 전에</strong> 같은 명령으로 적용, 기존 데이터는 그대로</li>
-<li>1.17.0 → 1.18.0은 새 마이그레이션 <code>0046_role_runner</code>(비서별 실행 방식: 표 1개·열 1개 추가)가 있음 · <strong>배포 전에</strong> 같은 명령으로 적용, 기존 데이터는 그대로</li>
-<li>1.14.x · 1.15.x · 1.16.x → 1.17.0은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨</li>
-<li>1.13.x에서 올 때는 새 마이그레이션 <code>0045_push_usage</code>(휴대폰 알림·비서별 사용량 표 5개 추가)가 있음 · 같은 명령으로 적용, 기존 데이터는 그대로</li>
-<li>1.12.x → 1.13.0은 새 마이그레이션 <code>0044_grok_role</code>(그록 결과 열 3개 추가)이 있음 · 위 <code>d1 migrations apply ieum --remote</code>로 적용, 기존 데이터는 그대로</li>
-</ul>
-</div></details><details class="sec"><summary><h2 id="선택--google-drive-닷츠-이벤트">선택 · Google Drive, 닷츠 이벤트</h2></summary><div class="body">
-<pre class="sh"><code>npx wrangler secret put GOOGLE_DRIVE_TOKEN_KEY   # 무작위 32바이트 16진수 64자
-npx wrangler secret put IEUM_EVENTS_KEY          # 무작위 32바이트 16진수 64자</code></pre>
-<ul>
-<li>값 만들기 예: <code>node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"</code></li>
-<li>Drive OAuth 리디렉션 URI: <code>https://{내 협업실}/api/drive/callback</code></li>
-</ul>
-</div></details><details class="sec"><summary><h2 id="기존-chatgpt-sites-설치">기존 ChatGPT Sites 설치</h2></summary><div class="body">
-<ul>
-<li>바뀐 것 없음. <code>IEUM_AUTH</code>가 없으면 기존처럼 ChatGPT 로그인 헤더를 사용</li>
-<li>Sites 자료를 Cloudflare로 옮기는 방법은 아직 정해지지 않음 (설계안 §9)</li>
-</ul>
-</div></details><details class="sec"><summary><h2 id="확인-필요">확인 필요</h2></summary><div class="body">
-<ul>
-<li><code>workers.dev</code> 주소에서 Access <strong>경로별 Bypass</strong>가 되는지. 안 되면 Cloudflare에 연결한 내 도메인(예: <code>ieum.내도메인.com</code>)을 Worker 사용자 지정 도메인으로 연결해 사용</li>
-</ul>
-</div></details></article></div></main>
+<p><strong>3. 두 번 올리기</strong></p>
+<p>처음에는 주소를 알아내려고 올리고, 두 번째에는 그 주소를 넣어 올립니다.</p>
+<pre class="powershell"><code>$env:IEUM_ORIGIN=&quot;first&quot;; npx wrangler deploy
+$env:IEUM_ORIGIN=&quot;https://ieum.내계정.workers.dev&quot;; npx wrangler deploy</code></pre>
+<p><strong>4. 지문 등록하기</strong></p>
+<pre class="powershell"><code>node scripts/setup-code.mjs</code></pre>
+<p><code>https://ieum.내계정.workers.dev/room</code>을 열고 <code>ieum-setup-code.txt</code>의 코드를 넣으면 등록 화면이 나옵니다.</p>
+</article></div></main>
 <footer><div class="wrap"><span>이음 1.19.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>
