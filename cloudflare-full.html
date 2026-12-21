@@ -77,7 +77,7 @@
 <li><strong>로그인</strong>: Cloudflare 로그인 창이 뜨면 가입한 계정으로 로그인합니다.</li>
 <li><strong>확인</strong>: 내 계정에 무엇을 만들지 목록을 보여 줍니다.<br>보고 동의하세요.</li>
 <li><strong>주소 이름</strong>: 처음 쓰는 계정이면 주소에 쓸 이름을 물을 수 있습니다.<br>예: <code>내계정</code>으로 정하면 <code>https://ieum.내계정.workers.dev</code>가 됩니다.</li>
-<li><strong>지문 등록</strong>: 협업실을 열고 설정 코드를 넣은 뒤 지문, 얼굴, PIN 중 하나를 등록합니다.</li>
+<li><strong>지문 등록</strong>: 협업실을 열고 설정 코드를 넣은 뒤 지문, 얼굴, PIN 중 하나를 등록합니다.<br>PC에 셋 다 없으면 <strong>휴대폰 QR로 등록</strong>을 누르고 휴대폰 카메라로 QR을 찍으세요.</li>
 </ol>
 <p>지문 등록까지 끝나면 AI가 “지금 쓰는 이 앱에 이음을 연결할까요?”라고 묻습니다.<br>좋다고 하면 주소를 직접 추가하고 승인 화면을 엽니다.<br>역할을 고르고 <strong>연결 승인</strong>만 누르세요.</p>
 <blockquote>
@@ -121,6 +121,8 @@
 <ul>
 <li>14일 동안 쓰지 않으면 다시 로그인해야 합니다.<br>계속 써도 90일마다 한 번은 다시 로그인합니다.</li>
 <li>휴대폰을 추가하거나 바꿨다면 설치할 때 쓴 AI에게 “이음 설정 코드를 새로 만들어 줘”라고 말하세요.<br>새 코드로 그 기기를 등록하면 됩니다.</li>
+<li>지문이나 PIN이 없는 PC에서는 <strong>휴대폰 QR로 로그인</strong>을 누르세요.<br>휴대폰에 이음 패스키가 있어야 하고, PC와 휴대폰 모두 블루투스와 인터넷이 켜져 있어야 합니다.</li>
+<li>휴대폰에서 바로 쓸 때는 QR이 필요 없습니다.<br>PC에서 <strong>휴대폰 QR로 등록</strong>을 한 번 해 두면, 휴대폰으로 주소를 열고 지문이나 얼굴로 바로 로그인합니다.<br>자주 쓰면 브라우저 메뉴에서 <strong>홈 화면에 추가</strong>하세요.</li>
 <li>기기를 바꿔도 업무와 파일은 그대로입니다.</li>
 <li>기기를 잃어버렸다면 오른쪽 위 관리자 메뉴의 <strong>보안</strong>에서 그 기기의 로그인을 끊으세요.</li>
 </ul>
@@ -157,7 +159,7 @@
 <h2 id="명령어로-직접-설치하기">명령어로 직접 설치하기</h2>
 <p>AI 앱 없이 설치할 때만 필요합니다.<br>Windows PowerShell 기준입니다.</p>
 <p><strong>1. 받아서 로그인하기</strong></p>
-<pre class="powershell"><code>git clone --branch v1.22.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+<pre class="powershell"><code>git clone --branch v1.23.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 $env:PYTHONUTF8=&quot;1&quot;
 npm ci
@@ -176,5 +178,5 @@ $env:IEUM_ORIGIN=&quot;https://ieum.내계정.workers.dev&quot;; npx wrangler de
 <pre class="powershell"><code>node scripts/setup-code.mjs</code></pre>
 <p><code>https://ieum.내계정.workers.dev/room</code>을 열고 <code>ieum-setup-code.txt</code>의 코드를 넣으면 등록 화면이 나옵니다.</p>
 </article></div></main>
-<footer><div class="wrap"><span>이음 1.22.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.23.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>
