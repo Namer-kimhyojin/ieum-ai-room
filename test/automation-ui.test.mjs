@@ -834,6 +834,8 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
     assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?ieum-install-cf[\s\S]*?v1\.18\.0[\s\S]*?ChatGPT Sites에 설치[\s\S]*?ieum-install/);
+    // 두 설치의 기능 차이를 Sites 카드에서 바로 알린다.
+    assert.match(html, /id="install-sites"[\s\S]*?서버 자동 실행 없음 · 비공개 사이트는 다른 AI 연결이 막힐 수 있음/);
     assert.match(html, /패스키/);
     // 비서별 자동 실행: 하나만 고르기 · 앱 → 서버 → PC(선택).
     const schedule = html.slice(html.indexOf('id="schedule"'));
