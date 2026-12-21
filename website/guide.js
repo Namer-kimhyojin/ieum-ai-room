@@ -28,19 +28,6 @@ for (const pre of document.querySelectorAll('pre')) {
     timer = setTimeout(() => { button.textContent = '복사'; }, 2400);
   });
 }
-const menu = document.querySelector('.menu');
-const nav = document.querySelector('#nav');
-menu.addEventListener('click', () => {
-  const open = menu.getAttribute('aria-expanded') !== 'true';
-  menu.setAttribute('aria-expanded',String(open));
-  nav.classList.toggle('open', open);
-});
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && nav.classList.contains('open')) {
-    menu.click();
-    menu.focus();
-  }
-});
 const sections = [...document.querySelectorAll('article h2')];
 const links = [...document.querySelectorAll('aside a')];
 if (sections.length) {
@@ -59,6 +46,12 @@ function reveal(id) {
   return el;
 }
 function fromHash() {
+  // 예전 주소의 #위치가 쉬운 쪽에 없으면 전체 문서의 같은 자리로 보낸다.
+  const full = document.body.dataset.full;
+  if (full && location.hash.length > 1 && !document.getElementById(decodeURIComponent(location.hash.slice(1)))) {
+    location.replace(full + location.hash);
+    return;
+  }
   if (location.hash.length > 1) reveal(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
 }
 addEventListener('hashchange', fromHash);

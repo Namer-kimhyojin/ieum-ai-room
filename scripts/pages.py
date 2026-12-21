@@ -3,6 +3,7 @@ from pathlib import Path
 from html import escape
 from html.parser import HTMLParser
 from urllib.parse import unquote
+import json
 import re
 import subprocess
 import zipfile
@@ -13,11 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 WWW = ROOT / 'website'
 OUT = ROOT / 'dist/pages'
 DOCS = {
-    'cloudflare': ('Cloudflare 설치', '내 Cloudflare 무료 계정에 협업실을 설치하세요. 추천 방식입니다.'),
-    'installation': ('ChatGPT Sites 설치', '내 ChatGPT 계정에 협업실과 파일 저장소를 설치하세요.'),
-    'connections': ('AI별 연결', '앱별로 연결을 승인하고 설정 문구를 복사하세요.'),
-    'user-guide': ('첫 업무 실습', '강연 안내문의 오류를 찾고 최종 보고까지 따라가 보세요.'),
-    'troubleshooting': ('문제 해결', '로그인, 권한 승인, 업무 지연과 예약을 점검하세요.'),
+    'cloudflare': ('Cloudflare 설치', '명령어로 직접 설치, 설정, 업데이트'),
+    'installation': ('ChatGPT Sites 설치', '되는 계정과 확인 항목'),
+    'connections': ('AI별 연결', '연결 방식, 권한, 자동 실행의 모든 조건'),
+    'user-guide': ('첫 업무 실습', '강연 안내문으로 처음부터 끝까지 따라 하기'),
+    'troubleshooting': ('문제 해결', '오류별 원인과 확인 방법'),
     'architecture': ('아키텍처', '자료별 권한과 버전 관리, 담당자 사이의 업무 흐름을 살펴보세요.'),
     'development': ('개발과 운영', '빌드, 테스트, 패키지 생성과 배포 절차를 확인하세요.'),
     'design-cloudflare-unified': ('설계안', 'Cloudflare 통합 구조와 보안 설계 초안을 살펴보세요.'),
@@ -27,8 +28,22 @@ DOCS = {
 # 문서에 쓸 수 있는 Workers 주소는 예시뿐이다. 실제 개인 주소가 들어가면 생성을 멈춘다.
 EXAMPLE_HOSTS = {'ieum.내계정.workers.dev', 'ieum.example.workers.dev'}
 REPO = 'https://github.com/Namer-kimhyojin/ieum-ai-room'
-files = {n:(WWW/n).read_bytes() for n in ('flow.svg','icon.svg','guide.css','guide.js')}
-assert {f.stem for f in (WWW/'summary').glob('*.html')} == set(DOCS), '문서마다 website/summary/{문서}.html 요약이 필요합니다'
+# 쉬운 쪽(website/pages)이 있는 문서는 전체 문서를 {문서}-full.html로 낸다. 나머지는 만드는 사람용이라 이름을 그대로 쓴다.
+EASY = {
+    'index': ('이음', 'AI 여섯이 나눠 일하고 한 장으로 보고하는 나만의 협업실, 이음을 소개합니다.'),
+    'cloudflare': ('설치하기', 'Claude Code에 한 줄만 말해 내 Cloudflare 무료 계정에 이음을 설치하는 방법입니다.'),
+    'installation': ('ChatGPT에 설치하기', 'ChatGPT만 쓸 때 이음을 설치하는 방법입니다.'),
+    'connections': ('비서 연결하기', '피클, Claude, ChatGPT, Gemini, Grok, Meta AI를 이음에 연결하는 방법입니다.'),
+    'user-guide': ('사용하기', '업무 맡기기, 토론, 문서 만들기, 자료 공유를 그림으로 설명합니다.'),
+    'troubleshooting': ('문제 해결', '비서가 답하지 않거나 로그인이 안 될 때 증상으로 찾아보세요.'),
+    'more': ('자세한 문서', '정확한 조건과 명령이 필요할 때 보는 전체 문서 목록입니다.'),
+}
+NAV = {'cloudflare':'설치', 'connections':'연결', 'user-guide':'사용', 'troubleshooting':'문제 해결', 'more':'자세한 문서'}
+FULL = {k for k in EASY if k in DOCS}
+files = {n:(WWW/n).read_bytes() for n in ('icon.svg','guide.css','guide.js')}
+files |= {'img/'+f.name: f.read_bytes() for f in (WWW/'img').glob('*.webp')}
+assert {f.stem for f in (WWW/'pages').glob('*.html')} == set(EASY), 'website/pages의 쪽과 EASY 목록이 다릅니다'
+assert {f.stem for f in (WWW/'summary').glob('*.html')} == set(DOCS)-FULL, '만드는 사람용 문서마다 website/summary/{문서}.html 요약이 필요합니다'
 files['.nojekyll'] = b''
 files['downloads/ieum-install.zip'] = (ROOT/'downloads/ieum-install.zip').read_bytes()
 # 예전 Cloudflare 전용 주소로 받아도 같은 파일이 내려간다.
@@ -50,8 +65,8 @@ for role in ('pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'):
         assert body == (ROOT / 'skills' / entry).read_bytes(), path
         assert not re.search(rb'https?://|appgprj_', body, re.I), path
 
-def page(key, title, desc, body):
-    links = ''.join('<a href="'+k+'.html"'+(' aria-current="page"' if k==key else '')+'>'+v[0]+'</a>' for k,v in DOCS.items())
+def page(key, title, desc, body, nav=None, full=''):
+    links = ''.join(f'<a href="{k}.html"'+(' aria-current="page"' if k==nav else '')+f'>{name}</a>' for k,name in NAV.items())
     files[key+'.html'] = f'''<!doctype html>
 <html lang="ko"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -59,17 +74,42 @@ def page(key, title, desc, body):
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <title>{escape(title)} · 이음 AI 협업실</title><meta name="description" content="{escape(desc)}">
 <link rel="icon" href="icon.svg"><link rel="stylesheet" href="guide.css"><script defer src="guide.js"></script></head>
-<body id="top"><a class="skip" href="#content">본문 바로가기</a>
-<header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음 <span>AI 협업실</span></a>
-<button class="menu" aria-controls="nav" aria-expanded="false">메뉴</button><nav id="nav" aria-label="설명서">{links}</nav>
-<a class="repo" href="{REPO}" aria-label="GitHub 저장소">GitHub</a></div></header>
+<body id="top"{f' data-full="{full}"' if full else ''}><a class="skip" href="#content">본문 바로가기</a>
+<header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음</a>
+<nav aria-label="설명서">{links}</nav><a class="repo" href="{REPO}">GitHub</a></div></header>
 <main class="wrap" id="content">{body}</main>
-<footer><div class="wrap"><b>이음 · AI 협업실</b><span>GitHub Pages에서 제공하는 공개 설명서입니다.</span><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 {VERSION} 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>
 '''.encode()
 
-cards = ''.join(f'<a href="{k}.html"><h3>{title}</h3><p>{desc}</p></a>' for k,(title,desc) in DOCS.items())
-page('index','사용 설명서','개인 협업실 설치부터 AI 연결, 공동 자료실의 파일 공유와 Google Drive 연동까지 안내합니다.',(WWW/'home.html').read_text().replace('{{cards}}',cards))
+# 비서 그림은 협업실 화면(ui/app.js)의 것을 그대로 가져와 화면과 설명서가 어긋나지 않게 한다.
+VERSION = json.loads((ROOT/'package.json').read_text())['version']
+ICONS = dict(re.findall(r"^  (pickle|duet|muse|dots|gemini|grok|owner):\s*'(<[^']+)'", (ROOT/'ui/app.js').read_text(), re.M))
+assert len(ICONS)==7, ICONS.keys()
+def avatar(m):
+    return f'<span class="av {m[1]}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{ICONS[m[1]]}</svg></span>'
+def shot(m):
+    """실제 화면 사진. 휴대폰에서는 휴대폰 화면(-m)을 보여 준다."""
+    name, alt, caption = m[1].split('|')
+    size = {}
+    for tag, scale in (('',1.6),('-m',2)):
+        data = files[f'img/{name}{tag}.webp']
+        assert data[12:16]==b'VP8 ', name
+        w, h = (int.from_bytes(data[i:i+2],'little') & 0x3fff for i in (26,28))
+        size[tag] = f'width="{round(w/scale)}" height="{round(h/scale)}"'
+    return (f'<figure class="shot"><picture><source media="(max-width:640px)" srcset="img/{name}-m.webp" {size["-m"]}>'
+            f'<img src="img/{name}.webp" {size[""]} alt="{escape(alt)}" loading="lazy"></picture><figcaption>{escape(caption)}</figcaption></figure>')
+def doclist(m):
+    keys = [k for k in DOCS if (k in FULL)==(m[1]=='user')]
+    return '<ul class="list">'+''.join(f'<li><a href="{k}{"-full" if k in FULL else ""}.html"><b>{DOCS[k][0]}</b><span>{DOCS[k][1]}</span></a></li>' for k in keys)+'</ul>'
+for key,(title,desc) in EASY.items():
+    body = (WWW/'pages'/f'{key}.html').read_text()
+    body = re.sub(r'\{\{role:(\w+)\}\}', avatar, body)
+    body = re.sub(r'\{\{shot:([^}]+)\}\}', shot, body)
+    body = re.sub(r'\{\{list:(\w+)\}\}', doclist, body).replace('{{v}}', VERSION)
+    assert '{{' not in body, key
+    page(key, title, desc, body if key=='index' else f'<div class="page">{body}</div>',
+         'cloudflare' if key=='installation' else key, f'{key}-full.html' if key in FULL else '')
 assert {f.stem for f in (ROOT/'docs').glob('*.md')} == set(DOCS)
 for key,(title,desc) in DOCS.items():
     src = (ROOT/'docs'/f'{key}.md').read_text()
@@ -78,7 +118,7 @@ for key,(title,desc) in DOCS.items():
         assert not host.endswith('workers.dev') or host in EXAMPLE_HOSTS, (key, host)
     html = subprocess.run(['pandoc','-f','gfm-raw_html','-t','html5','--no-highlight','--wrap=none'],
                           text=True,input=src,check=True,capture_output=True).stdout
-    html = re.sub(r'href="([\w-]+)\.md(#[^"]*)?"', r'href="\1.html\2"', html)
+    html = re.sub(r'href="([\w-]+)\.md(#[^"]*)?"', lambda m: f'href="{m[1]}{"-full" if m[1] in FULL else ""}.html{m[2] or ""}"', html)
     html = html.replace('href="../README.md"', 'href="index.html"').replace('href="../downloads/', 'download href="downloads/')
     html = html.replace('<table>', '<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>').replace('</table>', '</table></div>')
     html = re.sub(r'<colgroup>.*?</colgroup>', '', html, flags=re.S)
@@ -86,19 +126,21 @@ for key,(title,desc) in DOCS.items():
         html = re.sub('<pre[^>]*>', '<pre class="diagram">',html,count=1)
     toc = ''.join(f'<a data-section="{i}" href="#{i}">{name}</a>' for i,name in re.findall(r'<h2 id="([^"]+)">(.+?)</h2>', html))
     assert toc and html.startswith('<h1'), key
-    # 읽기 쉽게: 제목 아래 '한눈에 보기'(website/summary/{문서}.html: 요약과 그림)를 두고, 본문은 큰 제목(h2)별로 접는다.
-    # 주소의 #위치나 목차를 누르면 해당 칸이 자동으로 펼쳐진다(guide.js). 인쇄할 때는 모두 펼친다.
+    # 본문은 큰 제목(h2)별로 접는다. 주소의 #위치나 목차를 누르면 해당 칸이 자동으로 펼쳐진다(guide.js). 인쇄할 때는 모두 펼친다.
     h1, rest = re.match(r'(<h1[^>]*>.*?</h1>)(.*)', html, re.S).groups()
     pre, *secs = re.split(r'(?=<h2 id=")', rest)
-    glance = (WWW/'summary'/f'{key}.html').read_text()
-    html = h1 + f'<section class="glance" aria-label="한눈에 보기"><h2>한눈에 보기</h2>{glance}</section>'
+    if key in FULL:
+        html = h1 + f'<p class="back">모든 조건과 명령을 적은 긴 문서입니다. 처음이라면 <a href="{key}.html">쉬운 설명</a>부터 보세요.</p>'
+    else:
+        glance = (WWW/'summary'/f'{key}.html').read_text()
+        html = h1 + f'<section class="glance" aria-label="한눈에 보기"><h2>한눈에 보기</h2>{glance}</section>'
     html += '<div class="expand"><button type="button" data-expand>모두 펼치기</button></div>'
     if pre.strip():
         html += f'<details class="sec"><summary><span class="pre">시작 전에</span></summary><div class="body">{pre}</div></details>'
     for sec in secs:
         head, body = re.match(r'(<h2 id="[^"]+">.*?</h2>)(.*)', sec, re.S).groups()
         html += f'<details class="sec"><summary>{head}</summary><div class="body">{body}</div></details>'
-    page(key,title,desc,f'<div class="reader"><aside><b>이 문서에서</b>{toc}</aside><article>{html}</article></div>')
+    page(key+'-full' if key in FULL else key, title+' 전체 문서' if key in FULL else title, desc, f'<div class="reader"><aside><b>이 문서에서</b>{toc}</aside><article>{html}</article></div>', 'more')
 
 class LinkCheck(HTMLParser):
     def __init__(self):
@@ -113,6 +155,8 @@ class LinkCheck(HTMLParser):
         for k in ('src','href'):
             if k in obj:
                 self.links.append(obj[k])
+        if 'srcset' in obj:
+            self.links.append(obj['srcset'])
 
 pages = {}
 for k,v in files.items():

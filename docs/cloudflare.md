@@ -1,4 +1,4 @@
-# Cloudflare에 이음 설치하기 (P0 · 시험 단계)
+# Cloudflare에 이음 설치하기
 
 > ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.19.0** · [설계안](design-cloudflare-unified.md)
 
@@ -101,7 +101,7 @@ node scripts/setup-code.mjs                      # 설정 코드 발급
 | 듀엣 | Claude 맞춤 커넥터 `/bridge` (OAuth) | claude.ai → 설정 → 커넥터 → 맞춤 커넥터 추가 → `https://{내 협업실}/bridge` |
 | 뮤즈 | 앱 연결 `/mcp` (OAuth, 역할 선택) | 앱의 커넥터 추가 → `https://{내 협업실}/mcp` → 이음 승인 화면에서 ‘뮤즈’ |
 | 닷츠 | 앱 연결 `/mcp` (OAuth, 역할 선택) | PC 웹에서 `chatgpt.com/plugins` → ＋ → Add custom MCP server → `https://{내 협업실}/mcp` · OAuth → Create as a plugin → 설치 → ‘닷츠’ |
-| 제미나이 | 앱 연결 `/mcp` (OAuth, 역할 선택) | Gemini → 설정 → 앱(커넥터) → 맞춤 앱 추가 → `https://{내 협업실}/mcp` → ‘제미나이’ · 메뉴가 없으면 Gemini CLI |
+| 제미나이 | 앱 연결 `/mcp` (OAuth, 역할 선택) | Gemini → 설정 → 앱(커넥터) → 맞춤 앱 추가 → `https://{내 협업실}/mcp` → ‘제미나이’ · 메뉴가 없으면 PC 연결 도구(Antigravity CLI) |
 | 그록 | 앱 연결 `/mcp` (OAuth, 역할 선택) | Grok → 커넥터 → 새 커넥터 → 맞춤(Custom) → `https://{내 협업실}/mcp` → ‘그록’ · 유료 요금제 |
 
 - 나머지 방식(전용 키 `/bridge`, Meta 전용 OAuth, 브라우저)은 협업 운영의 ‘다른 연결 방식 (고급)’에 있습니다.

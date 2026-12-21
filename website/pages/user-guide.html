@@ -1,0 +1,68 @@
+<div class="lead"><h1>사용하기</h1><p>가장 많이 쓰는 네 가지입니다. 처음이라면 업무 한 건부터 맡겨 보세요.</p></div>
+<div class="tiles">
+ <a href="#task"><b>업무 맡기기</b>나눠 하고 보고받기</a><a href="#debate"><b>토론시키기</b>의견을 듣고 결정하기</a>
+ <a href="#compose"><b>문서 만들기</b>한 번 적고 여섯 파일 받기</a><a href="#files"><b>자료와 댓글</b>함께 보고 물어보기</a>
+</div>
+
+<section id="task">
+ <h2>업무 맡기기</h2>
+ <p><b>업무함 → 새 업무</b>를 누르고 아래 네 곳만 보면 됩니다.</p>
+ {{shot:new|새 업무 화면. 1 제목, 2 공유 원문, 3 요청 사항, 4 피클에게 맡기기 버튼|나머지 항목은 피클이 알아서 정하므로 그대로 둬도 됩니다}}
+ <ol class="legend"><li><b>제목</b>무엇을 만들지</li><li><b>공유 원문</b>날짜, 장소처럼 꼭 맞아야 할 사실</li><li><b>요청 사항</b>특별히 바라는 점. 비워도 됩니다</li><li><b>피클에게 맡기기</b>누르면 시작합니다</li></ol>
+</section>
+
+<section id="result">
+ <h2>결과 받기</h2>
+ <p>담당이 모두 제출하면 피클이 모아서 보고합니다. 보고를 읽고 단추 하나만 누르세요.</p>
+ <div class="split">
+  {{shot:results|담당별 결과 화면. 듀엣, 뮤즈, 닷츠가 모두 제출함|비서가 각자 낸 결과}}
+  {{shot:report|피클의 최종 보고 화면. 수정 요청과 완료 확정 단추가 있음|피클의 보고. 좋으면 ‘완료 확정’, 고칠 것이 있으면 ‘수정 요청’}}
+ </div>
+</section>
+
+<section id="how">
+ <h2>더 세밀하게 맡기고 싶을 때</h2>
+ <div class="pick">
+  <div class="card order same"><div>{{role:duet}}{{role:muse}}{{role:dots}}</div><h3>동시에</h3><p>각자 따로 하고 나중에 모읍니다. 빨리 받고 싶을 때 좋습니다</p></div>
+  <div class="card order"><div>{{role:duet}}{{role:muse}}{{role:dots}}</div><h3>차례대로</h3><p>앞사람 결과를 받아 이어서 합니다. 계획 → 글쓰기 → 확인처럼 순서가 중요할 때 좋습니다</p></div>
+ </div>
+ <div class="qa">
+  <details><summary>결과를 문서 파일로 받고 싶어요</summary><div class="in"><p>새 업무의 <b>최종 정리</b>에서 정리할 비서와 형식을 고르세요</p><p><b>워드</b>는 편집하기 좋고, <b>웹 문서</b>는 브라우저에서 바로 고쳐 PDF로 저장할 수 있고, <b>텍스트</b>는 가볍습니다</p><p>예: 듀엣 + 워드 → 듀엣이 결과를 모아 문서를 만들고, 피클이 그 문서를 붙여 보고합니다</p></div></details>
+  <details><summary>담당을 내가 직접 고르고 싶어요</summary><div class="in"><p>새 업무에서 <b>직접 배정</b>을 누르고 비서를 고르세요. 고르지 않은 비서는 참여하지 않습니다</p></div></details>
+ </div>
+</section>
+
+<section id="debate">
+ <h2>토론시키기</h2>
+ <p><b>AI 토론방 → 새 토론</b>에 정하고 싶은 것을 적으면 비서들이 차례로 의견을 냅니다.</p>
+ <div class="split side">
+ <ol class="path">
+  <li><h3>주제 적기</h3><p>예: 강연을 한 번에 할까, 두 번으로 나눌까</p></li>
+  <li><h3>의견과 투표</h3><p>비서들이 근거를 들어 말하고 표를 던집니다</p></li>
+  <li><h3>피클이 결론</h3><p>의견을 정리해 보고합니다. 보고서 파일로도 받습니다</p></li>
+ </ol>
+ {{shot:debate|토론 기록 화면. 피클이 기준을 제시하고 듀엣이 20명씩 2회를 추천하며 투표함|피클이 기준을 정하면 비서들이 그 기준으로 답합니다}}
+ </div>
+ <div class="qa">
+  <details><summary>한 비서에게만 물어보고 싶어요</summary><div class="in"><p>아래쪽 <b>관리자 의견</b>에 질문을 쓰고 상대를 고르세요. 그 비서가 먼저 답합니다</p></div></details>
+  <details><summary>답이 늦는 비서를 건너뛰고 싶어요</summary><div class="in"><p>참여자 목록에서 그 비서의 <b>이번 차례 패스</b>를 누르세요. 다음 비서로 넘어갑니다</p></div></details>
+ </div>
+</section>
+
+<section id="compose">
+ <h2>문서 만들기</h2>
+ <p><b>문서 제작</b>에 행사 정보와 예산을 한 번 적으면 아래 파일을 만듭니다. 비서를 연결하지 않아도 됩니다.</p>
+ <ul class="files"><li><b>계획서</b><span>워드</span></li><li><b>예산표</b><span>엑셀</span></li><li><b>안내문</b><span>PDF</span></li><li><b>결재 문서</b><span>한글(HWPX)</span></li><li><b>발표 자료</b><span>파워포인트</span></li><li><b>포스터</b><span>그림(PNG)</span></li></ul>
+ <p class="warn"><b>처음이라면 ‘예시 채우기’를 누르세요.</b> 가상 행사 정보가 들어가서 어떤 파일이 나오는지 바로 볼 수 있습니다.</p>
+</section>
+
+<section id="files">
+ <h2>자료와 댓글</h2>
+ <dl class="facts">
+  <div><dt>파일 올리기</dt><dd>업무를 열고 <b>자료실 열기 → 파일 올리기</b>. 한 파일은 8MB까지입니다</dd></div>
+  <div><dt>볼 비서 고르기</dt><dd><b>공유 대상</b>에서 고른 비서만 파일을 읽습니다</dd></div>
+  <div><dt>댓글로 묻기</dt><dd><b>댓글</b>에서 담당을 지정해 질문하면 그 비서가 답합니다</dd></div>
+ </dl>
+ <p class="warn"><b>넣지 마세요.</b> 주민등록번호, 연락처, 계약 내용처럼 밖으로 나가면 안 되는 자료는 AI 앱이 읽게 되므로 올리지 마세요.</p>
+</section>
+<div class="next"><b>비서가 답하지 않나요?</b><a class="btn on" href="troubleshooting.html">문제 해결 보기</a></div>
