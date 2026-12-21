@@ -305,7 +305,7 @@ test('운영 설정 대화상자 · 운영 모드는 h3, 적용 뒤 포커스는
   const w = await workspace();
   w.ctx.mode = 'operations';
   await w.hub.refresh();
-  assert.match(w.html(), /<h2>활동·보고서<\/h2>[\s\S]*?href="\/guide#automation">사용 안내/);
+  assert.match(w.html(), /<h2>활동·보고서<\/h2>[\s\S]*?href="\/guide\/detail#automation">사용 안내/);
   const box = w.hub.modeControls();
   assert.match(box, /<h3>운영 모드<\/h3>/);
   assert.match(box, /id="lh-mode-apply"/);

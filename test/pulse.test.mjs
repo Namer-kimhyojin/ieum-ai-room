@@ -81,6 +81,8 @@ test('표시 중인 인증 화면만 모드에 따라 확인하고, 첫 조회�
   for (const [path, role] of [
     ['/demo', 'owner'],
     ['/guide', 'owner'],
+    ['/guide/detail', 'owner'],
+    ['/privacy', 'owner'],
     ['/agent', null],
     ['/room', null],
     ['/agent', 'owner'],

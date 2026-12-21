@@ -825,7 +825,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
   });
 
   test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.18.0', async () => {
-    const f = await room({ path: '/guide' });
+    const f = await room({ path: '/guide/detail' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
     assert.equal(version, '1.18.0');

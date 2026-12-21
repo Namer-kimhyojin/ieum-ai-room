@@ -351,7 +351,7 @@ function mcpSetup(k) {
       '<pre class="prose">' + h('curl -X POST ' + location.origin + '/api/v2/tools/ieum_checkin \\\n  -H "Authorization: Bearer $IEUM_KEY" -H "Content-Type: application/json" -d \'{}\'') + '</pre>' +
       (item.mcp_issued ? action('MCP 해제', 'askoff', null, 'light', props) : '') +
       '<h3>승인한 브라우저에서 사용</h3><p>헤더를 설정할 수 없는 앱에서는 협업 운영의 브라우저 연결을 사용하세요. 승인한 비서 화면에서도 같은 업무 도구를 사용합니다.</p>' +
-      '<a class="inline-link" href="/guide#' +
+      '<a class="inline-link" href="/guide/detail#' +
       k +
       '">' +
       names[k] +
@@ -432,9 +432,9 @@ function planSetup(k) {
             '</div></div>',
         )
         .join('') +
-      (k === 'dots' ? '<a href="/guide#dots" class="inline-link">키 또는 브라우저용 문구 보기</a>' : '') +
-      (muse ? '<a href="/guide#muse" class="inline-link">뮤즈 업무 연결과 다른 연결 방식 보기</a>' : '') +
-      '<p>권장 방식이 지원되지 않을 때만 반복 실행을 요청하고 해당 앱에서 예약을 확인하세요. <a class="inline-link" href="/guide#schedule">비서별 권장 방식과 대안 보기</a></p></div>',
+      (k === 'dots' ? '<a href="/guide/detail#dots" class="inline-link">키 또는 브라우저용 문구 보기</a>' : '') +
+      (muse ? '<a href="/guide/detail#muse" class="inline-link">뮤즈 업무 연결과 다른 연결 방식 보기</a>' : '') +
+      '<p>권장 방식이 지원되지 않을 때만 반복 실행을 요청하고 해당 앱에서 예약을 확인하세요. <a class="inline-link" href="/guide/detail#schedule">비서별 권장 방식과 대안 보기</a></p></div>',
   );
 }
 // Keep an unfinished document in this tab only. A different login must
@@ -454,6 +454,7 @@ function resetDebate() {
 }
 function requireLogin() {
   if (lockedDraft) return;
+  dropJobDrafts();
   if (!agentView && !DEMO && isOwner() && state?.compose_workspace && composer.suspend()) {
     resetDebate();
     lockedDraft = state.compose_workspace;
@@ -614,6 +615,7 @@ async function api(path, body, retried = false) {
 }
 function login() {
   resetDebate();
+  dropJobDrafts();
   if (role) composer.reset();
   role = null;
   state = null;
@@ -775,6 +777,7 @@ async function syncOpenBoard() {
     !role ||
     modal.open ||
     mode !== 'jobs' ||
+    jobForm ||
     document.activeElement?.id === 'search'
   )
     return;
@@ -786,6 +789,7 @@ async function syncOpenBoard() {
       state !== previous ||
       modal.open ||
       mode !== 'jobs' ||
+      jobForm ||
       document.activeElement?.id === 'search'
     )
       return;
@@ -865,15 +869,16 @@ function boardHeading() {
   if (!canPost()) return '';
   return `<div class="board-top ${mobileDetail ? 'hide-small' : ''}"><div class="row"><h1>${isOwner() ? '내 협업실' : '피클 업무함'}</h1>
  <div class="actions">${isOwner() && !DEMO ? action('새 업무', 'handoff', 'plus', 'primary') : action('자료 등록', 'new', 'plus', 'primary')}</div></div>
- ${isOwner() && !DEMO ? '<div class="board-guide">새 업무는 기본으로 <b>피클이 배정</b>합니다. 요청 사항을 먼저 반영해 담당·진행 방식·담당별 지시를 정합니다. 직접 정하려면 창에서 ‘직접 배정’을 고르세요. <a class="inline-link" href="/guide#workflow">배정 방식 비교</a></div>' : ''}
+ ${isOwner() && !DEMO ? '<div class="board-guide">새 업무는 기본으로 <b>피클이 배정</b>합니다. 요청 사항을 먼저 반영해 담당·진행 방식·담당별 지시를 정합니다. 직접 정하려면 새 업무 화면에서 ‘직접 배정’을 고르세요. <a class="inline-link" href="/guide/detail#workflow">배정 방식 비교</a></div>' : ''}
  ${planList()}
  <div id="tabs" class="stage-switch" aria-label="상태별 업무 보기"></div></div>`;
 }
 function render() {
+  keepJobDraft();
   const tab = (id, label, sym) => action(label, id, sym, 'nav ' + (mode === id || (id === 'operations' && mode === 'automation') ? 'active' : ''));
   root.innerHTML =
     (DEMO
-      ? '<aside><b>체험판</b><span>기본 협업 예시입니다. 실제 AI를 호출하지 않으며 새로고침하면 초기화됩니다. <a class="inline-link" href="/guide#workflow">순차 협업 안내</a></span><label>역할 <select id="switch">' +
+      ? '<aside><b>체험판</b><span>기본 협업 예시입니다. 실제 AI를 호출하지 않으며 새로고침하면 초기화됩니다. <a class="inline-link" href="/guide/detail#workflow">순차 협업 안내</a></span><label>역할 <select id="switch">' +
         Object.keys(names)
           .map(
             (k) =>
@@ -921,6 +926,8 @@ function render() {
       ? discussion.page()
       : mode === 'compose'
       ? composer.page()
+      : jobForm
+      ? jobPage()
       : (agentView ? roleSkill(role, state.skill) : '') +
         checkNotice() + boardHeading() +
         '<div class="columns ' +
@@ -939,7 +946,7 @@ function render() {
         '<div id="list"></div></section><section class="panel detail" id="detail"></section></div>') +
     '</main>';
   if (typeof livePulse !== 'undefined') livePulse.start();
-  if (mode === 'jobs') draw();
+  if (mode === 'jobs') jobForm ? restoreJobDraft() : draw();
 }
 function draw() {
   const q = term.trim().toLowerCase();
@@ -2047,12 +2054,14 @@ async function automationOpen(item) {
   term='';
   filter='전체';
   mode='jobs';
+  jobForm=null;
   mobileDetail=true;
   render();
   window.scrollTo(0,0);
 }
 function switchBoard(next) {
   mode = next;
+  jobForm = null;
   mobileDetail = false;
   render();
   if (mode === 'operations') return enterOperations();
@@ -2086,10 +2095,12 @@ if (agentView) {
   });
 }
 function refreshAssignment(form = $('#new')) {
-  // '피클이 배정' 창에는 순차 협업 선택이 없다.
-  if (!form || DEMO || !form.elements.workflow) return;
-  const sequential = form.elements.workflow.checked;
+  if (!form || DEMO) return;
   const selected = [...form.querySelectorAll('[name="roles"]:checked')].map((el) => el.value);
+  for (const el of form.querySelectorAll('[data-task-role]')) el.hidden = !selected.includes(el.dataset.taskRole);
+  // '피클이 배정' 화면에는 순차 협업 선택이 없다.
+  if (!form.elements.workflow) return;
+  const sequential = form.elements.workflow.value === 'sequential';
   $('#flow-options').hidden = !sequential;
   $('#flow-options [name="delay_minutes"]').disabled = !sequential;
   // 순서 칩: 선택하지 않은 비서는 흐리게(순서에는 남지만 처리하지 않음).
@@ -2121,20 +2132,21 @@ function recommendAssignment(f = $('#new'), live = false) {
   refreshAssignment(f);
 }
 // 순차 처리 순서: 비서 칩을 끌거나 ↑↓로 옮겨 정한다. 값은 숨은 칸(name)에 'duet,grok,dots,...'로 담기고,
-// 비어 있으면 기본 순서(또는 '피클이 결정')다. 선택한 담당만 남긴다(orderPick). 예) 그록을 맨 앞으로 → 'grok,duet,muse,dots,gemini'
+// 비어 있으면 기본 순서(또는 '피클이 정함')다. 선택한 담당만 남긴다(orderPick). 예) 그록을 맨 앞으로 → 'grok,duet,muse,dots,gemini'
 function orderPicker(name, label, defaultLabel) {
   return `<div class="order-pick" data-order-name="${name}"><span class="order-label">${label}</span>
     <ol class="order-list" aria-label="${label} · 끌어서 옮기거나 화살표 버튼을 누르세요">${workers.map((k) => `<li class="order-item" draggable="true" data-order-role="${k}">
       <span class="order-grip" aria-hidden="true">⋮⋮</span>${avatar(k)}<b>${names[k]}</b>
       <span class="order-move"><button type="button" class="icon" data-order-move="-1" aria-label="${names[k]} 앞으로">↑</button><button type="button" class="icon" data-order-move="1" aria-label="${names[k]} 뒤로">↓</button></span></li>`).join('')}</ol>
-    <div class="order-foot"><small class="order-state">${defaultLabel}</small><button type="button" class="flat" data-order-reset>${name === 'plan_order' ? '피클이 결정' : '기본 순서로'}</button></div>
+    <div class="order-foot"><small class="order-state">${defaultLabel}</small><button type="button" class="flat" data-order-reset hidden>${name === 'plan_order' ? '피클이 정함' : '기본 순서로'}</button></div>
     <input type="hidden" name="${name}" value=""></div>`;
 }
 function orderSync(box, changed = true) {
   const input = box.querySelector('input[type="hidden"]');
   const list = [...box.querySelectorAll('.order-item')].map((li) => li.dataset.orderRole);
   if (changed) input.value = list.join(',');
-  box.querySelector('.order-state').textContent = input.value ? '지정한 순서 · ' + list.filter((k) => !box.querySelector(`[data-order-role="${k}"]`).classList.contains('off')).map((k) => names[k]).join(' → ') : (input.name === 'plan_order' ? '피클이 결정' : '기본 순서');
+  box.querySelector('[data-order-reset]').hidden = !input.value;
+  box.querySelector('.order-state').textContent = input.value ? '지정한 순서 · ' + list.filter((k) => !box.querySelector(`[data-order-role="${k}"]`).classList.contains('off')).map((k) => names[k]).join(' → ') : (input.name === 'plan_order' ? '피클이 정함' : '기본 순서');
   if (box.closest('form')) refreshAssignment(box.closest('form'));
 }
 let orderDragging = null;
@@ -2182,33 +2194,34 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
 function orderPick(value, roles) {
   return value ? value.split(',').filter((k) => roles.includes(k)) : null;
 }
-function flowSetup(handoff) {
-  const modeNote = handoff
-    ? '피클에 보낼 요청문만 만듭니다. 요청문을 전달하고 피클이 등록해야 순차 협업에 들어갑니다.'
-    : '저장하면 ‘다음 업무’에 포함됩니다. 해당 앱의 자동화 설정을 확인하거나 직접 요청하세요.';
-  return `<section class="flow-setup">
-    <label class="choice"><input type="checkbox" name="workflow" value="sequential" aria-controls="flow-options">
-      <b>순차 협업</b><small>담당 순서에 따라 한 단계씩</small></label>
-    <div id="flow-options" hidden>
+// 새 토론과 같은 고르기 단추. 예) jobChips('workflow', [['parallel','각자 검토'], ...], 'parallel')
+function jobChips(name, items, current) {
+  return `<div class="dt-group">${items.map(([value, text]) =>
+    `<label class="${name !== 'workflow' && ['', 'pickle'].includes(value) ? 'dt-auto-pick' : ''}"><input type="radio" name="${name}" value="${value}"${value === current ? ' checked' : ''}><span>${text}</span></label>`).join('')}</div>`;
+}
+function flowSetup() {
+  return `<fieldset><legend>진행 방식</legend>
+    ${jobChips('workflow', [['parallel', '각자 검토'], ['sequential', '순차 협업']], 'parallel')}
+    <p class="dt-tip">각자 검토는 담당이 원문을 따로 살펴봅니다. 순차 협업은 담당 순서에 따라 한 단계씩 이어서 진행합니다.</p>
+    <div id="flow-options" class="dt-info" hidden>
       <b id="flow-preview" aria-live="polite"></b>
       ${orderPicker('order', '처리 순서', role === 'pickle' ? '기본 순서 · 업무에 맞게 바꾸세요' : '기본 순서')}
       <p>각 담당은 차례가 오면 원문과 앞 단계에서 공유한 검토 자료를 받습니다. 뮤즈는 수정본도 직접 게시합니다.</p>
       <label class="delay-field">단계별 지연 기준<input name="delay_minutes" type="number" min="5" max="10080" step="1" value="120" required disabled>분</label>
-      <small>5~10,080분 사이로 정하세요. 지연 표시용이며 앱 예약은 바뀌지 않습니다.</small><p>${modeNote}</p>
-    </div></section>`;
+      <p>5~10,080분 사이로 정하세요. 지연 표시용이며 앱 예약은 바뀌지 않습니다.</p>
+      <p>등록하면 ‘다음 업무’에 포함됩니다. 해당 앱의 자동화 설정을 확인하거나 직접 요청하세요.</p>
+    </div></fieldset>`;
 }
 function planOptions() {
-  return `<section class="flow-setup plan-options"><div class="plan-fields">
-      <label>진행 방식<select name="plan_workflow">
-        <option value="">피클이 결정</option><option value="parallel">동시에 · 각자 검토</option><option value="sequential">차례대로 · 한 명씩 이어서</option></select></label>
-      <div id="plan-order-field">${orderPicker('plan_order', '차례대로일 때 순서', '피클이 결정')}</div></div>
-    <label class="choice lock-choice"><input type="checkbox" name="roles_locked" value="yes"><span><b>선택한 담당만 쓰기</b>
-      <small>끄면 피클이 위 후보 중에서 업무에 맞는 담당을 고릅니다.</small></span></label></section>`;
+  return `<fieldset><legend>진행 방식</legend>
+    ${jobChips('plan_workflow', [['', '피클이 정함'], ['parallel', '동시에 · 각자 검토'], ['sequential', '차례대로 · 이어서']], '')}
+    <div id="plan-order-field">${orderPicker('plan_order', '차례대로일 때 순서', '피클이 정함')}</div></fieldset>`;
 }
 function taskFields(keys, plan) {
   // 한 담당 = 한 질문(MECE). 자리 표시 문구는 역할 헌장의 질문입니다. 예) 닷츠: "맞는가?"
-  return `<fieldset class="task-fields"><legend>담당별 질문 <small>담당마다 서로 다른 질문 하나씩 · 겹치지 않고 빠짐없게. 비우면 기본 역할로 진행합니다.</small></legend>
-    ${keys.map((k) => `<label>${avatar(k)}${names[k]} <small>${meceCharters[k] ? h(meceCharters[k].question + ' · ' + meceCharters[k].perspective) : duties[k]}</small><textarea name="task_${k}" rows="2" maxlength="600" placeholder="${meceCharters[k] ? h('예) ' + meceCharters[k].question + ' → ' + meceCharters[k].deliverable) : ''}"></textarea></label>`).join('')}</fieldset>
+  return `<details class="dt-extra" id="job-tasks" ${plan ? 'open' : ''}><summary>담당별 질문 <small>비우면 기본 역할로 진행</small></summary>
+    <p class="dt-tip">담당마다 서로 다른 질문을 하나씩 적으세요. 겹치지 않고 빠짐없게 나누면 좋습니다.</p>
+    ${keys.map((k) => `<label class="dt-field" data-task-role="${k}">${names[k]} <small>${meceCharters[k] ? h(meceCharters[k].question + ' · ' + meceCharters[k].perspective) : duties[k]}</small><textarea name="task_${k}" rows="2" maxlength="600" placeholder="${meceCharters[k] ? h('예) ' + meceCharters[k].question + ' → ' + meceCharters[k].deliverable) : ''}"></textarea></label>`).join('')}</details>
     <div id="mece-note" class="mece-note" role="status" hidden></div>`;
 }
 // 등록 화면에서 겹침·빠짐·인원 경고를 바로 보여 줍니다(등록은 막지 않음).
@@ -2229,68 +2242,121 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
       const f = e.target?.closest?.('form#new');
       if (f) meceNote(f);
     });
-function createDialog(handoff = false, plan = null) {
+// 새 업무(자료 등록)는 새 토론처럼 업무함 자리에 열리는 페이지다.
+// 적던 내용은 목록이나 다른 메뉴에 다녀와도 이 탭에 남고, 등록하거나 로그아웃하면 지운다.
+let jobForm = null; // {handoff, plan, req}
+let jobDrafts = {}; // {text: {title, source, directive}, forms: {yes·no·배정 요청 번호: [칸]}}
+const jobTextFields = ['title', 'source', 'directive'];
+const jobDraftKey = (f) => f.dataset.plan || f.dataset.handoff;
+function keepJobDraft(f = $('#new')) {
+  if (!f?.elements?.length || f.dataset.saved) return;
+  const fields = [...f.elements].filter((el) => el.name && el.name !== 'assign_mode');
+  if (!f.dataset.plan)
+    jobDrafts.text = Object.fromEntries(fields.filter((el) => jobTextFields.includes(el.name)).map((el) => [el.name, el.value]));
+  jobDrafts.forms = {
+    ...jobDrafts.forms,
+    [jobDraftKey(f)]: {
+      suggested: f.dataset.suggested,
+      fields: fields.map(({ name, type, value, checked }) => ({ name, value, pick: ['radio', 'checkbox'].includes(type), checked })),
+    },
+  };
+}
+function restoreJobDraft(f = $('#new')) {
+  if (!f?.elements?.length) return;
+  const all = [...f.elements];
+  const draft = jobDrafts.forms?.[jobDraftKey(f)];
+  for (const { name, value, pick: choice, checked } of draft?.fields || []) {
+    const el = all.find((x) => x.name === name && (!choice || x.value === value));
+    if (!el) continue;
+    if (choice) el.checked = checked;
+    else el.value = value;
+  }
+  if (draft?.suggested) f.dataset.suggested = draft.suggested;
+  if (!f.dataset.plan)
+    for (const [name, value] of Object.entries(jobDrafts.text || {})) {
+      const el = all.find((x) => x.name === name);
+      if (el) el.value = value;
+    }
+  refreshAssignment(f);
+  for (const box of f.querySelectorAll('.order-pick')) {
+    const list = box.querySelector('.order-list');
+    for (const k of (box.querySelector('input[type="hidden"]').value || '').split(',').filter(Boolean))
+      list.append(list.querySelector(`[data-order-role="${k}"]`));
+    orderSync(box, false);
+  }
+  const order = f.querySelector('#plan-order-field');
+  if (order) order.hidden = f.elements.plan_workflow?.value === 'parallel';
+  meceNote(f);
+}
+function dropJobDrafts() {
+  jobForm = null;
+  jobDrafts = {};
+}
+function finishJobForm(f) {
+  f.dataset.saved = 'yes';
+  dropJobDrafts();
+}
+function openJobForm(handoff = false, plan = null) {
+  jobForm = { handoff, plan, req: plan ? plan.request_id : crypto.randomUUID?.() || String(Date.now()) };
+  render();
+}
+function showJobForm(...args) {
+  openJobForm(...args);
+  $('#job-page').scrollIntoView?.({ block: 'start' });
+  $('#new [name="title"]').focus({ preventScroll: true });
+}
+function jobPerson(k, note, input = '') {
+  return `<label class="dt-person">${avatar(k)}<b>${names[k]}</b><small>${note}</small>${input}</label>`;
+}
+function jobPage() {
+  const { handoff, plan, req } = jobForm;
+  const owner = isOwner() && !DEMO && !plan;
   const sample = (DEMO || handoff) && !plan ? action('예시 채우기', 'example', null, 'flat') : '';
   const auto = !DEMO && !plan && !handoff && role === 'pickle';
   const off = isOwner() && !plan ? state?.role_off || [] : [];
   const candidates = plan ? plan.roles : workers.filter((k) => !off.includes(k));
-  dialog(
-    isOwner() && !DEMO && !plan ? '새 업무' : handoff ? '피클에 맡기기' : '자료 등록',
-    '<form id="new" data-handoff="' +
-      (handoff ? 'yes' : 'no') +
-      '" data-plan="' + (plan ? plan.id : '') +
-      '" data-req="' +
-      h(plan ? plan.request_id : crypto.randomUUID?.() || String(Date.now())) +
-      '"><label>제목<input name="title" placeholder="예) 강연 참가 안내문" required maxlength="160"' + (plan ? ' readonly value="' + h(plan.title) + '"' : '') + '></label><label>공유 원문<textarea required name="source" rows="5" maxlength="20000" placeholder="검토할 사실과 원문만 적어 주세요."' + (plan ? ' readonly' : '') + '>' + (plan ? h(plan.source) : '') + '</textarea></label>' +
-      (DEMO ? '' : plan
-        ? (plan.directive ? '<p class="plan-directive"><b>사용자 요청 사항 (가장 우선)</b><br>' + h(plan.directive) + '</p>' : '')
-        : '<label>요청 사항 <small>선택 · 담당 배정과 진행에서 가장 우선합니다</small><textarea name="directive" rows="3" maxlength="2000" placeholder="예) 듀엣은 일정표 위주로, 닷츠는 비용 수치만 확인해 주세요. 결과는 표로 정리해 주세요."></textarea></label>') +
-      (isOwner() && !DEMO && !plan ? '<fieldset class="assign-mode"><legend>담당 배정</legend><div class="assign-switch">' +
-        '<label><input type="radio" name="assign_mode" value="pickle"' + (handoff ? ' checked' : '') + '><span><b>피클이 배정</b><small>기본 · 요청 사항과 비서별 특성에 맞춰 피클이 정함</small></span></label>' +
-        '<label><input type="radio" name="assign_mode" value="owner"' + (handoff ? '' : ' checked') + '><span><b>직접 배정</b><small>내가 고른 담당에게 바로 등록</small></span></label></div></fieldset>' : '') +
-      '<fieldset class="role-pick"><legend>' + (handoff ? '참여 후보 <small>피클이 이 중에서 고릅니다</small>' : '담당 비서') +
-      (DEMO || plan || handoff ? '' : action('담당 추천', 'suggest', null, 'light')) +
-      '</legend>' +
-      (auto ? '<label class="choice auto-choice"><input type="checkbox" name="auto_assign" checked>제목과 원문으로 담당 자동 추천</label>' : '') +
-      candidates
-        .map(
-          (k) =>
-            '<label class="choice"><input type="checkbox" name="roles" value="' +
-            k +
-            '" ' +
-            (plan || handoff || (!auto && (role === 'pickle' || k !== 'muse')) ? 'checked' : '') +
-            (plan?.roles_locked ? ' disabled' : '') +
-            '>' +
-            avatar(k) +
-            '<span class="role-text"><b>' + names[k] + '</b><small>' +
-            duties[k] +
-            (k === 'muse' ? ' · 직접 검토 필요' : '') +
-            '</small></span></label>',
-        )
-        .join('') +
-      (off.length ? '<small class="role-off-note">꺼 둔 비서: ' + off.map((k) => names[k]).join('·') + ' · <a class="inline-link" href="/room#operations">협업 운영에서 켜기</a></small>' : '') +
-      '</fieldset>' +
-      (DEMO ? '' : '<small id="recommend-note" role="status">' + (plan ? (plan.roles_locked ? '사용자가 담당을 고정했습니다.' : '후보 중에서 업무에 맞는 담당을 고르세요.') : auto ? '입력하면 추천한 담당이 선택됩니다. 직접 선택해도 됩니다.' : '') + '</small>' +
-        (handoff ? planOptions()
-          : plan?.workflow ? '<p class="plan-directive">진행 방식: ' + (plan.workflow === 'sequential' ? '순차' : '병렬') + ' (사용자 지정)' +
-            (plan.workflow === 'sequential' ? (plan.order ? ' · 순서 ' + plan.order.map((k) => names[k]).join(' → ') + ' (사용자 지정)</p>' : '</p>' + orderPicker('order', '처리 순서', '기본 순서 · 업무에 맞게 바꾸세요')) : '</p>')
-          : flowSetup(handoff)) +
-        (role === 'pickle' || (isOwner() && !plan && !handoff) ? taskFields(candidates, plan) : '')) +
-      '<div id="ordinary-note" class="form-note">' +
-      (DEMO
+  const field = (label, control) => `<label class="dt-field">${label}${control}</label>`;
+  const planFlow = plan?.workflow
+    ? '<p class="plan-directive">진행 방식: ' + (plan.workflow === 'sequential' ? '순차' : '병렬') + ' (사용자 지정)' +
+      (plan.workflow === 'sequential' && plan.order ? ' · 순서 ' + plan.order.map((k) => names[k]).join(' → ') + ' (사용자 지정)' : '') + '</p>' +
+      (plan.workflow === 'sequential' && !plan.order ? orderPicker('order', '처리 순서', '기본 순서 · 업무에 맞게 바꾸세요') : '')
+    : '';
+  return `<div id="job-page"><div class="dt-top">${action('업무 목록', 'job-list', 'send', 'flat dt-back')}<h1>${owner ? '새 업무' : '자료 등록'}</h1></div>
+    <form id="new" class="dt-grid" data-handoff="${handoff ? 'yes' : 'no'}" data-plan="${plan ? plan.id : ''}" data-req="${h(req)}">
+    <section class="dt-card dt-stack">
+      <div class="dt-row"><h2>${plan ? '배정할 업무' : '무엇을 맡길까요?'}</h2>${sample}</div>
+      ${field('제목', `<input type="text" name="title" placeholder="예) 강연 참가 안내문" required maxlength="160"${plan ? ' readonly value="' + h(plan.title) + '"' : ''}>`)}
+      ${field('공유 원문', `<textarea required name="source" rows="6" maxlength="20000" placeholder="검토할 사실과 원문만 적어 주세요."${plan ? ' readonly' : ''}>${plan ? h(plan.source) : ''}</textarea>`)}
+      ${DEMO ? '' : plan
+        ? plan.directive ? '<p class="plan-directive"><b>사용자 요청 사항 (가장 우선)</b><br>' + h(plan.directive) + '</p>' : ''
+        : field('요청 사항 (선택 · 가장 우선)', '<textarea name="directive" rows="3" maxlength="2000" placeholder="예) 듀엣은 일정표 위주로, 닷츠는 비용 수치만 확인해 주세요. 결과는 표로 정리해 주세요."></textarea>')}
+      ${owner ? `<fieldset><legend>담당 배정</legend>
+        ${jobChips('assign_mode', [['pickle', '피클이 배정'], ['owner', '직접 배정']], handoff ? 'pickle' : 'owner')}
+        <p class="dt-tip">${handoff ? '기본값입니다. 요청 사항과 비서별 특성에 맞춰 피클이 담당·진행 방식·담당별 지시를 정합니다. 직접 고른 항목은 그대로 따릅니다.' : '내가 고른 담당에게 바로 등록합니다.'}</p></fieldset>` : ''}
+      ${DEMO ? '' : handoff ? planOptions() : plan?.workflow ? planFlow : flowSetup()}
+      ${DEMO ? '' : '<div class="dt-info file-note"><b>파일이 있나요?</b> 업무가 등록되면 그 업무의 ‘공동 자료실’에서 올리고 볼 담당을 고르세요.</div>'}
+    </section>
+    <div class="dt-stack"><section class="dt-card dt-stack">
+      <div class="dt-row"><h2>${handoff ? '참여 후보' : '담당 비서'}</h2>${DEMO || plan || handoff ? '' : action('담당 추천', 'suggest', null, 'light')}</div>
+      <p class="dt-tip">${handoff ? '피클이 이 중에서 고릅니다. 배정과 최종 보고는 피클이 맡습니다.' : '원문을 받을 담당을 고르세요. 최종 보고는 피클이 맡습니다.'}</p>
+      ${auto ? '<label class="dt-consent"><input type="checkbox" name="auto_assign" checked>제목과 원문으로 담당 자동 추천</label>' : ''}
+      <div>${jobPerson('pickle', handoff ? '배정·최종 보고' : '최종 보고', '<input type="checkbox" checked disabled>')}
+        ${candidates.map((k) => jobPerson(k, duties[k] + (k === 'muse' ? ' · 직접 검토 필요' : ''),
+          `<input type="checkbox" name="roles" value="${k}" ${plan || handoff || (!auto && (role === 'pickle' || k !== 'muse')) ? 'checked' : ''}${plan?.roles_locked ? ' disabled' : ''}>`)).join('')}
+        ${off.map((k) => jobPerson(k, '꺼짐 · 협업 운영에서 켜기', '<input type="checkbox" disabled>')).join('')}</div>
+      ${DEMO ? '' : `<small id="recommend-note" role="status">${plan ? (plan.roles_locked ? '사용자가 담당을 고정했습니다.' : '후보 중에서 업무에 맞는 담당을 고르세요.') : auto ? '입력하면 추천한 담당이 선택됩니다. 직접 선택해도 됩니다.' : ''}</small>`}
+      ${handoff ? '<label class="dt-consent dt-pick"><input type="checkbox" name="roles_locked" value="yes"><span><b>선택한 담당만 쓰기</b><small>끄면 피클이 위 후보 중에서 업무에 맞는 담당을 고릅니다.</small></span></label>' : ''}
+      ${!DEMO && (role === 'pickle' || (owner && !handoff)) ? taskFields(candidates, plan) : ''}
+      <div id="ordinary-note" class="dt-info">${DEMO
         ? '체험용 자료입니다. 실제 협업실에 등록되지 않습니다.'
         : handoff
           ? '<b>맡기면 이렇게 진행됩니다</b><ol class="handoff-steps"><li>피클이 다음에 이음을 확인할 때 요청을 받습니다.</li><li>요청 사항을 먼저 반영해 담당·진행 방식·담당별 지시를 정하고 업무로 등록합니다.</li><li>담당에게 자동으로 요청합니다.</li></ol>'
           : role === 'pickle'
             ? '선택한 담당이 원문을 각자 검토합니다. 비서별 권장 방식을 설정하거나 직접 요청하세요. 모두 제출하면 취합본이 만들어집니다.'
-            : '<label class="choice"><input type="checkbox" name="dispatch" value="yes" checked>미제출 담당에게 자동 요청</label>모두 제출하면 피클에게 취합을 요청합니다. 각 앱 연결과 실행 설정이 필요합니다. 체크를 끄면 직접 요청합니다.') +
-      '</div>' +
-      (DEMO ? '' : '<p class="file-advice"><b>파일이 있나요?</b> 업무가 등록되면 그 업무의 ‘공동 자료실’에서 올리고 볼 담당을 고르세요.</p>') +
-      '<div class="actions">' + sample +
-      '<button class="primary">' +
-      (handoff ? '피클에게 맡기기' : plan ? '배정해 등록' : '업무함에 등록') +
-      '</button></div></form>',
-  );
+            : '<label class="dt-consent"><input type="checkbox" name="dispatch" value="yes" checked><b>미제출 담당에게 자동 요청</b></label><p>모두 제출하면 피클에게 취합을 요청합니다. 각 앱 연결과 실행 설정이 필요합니다. 체크를 끄면 직접 요청합니다.</p>'}</div>
+      <button class="primary dt-wide">${icon('send')}${handoff ? '피클에게 맡기기' : plan ? '배정해 등록' : '업무함에 등록'}</button>
+      <div class="error" role="alert"></div>
+    </section></div></form></div>`;
 }
 function reportReviewDialog(operation) {
   const j = job();
@@ -2390,6 +2456,7 @@ async function switchTo(r) {
   sim.role = r;
   role = r;
   mode = 'jobs';
+  dropJobDrafts();
   term = '';
   filter = '전체';
   mobileDetail = false;
@@ -2641,7 +2708,7 @@ async function click(btn) {
       break;
     }
     case 'prompts':
-      history.replaceState(null, '', '/guide#' + v);
+      history.replaceState(null, '', '/guide/detail#' + v);
       chooseRole(v);
       break;
     case 'clip': {
@@ -2815,11 +2882,14 @@ async function click(btn) {
       modal.close();
       break;
     case 'handoff':
-      if (isOwner() && !DEMO) createDialog(true);
+      if (isOwner() && !DEMO) showJobForm(true);
+      break;
+    case 'job-list':
+      switchBoard('jobs');
       break;
     case 'plan-assign': {
       const plan = (state.plans || []).find((p) => p.id === Number(btn.dataset.plan));
-      if (role === 'pickle' && plan) createDialog(false, plan);
+      if (role === 'pickle' && plan) showJobForm(false, plan);
       break;
     }
     case 'plan-cancel':
@@ -2835,7 +2905,7 @@ async function click(btn) {
       $('#new [name=title]').focus();
       break;
     case 'new':
-      createDialog();
+      showJobForm();
       break;
     case 'suggest':
       recommendAssignment();
@@ -2988,12 +3058,9 @@ document.addEventListener('change', async (e) => {
   if (form?.id === 'library-form') updateFileForm(form, e.target);
   if (!DEMO && form?.id === 'new' && e.target.name === 'order' && form.elements.workflow) return refreshAssignment(form);
   if (form?.id === 'new' && e.target.name === 'assign_mode') {
-    const keep = Object.fromEntries(['title', 'source', 'directive'].map((k) => [k, form.elements[k]?.value || '']));
-    createDialog(e.target.value === 'pickle');
-    const next = $('#new');
-    for (const [k, v] of Object.entries(keep)) if (next.elements[k]) next.elements[k].value = v;
-    next.querySelector('[name="assign_mode"]:checked')?.focus();
-    if (e.target.value === 'owner') refreshAssignment(next);
+    // 적은 제목·원문·요청 사항은 render가 옮겨 준다(keepJobDraft → restoreJobDraft).
+    openJobForm(e.target.value === 'pickle');
+    $('#new [name="assign_mode"]:checked')?.focus();
     return;
   }
   if (form?.id === 'new' && e.target.name === 'plan_workflow') {
@@ -3047,6 +3114,7 @@ document.addEventListener('submit', async (e) => {
     submit = f.querySelector('button:not([type=button])');
   if (submit.disabled) return;
   submit.disabled = true;
+  if (f.id === 'new') f.inert = true;
   try {
     let res, manualDraft;
     if (f.id === 'library-form') return await submitFileForm(f, data);
@@ -3083,7 +3151,8 @@ document.addEventListener('submit', async (e) => {
         ...(workflow !== 'parallel' && get('plan_order') ? { order: orderPick(get('plan_order'), roles) } : {}),
       });
       if (!res) return;
-      modal.close();
+      finishJobForm(f);
+      window.scrollTo(0, 0);
       toast('피클에게 맡겼습니다. 다음 조회(5분 이내)에서 역할을 배분해 등록합니다.');
       await load();
       return;
@@ -3219,6 +3288,10 @@ document.addEventListener('submit', async (e) => {
       term = '';
     }
     if (!res) return;
+    if (f.id === 'new') {
+      finishJobForm(f);
+      window.scrollTo(0, 0);
+    }
     modal.close();
     await load();
     if (f.id === 'review' || f.id === 'new') {
@@ -3244,6 +3317,7 @@ document.addEventListener('submit', async (e) => {
     error(e.message);
   } finally {
     submit.disabled = false;
+    if (f.id === 'new') f.inert = false;
   }
 });
 root.removeAttribute('aria-busy');
@@ -3251,12 +3325,14 @@ if (DEMO) role = 'owner';
 if (location.pathname === '/room' || agentView) mode = boardForUrl();
 const pageName = {
   '/guide': '사용 안내',
+  '/guide/detail': '자세한 안내',
+  '/privacy': '개인정보 처리 안내',
   '/room': '내 협업실',
   '/agent': '비서 입장',
   '/demo': '기본 협업 체험판',
 }[location.pathname];
 if (pageName) document.title = pageName + ' · ' + GUIDE.title;
-if (location.pathname === '/' || location.pathname === '/guide') publicPage();
+if (['/', '/guide', '/guide/detail', '/privacy'].includes(location.pathname)) publicPage();
 else
   (agentView ? enterAgent() : load()).catch(() => {
     login();
@@ -3303,12 +3379,12 @@ function skillDownloads(home = false) {
     ? `<div class="skill-intro">
         <h2>${icon('check')} 내 협업실이 설치되었습니다</h2>
         <p>이 협업실에는 전용 업무함과 D1 데이터베이스가 있고, 소유자 패스키로만 열립니다. 비서는 앱의 커넥터에 <code>/mcp</code>를 넣고 역할을 승인해 연결합니다. MCP를 못 쓰는 환경은 <code>/api/v2</code> REST를 사용합니다. 별도 PC 없이 동작합니다.</p>
-        <div class="skill-actions"><a class="cta" href="/room">내 협업실 열기</a><a class="inline-link" href="/guide#connect">앱별 연결 안내 →</a></div>
+        <div class="skill-actions"><a class="cta" href="/room">내 협업실 열기</a><a class="inline-link" href="/guide/detail#connect">앱별 연결 안내 →</a></div>
       </div>`
     : `<div class="skill-intro">
         <h2>내 계정에 이음 설치하기 · 두 가지 방법</h2>
         <p>Cloudflare(무료 요금제·패스키 로그인) 또는 ChatGPT Sites 중 하나를 고르세요. 어느 쪽이든 별도 PC 없이 앱 연결로 사용합니다.</p>
-        <div class="skill-actions"><a class="cta" href="/skills/ieum-install-cf.zip" download>Cloudflare 설치 스킬 받기 · ZIP</a><a class="inline-link" href="${home ? '/guide' : ''}#install">설치 두 가지 비교 →</a></div>
+        <div class="skill-actions"><a class="cta" href="/skills/ieum-install-cf.zip" download>Cloudflare 설치 스킬 받기 · ZIP</a><a class="inline-link" href="${home ? '/guide/detail' : ''}#install">설치 두 가지 비교 →</a></div>
         <div class="install-command"><code id="install-request">${h(request)}</code>${action('설치 요청 문구 복사', 'clip', 'copy', 'light', 'data-target="install-request"')}</div>
       </div>`;
   return `<section class="skill-downloads panel${home ? ' home-skills' : ' guide-block'}" id="download">
@@ -3317,7 +3393,7 @@ function skillDownloads(home = false) {
       <h2>사용 스킬 · 선택 사항</h2>
       <p>웹과 앱 연결만으로 모두 쓸 수 있습니다. 스킬을 따로 가져오는 앱(예: 로컬 Codex)에서만 받으세요.</p>
       <div class="skill-actions"><a class="secondary" href="/skill.zip" download>사용 스킬 받기 · ZIP</a>
-      ${home ? '<a class="inline-link" href="/guide#download">스킬 사용 안내 →</a>' : '<a class="inline-link" href="/setup.md" download>전체 안내서 받기 · MD</a>'}</div>
+      ${home ? '<a class="inline-link" href="/guide/detail#download">스킬 사용 안내 →</a>' : '<a class="inline-link" href="/setup.md" download>전체 안내서 받기 · MD</a>'}</div>
       ${home ? '' : '<details class="skill-help"><summary>설치 스킬·사용 스킬과 앱 연결 방법</summary>' + guideList(GUIDE.install) + '</details>'}
     </div>
     ${home ? '' : `<section class="role-downloads"><h2>역할별 스킬 ZIP · 선택 사항</h2>
@@ -3332,7 +3408,7 @@ function guidePairs(rows) {
 function guidePage() {
   const g = GUIDE;
   return `<main class="manual wrap">
- <div class="guide-head"><div><h1>이음 사용 안내</h1><p>앱을 연결하고, 첫 업무를 맡기고, 결과를 확인하는 방법 <span class="guide-version">버전 ${h(g.version)}</span></p></div><a href="/room#operations" class="secondary">협업 운영 열기</a></div>
+ <div class="guide-head"><div><h1>자세한 안내</h1><p>설치, 앱별 연결 문구, 자동 실행, 문제 해결을 모았습니다. 처음이라면 <a class="inline-link" href="/guide">그림으로 보는 쉬운 안내</a>부터 보세요. <span class="guide-version">버전 ${h(g.version)}</span></p></div><a href="/room#operations" class="secondary">협업 운영 열기</a></div>
  ${guideLinks()}
  <section class="start-guide" id="automation"><h2>업무와 토론을 한곳에서 확인하기</h2>
  <p>이음은 피클 중심 협업입니다. 기본은 REST API와 각 앱의 기본 기능으로 <b>별도 PC 없이</b> 동작합니다.</p>
@@ -3365,7 +3441,7 @@ function guidePage() {
  <section class="panel steps workflow-guide">
  <h2>순차 협업과 최종 보고</h2>
  <div class="role-path" aria-label="전체 담당을 선택한 경우">${[...workers, 'pickle'].map((k) => `<span>${avatar(k)}${names[k]}</span>`).join('<i aria-hidden="true">→</i>')}</div>
- <dl class="flow-instructions">${g.workflow.map(([label, body]) => `<div><dt>${h(label)}</dt><dd>${h(body)}</dd></div>`).join('')}</dl>
+ <div class="flow-folds">${g.workflow.map(([label, body]) => `<details class="guide-extra"><summary>${h(label)}</summary><p>${h(body)}</p></details>`).join('')}</div>
  <details class="guide-extra"><summary>세 담당이 함께 검토하는 예시 문구</summary>
  <p>피클에게 보내면 <b>실제 협업실</b>에 등록될 수 있습니다. 화면만 살펴보려면 <a class="inline-link" href="/demo">체험판</a>을 이용하세요.</p>
  <div class="snippet"><div class="row"><h3>시민 강연 안내문 검토</h3>${action('예시 복사', 'clip', 'copy', 'light', 'data-target="guide-example"')}</div><div id="guide-example" class="prose">${h(g.example)}</div></div>
@@ -3380,7 +3456,7 @@ function guidePage() {
  <p>피클·뮤즈는 처리할 요청이 있을 때만 기존 업무 연결을 사용합니다. 5분은 권장 조회 간격입니다. 각 앱의 실행 시각과 최종 응답 시각은 달라질 수 있습니다.</p>
  <details class="guide-extra"><summary>대안 · 권장 방식을 지원하지 않을 때 정기 통합 조회</summary>
  <p>${h(g.timing)}</p>
- <div class="schedule-list panel">${g.schedule.map(([role, time, title, url, desc]) => `<div><time>${time}</time><div><a class="inline-link" href="/guide#${role}">${names[role]} 설정 문구</a><p>${h(desc)}</p></div><a class="inline-link" href="${h(url)}" aria-label="${h(title)} 공식 안내" target="_blank" rel="noopener noreferrer">공식 안내 ↗</a></div>`).join('')}</div>
+ <div class="schedule-list panel">${g.schedule.map(([role, time, title, url, desc]) => `<div><time>${time}</time><div><a class="inline-link" href="/guide/detail#${role}">${names[role]} 설정 문구</a><p>${h(desc)}</p></div><a class="inline-link" href="${h(url)}" aria-label="${h(title)} 공식 안내" target="_blank" rel="noopener noreferrer">공식 안내 ↗</a></div>`).join('')}</div>
  </details><p>${h(g.check)}</p><p><a class="inline-link" href="https://ai.meta.com/muse/" target="_blank" rel="noopener noreferrer">Meta 뮤즈 기능 안내 ↗</a></p><p>${h(g.limits)}</p><p><a class="inline-link" href="/room#operations">연결 기록 확인</a></p></section>
  <section class="guide-block" id="pc"><h2>PC 연결 도구 (ieum-connect) · 선택 사항</h2>
  <p>없어도 앱·서버 방식으로 쓸 수 있습니다. Windows PC가 켜져 있을 때 여섯 비서의 연결·조회·실행을 한 대에서 맡기고 싶을 때만 쓰세요. ChatGPT Sites 설치본은 실행 파일을 배포하지 않습니다.</p>
@@ -3408,8 +3484,20 @@ function publicPrivacy() {
 function publicPage() {
   const top = `<header><div class="bar wrap"><a href="/">${brand}</a><div class="account"><a href="/guide">사용 안내</a><a href="/agent">비서 입장</a><a class="cta" href="/room">내 협업실</a></div></div></header>`;
   const footer =
-    '<footer class="wrap"><span>이음 · AI 협업실</span><a class="inline-link" href="/guide#download">스킬과 전체 안내서</a></footer>';
-  if (location.pathname === '/guide') {
+    '<footer class="wrap"><span>이음 · AI 협업실</span><span class="eg-footlinks"><a class="inline-link" href="/guide">사용 안내</a><a class="inline-link" href="/guide/detail">자세한 안내</a><a class="inline-link" href="/privacy">개인정보 처리 안내</a></span></footer>';
+  if (location.pathname === '/guide' || location.pathname === '/privacy') {
+    // 예전 주소(/guide#duet)로 들어오면 자세한 안내의 같은 자리로 보낸다.
+    const go = () => {
+      const to = location.pathname === '/guide' && easyGuide.movedTo(location.hash);
+      if (to) return location.replace(to);
+      if (/^#[a-z]+$/.test(location.hash)) $(location.hash)?.scrollIntoView?.({ block: 'start' });
+    };
+    root.innerHTML = top + (location.pathname === '/guide' ? easyGuide.easy() : easyGuide.privacy()) + footer;
+    go();
+    window.addEventListener('hashchange', go);
+    return;
+  }
+  if (location.pathname === '/guide/detail') {
     root.innerHTML = top + guidePage() + footer;
     const applyHash = () => {
       const key = location.hash.slice(1);
@@ -3431,7 +3519,7 @@ function publicPage() {
  <div class="intro"><div class="eyebrow">${icon('logo')} 이음 AI 협업실${personalSite ? ' · 독립 설치 완료' : ''}</div><h1>피클에게 맡기고<br><span>이음에서 확인하세요.</span></h1>
  <p>듀엣이 기획하고 뮤즈가 초안을 쓰면 닷츠가 사실을 검토합니다. 함께 검토할 비서를 고르고, 피클의 최종 보고까지 한곳에서 확인하세요.</p>
  <div class="buttons"><a href="/room" class="cta">내 협업실 열기</a><a href="/demo" class="secondary">예시로 체험하기</a></div>
- <div class="home-shortcuts"><a href="#download" class="crumb">${personalSite ? '내 사용 스킬 받기' : '독립 설치 스킬 받기'} ↓</a><a href="/guide#workflow" class="crumb">순차 협업과 반려 방법 보기 →</a></div></div>
+ <div class="home-shortcuts"><a href="#download" class="crumb">${personalSite ? '내 사용 스킬 받기' : '독립 설치 스킬 받기'} ↓</a><a href="/guide/detail#workflow" class="crumb">순차 협업과 반려 방법 보기 →</a></div></div>
  <div class="paper-stack"><div class="sheet"><div class="row"><div class="meta">${avatar('pickle')}<b>피클 · 최종 보고</b></div><span class="tag">순차 협업 예시</span></div>
  <h2>시민 강연 안내문 검토</h2><div class="row progress"><progress aria-label="결과 제출 수" max="3" value="3"></progress><b>3 / 3</b></div>
  ${[
@@ -3447,8 +3535,8 @@ function publicPage() {
  <details class="sample-report"><summary>피클 최종 보고 예시</summary><p>1월 14일 오후 2시 가온홀 2층에서 무료 강연을 엽니다. 전단의 시작 시각을 오후 3시에서 2시로, 정원을 50명에서 40명으로 수정하세요. 접수 링크는 확정 후 추가합니다.</p></details></div></div></section>
  ${skillDownloads(true)}
  <section class="ways"><h2>앱별 연결과 설정 문구</h2><p>업무를 연결한 뒤 앱별 권장 방식을 설정하세요. 배정된 결과와 댓글은 이음에 자동 게시됩니다.</p>
- <div class="cards">${labels.map((k) => `<a href="/guide#${k}">${avatar(k)}<span><b>${names[k]}</b><small>${h(PROMPTS[k]?.method || GUIDE.roles[k].method)}</small></span></a>`).join('')}</div>
- <p>${h(GUIDE.intro)}</p>${guideLinks('/guide')}</section>${publicPrivacy()}</main>` +
+ <div class="cards">${labels.map((k) => `<a href="/guide/detail#${k}">${avatar(k)}<span><b>${names[k]}</b><small>${h(PROMPTS[k]?.method || GUIDE.roles[k].method)}</small></span></a>`).join('')}</div>
+ <p>${h(GUIDE.intro)}</p>${guideLinks('/guide/detail')}</section>${publicPrivacy()}</main>` +
     footer;
 }
 function chooseRole(k) {

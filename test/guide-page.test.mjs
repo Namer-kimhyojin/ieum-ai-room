@@ -1,0 +1,74 @@
+// 쉬운 사용 안내(/guide)와 개인정보 처리 안내(/privacy): 분량, 쉬운 말, 예전 주소 이동, 실제 코드 값과의 일치.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const { default: worker } = await import('../dist/server/index.js');
+const site = 'https://ieum.example.invalid';
+const read = (p) => readFileSync(p, 'utf8');
+function pages(personalSite = false) {
+  const names = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', grok: '그록' };
+  return runInNewContext(read('ui/guide.js') + ';easyGuide', {
+    personalSite, names, icon: (k) => `<svg data-icon="${k}"></svg>`, avatar: (k) => `<span class="avatar ${k}"></span>`,
+  });
+}
+const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const visible = (html) => text(html.replace(/<details[\s\S]*?<\/details>/g, ''));
+const size = (s) => s.replace(/\s/g, '').length;
+
+test('쉬운 안내 · 바로 보이는 글은 짧고, 전문 용어가 없다', () => {
+  const html = pages().easy();
+  assert.ok(size(visible(html)) < 1900, '보이는 글자 ' + size(visible(html)));
+  // 기존 안내는 12,000자가 넘었다. 펼친 내용까지 모두 더해도 3,000자 안쪽으로 유지한다.
+  assert.ok(size(text(html)) < 3000, '전체 글자 ' + size(text(html)));
+  for (const s of [html, pages().privacy()])
+    assert.doesNotMatch(text(s), /REST|MCP|OAuth|API|폴링|트리거|토큰|커넥터|CLI|D1|Worker|엔드포인트|해시/);
+  for (const id of ['how', 'start', 'team', 'auto', 'safe', 'personal', 'faq']) assert.ok(html.includes(`id="${id}"`), id);
+  for (const m of html.matchAll(/href="#([a-z]+)"/g)) assert.ok(html.includes(`id="${m[1]}"`), m[1]);
+  assert.ok(html.includes('href="/privacy"') && html.includes('href="/guide/detail"'));
+});
+
+test('쉬운 안내 · 예전 주소는 자세한 안내의 같은 자리로, 새 주소는 그대로', () => {
+  const g = pages();
+  for (const k of ['duet', 'muse', 'dots', 'connect', 'schedule', 'security', 'install', 'automation', 'guide-flow-pickle'])
+    assert.equal(g.movedTo('#' + k), '/guide/detail#' + k);
+  for (const k of ['', '#start', '#safe', '#personal', '#faq', '#javascript:alert(1)']) assert.equal(g.movedTo(k), null);
+  // 쉬운 안내가 가리키는 자세한 안내의 자리가 실제로 있다.
+  const app = read('ui/app.js');
+  for (const m of (g.easy() + g.privacy()).matchAll(/\/guide\/detail#([a-z]+)/g)) assert.ok(app.includes(`id="${m[1]}"`), m[1]);
+});
+
+test('공개 페이지 · 로그인 없이 열리고 외부 자료와 줄 안 스타일이 없다', async () => {
+  for (const path of ['/guide', '/guide/detail', '/privacy']) {
+    const r = await worker.fetch(new Request(site + path), {});
+    assert.equal(r.status, 200, path);
+    assert.match(r.headers.get('content-type'), /text\/html/);
+  }
+  const g = pages();
+  assert.doesNotMatch(g.easy() + g.privacy(), / style=|<script|<img/);
+});
+
+test('개인정보 안내 · 보관 기간이 실제 코드와 같다', () => {
+  const html = text(pages().privacy());
+  assert.match(read('worker/passkey.js'), /ownerIdle = 14 \* 86400/);
+  assert.match(read('worker/passkey.js'), /ownerMaxAge = 90 \* 86400/);
+  assert.match(html, /14일 동안 쓰지 않으면 끝나고, 길어도 90일/);
+  assert.match(read('worker/security.js'), /securityKeep = 90 \* 86400/);
+  assert.match(html, /알아볼 수 없게 바꾼 인터넷 주소 낯선 접속을 알아차리려고 90일/);
+  assert.match(read('worker/devices.js'), /deviceRunDays = 30 \* 86400/);
+  assert.match(html, /실행 기록은 30일/);
+  // 알림은 빈 본문으로 보낸다.
+  assert.match(read('worker/push.js'), /'Content-Length': '0'/);
+  assert.match(html, /업무 내용은 넣지 않습니다/);
+  // 지울 수 없는 것을 숨기지 않는다. 업무를 지우는 기능이 생기면 이 안내도 고친다.
+  assert.doesNotMatch(read('worker/index.js') + read('worker/workflow.js') + read('worker/projects.js'), /DELETE FROM ieum_job\b/);
+  assert.match(html, /업무 글과 업무 파일 지우기 아직 화면에 지우는 버튼이 없습니다/);
+});
+
+test('개인정보 안내 · 설치한 곳에 맞는 이름을 쓴다', () => {
+  assert.match(pages().privacy(), /Cloudflare/);
+  const sites = pages(true);
+  assert.match(sites.privacy(), /ChatGPT Sites/);
+  assert.doesNotMatch(sites.privacy() + sites.easy(), /Cloudflare|지문으로 로그인/);
+});

@@ -92,6 +92,8 @@ test('public interfaces and separate account workspaces', async () => {
   for (const path of [
     '/',
     '/guide',
+    '/guide/detail',
+    '/privacy',
     '/demo',
     '/agent',
     '/room',
@@ -1094,15 +1096,15 @@ test('Pickle registration defaults to classification, owner handoff passes all c
   const owner = await viewModel('/room', 'a', fixture);
   const auto = /<input(?=[^>]*name="auto_assign")(?=[^>]*\bchecked\b)[^>]*>/;
   await owner.click('new');
-  assert.doesNotMatch(owner.html('#modal'), auto);
-  await owner.click('close');
+  assert.doesNotMatch(owner.html(), auto);
+  await owner.click('job-list');
   await owner.click('handoff');
   // 맡기기는 후보 전원을 넘기고 피클이 담당을 고른다.
-  assert.doesNotMatch(owner.html('#modal'), auto);
-  assert.match(owner.html('#modal'), /name="roles" value="muse" checked/);
+  assert.doesNotMatch(owner.html(), auto);
+  assert.match(owner.html(), /name="roles" value="muse" checked/);
   const pickle = await viewModel('/agent', await fixture.connect('pickle'), fixture);
   await pickle.click('new');
-  assert.match(pickle.html('#modal'), auto);
+  assert.match(pickle.html(), auto);
   await pickle.submit('new', { req: 'pick-default', handoff: 'no' }, {
     title: '행사 준비 계획과 사실 검증',
     source: '가상 강연',
@@ -1283,8 +1285,8 @@ test('job filters, actionable status and title or number search reflect the sele
 test('피클에 맡기기는 업무를 직접 등록하지 않고 선택한 후보·요청 사항으로 배정 요청만 저장한다', async () => {
   const { html, click, requests, handlers } = await viewModel('/room', 'a');
   await click('handoff');
-  assert.match(html('#modal'), /피클에게 맡기기/);
-  assert.match(html('#modal'), /name="directive"/);
+  assert.match(html(), /피클에게 맡기기/);
+  assert.match(html(), /name="directive"/);
   const before = requests.length;
   const data = new URLSearchParams({ title: '행사', source: '<script>test</script>', roles: 'dots', directive: '수치만 확인', plan_workflow: '' });
   const btn = { disabled: false };
@@ -1295,7 +1297,7 @@ test('피클에 맡기기는 업무를 직접 등록하지 않고 선택한 후�
   assert.ok(!sent.includes('/api/jobs'));
 });
 test('public guide deep links choose the correct workflow with independent copy targets', async () => {
-  const guide = await viewModel('/guide#dots');
+  const guide = await viewModel('/guide/detail#dots');
   const p = guide.html('#prompts');
   assert.ok(p.indexOf('ieum_next_dots') >= 0 && p.indexOf('ieum_next_dots') < p.indexOf('ieum_status'));
   assert.match(p, /한 건 검토 및 제출/);
@@ -1320,7 +1322,7 @@ test('Duet setup provides the hosted OAuth link and a status-only test without o
   assert.match(ui.html('#modal'), /CIMD/);
   assert.match(ui.html('#modal'), /ieum_status/);
   assert.ok(!ui.requests.includes('/api/key'));
-  const guide = await viewModel('/guide#duet');
+  const guide = await viewModel('/guide/detail#duet');
   assert.match(guide.html('#prompts'), /Claude 커넥터 열기/);
   assert.match(guide.html('#prompts'), /OAuth 2.1/);
 });
@@ -1330,7 +1332,7 @@ test('Muse trial guide and controls distinguish consent, success and renewal fro
   const ui = await viewModel('/room#agents', 'a', fixture);
   assert.doesNotMatch(ui.html(), /기존 뮤즈 상태 조회 시험|시험만 해제/);
   await ui.click('museoauthsetup', 'muse');
-  const guide = await viewModel('/guide#muse');
+  const guide = await viewModel('/guide/detail#muse');
   for (const html of [ui.html('#modal'), guide.html('#prompts')]) {
     assert.ok(html.includes('https://ieum.example.invalid/muse/bridge'));
     assert.match(html, /기존 custom\.ieum과 API 키는 변경하지 마/);
@@ -1364,7 +1366,7 @@ test('Muse work OAuth UI offers separate approval, read-only verification and in
   const fixture = setup();
   const ui = await viewModel('/room#agents', 'a', fixture);
   await ui.click('museworksetup', 'muse');
-  const guide = await viewModel('/guide#muse');
+  const guide = await viewModel('/guide/detail#muse');
   for (const html of [ui.html('#modal'), guide.html('#prompts')]) {
     assert.match(html, /id="muse-work-client-id">ieum-muse-work</);
     assert.match(html, /muse-work\/bridge/);
@@ -1412,12 +1414,12 @@ test('Sequential board shows the active role, scoped corrections, delayed steps 
   assert.doesNotMatch(start.html('#detail'), /이전 단계로 반려/);
   await start.click('handoff');
   // 새 업무는 기본이 '피클이 배정'. 담당 추천은 직접 배정에서만 보인다.
-  assert.match(start.html('#modal'), /<h2>새 업무<\/h2>/);
-  assert.match(start.html('#modal'), /name="assign_mode" value="pickle" checked/);
-  assert.match(start.html('#modal'), /name="assign_mode" value="owner"/);
-  assert.doesNotMatch(start.html('#modal'), /담당 추천/);
-  assert.match(start.html('#modal'), /name="plan_workflow"[\s\S]*value="sequential"/);
-  assert.match(start.html('#modal'), /name="roles_locked"/);
+  assert.match(start.html(), /<h1>새 업무<\/h1>/);
+  assert.match(start.html(), /name="assign_mode" value="pickle" checked/);
+  assert.match(start.html(), /name="assign_mode" value="owner"/);
+  assert.doesNotMatch(start.html(), /담당 추천/);
+  assert.match(start.html(), /name="plan_workflow"[\s\S]*value="sequential"/);
+  assert.match(start.html(), /name="roles_locked"/);
   await fixture.call(
     '/api/result',
     { id, version: 1, role: 'duet', text: '<img src=x>', handoff: '<b>검토</b>' },
@@ -1462,7 +1464,7 @@ test('An expired access token with a refresh credential is distinguished from a 
   assert.doesNotMatch(ui.html(), /접근 토큰 만료/);
 });
 test('Scheduling guide separates background support from live connector verification', async () => {
-  const ui = await viewModel('/guide#workflow');
+  const ui = await viewModel('/guide/detail#workflow');
   assert.match(ui.html(), /id="workflow"/);
   for (const host of [
     'pickle.com/help/tasks/scheduled',
@@ -1482,7 +1484,7 @@ test('Public navigation, role copy targets and the downloaded manual stay in syn
   assert.ok(page.includes(guide.description));
   assert.doesNotMatch(page, /\\n\s*<title>|page-description/);
   const main = await viewModel('/');
-  const ui = await viewModel('/guide');
+  const ui = await viewModel('/guide/detail');
   const esc = (s) =>
     s
       .replaceAll('&', '&amp;')
@@ -1491,7 +1493,7 @@ test('Public navigation, role copy targets and the downloaded manual stay in syn
       .replaceAll('"', '&quot;')
       .replaceAll("'", '&#39;');
   for (const target of ['connect', 'workflow', 'schedule', 'help', 'download']) {
-    assert.ok(main.html().includes('/guide#' + target));
+    assert.ok(main.html().includes('/guide/detail#' + target));
     assert.ok(ui.html().includes('id="' + target + '"'));
   }
   for (const [role, p] of Object.entries(prompts)) {
@@ -1691,4 +1693,63 @@ test('협업 운영 · 접근과 자동 실행을 따로 열고 각 메뉴를 �
   }
   assert.ok(!ui.requests.some(s=>s.includes('/role-api/')));
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ieum_checkin').get().n,0);
+});
+
+test('새 업무는 창이 아니라 새 토론과 같은 구성의 페이지로 열리고, 목록·메뉴로 돌아올 수 있다', async () => {
+  const ui = await viewModel('/room', 'a');
+  await ui.click('handoff');
+  const page = ui.html();
+  assert.equal(ui.ctx.document.querySelector('#modal').open, false);
+  // 새 토론 화면과 같은 뼈대: 되돌아가기 + 두 칸 카드 + 사람 목록 + 넓은 시작 버튼
+  for (const mark of ['class="dt-top"', 'dt-back', 'class="dt-grid"', 'class="dt-card dt-stack"', 'class="dt-person"', 'class="primary dt-wide"'])
+    assert.ok(page.includes(mark), mark);
+  assert.match(page, /data-action="job-list"/);
+  assert.doesNotMatch(page, /id="list"|id="detail"/);
+  await ui.click('job-list');
+  assert.match(ui.html(), /id="list"/);
+  assert.doesNotMatch(ui.html(), /id="new"/);
+  // 적는 동안 '업무함' 메뉴를 눌러도 목록으로 간다.
+  await ui.click('handoff');
+  await ui.click('jobs');
+  assert.match(ui.html(), /id="list"/);
+});
+test('새 업무를 적는 동안 자동 갱신이 화면을 바꾸지 않고, 새로고침해도 입력 페이지에 머문다', async () => {
+  const fixture = setup();
+  const ui = await viewModel('/room', 'a', fixture);
+  await ui.click('handoff');
+  await fixture.call('/api/jobs', job, 'a');
+  const before = ui.requests.length;
+  await ui.ctx.syncOpenBoard();
+  assert.equal(ui.requests.length, before);
+  await ui.click('refresh');
+  assert.match(ui.html(), /id="new"/);
+});
+test('적던 새 업무는 목록에 다녀와도 남고, 배정 방식을 바꾸면 제목·원문·요청 사항만 옮긴다', async () => {
+  const { ctx } = await viewModel('/room', 'a');
+  const form = (handoff, saved) => ({
+    dataset: { handoff, plan: '', ...(saved ? { saved } : {}) },
+    elements: [['title', 'text'], ['source', 'textarea'], ['directive', 'textarea'], ['roles', 'checkbox', 'duet'], ['roles', 'checkbox', 'muse'], ['assign_mode', 'radio', 'pickle']]
+      .map(([name, type, value = '']) => ({ name, type, value, checked: false })),
+    querySelectorAll: () => [],
+    querySelector: () => null,
+  });
+  const first = form('yes');
+  first.elements[0].value = '강연 안내문';
+  first.elements[1].value = '원문';
+  first.elements[2].value = '표로 정리';
+  first.elements[4].checked = true;
+  ctx.keepJobDraft(first);
+  const again = form('yes');
+  ctx.restoreJobDraft(again);
+  assert.deepEqual(again.elements.map((el) => [el.value, el.checked]), first.elements.map((el) => [el.value, el.checked]));
+  const direct = form('no');
+  ctx.restoreJobDraft(direct);
+  assert.deepEqual(direct.elements.slice(0, 3).map((el) => el.value), ['강연 안내문', '원문', '표로 정리']);
+  assert.equal(direct.elements[4].checked, false);
+  // 등록을 마치면 비운다.
+  ctx.finishJobForm(first);
+  ctx.keepJobDraft(first);
+  const blank = form('yes');
+  ctx.restoreJobDraft(blank);
+  assert.equal(blank.elements[0].value, '');
 });

@@ -107,15 +107,15 @@ const js =
   ';\nconst PROMPTS = ' +
   JSON.stringify(prompts) +
   ';\n' +
-  '\n;\n'+['debate-files','debate-handoff','debate-report','debate','automation','autonomy','auto-download','live','connection-check','security','push','usage','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
+  '\n;\n'+['debate-files','debate-handoff','debate-report','debate','automation','autonomy','auto-download','live','connection-check','security','push','usage','guide','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
   (fs.existsSync('ui/files.js') ? '\n;\n' + read('ui/files.js') : '');
 const assets = {
-  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/autonomy.css')+'\n'+read('ui/live.css')+'\n'+read('ui/security.css')],
+  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/guide.css')+'\n'+read('ui/autonomy.css')+'\n'+read('ui/live.css')+'\n'+read('ui/security.css')],
   '/app.js': ['text/javascript', js],
   '/setup.md': ['text/markdown', read('skills/ieum/references/setup.md')],
   '/push-sw.js': ['text/javascript', read('ui/push-sw.js')],
 };
-for (const url of ['/', '/room', '/guide', '/agent', '/demo']) assets[url] = ['text/html', page];
+for (const url of ['/', '/room', '/guide', '/guide/detail', '/privacy', '/agent', '/demo']) assets[url] = ['text/html', page];
 // PC connector (ieum-connect) downloads: Cloudflare serves dist/public as static assets (wrangler.toml [assets]),
 // so only /downloads/* files live there and no app route is shadowed. Personal Sites installs ship no
 // executables, and Sites (IEUM_AUTH unset) serves no static files: /connect.ps1 then answers with a short

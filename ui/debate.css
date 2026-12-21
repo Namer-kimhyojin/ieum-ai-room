@@ -1,23 +1,23 @@
-#discussion {
+:is(#discussion, #job-page) {
   font-size: 14px;
   padding: 28px 0 72px;
   --dt-pad: clamp(18px, 2vw, 26px);
   scroll-margin-top: 78px;
 }
-#discussion [tabindex],
-#discussion textarea {
+:is(#discussion, #job-page) [tabindex],
+:is(#discussion, #job-page) textarea {
   scroll-margin-block: 24px;
 }
-#discussion h1 {
+:is(#discussion, #job-page) h1 {
   font-size: clamp(22px, 2vw, 26px);
 }
-#discussion h2 {
+:is(#discussion, #job-page) h2 {
   font-size: 18px;
 }
-#discussion button {
+:is(#discussion, #job-page) button {
   max-width: 100%;
 }
-#discussion .dt-top p {
+:is(#discussion, #job-page) .dt-top p {
   margin: 4px 0 0;
 }
 .dt-line,
@@ -232,7 +232,7 @@
   margin: 16px 0 12px;
   gap: 12px;
 }
-#discussion progress {
+:is(#discussion, #job-page) progress {
   display: block;
   appearance: none;
   width: 100%;
@@ -243,14 +243,14 @@
   overflow: hidden;
   color: var(--primary);
 }
-#discussion progress::-webkit-progress-bar {
+:is(#discussion, #job-page) progress::-webkit-progress-bar {
   background: #eaeef6;
 }
-#discussion progress::-webkit-progress-value {
+:is(#discussion, #job-page) progress::-webkit-progress-value {
   background: var(--primary);
   border-radius: 8px;
 }
-#discussion progress::-moz-progress-bar {
+:is(#discussion, #job-page) progress::-moz-progress-bar {
   background: var(--primary);
   border-radius: 8px;
 }
@@ -403,14 +403,14 @@ button.dt-quote {
 .dt-report h3 {
   color: var(--primary);
 }
-#discussion .dt-field,
-#discussion legend {
+:is(#discussion, #job-page) .dt-field,
+:is(#discussion, #job-page) legend {
   display: block;
   font-size: 14px;
   font-weight: 600;
 }
 .dt-field input,
-#discussion .dt-editor select {
+:is(#discussion, #job-page) .dt-editor select {
   display: block;
   font-weight: 400;
   border: 1px solid #d5dce7;
@@ -419,7 +419,7 @@ button.dt-quote {
   background-color: white;
   max-width: 100%;
 }
-#discussion .dt-editor select {
+:is(#discussion, #job-page) .dt-editor select {
   appearance: auto;
   padding: 8px 10px !important;
   background-image: none !important;
@@ -428,7 +428,7 @@ button.dt-quote {
   width: 100%;
   margin-top: 6px;
 }
-#discussion fieldset legend {
+:is(#discussion, #job-page) fieldset legend {
   padding-bottom: 8px;
 }
 .dt-group label {
@@ -502,7 +502,7 @@ button.dt-quote {
   font-size: 13px;
   align-items: flex-start;
 }
-#discussion input:is([type='radio'], [type='checkbox']) {
+:is(#discussion, #job-page) input:is([type='radio'], [type='checkbox']) {
   flex: none;
   accent-color: var(--primary);
 }
@@ -517,7 +517,7 @@ button.dt-quote {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
-  #discussion {
+  :is(#discussion, #job-page) {
     padding: 20px 0 60px;
     scroll-margin-top: 125px;
   }
@@ -528,15 +528,15 @@ button.dt-quote {
   .dt-turn .dt-body {
     min-width: 65%;
   }
-  #discussion .dt-field input,
-  #discussion textarea,
-  #discussion .dt-editor select {
+  :is(#discussion, #job-page) .dt-field input,
+  :is(#discussion, #job-page) textarea,
+  :is(#discussion, #job-page) .dt-editor select {
     font-size: 16px;
   }
   .dt-summary {
     margin-bottom: 16px;
   }
-  #discussion button,
+  :is(#discussion, #job-page) button,
   .dt-group span,
   .dt-option,
   .dt-extra summary {
@@ -568,7 +568,7 @@ button.dt-quote {
   }
 }
 @media (max-width: 520px) {
-  #discussion {
+  :is(#discussion, #job-page) {
     --dt-pad: 15px;
   }
   .dt-top {
@@ -642,9 +642,9 @@ button.dt-quote {
   overflow-wrap: anywhere;
 }
 .dt-decision b { font-size: 15px; }
-#discussion .dt-decision p { margin: 3px 0 0; font-size: 14px; }
-#discussion .dt-decision small { display: block; margin-top: 6px; color: #313f69; }
-#discussion .dt-decision .dt-advice { font-size: 13px; color: #465679; }
+:is(#discussion, #job-page) .dt-decision p { margin: 3px 0 0; font-size: 14px; }
+:is(#discussion, #job-page) .dt-decision small { display: block; margin-top: 6px; color: #313f69; }
+:is(#discussion, #job-page) .dt-decision .dt-advice { font-size: 13px; color: #465679; }
 .dt-decision ol {
   display: flex;
   flex-wrap: wrap;

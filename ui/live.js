@@ -360,7 +360,7 @@ const liveHub = (() => {
     // 협업 운영 > 활동·보고서 머리줄: 기준 시각 · 현재 모드 칩(누르면 운영 설정) · 지금 점검 1개 · 새로고침.
     // '지금 점검'은 서버 점검(취합·재시도·듀엣 호출)과 누락·전달 점검을 함께 한다. 운영 모드는 운영 설정 대화상자에서 바꾼다.
     if (mode === 'operations') return `<div id="live" class="lh-stack ops-activity">
-      <div class="lh-between"><div><h2>${isOwner() ? '활동·보고서' : '활동'}</h2>${snapshot ? `<small>한국 시간 ${clock(snapshot.now)} 기준</small>` : ''}${isOwner() ? ' <a class="inline-link" href="/guide#automation">사용 안내</a>' : ''}</div>
+      <div class="lh-between"><div><h2>${isOwner() ? '활동·보고서' : '활동'}</h2>${snapshot ? `<small>한국 시간 ${clock(snapshot.now)} 기준</small>` : ''}${isOwner() ? ' <a class="inline-link" href="/guide/detail#automation">사용 안내</a>' : ''}</div>
         <div class="lh-row">${isOwner() ? `${snapshot ? `<button type="button" class="flat lh-mode-chip" data-action="opssettings" title="운영 설정 열기">${h(modeName())} 모드 · ${seconds(snapshot.mode)}초</button>` : ''}
           <button type="button" class="primary" data-action="autonomy" data-auto="run">${icon('check')}지금 점검</button>
           <button type="button" class="light" data-action="opsrefresh">${icon('refresh')}새로고침</button>` : ''}</div></div>

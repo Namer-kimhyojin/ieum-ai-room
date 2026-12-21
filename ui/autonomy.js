@@ -209,7 +209,7 @@ var autonomy = (() => {
   function body() {
     const p = snapshot?.policy;
     return `<div class="au-area" id="au-body" ${expanded ? '' : 'hidden'}>
-      <div class="au-line"><p><b>자율 협업·보고서</b> · ${date(snapshot?.metrics?.as_of)} <a class="inline-link" href="/guide#automation">사용 안내</a></p>
+      <div class="au-line"><p><b>자율 협업·보고서</b> · ${date(snapshot?.metrics?.as_of)} <a class="inline-link" href="/guide/detail#automation">사용 안내</a></p>
         ${btn('새로고침','refresh','refresh','flat')}</div>
       ${notice ? `<div class="au-info" role="status">${h(notice)}</div>` : ''}
       ${issue ? `<div class="au-alert" role="alert">${h(issue)}</div>` : ''}
@@ -280,7 +280,7 @@ var autonomy = (() => {
     const modeBox = mode === 'operations' && typeof liveHub !== 'undefined' && liveHub.modeControls ? liveHub.modeControls() : '';
     show('settings','운영 설정',`
       ${modeBox ? `<section class="au-settings-mode">${modeBox}</section><h3 class="au-settings-title">자율 협업 정책</h3>` : ''}
-      <p class="au-info">듀엣 5분 점검 = 자율 협업 + 서버 자동 실행 둘 다 켬. 예: 자율 협업을 끄면 서버 자동 실행이 켜져 있어도 듀엣을 부르지 않습니다. <a class="inline-link" href="/guide#automation">사용 안내</a></p>
+      <p class="au-info">듀엣 5분 점검 = 자율 협업 + 서버 자동 실행 둘 다 켬. 예: 자율 협업을 끄면 서버 자동 실행이 켜져 있어도 듀엣을 부르지 않습니다. <a class="inline-link" href="/guide/detail#automation">사용 안내</a></p>
       ${['enabled','compile','documents','escalate'].map(field).join('')}
       <div class="au-consent">
         <b>결과물 담당</b>
