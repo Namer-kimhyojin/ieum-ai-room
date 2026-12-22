@@ -1714,7 +1714,10 @@ const automationCenter = (() => {
       site('recovery', '재점검 미완료', '활동·보고서에서 ‘지금 점검’을 다시 실행하세요.', 'activity');
     const blocked = (snapshot?.items || []).filter((i) => i.stalled || i.status === 'blocked').length;
     if (blocked) site('delay', '지연·진행 불가 ' + blocked + '건', '통합 업무 목록의 지연·중단 필터로 확인하세요.', 'activity', { filter: 'delay' });
-    return list.map((x, i) => [x, i]).sort(([x, i], [y, j]) => (issueRank[x.kind] || 99) - (issueRank[y.kind] || 99) || i - j).map(([x]) => x);
+    // 일시정지 중에는 조회·점검이 늦는 것이 당연하므로 조치 필요로 세지 않는다. 승인·만료처럼 사람이 할 일만 남긴다.
+    const paused = typeof pauseState === 'function' && pauseState();
+    return list.filter((x) => !paused || !['tracking', 'autorun', 'cycle', 'pc', 'recovery', 'delay', 'secondary'].includes(x.kind))
+      .map((x, i) => [x, i]).sort(([x, i], [y, j]) => (issueRank[x.kind] || 99) - (issueRank[y.kind] || 99) || i - j).map(([x]) => x);
   }
   // 앱 연결 수명: 90일마다 재승인, 30일 미사용이면 자동으로 끊김. 미리 알려 준다.
   // 예: '그록 · 앱 연결 5일 뒤 만료' → 고치기(① 이음 연결) · '뮤즈 · 뮤즈 업무 연결 24일 미사용' → 보안에서 끊기

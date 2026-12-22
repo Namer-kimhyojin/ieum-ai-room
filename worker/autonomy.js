@@ -318,6 +318,8 @@ async function runAutonomy(env, owner, via) {
     settings = await autoSettings(db, owner),
     p = settings.policy;
   const stats = { at: stamp(), via, ready: 0, compiled: 0, finalized: 0, failed: 0, recovered: 0 };
+  // 일시정지: 비서를 부르지 않고, 기한이 지난 것으로 보고 자동 확정하지도 않는다. 다시 시작할 때 이어서 한다.
+  if (await roomPause(db, owner)) return { ...stats, paused: true };
   if (p.enabled) {
     try {
       stats.recovered = await autoResume(db, owner);
@@ -614,6 +616,7 @@ async function autoAction(env, user, a) {
   }
   if (a.action === 'run') {
     fields();
+    await ensureRoomRuns(db, owner);
     return runAutonomy(env, owner, 'manual');
   }
   ensure(a.action === 'detail' || a.action === 'download');

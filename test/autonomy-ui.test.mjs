@@ -102,6 +102,9 @@ test('자동 보고는 직접 허용한 설정을 저장한 뒤에만 적용한�
   await f.click('settings');
   assert.match(f.modal.innerHTML,/이음 자동 취합 보고 허용/);
   assert.match(f.modal.innerHTML,/<select id="au-job_maker"><option value="agent" selected>다른 비서 \(자동 추천\)/);
+  // 켜고 끄는 항목 → 담당 → 자동 보고 순서로 묶고, 긴 설명은 접어 둔다. 저장 단추는 아래에 붙어 있다.
+  assert.match(f.modal.innerHTML,/class="au-view od"[\s\S]*<h3>자율 협업 정책<\/h3>[\s\S]*<h3>결과물 담당<\/h3>[\s\S]*<h3>자동 취합 보고<\/h3>[\s\S]*class="au-actions au-foot od-foot"/);
+  assert.match(f.modal.innerHTML,/<details class="od-more">/);
   assert.match(f.modal.innerHTML,/<select id="au-debate_maker"><option value="pickle" selected>피클이 직접/);
   assert.doesNotMatch(f.modal.innerHTML,/id="au-auto_finalize" checked/);
   for(const k of ['enabled','documents','escalate','auto_finalize']) f.node('#au-'+k).checked=true;
@@ -260,7 +263,7 @@ test('협업 운영 활동·보고서는 담당별 기록·서버 실행 기록�
   assert.deepEqual(result(f.hub.policy()),f.overview.policy);
   // 운영 설정 대화상자: 위 운영 모드, 아래 자율 협업 정책(주 스위치는 듀엣 스위치와 별개).
   await f.hub.openSettings();
-  assert.match(f.modal.innerHTML,/^운영 설정[\s\S]*MODE[\s\S]*자율 협업 정책[\s\S]*듀엣 5분 점검 = 자율 협업 \+ 서버 자동 실행 둘 다 켬[\s\S]*자율 협업 사용/);
+  assert.match(f.modal.innerHTML,/^운영 설정[\s\S]*MODE[\s\S]*자율 협업 정책[\s\S]*자율 협업 사용[\s\S]*듀엣 5분 점검 = 자율 협업 \+ 서버 자동 실행 둘 다 켬/);
   assert.deepEqual(f.calls.map(c=>c.action),['overview','overview']);
   f.modal.close();
   // '지금 점검' 1개: 펼치기 없이 실행하고 최근 요청(누락·전달 점검 결과)도 다시 읽는다.

@@ -108,7 +108,7 @@ const liveHub = (() => {
       <select id="lh-span" aria-label="적용 시간" ${timed(choice) ? '' : 'hidden'}>${[15, 30, 60].map((n) => `<option value="${n}" ${n === (draft?.minutes || 30) ? 'selected' : ''}>${n}분</option>`).join('')}</select>
       ${button('apply', '적용', 'check', 'primary', 'id="lh-mode-apply"')}
       </div>
-      <small>이 탭이 보이는 동안 상태를 갱신합니다. 화면에서 대기 중인 앱을 깨울 수는 없습니다. 앱의 예약 주기와 실행 권한은 그대로 유지됩니다.</small>
+      <small>이 화면을 새로 읽는 간격입니다. 비서의 예약 주기는 바뀌지 않습니다.</small>
     </section>`;
   }
   const modeName = () => modes[snapshot?.mode] || '';

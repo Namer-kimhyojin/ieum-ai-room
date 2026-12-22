@@ -277,6 +277,39 @@ test('패스키 이름 바꾸기 · 줄마다 단추, 지금 이 기기 표시, 
 });
 
 const push = runInNewContext(readFileSync('ui/push.js', 'utf8') + '\n({ pushDevicesHtml })', { Date, String });
+const pauseUi = runInNewContext(readFileSync('ui/pause.js', 'utf8') + '\n({ pauseWhen, pauseUntil, pauseDialogHtml })', { Date, String, Math });
+test('일시정지 창 · 재개 시각 세 가지를 실제 시각으로 보여 주고, 멈추는 것·그대로인 것·앱 예약을 알린다', () => {
+  // 2026-12-22 14:20(한국 시간)
+  const at = Date.UTC(2026, 11, 22, 5, 20) / 1000;
+  assert.equal(pauseUi.pauseWhen(pauseUi.pauseUntil.hour(at), at), '오늘 15:20');
+  assert.equal(pauseUi.pauseWhen(pauseUi.pauseUntil.morning(at), at), '내일 09:00');
+  // 새벽 2시에 누르면 같은 날 아침 9시
+  const dawn = Date.UTC(2026, 11, 22, 17, 0) / 1000;
+  assert.equal(pauseUi.pauseWhen(pauseUi.pauseUntil.morning(dawn), dawn), '오늘 09:00');
+  let html = pauseUi.pauseDialogHtml({ paused: false }, at);
+  assert.deepEqual([...html.matchAll(/name="pause-until" value="(\w+)"/g)].map((m) => m[1]), ['manual', 'hour', 'morning']);
+  assert.match(html, /value="manual" checked/);
+  for (const t of ['오늘 15:20', '내일 09:00', '멈춥니다', '그대로', '하던 일', '예약', 'claude.ai/code/routines']) assert.ok(html.includes(t), t);
+  assert.match(html, /data-pause="set"[^>]*>일시정지</);
+  // 이미 멈춘 상태: 지금 다시 시작이 먼저, 시각만 바꿀 수도 있다.
+  html = pauseUi.pauseDialogHtml({ paused: true, since: at - 60, until: pauseUi.pauseUntil.morning(at) }, at);
+  assert.match(html, /value="morning" checked/);
+  assert.match(html, /내일 09:00에 다시 시작/);
+  assert.match(html, /data-pause="set"[^>]*>시각 바꾸기<[\s\S]*class="primary" data-pause="resume"[^>]*>지금 다시 시작</);
+});
+const usageUi = runInNewContext(readFileSync('ui/usage.js', 'utf8') + '\n({ usagePanelHtml })', { Date, String, Math, avatar: (r) => '<i data-r="' + r + '"></i>', h: (s) => String(s).replace(/</g, '&lt;') });
+test('비서별 사용량 · 손볼 비서를 먼저, 네 칸으로 보여 주고 빈 확인 비율을 함께 적는다', () => {
+  const row = (role, level, changes = {}) => ({ role, daily: [1, 2, 0, 0, 0, 0, 1], checks: 4, ready: 1, done: 1, idle: 0.75, waiting: 0, last_check: t0, advice: { level, text: level + ' 안내 <b>' }, ...changes });
+  const html = usageUi.usagePanelHtml({ roles: [row('pickle', 'ok'), row('duet', 'quiet', { checks: 0, ready: 0, done: 0, idle: null, last_check: null }), row('muse', 'warn', { waiting: 2 }), row('dots', 'tip')] });
+  assert.deepEqual([...html.matchAll(/data-usage-role="(\w+)"/g)].map((m) => m[1]), ['muse', 'dots', 'pickle', 'duet']);
+  assert.equal((html.match(/<th scope="col"/g) || []).length, 4);
+  assert.match(html, /빈 확인 75%/);
+  assert.match(html, /손볼 비서 2/);
+  assert.match(html, /대기 2건/);
+  assert.ok(!html.includes('안내 <b>'));
+  assert.doesNotMatch(html, /ok 안내/); // 손볼 것이 없으면 안내 줄을 늘리지 않는다.
+  assert.match(html, /<details[\s\S]*숫자 보는 법/);
+});
 test('알림 받는 기기 · 이름·등록 시각·끄기를 보여 주고, 휴대폰이 없으면 등록 방법을 알려 준다', () => {
   const old = { id: 'abcdefghijkl', host: 'fcm.googleapis.com', label: 'Windows', roles: ['grok'], created: t0, last_ok: t0 + 60 };
   let html = push.pushDevicesHtml([old], null);

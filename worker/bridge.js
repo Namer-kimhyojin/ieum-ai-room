@@ -220,7 +220,7 @@ async function invokeRole(db, user, name, args, env) {
 }
 async function roleOperation(db, user, name, args, env) {
   const { role } = user;
-  await ensureRoleOn(db, user);
+  await ensureRoleOn(db, user, { name, args });
   const def = roleTools(role, user.oauth === true).find((t) => t.name === name);
   if (!def) throw permission();
   ensure(
@@ -298,10 +298,17 @@ function toolsFor(user) {
   return user.connect && user.role === 'dots' ? dotsAccountTools() : roleTools(user.role);
 }
 async function callRoleTool(db, req, user, name, args, env) {
-  const out =
-    user.connect && user.role === 'dots' && dotsAccountOnly(name)
-      ? await dotsAccountInvoke(db, req, user, name, args, env).then(async (o) => (await usageNote(db, user.owner, 'dots', name, args), o))
-      : await invokeRole(db, user, name, args, env);
+  let out;
+  try {
+    out =
+      user.connect && user.role === 'dots' && dotsAccountOnly(name)
+        ? await dotsAccountInvoke(db, req, user, name, args, env).then(async (o) => (await usageNote(db, user.owner, 'dots', name, args), o))
+        : await invokeRole(db, user, name, args, env);
+  } catch (e) {
+    // 일시정지 중의 호출도 사용한 것으로 남겨, 오래 멈춰도 연결이 만료되지 않게 한다.
+    if (e?.paused) await touchBridge(db, req).catch(() => {});
+    throw e;
+  }
   try {
     await touchBridge(db, req);
   } catch {
@@ -325,7 +332,7 @@ async function roleMcp(db, req, msg, browserUser = null, env) {
   const dotEvents = !browserUser && user.role==='dots' && (user.channel==='MCP' || dotsAccount);
   const capabilities = { tools: {}, ...(dotEvents && dotsEventsReady(env)?{events:{}}:{}) };
   if(dotEvents && msg.method.startsWith('events/')) {
-    await ensureRoleOn(db, user);
+    await ensureRoleOn(db, user, { events: true });
     const binding=await hash(req.headers.get('x-ieum-key') || req.headers.get('authorization').slice(7));
     return json({...base,...await mcpEventsRpc(env,{...user,binding},msg)},200,headers);
   }
@@ -360,7 +367,8 @@ async function roleMcp(db, req, msg, browserUser = null, env) {
         return respond({ content: mcpResultContent(out) });
       } catch (e) {
         return respond({
-          isError: true,
+          // 일시정지는 오류로 알리지 않는다. 오류로 보면 원인을 찾거나 다시 시도한다.
+          ...(e?.paused ? {} : { isError: true }),
           content: [
             { type: 'text', text: e instanceof Issue ? e.message : '처리 상태를 확인한 뒤 다시 시도하세요.' },
           ],

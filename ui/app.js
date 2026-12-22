@@ -23,6 +23,7 @@ const paths = {
   pulse: '<path d="M2 12h5l3-8 4 16 3-8h5"/>',
   chart: '<path d="M4 20h16M7 16v-5m5 5V6m5 10v-8"/>',
   bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4Z"/><path d="M10 21h4"/>',
+  pause: '<path d="M9 6v12M15 6v12"/>',
   sliders: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   logo: '<path d="M14 6H9a6 6 0 0 0 0 12h1m0-6h4m0-6h1a6 6 0 1 1 0 12h-5" stroke-width="3.6"/><path d="M9 12h6" stroke-width="3.6"/>',
   chat: '<path d="M20 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3v4l6-4h7a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1ZM7 9h10M7 13h6"/>',
@@ -84,8 +85,11 @@ function toast(s) {
 }
 function error(s) {
   const area = modal.open ? $('#modal .error') : $('#root .error');
-  if (area) area.textContent = s;
-  else toast(s);
+  if (area) {
+    area.textContent = s;
+    // 긴 창에서 아래에 붙은 단추를 눌렀을 때도 이유가 보이게 한다.
+    if (s) area.scrollIntoView?.({ block: 'nearest' });
+  } else toast(s);
 }
 function isOwner() {
   return role === 'owner';
@@ -985,7 +989,7 @@ function render() {
     (isOwner() ? ownerMenu(menuOpen) : action('', 'leave', 'leave', 'icon', 'aria-label="로그아웃" title="로그아웃"')) +
     '</div></div></header>' +
     '<main class="wrap">' +
-    dbPendingBanner() + releaseBanner() +
+    dbPendingBanner() + (typeof pauseBanner === 'function' ? pauseBanner() : '') + releaseBanner() +
     (mode === 'operations'
       ? operations()
       : mode === 'automation'
@@ -2052,7 +2056,7 @@ function operations() {
       <div class="ops-head-text"><h1>협업 운영</h1><p>${isOwner() ? '이음 연결은 업무·토론 접근 권한을, 자동 실행은 새 참여 요청을 확인하는 방식을 보여 줍니다.' : '배정된 업무와 토론 차례를 확인합니다.'}</p>
         ${isOwner() ? `<button type="button" class="ops-policy" id="ops-policy" data-action="opssettings" title="운영 설정 열기">${operationPolicyHtml()}</button>` : ''}</div>
       ${isOwner() ? `<div class="ops-head-actions">
-        <button type="button" class="light" data-usage="open">${icon('chart')}비서별 사용량</button><button type="button" class="light" data-push="open">${icon('bell')}휴대폰 알림</button>${action('운영 설정', 'opssettings', 'sliders', 'light')}</div>` : ''}
+        <button type="button" class="light" data-usage="open">${icon('chart')}비서별 사용량</button><button type="button" class="light" data-push="open">${icon('bell')}휴대폰 알림</button>${action('운영 설정', 'opssettings', 'sliders', 'light')}${typeof pauseButton === 'function' ? pauseButton() : ''}</div>` : ''}
     </div>
     <p id="ops-approvals" class="check-notice" role="status" ${approvals ? '' : 'hidden'}>${approvalText(approvals)}</p>
      ${isOwner() ? operationNavigation(section) : ''}

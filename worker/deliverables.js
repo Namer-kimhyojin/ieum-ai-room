@@ -652,7 +652,7 @@ async function deliverableUpload(env, req, u) {
     ensure(req.headers.get('origin') === u.origin, 403, '요청 출처를 확인하세요.');
     user = viewer(req);
   }
-  await ensureRoleOn(db, user);
+  await ensureRoleOn(db, user, { name: 'deliverable', args: { action: 'submit' } });
   const actor = user.role;
   // 속도 제한: 역할(또는 소유자)마다 10분에 10건. 실패한 시도도 셉니다.
   const t = stamp(), rate = CAPABILITIES.upload.rate;

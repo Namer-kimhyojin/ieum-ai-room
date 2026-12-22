@@ -401,7 +401,7 @@ async function state(db, user) {
   return {
     role,
     ...(role === 'owner'
-      ? { skills: roleSkills, pickle_reports: await pendingPickleReports(db,owner), role_off: await roleOffList(db, owner), role_switchable: roleSwitchable(),
+      ? { skills: roleSkills, pickle_reports: await pendingPickleReports(db,owner), role_off: await roleOffList(db, owner), role_switchable: roleSwitchable(), pause: roomPauseView(await roomPause(db, owner)),
           // 새 업무 화면의 '최종 정리' 고르기: 운영 설정의 기본 담당과, 지금 연결된 비서.
           report_maker: (await autoSettings(db, owner)).policy.job_maker,
           report_ready: await memo(db, 'report-ready:' + owner, () => deliverableReach(db, owner)) }
@@ -621,7 +621,7 @@ async function route(db, req, agent, path, data, env) {
   if (user instanceof Response) return user;
   const { owner, role } = user;
   // 사용자가 끈 비서는 어떤 경로로 들어와도 '사용 중지'만 받는다(worker/role-switch.js).
-  if (agent) await ensureRoleOn(db, user);
+  if (agent) await ensureRoleOn(db, user, { name: path, args: data });
   // A tab can outlive the signed-in account. This per-site comparison value
   // is never a credential. viewer() has already authenticated the request.
   const expected = req.headers.get('X-Ieum-Workspace');
@@ -672,6 +672,10 @@ async function route(db, req, agent, path, data, env) {
   if (path === 'roleswitch') {
     ensure(role === 'owner', 403);
     return reply(await roleSwitchAction(db, req, owner, data));
+  }
+  if (path === 'roompause') {
+    ensure(role === 'owner', 403);
+    return reply(await roomPauseAction(env, req, owner, data));
   }
   // 결과물(파일 제작 의뢰): 소유자는 목록·확인·수정 요청·대신 올리기, 담당은 목록·접수·제출.
   if (path === 'deliverables') {
@@ -1004,6 +1008,7 @@ const tools = [
 ];
 async function invoke(db, req, name, a, env, as = null) {
   const user = as || { ...viewer(req), channel: 'ChatGPT' };
+  await ensureRoomOpen(db, user.owner, name, a);
   if (name==='ieum_cycle') return autoCycleTool(env,user,a);
   if (name==='ieum_thread_dots') return threadAction(db,{...user,role:'dots'},a);
   if (name==='ieum_read_dots') return collaborationRead(env,{...user,role:'dots'},a);
@@ -1059,12 +1064,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.26.1',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.27.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.26.1',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.27.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1073,11 +1078,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 연결·자동 실행 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.26.1',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.27.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.26.1',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.27.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -1259,7 +1264,7 @@ async function mcp(db, req, r, env) {
   const hintedMethod = req.headers.get('mcp-method');
   if (typeof r.method === 'string' ? r.method.startsWith('events/') : dotsEventOperations.includes(hintedMethod)) {
     const user={...viewer(req),role:'dots',channel:'ChatGPT'};
-    await ensureRoleOn(db, user);
+    await ensureRoleOn(db, user, { events: true });
     return json({...base,...await mcpEventsRpc(env,user,r,hintedMethod)});
   }
   switch (r.method) {
@@ -1303,7 +1308,7 @@ async function mcp(db, req, r, env) {
           : { content: mcpResultContent(out) };
       } catch (e) {
         result = {
-          isError: true,
+          ...(e?.paused ? {} : { isError: true }),
           content: [{ type: 'text', text: e instanceof Issue ? e.message : '저장소에 연결할 수 없습니다.' }],
         };
       }
@@ -1359,6 +1364,7 @@ export default {
     // PC disconnects not acknowledged in 10 minutes revoke their keys; the duet routine runs only on a duet turn.
     // Every step is wrapped: one failing step never cuts the others short.
     const quiet=(f)=>env.DB?Promise.resolve().then(f).catch(()=>console.warn('Scheduled step skipped')):null;
+    await quiet(()=>roomPauseTick(env));
     const work=Promise.all([quiet(()=>dotsCloudTick(env)),quiet(()=>pairSweep(env.DB,stamp())),quiet(()=>deviceSweep(env.DB)),quiet(()=>autorunCron(env))]);
     if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
     else await work;

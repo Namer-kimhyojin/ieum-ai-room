@@ -397,6 +397,7 @@ async function routeProbe(env,user,{role,route,send=false}) {
       AND s.target IS NULL AND ${dotsEventActive} LIMIT 1`,owner,now));
   const assigned=JSON.stringify([role]);
   if(send){
+    await ensureRoomRuns(db,owner);
     ensure(ready,409,'협업 운영 > 운영 설정의 자율 협업 사용과 해당 앱의 업무용 호출 설정을 확인하세요.');
     ensure(!(await liveSources(db,owner,role)).length,409,'처리할 요청이나 진행 중인 시험이 있습니다. 종료 후 시험하세요.');
     // A single conditional insert also protects against simultaneous clicks in different tabs.

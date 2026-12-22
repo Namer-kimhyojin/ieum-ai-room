@@ -120,6 +120,12 @@ async function restRead(db, req, role, scheduled) {
   );
   if (!actor) return rejected();
   const owner = actor.owner;
+  // 일시정지: PC 도구·정기 조회가 AI를 실행하지 않게 '할 일 없음'으로 답하고, 키는 사용한 것으로 남긴다.
+  const pause = await roomPause(db, owner);
+  if (pause) {
+    const kept = await first(db, 'UPDATE ieum_rest_poll SET grace=? WHERE owner=? AND role=? AND digest=? RETURNING role', stamp(), owner, role, digest);
+    return kept ? json({ ...restPaused(role, pause), scheduled }) : rejected();
+  }
   if (await roleIsOff(db, owner, role)) return json({ error: roleOffMessage(role), role_off: true }, 403);
   // 이 비서를 맡은 방식만 일을 받는다. 다른 방식의 정기 조회에는 '할 일 없음'으로 답하고 정기 조회로 세지 않는다.
   const via = runnerOf(req), lane = await runnerRow(db, owner, role);
@@ -166,6 +172,8 @@ const restResting = (role, runner) => ({
   truncated: false, next: null, revision: roleSkills[role].revision, resting: true, runner,
   note: '이음 설정에서 ' + runnerBy[runner] + ' 실행하도록 정했습니다. 지금은 처리하지 마세요.',
 });
+// 협업실이 일시정지 중일 때의 답(worker/pause.js).
+const restPaused = (role, pause) => ({ ...restResting(role, null), runner: undefined, ...roomPauseView(pause), note: roomPauseText(pause) });
 async function restSignals(db, owner, role, scheduled) {
   // Reconstruct today's requests without marking events as seen, performing
   // a full check-in, restarting work or triggering a downstream delivery.
@@ -216,6 +224,8 @@ async function restSignals(db, owner, role, scheduled) {
 // the work OAuth resource each authenticate their own request. No credential
 // or delegated grant ever crosses between the two or into setup instructions.
 async function restNative(db, owner, role, scheduled, condition, bindings) {
+  const pause = await roomPause(db, owner);
+  if (pause) return json({ ...restPaused(role, pause), scheduled });
   const lane = scheduled ? await runnerRow(db, owner, role) : null;
   if (runnerRests(lane, 'app')) return json({ ...restResting(role, lane.runner), scheduled });
   const signal = await restSignals(db, owner, role, scheduled);

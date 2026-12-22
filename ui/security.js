@@ -41,6 +41,8 @@ const secEventNames = {
   device_revoke: 'PC 연결 해제로 키 폐기',
   role_on: '비서 켜기',
   role_off: '비서 끄기',
+  room_pause: '협업실 일시정지',
+  room_resume: '협업실 다시 시작',
 };
 // PC 원격 명령(device_command)의 type. 예: 'PC 원격 명령 · 연결 해제 · 듀엣·닷츠 · DESKTOP-1 (PC가 밝힌 이름)'
 const secCommandNames = { pause: '일시 중지', resume: '다시 시작', check_now: '지금 확인', disconnect: '연결 해제' };
@@ -156,6 +158,8 @@ function secLogDetail(d) {
   if (typeof d.count === 'number') out.push(d.count + '곳');
   if (d.mcp === true) out.push('MCP 키 포함');
   if (d.all === true) out.push('이 기기 포함');
+  if ('until' in d) out.push(d.until ? secTime(d.until) + '에 다시 시작' : '직접 다시 시작할 때까지');
+  if (typeof d.minutes === 'number') out.push((d.auto ? '정한 시각에 자동 · ' : '') + (d.minutes < 60 ? d.minutes + '분' : Math.round(d.minutes / 6) / 10 + '시간') + ' 멈춤');
   if (d.sessions != null && typeof d.sessions === 'number') out.push('로그인 ' + d.sessions + '곳 종료');
   return out.join(' · ');
 }

@@ -288,7 +288,7 @@ async function claudeWakeClaim(db, row, keys, batch, binding) {
 }
 
 async function deliverClaudeWake(env, owner, queue) {
-  if (!owner || !claudeWakeKey(env)) return;
+  if (!owner || !claudeWakeKey(env) || (await roomPause(env.DB, owner))) return;
   const db = env.DB,
     row = await claudeWakeRow(db, owner);
   if (!row) return;

@@ -12,16 +12,16 @@ var autonomy = (() => {
     scheduled: '서버 예약', webhook: '이벤트 수신', event: '변경 후 점검', request: '요청 시 점검',
   };
   const settings = {
-    enabled: ['자율 협업 사용', '주 스위치입니다. 끄면 취합·재개·보고서 파일·지연 알림·듀엣 호출이 함께 멈춥니다. 별도 닷츠 구독과 각 앱의 예약은 그대로 유지됩니다.'],
-    compile: ['결과 취합', '배정된 비서의 결과가 모두 모이면 이음이 원문을 그대로 취합합니다.'],
-    documents: ['보고서 파일 제공', '보고서가 준비되면 DOCX를 생성하고 원하는 형식으로 내려받을 수 있습니다.'],
-    escalate: ['지연 알림', '아래 대기 시간이 지난 업무·발언·댓글·보고 요청을 활동·보고서에서 긴급으로 표시합니다.'],
-    auto_finalize: ['이음 자동 취합 보고 허용', '대기 시간이 지나면 적격 업무의 취합본을 이음 내부 보고로 등록합니다.'],
+    enabled: ['자율 협업 사용', '끄면 아래 기능과 듀엣 호출이 함께 멈춥니다. 닷츠 구독과 앱의 예약은 그대로입니다.'],
+    compile: ['결과 취합', '비서들의 결과가 모두 모이면 원문 그대로 묶습니다.'],
+    documents: ['보고서 파일 제공', '보고서가 준비되면 원하는 형식의 파일로 내려받습니다.'],
+    escalate: ['지연 알림', '대기 시간이 지난 요청을 활동·보고서에 긴급으로 표시합니다.'],
+    auto_finalize: ['이음 자동 취합 보고 허용', '피클이 제때 보고하지 않으면 취합본을 내부 보고로 등록합니다.'],
   };
   // 결과물(결과보고 문서)을 만드는 비서. 최종 보고는 두 곳 모두 피클이 한다.
   const makers = {
-    job_maker: ['업무함', 'agent', '새 업무의 ‘최종 정리’에서 먼저 골라 둘 담당입니다. 업무마다 담당과 형식(docx·html·txt)을 바꿀 수 있습니다.'],
-    debate_maker: ['토론방', 'pickle', '예) 피클이 결론을 취합해 바로 보고. 다른 비서를 고르면 결론 뒤 문서 업무가 업무함에 생깁니다.'],
+    job_maker: ['업무함', 'agent', '새 업무를 만들 때 먼저 골라 둘 담당'],
+    debate_maker: ['토론방', 'pickle', '다른 비서를 고르면 결론 뒤 문서 업무가 생깁니다'],
   };
   const makerText = v => v === 'pickle' ? '피클이 직접' : v === 'agent' ? '다른 비서 (자동 추천)' : names[v];
   // 예: '결과물 담당 업무함=다른 비서 (자동 추천), 토론방=피클이 직접'
@@ -260,7 +260,7 @@ var autonomy = (() => {
   function show(kind,title,html,extra={}) {
     sequence++;
     const view = current = { kind, source:mode, owner:identity, token:++viewId, ...extra };
-    dialog(title, `<section class="au-view" id="au-view-${view.token}">${html}</section>`);
+    dialog(title, `<section class="au-view${kind === 'settings' ? ' od' : ''}" id="au-view-${view.token}">${html}</section>`);
     return view;
   }
   function showing(view) {
@@ -269,33 +269,40 @@ var autonomy = (() => {
   }
   const foot = (op, text) => `<div class="au-actions au-foot">${action('취소','close') }${btn(text,op,'','primary')}</div>`;
   function policyDialog(p) {
-    const field = k => `<label class="au-setting">
-      <input type="checkbox" id="au-${k}" ${p[k] ? 'checked' : ''}>
-      <span><b>${settings[k][0]}</b><small>${settings[k][1]}</small></span></label>`;
-    const maker = k => `<label class="au-line">${makers[k][0]}
+    const field = k => `<label class="au-setting od-row">
+      <span><b>${settings[k][0]}</b><small>${settings[k][1]}</small></span>
+      <input type="checkbox" class="od-switch" role="switch" id="au-${k}" ${p[k] ? 'checked' : ''}></label>`;
+    const maker = k => `<label class="od-row"><span><b>${makers[k][0]}</b><small>${makers[k][2]}</small></span>
           <select id="au-${k}">${[...new Set([makers[k][1],'agent','pickle',...labels.filter(r=>r!=='pickle')])].map(v=>`<option value="${v}" ${v===makerOf(p,k)?'selected':''}>${h(makerText(v))}</option>`).join('')}</select>
-        </label>
-        <small>${makers[k][2]}</small>`;
+        </label>`;
     // 운영 설정 = 운영 모드(바로 적용) + 자율 협업 정책(설정 저장). 자율 협업 주 스위치는 듀엣 스위치와 따로 둔다.
     const modeBox = mode === 'operations' && typeof liveHub !== 'undefined' && liveHub.modeControls ? liveHub.modeControls() : '';
     show('settings','운영 설정',`
-      ${modeBox ? `<section class="au-settings-mode">${modeBox}</section><h3 class="au-settings-title">자율 협업 정책</h3>` : ''}
-      <p class="au-info">듀엣 5분 점검 = 자율 협업 + 서버 자동 실행 둘 다 켬. 예: 자율 협업을 끄면 서버 자동 실행이 켜져 있어도 듀엣을 부르지 않습니다. <a class="inline-link" href="/guide/detail#automation">사용 안내</a></p>
-      ${['enabled','compile','documents','escalate'].map(field).join('')}
-      <div class="au-consent">
-        <b>결과물 담당</b>
-        <small>누가 결과보고 문서를 만들지 정합니다. 최종 보고는 언제나 피클이 합니다.</small>
+      ${modeBox ? `<section class="od-part au-settings-mode">${modeBox}</section>` : ''}
+      <section class="od-part"><h3>자율 협업 정책</h3>
+        ${field('enabled')}
+        <div class="od-sub">${['compile','documents','escalate'].map(field).join('')}</div>
+        <p class="od-tip">듀엣 5분 점검 = 자율 협업 + 서버 자동 실행 둘 다 켬. 하나라도 끄면 듀엣을 부르지 않습니다. <a class="inline-link" href="/guide/detail#automation">사용 안내</a></p>
+      </section>
+      <section class="od-part"><h3>결과물 담당</h3>
         ${Object.keys(makers).map(maker).join('')}
-        <small>자동 추천은 그 업무에 배정되고 연결된 비서 중에서 고릅니다. 아무도 없으면 피클이 정리합니다. 새 업무에서 직접 고른 비서는 배정하지 않아도 맡습니다. 문서 담당에게는 다른 담당의 결과도 보여 줍니다. 결과가 모두 모인 뒤 2시간 안에 문서가 오지 않으면 피클이 문서 없이 보고할 수 있습니다. 이미 등록한 업무는 바뀌지 않습니다.</small>
-      </div>
-      <div class="au-consent">
+        <details class="od-more"><summary>담당은 어떻게 정해지나요?</summary><ul>
+          <li>여기서는 결과보고 <b>문서를 만들 비서</b>만 정합니다. 최종 보고는 언제나 피클이 합니다.</li>
+          <li>자동 추천은 그 업무에 배정되고 연결된 비서 중에서 고릅니다. 아무도 없으면 피클이 정리합니다.</li>
+          <li>업무마다 담당과 형식(docx·html·txt)을 바꿀 수 있습니다. 직접 고른 비서는 배정하지 않아도 맡습니다.</li>
+          <li>문서 담당은 다른 비서의 결과도 봅니다. 결과가 모인 뒤 2시간 안에 문서가 없으면 피클이 문서 없이 보고할 수 있습니다.</li>
+          <li>이미 등록한 업무는 바뀌지 않습니다.</li></ul></details>
+      </section>
+      <section class="od-part"><h3>자동 취합 보고</h3>
         ${field('auto_finalize')}
-        <label class="au-line">보고 전 대기 시간
+        <label class="od-row"><span><b>보고 전 대기 시간</b><small>지연 알림도 이 시간을 씁니다</small></span>
           <select id="au-delay">${delays.map(n=>`<option value="${n}" ${n===p.delay?'selected':''}>${n}분</option>`).join('')}</select>
         </label>
-        <small>파일과 미해결 지목 댓글이 없는 내부용 자동 병렬 업무만 대상입니다. 후속 업무와 토론은 제외합니다. ‘이음 자동 취합’으로 표시하며 피클의 직접 보고와 구분합니다. 업무 종료는 관리자가 결정합니다.</small>
-      </div>
-      ${foot('save','설정 저장')}`);
+        <details class="od-more"><summary>어떤 업무가 해당되나요?</summary><ul>
+          <li>파일과 미해결 지목 댓글이 없는 내부용 자동 병렬 업무만 해당됩니다. 후속 업무와 토론은 빠집니다.</li>
+          <li>‘이음 자동 취합’으로 표시해 피클의 직접 보고와 구분합니다. 업무 종료는 관리자가 결정합니다.</li></ul></details>
+      </section>
+      ${foot('save','설정 저장').replace('au-foot"','au-foot od-foot"')}`);
   }
   function runDialog(p) {
     show('run','지금 점검할까요?',`<p>현재 운영 설정에 따라 대기 요청과 취합 상태를 점검합니다.</p>
@@ -539,6 +546,7 @@ var autonomy = (() => {
       return;
     }
     if (op==='settings') return policyDialog(snapshot.policy);
+    if (op==='run' && typeof pauseState === 'function' && pauseState()) return error('협업실이 일시정지 중입니다. 다시 시작한 뒤 점검하세요.');
     if (op==='run') return runDialog(snapshot.policy);
     if (op==='connect' && snapshot.claude?.ready && !snapshot.claude.connected) return connectionDialog();
     if (op==='review' && snapshot.claude?.connected) return connectionReviewDialog();

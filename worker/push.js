@@ -54,6 +54,8 @@ async function pushSend(db, key, sub) {
 // 구독 이전에 생긴 요청은 알리지 않는다. 알린 요청은 다시 알리지 않는다(30일 보관).
 async function deliverPush(env, owner, queue) {
   const db = env.DB;
+  // 일시정지 중에는 비서를 부르라고 알리지 않는다. 알린 것으로 적지 않으므로 다시 시작하면 한 번에 묶어 알린다.
+  if (await roomPause(db, owner)) return;
   const subs = await all(db, 'SELECT * FROM ieum_push_sub WHERE owner=? AND fails<5', owner);
   if (!subs.length || !Array.isArray(queue) || !queue.length) return;
   const wanted = new Set(subs.flatMap((s) => JSON.parse(s.roles || '[]')));

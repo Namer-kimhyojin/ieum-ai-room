@@ -9,6 +9,7 @@ const src = [
   'const GUIDE=' + read('shared/guide.json') + ',PROMPTS=' + read('ui/prompts.json') + ';',
   'const liveHub = { reset() {}, page: () => "", enter() {}, dotsControls: () => "", guidanceControls: () => "" }; const autonomy = { panel: () => "", enter() {}, reset() {}, duetControls: () => "" };',
   read('ui/automation.js'),
+  read('ui/pause.js'),
   read('ui/app.js'),
 ].join('\n;\n');
 const clock = 100_000;
@@ -363,7 +364,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     read('ui/automation.js'),
     read('ui/connection-check.js'),
     read('ui/security.js'),
-    read('ui/app.js'),
+    read('ui/pause.js'), read('ui/app.js'),
   ].join('\n;\n');
   const clock = 100_000;
   const hexId = (c) => c.repeat(32);
@@ -397,7 +398,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     ];
   }
 
-  async function room({ path = '/room#operations', devices = deviceFixture(), autorun = autorunFixture(), cloud = false, agents: extraAgents, extra = {}, reach = null, items = [], overview = true, sites = false, registry = null, siteTools = null, release = null } = {}) {
+  async function room({ path = '/room#operations', devices = deviceFixture(), autorun = autorunFixture(), cloud = false, agents: extraAgents, extra = {}, reach = null, items = [], overview = true, sites = false, registry = null, siteTools = null, release = null, pause = null } = {}) {
     const agents = ['pickle', 'duet', 'muse', 'dots'].map((role) => ({
       role, connected: false,
       monitor: { interval_minutes: 0, external_confirmed: false, next_check: null, overdue: false, last_check: null, configured_at: null, prompt: '' },
@@ -409,7 +410,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
       issued_at: null, last_test: null, last_poll: role === 'dots' ? clock - 60 : null, previous_poll: null, last_ready: null,
       native: { last_poll: null, previous_poll: null, last_test: null, polls: 0, last_ready: null }, connect_ready: true,
     }));
-    const state = { role: 'owner', jobs: [], agents, compose_workspace: 'a', release };
+    const state = { role: 'owner', jobs: [], agents, compose_workspace: 'a', release, ...(pause ? { pause } : {}) };
     const calls = [], nodes = new Map(), toasts = [], handlers = {}, timers = [];
     const node = (id) => {
       if (!nodes.has(id))
@@ -556,19 +557,35 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
 
   test('새 버전 알림 · 바뀐 점과 업데이트 문구를 보여 주고, 설치한 곳에 맞는 앱을 알려 준다', async () => {
     assert.doesNotMatch((await room()).html() + (await room()).node('#root').innerHTML, /새 버전/);
-    const release = { current: '1.21.0', latest: '1.26.1', changes: ['한마디 업데이트 <b>'] };
+    const release = { current: '1.21.0', latest: '1.27.0', changes: ['한마디 업데이트 <b>'] };
     for (const [sites, app, phrase] of [[false, 'Claude Code', '이음(https://example.test)을 최신 버전으로 업데이트해 줘.'],
       [true, 'ChatGPT', '$ieum-install 이음(https://example.test)을 최신 버전으로 업데이트해 줘.']]) {
       const f = await room({ sites, release });
       const html = f.node('#root').innerHTML;
       const box = html.slice(html.indexOf('class="release-note"')).split('</section>')[0];
-      assert.match(box, /새 버전 1\.26\.1/);
+      assert.match(box, /새 버전 1\.27\.0/);
       assert.match(box, /지금은 1\.21\.0/);
       assert.ok(box.includes('한마디 업데이트 &lt;b&gt;'));
       assert.ok(box.includes(app), app);
       assert.ok(box.includes('id="update-request" hidden>' + phrase), phrase);
       assert.match(box, /data-target="update-request"/);
     }
+  });
+
+  test('협업실 일시정지 · 맨 위 띠와 단추로 알리고, 멈춘 동안의 조회 지연은 조치 필요로 세지 않는다', async () => {
+    const late = { pickle: { monitor: { interval_minutes: 60, external_confirmed: true, next_check: clock - 3700, overdue: true, last_check: clock - 7300, configured_at: clock - 14400, prompt: '' } } };
+    const open = await room({ agents: late });
+    assert.doesNotMatch(open.node('#root').innerHTML, /pause-band/);
+    assert.match(band(open.html()), /지연/);
+    const far = Math.floor(Date.now() / 1000) + 86400 * 2;
+    const f = await room({ agents: late, pause: { paused: true, since: clock, until: far } });
+    const root = f.node('#root').innerHTML;
+    const box = root.slice(root.indexOf('class="pause-band"')).split('</section>')[0];
+    assert.match(box, /일시정지 중[\s\S]*에 다시 시작[\s\S]*data-pause="resume"[^>]*>지금 다시 시작/);
+    assert.match(root, /data-pause="open"[^>]*>(<svg[\s\S]*?<\/svg>)?일시정지 중<\/button>/);
+    assert.doesNotMatch(band(f.html()), /지연/);
+    // 정한 시각이 지나면 새로 고치기 전에도 띠를 거둔다.
+    assert.doesNotMatch((await room({ pause: { paused: true, since: clock, until: clock + 60 } })).node('#root').innerHTML, /pause-band/);
   });
 
   test('비서별 자동 실행 · 고르기 전 겹친 방식을 알리고, 지금 방식 그대로 한 번에 정한다', async () => {
@@ -908,16 +925,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(f.timers.at(-1).ms, 60000);
   });
 
-  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.26.1', async () => {
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.27.0', async () => {
     const f = await room({ path: '/guide/detail' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
-    assert.equal(version, '1.26.1');
+    assert.equal(version, '1.27.0');
     assert.equal(JSON.parse(read('shared/guide.json')).version, version);
     assert.ok(html.includes('버전 ' + version));
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
-    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.26\.1[\s\S]*?ChatGPT Sites에 설치/);
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.27\.0[\s\S]*?ChatGPT Sites에 설치/);
     // 설치 스킬은 하나: 두 방법 모두 같은 ZIP을 받는다.
     assert.doesNotMatch(html, /ieum-install-cf/);
     assert.match(html, /href="\/ieum-install\.zip" download/);
@@ -956,10 +973,10 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.deepEqual([...tabs.matchAll(/href="([^"]+)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]]),
       [['#operations', '연결·자동 실행'], ['#operations-activity', '활동·보고서'], ['#operations-skills', '맞춤 지침'], ['#operations-security', '보안'], ['#operations-update', '업데이트']]);
     assert.doesNotMatch(root, /오류 점검|운영 설정·보고서|OAuth 연결 점검|data-action="connectioncheck"|id="ops-count"|\/ 4 연결 확인/);
-    // 머리줄: 제목·설명·정책 요약(낱개 표시) 왼쪽, 단추 셋은 오른쪽 한 묶음. 정책 요약을 누르면 운영 설정이 열린다.
+    // 머리줄: 제목·설명·정책 요약(낱개 표시) 왼쪽, 단추 넷은 오른쪽 한 묶음. 정책 요약을 누르면 운영 설정이 열린다.
     const head = root.slice(root.indexOf('class="ops-header"'), root.indexOf('id="ops-approvals"'));
     assert.match(head, /<div class="ops-head-text">[\s\S]*?<h1>협업 운영<\/h1>[\s\S]*?<button type="button" class="ops-policy" id="ops-policy" data-action="opssettings"[^>]*>(<span>[^<]+<\/span>)+<\/button>/);
-    assert.match(head, /<div class="ops-head-actions">[\s\S]*?data-usage="open"[^>]*><svg[\s\S]*?비서별 사용량[\s\S]*?data-push="open"[^>]*><svg[\s\S]*?휴대폰 알림[\s\S]*?data-action="opssettings"[^>]*>[\s\S]*?운영 설정/);
+    assert.match(head, /<div class="ops-head-actions">[\s\S]*?data-usage="open"[^>]*><svg[\s\S]*?비서별 사용량[\s\S]*?data-push="open"[^>]*><svg[\s\S]*?휴대폰 알림[\s\S]*?data-action="opssettings"[^>]*>[\s\S]*?운영 설정[\s\S]*?data-pause="open"[^>]*><svg[\s\S]*?일시정지<\/button>/);
     // 브라우저 로그인 코드는 ① 이음 연결 고급 안으로 옮겼다.
     assert.doesNotMatch(root, /data-panel="manual"/);
     await f.click('toggle', { role: 'pickle' });

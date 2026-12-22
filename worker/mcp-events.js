@@ -586,7 +586,7 @@ async function dispatchDotsEvent(env, s, item, reminder=false) {
   return true;
 }
 async function deliverDotsEvents(env, owner, pending) {
-  if (!owner || !dotsEventsReady(env)) return;
+  if (!owner || !dotsEventsReady(env) || (await roomPause(env.DB, owner))) return;
   const db = env.DB,
     now = stamp();
   const subs = await all(

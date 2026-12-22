@@ -23,35 +23,37 @@ function pushDeviceName(s) {
 }
 function pushDevicesHtml(subs, mine) {
   const phone = subs.some((s) => /Android|iPhone|iPad|iOS/i.test(s.label || ''));
-  return `<section class="push-devices"><h3>알림 받는 기기 ${subs.length}대</h3>
-    ${subs.length ? `<ul>${subs.map((s) => `<li><div><b>${pushEsc(pushDeviceName(s))}</b>${s === mine ? ' <span class="sec-tag">이 기기</span>' : ''}
-      <small>${pushTime(s.created)} 등록${s.last_ok ? ' · 최근 알림 ' + pushTime(s.last_ok) : ' · 받은 알림 없음'}<br>${s.roles.map((r) => pushRoleNames[r]).join('·')}</small></div>
-      ${s === mine ? '' : `<button type="button" class="flat" data-push="remove" data-id="${pushEsc(s.id)}" aria-label="${pushEsc(pushDeviceName(s))} 알림 끄기">알림 끄기</button>`}</li>`).join('')}</ul>` : ''}
-    ${phone ? '' : '<p class="push-note"><b>휴대폰은 아직 등록되지 않았습니다.</b> 휴대폰에서 협업실에 로그인 → 협업 운영 → 휴대폰 알림 → ‘이 기기에서 알림 켜기’를 누르세요.</p>'}
+  return `<section class="od-part"><h3>알림 받는 기기 ${subs.length}대</h3>
+    ${subs.length ? `<ul class="od-list">${subs.map((s) => `<li><div><b>${pushEsc(pushDeviceName(s))}</b>${s === mine ? ' <span class="sec-tag">이 기기</span>' : ''}
+      <small>${s.roles.map((r) => pushRoleNames[r]).join('·')} · ${s.last_ok ? '최근 알림 ' + pushTime(s.last_ok) : '받은 알림 없음'}</small></div>
+      ${s === mine ? '' : `<button type="button" class="light" data-push="remove" data-id="${pushEsc(s.id)}" aria-label="${pushEsc(pushDeviceName(s))} 알림 끄기">끄기</button>`}</li>`).join('')}</ul>` : ''}
+    ${phone ? '' : '<p class="od-tip"><b>휴대폰은 아직 등록되지 않았습니다.</b> 휴대폰에서 협업실에 로그인 → 협업 운영 → 휴대폰 알림 → ‘알림 켜기’를 누르세요.</p>'}
   </section>`;
 }
 async function pushOpen() {
-  dialog('휴대폰 알림', '<div id="push-panel" aria-busy="true"><p>알림 설정을 불러오는 중…</p></div>');
+  dialog('휴대폰 알림', '<div id="push-panel" class="od" aria-busy="true"><p class="od-lead">알림 설정을 불러오는 중…</p></div>');
   const [list, sub] = await Promise.all([api('push', { action: 'list' }), pushCurrent().catch(() => null)]);
   const panel = document.getElementById('push-panel');
   if (!panel || !list) return;
   const mine = sub && list.subs.find((s) => sub.endpoint.endsWith(s.id));
   const chosen = mine ? mine.roles : list.default_roles;
   const roles = Object.keys(pushRoleNames)
-    .map((r) => `<label class="push-role"><input type="checkbox" name="push-role" value="${r}" ${chosen.includes(r) ? 'checked' : ''}> ${pushRoleNames[r]}</label>`)
+    .map((r) => `<label class="od-pick"><input type="checkbox" name="push-role" value="${r}" ${chosen.includes(r) ? 'checked' : ''}>${avatar(r)}<span>${pushRoleNames[r]}</span></label>`)
     .join('');
-  panel.outerHTML = `<div id="push-panel" class="push-panel">
-    <p>이음이 직접 깨울 수 없는 비서에게 새 요청(자동 실행으로 보낸 업무, 토론 차례, 지목 댓글)이 생기면 이 기기로 알림을 보냅니다. 알림을 누르면 협업 운영이 열리고, 그 비서 앱에서 “이음 업무 확인해줘”라고 보내면 됩니다.</p>
-    <p class="push-note">예: 예약 확인 간격을 1시간으로 늘려도, 급한 그록 요청은 알림으로 바로 알 수 있습니다. 듀엣(루틴 호출)·닷츠(이벤트 구독)는 이음이 직접 깨우므로 보통 끄셔도 됩니다.</p>
-    ${pushSupported() ? '' : '<p class="push-warn" role="alert">이 브라우저는 웹 알림을 지원하지 않습니다. 휴대폰은 Android Chrome, iPhone은 Safari에서 ‘홈 화면에 추가’한 뒤 그 아이콘으로 열어 켜세요.</p>'}
-    <fieldset class="push-roles"><legend>알림 받을 비서</legend>${roles}</fieldset>
-    <div class="actions">
-      ${mine
-        ? '<button type="button" class="primary" data-push="save">저장</button><button type="button" class="light" data-push="test">시험 알림 보내기</button><button type="button" class="flat" data-push="off">이 기기 알림 끄기</button>'
-        : `<button type="button" class="primary" data-push="on" ${pushSupported() ? '' : 'disabled'}>이 기기에서 알림 켜기</button>`}
-    </div>
-    <p class="push-status" id="push-status" role="status" aria-live="polite">${mine ? '이 기기: 알림 켜짐' + (mine.last_ok ? ' · 최근 전달 ' + new Date(mine.last_ok * 1000).toLocaleString('ko-KR') : '') : '이 기기: 알림 꺼짐'}</p>
+  panel.outerHTML = `<div id="push-panel" class="od">
+    <p class="od-lead">비서에게 새 요청이 오면 알려 줍니다. 알림을 받고 그 비서 앱에 “이음 업무 확인해줘”라고 보내면 됩니다.</p>
+    ${pushSupported() ? '' : '<p class="od-tip warn" role="alert">이 브라우저는 웹 알림을 지원하지 않습니다. 휴대폰은 Android Chrome, iPhone은 Safari에서 ‘홈 화면에 추가’한 뒤 그 아이콘으로 열어 켜세요.</p>'}
+    <div class="od-state${mine ? ' on' : ''}"><div><b>이 기기 · 알림 ${mine ? '켜짐' : '꺼짐'}</b>
+      <small id="push-status" role="status" aria-live="polite">${mine ? (mine.last_ok ? '최근 전달 ' + pushTime(mine.last_ok) : '아직 받은 알림 없음') : '아래에서 비서를 고르고 켜세요.'}</small></div>
+      ${mine ? '<div class="od-state-actions"><button type="button" class="light" data-push="test">시험 알림</button><button type="button" class="light" data-push="off">끄기</button></div>' : ''}</div>
+    <fieldset class="od-picks"><legend>알림 받을 비서</legend>${roles}</fieldset>
     ${pushDevicesHtml(list.subs, mine)}
+    <details class="od-more"><summary>어떤 비서를 고르면 좋나요?</summary>
+      <p>이음이 직접 깨우지 못하는 비서를 고르세요. 보통 <b>피클·뮤즈·제미나이·그록</b>입니다. 듀엣과 닷츠는 이음이 직접 깨우도록 연결했다면 꺼 두어도 됩니다.</p>
+      <p>알림은 자동 실행으로 보낸 업무, 토론 차례, 지목 댓글이 생길 때 옵니다. 알림을 켜면 앱의 예약 간격을 1시간 이상으로 늘려도 급한 요청을 놓치지 않습니다.</p></details>
+    <div class="od-foot"><button type="button" class="light" data-action="close">닫기</button>${mine
+      ? '<button type="button" class="primary" data-push="save">저장</button>'
+      : `<button type="button" class="primary" data-push="on" ${pushSupported() ? '' : 'disabled'}>알림 켜기</button>`}</div>
   </div>`;
 }
 async function pushClick(b) {

@@ -527,6 +527,12 @@ export const ieumRoleSwitch = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.owner, t.role] })],
 );
+// 협업실 일시정지(0048). 행이 있으면 멈춘 상태, until이 없으면 직접 다시 시작할 때까지.
+export const roomPause = sqliteTable('ieum_room_pause', {
+  owner: text('owner').primaryKey(),
+  since: integer('since').notNull(),
+  until: integer('until'),
+});
 // 휴대폰 웹 알림(0045): 발신 키 · 기기별 구독 · 이미 알린 요청 · 마지막 알림 문구.
 export const pushKey = sqliteTable('ieum_push_key', {
   id: integer('id').primaryKey(),

@@ -337,6 +337,13 @@
       "when": 1797850000000,
       "tag": "0047_plan_report",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1797940000000,
+      "tag": "0048_room_pause",
+      "breakpoints": true
     }
   ]
 }

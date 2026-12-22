@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 KIND = 'ieum-personal/v1'
-VERSION = '1.26.1'
+VERSION = '1.27.0'
 ROLES = ('pickle', 'duet', 'muse', 'dots', 'gemini', 'grok')
 SOURCE_SHA256 = '__SOURCE_SHA256__'
 HOME = Path(__file__).resolve().parents[1]
@@ -25,7 +25,7 @@ SLUG = re.compile(r'ieum-personal-[a-f0-9]{12}')
 ID = re.compile(r'appgprj_[a-zA-Z0-9_-]{12,100}')
 SAFE_NAME = re.compile(r'^[a-zA-Z0-9_./-]+$')
 MIGRATION = re.compile(r'drizzle/\d{4}_[a-z0-9_]+\.sql')
-LATEST_MIGRATION = 'drizzle/0047_plan_report.sql'
+LATEST_MIGRATION = 'drizzle/0048_room_pause.sql'
 
 
 def check(value, message):

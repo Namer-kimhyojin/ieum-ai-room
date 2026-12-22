@@ -162,6 +162,7 @@ async function dotsCloudAgent(env, owner, model, signal) {
   const messages = [{ role: 'system', content: dotsCloudPrompt(signal) }, { role: 'user', content: '이음 대기 건을 확인하고 처리하세요.' }];
   let saved = 0, calls = 0, text = '';
   for (let step = 0; step < dotsCloudSteps; step++) {
+    if (step && (await roomPause(db, owner))) break; // 실행 중에 일시정지하면 AI를 더 부르지 않는다.
     const out = await env.AI.run(model, { messages, tools: saved ? tools.filter((t) => !['ieum_submit', 'ieum_debate', 'ieum_thread'].includes(t.function.name)) : tools, max_tokens: 4000 });
     const parsed = dotsCloudParse(out);
     text = parsed.text || text;
@@ -220,7 +221,7 @@ async function dotsCloudTick(env) {
   for (const row of rows) {
     // 무료 한도를 다 쓴 날은 다음 충전(한국 시간 오전 9시)까지 5분마다 다시 부르지 않는다. '지금 실행'은 그대로 된다.
     if (row.last_ok === 0 && dotsCloudView(row, {}).paused_until > now) continue;
-    if (await roleIsOff(db, row.owner, 'dots')) continue;
+    if ((await roomPause(db, row.owner)) || (await roleIsOff(db, row.owner, 'dots'))) continue;
     const lane = await runnerRow(db, row.owner, 'dots');
     if (runnerRests(lane, 'server')) continue;
     // 정한 간격(기본 5분). 점검 시각의 흔들림 1분은 봐준다.

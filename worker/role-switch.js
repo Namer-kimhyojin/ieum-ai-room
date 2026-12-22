@@ -15,8 +15,10 @@ async function roleIsOff(db, owner, role) {
   if (!roleSwitchable().includes(role)) return false;
   return !!(await first(db, 'SELECT 1 AS off FROM ieum_role_switch WHERE owner=? AND role=? AND enabled=0', owner, role));
 }
-// 비서 요청 입구에서 부른다. 소유자·피클은 그대로 통과.
-async function ensureRoleOn(db, user) {
+// 비서 요청 입구에서 부른다. 소유자는 그대로 통과. 피클은 끌 수 없지만 협업실 일시정지(worker/pause.js)에는 함께 멈춘다.
+// call: { name, args } = 어떤 요청인지(하던 일의 제출은 멈춘 동안에도 받음) · { events: true } = 이벤트 구독 유지(AI가 일하지 않음)
+async function ensureRoleOn(db, user, call = {}) {
+  if (user && user.role !== 'owner' && !call.events) await ensureRoomOpen(db, user.owner, call.name, call.args);
   if (user && user.role !== 'owner' && (await roleIsOff(db, user.owner, user.role))) throw new Issue(403, roleOffMessage(user.role));
 }
 // 배정할 담당 목록에 꺼진 비서가 있으면 이름을 들어 거절한다.

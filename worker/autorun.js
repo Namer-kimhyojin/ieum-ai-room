@@ -215,6 +215,7 @@ async function autorunAction(env, owner, path, data) {
     return autorunStatus(env, owner);
   }
   ensure(path === 'autorunnow', 404, '경로를 확인하세요.');
+  await ensureRoomRuns(db, owner);
   let result;
   if (role === 'duet') {
     ensure(await autorunDuetRoutine(env, owner), 409,
@@ -237,6 +238,7 @@ async function autorunCron(env) {
     (SELECT enabled FROM ieum_autorun a WHERE a.owner=s.owner AND a.role='duet'),1)=1`);
   for (const { owner } of owners) {
     try {
+      if (await roomPause(db, owner)) continue;
       if ((await autoSettings(db, owner)).policy.enabled === false) continue;
       await autorunDuet(env, owner, false);
     } catch {

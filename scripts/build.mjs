@@ -109,7 +109,7 @@ const js =
   ';\nconst PROMPTS = ' +
   JSON.stringify(prompts) +
   ';\n' +
-  '\n;\n'+['debate-files','debate-handoff','debate-report','debate','automation','autonomy','auto-download','live','connection-check','security','push','usage','guide','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
+  '\n;\n'+['debate-files','debate-handoff','debate-report','debate','automation','autonomy','auto-download','live','connection-check','security','push','usage','pause','guide','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
   (fs.existsSync('ui/files.js') ? '\n;\n' + read('ui/files.js') : '');
 const assets = {
   '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/guide.css')+'\n'+read('ui/autonomy.css')+'\n'+read('ui/live.css')+'\n'+read('ui/security.css')],
@@ -214,7 +214,7 @@ let result =
   ';\n' +
   read('worker/oauth.js') +
   '\n' +
-  read('worker/muse.js')+'\n'+read('worker/metrics.js')+'\n'+read('worker/claude-wake.js')+'\n'+read('worker/autonomy.js')+'\n'+read('worker/access-auth.js')+'\n'+read('worker/d1-bucket.js')+'\n'+read('worker/passkey.js')+'\n'+read('worker/security.js')+'\n'+read('worker/lockdown.js')+'\n'+read('worker/login-page.js')+'\n'+read('worker/connect.js')+'\n'+read('worker/rest-v2.js')+'\n'+read('worker/dots-cloud.js')+'\n'+read('worker/plan.js')+'\n'+read('worker/deliverables.js')+'\n'+read('worker/devices.js')+'\n'+read('worker/runner.js')+'\n'+read('worker/autorun.js')+'\n'+read('worker/role-switch.js')+'\n'+read('worker/maintenance.js')+'\n'+read('worker/release.js')+'\n'+read('worker/push.js')+'\n'+read('worker/usage.js')+
+  read('worker/muse.js')+'\n'+read('worker/metrics.js')+'\n'+read('worker/claude-wake.js')+'\n'+read('worker/autonomy.js')+'\n'+read('worker/access-auth.js')+'\n'+read('worker/d1-bucket.js')+'\n'+read('worker/passkey.js')+'\n'+read('worker/security.js')+'\n'+read('worker/lockdown.js')+'\n'+read('worker/login-page.js')+'\n'+read('worker/connect.js')+'\n'+read('worker/rest-v2.js')+'\n'+read('worker/dots-cloud.js')+'\n'+read('worker/plan.js')+'\n'+read('worker/deliverables.js')+'\n'+read('worker/devices.js')+'\n'+read('worker/runner.js')+'\n'+read('worker/autorun.js')+'\n'+read('worker/role-switch.js')+'\n'+read('worker/pause.js')+'\n'+read('worker/maintenance.js')+'\n'+read('worker/release.js')+'\n'+read('worker/push.js')+'\n'+read('worker/usage.js')+
   '\nconst releaseVersion=' + JSON.stringify(version) + ';' +
   '\nconst dbMigrations=' + JSON.stringify(fs.readdirSync('drizzle').filter((n) => /^\d{4}_[a-z0-9_]+\.sql$/.test(n)).sort()) + ';\n';
 // Cloudflare builds receive the deployed origin at build time, as install.py does for Sites installs.
