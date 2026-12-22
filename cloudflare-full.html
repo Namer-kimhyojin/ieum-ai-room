@@ -8,7 +8,7 @@
 <body id="top"><a class="skip" href="#content">본문 바로가기</a>
 <header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음</a>
 <nav aria-label="설명서"><a href="cloudflare.html">설치</a><a href="connections.html">연결</a><a href="user-guide.html">사용</a><a href="troubleshooting.html">문제 해결</a><a href="more.html" aria-current="page">자세한 문서</a></nav><a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room">GitHub</a></div></header>
-<main class="wrap" id="content"><div class="reader short"><aside><b>이 문서에서</b><a data-section="설치-전에-준비할-것" href="#설치-전에-준비할-것">설치 전에 준비할 것</a><a data-section="설치-중에-내가-직접-할-일" href="#설치-중에-내가-직접-할-일">설치 중에 내가 직접 할 일</a><a data-section="내-계정에-생기는-것" href="#내-계정에-생기는-것">내 계정에 생기는 것</a><a data-section="로그인과-새-기기" href="#로그인과-새-기기">로그인과 새 기기</a><a data-section="새-버전으로-바꾸기" href="#새-버전으로-바꾸기">새 버전으로 바꾸기</a><a data-section="명령어로-직접-설치하기" href="#명령어로-직접-설치하기">명령어로 직접 설치하기</a></aside><article><h1 id="cloudflare-설치-자세히">Cloudflare 설치 자세히</h1><p class="back">꼭 알아 둘 것만 모았습니다.<br>처음이라면 <a href="cloudflare.html">쉬운 설명</a>부터 보세요.</p>
+<main class="wrap" id="content"><div class="reader short"><aside><b>이 문서에서</b><a data-section="설치-전에-준비할-것" href="#설치-전에-준비할-것">설치 전에 준비할 것</a><a data-section="설치-중에-내가-직접-할-일" href="#설치-중에-내가-직접-할-일">설치 중에 내가 직접 할 일</a><a data-section="내-계정에-생기는-것" href="#내-계정에-생기는-것">내 계정에 생기는 것</a><a data-section="로그인과-새-기기" href="#로그인과-새-기기">로그인과 새 기기</a><a data-section="새-버전으로-바꾸기" href="#새-버전으로-바꾸기">새 버전으로 바꾸기</a><a data-section="github로-자동-업데이트하기" href="#github로-자동-업데이트하기">GitHub로 자동 업데이트하기</a><a data-section="명령어로-직접-설치하기" href="#명령어로-직접-설치하기">명령어로 직접 설치하기</a></aside><article><h1 id="cloudflare-설치-자세히">Cloudflare 설치 자세히</h1><p class="back">꼭 알아 둘 것만 모았습니다.<br>처음이라면 <a href="cloudflare.html">쉬운 설명</a>부터 보세요.</p>
 <h2 id="설치-전에-준비할-것">설치 전에 준비할 것</h2>
 <div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table class="wide">
 <thead>
@@ -154,13 +154,55 @@
 </table></div>
 <ul>
 <li>1.21.0까지의 설치 스킬을 쓰고 있다면 <a download href="downloads/ieum-install.zip">새 설치 스킬</a>로 한 번만 바꾸세요.<br>그다음부터는 스킬이 가장 새 버전을 스스로 찾습니다.</li>
-<li>저절로 바뀌지는 않습니다.<br>데이터 구조가 함께 바뀔 수 있어서 한 번은 직접 확인하게 했습니다.</li>
+<li>저절로 바뀌지는 않습니다.<br>데이터 구조가 함께 바뀔 수 있어서 한 번은 직접 확인하게 했습니다.<br>저절로 바뀌길 원하면 아래 ‘GitHub로 자동 업데이트하기’를 켜세요.</li>
 </ul>
 <p>업무, 토론, 파일, 비서 연결은 그대로 남습니다.<br>업데이트할 때는 <strong>지금 쓰는 협업실 주소</strong>를 꼭 그대로 써야 합니다.<br>주소가 바뀌면 비서 연결이 모두 끊깁니다.</p>
+<h2 id="github로-자동-업데이트하기">GitHub로 자동 업데이트하기</h2>
+<p>Cloudflare에 설치한 경우에만 됩니다.<br>ChatGPT Sites 설치본은 ChatGPT 안에서만 바꿀 수 있어 쓸 수 없습니다.</p>
+<p>매일 한국 시간 새벽 3시 17분에 내 GitHub가 공식 저장소의 가장 새 버전을 확인합니다.<br>새 버전이 있으면 내 Cloudflare에 바로 올립니다.<br>처음 한 번만 아래처럼 준비하세요.</p>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>할 일</th>
+<th>예시</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. 비공개 저장소 만들기</td>
+<td>GitHub → New repository → 이름 <code>my-ieum-update</code> → <strong>Private</strong></td>
+</tr>
+<tr>
+<td>2. 파일 하나 올리기</td>
+<td><a download href="downloads/ieum-update.yml">ieum-update.yml</a>을 받아 내용을 복사 → 저장소의 Add file → Create new file → 이름 칸에 <code>.github/workflows/ieum-update.yml</code> → 붙여 넣고 Commit</td>
+</tr>
+<tr>
+<td>3. Cloudflare API 토큰 만들기</td>
+<td>Cloudflare → 내 프로필 → API 토큰 → 토큰 만들기 → <strong>Cloudflare Workers 편집</strong>(Edit Cloudflare Workers) 템플릿 → 권한에 <strong>계정 · D1 · 편집</strong> 추가 → 계정은 내 계정만</td>
+</tr>
+<tr>
+<td>4. 비밀값 3개 넣기</td>
+<td>저장소 Settings → Secrets and variables → Actions → New repository secret에 <code>CLOUDFLARE_API_TOKEN</code>(3번 토큰), <code>CLOUDFLARE_ACCOUNT_ID</code>(Cloudflare 첫 화면의 계정 ID), <code>IEUM_ORIGIN</code>(예: <code>https://ieum.내계정.workers.dev</code>)</td>
+</tr>
+<tr>
+<td>5. 시험하기</td>
+<td>Actions → 이음 자동 업데이트 → Run workflow → <code>check</code> → 초록 체크와 “이미 최신 버전입니다”가 보이면 끝</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>데이터 구조가 바뀌는 버전은 자동으로 바꾸지 않고 기다립니다.<br>Actions → 이음 자동 업데이트 → Run workflow → <code>update</code>를 고르면 바뀝니다.</li>
+<li>그것까지 자동으로 하려면 Settings → Secrets and variables → Actions → Variables에 <code>IEUM_AUTO_MIGRATE</code> = <code>yes</code>를 넣으세요.</li>
+<li>실패하면 GitHub가 메일로 알려 줍니다.<br>사이트는 그대로이거나 이전 버전입니다.<br>되돌릴 지점은 그 실행의 <code>ieum-update</code> 파일에 30일 동안 남습니다.</li>
+<li><strong>공개 저장소는 쓰지 마세요.</strong><br>실행 기록에 설치 정보가 보일 수 있습니다.</li>
+<li>비공개 저장소 Actions의 무료 한도(한 달 2,000분) 안에서 한 번에 몇 분만 씁니다.</li>
+<li>토큰은 대화창에 붙여 넣지 말고 GitHub 비밀값에만 넣으세요.</li>
+<li>공식 저장소의 새 버전이 확인 없이 내 Cloudflare에 올라갑니다.<br>직접 확인하고 바꾸고 싶다면 켜지 마세요.</li>
+</ul>
 <h2 id="명령어로-직접-설치하기">명령어로 직접 설치하기</h2>
 <p>AI 앱 없이 설치할 때만 필요합니다.<br>Windows PowerShell 기준입니다.</p>
 <p><strong>1. 받아서 로그인하기</strong></p>
-<pre class="powershell"><code>git clone --branch v1.25.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+<pre class="powershell"><code>git clone --branch v1.26.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 $env:PYTHONUTF8=&quot;1&quot;
 npm ci
@@ -179,5 +221,5 @@ $env:IEUM_ORIGIN=&quot;https://ieum.내계정.workers.dev&quot;; npx wrangler de
 <pre class="powershell"><code>node scripts/setup-code.mjs</code></pre>
 <p><code>https://ieum.내계정.workers.dev/room</code>을 열고 <code>ieum-setup-code.txt</code>의 코드를 넣으면 등록 화면이 나옵니다.</p>
 </article></div></main>
-<footer><div class="wrap"><span>이음 1.25.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.26.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>

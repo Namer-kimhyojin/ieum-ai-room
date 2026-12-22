@@ -1,0 +1,66 @@
+# 이음 자동 업데이트 (Cloudflare 설치본 전용, ChatGPT Sites는 안 됨)
+# 1. 내 GitHub에 비공개 저장소를 만들고, 이 파일을 .github/workflows/ieum-update.yml로 올립니다.
+# 2. 저장소 Settings → Secrets and variables → Actions → Secrets에 세 가지를 넣습니다.
+#    CLOUDFLARE_API_TOKEN   Cloudflare API 토큰 (‘Cloudflare Workers 편집’ 템플릿 + D1 편집)
+#    CLOUDFLARE_ACCOUNT_ID  Cloudflare 계정 ID
+#    IEUM_ORIGIN            협업실 주소. 예: https://ieum.내계정.workers.dev
+# 3. 선택: Variables에 IEUM_AUTO_MIGRATE = yes 를 넣으면 데이터 구조가 바뀌는 버전도 자동으로 바꿉니다.
+# 매일 한국 시간 03:17에 공식 저장소의 가장 새 버전을 확인합니다. 지금 바로 하려면
+# Actions → 이음 자동 업데이트 → Run workflow (check: 확인만 / update: 바꾸기).
+name: 이음 자동 업데이트
+
+on:
+  schedule:
+    - cron: '17 18 * * *'
+  workflow_dispatch:
+    inputs:
+      want:
+        description: 'check: 확인만 / update: 새 버전으로 바꾸기'
+        type: choice
+        options: [check, update]
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ieum-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 가장 새 공식 버전 찾기
+        id: latest
+        run: |
+          tag=$(git ls-remote --tags --refs https://github.com/Namer-kimhyojin/ieum-ai-room.git 'v*' | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if [ -z "$tag" ]; then echo "공식 버전을 찾지 못했습니다." >&2; exit 1; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "가장 새 공식 버전: $tag"
+      - name: 공식 버전 받기
+        uses: actions/checkout@v4
+        with:
+          repository: Namer-kimhyojin/ieum-ai-room
+          ref: ${{ steps.latest.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: 이음 업데이트
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          IEUM_ORIGIN: ${{ secrets.IEUM_ORIGIN }}
+          IEUM_AUTO_MIGRATE: ${{ vars.IEUM_AUTO_MIGRATE }}
+          WANT: ${{ inputs.want || 'update' }}
+        run: node scripts/github-update.mjs
+      - name: 되돌릴 지점 보관
+        if: always() && hashFiles('ieum-update.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ieum-update
+          path: ieum-update.json
+          retention-days: 30
