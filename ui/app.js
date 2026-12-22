@@ -109,11 +109,14 @@ function reportDoc(j) {
   const d = (j.deliverables || []).find((d) => d.report);
   return d && d.role !== 'pickle' && ['requested', 'accepted', 'revision'].includes(d.status) && (!d.eta || d.eta * 1000 > Date.now()) ? d : null;
 }
+// 최종 보고 없이 소유자가 닫은 업무(ui/care.js).
+const careShut = (j) => canPost() && j.lifecycle === 'closed' && !j.final;
 function flowAlert(j) {
-  if (!j.flow?.active || j.final) return '';
+  if (!j.flow?.active || j.final || j.closed_at) return '';
   return j.flow.blocked ? '문제 발생' : j.flow.stalled ? '지연' : '';
 }
 function stage(j) {
+  if (careShut(j)) return '닫음';
   if (reportTurn(j)) return '정리 차례';
   if (reportOnly(j)) return '완료';
   if (canPost() && j.final) {
@@ -133,14 +136,14 @@ function stage(j) {
 // 업무함 탭은 네 묶음만 둔다. 세부 상태는 각 업무의 표시로 보여 준다.
 function group(j) {
   const s = stage(j);
-  if (s === '완료') return '완료';
+  if (['완료', '닫음'].includes(s)) return '완료';
   return ['취합 대기', '확인 대기', '문제 발생', '지연'].includes(s) ? '확인 필요' : '진행 중';
 }
 function tag(j) {
   const label = stage(j);
   return (
     '<span class="tag ' +
-    (flowAlert(j) ? 'attention' : label === '완료' ? 'done' : canPost() && ready(j) && !reportDoc(j) ? 'waiting' : '') +
+    (flowAlert(j) ? 'attention' : ['완료', '닫음'].includes(label) ? 'done' : canPost() && ready(j) && !reportDoc(j) ? 'waiting' : '') +
     '">' +
     label +
     '</span>'
@@ -928,7 +931,7 @@ function boardHeading() {
   return `<div class="board-top ${mobileDetail ? 'hide-small' : ''}"><div class="row"><h1>${isOwner() ? '내 협업실' : '피클 업무함'}</h1>
  <div class="actions">${isOwner() && !DEMO ? action('새 업무', 'handoff', 'plus', 'primary') : action('자료 등록', 'new', 'plus', 'primary')}</div></div>
  ${isOwner() && !DEMO ? '<div class="board-guide">새 업무는 기본으로 <b>피클이 배정</b>합니다. 요청 사항을 먼저 반영해 담당·진행 방식·담당별 지시를 정합니다. 직접 정하려면 새 업무 화면에서 ‘직접 배정’을 고르세요. <a class="inline-link" href="/guide/detail#workflow">배정 방식 비교</a></div>' : ''}
- ${planList()}
+ ${typeof careBand === 'function' ? careBand() : ''}${planList()}
  <div id="tabs" class="stage-switch" aria-label="상태별 업무 보기"></div></div>`;
 }
 // 관리자 메뉴: 가끔 쓰는 것(사용 안내·로그아웃)만 모은다. 첫 화면은 로고, 보안은 협업 운영 → 보안 탭. 자동 새로고침 때 열린 메뉴는 그대로 둔다.
@@ -1098,6 +1101,7 @@ function draw() {
 const reportTurn = (j) => !canPost() && j.brief?.action === 'report';
 const reportOnly = (j) => !canPost() && !Object.keys(j.results).length;
 function jobCue(j) {
+  if (careShut(j)) return '끝내지 않고 닫음';
   if (reportTurn(j)) return '결과보고 문서를 정리할 차례';
   if (reportOnly(j)) return '결과보고 문서 정리 완료';
   if (canPost() && reportDoc(j) && !j.flow?.blocked) return names[reportDoc(j).role] + '의 결과보고 문서 대기 · 이후 피클 최종 보고';
@@ -1144,7 +1148,7 @@ function readOnlyMuse() {
 }
 function flowActionAllowed(j, type) {
   const f = j?.flow;
-  if (!f?.active || j.final || readOnlyMuse()) return false;
+  if (!f?.active || j.final || j.closed_at || readOnlyMuse()) return false;
   if (type === 'retry') return canPost() && (f.blocked || f.stalled);
   if (!canPost() && role !== f.active) return false;
   if (type === 'return') return earlierRoles(f).length > 0;
@@ -1499,7 +1503,9 @@ function details(j) {
     '</h2>' +
     (j.receipt ? '<p class="job-receipt">' + icon('paper') + '<span>' + h(j.receipt) + '</span></p>' : '') +
     feedbackNote(j) + reportProgress(j) +
-    (j.flow
+    (careShut(j)
+      ? (typeof careDetail === 'function' ? careDetail(j) : '')
+      : j.flow
       ? flowTracker(j)
       : canPost() && !j.final
         ? '<div class="next-cue">' +
@@ -1512,10 +1518,10 @@ function details(j) {
             : !j.automatic && !DEMO && due
               ? '<small>직접 요청 상태입니다. 자동 요청을 시작하면 전원 제출 후 피클에게 취합을 요청합니다.</small>'
               : '') +
-          (isOwner() && !DEMO && due && !j.parent_id && !j.delivery_test && (!j.automatic || j.dispatch_at)
-            ? (j.dispatch_at && Date.now()/1000 < j.dispatch_at + 1800
+          (isOwner() && !DEMO && due && !j.delivery_test
+            ? (j.automatic && Date.now()/1000 < (j.dispatch_at || j.created_at) + 1800
               ? '<small>미제출 담당에게 요청 중입니다. 요청 후 30분부터 다시 요청할 수 있습니다.</small>'
-              : action(j.dispatch_at ? '미제출 담당에게 다시 요청' : '미제출 담당 자동 요청 시작', 'dispatch', null, 'light', `data-id="${j.id}"`))
+              : action(j.automatic ? '미제출 담당에게 다시 요청' : '미제출 담당 자동 요청 시작', 'dispatch', null, 'light', `data-id="${j.id}"`))
             : '') +
           reportRequest(j) +
           '</div></div>'
@@ -1556,8 +1562,9 @@ function details(j) {
         action('취합본 복사', 'copy', 'copy', 'light', 'data-target="digest"') +
         '</details>'
       : '') +
-    (j.final ? '' : report) +
-    flowRecords(j)
+    (j.final || careShut(j) ? '' : report) +
+    flowRecords(j) +
+    (careShut(j) || typeof careDetail !== 'function' ? '' : careDetail(j))
   );
 }
 // Same sentences as the app approval page (worker/connect.js connectRolePermissions).

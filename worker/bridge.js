@@ -178,6 +178,8 @@ function summaryFor(j, role) {
       ? isLeadRole(role)
         ? reviewStatusLabel(j)
         : '완료'
+      : j.brief?.action === 'closed'
+        ? '닫음'
       : j.flow?.blocked
         ? '문제 발생'
         : j.flow?.stalled

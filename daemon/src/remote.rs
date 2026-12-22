@@ -4,7 +4,7 @@
 //! - POST <origin>/api/v1/device/report, Authorization: Bearer <활성 역할 하나의 REST 조회 키 irp_…>
 //! - 본문 {"device","host","version","roles","cli","status","paused","runs","acked"}
 //!   status: 역할별 {"state","text"} · PC 창에 보이는 값 그대로 (rolestate.rs)
-//!   runs: 아직 보내지 않은 최근 실행 요약 최대 20건 (역할·시각·결과·초만. 작업 내용·출력·키 없음)
+//!   runs: 아직 보내지 않은 최근 실행 요약 최대 20건 (역할·시각·결과·초, 실패면 이유 낱말. 작업 내용·출력·키 없음)
 //! - 응답 {"commands":[{"id","type":"pause|resume|check_now|disconnect","roles":[…]?}]}
 //!   "runners": 역할별 {"runner","interval"} (협업실에서 정한 실행 방식·조회 간격)
 //!   처리한 명령 id는 다음 보고의 acked에 넣는다.
@@ -108,6 +108,9 @@ pub struct RunSummary {
     pub at: String,
     pub outcome: String,
     pub seconds: u64,
+    /// 실패 이유 낱말 (login·quota·unsupported·start·stopped·unknown). 오류 문장은 보내지 않는다
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
 }
 
 impl RunSummary {
@@ -117,7 +120,13 @@ impl RunSummary {
             at: now_iso_utc(),
             outcome: outcome.as_str().to_string(),
             seconds,
+            reason: None,
         }
+    }
+
+    pub fn because(mut self, reason: Option<&'static str>) -> Self {
+        self.reason = reason;
+        self
     }
 }
 

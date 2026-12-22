@@ -12,6 +12,13 @@ const deviceCommandTypes = ['pause', 'resume', 'check_now', 'disconnect'];
 // PC 창과 같은 낱말 (daemon/src/gui/model.rs role_state): 조회 중·작업 중·대기·오류·꺼짐·일시 중지·쉼
 const deviceStates = ['ok', 'busy', 'hold', 'error', 'off', 'paused', 'rest'];
 const deviceOutcomes = ['ok', 'error', 'timeout', 'skipped'];
+// 실패 이유(PC 도구 0.10.0부터): 정한 낱말만 받는다. 오류 문장은 받지 않는다. 표를 바꾸지 않도록 'error:login'처럼 결과 칸에 붙여 저장한다.
+// login 로그인 필요 · quota 사용 한도 · unsupported 로그인 방식 지원 종료 · start 실행 도구를 켜지 못함 · stopped PC 도구 종료로 중단 · unknown 그 밖
+const deviceReasons = ['login', 'quota', 'unsupported', 'start', 'stopped', 'unknown'];
+function deviceRunView({ outcome, ...run }) {
+  const [kind, reason] = String(outcome).split(':');
+  return { ...run, outcome: kind, ...(deviceReasons.includes(reason) ? { reason } : {}) };
+}
 // 소유자당 기기 수, 기기당 대기 명령 수, 기기당 실행 기록(최근 200건·30일)
 const deviceLimit = 20;
 const devicePendingLimit = 20;
@@ -84,7 +91,8 @@ function deviceInput(input) {
     const at = typeof r.at === 'string' && r.at.length <= 40 ? Math.floor(Date.parse(r.at) / 1000) : NaN;
     if (!Number.isFinite(at) || at < now - deviceRunDays || at > now + 300) continue;
     const seconds = Number.isFinite(r.seconds) ? Math.min(86400, Math.max(0, Math.floor(r.seconds))) : 0;
-    runs.push({ role: r.role, at, outcome: r.outcome, seconds });
+    const reason = r.outcome === 'error' && deviceReasons.includes(r.reason) ? ':' + r.reason : '';
+    runs.push({ role: r.role, at, outcome: r.outcome + reason, seconds });
   }
   const acked = Array.isArray(input.acked)
     ? [...new Set(input.acked.filter((id) => typeof id === 'string' && deviceCommandId.test(id)))].slice(0, 200)
@@ -250,7 +258,7 @@ async function deviceAction(db, owner, path, data, req) {
       devices: rows.map((row) =>
         deviceView(
           row,
-          runs.filter((r) => r.device === row.device).map(({ device, ...r }) => r),
+          runs.filter((r) => r.device === row.device).map(({ device, ...r }) => deviceRunView(r)),
           pending
             .filter((c) => c.device === row.device)
             .map((c) => ({ id: c.id, type: c.type, roles: c.roles ? deviceRolesOf(deviceJson(c.roles, [])) : null, created: c.created })),

@@ -21,6 +21,17 @@ pub enum Blocker {
     Unsupported,
 }
 
+impl Blocker {
+    /// 협업실에 보내는 이유 낱말
+    pub fn code(&self) -> &'static str {
+        match self {
+            Blocker::Quota(_) => "quota",
+            Blocker::Login => "login",
+            Blocker::Unsupported => "unsupported",
+        }
+    }
+}
+
 /// 실패 출력(오류+표준 출력) → 다시 해도 소용없는 실패인지
 pub fn classify(text: &str, now: i64) -> Option<Blocker> {
     let t = text.to_ascii_lowercase();

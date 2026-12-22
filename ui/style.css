@@ -4112,3 +4112,25 @@ a.ops-dl:hover { border-color: var(--primary, #4f5bd5); }
   .ops-need-table th, .ops-need-table td { padding: 5px 0; border-top: 0; }
   .ops-need-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 0.8rem; }
 }
+
+/* 챙길 업무: 업무함 맨 위. 저절로 끝나지 않을 업무만 모아 보여 준다(ui/care.js) */
+.care-band { margin: 12px 0; padding: 14px 16px 6px; border: 1px solid #f3c98b; border-radius: 12px; background: #fffaf2; }
+.care-band h2 { margin: 0 0 4px; font-size: 1rem; }
+.care-band h2 small { margin-left: 4px; color: #7a5320; font-weight: 500; }
+.care-band ul { margin: 0; padding: 0; list-style: none; }
+.care-band li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid #f3e3ca; }
+.care-band > ul > li:first-child { border-top: 0; }
+.care-title { display: block; flex: 1; min-width: 0; min-height: 0; padding: 0; white-space: normal; border: 0; background: none; color: inherit; font: inherit; text-align: left; line-height: 1.5; cursor: pointer; }
+.care-title:hover b { text-decoration: underline; }
+.care-title b { font-weight: 600; overflow-wrap: anywhere; }
+.care-title small { color: var(--muted); }
+.care-title span { display: block; color: #8a4b00; font-size: 0.92rem; }
+.care-review .care-title span, .care-collect .care-title span { color: #165c4f; }
+.care-actions { display: flex; flex: none; gap: 8px; }
+.care-band details { border-top: 1px solid #f3e3ca; }
+.care-band summary { padding: 10px 0; color: #7a5320; cursor: pointer; }
+.care-close { margin-top: 12px; text-align: right; }
+@media (max-width: 620px) {
+  .care-band li { align-items: stretch; flex-direction: column; gap: 8px; }
+  .care-actions button { flex: 1; }
+}

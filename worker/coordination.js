@@ -49,6 +49,7 @@ function coordination(row, role, keys) {
   // 정리 담당의 문서가 왔으면 피클은 다시 쓰지 않고 확인만 한다. 기한이 지났으면 그 사실을 보고에 적는다.
   const tidied = doc && doc.role !== 'pickle' && doc.file_id && ['submitted', 'confirmed'].includes(doc.status) ? doc : null;
   const late = doc && !tidied && doc.role !== 'pickle' && deliverableOpen.includes(doc.status) ? doc : null;
+  const shut = '사용자가 끝내지 않고 닫은 업무입니다. 다시 열기 전에는 처리하거나 보고하지 마세요.';
   let action = 'submit',
     task = taskOf(role);
   if (primary) {
@@ -65,7 +66,7 @@ function coordination(row, role, keys) {
                 ? 'finalize'
                 : 'wait';
     task = {
-      closed: '사용자가 완료를 확정했습니다. 추가 보고가 필요 없습니다.',
+      closed: row.final ? '사용자가 완료를 확정했습니다. 추가 보고가 필요 없습니다.' : shut,
       followup: '수정 요청으로 이어진 새 업무의 진행 상황을 확인하세요.',
       review: '최종 보고가 저장되었습니다. 사용자의 완료 확정 또는 수정 요청을 기다리세요.',
       blocked: '진행이 멈춘 단계의 사유를 확인하세요. 필요한 결정만 사용자에게 요청하세요.',
@@ -86,6 +87,9 @@ function coordination(row, role, keys) {
         '에 제출하세요. 담당끼리 다르면 근거가 분명한 쪽을 고르고 이유를 적으세요. 확인하지 못한 내용은 ‘확인 필요’로, 사용자가 정할 일은 ‘남은 결정’으로 나누세요. ' +
         '첨부 파일은 ieum_files list로 확인하세요. 업무 결과는 따로 제출하지 마세요. 최종 보고는 피클이 합니다.'
       : '이미 제출했습니다. 같은 결과를 다시 제출하지 마세요.';
+  } else if (lifecycle === 'closed') {
+    action = 'closed';
+    task = shut;
   } else if (flow?.blocked) {
     action = 'blocked';
     task = '중단된 단계입니다. 재개되기 전에는 제출하지 마세요.';
@@ -163,8 +167,12 @@ async function reviewFinal(db, user, data) {
   if (user.role !== 'owner') throw permission();
   const { owner } = user;
   const { id, action } = data;
-  ensure(['confirm', 'followup'].includes(action));
+  ensure(['confirm', 'followup', 'close', 'reopen'].includes(action));
   const job = await record(db, user, id);
+  if (['close', 'reopen'].includes(action)) {
+    ensure(data.roles === undefined && data.feedback === undefined && data.workflow === undefined);
+    return careClose(db, owner, id, action === 'close');
+  }
   ensure(job.final, 409, '최종 보고가 필요합니다.');
   const now = stamp();
   if (action === 'confirm') {

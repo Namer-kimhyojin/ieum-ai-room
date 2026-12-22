@@ -4,7 +4,7 @@
 
 ## 공개 범위와 버전
 
-현재 설치 스킬 릴리스는 **1.27.1**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.27.1`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
+현재 설치 스킬 릴리스는 **1.28.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.28.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
 
 공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. `.openai/hosting.json`의 `YOUR_SITES_PROJECT_ID`는 새 환경에서 채울 예시값입니다.
 
@@ -207,7 +207,7 @@ python3 scripts/package-installer.py --check
 2. 공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 `python3 scripts/package-installer.py`를 사용합니다.
 3. `git status --short`에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.
 
-### 설치 ZIP 구성 (1.27.1)
+### 설치 ZIP 구성 (1.28.0)
 
 `scripts/package-installer.py`가 `assets/source.json`에 담는 범위입니다.
 

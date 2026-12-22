@@ -16,13 +16,13 @@ function usagePanelHtml(data) {
     <table class="usage-table"><thead><tr><th scope="col">비서</th><th scope="col">확인</th><th scope="col">할 일</th><th scope="col">처리</th></tr></thead>
     ${rows.map((r) => `<tbody class="usage-${r.advice.level}" data-usage-role="${r.role}"><tr><th scope="row"><span class="usage-who">${avatar(r.role)}<span>${usageNames[r.role]}<small>${r.last_check ? usageWhen(r.last_check) : '기록 없음'}</small></span></span></th>
       <td><span class="usage-check">${usageBars(r.daily)}<span>${r.checks}${r.checks && r.idle != null ? `<small>빈 확인 ${Math.round(r.idle * 100)}%</small>` : ''}</span></span></td><td>${r.ready}</td><td>${r.done}</td></tr>
-      ${act(r) ? `<tr class="usage-advice"><td colspan="4"><p>${r.waiting ? `<b>대기 ${r.waiting}건</b> · ` : ''}${h(r.advice.text)}</p></td></tr>` : ''}</tbody>`).join('')}
+      ${act(r) ? `<tr class="usage-advice"><td colspan="4"><p>${r.waiting ? `<b>대기 ${r.waiting}건</b> · ` : ''}${h(r.advice.text)}</p>${r.advice.ask ? `<div class="usage-ask"><span>${usageNames[r.role]} 앱에 보낼 말: <q id="usage-ask-${r.role}">${h(r.advice.ask)}</q></span>${action('복사', 'copy', 'copy', 'light', `data-target="usage-ask-${r.role}"`)}</div>` : ''}</td></tr>` : ''}</tbody>`).join('')}
     </table>
     <details class="od-more"><summary>숫자 보는 법</summary><ul>
       <li><b>확인</b> 비서가 할 일을 물어본 횟수. 5분 안에 이어서 물으면 1회입니다. 비서 이름 아래는 마지막 확인 시각입니다.</li>
       <li><b>할 일</b> 확인했을 때 처리할 요청이 있던 횟수</li>
       <li><b>처리</b> 결과 제출과 토론 발언 수</li>
-      <li><b>빈 확인</b> 할 일 없이 끝난 비율. 높으면 예약 간격을 늘려 사용량을 줄일 수 있습니다.</li></ul></details>
+      <li><b>빈 확인</b> 할 일 없이 끝난 비율. 앱 예약은 확인할 때마다 AI를 쓰므로, 높으면 간격을 늘리세요. PC 도구와 서버는 할 일이 있을 때만 AI를 부르므로 높아도 괜찮습니다.</li></ul></details>
     <div class="od-foot"><button type="button" class="light" data-push="open">휴대폰 알림 설정</button><button type="button" class="primary" data-action="close">닫기</button></div>
   </div>`;
 }

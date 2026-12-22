@@ -1033,6 +1033,9 @@ button.ac-item {
 .ops-device-pending { margin:0; padding:6px 10px; border-radius:8px; background:#fff8e6; color:#6b4a00; font-size:.875rem; }
 .ops-device > small { color:var(--muted, #6b7080); }
 .ops-device-actions { flex-wrap:wrap; }
+.ops-run-why { margin:0 0 10px; padding:10px 12px; border-radius:8px; background:#fdeeec; color:#8f1f18; line-height:1.5; }
+.ops-run-why b { display:block; }
+.ops-run-why small { margin-left:4px; font-weight:400; }
 .ops-runs { width:100%; border-collapse:collapse; font-size:.875rem; }
 .ops-runs th, .ops-runs td { padding:4px 6px; border-bottom:1px solid var(--line, #e3e5ee); text-align:left; }
 .ops-cli-steps { display:grid; gap:10px; margin:8px 0; padding-left:0; list-style:none; }
@@ -1285,6 +1288,8 @@ dialog:has(.od) > .error:not(:empty) { margin:0; padding:0 0 16px; }
 .usage-check > span:last-child { min-width:74px; }
 .usage-advice td, .usage-advice td:first-child { padding:0 0 12px; text-align:left; }
 .usage-advice p { padding:8px 12px; border-radius:8px; background:#fff6e6; color:#6b4300; font-size:.88rem; font-weight:400; }
+.usage-ask { display:flex; align-items:center; gap:10px; margin-top:8px; }
+.usage-ask span { flex:1; font-size:.88rem; font-weight:400; }
 .usage-warn .usage-advice p { background:#fdeeec; color:#8f1f18; }
 .usage-quiet td { color:var(--muted); font-weight:400; }
 .usage-bars { display:inline-flex; align-items:flex-end; gap:2px; height:22px; }

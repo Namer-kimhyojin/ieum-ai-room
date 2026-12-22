@@ -725,9 +725,13 @@ fn quota_and_repeated_failures_hold_runs() {
         let last = command.len() - 1;
         command.insert(last, flag.into());
         let rc = RoleConfig { enabled: true, interval_seconds: None, command, timeout_seconds: 120, stdin_prompt: false, workdir: None, fallback: false };
-        let mut w = RoleWorker::new(Role::Grok, rc, env);
+        let control = Arc::new(ieum_connect::remote::Control::default());
+        let mut w = RoleWorker::new(Role::Grok, rc, env).with_control(control.clone());
         server.set(200, &busy);
         assert!(matches!(w.step(), Step::Ran { .. }));
+        // 협업실에는 오류 문장 대신 이유 낱말만 보낸다
+        let sent = control.take_runs();
+        assert_eq!((sent[0].outcome.as_str(), sent[0].reason), ("error", Some(if flag == FAKE_FAIL { "unknown" } else { "quota" })));
         if flag == FAKE_FAIL {
             // 한 번 실패는 보류 없음 → 다른 업무는 바로 실행, 두 번째 실패에서 보류
             assert!(state.snapshot().roles["grok"].hold.is_none());

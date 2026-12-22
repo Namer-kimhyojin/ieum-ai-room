@@ -402,3 +402,19 @@ test('비서 브라우저 확인 번호 · 협업실에는 번호 대신 waiting
   assert.equal(again.status, 409);
   assert.notEqual((await again.json()).error, '확인 번호가 다릅니다. 비서 화면의 6자리 번호를 그대로 입력하세요. 예: 482913');
 });
+
+test('실행 실패 이유 · 정한 낱말만 받아 보여 주고, 이유가 없는 옛 PC 도구도 그대로 받는다', async (t) => {
+  const f = setup(t);
+  const key = await f.issue('gemini');
+  const device = hex(16);
+  const at = (i) => new Date(Date.now() - i * 1000).toISOString();
+  await f.reportOk(key, pc(device, { roles: ['gemini'], runs: [
+    { role: 'gemini', at: at(1), outcome: 'error', seconds: 3, reason: 'login' },
+    { role: 'gemini', at: at(2), outcome: 'error', seconds: 3, reason: 'Error: token abc' },
+    { role: 'gemini', at: at(3), outcome: 'ok', seconds: 9, reason: 'login' },
+    { role: 'gemini', at: at(4), outcome: 'error', seconds: 3 },
+  ] }));
+  const { runs } = (await f.api('devices', {})).devices[0];
+  assert.deepEqual(runs.map((r) => [r.outcome, r.reason]), [['error', 'login'], ['error', undefined], ['ok', undefined], ['error', undefined]]);
+  assert.equal(f.count('ieum_connect_run', "outcome LIKE '%token%'"), 0);
+});

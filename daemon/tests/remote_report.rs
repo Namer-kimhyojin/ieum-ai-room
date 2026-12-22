@@ -164,6 +164,7 @@ fn report_body_has_status_only() {
     let mut rep = reporter(&r, &m.origin);
     r.control.record_run(RunSummary::now(Role::Dots, RunOutcome::Ok, 12));
     r.control.record_run(RunSummary::now(Role::Dots, RunOutcome::Timeout, 900));
+    r.control.record_run(RunSummary::now(Role::Dots, RunOutcome::Error, 2).because(Some("login")));
     assert_eq!(rep.report_once(), ReportOutcome::Sent(0));
     let seen = m.seen();
     assert_eq!(seen.len(), 1);
@@ -180,8 +181,9 @@ fn report_body_has_status_only() {
     assert_eq!(b["paused"], false);
     assert_eq!(b["acked"], serde_json::json!([]));
     let runs = b["runs"].as_array().unwrap();
-    assert_eq!(runs.len(), 2);
-    for run in runs {
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[2]["reason"], "login");
+    for run in &runs[..2] {
         let k: Vec<&str> = run.as_object().unwrap().keys().map(String::as_str).collect();
         assert_eq!(k, ["role", "at", "outcome", "seconds"], "작업 내용·출력 없음");
         assert!(run["at"].as_str().unwrap().ends_with('Z'));

@@ -99,6 +99,12 @@ test('비서별 사용량 · 5분 안 연속 확인은 한 번, 할 일 유무�
   assert.equal(busy.advice.level, 'tip');
   assert.match(busy.advice.text, /1시간 이상/);
   assert.equal(u.find((r) => r.role === 'muse').done, 2);
+  assert.match(busy.advice.ask, /1시간에 한 번/);
+  // PC 도구와 서버는 할 일이 있을 때만 AI를 부르므로 빈 확인이 많아도 줄이라고 하지 않는다.
+  await f.api('/api/runnerset', { role: 'grok', runner: 'pc' });
+  const byPc = (await f.api('/api/usage', {})).roles.find((r) => r.role === 'grok');
+  assert.deepEqual([byPc.runner, byPc.advice.level, byPc.advice.ask], ['pc', 'ok', undefined]);
+  assert.match(byPc.advice.text, /사용량이 들지 않습니다/);
   // 소유자만 본다.
   await f.denied('/role-api/usage', {}, grok);
 });

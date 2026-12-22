@@ -610,6 +610,26 @@ const automationCenter = (() => {
   }
   // 연결된 PC: name the PC reported (unverified), roles·CLI, version, last report, state, commands, recent runs.
   const runOutcome = { ok: '완료', error: '실패', timeout: '시간 초과', skipped: '건너뜀' };
+  // 실패 이유(PC 도구 0.10.0부터)와 고치는 법. 예: '로그인 필요 → PC 창에서 로그인을 마친 뒤 지금 확인'
+  const runWhy = {
+    login: ['로그인 필요', 'PC 창의 비서 카드에서 ‘로그인’을 마친 뒤 ‘지금 확인’을 누르세요.'],
+    quota: ['사용 한도', '한도가 풀리면 저절로 다시 합니다. 급하면 업무를 다른 비서에게 맡기세요.'],
+    unsupported: ['로그인 방식 지원 종료', 'PC 창의 비서 카드에서 ‘로그인’을 눌러 다른 방식으로 바꾸세요. 예: 제미나이는 무료 API 키'],
+    start: ['실행 도구를 켜지 못함', 'PC 창의 비서 카드에서 ‘다시 설정’을 눌러 실행 도구를 설치하세요.'],
+    stopped: ['PC 도구가 꺼져 중단', 'PC 연결 도구가 켜져 있는지 확인하세요. 다음 확인 때 다시 합니다.'],
+    unknown: ['그 밖의 오류', 'PC 창의 활동 기록에서 오류 내용을 확인하세요.'],
+    timeout: ['시간 초과', '제한 시간 안에 끝나지 않았습니다. 업무를 나누거나 PC 창의 설정에서 제한 시간을 늘리세요.'],
+    old: ['이유 기록 없음', 'PC 연결 도구를 0.10.0 이상으로 올리면 다음 실패부터 이유가 보입니다.'],
+  };
+  const whyOf = (r) => (r.outcome === 'timeout' ? 'timeout' : r.outcome !== 'error' ? null : Object.hasOwn(runWhy, r.reason) ? r.reason : 'old');
+  // 비서마다 마지막으로 실제 실행한 것이 실패면 알려 준다. 건너뜀은 실행이 아니다.
+  function runTrouble(d) {
+    return d.roles.map((k) => {
+      const last = d.runs.filter((r) => r.role === k && r.outcome !== 'skipped').sort((a, b) => runAt(b.at) - runAt(a.at))[0];
+      const why = last && whyOf(last);
+      return why ? `<p class="ops-run-why" role="status"><b>${name(k)} 실행 실패 · ${runWhy[why][0]} <small>${stamp(runAt(last.at))}</small></b> ${runWhy[why][1]}</p>` : '';
+    }).join('');
+  }
   const commandName = { pause: '일시 중지', resume: '다시 시작', check_now: '지금 확인', disconnect: '연결 해제' };
   const runAt = (v) => (Number.isFinite(v) ? v : typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Math.floor(Date.parse(v) / 1000) : null);
   function deviceState(d) {
@@ -630,6 +650,7 @@ const automationCenter = (() => {
       <div class="ac-between"><span><b>${d.host ? h(d.host) : '이름 없는 PC'}</b> <small class="ops-pair-unverified">(PC가 밝힌 이름 · 확인 안 됨)</small></span>
         <span class="ac-badge ${tone}">${label}</span></div>
       <ul class="ops-device-roles" aria-label="맡은 비서">${roles}</ul>
+      ${runTrouble(d)}
       <dl class="ac-log">
         <div><dt>버전</dt><dd>${d.version ? h(d.version) : '—'}</dd></div>
         <div><dt>최근 확인</dt><dd>${stamp(d.last_seen)} · ${countryName(d.country)}</dd></div>
@@ -645,7 +666,7 @@ const automationCenter = (() => {
       <details class="ops-device-runs" data-panel="ops-device-runs-${d.device}" ${expandedPanels.has('ops-device-runs-' + d.device) ? 'open' : ''}>
         <summary>최근 실행 ${runs.length}건</summary>
         ${runs.length ? `<table class="ops-runs"><thead><tr><th>시각</th><th>역할</th><th>결과</th><th>시간</th></tr></thead><tbody>${runs.map((r) => `<tr>
-          <td>${stamp(runAt(r.at))}</td><td>${name(r.role) || '—'}</td><td>${h(runOutcome[r.outcome] || '기타')}</td><td>${Number.isInteger(r.seconds) ? r.seconds + '초' : '—'}</td></tr>`).join('')}</tbody></table>` : '<p>아직 실행 기록이 없습니다.</p>'}
+          <td>${stamp(runAt(r.at))}</td><td>${name(r.role) || '—'}</td><td>${h(runOutcome[r.outcome] || '기타')}${r.outcome === 'error' && whyOf(r) !== 'old' ? ' · ' + runWhy[whyOf(r)][0] : ''}</td><td>${Number.isInteger(r.seconds) ? r.seconds + '초' : '—'}</td></tr>`).join('')}</tbody></table>` : '<p>아직 실행 기록이 없습니다.</p>'}
       </details>
     </article>`;
   }

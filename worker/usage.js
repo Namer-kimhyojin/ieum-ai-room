@@ -37,19 +37,24 @@ async function usageNote(db, owner, role, name, args) {
 function usageAdvice(r) {
   if (!r.checks && r.waiting) return { level: 'warn', text: '할 일이 ' + r.waiting + '건 있는데 최근 7일 확인이 없습니다. 앱 예약이 멈췄는지 보세요.' };
   if (!r.checks) return { level: 'quiet', text: '최근 7일 확인 없음' };
+  // PC 도구와 서버는 할 일이 있을 때만 AI를 부른다. 빈 확인이 많아도 사용량이 들지 않는다.
+  if (['pc', 'server'].includes(r.runner))
+    return { level: 'ok', text: (r.runner === 'pc' ? 'PC 도구' : '서버') + '가 확인하고 할 일이 있을 때만 AI를 부릅니다. 빈 확인에는 사용량이 들지 않습니다.' };
   const perDay = r.checks / usageDays;
   if (r.idle >= 0.9 && perDay >= 12)
-    return { level: 'tip', text: '확인 ' + Math.round(perDay) + '회/일 중 대부분 할 일이 없습니다. 예약 간격을 1시간 이상으로 늘리고 휴대폰 알림을 켜면 사용량을 줄일 수 있습니다.' };
+    return { level: 'tip', text: '확인 ' + Math.round(perDay) + '회/일 중 대부분 할 일이 없습니다. 예약 간격을 1시간 이상으로 늘리고 휴대폰 알림을 켜면 사용량을 줄일 수 있습니다.',
+      ask: '이음 업무를 확인하는 예약을 1시간에 한 번으로 바꿔 줘. 같은 예약이 여러 개면 하나만 남기고, 바꾼 뒤 다음 실행 시각을 알려 줘.' };
   if (r.idle <= 0.4 && r.checks >= 7)
     return { level: 'tip', text: '확인할 때마다 할 일이 자주 있습니다. 간격을 줄이거나 휴대폰 알림으로 바로 처리하세요.' };
   return { level: 'ok', text: '간격이 적당합니다.' };
 }
 async function usageReport(db, owner) {
   const since = usageDay(stamp() - (usageDays - 1) * 86400);
-  const [rows, waiting, last] = await Promise.all([
+  const [rows, waiting, last, lanes] = await Promise.all([
     all(db, 'SELECT role,day,checks,ready,done FROM ieum_role_usage WHERE owner=? AND day>=? ORDER BY day', owner, since),
     all(db, "SELECT role,count(*) AS n FROM ieum_attention WHERE owner=? AND done IS NULL AND kind IN ('job','report','turn','mention') GROUP BY role", owner),
     all(db, 'SELECT role,max(last_check) AS at FROM ieum_role_usage WHERE owner=? GROUP BY role', owner),
+    runnerRows(db, owner),
   ]);
   const days = Array.from({ length: usageDays }, (_, i) => usageDay(stamp() - (usageDays - 1 - i) * 86400));
   return {
@@ -59,6 +64,7 @@ async function usageReport(db, owner) {
       const sum = (k) => mine.reduce((n, r) => n + r[k], 0);
       const r = {
         role,
+        runner: lanes.find((x) => x.role === role)?.runner ?? null,
         checks: sum('checks'),
         ready: sum('ready'),
         done: sum('done'),

@@ -343,7 +343,17 @@ impl RoleWorker {
             Some(o) if o.success => (RunOutcome::Ok, o.elapsed.as_secs()),
             Some(o) => (RunOutcome::Error, o.elapsed.as_secs()),
         };
-        self.control.record_run(RunSummary::now(role, kind, secs));
+        // 실패 이유는 정한 낱말로만 보낸다 (오류 문장은 이 PC 기록에만)
+        let reason = match &outcome {
+            None => Some("start"),
+            Some(o) if o.success || o.timed_out => None,
+            Some(o) if o.interrupted => Some("stopped"),
+            Some(o) => Some(
+                agentfail::classify(&format!("{}\n{}", o.stderr, o.stdout), crate::timefmt::unix_now())
+                    .map_or("unknown", |b| b.code()),
+            ),
+        };
+        self.control.record_run(RunSummary::now(role, kind, secs).because(reason));
         // 창은 실행이 끝난 시각부터 센다(실행이 창보다 길어도 끝나자마자 재실행하지 않음).
         // after_run보다 먼저 기록해야, 다른 도구가 이어받을 때 지운 기록이 되살아나지 않는다
         self.dedupe.mark(&key, Instant::now());
