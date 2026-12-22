@@ -26,6 +26,40 @@
     });
   }
 
+  // 이 비서의 설치 창 열기 (그 비서만 고른 상태)
+  function openSetup(r) {
+    send({ cmd: 'setup_role', role: r.role });
+    $('#foot').textContent = r.label + ' 설정 창을 엽니다';
+  }
+
+  // 다른 곳(앱 예약·서버)에서 일하는 비서: 한 줄로
+  function awayRow(r) {
+    const li = el('li', 'row away');
+    li.dataset.role = r.role;
+    const face = el('span', 'face', r.label.slice(0, 1));
+    const who = el('div', 'who');
+    who.append(el('b', null, r.label), el('span', 'muted', r.text));
+    who.title = r.full || r.text;
+    const act = el('div', 'side');
+    const cut = el('button', 'small quiet', '연결 끊기');
+    cut.setAttribute('aria-label', r.label + ' 연결 끊기');
+    cut.addEventListener('click', () => askForget(r.role, [r.label], true));
+    const take = el('button', 'small', '이 PC에 맡기기');
+    take.addEventListener('click', () => openSetup(r));
+    act.append(cut, take);
+    li.append(face, who, act);
+    return li;
+  }
+
+  // 안 쓰는 비서: 누르면 그 비서만 고른 설치 창
+  function addButton(r) {
+    const b = el('button', 'small add', '+ ' + r.label);
+    b.dataset.role = r.role;
+    b.setAttribute('aria-label', r.label + ' 연결하기');
+    b.addEventListener('click', () => openSetup(r));
+    return b;
+  }
+
   function card(r) {
     const li = el('li', 'card ' + r.state);
     li.dataset.role = r.role;
@@ -35,10 +69,7 @@
     who.append(el('b', null, r.label), el('span', 'muted', r.cli || (r.state === 'none' ? '이 PC에서 쓰지 않음' : '실행 도구 미확인')));
     top.append(face, who, badge(r.state));
     li.append(top);
-    const setup = () => {
-      send({ cmd: 'setup_role', role: r.role });
-      $('#foot').textContent = r.label + ' 설정 창을 엽니다';
-    };
+    const setup = () => openSetup(r);
     const setupButton = (text) => {
       const b = el('button', 'small', text);
       b.title = 'CLI 설치 · 로그인 · 이음 등록 · 시험을 차례로 실행';
@@ -93,19 +124,33 @@
     const n = $('#notice');
     n.classList.toggle('hidden', !v.notice);
     n.textContent = v.notice || '';
-    const list = $('#cards');
-    // 쓰는 비서를 먼저, 안 쓰는 비서는 뒤로
-    const back = (r) => ({ rest: 1, none: 2 }[r.state] || 0);
-    const rows = [...v.rows].sort((a, b) => back(a) - back(b));
-    // 2초마다 다시 그리므로 초점을 같은 버튼으로 되돌린다
-    const at = document.activeElement, li = at && at.closest('#cards > li');
-    const spot = li && [li.dataset.role, [...li.querySelectorAll('button')].indexOf(at)];
-    list.replaceChildren(...rows.map(card));
+    // 세 묶음: 이 PC가 맡은 비서(카드) · 다른 곳에서 일하는 비서(한 줄) · 안 쓰는 비서(단추)
+    const mine = v.rows.filter((r) => !['rest', 'none'].includes(r.state));
+    const away = v.rows.filter((r) => r.state === 'rest');
+    const unused = v.rows.filter((r) => r.state === 'none');
+    // 2초마다 다시 그리므로 초점을 같은 비서의 같은 버튼으로 되돌린다
+    const page = $('#page-roles');
+    const at = document.activeElement, li = at && at.closest('#page-roles [data-role]');
+    const spot = li && [li.dataset.role, li.parentElement.id, [...li.querySelectorAll('button')].indexOf(at)];
+    $('#welcome').classList.toggle('hidden', mine.length > 0);
+    $('#welcome-title').textContent = away.length ? '이 PC가 맡은 비서가 없습니다' : '이 PC에서 일할 비서를 정하세요';
+    $('#welcome-text').textContent = away.length
+      ? `${away.map((r) => r.label).join('·')}는 협업실 앱이나 서버에서 일하고 있습니다. 이 PC의 AI 프로그램으로 맡기려면 연결하세요.`
+      : '비서를 고르면 PC가 켜져 있는 동안 협업실의 새 업무를 확인하고, 이 PC의 AI 프로그램으로 처리합니다.';
+    $('#mine-title').classList.toggle('hidden', !mine.length);
+    $('#cards').replaceChildren(...mine.map(card));
+    $('#elsewhere-title').classList.toggle('hidden', !away.length);
+    $('#elsewhere').replaceChildren(...away.map(awayRow));
+    $('#elsewhere').classList.toggle('hidden', !away.length);
+    const spare = $('#unused');
+    spare.classList.toggle('hidden', !unused.length);
+    spare.replaceChildren(el('span', 'muted', '안 쓰는 비서'), ...unused.map(addButton));
     if (spot) {
-      const b = list.querySelector(`[data-role="${spot[0]}"]`)?.querySelectorAll('button')[spot[1]];
+      const t = page.querySelector(`#${spot[1]} [data-role="${spot[0]}"]`);
+      const b = spot[2] < 0 ? t : t?.querySelectorAll('button')[spot[2]];
       if (b) b.focus({ preventScroll: true });
     }
-    linked = rows.filter((r) => r.state !== 'none');
+    linked = v.rows.filter((r) => r.state !== 'none');
     $('#cut-all').classList.toggle('hidden', !linked.length);
     $('#cut-all-text').textContent = `이 PC에 연결된 비서 ${linked.length}명`;
   });
@@ -321,6 +366,7 @@
   $('#pause').addEventListener('click', () => send({ cmd: paused ? 'resume' : 'pause' }));
   $('#logs').addEventListener('click', () => send({ cmd: 'open_logs' }));
   $('#room').addEventListener('click', () => send({ cmd: 'open_room' }));
+  $('#welcome-go').addEventListener('click', () => send({ cmd: 'reconnect' }));
   const check = () => {
     if ($('#check').disabled) return;
     send({ cmd: 'check_now' });

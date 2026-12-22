@@ -21,6 +21,9 @@ const h = (value) =>
   );
 const paths = {
   pulse: '<path d="M2 12h5l3-8 4 16 3-8h5"/>',
+  chart: '<path d="M4 20h16M7 16v-5m5 5V6m5 10v-8"/>',
+  bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4Z"/><path d="M10 21h4"/>',
+  sliders: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   logo: '<path d="M14 6H9a6 6 0 0 0 0 12h1m0-6h4m0-6h1a6 6 0 1 1 0 12h-5" stroke-width="3.6"/><path d="M9 12h6" stroke-width="3.6"/>',
   chat: '<path d="M20 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3v4l6-4h7a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1ZM7 9h10M7 13h6"/>',
   box: '<path d="m3 13 3-9h12l3 9v7H3Z M3 13h5l2 3h4l2-3h5"/>',
@@ -1993,7 +1996,7 @@ function operationNavigation(section) {
     `<a href="#operations${key === 'connect' ? '' : '-' + key}" ${section === key ? 'aria-current="page"' : ''}>${title}</a>`).join('')}</nav>`;
 }
 // 머리줄 정책 요약 한 줄. 예: '자율 협업 켬 · 일반 모드 · 자동 보고 30분'
-function operationPolicyText() {
+function operationPolicyParts() {
   const p = typeof autonomy !== 'undefined' ? autonomy.policy?.() : null;
   const m = typeof liveHub !== 'undefined' ? liveHub.modeName?.() : '';
   const parts = [
@@ -2002,11 +2005,14 @@ function operationPolicyText() {
     p ? (p.enabled && p.auto_finalize ? '자동 보고 ' + p.delay + '분' : '자동 보고 끔') : '',
     p && autonomy.makerLine ? autonomy.makerLine(p) : '',
   ].filter(Boolean);
-  return parts.length ? parts.join(' · ') : '운영 설정 확인 중';
+  return parts.length ? parts : ['운영 설정 확인 중'];
 }
+const operationPolicyText = () => operationPolicyParts().join(' · ');
+// 정책 요약은 낱개 표시로. 누르면 운영 설정이 열린다.
+const operationPolicyHtml = () => operationPolicyParts().map((x) => '<span>' + h(x) + '</span>').join('');
 function paintOperationPolicy() {
   const el = mode === 'operations' && isOwner() ? $('#ops-policy') : null;
-  if (el) el.textContent = operationPolicyText();
+  if (el) el.innerHTML = operationPolicyHtml();
 }
 function guidanceDate(t) {
   if (!Number.isFinite(t) || t <= 0) return '기록 없음';
@@ -2030,10 +2036,11 @@ function operations() {
   const section = operationSection();
   const approvals = isOwner() ? state.agents.filter((a) => pairWaiting(a.pair)).length : 0;
   return `<section class="ops-shell" data-section="${section}">
-    <div class="ac-between ops-header">
-      <div><h1>협업 운영</h1><p>${isOwner() ? '이음 연결은 업무·토론 접근 권한을, 자동 실행은 새 참여 요청을 확인하는 방식을 보여 줍니다.' : '배정된 업무와 토론 차례를 확인합니다.'}</p></div>
-      ${isOwner() ? `<div class="ac-line ops-policy-line"><small id="ops-policy">${h(operationPolicyText())}</small>
-        <button type="button" class="light" data-usage="open">비서별 사용량</button><button type="button" class="light" data-push="open">휴대폰 알림</button>${action('운영 설정', 'opssettings', 'pulse', 'light')}</div>` : ''}
+    <div class="ops-header">
+      <div class="ops-head-text"><h1>협업 운영</h1><p>${isOwner() ? '이음 연결은 업무·토론 접근 권한을, 자동 실행은 새 참여 요청을 확인하는 방식을 보여 줍니다.' : '배정된 업무와 토론 차례를 확인합니다.'}</p>
+        ${isOwner() ? `<button type="button" class="ops-policy" id="ops-policy" data-action="opssettings" title="운영 설정 열기">${operationPolicyHtml()}</button>` : ''}</div>
+      ${isOwner() ? `<div class="ops-head-actions">
+        <button type="button" class="light" data-usage="open">${icon('chart')}비서별 사용량</button><button type="button" class="light" data-push="open">${icon('bell')}휴대폰 알림</button>${action('운영 설정', 'opssettings', 'sliders', 'light')}</div>` : ''}
     </div>
     <p id="ops-approvals" class="check-notice" role="status" ${approvals ? '' : 'hidden'}>${approvalText(approvals)}</p>
      ${isOwner() ? operationNavigation(section) : ''}
@@ -2051,31 +2058,49 @@ function operations() {
 // 업데이트 탭: 설치한 곳(ChatGPT Sites·Cloudflare)에 맞는 방법만 보여 준다. 실제로 바꾸는 일은 설치에 쓴 AI가 확인을 받고 한다.
 function updateSectionHtml() {
   const r = state?.release, now = state?.version || r?.current || '';
-  const app = personalSite ? 'ChatGPT' : 'Claude Code';
-  const ask = (personalSite ? '$ieum-install ' : '') + '이음(' + location.origin + ')을 최신 버전으로 업데이트해 줘.';
+  const pages = 'https://namer-kimhyojin.github.io/ieum-ai-room/';
+  const here = personalSite ? 'sites' : 'cloudflare';
+  // 이 협업실 주소는 지금 설치한 곳의 문구에만 넣는다. 다른 설치 방식의 문구는 주소 없이.
+  const ask = (way) => (way === 'sites' ? '$ieum-install ' : '') + '이음' + (way === here ? '(' + location.origin + ')' : '') + '을 최신 버전으로 업데이트해 줘.';
+  const say = (way) => `<div class="prose up-ask" id="update-ask-${way}">${h(ask(way))}</div>
+      <div class="actions">${action('문구 복사', 'clip', 'copy', way === here ? 'primary' : 'light', `data-target="update-ask-${way}"`)}</div>`;
+  const head = (way, title) => `<h3>${title}${way === here ? ' <span class="up-this">이 협업실</span>' : ''}</h3>`;
   const row = (what, how) => '<tr><th scope="row">' + what + '</th><td>' + how + '</td></tr>';
+  const sites = `<div class="ac-card up-way" data-way="sites">${head('sites', 'ChatGPT Sites에 설치했다면')}
+      <p class="up-best">가장 쉬운 방법 · <b>ChatGPT에 한마디</b></p>
+      <ol class="up-steps"><li>ChatGPT에서 새 대화 열기</li><li>아래 문구 붙여 넣기</li>
+        <li>바뀌는 내용을 보여 주면 확인하고 “응”</li><li>끝나면 협업실 새로고침</li></ol>
+      ${say('sites')}
+      <ul class="up-notes"><li><b>$ieum-install</b>이 안 보이면 <a class="inline-link" href="${pages}downloads/ieum-install.zip" rel="noopener noreferrer">설치 스킬(ZIP)</a>을 받아 ChatGPT의 스킬에 다시 넣으세요. 1.21.0까지의 스킬도 한 번만 바꾸면 됩니다.</li>
+        <li>ChatGPT Sites는 ChatGPT 안에서만 바꿀 수 있어 저절로 바뀌지는 않습니다. 새 버전이 나오면 협업실 맨 위 알림으로 알려 줍니다.</li>
+        <li>사이트를 직접 고친 적이 있으면, 고친 내용이 새 버전으로 덮인다고 먼저 알려 줍니다.</li></ul></div>`;
+  const cloudflare = `<div class="ac-card up-way" data-way="cloudflare">${head('cloudflare', 'Cloudflare에 설치했다면')}
+      <p class="up-best">가장 편한 방법 · <b>GitHub 자동 업데이트</b> (한 번 준비하면 매일 새벽 저절로)</p>
+      <details class="up-auto"><summary>준비 5단계 보기</summary><ol>
+        <li>GitHub에 <b>비공개 저장소</b> 만들기. 예: my-ieum-update</li>
+        <li><a class="inline-link" href="${pages}downloads/ieum-update.yml" rel="noopener noreferrer">ieum-update.yml</a>을 <code>.github/workflows/ieum-update.yml</code>로 올리기</li>
+        <li>Cloudflare API 토큰 만들기: ‘Cloudflare Workers 편집’ 템플릿 + D1 편집</li>
+        <li>저장소 Settings → Secrets에 <code>CLOUDFLARE_API_TOKEN</code> · <code>CLOUDFLARE_ACCOUNT_ID</code> · <code>IEUM_ORIGIN</code>(협업실 주소) 넣기</li>
+        <li>Actions → 이음 자동 업데이트 → Run workflow → <code>check</code>로 시험</li></ol>
+        <p class="ops-muted">데이터 구조가 바뀌는 버전은 기다렸다가 Run workflow의 <code>update</code>로 바꿉니다. 공개 저장소는 쓰지 마세요. <a class="inline-link" href="${pages}cloudflare.html" rel="noopener noreferrer">자세한 순서</a></p></details>
+      <p class="up-best">지금 바로 바꾸려면 · <b>Claude Code에 한마디</b></p>
+      <ol class="up-steps"><li>이음을 설치할 때 쓴 Claude Code에 아래 문구 붙여 넣기</li><li>바뀌는 내용을 보여 주면 “응”</li></ol>
+      ${say('cloudflare')}
+      <details><summary>직접 명령으로 하기</summary><p>새 버전 소스 폴더에서 확인부터 합니다. 확인은 아무것도 바꾸지 않습니다.</p>
+        <pre>node scripts/update-cloudflare.mjs check --origin ${h(personalSite ? 'https://내-협업실-주소' : location.origin)}</pre><p>확인 결과에 나온 <code>apply</code> 명령으로 바꿉니다.</p></details>
+      <ul class="up-notes"><li>바꾸기 전에 되돌릴 지점을 기록합니다.</li><li>주소가 바뀌면 비서 연결이 모두 끊깁니다. 지금 주소 그대로 업데이트하세요.</li></ul></div>`;
   return `<section class="ops-update">
     <div class="ac-card up-now"><h2>업데이트</h2>
       <p>${now ? '지금 <b>' + h(now) + '</b>' : '지금 버전 확인 중'}${r ? ' · 새 버전 <b>' + h(r.latest) + '</b>이 있습니다' : ' · 새 버전 소식 없음'}</p>
       ${r?.changes?.length ? '<ul>' + r.changes.map((x) => '<li>' + h(x) + '</li>').join('') + '</ul>' : ''}
-      <p class="ops-muted">새 버전은 6시간마다 공개 버전 파일로 확인합니다. 협업실 주소나 계정 정보는 보내지 않고, 저절로 바꾸지도 않습니다.</p></div>
-    <div class="ac-card"><h3>바꾸는 방법 · ${app}에게 말하기</h3>
-      <ol class="up-steps"><li>아래 문구 복사</li><li>이음을 설치할 때 쓴 <b>${app}</b>에 붙여 넣기</li>
-        <li>AI가 바뀌는 내용을 보여 주면 확인하고 “응”</li><li>끝나면 이 화면 새로고침</li></ol>
-      <div class="prose up-ask" id="update-ask">${h(ask)}</div>
-      <div class="actions">${action('문구 복사', 'clip', 'copy', 'primary', 'data-target="update-ask"')}</div></div>
+      <p class="ops-muted">새 버전은 6시간마다 공개 버전 파일로 확인해 알려 줍니다. 협업실 주소나 계정 정보는 보내지 않습니다. 저절로 바꾸는 것은 GitHub 자동 업데이트를 준비한 Cloudflare 설치본뿐입니다.</p></div>
+    <div class="up-ways">${personalSite ? sites + cloudflare : cloudflare + sites}</div>
     <div class="ac-card"><h3>함께 바뀌는 것</h3><table class="up-table"><tbody>
       ${row('홈페이지', '같은 주소에서 새 버전으로 바뀝니다.')}
       ${row('비서 스킬', '다시 설치하지 않습니다. 비서가 다음에 접속할 때 새 지침을 받습니다.')}
-      ${row('PC 연결 도구', 'PC 오른쪽 아래 알림에서 <b>업데이트</b>를 누릅니다. 예: “새 버전 0.8.1이 있습니다”')}
+      ${row('PC 연결 도구', 'PC 오른쪽 아래 알림에서 <b>업데이트</b>를 누릅니다. 예: “새 버전 0.9.1이 있습니다”')}
     </tbody></table>
-      <p class="up-keep">${icon('check')}그대로 남는 것: 업무 · 토론 · 파일 · 비서 연결 · 비밀값 · 협업실 주소</p></div>
-    <div class="ac-card up-last"><h3>${personalSite ? 'ChatGPT Sites에 설치했다면' : 'Cloudflare에 설치했다면'}</h3>
-      ${personalSite
-        ? '<ul><li>ChatGPT 안에서만 바꿀 수 있습니다. GitHub나 다른 곳에서는 바꿀 수 없습니다.</li><li>사이트를 직접 고친 적이 있으면, 고친 내용이 새 버전으로 덮인다고 먼저 알려 줍니다.</li><li>이전 버전으로 되돌려도 데이터 구조는 되돌아가지 않습니다.</li></ul>'
-        : '<ul><li>바꾸기 전에 되돌릴 지점을 기록합니다.</li><li>주소가 바뀌면 비서 연결이 모두 끊깁니다. 지금 주소 그대로 업데이트하세요.</li></ul>' +
-          '<details><summary>직접 명령으로 하기</summary><p>새 버전 소스 폴더에서 확인부터 합니다. 확인은 아무것도 바꾸지 않습니다.</p>' +
-          '<pre>node scripts/update-cloudflare.mjs check --origin ' + h(location.origin) + '</pre><p>확인 결과에 나온 <code>apply</code> 명령으로 바꿉니다.</p></details>'}
+      <p class="up-keep">${icon('check')}그대로 남는 것: 업무 · 토론 · 파일 · 비서 연결 · 비밀값 · 협업실 주소</p>
       <p><a class="inline-link" href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/CHANGELOG.md" rel="noopener noreferrer">바뀐 점 전체 보기</a></p></div>
   </section>`;
 }

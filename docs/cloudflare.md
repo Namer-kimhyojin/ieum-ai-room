@@ -65,9 +65,31 @@ Cloudflare 화면에서 이 셋을 지우면 업무와 파일도 사라집니다
 | PC 연결 도구 | 홈페이지가 바뀌면 알림이 뜹니다. **업데이트**를 누릅니다. |
 
 - 1.21.0까지의 설치 스킬을 쓰고 있다면 [새 설치 스킬](../downloads/ieum-install.zip)로 한 번만 바꾸세요. 그다음부터는 스킬이 가장 새 버전을 스스로 찾습니다.
-- 저절로 바뀌지는 않습니다. 데이터 구조가 함께 바뀔 수 있어서 한 번은 직접 확인하게 했습니다.
+- 저절로 바뀌지는 않습니다. 데이터 구조가 함께 바뀔 수 있어서 한 번은 직접 확인하게 했습니다. 저절로 바뀌길 원하면 아래 ‘GitHub로 자동 업데이트하기’를 켜세요.
 
 업무, 토론, 파일, 비서 연결은 그대로 남습니다. 업데이트할 때는 **지금 쓰는 협업실 주소**를 꼭 그대로 써야 합니다. 주소가 바뀌면 비서 연결이 모두 끊깁니다.
+
+## GitHub로 자동 업데이트하기
+
+Cloudflare에 설치한 경우에만 됩니다. ChatGPT Sites 설치본은 ChatGPT 안에서만 바꿀 수 있어 쓸 수 없습니다.
+
+매일 한국 시간 새벽 3시 17분에 내 GitHub가 공식 저장소의 가장 새 버전을 확인합니다. 새 버전이 있으면 내 Cloudflare에 바로 올립니다. 처음 한 번만 아래처럼 준비하세요.
+
+| 할 일 | 예시 |
+|---|---|
+| 1. 비공개 저장소 만들기 | GitHub → New repository → 이름 `my-ieum-update` → **Private** |
+| 2. 파일 하나 올리기 | [ieum-update.yml](../downloads/ieum-update.yml)을 받아 내용을 복사 → 저장소의 Add file → Create new file → 이름 칸에 `.github/workflows/ieum-update.yml` → 붙여 넣고 Commit |
+| 3. Cloudflare API 토큰 만들기 | Cloudflare → 내 프로필 → API 토큰 → 토큰 만들기 → **Cloudflare Workers 편집**(Edit Cloudflare Workers) 템플릿 → 권한에 **계정 · D1 · 편집** 추가 → 계정은 내 계정만 |
+| 4. 비밀값 3개 넣기 | 저장소 Settings → Secrets and variables → Actions → New repository secret에 `CLOUDFLARE_API_TOKEN`(3번 토큰), `CLOUDFLARE_ACCOUNT_ID`(Cloudflare 첫 화면의 계정 ID), `IEUM_ORIGIN`(예: `https://ieum.내계정.workers.dev`) |
+| 5. 시험하기 | Actions → 이음 자동 업데이트 → Run workflow → `check` → 초록 체크와 “이미 최신 버전입니다”가 보이면 끝 |
+
+- 데이터 구조가 바뀌는 버전은 자동으로 바꾸지 않고 기다립니다. Actions → 이음 자동 업데이트 → Run workflow → `update`를 고르면 바뀝니다.
+- 그것까지 자동으로 하려면 Settings → Secrets and variables → Actions → Variables에 `IEUM_AUTO_MIGRATE` = `yes`를 넣으세요.
+- 실패하면 GitHub가 메일로 알려 줍니다. 사이트는 그대로이거나 이전 버전입니다. 되돌릴 지점은 그 실행의 `ieum-update` 파일에 30일 동안 남습니다.
+- **공개 저장소는 쓰지 마세요.** 실행 기록에 설치 정보가 보일 수 있습니다.
+- 비공개 저장소 Actions의 무료 한도(한 달 2,000분) 안에서 한 번에 몇 분만 씁니다.
+- 토큰은 대화창에 붙여 넣지 말고 GitHub 비밀값에만 넣으세요.
+- 공식 저장소의 새 버전이 확인 없이 내 Cloudflare에 올라갑니다. 직접 확인하고 바꾸고 싶다면 켜지 마세요.
 
 ## 명령어로 직접 설치하기
 
@@ -76,7 +98,7 @@ AI 앱 없이 설치할 때만 필요합니다. Windows PowerShell 기준입니�
 **1. 받아서 로그인하기**
 
 ```powershell
-git clone --branch v1.25.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.26.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 $env:PYTHONUTF8="1"
 npm ci

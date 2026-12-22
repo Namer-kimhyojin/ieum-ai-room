@@ -1,5 +1,6 @@
 //! Windows 창 + WebView2(wry). 화면은 exe에 내장한 HTML만 띄우고 외부 주소로는 이동하지 않는다.
 //! 모든 함수는 창을 만든 스레드(트레이 메시지 루프)에서 부른다. 다른 스레드는 `post_from_thread`만 쓴다.
+//! 제목 표시줄은 화면(HTML) 안에 그린다. 윈도우 제목 줄만 없애고 테두리·그림자·창 맞춤은 그대로 둔다.
 #![cfg(windows)]
 
 use super::bridge::{parse_command, to_script, UiCommand};
@@ -12,13 +13,17 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Mutex;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use std::sync::OnceLock;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetSystemMetrics, IsWindow, LoadCursorW, PostMessageW,
-    RegisterClassW, SetForegroundWindow, ShowWindow, CS_HREDRAW, CS_VREDRAW, IDC_ARROW, SM_CXSCREEN,
-    SM_CYSCREEN, SW_RESTORE, SW_SHOW, WM_APP, WM_CLOSE, WM_DESTROY, WNDCLASSW, WS_CAPTION, WS_MINIMIZEBOX,
-    WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
+    CreateIconFromResourceEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GetSystemMetrics, IsWindow,
+    LoadCursorW, PostMessageW, RegisterClassW, SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow,
+    CS_HREDRAW, CS_VREDRAW, HTCAPTION, ICON_BIG, ICON_SMALL, IDC_ARROW, LR_DEFAULTCOLOR, NCCALCSIZE_PARAMS,
+    SM_CXICON, SM_CXSCREEN, SM_CXSMICON, SM_CYSCREEN, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SW_MINIMIZE, SW_RESTORE, SW_SHOW, WM_APP, WM_CLOSE, WM_DESTROY, WM_NCCALCSIZE, WM_NCLBUTTONDOWN, WM_SETICON,
+    WNDCLASSW, WS_CAPTION, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
 };
 
 /// 다른 스레드가 보낸 스크립트를 창 스레드에서 실행하라는 신호
@@ -64,6 +69,43 @@ impl HasWindowHandle for Host {
 /// WebView 데이터 폴더 (설치 폴더를 어지럽히지 않도록 사용자 폴더 아래)
 fn data_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("ieum-connect").join("webview"))
+}
+
+/// 이음 보라색 아이콘 (크기별로 한 번만 만들어 프로그램이 끝날 때까지 쓴다)
+fn brand_icon(metric: i32) -> isize {
+    static BIG: OnceLock<isize> = OnceLock::new();
+    static SMALL: OnceLock<isize> = OnceLock::new();
+    let cell = if metric == SM_CXICON { &BIG } else { &SMALL };
+    *cell.get_or_init(|| {
+        // SAFETY: 아이콘 자료는 icon_resource_rgb가 만든 올바른 DIB 형식이다.
+        unsafe {
+            let size = GetSystemMetrics(metric).clamp(16, 256) as u32;
+            let bits = crate::trayinfo::icon_resource_rgb(size, crate::trayinfo::BRAND);
+            CreateIconFromResourceEx(bits.as_ptr(), bits.len() as u32, 1, 0x0003_0000, size as i32, size as i32, LR_DEFAULTCOLOR)
+                as isize
+        }
+    })
+}
+
+/// 화면 제목 표시줄의 동작 (bridge가 drag·minimize·close만 통과시킨다)
+fn window_act(hwnd: HWND, act: &str) {
+    // SAFETY: 살아 있는 창이 아니면 실패할 뿐이다.
+    unsafe {
+        match act {
+            // 화면을 누른 채로 창 제목 줄을 누른 것처럼 넘겨 윈도우가 끌기·창 맞춤을 처리한다
+            "drag" => {
+                ReleaseCapture();
+                SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as WPARAM, 0);
+            }
+            "minimize" => {
+                ShowWindow(hwnd, SW_MINIMIZE);
+            }
+            "close" => {
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
+            _ => {}
+        }
+    }
 }
 
 fn register_class() {
@@ -120,6 +162,12 @@ pub fn open(title: &str, html: &str, size: (i32, i32), on_cmd: Box<dyn FnMut(UiC
     let handler = on_cmd.clone();
     let mut context = Box::new(wry::WebContext::new(data_dir()));
     let host = Host(key);
+    // SAFETY: 방금 만든 창. 아이콘은 작업 표시줄·Alt+Tab에 보이고, 제목 줄 제거(WM_NCCALCSIZE)를 바로 적용한다.
+    unsafe {
+        SendMessageW(hwnd, WM_SETICON, ICON_BIG as WPARAM, brand_icon(SM_CXICON));
+        SendMessageW(hwnd, WM_SETICON, ICON_SMALL as WPARAM, brand_icon(SM_CXSMICON));
+        SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+    }
     let built = wry::WebViewBuilder::new_with_web_context(&mut context)
         .with_html(html)
         .with_devtools(false)
@@ -128,6 +176,10 @@ pub fn open(title: &str, html: &str, size: (i32, i32), on_cmd: Box<dyn FnMut(UiC
         .with_ipc_handler(move |req| {
             // 모르는 메시지는 버린다 (화면 쪽 실수가 프로그램 동작이 되지 않도록)
             if let Ok(cmd) = parse_command(req.body()) {
+                if let UiCommand::Window { act } = &cmd {
+                    window_act(key as HWND, act);
+                    return;
+                }
                 if let Ok(mut f) = handler.try_borrow_mut() {
                     f(cmd);
                 }
@@ -216,6 +268,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 }
             }
             0
+        }
+        // 윈도우 제목 줄 자리를 화면에 넘긴다. 왼쪽·오른쪽·아래 테두리(크기 조절)는 그대로 둔다.
+        WM_NCCALCSIZE if wparam != 0 => {
+            let params = lparam as *mut NCCALCSIZE_PARAMS;
+            let top = (*params).rgrc[0].top;
+            let r = DefWindowProcW(hwnd, msg, wparam, lparam);
+            (*params).rgrc[0].top = top;
+            r
         }
         WM_CLOSE => {
             let inner = WINDOWS.with(|m| m.borrow().get(&key).cloned());

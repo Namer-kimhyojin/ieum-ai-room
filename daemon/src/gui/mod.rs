@@ -44,5 +44,12 @@ mod tests {
         }
         assert!(SETUP_HTML.contains("① 비서 고르기") && SETUP_HTML.contains("ieum.on('event'"));
         assert!(STATUS_HTML.contains("지금 확인") && STATUS_HTML.contains("ieum.on('status'"));
+        // 제목 표시줄은 화면 안에: 끌기·최소화·닫기를 창 명령으로 보낸다
+        for page in [SETUP_HTML, STATUS_HTML] {
+            assert!(page.contains("class=\"titlebar\"") || page.contains("'titlebar'"), "제목 표시줄");
+            assert!(page.contains("cmd: 'window', act: 'drag'") && page.contains("winButton('minimize'") && page.contains("winButton('close'"));
+        }
+        // 비서를 맡은 것·다른 곳에서 실행·안 쓰는 것으로 나눠 보여 주고, 처음이면 안내부터
+        assert!(STATUS_HTML.contains("id=\"welcome\"") && STATUS_HTML.contains("id=\"elsewhere\"") && STATUS_HTML.contains("id=\"unused\""));
     }
 }

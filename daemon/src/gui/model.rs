@@ -71,7 +71,7 @@ pub struct LogLine {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct StatusView {
-    /// "조회 중 4/5"
+    /// "비서 5명 중 4명 정상"
     pub title: String,
     /// ok | busy | error | paused (트레이 아이콘 색과 같음)
     pub look: &'static str,
@@ -211,12 +211,14 @@ pub fn status_view(snap: &Snapshot, cfg: Option<&Config>) -> StatusView {
         .collect();
     let on = rows.iter().filter(|r| matches!(r.state, "ok" | "busy")).count();
     StatusView {
-        // 분모는 이 PC에서 쓰는 비서 수 (예: 듀엣·제미나이만 쓰면 '조회 중 2/2')
+        // 이 PC에서 쓰는 비서 중 몇 명이 정상인지 (예: 듀엣·제미나이를 쓰고 하나가 오류면 '비서 2명 중 1명 정상')
         title: if rows.iter().all(|r| r.state == "none") {
             "이 PC에 연결한 비서 없음".to_string()
         } else { match rows.iter().filter(|r| !matches!(r.state, "none" | "rest")).count() {
             0 => "이 PC가 맡은 비서 없음".to_string(),
-            used => format!("조회 중 {on}/{used}"),
+            used if rows.iter().filter(|r| r.state == "paused").count() == used => "일시 중지 중".to_string(),
+            used if on == used => format!("비서 {used}명 정상"),
+            used => format!("비서 {used}명 중 {on}명 정상"),
         } },
         look: look_name(look),
         rows,
@@ -375,6 +377,7 @@ mod tests {
         let v = status_view(&s, None);
         assert!(v.paused, "협업실 일시 중지도 일시 중지로 보여 '다시 시작' 버튼");
         assert_eq!(v.rows[3].state, "paused");
+        assert_eq!(v.title, "일시 중지 중");
     }
 
     #[test]
@@ -384,7 +387,13 @@ mod tests {
         assert_eq!(order, ["pickle", "duet", "muse", "dots", "gemini", "grok"]);
         assert_eq!(v.rows[0].state, "none");
         assert_eq!(v.rows[3].state, "ok");
-        assert_eq!(v.title, "조회 중 1/1");
+        assert_eq!(v.title, "비서 1명 정상");
+        // 문제가 있는 비서가 있으면 몇 명이 정상인지
+        let bad = RoleState { stopped: Some("HTTP 401 · 키 확인 필요".into()), ..Default::default() };
+        let mut two = snap_with(Role::Dots, RoleState::default());
+        two.roles.push(Role::Duet);
+        two.state.roles.insert("duet".into(), bad);
+        assert_eq!(status_view(&two, None).title, "비서 2명 중 1명 정상");
     }
 
     #[test]

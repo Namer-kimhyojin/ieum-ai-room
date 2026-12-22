@@ -189,9 +189,16 @@ pub fn status_text(snap: &Snapshot, cfg: Option<&Config>, config_path: &str, log
     s
 }
 
+/// 창·작업 표시줄 아이콘 색 (협업실과 같은 이음 보라색)
+pub const BRAND: (u8, u8, u8) = (0x4a, 0x49, 0xc9);
+
 /// 상태 색 원 안에 흰 고리 두 개(이음)를 그린 정사각 BGRA 이미지 (위→아래 행 순서)
 pub fn render_bgra(size: u32, look: Look) -> Vec<u8> {
-    let (r, g, b) = look.color();
+    render_bgra_rgb(size, look.color())
+}
+
+/// 정한 색 원 안에 흰 고리 두 개(이음)를 그린 정사각 BGRA 이미지
+pub fn render_bgra_rgb(size: u32, (r, g, b): (u8, u8, u8)) -> Vec<u8> {
     let s = size as f32;
     let ss = 4; // 한 픽셀당 4x4 표본 (가장자리 부드럽게)
     let mut out = vec![0u8; (size * size * 4) as usize];
@@ -236,7 +243,12 @@ pub fn render_bgra(size: u32, look: Look) -> Vec<u8> {
 
 /// CreateIconFromResourceEx용 아이콘 자료 (BITMAPINFOHEADER + 32비트 색 + AND 마스크)
 pub fn icon_resource(size: u32, look: Look) -> Vec<u8> {
-    let bgra = render_bgra(size, look);
+    icon_resource_rgb(size, look.color())
+}
+
+/// 정한 색으로 만든 아이콘 자료 (창·작업 표시줄)
+pub fn icon_resource_rgb(size: u32, rgb: (u8, u8, u8)) -> Vec<u8> {
+    let bgra = render_bgra_rgb(size, rgb);
     let mask_row = size.div_ceil(32) * 4;
     let mut v = Vec::with_capacity(40 + bgra.len() + (mask_row * size) as usize);
     let push32 = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_le_bytes());
@@ -283,6 +295,16 @@ mod tests {
             state: st,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn brand_icon_uses_app_color() {
+        let bgra = render_bgra_rgb(32, BRAND);
+        // 가운데 맨 위 가장자리 안쪽은 이음 보라색 원, 모서리는 투명
+        let at = |x: u32, y: u32| &bgra[((y * 32 + x) * 4) as usize..((y * 32 + x) * 4 + 4) as usize];
+        assert_eq!(at(16, 3), &[BRAND.2, BRAND.1, BRAND.0, 255]);
+        assert_eq!(at(0, 0)[3], 0);
+        assert_eq!(icon_resource_rgb(32, BRAND).len(), 40 + 32 * 32 * 4 + 4 * 32);
     }
 
     #[test]

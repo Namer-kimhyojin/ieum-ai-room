@@ -556,13 +556,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
 
   test('새 버전 알림 · 바뀐 점과 업데이트 문구를 보여 주고, 설치한 곳에 맞는 앱을 알려 준다', async () => {
     assert.doesNotMatch((await room()).html() + (await room()).node('#root').innerHTML, /새 버전/);
-    const release = { current: '1.21.0', latest: '1.25.0', changes: ['한마디 업데이트 <b>'] };
+    const release = { current: '1.21.0', latest: '1.26.0', changes: ['한마디 업데이트 <b>'] };
     for (const [sites, app, phrase] of [[false, 'Claude Code', '이음(https://example.test)을 최신 버전으로 업데이트해 줘.'],
       [true, 'ChatGPT', '$ieum-install 이음(https://example.test)을 최신 버전으로 업데이트해 줘.']]) {
       const f = await room({ sites, release });
       const html = f.node('#root').innerHTML;
       const box = html.slice(html.indexOf('class="release-note"')).split('</section>')[0];
-      assert.match(box, /새 버전 1\.25\.0/);
+      assert.match(box, /새 버전 1\.26\.0/);
       assert.match(box, /지금은 1\.21\.0/);
       assert.ok(box.includes('한마디 업데이트 &lt;b&gt;'));
       assert.ok(box.includes(app), app);
@@ -908,16 +908,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(f.timers.at(-1).ms, 60000);
   });
 
-  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.25.0', async () => {
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.26.0', async () => {
     const f = await room({ path: '/guide/detail' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
-    assert.equal(version, '1.25.0');
+    assert.equal(version, '1.26.0');
     assert.equal(JSON.parse(read('shared/guide.json')).version, version);
     assert.ok(html.includes('버전 ' + version));
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
-    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.25\.0[\s\S]*?ChatGPT Sites에 설치/);
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.26\.0[\s\S]*?ChatGPT Sites에 설치/);
     // 설치 스킬은 하나: 두 방법 모두 같은 ZIP을 받는다.
     assert.doesNotMatch(html, /ieum-install-cf/);
     assert.match(html, /href="\/ieum-install\.zip" download/);
@@ -956,7 +956,10 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.deepEqual([...tabs.matchAll(/href="([^"]+)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]]),
       [['#operations', '연결·자동 실행'], ['#operations-activity', '활동·보고서'], ['#operations-skills', '맞춤 지침'], ['#operations-security', '보안'], ['#operations-update', '업데이트']]);
     assert.doesNotMatch(root, /오류 점검|운영 설정·보고서|OAuth 연결 점검|data-action="connectioncheck"|id="ops-count"|\/ 4 연결 확인/);
-    assert.match(root, /<small id="ops-policy">[^<]+<\/small>[\s\S]*?data-action="opssettings"[^>]*>[\s\S]*?운영 설정/);
+    // 머리줄: 제목·설명·정책 요약(낱개 표시) 왼쪽, 단추 셋은 오른쪽 한 묶음. 정책 요약을 누르면 운영 설정이 열린다.
+    const head = root.slice(root.indexOf('class="ops-header"'), root.indexOf('id="ops-approvals"'));
+    assert.match(head, /<div class="ops-head-text">[\s\S]*?<h1>협업 운영<\/h1>[\s\S]*?<button type="button" class="ops-policy" id="ops-policy" data-action="opssettings"[^>]*>(<span>[^<]+<\/span>)+<\/button>/);
+    assert.match(head, /<div class="ops-head-actions">[\s\S]*?data-usage="open"[^>]*><svg[\s\S]*?비서별 사용량[\s\S]*?data-push="open"[^>]*><svg[\s\S]*?휴대폰 알림[\s\S]*?data-action="opssettings"[^>]*>[\s\S]*?운영 설정/);
     // 브라우저 로그인 코드는 ① 이음 연결 고급 안으로 옮겼다.
     assert.doesNotMatch(root, /data-panel="manual"/);
     await f.click('toggle', { role: 'pickle' });
@@ -1005,28 +1008,45 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.doesNotMatch(ok.html(), /조치 필요 \d+건/);
   });
 
-  test('업데이트 탭 · 지금 버전과 새 버전, AI에게 말하는 문구, 함께 바뀌는 것·그대로 남는 것, 설치한 곳별 방법', async () => {
+  test('업데이트 탭 · 지금 버전과 새 버전, 설치한 곳 두 가지(ChatGPT Sites·Cloudflare)마다 가장 쉬운 방법, 함께 바뀌는 것', async () => {
     const f = await room({ path: '/room#operations-update', release: { current: '9.8.0', latest: '9.9.0', changes: ['새 기기 추가'] } });
     assert.equal(f.ctx.operationSection(), 'update');
     const html = f.node('#root').innerHTML;
     assert.match(html, /data-section="update"/);
     assert.match(html, /id="automation"[^>]* hidden>/);
-    const page = html.slice(html.indexOf('<section class="ops-update"'), html.indexOf('</section>', html.indexOf('up-last')));
+    const page = html.slice(html.indexOf('<section class="ops-update"'), html.indexOf('</section>', html.indexOf('up-keep')));
     assert.match(page, /지금 <b>9\.8\.0<\/b>[\s\S]*?새 버전 <b>9\.9\.0<\/b>/);
     assert.match(page, /<li>새 기기 추가<\/li>/);
-    // 설치에 쓴 AI에게 붙여 넣을 문구와 복사 단추.
-    assert.match(page, /data-action="clip"[^>]*data-target="update-ask"/);
-    assert.match(page, /id="update-ask"[^>]*>[^<]*최신 버전으로 업데이트해 줘/);
-    assert.match(page, /Claude Code/);
+    // 두 가지 설치 모두 보이고, 이 협업실(Cloudflare)이 먼저 '이 협업실' 표시와 함께 나온다.
+    const cf = page.indexOf('data-way="cloudflare"'), gpt = page.indexOf('data-way="sites"');
+    assert.ok(cf > 0 && gpt > cf, '이 협업실 방식이 먼저');
+    assert.match(page.slice(cf, gpt), /이 협업실/);
+    assert.doesNotMatch(page.slice(gpt), /up-this/);
+    // Cloudflare: 가장 편한 것은 GitHub 자동 업데이트, 바로 바꾸려면 Claude Code에 한마디, 명령은 접어 둔다.
+    const cfPart = page.slice(cf, gpt);
+    assert.match(cfPart, /GitHub 자동 업데이트[\s\S]*?비공개 저장소[\s\S]*?ieum-update\.yml[\s\S]*?CLOUDFLARE_API_TOKEN[\s\S]*?IEUM_ORIGIN[\s\S]*?Run workflow/);
+    assert.match(cfPart, /href="https:\/\/namer-kimhyojin\.github\.io\/ieum-ai-room\/downloads\/ieum-update\.yml"/);
+    assert.match(cfPart, /Claude Code/);
+    assert.match(cfPart, /data-action="clip"[^>]*data-target="update-ask-cloudflare"/);
+    assert.match(cfPart, /id="update-ask-cloudflare"[^>]*>이음\(http[^<]*\)을 최신 버전으로 업데이트해 줘/);
+    assert.match(cfPart, /update-cloudflare\.mjs check --origin/);
+    // ChatGPT Sites: ChatGPT에 한마디, 스킬이 없을 때 다시 넣는 법, 자동으로는 안 바뀌고 알림으로 알려 줌.
+    const gptPart = page.slice(gpt);
+    assert.match(gptPart, /ChatGPT/);
+    assert.match(gptPart, /id="update-ask-sites"[^>]*>\$ieum-install 이음을 최신 버전으로 업데이트해 줘/);
+    assert.match(gptPart, /data-action="clip"[^>]*data-target="update-ask-sites"/);
+    assert.match(gptPart, /downloads\/ieum-install\.zip/);
+    assert.match(gptPart, /알림/);
     for (const word of ['홈페이지', '비서 스킬', 'PC 연결 도구', '업무', '파일', '주소']) assert.ok(page.includes(word), word);
-    assert.match(page, /update-cloudflare\.mjs check --origin/);
     assert.match(page, /6시간/);
-    // ChatGPT Sites 설치본은 ChatGPT에서 바꾸고, 명령어 안내는 없다.
+    // ChatGPT Sites 설치본에서는 ChatGPT 방법이 먼저, 문구에 이 협업실 주소가 들어간다.
     const sites = await room({ path: '/room#operations-update', sites: true });
     const sp = sites.node('#root').innerHTML;
-    assert.match(sp, /\$ieum-install [^<]*업데이트해 줘/);
-    assert.match(sp, /ChatGPT/);
-    assert.doesNotMatch(sp, /update-cloudflare\.mjs/);
+    const s1 = sp.indexOf('data-way="sites"'), s2 = sp.indexOf('data-way="cloudflare"');
+    assert.ok(s1 > 0 && s2 > s1, 'ChatGPT 방법이 먼저');
+    assert.match(sp.slice(s1, s2), /이 협업실/);
+    assert.match(sp, /id="update-ask-sites"[^>]*>\$ieum-install 이음\(http[^<]*\)을 최신 버전으로 업데이트해 줘/);
+    assert.match(sp, /id="update-ask-cloudflare"[^>]*>이음을 최신 버전으로 업데이트해 줘/);
     // 새 버전 소식이 없으면 그렇게만 적는다.
     assert.match(sp, /새 버전 소식 없음/);
   });

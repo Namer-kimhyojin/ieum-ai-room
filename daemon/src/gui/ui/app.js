@@ -13,6 +13,29 @@
     if (text !== undefined && text !== null) e.textContent = text;
     return e;
   };
+  // 창 안 제목 표시줄: 이음 표시 · 창 이름 · 최소화 · 닫기. 버튼이 아닌 빈 곳([data-drag])을 끌면 창이 움직인다.
+  const bar = el('div', 'titlebar');
+  bar.dataset.drag = '';
+  const mark = el('span', 'mark');
+  mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11.5"/><circle class="ring" cx="9.2" cy="12" r="4.6"/><circle class="ring" cx="14.8" cy="12" r="4.6"/></svg>';
+  const name = el('span', 'name', document.title);
+  const winButton = (act, label, path) => {
+    const b = el('button', 'win ' + act);
+    b.type = 'button';
+    b.setAttribute('aria-label', label);
+    b.title = label;
+    b.innerHTML = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="' + path + '"/></svg>';
+    b.addEventListener('click', () => send({ cmd: 'window', act }));
+    return b;
+  };
+  bar.append(mark, name, el('span', 'grow'), winButton('minimize', '최소화', 'M1 5.5h8'), winButton('close', '닫기', 'M1 1l8 8M9 1l-8 8'));
+  document.body.prepend(bar);
+  document.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !e.target.closest('[data-drag]')) return;
+    if (e.target.closest('button, a, input, select, textarea, label, summary, [role="tab"]')) return;
+    e.preventDefault();
+    send({ cmd: 'window', act: 'drag' });
+  });
   window.LABEL = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', grok: '그록' };
   window.CLI = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', gemini: 'Gemini', grok: 'Grok Build', muse: 'Muse Code' };
   // 구독이나 쓴 만큼 내는 API 키가 있어야 하는 도구

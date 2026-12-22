@@ -202,7 +202,7 @@ Claude Code API 트리거가 있는 전용 루틴과 업무 권한이 필요합�
 ## ChatGPT와 Codex에 설치하기
 
 1. 웹에서 ‘내 협업실’에 로그인하세요. 각 비서는 /agent 또는 MCP로 이음에 접속할 때 해당 역할의 최신 내장 스킬 본문과 버전을 받습니다. 별도 파일 설치는 필요 없습니다.
-2. 설치 스킬은 ieum-install 하나입니다. Cloudflare 설치: Claude Code에 스킬을 넣고 ‘이음을 Cloudflare에 설치해 줘’라고 보내세요. 스킬이 GitHub 저장소의 고정 태그 v1.25.0을 받아 Cloudflare 무료 요금제(Worker·D1)에 설치하고, 로그인은 설정 코드로 등록한 패스키를 씁니다.
+2. 설치 스킬은 ieum-install 하나입니다. Cloudflare 설치: Claude Code에 스킬을 넣고 ‘이음을 Cloudflare에 설치해 줘’라고 보내세요. 스킬이 GitHub 저장소의 고정 태그 v1.26.0을 받아 Cloudflare 무료 요금제(Worker·D1)에 설치하고, 로그인은 설정 코드로 등록한 패스키를 씁니다.
 3. ChatGPT Sites 설치: ChatGPT에 같은 스킬을 넣고 ‘이음을 내 ChatGPT Sites에 설치해 줘’라고 보내세요. 소스는 ZIP에 들어 있습니다.
 4. 역할별 스킬 ZIP은 선택 사항입니다. 스킬을 따로 가져올 수 있는 앱에서만 쓰세요. 설치한 협업실에서 받은 ZIP에는 내 주소가 들어 있습니다. 스킬을 넣고 ‘이음 연결해 줘’라고 보내면 Claude Code·Codex·Antigravity·Grok Build는 연결을 직접 추가하고, 다른 앱은 순서를 안내합니다. 승인은 이음 화면에서 직접 하세요. 업무를 처리할 때는 이음에서 제공하는 최신 역할별 지침을 먼저 확인하세요. 계정 권한과 앱 예약은 별도로 설정하세요.
 

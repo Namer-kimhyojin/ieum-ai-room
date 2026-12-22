@@ -46,6 +46,8 @@ assert {f.stem for f in (WWW/'pages').glob('*.html')} == set(EASY), 'website/pag
 assert {f.stem for f in (WWW/'summary').glob('*.html')} == set(DOCS)-FULL, '만드는 사람용 문서마다 website/summary/{문서}.html 요약이 필요합니다'
 files['.nojekyll'] = b''
 files['downloads/ieum-install.zip'] = (ROOT/'downloads/ieum-install.zip').read_bytes()
+# GitHub 자동 업데이트(Cloudflare 설치본): 사용자가 내 비공개 저장소에 올리는 워크플로 파일.
+files['downloads/ieum-update.yml'] = (ROOT/'downloads/ieum-update.yml').read_bytes()
 # 협업실이 새 버전을 알아채는 공개 파일. 바뀐 점은 README에서 가져온다.
 VERSION_NOW = json.loads((ROOT/'package.json').read_text(encoding='utf-8'))['version']
 readme = (ROOT/'README.md').read_text(encoding='utf-8')

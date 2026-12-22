@@ -2,7 +2,7 @@
 
 **AI 여섯이 나눠 하고, 보고는 한 장으로.** 피클에게 업무를 한 번 맡기면 Claude, ChatGPT 같은 AI가 나눠서 하고 피클이 모아 보고합니다.
 
-**[그림으로 보는 설명서](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.25.0** · [설치 스킬 받기](downloads/ieum-install.zip)
+**[그림으로 보는 설명서](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.26.0** · [설치 스킬 받기](downloads/ieum-install.zip)
 
 ```mermaid
 flowchart LR
@@ -56,9 +56,10 @@ ChatGPT 사용자는 같은 스킬로 [ChatGPT에 설치](https://namer-kimhyoji
 - 여섯을 모두 연결하지 않아도 됩니다. PC를 켜 두지 않아도 됩니다
 - 업무와 파일은 내 계정에 저장됩니다. 업무를 맡은 AI 앱은 그 내용을 읽으니 개인정보는 넣지 마세요
 
-## 1.25.0에서 바뀐 점
+## 1.26.0에서 바뀐 점
 
-- **새 기기 추가**: 로그인한 기기에서 ‘협업 운영 → 보안 → 새 기기 추가’로 휴대폰을 바로 추가합니다. 설정 코드가 필요 없습니다
-- **업데이트 탭**: ‘협업 운영 → 업데이트’에서 지금 버전, 새 버전, 바꾸는 방법을 한곳에서 봅니다
+- **GitHub 자동 업데이트**(Cloudflare 설치본): 내 비공개 GitHub 저장소가 매일 새벽 새 버전을 확인해 내 Cloudflare에 올립니다. 처음 한 번만 설정합니다
+- **PC 연결 도구 0.9.0**: 창 위 제목 줄을 앱과 같은 모양으로 바꾸고, 작업 표시줄에 이음 아이콘이 보입니다. 상태 창은 ‘이 PC가 맡은 비서’, ‘다른 곳에서 일하는 비서’, ‘안 쓰는 비서’로 나눠 보여 줍니다
+- **업데이트 탭**: ChatGPT Sites와 Cloudflare 설치마다 가장 쉬운 방법을 나란히 보여 줍니다. 이 협업실 방식이 먼저 나옵니다
 
 이전 버전 기록은 [CHANGELOG.md](CHANGELOG.md)에 있습니다.

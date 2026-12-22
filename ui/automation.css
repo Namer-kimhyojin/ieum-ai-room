@@ -729,8 +729,30 @@ button.ac-item {
   padding: 28px 0 64px;
   min-width: 0;
 }
+.ops-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px 24px; }
+.ops-head-text { min-width: 0; flex: 1 1 360px; }
 .ops-header h1 { font-size: 25px; margin: 0 0 5px; }
 .ops-header p { margin: 0; color: var(--muted); }
+/* 정책 요약: 낱개 표시, 누르면 운영 설정 */
+.ops-policy {
+  display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; margin: 12px 0 0; padding: 0; border: 0; background: none;
+  min-height: 0; text-align: left; cursor: pointer; font: inherit;
+}
+.ops-policy span {
+  padding: 3px 10px; border-radius: 999px; background: #f1f3f8; color: #415270; font-size: .8125rem; line-height: 1.5;
+  transition: background-color .15s, color .15s;
+}
+.ops-policy:hover span { background: #e7eafa; color: #2f3fb0; }
+.ops-policy:focus-visible { outline: 2px solid #3b4fd8; outline-offset: 3px; border-radius: 8px; }
+.ops-head-actions { display: flex; gap: 8px; flex: none; }
+.ops-head-actions button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ops-head-actions svg { width: 16px; height: 16px; flex: none; }
+@media (max-width: 760px) {
+  .ops-header { flex-direction: column; }
+  .ops-head-text { flex: none; width: 100%; }
+  .ops-head-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .ops-head-actions button { justify-content: center; padding-inline: 8px; }
+}
 #automation.ops-automation,
 #live.ops-activity { padding: 0; }
 .ops-shell :is(#live, #au-panel, .ops-agent, .ops-detail) { scroll-margin-top: 88px; }
@@ -1047,8 +1069,6 @@ button.ac-item {
   .ac-item-row .ac-item-report { width:100%; padding:0 var(--ac-pad) 12px; }
 }
 .ops-reach-warn { background:#fff4e7; color:#7c371c; padding:10px 12px; border-radius:10px; }
-.ops-policy-line { align-items:center; }
-.ops-policy-line small { color:var(--muted); }
 .ops-security-link { margin-top:12px; }
 .lh-mode-chip { border-radius:999px; font-size:.875rem; }
 .au-settings-mode .lh-mode { margin:0 0 12px; }
@@ -1235,4 +1255,12 @@ button.ac-item {
 .up-keep { display:flex; gap:8px; align-items:center; margin:12px 0 0; color:#14694f; }
 .up-keep svg { width:18px; height:18px; flex:none; }
 .ops-update pre { overflow:auto; padding:10px 12px; border-radius:8px; background:#f3f5f9; white-space:pre-wrap; word-break:break-all; }
-@media(max-width:760px) { .up-table th { width:auto; white-space:normal; } }
+.up-ways { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; align-items:start; }
+.up-way h3 { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.up-this { font-size:.75rem; font-weight:600; padding:2px 8px; border-radius:999px; background:#e8f6ef; color:#14694f; }
+.up-way[data-way] .up-best { margin:12px 0 4px; }
+.up-way .up-best:first-of-type { margin-top:0; }
+.up-notes { color:#53637f; font-size:.9rem; }
+.up-way details { margin:8px 0; }
+.up-way summary { cursor:pointer; color:#3b4fd8; }
+@media(max-width:760px) { .up-table th { width:auto; white-space:normal; } .up-ways { grid-template-columns:1fr; } }

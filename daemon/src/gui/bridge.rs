@@ -75,6 +75,8 @@ pub enum UiCommand {
     OpenLogs,
     /// 새 버전으로 업데이트 (협업실의 /connect.ps1?update=1)
     Update,
+    /// 창 안 제목 표시줄: drag(끌어 옮기기) · minimize · close
+    Window { act: String },
     /// 활동 기록 보내기 (polls=true면 반복 조회 줄도 포함)
     Logs {
         #[serde(default)]
@@ -95,6 +97,11 @@ pub fn parse_command(raw: &str) -> Result<UiCommand, String> {
         }
         UiCommand::Login { cli } | UiCommand::Install { cli } | UiCommand::Upgrade { cli } => {
             Cli::parse(cli).ok_or_else(|| format!("알 수 없는 실행 도구: {cli}"))?;
+        }
+        UiCommand::Window { act } => {
+            if !["drag", "minimize", "close"].contains(&act.as_str()) {
+                return Err(format!("알 수 없는 창 동작: {act}"));
+            }
         }
         UiCommand::ChangeOrigin { origin } => {
             crate::config::validate_origin(origin)?;
@@ -160,6 +167,10 @@ mod tests {
         assert_eq!(parse_command(r#"{"cmd":"forget_all"}"#).unwrap(), UiCommand::ForgetAll);
         assert_eq!(parse_command(r#"{"cmd":"console"}"#).unwrap(), UiCommand::Console);
         assert_eq!(parse_command(r#"{"cmd":"login","cli":"claude"}"#).unwrap(), UiCommand::Login { cli: "claude".into() });
+        // 창 안 제목 표시줄: 끌기·최소화·닫기
+        for act in ["drag", "minimize", "close"] {
+            assert_eq!(parse_command(&format!(r#"{{"cmd":"window","act":"{act}"}}"#)).unwrap(), UiCommand::Window { act: act.into() });
+        }
     }
 
     #[test]
@@ -173,6 +184,8 @@ mod tests {
             r#"{"cmd":"upgrade","cli":"powershell"}"#.to_string(),
             r#"{"cmd":"forget","role":"owner"}"#.to_string(),
             r#"{"cmd":"change_origin","origin":"http://evil.example/x"}"#.to_string(),
+            r#"{"cmd":"window","act":"maximize"}"#.to_string(),
+            r#"{"cmd":"window"}"#.to_string(),
             format!(r#"{{"cmd":"choose","roles":["{}"],"cli":{{}}}}"#, "a".repeat(3000)),
         ] {
             assert!(parse_command(&raw).is_err(), "{raw}");
