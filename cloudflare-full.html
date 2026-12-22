@@ -154,7 +154,7 @@
 </table></div>
 <ul>
 <li>1.21.0까지의 설치 스킬을 쓰고 있다면 <a download href="downloads/ieum-install.zip">새 설치 스킬</a>로 한 번만 바꾸세요.<br>그다음부터는 스킬이 가장 새 버전을 스스로 찾습니다.</li>
-<li>저절로 바뀌지는 않습니다.<br>데이터 구조가 함께 바뀔 수 있어서 한 번은 직접 확인하게 했습니다.<br>저절로 바뀌길 원하면 아래 ‘GitHub로 자동 업데이트하기’를 켜세요.</li>
+<li>저절로 바뀌지는 않습니다.<br>저절로 바뀌길 원하면 아래 ‘GitHub로 자동 업데이트하기’를 켜세요.</li>
 </ul>
 <p>업무, 토론, 파일, 비서 연결은 그대로 남습니다.<br>업데이트할 때는 <strong>지금 쓰는 협업실 주소</strong>를 꼭 그대로 써야 합니다.<br>주소가 바뀌면 비서 연결이 모두 끊깁니다.</p>
 <h2 id="github로-자동-업데이트하기">GitHub로 자동 업데이트하기</h2>
@@ -191,7 +191,8 @@
 </tbody>
 </table></div>
 <ul>
-<li>데이터 구조가 바뀌는 버전은 자동으로 바꾸지 않고 기다립니다.<br>Actions → 이음 자동 업데이트 → Run workflow → <code>update</code>를 고르면 바뀝니다.</li>
+<li>새 표만 추가하는 버전도 저절로 바뀝니다.<br>기존 자료는 건드리지 않습니다.<br>예: 1.27.0의 ‘일시정지’ 표</li>
+<li>이미 있는 표를 바꾸는 버전은 기다립니다.<br>Actions → 이음 자동 업데이트 → Run workflow → <code>update</code>를 고르면 바뀝니다.</li>
 <li>그것까지 자동으로 하려면 Settings → Secrets and variables → Actions → Variables에 <code>IEUM_AUTO_MIGRATE</code> = <code>yes</code>를 넣으세요.</li>
 <li>실패하면 GitHub가 메일로 알려 줍니다.<br>사이트는 그대로이거나 이전 버전입니다.<br>되돌릴 지점은 그 실행의 <code>ieum-update</code> 파일에 30일 동안 남습니다.</li>
 <li><strong>공개 저장소는 쓰지 마세요.</strong><br>실행 기록에 설치 정보가 보일 수 있습니다.</li>
@@ -202,7 +203,7 @@
 <h2 id="명령어로-직접-설치하기">명령어로 직접 설치하기</h2>
 <p>AI 앱 없이 설치할 때만 필요합니다.<br>Windows PowerShell 기준입니다.</p>
 <p><strong>1. 받아서 로그인하기</strong></p>
-<pre class="powershell"><code>git clone --branch v1.27.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+<pre class="powershell"><code>git clone --branch v1.27.1 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 $env:PYTHONUTF8=&quot;1&quot;
 npm ci
@@ -221,5 +222,5 @@ $env:IEUM_ORIGIN=&quot;https://ieum.내계정.workers.dev&quot;; npx wrangler de
 <pre class="powershell"><code>node scripts/setup-code.mjs</code></pre>
 <p><code>https://ieum.내계정.workers.dev/room</code>을 열고 <code>ieum-setup-code.txt</code>의 코드를 넣으면 등록 화면이 나옵니다.</p>
 </article></div></main>
-<footer><div class="wrap"><span>이음 1.27.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.27.1 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>
