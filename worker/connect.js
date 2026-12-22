@@ -219,7 +219,7 @@ const consentScript = `(() => {
       sync();
       if (approve) approve.focus();
     } catch (e) {
-      msg.textContent = e.name === 'NotAllowedError' && phone ? 'QR 확인이 끝나지 않았습니다. PC와 휴대폰의 블루투스와 인터넷이 켜져 있는지 보고 다시 누르세요.' : e.name === 'NotAllowedError' ? '확인을 취소했거나 시간이 지났습니다. 다시 누르세요.' : e.message;
+      msg.textContent = e.name === 'NotAllowedError' && phone ? 'QR 확인이 끝나지 않았습니다. 휴대폰에 패스키가 없다고 나오면 ‘지문/PIN으로 확인’을 누르세요. QR이 이어지지 않으면 PC와 휴대폰의 블루투스와 인터넷을 확인하세요.' : e.name === 'NotAllowedError' ? '확인을 취소했거나 시간이 지났습니다. 다시 누르세요.' : e.message;
     } finally {
       button.disabled = phoneButton.disabled = false;
     }

@@ -81,7 +81,8 @@ const loginScript = `
   const onPhone = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   $('phone-signin').hidden = $('phone-setup').hidden = onPhone;
   const problem = (e, phone, what) =>
-    e.name === 'NotAllowedError' ? (phone ? 'QR 확인이 끝나지 않았습니다. PC와 휴대폰의 블루투스와 인터넷이 켜져 있는지 보고 다시 누르세요.' : what + '을 취소했거나 시간이 지났습니다. 다시 시도하세요.')
+    e.name === 'NotAllowedError' ? (phone ? 'QR 확인이 끝나지 않았습니다. PC와 휴대폰의 블루투스와 인터넷이 켜져 있는지 보고 다시 누르세요.' +
+      (what === '로그인' ? ' 휴대폰에 패스키가 없다고 나오면, 로그인된 기기에서 협업 운영 → 보안 → 새 기기 추가로 휴대폰을 먼저 추가하세요.' : '') : what + '을 취소했거나 시간이 지났습니다. 다시 시도하세요.')
       : e.name === 'InvalidStateError' ? '이 기기는 이미 등록했습니다. 로그인하세요.' : e.message;
   // setup: show the setup-code form. registered: a passkey exists, so this adds a device.
   function show(registered, setup = !registered) {

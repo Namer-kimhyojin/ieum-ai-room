@@ -239,6 +239,37 @@
   color: #fff;
   padding-inline: 9px;
 }
+/* 패스키 이름 바꾸기 */
+.sec-link {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #3b4fd8;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.sec-link:hover { text-decoration: underline; }
+.sec-link:focus-visible { outline: 2px solid #3b4fd8; outline-offset: 2px; border-radius: 4px; }
+.sec-rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.sec-rename-input {
+  flex: 1 1 160px;
+  min-width: 0;
+  max-width: 260px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+}
+.sec-rename-input:focus { outline: 2px solid #3b4fd8; outline-offset: 0; border-color: transparent; }
+.sec-rename button { min-height: 32px; padding: 4px 12px; }
 .sec-tag {
   padding: 1px 8px;
   border-radius: 999px;

@@ -556,13 +556,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
 
   test('새 버전 알림 · 바뀐 점과 업데이트 문구를 보여 주고, 설치한 곳에 맞는 앱을 알려 준다', async () => {
     assert.doesNotMatch((await room()).html() + (await room()).node('#root').innerHTML, /새 버전/);
-    const release = { current: '1.21.0', latest: '1.26.0', changes: ['한마디 업데이트 <b>'] };
+    const release = { current: '1.21.0', latest: '1.26.1', changes: ['한마디 업데이트 <b>'] };
     for (const [sites, app, phrase] of [[false, 'Claude Code', '이음(https://example.test)을 최신 버전으로 업데이트해 줘.'],
       [true, 'ChatGPT', '$ieum-install 이음(https://example.test)을 최신 버전으로 업데이트해 줘.']]) {
       const f = await room({ sites, release });
       const html = f.node('#root').innerHTML;
       const box = html.slice(html.indexOf('class="release-note"')).split('</section>')[0];
-      assert.match(box, /새 버전 1\.26\.0/);
+      assert.match(box, /새 버전 1\.26\.1/);
       assert.match(box, /지금은 1\.21\.0/);
       assert.ok(box.includes('한마디 업데이트 &lt;b&gt;'));
       assert.ok(box.includes(app), app);
@@ -908,16 +908,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(f.timers.at(-1).ms, 60000);
   });
 
-  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.26.0', async () => {
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.26.1', async () => {
     const f = await room({ path: '/guide/detail' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
-    assert.equal(version, '1.26.0');
+    assert.equal(version, '1.26.1');
     assert.equal(JSON.parse(read('shared/guide.json')).version, version);
     assert.ok(html.includes('버전 ' + version));
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
-    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.26\.0[\s\S]*?ChatGPT Sites에 설치/);
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.26\.1[\s\S]*?ChatGPT Sites에 설치/);
     // 설치 스킬은 하나: 두 방법 모두 같은 ZIP을 받는다.
     assert.doesNotMatch(html, /ieum-install-cf/);
     assert.match(html, /href="\/ieum-install\.zip" download/);
@@ -1006,6 +1006,24 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     const ok = await room({ devices: [], autorun: { roles: {} } });
     assert.match(band(ok.html()), /이상 없음<\/b> · [^<]+ 기준/);
     assert.doesNotMatch(ok.html(), /조치 필요 \d+건/);
+  });
+
+  test('본인 확인 창 · 휴대폰 QR은 등록된 휴대폰만 된다고 알리고, 새 기기 추가 때는 순서를 보여 준다', async () => {
+    const f = await room();
+    const plain = runInContext('stepUpHtml("approve", false)', f.ctx);
+    assert.match(plain, /data-step="phone">등록된 휴대폰으로 확인 \(QR\)</);
+    assert.match(plain, /이음 패스키가 있는 휴대폰에서만/);
+    assert.match(plain, /data-step="go">[\s\S]*지문\/PIN으로 확인/);
+    assert.doesNotMatch(plain, /새 기기를 추가하기 전에/);
+    // 새 기기 추가: ① 이 기기로 확인 → ② 새 휴대폰으로 QR, 지문/PIN이 먼저 눈에 띈다.
+    const add = runInContext('stepUpHtml("passkeyadd", false)', f.ctx);
+    assert.match(add, /새 기기를 추가하기 전에[\s\S]*① [^<]*지문\/PIN[\s\S]*② [^<]*QR/);
+    // 휴대폰에서 열면 QR 단추와 설명이 없다.
+    const mobile = runInContext('stepUpHtml("approve", true)', f.ctx);
+    assert.doesNotMatch(mobile, /data-step="phone"|휴대폰에서만/);
+    // QR이 안 끝났을 때 안내: 패스키가 없다고 나오면 지문/PIN으로.
+    assert.match(runInContext('stepUpError({ name: "NotAllowedError" }, true)', f.ctx), /패스키가 없다고 나오면[^<]*지문\/PIN으로 확인/);
+    assert.match(runInContext('stepUpError({ name: "NotAllowedError" }, false)', f.ctx), /다시 누르세요/);
   });
 
   test('업데이트 탭 · 지금 버전과 새 버전, 설치한 곳 두 가지(ChatGPT Sites·Cloudflare)마다 가장 쉬운 방법, 함께 바뀌는 것', async () => {

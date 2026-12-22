@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 const source = readFileSync('ui/security.js', 'utf8');
 const ui = runInNewContext(
   source +
-    '\n({ secConnectionRows, secLockdownMessage, secBadge, secPanelHtml, secLockdownConfirmHtml, secLockdownResultHtml, secLogDetail, secPasskeysHtml, secPasskeyDeletedMessage, secAgo, secUntil })',
+    '\n({ secConnectionRows, secLockdownMessage, secBadge, secPanelHtml, secLockdownConfirmHtml, secLockdownResultHtml, secLogDetail, secPasskeysHtml, secPasskeyDeletedMessage, secAgo, secUntil, secPasskeyRenameHtml, secPasskeyAddedMessage })',
   { Intl, Date, Math, JSON, Number, Array, Object, Set, String },
 );
 const day = 86400;
@@ -239,6 +239,41 @@ test('새 기기 추가 · 로그인한 채로 설정 코드 없이 휴대폰(QR
   assert.doesNotMatch(ui.secPasskeysHtml({ auth: 'access' }, t0, false), /passkey-add/);
   // 서버 호출은 공통 api()로 한다(본인 확인 자동 처리).
   assert.ok(source.includes("api('passkeyadd'"));
+});
+
+test('패스키 이름 바꾸기 · 줄마다 단추, 지금 이 기기 표시, 입력칸(30자), 보안 기록 설명', () => {
+  const view = { auth: 'passkey', passkeys: [
+    { id: 'pk1', label: '이름 없는 패스키', created: t0, last_used: t0, current: true },
+    { id: 'pk2', label: '휴대폰 (QR로 등록)', created: t0, last_used: null },
+  ] };
+  const html = ui.secPasskeysHtml(view, t0, false);
+  assert.match(html, /이름 없는 패스키<\/b> <span class="sec-tag">이 기기<\/span>/);
+  assert.equal((html.match(/<span class="sec-tag">이 기기<\/span>/g) || []).length, 1);
+  assert.match(html, /data-sec="passkey-rename" data-id="pk1"[^>]*aria-label="이름 없는 패스키 이름 바꾸기"[^>]*>이름 바꾸기</);
+  assert.match(html, /data-sec="passkey-rename" data-id="pk2"/);
+  // 입력칸: 지금 이름이 들어 있고 30자까지, 저장·취소.
+  const form = ui.secPasskeyRenameHtml({ id: 'pk2', label: '휴대폰 (QR로 등록)' });
+  assert.match(form, /<input[^>]*class="sec-rename-input"[^>]*maxlength="30"[^>]*value="휴대폰 \(QR로 등록\)"/);
+  assert.match(form, /aria-label="패스키 이름"/);
+  assert.match(form, /placeholder="예: 내 갤럭시"/);
+  assert.match(form, /data-sec="passkey-rename-save" data-id="pk2"[^>]*>저장</);
+  assert.match(form, /data-sec="passkey-rename-cancel"[^>]*>취소</);
+  // '이름 없는 패스키'는 빈칸으로 시작한다. 서버 글자는 이스케이프.
+  assert.match(ui.secPasskeyRenameHtml({ id: 'pk1', label: '이름 없는 패스키' }), /value=""/);
+  assert.ok(!ui.secPasskeyRenameHtml({ id: 'x', label: '"><img>' }).includes('<img>'));
+  // 보안 기록: 이름 변경·추가 경로를 사람 말로.
+  const log = ui.secPanelHtml({ rows: [], auth: 'passkey', sessions: [], passkeys: [], log: [
+    { at: t0, event: 'passkey_rename', detail: { from: '이름 없는 패스키', to: '회사 PC' } },
+    { at: t0, event: 'passkey_add', detail: { device: '휴대폰 (QR로 등록)', via: 'signed_in' } },
+  ] });
+  assert.match(log, /패스키 이름 변경/);
+  assert.match(log, /이름 없는 패스키 → 회사 PC/);
+  assert.match(log, /로그인한 기기에서 추가/);
+  assert.doesNotMatch(log, /signed_in/);
+  // 추가 뒤 안내: 휴대폰은 로그인하는 법과 이름 바꾸기를 알려 준다.
+  assert.match(ui.secPasskeyAddedMessage({ label: '휴대폰 (QR로 등록)' }, true, 'https://ieum.example'), /휴대폰에서 https:\/\/ieum\.example\/room[\s\S]*패스키로 로그인[\s\S]*이름 바꾸기/);
+  assert.match(ui.secPasskeyAddedMessage({ label: 'Windows · Chrome' }, false, 'https://ieum.example'), /Windows · Chrome 패스키를 추가했습니다/);
+  assert.ok(source.includes("api('passkeyrename'"));
 });
 
 const push = runInNewContext(readFileSync('ui/push.js', 'utf8') + '\n({ pushDevicesHtml })', { Date, String });

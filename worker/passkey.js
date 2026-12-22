@@ -475,10 +475,26 @@ async function ownerAccountAction(env, req, owner, path, data) {
   if (path === 'passkeys') {
     ensure(!Object.keys(data).length, 400, '요청 형식을 확인하세요.');
     const rows = await all(db, 'SELECT id,label,created,last_used FROM ieum_passkey ORDER BY created');
+    // 지금 로그인에 쓴 패스키는 '이 기기'로 표시한다(0038 이전 세션은 기록이 없어 표시하지 않는다).
+    const mine = current ? (await first(db, 'SELECT passkey FROM ieum_owner_session WHERE hash=?', current))?.passkey : null;
     return json({
       auth: authMode,
-      passkeys: rows.map((r) => ({ id: r.id, label: r.label || '이름 없는 패스키', created: r.created, last_used: r.last_used ?? null })),
+      passkeys: rows.map((r) => ({
+        id: r.id, label: r.label || '이름 없는 패스키', created: r.created, last_used: r.last_used ?? null, current: !!mine && r.id === mine,
+      })),
     });
+  }
+  // 이름 바꾸기: 1~30자, 줄바꿈·제어 문자 없이. 로그인만 확인하고 본인 확인은 묻지 않는다.
+  if (path === 'passkeyrename') {
+    const keys = Object.keys(data).sort().join();
+    ensure(keys === 'id,label' && typeof data.id === 'string' && /^[A-Za-z0-9_-]{1,1400}$/.test(data.id), 400, '패스키를 다시 선택하세요.');
+    const label = typeof data.label === 'string' ? data.label.trim() : '';
+    ensure(label && [...label].length <= 30 && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(label), 400, '이름은 1~30자로 쓰세요. 예: 내 휴대폰');
+    const before = await first(db, 'SELECT label FROM ieum_passkey WHERE id=?', data.id);
+    ensure(before, 404, '이미 지운 패스키입니다. 새로고침하세요.');
+    await run(db, 'UPDATE ieum_passkey SET label=? WHERE id=?', label, data.id);
+    await securityLog(db, owner, 'passkey_rename', req, { from: before.label || '이름 없는 패스키', to: label });
+    return json({ ok: true, label });
   }
   if (path === 'sessionrevoke') {
     ensure(Object.keys(data).length === 1 && typeof data.id === 'string' && /^[a-f0-9]{16}$/.test(data.id), 400, '세션을 다시 선택하세요.');

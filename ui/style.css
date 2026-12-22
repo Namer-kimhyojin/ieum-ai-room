@@ -3883,6 +3883,23 @@ dialog.stepup .actions {
   justify-content: flex-end;
   gap: 8px;
 }
+dialog.stepup {
+  width: min(460px, 96%);
+}
+dialog.stepup .stepup-steps {
+  margin: 8px 0 12px;
+  padding: 10px 14px;
+  list-style: none;
+  border-radius: 10px;
+  background: #f4f5ff;
+  display: grid;
+  gap: 4px;
+}
+dialog.stepup .stepup-note {
+  margin: 10px 0 0;
+  color: var(--muted, #6b7080);
+  font-size: 0.85rem;
+}
 dialog.stepup .error {
   margin-top: 10px;
   color: #b42318;

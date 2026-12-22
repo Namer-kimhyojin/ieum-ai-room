@@ -23,6 +23,7 @@ const secEventNames = {
   logout_all: '모든 기기 로그아웃',
   passkey_add: '패스키 추가',
   passkey_delete: '패스키 삭제',
+  passkey_rename: '패스키 이름 변경',
   stepup: '본인 확인(지문/PIN)',
   key_issue: 'MCP 키 발급',
   connection_off: '연결 하나 끊기',
@@ -148,7 +149,9 @@ function secLogDetail(d) {
   if (d.host) out.push(d.host + ' (PC가 밝힌 이름)');
   if (d.version) out.push('v' + d.version);
   if (d.device) out.push(d.device);
-  if (d.via) out.push({ invite: '로그인 코드', pair: '연결 확인', passkey: '패스키' }[d.via] || d.via);
+  if (typeof d.from === 'string' && typeof d.to === 'string') out.push(d.from + ' → ' + d.to);
+  if (d.via) out.push({ invite: '로그인 코드', pair: '연결 확인', passkey: '패스키', signed_in: '로그인한 기기에서 추가', setup_code: '설정 코드' }[d.via] || d.via);
+  if (d.reset === true) out.push('다른 패스키 ' + (Number(d.removed) || 0) + '개 지움');
   if (typeof d.total === 'number') out.push(d.total + '개 끊음');
   if (typeof d.count === 'number') out.push(d.count + '곳');
   if (d.mcp === true) out.push('MCP 키 포함');
@@ -282,7 +285,9 @@ function secPasskeysHtml(view, nowSec = Math.floor(Date.now() / 1000), onPhone =
     list
       .map(
         (p) =>
-          '<li>' + secGlyph('key') + '<div class="sec-name"><b>' + secEsc(p.label) + '</b></div>' +
+          '<li>' + secGlyph('key') + '<div class="sec-name" data-name="' + secEsc(p.id) + '"><b>' + secEsc(p.label) + '</b>' +
+          (p.current ? ' <span class="sec-tag">이 기기</span>' : '') +
+          '<button type="button" class="sec-link" data-sec="passkey-rename" data-id="' + secEsc(p.id) + '" data-label="' + secEsc(p.label) + '" aria-label="' + secEsc(p.label) + ' 이름 바꾸기">이름 바꾸기</button></div>' +
           secUsedCell(p.last_used, nowSec) +
           secCell('sec-until', '등록', p.created ? secFormat(p.created, { month: 'long', day: 'numeric' }) : '—', secTime(p.created)) +
           '<button type="button" class="sec-off" data-sec="passkey-delete" data-id="' + secEsc(p.id) + '"' +
@@ -294,6 +299,20 @@ function secPasskeysHtml(view, nowSec = Math.floor(Date.now() / 1000), onPhone =
     '삭제하면 그 패스키로 로그인한 기기도 끊깁니다. 예전 로그인은 위 로그인 세션에서 직접 끊으세요.</p>' +
     secPasskeyAddHtml(onPhone)
   );
+}
+// 이름 바꾸기 입력칸. 예: '휴대폰 (QR로 등록)' → '내 갤럭시'. '이름 없는 패스키'는 빈칸으로 시작한다.
+function secPasskeyRenameHtml(p) {
+  const now = p.label === '이름 없는 패스키' ? '' : p.label || '';
+  return '<span class="sec-rename"><input type="text" class="sec-rename-input" data-id="' + secEsc(p.id) + '" maxlength="30" value="' + secEsc(now) +
+    '" aria-label="패스키 이름" placeholder="예: 내 갤럭시" autocomplete="off">' +
+    '<button type="button" class="primary" data-sec="passkey-rename-save" data-id="' + secEsc(p.id) + '">저장</button>' +
+    '<button type="button" class="light" data-sec="passkey-rename-cancel">취소</button></span>';
+}
+// 추가 뒤 안내. 휴대폰은 거기서 로그인하는 법까지 알려 준다.
+function secPasskeyAddedMessage(out, phone, origin) {
+  return phone
+    ? '휴대폰을 추가했습니다. 휴대폰에서 ' + origin + '/room 을 열고 ‘패스키로 로그인’을 누르세요. 이름은 목록의 ‘이름 바꾸기’로 바꿀 수 있습니다.'
+    : out.label + ' 패스키를 추가했습니다. 이름은 목록의 ‘이름 바꾸기’로 바꿀 수 있습니다.';
 }
 // out: { sessions } from POST /api/passkeydelete
 function secPasskeyDeletedMessage(out) {
@@ -586,7 +605,7 @@ async function secClick(b) {
       cred = await navigator.credentials.create({ publicKey: key });
     } catch (err) {
       throw Error(
-        err.name === 'InvalidStateError' ? '이 기기는 이미 등록돼 있습니다.'
+        err.name === 'InvalidStateError' ? (phone ? '이 휴대폰은 이미 등록돼 있습니다. 휴대폰에서 바로 ‘패스키로 로그인’을 쓰세요.' : '이 기기는 이미 등록돼 있습니다.')
           : err.name !== 'NotAllowedError' ? err.message
             : phone ? 'QR 확인이 끝나지 않았습니다. PC와 휴대폰의 블루투스와 인터넷이 켜져 있는지 보고 다시 누르세요.'
               : '추가를 취소했거나 시간이 지났습니다. 다시 누르세요.',
@@ -598,7 +617,29 @@ async function secClick(b) {
       credential: { id: cred.id, clientDataJSON: bytesB64u(cred.response.clientDataJSON), attestationObject: bytesB64u(cred.response.attestationObject) },
     });
     if (!out) return;
-    toast(out.label + ' 패스키를 추가했습니다. 이제 그 기기로 로그인할 수 있습니다.');
+    toast(secPasskeyAddedMessage(out, phone, location.origin));
+    return secOpen();
+  }
+  if (what === 'passkey-rename') {
+    const cell = b.closest('.sec-name');
+    if (!cell) return;
+    cell.innerHTML = secPasskeyRenameHtml({ id: b.dataset.id, label: b.dataset.label });
+    const input = cell.querySelector('input');
+    input?.focus();
+    input?.select();
+    return;
+  }
+  if (what === 'passkey-rename-cancel') return secOpen();
+  if (what === 'passkey-rename-save') {
+    const input = b.closest('.sec-rename')?.querySelector('input');
+    const label = (input?.value || '').trim();
+    if (!label) {
+      input?.focus();
+      throw Error('이름을 쓰세요. 예: 내 갤럭시');
+    }
+    const out = await api('passkeyrename', { id: b.dataset.id, label });
+    if (!out) return;
+    toast('이름을 ‘' + out.label + '’(으)로 바꿨습니다.');
     return secOpen();
   }
   if (what === 'passkey-delete') {
@@ -624,6 +665,13 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
     } finally {
       b.disabled = false;
     }
+  });
+  // 이름 입력칸: Enter = 저장, Esc = 취소.
+  document.addEventListener('keydown', (e) => {
+    const input = e?.target?.closest?.('.sec-rename-input');
+    if (!input || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+    e.preventDefault();
+    input.closest('.sec-rename')?.querySelector(e.key === 'Enter' ? '[data-sec="passkey-rename-save"]' : '[data-sec="passkey-rename-cancel"]')?.click();
   });
   // 탭은 좌우 방향키·Home·End로도 옮긴다.
   document.addEventListener('keydown', (e) => {

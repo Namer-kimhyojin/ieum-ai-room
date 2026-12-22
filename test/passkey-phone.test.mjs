@@ -91,6 +91,8 @@ test('휴대폰 QR · 끝나지 않으면 블루투스를 확인하라고 알리
   const b = await open('/login.js', { fail: 'NotAllowedError' });
   await b.click('signin-phone');
   assert.match(b.node('message').textContent, /블루투스/);
+  // 휴대폰에 패스키가 없으면 로그인된 기기에서 먼저 추가하라고 알린다.
+  assert.match(b.node('message').textContent, /패스키가 없다고 나오면[^]*보안 → 새 기기 추가/);
   await b.click('signin-button');
   assert.doesNotMatch(b.node('message').textContent, /블루투스/);
   const c = await open('/login.js', { fail: 'InvalidStateError' });
@@ -116,7 +118,7 @@ test('휴대폰 QR · 협업실 본인 확인 창에서도 휴대폰을 고를 �
   await b.ctx.run();
   assert.deepEqual(plain(b.asked[0].hints), ['hybrid']);
   assert.equal(b.asked[1].hints, undefined);
-  assert.match(app, /data-step="phone"[^\n]*휴대폰 QR로 확인/);
+  assert.match(app, /data-step="phone">등록된 휴대폰으로 확인 \(QR\)/);
 });
 
 test('로그인 화면 · 숨긴 항목은 모양 지정이 있어도 보이지 않는다', async () => {

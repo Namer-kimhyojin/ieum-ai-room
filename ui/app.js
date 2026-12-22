@@ -543,8 +543,30 @@ async function passkeyStepUp(phone) {
   });
 }
 let stepUpWait = null;
+// 본인 확인 창. path는 확인을 부른 요청. 예: 'passkeyadd'면 새 기기 추가 순서를 함께 보여 준다.
+// '휴대폰 QR로 확인'은 이음 패스키가 이미 있는 휴대폰만 된다. 새 휴대폰을 추가하는 중이면 이 기기의 지문/PIN으로.
+function stepUpHtml(path, onPhone) {
+  const adding = path === 'passkeyadd';
+  return '<div class="dialog-head"><h2>본인 확인이 필요합니다</h2></div>' +
+    (adding
+      ? '<p>새 기기를 추가하기 전에 이미 등록된 기기로 본인 확인을 합니다.</p>' +
+        '<ol class="stepup-steps"><li>① 지금 이 기기의 지문/PIN으로 확인</li><li>② 새 휴대폰으로 QR 찍기 (패스키 만들기)</li></ol>'
+      : '<p>중요한 작업이라 한 번 더 확인합니다. 예: 전용 키 발급, PC 연결 승인, 모든 기기 로그아웃</p>') +
+    '<p>지문/PIN으로 확인하면 5분 동안 다시 묻지 않습니다.</p>' +
+    '<div class="actions"><button type="button" class="light" data-step="cancel">취소</button>' +
+    (onPhone ? '' : '<button type="button" class="light" data-step="phone">등록된 휴대폰으로 확인 (QR)</button>') +
+    '<button type="button" class="primary" data-step="go">' + icon('lock') + '지문/PIN으로 확인</button></div>' +
+    (onPhone ? '' : '<p class="stepup-note">QR 확인은 이음 패스키가 있는 휴대폰에서만 됩니다. 처음 추가하는 휴대폰이면 ‘지문/PIN으로 확인’을 누르세요.</p>') +
+    '<div class="error" role="alert"></div>';
+}
+function stepUpError(err, phone) {
+  if (err?.name !== 'NotAllowedError') return err?.message || '확인하지 못했습니다. 다시 누르세요.';
+  return phone
+    ? 'QR 확인이 끝나지 않았습니다. 휴대폰에 패스키가 없다고 나오면 ‘지문/PIN으로 확인’을 누르세요. QR이 이어지지 않으면 PC와 휴대폰의 블루투스와 인터넷을 확인하세요.'
+    : '확인을 취소했거나 시간이 지났습니다. 다시 누르세요.';
+}
 // Resolves true after a passkey check, false if the owner cancels.
-function stepUp() {
+function stepUp(path = '') {
   if (stepUpWait) return stepUpWait;
   const onPhone = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   let box = document.getElementById('stepup');
@@ -554,14 +576,7 @@ function stepUp() {
     box.className = 'stepup';
     document.body.append(box);
   }
-  box.innerHTML =
-    '<div class="dialog-head"><h2>본인 확인이 필요합니다</h2></div>' +
-    '<p>중요한 작업이라 한 번 더 확인합니다. 예: 전용 키 발급, PC 연결 승인, 모든 기기 로그아웃</p>' +
-    '<p>지문/PIN으로 확인하면 5분 동안 다시 묻지 않습니다.</p>' +
-    '<div class="actions"><button type="button" class="light" data-step="cancel">취소</button>' +
-    (onPhone ? '' : '<button type="button" class="light" data-step="phone">휴대폰 QR로 확인</button>') +
-    '<button type="button" class="primary" data-step="go">' + icon('lock') + '지문/PIN으로 확인</button></div>' +
-    '<div class="error" role="alert"></div>';
+  box.innerHTML = stepUpHtml(path, onPhone);
   stepUpWait = new Promise((resolve) => {
     const finish = (ok) => {
       box.onclick = box.oncancel = null;
@@ -584,10 +599,7 @@ function stepUp() {
         await passkeyStepUp(phone);
         finish(true);
       } catch (err) {
-        box.querySelector('.error').textContent =
-          err.name !== 'NotAllowedError' ? err.message : phone
-            ? 'QR 확인이 끝나지 않았습니다. PC와 휴대폰의 블루투스와 인터넷이 켜져 있는지 보고 다시 누르세요.'
-            : '확인을 취소했거나 시간이 지났습니다. 다시 누르세요.';
+        box.querySelector('.error').textContent = stepUpError(err, phone);
         lock(false);
       }
     };
@@ -619,7 +631,7 @@ async function api(path, body, retried = false) {
   if (res.status === 403 && !agentView && !retried) {
     const info = await res.clone().json().catch(() => null);
     if (info?.error === 'stepup_required') {
-      if (await stepUp()) return api(path, body, true);
+      if (await stepUp(path)) return api(path, body, true);
       throw Error('본인 확인을 취소했습니다. 다시 누르면 확인 창이 열립니다.');
     }
   }

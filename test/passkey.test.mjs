@@ -578,6 +578,35 @@ test('로그인 화면 · 설정 코드 파일이 없을 때 새로 받는 말�
   assert.doesNotMatch(html, /설치할 때 받은/);
 });
 
+test('패스키 · 이름 바꾸기와 지금 이 기기 표시', async (t) => {
+  const f = setup(t);
+  const pc = await authenticator();
+  const a = (await f.register(pc)).cookie;
+  const list = async () => (await f.call('/api/passkeys', {}, { cookie: a })).data.passkeys;
+  // 지금 로그인에 쓴 패스키에 '이 기기' 표시.
+  const [mine] = await list();
+  assert.equal(mine.current, true);
+  // 본인 확인 없이 바꾼다(지우기·추가와 달리 위험이 없다). 앞뒤 공백은 지우고 저장한다.
+  const r = await f.call('/api/passkeyrename', { id: mine.id, label: '  회사 노트북  ' }, { cookie: a });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data, { ok: true, label: '회사 노트북' });
+  assert.equal((await list())[0].label, '회사 노트북');
+  const log = JSON.parse(f.sql.prepare("SELECT detail FROM ieum_security_log WHERE event='passkey_rename' ORDER BY id DESC").get().detail);
+  assert.deepEqual([log.from, log.to], [mine.label, '회사 노트북']);
+  // 빈 이름, 31자 이상, 줄바꿈·제어 문자, 다른 키, 없는 패스키는 거절.
+  for (const [body, code] of [
+    [{ id: mine.id, label: '   ' }, 400],
+    [{ id: mine.id, label: '가'.repeat(31) }, 400],
+    [{ id: mine.id, label: '줄\n바꿈' }, 400],
+    [{ id: mine.id, label: 7 }, 400],
+    [{ id: mine.id, label: '이름', extra: 1 }, 400],
+    [{ id: 'nope', label: '이름' }, 404],
+  ]) assert.equal((await f.call('/api/passkeyrename', body, { cookie: a })).status, code, JSON.stringify(body));
+  assert.equal((await f.call('/api/passkeyrename', { id: mine.id, label: '가'.repeat(30) }, { cookie: a })).status, 200);
+  // 로그인하지 않았으면 401.
+  assert.equal((await f.call('/api/passkeyrename', { id: mine.id, label: '남' })).status, 401);
+});
+
 test('패스키 · 로그인한 소유자는 설정 코드 없이 보안 화면에서 새 기기를 추가한다', async (t) => {
   const f = setup(t);
   const pc = await authenticator();

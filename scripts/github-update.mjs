@@ -12,6 +12,9 @@ const count = (found) => Object.values(found?.migrations || {}).reduce((n, list)
 const where = 'Actions → 이음 자동 업데이트 → Run workflow에서 ‘update’를 고르세요';
 
 // run(step, approvedFrom): update-cloudflare.mjs의 check/apply 결과(JSON)를 돌려준다.
+// 버전 뒤 '(으)로'. 끝 숫자를 읽은 소리로 고른다. 예: 1.26.1로(일), 1.26.0으로(영), 1.27.3으로(삼)
+export const toVersion = (v) => v + ('036'.includes(String(v).slice(-1)) ? '으로' : '로');
+
 export async function autoUpdate({ want = 'check', scheduled = false, autoMigrate = false, run }) {
   if (!['check', 'update'].includes(want)) throw Error('WANT는 check 또는 update입니다.');
   const found = await run('check');
@@ -25,7 +28,7 @@ export async function autoUpdate({ want = 'check', scheduled = false, autoMigrat
       text: `새 버전 ${found.to}에는 데이터 구조 변경 ${n}개가 있어 자동으로 바꾸지 않았습니다. 바꾸려면 ${where}. 업무와 파일은 그대로입니다.` };
   const done = await run('apply', found.from);
   return done.mode === 'updated'
-    ? { ...base, mode: 'updated', text: `${found.from}에서 ${found.to}으로 바꿨습니다.` }
+    ? { ...base, mode: 'updated', text: `${found.from}에서 ${toVersion(found.to)} 바꿨습니다.` }
     : { ...base, mode: done.mode, text: `이미 최신 버전입니다 (${done.from || found.from}).` };
 }
 
