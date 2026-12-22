@@ -4,7 +4,8 @@
 #    CLOUDFLARE_API_TOKEN   Cloudflare API 토큰 (‘Cloudflare Workers 편집’ 템플릿 + D1 편집)
 #    CLOUDFLARE_ACCOUNT_ID  Cloudflare 계정 ID
 #    IEUM_ORIGIN            협업실 주소. 예: https://ieum.내계정.workers.dev
-# 3. 선택: Variables에 IEUM_AUTO_MIGRATE = yes 를 넣으면 데이터 구조가 바뀌는 버전도 자동으로 바꿉니다.
+# 3. 선택: Variables에 IEUM_AUTO_MIGRATE = yes 를 넣으면 이미 있는 표를 바꾸는 버전도 자동으로 바꿉니다.
+#    (새 표만 추가하는 버전은 이 설정 없이도 자동으로 바꿉니다.)
 # 매일 한국 시간 03:17에 공식 저장소의 가장 새 버전을 확인합니다. 지금 바로 하려면
 # Actions → 이음 자동 업데이트 → Run workflow (check: 확인만 / update: 바꾸기).
 name: 이음 자동 업데이트

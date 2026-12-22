@@ -1,10 +1,10 @@
 // GitHub 자동 업데이트(Cloudflare 설치본). 사용자의 비공개 저장소 Actions(downloads/ieum-update.yml)가
 // 공식 저장소의 가장 새 태그를 받아 이 파일을 실행한다. 실제 확인·적용은 scripts/update-cloudflare.mjs가 한다.
 //   WANT=check|update  IEUM_ORIGIN=https://ieum.내계정.workers.dev  [IEUM_AUTO_MIGRATE=yes]  node scripts/github-update.mjs
-// 예약 실행은 데이터 구조가 바뀌지 않는 버전만 바꾼다. 데이터 구조가 바뀌면 기다리고(오류 아님), 사람이
+// 예약 실행은 데이터 구조가 그대로이거나 새 표만 추가하는 버전을 바꾼다. 이미 있는 표를 건드리면 기다리고(오류 아님), 사람이
 // Actions → 이음 자동 업데이트 → Run workflow에서 update를 고르면 바꾼다. 실제 오류만 실패로 끝내 GitHub 메일 알림을 받는다.
 import { spawn } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -15,7 +15,39 @@ const where = 'Actions → 이음 자동 업데이트 → Run workflow에서 ‘
 // 버전 뒤 '(으)로'. 끝 숫자를 읽은 소리로 고른다. 예: 1.26.1로(일), 1.26.0으로(영), 1.27.3으로(삼)
 export const toVersion = (v) => v + ('036'.includes(String(v).slice(-1)) ? '으로' : '로');
 
-export async function autoUpdate({ want = 'check', scheduled = false, autoMigrate = false, run }) {
+// 새 표와 그 표의 색인만 만들면 true. 다른 명령이 하나라도 있거나 알아보지 못하면 false(기다린다).
+export function addsTablesOnly(files) {
+  const added = new Set();
+  let seen = 0;
+  for (const sql of files) {
+    // 문자열과 설명 속의 ;나 명령에 속지 않게 먼저 비운다.
+    const plain = sql.replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, (m) => (m[0] === "'" ? "''" : ' '));
+    for (const line of plain.split(';').map((s) => s.trim()).filter(Boolean)) {
+      const table = /^create\s+table\s+(?:if\s+not\s+exists\s+)?[`"]?(\w+)[`"]?\s*\(/i.exec(line);
+      const index = /^create\s+(?:unique\s+)?index\s+(?:if\s+not\s+exists\s+)?[`"]?\w+[`"]?\s+on\s+[`"]?(\w+)[`"]?\s*\(/i.exec(line);
+      if (table) added.add(table[1].toLowerCase());
+      else if (!index || !added.has(index[1].toLowerCase())) return false;
+      seen++;
+    }
+  }
+  return seen > 0;
+}
+
+// 받은 소스의 데이터 구조 파일. 폴더는 wrangler.toml의 migrations_dir과 같다.
+export function migrationText(database, name) {
+  const folder = { ieum: 'drizzle', 'ieum-files': 'drizzle-files' }[database];
+  if (!folder || !/^\d{4}_[a-z0-9_]+\.sql$/.test(name)) throw Error('알 수 없는 데이터 구조 파일입니다.');
+  return readFileSync(new URL(`../${folder}/${name}`, import.meta.url), 'utf8');
+}
+
+function safeMigrations(found, read) {
+  try {
+    return Object.entries(found.migrations).filter(([, names]) => names.length)
+      .every(([database, names]) => addsTablesOnly(names.map((name) => read(database, name))));
+  } catch { return false; }
+}
+
+export async function autoUpdate({ want = 'check', scheduled = false, autoMigrate = false, run, read = migrationText }) {
   if (!['check', 'update'].includes(want)) throw Error('WANT는 check 또는 update입니다.');
   const found = await run('check');
   const n = count(found);
@@ -23,12 +55,13 @@ export async function autoUpdate({ want = 'check', scheduled = false, autoMigrat
   if (found.mode === 'current') return { ...base, mode: 'current', text: `이미 최신 버전입니다 (${found.from}).` };
   if (want === 'check')
     return { ...base, mode: 'update-available', text: `새 버전 ${found.to}이 있습니다 (지금 ${found.from}). 데이터 구조 변경 ${n}개. 바꾸려면 ${where}.` };
-  if (scheduled && n && !autoMigrate)
+  const safe = n > 0 && safeMigrations(found, read);
+  if (scheduled && n && !safe && !autoMigrate)
     return { ...base, mode: 'waiting',
-      text: `새 버전 ${found.to}에는 데이터 구조 변경 ${n}개가 있어 자동으로 바꾸지 않았습니다. 바꾸려면 ${where}. 업무와 파일은 그대로입니다.` };
+      text: `새 버전 ${found.to}에는 이미 있는 표를 바꾸는 내용이 있어(데이터 구조 변경 ${n}개) 자동으로 바꾸지 않았습니다. 바꾸려면 ${where}. 업무와 파일은 그대로입니다.` };
   const done = await run('apply', found.from);
   return done.mode === 'updated'
-    ? { ...base, mode: 'updated', text: `${found.from}에서 ${toVersion(found.to)} 바꿨습니다.` }
+    ? { ...base, mode: 'updated', text: `${found.from}에서 ${toVersion(found.to)} 바꿨습니다.${safe ? ' 새 표만 추가했고 기존 자료는 그대로입니다.' : ''}` }
     : { ...base, mode: done.mode, text: `이미 최신 버전입니다 (${done.from || found.from}).` };
 }
 

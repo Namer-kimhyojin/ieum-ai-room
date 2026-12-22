@@ -2098,7 +2098,7 @@ function updateSectionHtml() {
         <li>Cloudflare API 토큰 만들기: ‘Cloudflare Workers 편집’ 템플릿 + D1 편집</li>
         <li>저장소 Settings → Secrets에 <code>CLOUDFLARE_API_TOKEN</code> · <code>CLOUDFLARE_ACCOUNT_ID</code> · <code>IEUM_ORIGIN</code>(협업실 주소) 넣기</li>
         <li>Actions → 이음 자동 업데이트 → Run workflow → <code>check</code>로 시험</li></ol>
-        <p class="ops-muted">데이터 구조가 바뀌는 버전은 기다렸다가 Run workflow의 <code>update</code>로 바꿉니다. 공개 저장소는 쓰지 마세요. <a class="inline-link" href="${pages}cloudflare.html" rel="noopener noreferrer">자세한 순서</a></p></details>
+        <p class="ops-muted">기존 자료의 구조를 바꾸는 버전만 기다립니다. 그때는 Run workflow에서 <code>update</code>를 고르세요. 공개 저장소는 쓰지 마세요. <a class="inline-link" href="${pages}cloudflare.html" rel="noopener noreferrer">자세한 순서</a></p></details>
       <p class="up-best">지금 바로 바꾸려면 · <b>Claude Code에 한마디</b></p>
       <ol class="up-steps"><li>이음을 설치할 때 쓴 Claude Code에 아래 문구 붙여 넣기</li><li>바뀌는 내용을 보여 주면 “응”</li></ol>
       ${say('cloudflare')}
