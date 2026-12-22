@@ -228,6 +228,19 @@ test('패스키 삭제 · 그 패스키로 로그인한 기기도 끊긴다고 �
   assert.match(ui.secPasskeyDeletedMessage({ ok: true, sessions: 0 }), /로그인 세션도 확인/);
 });
 
+test('새 기기 추가 · 로그인한 채로 설정 코드 없이 휴대폰(QR)이나 이 기기를 추가한다', () => {
+  const view = { auth: 'passkey', passkeys: [{ id: 'a', label: 'Windows · Chrome', created: t0 }] };
+  const pc = ui.secPasskeysHtml(view, t0, false);
+  assert.match(pc, /data-sec="passkey-add" data-phone="1"[^>]*>휴대폰 추가 \(QR\)</);
+  assert.match(pc, /data-sec="passkey-add">이 기기 추가</);
+  assert.match(pc, /설정 코드 없이/);
+  // 휴대폰에서 열면 QR 단추는 숨긴다.
+  assert.doesNotMatch(ui.secPasskeysHtml(view, t0, true), /data-phone="1"/);
+  assert.doesNotMatch(ui.secPasskeysHtml({ auth: 'access' }, t0, false), /passkey-add/);
+  // 서버 호출은 공통 api()로 한다(본인 확인 자동 처리).
+  assert.ok(source.includes("api('passkeyadd'"));
+});
+
 const push = runInNewContext(readFileSync('ui/push.js', 'utf8') + '\n({ pushDevicesHtml })', { Date, String });
 test('알림 받는 기기 · 이름·등록 시각·끄기를 보여 주고, 휴대폰이 없으면 등록 방법을 알려 준다', () => {
   const old = { id: 'abcdefghijkl', host: 'fcm.googleapis.com', label: 'Windows', roles: ['grok'], created: t0, last_ok: t0 + 60 };

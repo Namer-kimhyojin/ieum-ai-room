@@ -2079,7 +2079,7 @@ const automationCenter = (() => {
   function page() {
     ensure();
     // 협업 운영: 연결·자동 실행 = '조치 필요' 띠 + 카드 · 활동·보고서 = 통합 업무 목록 + 실제 처리 기록(접힘)
-    if (mode === 'operations') return `<div id="automation" class="ac-stack ops-automation" ${isOwner() && ['skills', 'security'].includes(operationSection()) ? 'hidden' : ''}>
+    if (mode === 'operations') return `<div id="automation" class="ac-stack ops-automation" ${isOwner() && ['skills', 'security', 'update'].includes(operationSection()) ? 'hidden' : ''}>
       ${issue ? `<div class="ac-warning" role="alert">${h(issue)}</div>` : ''}
       ${!isOwner() ? rolePage() : operationSection() === 'connect' ? issueBand() + operationsContent() :
         !snapshot ? (issue ? '' : '<p role="status">기록 확인 중</p>') :

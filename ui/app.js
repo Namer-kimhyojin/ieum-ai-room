@@ -2,7 +2,7 @@
 const DEMO = location.pathname === '/demo';
 const personalSite = typeof PERSONAL_INSTALL !== 'undefined' && PERSONAL_INSTALL;
 const agentView = location.pathname === '/agent';
-const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|security|pickle|duet|muse|dots))?|automation|live|agents|security)$/;
+const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|security|update|pickle|duet|muse|dots))?|automation|live|agents|security)$/;
 const roomLogin =
   '/signin-with-chatgpt?return_to=' +
   encodeURIComponent('/room' + ((['#compose', '#debate'].includes(location.hash) || operationHash.test(location.hash)) ? location.hash : ''));
@@ -1984,10 +1984,11 @@ function operationSection() {
   if (['#live', '#operations-activity', '#operations-report'].includes(location.hash)) return 'activity';
   if (location.hash === '#operations-skills') return 'skills';
   if (['#operations-security', '#security'].includes(location.hash)) return 'security';
+  if (location.hash === '#operations-update') return 'update';
   return 'connect';
 }
 function operationNavigation(section) {
-  const sections = { connect: '연결·자동 실행', activity: '활동·보고서', skills: '맞춤 지침', security: '보안' };
+  const sections = { connect: '연결·자동 실행', activity: '활동·보고서', skills: '맞춤 지침', security: '보안', update: '업데이트' };
   return `<nav class="ops-nav" aria-label="협업 운영 메뉴">${Object.entries(sections).map(([key,title]) =>
     `<a href="#operations${key === 'connect' ? '' : '-' + key}" ${section === key ? 'aria-current="page"' : ''}>${title}</a>`).join('')}</nav>`;
 }
@@ -2044,6 +2045,38 @@ function operations() {
       <div class="ops-manual-grid">${labels.map(manualCard).join('')}</div></section>` : ''}
     ${isOwner() ? `<div ${section === 'activity' ? '' : 'hidden'}>${autonomy.panel()}</div>` : ''}
     ${section === 'security' && typeof secSectionHtml === 'function' ? secSectionHtml() : ''}
+    ${isOwner() && section === 'update' ? updateSectionHtml() : ''}
+  </section>`;
+}
+// 업데이트 탭: 설치한 곳(ChatGPT Sites·Cloudflare)에 맞는 방법만 보여 준다. 실제로 바꾸는 일은 설치에 쓴 AI가 확인을 받고 한다.
+function updateSectionHtml() {
+  const r = state?.release, now = state?.version || r?.current || '';
+  const app = personalSite ? 'ChatGPT' : 'Claude Code';
+  const ask = (personalSite ? '$ieum-install ' : '') + '이음(' + location.origin + ')을 최신 버전으로 업데이트해 줘.';
+  const row = (what, how) => '<tr><th scope="row">' + what + '</th><td>' + how + '</td></tr>';
+  return `<section class="ops-update">
+    <div class="ac-card up-now"><h2>업데이트</h2>
+      <p>${now ? '지금 <b>' + h(now) + '</b>' : '지금 버전 확인 중'}${r ? ' · 새 버전 <b>' + h(r.latest) + '</b>이 있습니다' : ' · 새 버전 소식 없음'}</p>
+      ${r?.changes?.length ? '<ul>' + r.changes.map((x) => '<li>' + h(x) + '</li>').join('') + '</ul>' : ''}
+      <p class="ops-muted">새 버전은 6시간마다 공개 버전 파일로 확인합니다. 협업실 주소나 계정 정보는 보내지 않고, 저절로 바꾸지도 않습니다.</p></div>
+    <div class="ac-card"><h3>바꾸는 방법 · ${app}에게 말하기</h3>
+      <ol class="up-steps"><li>아래 문구 복사</li><li>이음을 설치할 때 쓴 <b>${app}</b>에 붙여 넣기</li>
+        <li>AI가 바뀌는 내용을 보여 주면 확인하고 “응”</li><li>끝나면 이 화면 새로고침</li></ol>
+      <div class="prose up-ask" id="update-ask">${h(ask)}</div>
+      <div class="actions">${action('문구 복사', 'clip', 'copy', 'primary', 'data-target="update-ask"')}</div></div>
+    <div class="ac-card"><h3>함께 바뀌는 것</h3><table class="up-table"><tbody>
+      ${row('홈페이지', '같은 주소에서 새 버전으로 바뀝니다.')}
+      ${row('비서 스킬', '다시 설치하지 않습니다. 비서가 다음에 접속할 때 새 지침을 받습니다.')}
+      ${row('PC 연결 도구', 'PC 오른쪽 아래 알림에서 <b>업데이트</b>를 누릅니다. 예: “새 버전 0.8.1이 있습니다”')}
+    </tbody></table>
+      <p class="up-keep">${icon('check')}그대로 남는 것: 업무 · 토론 · 파일 · 비서 연결 · 비밀값 · 협업실 주소</p></div>
+    <div class="ac-card up-last"><h3>${personalSite ? 'ChatGPT Sites에 설치했다면' : 'Cloudflare에 설치했다면'}</h3>
+      ${personalSite
+        ? '<ul><li>ChatGPT 안에서만 바꿀 수 있습니다. GitHub나 다른 곳에서는 바꿀 수 없습니다.</li><li>사이트를 직접 고친 적이 있으면, 고친 내용이 새 버전으로 덮인다고 먼저 알려 줍니다.</li><li>이전 버전으로 되돌려도 데이터 구조는 되돌아가지 않습니다.</li></ul>'
+        : '<ul><li>바꾸기 전에 되돌릴 지점을 기록합니다.</li><li>주소가 바뀌면 비서 연결이 모두 끊깁니다. 지금 주소 그대로 업데이트하세요.</li></ul>' +
+          '<details><summary>직접 명령으로 하기</summary><p>새 버전 소스 폴더에서 확인부터 합니다. 확인은 아무것도 바꾸지 않습니다.</p>' +
+          '<pre>node scripts/update-cloudflare.mjs check --origin ' + h(location.origin) + '</pre><p>확인 결과에 나온 <code>apply</code> 명령으로 바꿉니다.</p></details>'}
+      <p><a class="inline-link" href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/CHANGELOG.md" rel="noopener noreferrer">바뀐 점 전체 보기</a></p></div>
   </section>`;
 }
 async function enterOperations() {

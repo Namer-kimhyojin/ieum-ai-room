@@ -1,6 +1,6 @@
 # Cloudflare에 이음 설치하기
 
-> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.24.0** · [설계안](../design-cloudflare-unified.md)
+> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.25.0** · [설계안](../design-cloudflare-unified.md)
 
 > **기본 정책** · 이음은 피클 중심 협업입니다. 기본은 REST API와 각 앱의 기본 기능으로 **PC 없이** 동작합니다. PC 연결 도구는 편의를 위한 **선택 사항**입니다.
 
@@ -29,7 +29,7 @@
 ## 1. 저장소 받기와 로그인
 
 ```sh
-git clone --branch v1.24.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.25.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 npm ci
 npx wrangler login
@@ -81,7 +81,9 @@ node scripts/setup-code.mjs                      # 설정 코드 발급
 - 브라우저로 `https://{내 협업실}/room` → 로그인 화면 → 설정 코드 입력 → **패스키 등록**(지문·얼굴·PIN·휴대폰)
 - 이후 로그인: "패스키로 로그인" 한 번
 - PC에 지문·PIN이 없으면 **휴대폰 QR로 등록·로그인**(두 기기 모두 블루투스와 인터넷 필요, Chrome·Edge 128 이상 권장)
-- 새 기기 추가·패스키 분실: `node scripts/setup-code.mjs` 다시 실행 → 새 코드로 등록 (기존 업무함 그대로)
+- 새 기기 추가(로그인한 기기가 있을 때): 협업 운영 → 보안 → 새 기기 추가 → `휴대폰 추가 (QR)` 또는 `이 기기 추가` · 설정 코드 없이 본인 확인(지문/PIN) 후 등록, 그 세션에만 묶인 5분짜리 요청
+- 로그인한 기기가 없거나 패스키 분실: `node scripts/setup-code.mjs` 다시 실행 → 새 코드로 등록 (기존 업무함 그대로)
+- 업데이트 방법 안내: 협업 운영 → 업데이트 탭 (`#operations-update`)
 - 로그인 유지: 14일 동안 쓰지 않으면 끝남, 최대 90일. 로그아웃 / 모든 기기 로그아웃은 보안 탭(`/room#operations-security`)
 - 대시보드 설정, 카드 등록, 비밀값 직접 입력 **필요 없음**
 
@@ -137,11 +139,11 @@ curl -X POST https://{내 협업실}/api/v2/tools/ieum_checkin \
 - 승인 화면 경고: 메시지로 받은 코드는 입력하지 마세요
 - 키 60일 미사용 시 만료 · 앱 연결 90일마다 재승인 · 키 복사 60초 뒤 클립보드 정리
 
-## 업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 · 1.18.0 · 1.19.0 · 1.20.0 · 1.21.0 · 1.22.0 · 1.23.0 → 1.24.0)
+## 업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 · 1.18.0 · 1.19.0 · 1.20.0 · 1.21.0 · 1.22.0 · 1.23.0 · 1.24.0 → 1.25.0)
 
 ```sh
-git clone --branch v1.24.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.24.0
-cd ieum-1.24.0
+git clone --branch v1.25.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.25.0
+cd ieum-1.25.0
 npm ci
 node scripts/update-cloudflare.mjs check --origin https://ieum.내계정.workers.dev                       # 읽기만 함
 node scripts/update-cloudflare.mjs apply --origin https://ieum.내계정.workers.dev --approved-from 1.21.0  # 확인한 버전
@@ -154,7 +156,7 @@ node scripts/update-cloudflare.mjs apply --origin https://ieum.내계정.workers
 - 되돌리기: `npx wrangler rollback <previous_version_id> --name ieum` · 데이터까지 되돌리면 그 뒤 업무가 사라짐
 - `ieum-files`가 없던 설치는 2단계대로 먼저 만들기
 - 업무·토론·파일은 그대로 유지
-- 1.21.0 → 1.22.0 → 1.23.0 → 1.24.0은 마이그레이션 없음
+- 1.21.0 → 1.22.0 → 1.23.0 → 1.24.0 → 1.25.0은 마이그레이션 없음
 - 1.20.0 → 1.21.0은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨
 - 1.19.0 → 1.20.0은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨
 - 1.18.0 → 1.19.0은 새 마이그레이션 `0047_plan_report`(최종 정리 맡기기: 배정 요청에 열 1개 추가)가 있음 · **배포 전에** 같은 명령으로 적용, 기존 데이터는 그대로

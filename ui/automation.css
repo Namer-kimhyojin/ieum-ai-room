@@ -793,7 +793,7 @@ button.ac-item {
 .ops-shell { --ac-pad:clamp(16px,2vw,24px); grid-template-columns:minmax(0,1fr); }
 .ops-shell [hidden] { display:none !important; }
 .ops-nav {
-  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px;
+  display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px;
   padding:5px; background:#e8edf6; border-radius:14px;
 }
 .ops-nav a {
@@ -844,7 +844,9 @@ button.ac-item {
 .ops-shell .ac-rows { max-height:55vh; overflow:auto; }
 @media(max-width:760px) {
   .ops-manual-grid { grid-template-columns:minmax(0,1fr); }
-  .ops-nav { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .ops-nav { grid-template-columns:repeat(6,minmax(0,1fr)); }
+  .ops-nav a { grid-column:span 2; }
+  .ops-nav a:nth-child(-n+2) { grid-column:span 3; }
   .ops-nav a { font-size:.9375rem; }
 }
 @media(min-width:901px) and (max-width:1050px) {
@@ -1220,3 +1222,17 @@ button.ac-item {
 .usage-scroll { overflow-x:auto; }
 .usage-bars i.l0 { height:2px; opacity:.3; } .usage-bars i.l1 { height:6px; } .usage-bars i.l2 { height:10px; }
 .usage-bars i.l3 { height:14px; } .usage-bars i.l4 { height:18px; } .usage-bars i.l5 { height:22px; }
+
+/* 업데이트 탭 */
+.ops-update { display:grid; gap:16px; }
+.ops-update .ac-card { padding:var(--ac-pad); }
+.ops-update h2, .ops-update h3 { margin:0 0 8px; }
+.ops-update ul, .ops-update ol { margin:8px 0; padding-left:1.4em; line-height:1.7; }
+.up-ask { margin:12px 0; padding:12px 14px; border-radius:10px; background:#f4f5ff; border:1px solid #dfe2fa; word-break:break-all; }
+.up-table { width:100%; border-collapse:collapse; }
+.up-table th, .up-table td { padding:10px 8px; border-top:1px solid var(--line); text-align:left; vertical-align:top; line-height:1.6; }
+.up-table th { width:9em; white-space:nowrap; color:#415270; }
+.up-keep { display:flex; gap:8px; align-items:center; margin:12px 0 0; color:#14694f; }
+.up-keep svg { width:18px; height:18px; flex:none; }
+.ops-update pre { overflow:auto; padding:10px 12px; border-radius:8px; background:#f3f5f9; white-space:pre-wrap; word-break:break-all; }
+@media(max-width:760px) { .up-table th { width:auto; white-space:normal; } }

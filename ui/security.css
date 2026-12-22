@@ -247,6 +247,20 @@
   font-size: 0.78rem;
   font-weight: 650;
 }
+.sec-add {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.sec-add .sec-note {
+  margin: 4px 0 12px;
+}
+.sec-add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .sec-empty,
 .sec-note {
   color: var(--muted);

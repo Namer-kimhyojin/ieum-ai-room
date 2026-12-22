@@ -1,11 +1,11 @@
-# 내 Cloudflare에 설치하기 · 1.24.0
+# 내 Cloudflare에 설치하기 · 1.25.0
 
 사용자가 이음 협업실을 Cloudflare에 설치하거나 이어서 설치해 달라고 하면 아래 순서대로 진행한다. 설명만 요청하면 실행하지 말고 순서만 안내한다.
 
 ## 원칙
 
 - 스킬 ZIP의 `assets/source.json`은 ChatGPT Sites 전용이다. `wrangler.toml`이 없으므로 여기서는 쓰지 않는다.
-- 소스는 GitHub 저장소의 **고정 태그 `v1.24.0`**만 받는다. 다른 브랜치·최신 커밋·포크를 쓰지 않는다.
+- 소스는 GitHub 저장소의 **고정 태그 `v1.25.0`**만 받는다. 다른 브랜치·최신 커밋·포크를 쓰지 않는다.
 - 비밀값(API 토큰, 설정 코드, AUD, 암호화 키, 비밀번호)을 **대화로 받거나 출력하지 않는다**. 사용자가 직접 `wrangler secret put` 등을 실행하게 한다.
 - Cloudflare 계정에 자원을 만들기 전에 만들 목록(D1 `ieum`, D1 `ieum-files`, Worker `ieum`)을 보여 주고 한 번 확인받는다.
 - 이미 있는 자원은 다시 만들지 않고 재사용한다. 삭제·덮어쓰기는 하지 않는다.
@@ -18,11 +18,11 @@
 1. 새로 설치하면 빈 폴더에서 고정 태그를 받는다.
 
    ```sh
-   git clone --branch v1.24.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum
+   git clone --branch v1.25.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum
    cd ieum
    ```
 
-   - 이미 받은 폴더가 있으면(`wrangler.toml`과 `worker/access-auth.js`가 함께 있는 폴더) 그 폴더에서 `git describe --tags`가 `v1.24.0`인지 확인한다. 다르면 사용자에게 알리고 새 폴더에 다시 받는다.
+   - 이미 받은 폴더가 있으면(`wrangler.toml`과 `worker/access-auth.js`가 함께 있는 폴더) 그 폴더에서 `git describe --tags`가 `v1.25.0`인지 확인한다. 다르면 사용자에게 알리고 새 폴더에 다시 받는다.
 2. 도구 확인: `node -v`(24 이상), `python3 --version` 또는 `python --version`(3.9 이상), `git --version`.
 3. `npm ci`로 의존성을 설치한다.
 4. `npx wrangler whoami`로 로그인 상태를 확인한다. 로그인이 안 되어 있으면 사용자에게 터미널에서 `npx wrangler login`을 직접 실행해 달라고 하고 기다린다.
@@ -54,7 +54,7 @@
 
 1. `node scripts/setup-code.mjs`를 실행한다. 설정 코드는 프로젝트 폴더의 `ieum-setup-code.txt`에만 저장되고, Cloudflare에는 해시(`IEUM_SETUP_HASH`)만 등록된다. **파일을 읽거나 코드를 대화에 출력하지 않는다.**
 2. 사용자에게 안내한다: 브라우저로 `<주소>/room` → 로그인 화면 → `ieum-setup-code.txt`의 코드 입력 → 패스키 등록(지문·PIN, 둘 다 없으면 ‘휴대폰 QR로 등록’) → 등록 후 파일 삭제.
-3. 새 기기 추가·패스키 분실 때는 같은 명령으로 새 코드를 발급한다. 기존 업무함은 유지된다.
+3. 새 기기 추가: 로그인된 기기가 있으면 코드를 만들지 말고 “그 기기에서 협업 운영 → 보안 → 새 기기 추가 → 휴대폰 추가 (QR)”를 안내한다. 로그인된 기기가 없거나 패스키를 잃어버렸을 때만 같은 명령으로 새 코드를 발급한다. 기존 업무함은 유지된다.
 4. 사용자가 Cloudflare Access를 원하면 `IEUM_AUTH = "access"`로 바꾸고 `docs/cloudflare.md`의 선택 항목을 안내한다.
 
 ## 5. 확인
@@ -77,7 +77,7 @@
 ## 7. 결과 보고
 
 - 협업실 주소와 `/room`, `/guide`, `/room#operations`, `/room#security` 링크
-- 만든 자원: D1 `ieum`·`ieum-files` 이름과 ID, Worker 이름, 설치한 태그 `v1.24.0`
+- 만든 자원: D1 `ieum`·`ieum-files` 이름과 ID, Worker 이름, 설치한 태그 `v1.25.0`
 - 끝나지 않은 단계(패스키 등록, 브라우저 확인)와 이유
 - 연결 결과: 지금 쓰는 앱의 추가·승인 여부, 남은 비서
 - 비서 연결: 기본은 PC 없이 앱 연결로 동작
@@ -93,7 +93,7 @@
 
 ## 기존 설치 업데이트
 
-[업데이트하기](update.md)를 따른다. `scripts/update-cloudflare.mjs`가 확인, 되돌릴 지점 기록, 데이터 구조 적용, 배포, 버전 확인을 차례로 한다. 1.11.x부터 모든 버전에서 1.24.0으로 바로 올릴 수 있다.
+[업데이트하기](update.md)를 따른다. `scripts/update-cloudflare.mjs`가 확인, 되돌릴 지점 기록, 데이터 구조 적용, 배포, 버전 확인을 차례로 한다. 1.11.x부터 모든 버전에서 1.25.0으로 바로 올릴 수 있다.
 
 - 파일 데이터베이스 `ieum-files`가 없던 아주 예전 설치는 먼저 2단계 3번대로 만든다.
 - 사용자에게 알린다: 1.12 이전에서 오면 다음 로그인부터 14일·90일 규칙이 적용되고, 중요한 작업은 지문을 다시 확인한다.

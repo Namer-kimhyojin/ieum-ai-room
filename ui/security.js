@@ -261,7 +261,19 @@ function secSessionsHtml(view, nowSec = Math.floor(Date.now() / 1000)) {
     '</ul>'
   );
 }
-function secPasskeysHtml(view, nowSec = Math.floor(Date.now() / 1000)) {
+const secOnPhone = () =>
+  typeof navigator !== 'undefined' && (navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
+// 로그인한 채로 새 기기 추가(설정 코드 없이). 휴대폰에서 열면 QR 단추는 숨긴다.
+function secPasskeyAddHtml(onPhone) {
+  return (
+    '<div class="sec-add"><b>새 기기 추가</b>' +
+    '<p class="sec-note">설정 코드 없이 바로 추가합니다. 예: ‘휴대폰 추가 (QR)’ → PC 화면의 QR을 휴대폰 카메라로 찍기 → 휴대폰 지문/PIN</p>' +
+    '<div class="sec-add-actions">' +
+    (onPhone ? '' : '<button type="button" class="primary" data-sec="passkey-add" data-phone="1">' + secIcon('plus') + '휴대폰 추가 (QR)</button>') +
+    '<button type="button" class="light" data-sec="passkey-add">이 기기 추가</button></div></div>'
+  );
+}
+function secPasskeysHtml(view, nowSec = Math.floor(Date.now() / 1000), onPhone = secOnPhone()) {
   if (view.auth !== 'passkey') return '<p class="sec-empty">패스키 로그인에서만 표시합니다.</p>';
   const list = view.passkeys || [];
   const last = list.length <= 1;
@@ -279,7 +291,8 @@ function secPasskeysHtml(view, nowSec = Math.floor(Date.now() / 1000)) {
       .join('') +
     '</ul>' +
     '<p class="sec-note">' + (last ? '마지막 패스키 1개는 지울 수 없습니다. 예: 휴대폰을 먼저 추가한 뒤 PC 패스키 삭제<br>' : '') +
-    '삭제하면 그 패스키로 로그인한 기기도 끊깁니다. 예전 로그인은 위 로그인 세션에서 직접 끊으세요.</p>'
+    '삭제하면 그 패스키로 로그인한 기기도 끊깁니다. 예전 로그인은 위 로그인 세션에서 직접 끊으세요.</p>' +
+    secPasskeyAddHtml(onPhone)
   );
 }
 // out: { sessions } from POST /api/passkeydelete
@@ -553,6 +566,39 @@ async function secClick(b) {
   if (what === 'session-revoke') {
     await api('sessionrevoke', { id: b.dataset.id });
     toast('로그인 세션을 끊었습니다.');
+    return secOpen();
+  }
+  if (what === 'passkey-add') {
+    const phone = b.dataset.phone === '1';
+    // 본인 확인(지문/PIN)은 api()가 먼저 묻는다.
+    const start = await api('passkeyadd', {});
+    if (!start) return;
+    const key = start.publicKey;
+    key.challenge = b64uBytes(key.challenge);
+    key.user.id = b64uBytes(key.user.id);
+    key.excludeCredentials = key.excludeCredentials.map((c) => ({ ...c, id: b64uBytes(c.id) }));
+    if (phone) {
+      key.hints = ['hybrid'];
+      key.authenticatorSelection = { ...key.authenticatorSelection, authenticatorAttachment: 'cross-platform' };
+    }
+    let cred;
+    try {
+      cred = await navigator.credentials.create({ publicKey: key });
+    } catch (err) {
+      throw Error(
+        err.name === 'InvalidStateError' ? '이 기기는 이미 등록돼 있습니다.'
+          : err.name !== 'NotAllowedError' ? err.message
+            : phone ? 'QR 확인이 끝나지 않았습니다. PC와 휴대폰의 블루투스와 인터넷이 켜져 있는지 보고 다시 누르세요.'
+              : '추가를 취소했거나 시간이 지났습니다. 다시 누르세요.',
+      );
+    }
+    const out = await api('passkeyadd', {
+      id: start.id,
+      phone: cred.authenticatorAttachment === 'cross-platform' && !!cred.response.getTransports?.().includes('hybrid'),
+      credential: { id: cred.id, clientDataJSON: bytesB64u(cred.response.clientDataJSON), attestationObject: bytesB64u(cred.response.attestationObject) },
+    });
+    if (!out) return;
+    toast(out.label + ' 패스키를 추가했습니다. 이제 그 기기로 로그인할 수 있습니다.');
     return secOpen();
   }
   if (what === 'passkey-delete') {

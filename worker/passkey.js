@@ -294,6 +294,57 @@ async function verifyAssertion(db, data, url, kind) {
   await run(db, 'UPDATE ieum_passkey SET sign_count=?,last_used=? WHERE id=?', auth.signCount, stamp(), key.id);
   return { ...ch, passkey: key.id };
 }
+// 새 패스키를 만들 때 브라우저에 넘길 값. 이미 있는 패스키는 다시 만들지 않게 알려 준다.
+async function creationOptions(db, rpId, kind, code) {
+  const owner = await ownerRow(db);
+  const { id, challenge } = await newChallenge(db, kind, code);
+  const existing = await all(db, 'SELECT id FROM ieum_passkey');
+  return {
+    id,
+    registered: existing.length > 0,
+    publicKey: {
+      challenge,
+      rp: { id: rpId, name: '이음 AI 협업실' },
+      user: { id: b64u(pkText.encode(owner.owner)), name: '이음 소유자', displayName: '이음 소유자' },
+      pubKeyCredParams: [
+        { type: 'public-key', alg: -7 },
+        { type: 'public-key', alg: -257 },
+      ],
+      timeout: ownerChallengeAge * 1000,
+      attestation: 'none',
+      authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+      excludeCredentials: existing.map((k) => ({ type: 'public-key', id: k.id })),
+    },
+  };
+}
+// 브라우저가 만든 새 패스키 응답을 검증한다. ch: takeChallenge로 꺼낸 요청.
+async function readCreation(cred, ch, url) {
+  cred = cred || {};
+  const cdata = unb64u(cred.clientDataJSON);
+  clientData(cdata, 'webauthn.create', ch.challenge, url.origin);
+  const attestation = cbor(unb64u(cred.attestationObject)).value;
+  ensure(attestation instanceof Map, 400, '패스키 응답을 확인하세요.');
+  const auth = authData(attestation.get('authData'));
+  ensure(sameBytes(auth.rpIdHash, await sha256(pkText.encode(url.hostname))), 403, '이음 주소에서 다시 시도하세요.');
+  ensure(auth.up && auth.uv, 403, '기기 잠금 해제(지문·PIN)로 확인하세요.');
+  ensure(auth.credentialId?.length, 400, '패스키 응답을 확인하세요.');
+  return { ...coseToJwk(auth.coseKey), credId: b64u(auth.credentialId), signCount: auth.signCount };
+}
+// PC 화면의 QR로 등록했으면 패스키는 휴대폰에 있다.
+async function savePasskey(db, made, req, phone) {
+  const label = phone ? '휴대폰 (QR로 등록)' : uaLabel(req.headers.get('user-agent'));
+  await run(
+    db,
+    'INSERT INTO ieum_passkey(id,jwk,alg,sign_count,created,label) VALUES(?,?,?,?,?,?)',
+    made.credId,
+    JSON.stringify(made.jwk),
+    made.alg,
+    made.signCount,
+    stamp(),
+    label,
+  );
+  return { credId: made.credId, label };
+}
 async function passkeyEndpoint(req, env, url) {
   const path = url.pathname;
   if (req.method === 'GET' && path === '/login')
@@ -329,43 +380,14 @@ async function passkeyEndpoint(req, env, url) {
   }
   if (path === '/auth/register/options') {
     const code = await checkSetupCode(env, data.code);
-    const owner = await ownerRow(db);
-    const { id, challenge } = await newChallenge(db, 'register', code);
-    const existing = await all(db, 'SELECT id FROM ieum_passkey');
-    return json({
-      id,
-      registered: existing.length > 0,
-      publicKey: {
-        challenge,
-        rp: { id: rpId, name: '이음 AI 협업실' },
-        user: { id: b64u(pkText.encode(owner.owner)), name: '이음 소유자', displayName: '이음 소유자' },
-        pubKeyCredParams: [
-          { type: 'public-key', alg: -7 },
-          { type: 'public-key', alg: -257 },
-        ],
-        timeout: ownerChallengeAge * 1000,
-        attestation: 'none',
-        authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
-        excludeCredentials: existing.map((k) => ({ type: 'public-key', id: k.id })),
-      },
-    });
+    return json(await creationOptions(db, rpId, 'register', code));
   }
   if (path === '/auth/register/verify') {
     for (const k of ['reset', 'phone']) ensure(data[k] === undefined || typeof data[k] === 'boolean', 400, '형식을 확인하세요.');
     const ch = await takeChallenge(db, data.id, 'register');
     const code = await checkSetupCode(env, data.code);
     ensure(ch.code === code, 403, '설정 코드를 확인하세요.');
-    const cred = data.credential || {};
-    const cdata = unb64u(cred.clientDataJSON);
-    clientData(cdata, 'webauthn.create', ch.challenge, url.origin);
-    const attestation = cbor(unb64u(cred.attestationObject)).value;
-    ensure(attestation instanceof Map, 400, '패스키 응답을 확인하세요.');
-    const auth = authData(attestation.get('authData'));
-    ensure(sameBytes(auth.rpIdHash, await sha256(pkText.encode(rpId))), 403, '이음 주소에서 다시 시도하세요.');
-    ensure(auth.up && auth.uv, 403, '기기 잠금 해제(지문·PIN)로 확인하세요.');
-    ensure(auth.credentialId?.length, 400, '패스키 응답을 확인하세요.');
-    const { alg, jwk } = coseToJwk(auth.coseKey);
-    const credId = b64u(auth.credentialId);
+    const made = await readCreation(data.credential, ch, url);
     // Consume the code exactly once, even if two registrations race.
     const used = await first(
       db,
@@ -374,18 +396,7 @@ async function passkeyEndpoint(req, env, url) {
       code,
     );
     ensure(used, 403, '이미 사용한 설정 코드입니다. 새 코드를 발급하세요.');
-    // PC 화면의 QR로 등록했으면 패스키는 휴대폰에 있다.
-    const label = data.phone ? '휴대폰 (QR로 등록)' : uaLabel(req.headers.get('user-agent'));
-    await run(
-      db,
-      'INSERT INTO ieum_passkey(id,jwk,alg,sign_count,created,label) VALUES(?,?,?,?,?,?)',
-      credId,
-      JSON.stringify(jwk),
-      alg,
-      auth.signCount,
-      stamp(),
-      label,
-    );
+    const { credId, label } = await savePasskey(db, made, req, data.phone);
     // Lost-device recovery: only the new passkey stays, and every earlier sign-in ends.
     let removed = 0;
     if (data.reset === true) {
@@ -499,6 +510,25 @@ async function ownerAccountAction(env, req, owner, path, data) {
     const sessions = ended?.results?.length || 0;
     await securityLog(db, owner, 'passkey_delete', req, { device: gone.label || null, sessions });
     return json({ ok: true, sessions });
+  }
+  // 로그인한 기기에서 새 기기 추가(설정 코드 없이). 요청 번호는 이 로그인 세션에만 묶인다.
+  // {} → 브라우저에 넘길 값, { id, credential, phone } → 저장. 이 기기의 로그인은 그대로 둔다.
+  if (path === 'passkeyadd') {
+    ensure(current, 401, '로그인이 끝났습니다. 다시 로그인하세요.');
+    if (!Object.keys(data).length) return json(await creationOptions(db, new URL(req.url).hostname, 'add', current));
+    ensure(
+      Object.keys(data).every((k) => ['id', 'credential', 'phone'].includes(k)) &&
+        typeof data.id === 'string' && data.credential && typeof data.credential === 'object' &&
+        (data.phone === undefined || typeof data.phone === 'boolean'),
+      400,
+      '요청 형식을 확인하세요.',
+    );
+    const ch = await takeChallenge(db, data.id, 'add');
+    ensure(ch.code === current, 403, '요청이 만료됐습니다. 다시 시도하세요.');
+    const made = await readCreation(data.credential, ch, new URL(req.url));
+    const { label } = await savePasskey(db, made, req, data.phone);
+    await securityLog(db, owner, 'passkey_add', req, { device: label, via: 'signed_in' });
+    return json({ ok: true, label });
   }
   if (path === 'logoutall') {
     ensure(Object.keys(data).every((k) => k === 'all') && (data.all === undefined || typeof data.all === 'boolean'), 400, '요청 형식을 확인하세요.');

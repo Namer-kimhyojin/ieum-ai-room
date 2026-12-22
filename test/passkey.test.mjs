@@ -577,3 +577,41 @@ test('로그인 화면 · 설정 코드 파일이 없을 때 새로 받는 말�
   assert.match(html, /24시간/);
   assert.doesNotMatch(html, /설치할 때 받은/);
 });
+
+test('패스키 · 로그인한 소유자는 설정 코드 없이 보안 화면에서 새 기기를 추가한다', async (t) => {
+  const f = setup(t);
+  const pc = await authenticator();
+  const a = (await f.register(pc)).cookie;
+  // 본인 확인(지문/PIN) 전에는 막는다.
+  assert.equal((await f.call('/api/passkeyadd', {}, { cookie: a })).data.error, 'stepup_required');
+  assert.equal((await f.stepup(pc, a)).status, 200);
+  const o = await f.call('/api/passkeyadd', {}, { cookie: a });
+  assert.equal(o.status, 200, JSON.stringify(o.data));
+  assert.deepEqual(o.data.publicKey.excludeCredentials.map((c) => c.id), [pc.id]);
+  assert.equal(o.data.publicKey.rp.id, rpId);
+  const phone = await authenticator('rsa');
+  const cred = phone.create(o.data);
+  // 다른 로그인 세션(다른 사람 브라우저)은 이 요청 번호를 쓸 수 없다.
+  const b = (await f.login(pc)).cookie;
+  assert.equal((await f.stepup(pc, b)).status, 200);
+  assert.equal((await f.call('/api/passkeyadd', { id: o.data.id, credential: cred }, { cookie: b })).status, 403);
+  // 형식이 틀리면 거절하고, 분실 복구(reset)는 받지 않는다.
+  const o2 = await f.call('/api/passkeyadd', {}, { cookie: a });
+  assert.equal((await f.call('/api/passkeyadd', { id: o2.data.id, credential: phone.create(o2.data), reset: true }, { cookie: a })).status, 400);
+  const o3 = await f.call('/api/passkeyadd', {}, { cookie: a });
+  const r = await f.call('/api/passkeyadd', { id: o3.data.id, credential: phone.create(o3.data), phone: true }, { cookie: a });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.label, '휴대폰 (QR로 등록)');
+  assert.equal(r.set, null); // 이 기기의 로그인은 그대로다.
+  assert.equal(f.sql.prepare('SELECT count(*) n FROM ieum_passkey').get().n, 2);
+  assert.equal((await f.login(phone)).status, 200);
+  assert.equal((await f.call('/api/state', undefined, { cookie: a })).status, 200);
+  // 같은 요청 번호는 다시 쓸 수 없다.
+  assert.equal((await f.call('/api/passkeyadd', { id: o3.data.id, credential: phone.create(o3.data) }, { cookie: a })).status, 400);
+  const log = JSON.parse(f.sql.prepare("SELECT detail FROM ieum_security_log WHERE event='passkey_add' ORDER BY id DESC").get().detail);
+  assert.deepEqual([log.device, log.via], ['휴대폰 (QR로 등록)', 'signed_in']);
+  // 로그인하지 않았으면 401.
+  assert.equal((await f.call('/api/passkeyadd', {})).status, 401);
+  // 업데이트 탭이 지금 버전을 보여 줄 수 있게 상태에 버전이 있다.
+  assert.match((await f.call('/api/state', undefined, { cookie: a })).data.version, /^\d+\.\d+\.\d+$/);
+});
