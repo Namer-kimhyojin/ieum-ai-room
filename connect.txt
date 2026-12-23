@@ -25,69 +25,102 @@
   }
   $dir = Join-Path $env:LOCALAPPDATA 'Programs\ieum-connect'
   $files = @(
-    @{ Name = 'ieum-connect.exe'; Sha256 = 'e4242b105ece6d8fd51c8f37037c928ae5395a34a456427763665b9e4a1fdf6b' },
-    @{ Name = 'ieum-connect-tray.exe'; Sha256 = '0d7024bcca7a9468ec069c2b28533eb94b76528fb732ade68d33cbca61547f35' }
+    @{ Name = 'ieum-connect.exe'; Sha256 = '385082e88f2f4e62e7d707f75edb4ea96388ffb90b6f1efbbf76e0d725eac14a' },
+    @{ Name = 'ieum-connect-tray.exe'; Sha256 = 'b4e17b3dd2da5298dc6ac0506098a98d095ed41da8f87423f6e2edbdf2ca3226' }
   )
   Write-Host ('이음 PC 연결 도구 설치 · ' + $origin)
-  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  $tray = Join-Path $dir 'ieum-connect-tray.exe'
+  $want = [version]'0.12.1'
+  $need = $false
   foreach ($f in $files) {
-    $target = Join-Path $dir $f.Name
-    $temp = $target + '.download'
-    Write-Host ('내려받는 중 · ' + $f.Name)
-    $got = $false
-    foreach ($wait in 0, 2, 5) {
-      if ($wait) { Start-Sleep -Seconds $wait }
-      try {
-        Invoke-WebRequest -UseBasicParsing -Uri ('https://github.com/Namer-kimhyojin/ieum-ai-room/releases/download/pc-v0.12.0/' + $f.Name) -OutFile $temp
-        $got = $true
-        break
-      } catch { }
-    }
-    if (-not $got) {
-      Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $temp
-      Write-Host ('내려받기 실패 · ' + $f.Name + ' · 인터넷 연결을 확인한 뒤 다시 실행하세요.') -ForegroundColor Red
-      return
-    }
-    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash.ToLowerInvariant()
-    if ($actual -ne $f.Sha256) {
-      Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $temp
-      Write-Host ('파일 검증 실패(SHA256 불일치) · ' + $f.Name + ' · 설치를 중단했습니다.') -ForegroundColor Red
-      return
-    }
-    Unblock-File -LiteralPath $temp
+    $at = Join-Path $dir $f.Name
+    $info = (Get-Item -LiteralPath $at -ErrorAction SilentlyContinue).VersionInfo
+    $have = [version]::new([int]$info.FileMajorPart, [int]$info.FileMinorPart, [int]$info.FileBuildPart)
+    if ($have -lt $want -or ($have -eq $want)) { $need = $true }
   }
-  $mine = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($dir + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) })
-  $hadTray = @($mine | Where-Object { $_.ProcessName -like 'ieum-connect-tray*' }).Count -gt 0
-  if ($mine.Count) {
-    Write-Host ('실행 중인 PC 연결 도구를 멈추고 교체합니다 · ' + $mine.Count + '개')
-    $mine | Stop-Process -Force -ErrorAction SilentlyContinue
-    $mine | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
-  }
-  foreach ($f in $files) {
-    $target = Join-Path $dir $f.Name
-    $temp = $target + '.download'
+  if (-not $need) { Write-Host ('  이미 최신 · v' + $have) }
+  if ($need) {
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    foreach ($f in $files) {
+      $target = Join-Path $dir $f.Name
+      $temp = $target + '.download'
+      Write-Host ('내려받는 중 · ' + $f.Name)
+      $got = $false
+      foreach ($wait in 0, 2, 5) {
+        if ($wait) { Start-Sleep -Seconds $wait }
+        try {
+          Invoke-WebRequest -UseBasicParsing -Uri ('https://github.com/Namer-kimhyojin/ieum-ai-room/releases/download/pc-v0.12.1/' + $f.Name) -OutFile $temp
+          $got = $true
+          break
+        } catch { }
+      }
+      if (-not $got) {
+        Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $temp
+        Write-Host ('내려받기 실패 · ' + $f.Name + ' · 인터넷 연결을 확인한 뒤 다시 실행하세요.') -ForegroundColor Red
+        return
+      }
+      $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash.ToLowerInvariant()
+      if ($actual -ne $f.Sha256) {
+        Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $temp
+        Write-Host ('파일 검증 실패(SHA256 불일치) · ' + $f.Name + ' · 설치를 중단했습니다.') -ForegroundColor Red
+        return
+      }
+      Unblock-File -LiteralPath $temp
+    }
+    $mine = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($dir + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) })
+    $hadTray = @($mine | Where-Object { $_.ProcessName -like 'ieum-connect-tray*' }).Count -gt 0 -and (Test-Path -LiteralPath (Join-Path $env:APPDATA 'ieum-connect\config.toml'))
+    if ($mine.Count) {
+      Write-Host ('실행 중인 PC 연결 도구를 멈추고 교체합니다 · ' + $mine.Count + '개')
+      $mine | Stop-Process -Force -ErrorAction SilentlyContinue
+      $mine | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+    }
+    $move = {
+      param($from, $to)
+      foreach ($n in 1..10) {
+        try { Move-Item -Force -LiteralPath $from -Destination $to; return }
+        catch { if ($n -eq 10) { throw }; Start-Sleep -Milliseconds 200 }
+      }
+    }
+    $had = Test-Path -LiteralPath (Join-Path $dir 'ieum-connect.exe')
+    $done = @()
     try {
-      $old = $target + '.old'
-      Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $old
-      if (Test-Path -LiteralPath $old) { $old = $target + '.' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.old' }
-      if (Test-Path -LiteralPath $target) { Move-Item -Force -LiteralPath $target -Destination $old }
-      Move-Item -Force -LiteralPath $temp -Destination $target
-      Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $old
+      foreach ($f in $files) {
+        $why = $f.Name + ' · 작업 관리자에서 ieum-connect를 모두 끝낸 뒤 다시 실행하세요.'
+        $target = Join-Path $dir $f.Name
+        $old = $null
+        if (Test-Path -LiteralPath $target) {
+          $old = $target + '.' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.old'
+          & $move $target $old
+        }
+        $done += @{ Target = $target; Old = $old }
+        & $move ($target + '.download') $target
+      }
+      $why = '이 PC가 새 프로그램 실행을 막았습니다 (백신이나 회사·학교 PC 설정).'
+      $ran = Start-Process -FilePath (Join-Path $dir 'ieum-connect.exe') -ArgumentList '--version' -WindowStyle Hidden -Wait -PassThru
+      if ($ran.ExitCode) { throw $why }
+      if ($hadTray -or $update) { Start-Process -FilePath $tray; $hadTray = $true }
     } catch {
+      $back = $true
+      foreach ($d in $done) {
+        Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $d.Target
+        if ($d.Old) { try { & $move $d.Old $d.Target } catch { $back = $false } }
+      }
       foreach ($g in $files) { Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath ((Join-Path $dir $g.Name) + '.download') }
-      if (-not (Test-Path -LiteralPath $target) -and (Test-Path -LiteralPath $old)) { Move-Item -Force -LiteralPath $old -Destination $target -ErrorAction SilentlyContinue }
-      Write-Host ('설치 실패 · ' + $f.Name + ' · 작업 관리자에서 ieum-connect를 모두 끝낸 뒤 다시 실행하세요.') -ForegroundColor Red
+      Write-Host ('설치 실패 · ' + $why) -ForegroundColor Red
+      if (-not $back) { Write-Host '쓰던 버전으로 되돌리지 못했습니다. 컴퓨터를 껐다 켠 뒤 다시 실행하세요.' -ForegroundColor Red }
+      elseif ($had) { Write-Host '쓰던 버전은 그대로 두었습니다.' }
+      else { Write-Host '계속 막히면 다른 PC에서 하거나, 협업실의 비서 연결하기에서 PC 없이 쓰는 방법을 고르세요.' }
+      if ($hadTray) { try { Start-Process -FilePath $tray } catch { } }
       return
     }
+    Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.old', '.keep' } | Remove-Item -Force -ErrorAction SilentlyContinue
+    Write-Host ('설치 완료 · ' + $dir) -ForegroundColor Green
   }
-  Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.old', '.keep' } | Remove-Item -Force -ErrorAction SilentlyContinue
-  Write-Host ('설치 완료 · ' + $dir) -ForegroundColor Green
   if ($update) {
     Write-Host '업데이트 완료 · 트레이를 다시 켭니다'
-    Start-Process -FilePath (Join-Path $dir 'ieum-connect-tray.exe')
+    if (-not $hadTray) { Start-Process -FilePath $tray }
     return
   }
-  $tray = Join-Path $dir 'ieum-connect-tray.exe'
   if (Test-Path -LiteralPath $tray) { $run = $tray; $runArgs = @('--setup', '--origin', $origin) }
   else { $run = Join-Path $dir 'ieum-connect.exe'; $runArgs = @('setup', '--origin', $origin) }
   if ($role -and $run -eq $tray) { $runArgs += '--auto'; if ($role -ne 'all') { $runArgs += @('--role', $role) } }
