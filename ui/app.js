@@ -2,7 +2,7 @@
 const DEMO = location.pathname === '/demo';
 const personalSite = typeof PERSONAL_INSTALL !== 'undefined' && PERSONAL_INSTALL;
 const agentView = location.pathname === '/agent';
-const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|security|update|pickle|duet|muse|dots))?|automation|live|agents|security)$/;
+const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|storage|security|update|pickle|duet|muse|dots))?|automation|live|agents|security)$/;
 const roomLogin =
   '/signin-with-chatgpt?return_to=' +
   encodeURIComponent('/room' + ((['#compose', '#debate'].includes(location.hash) || operationHash.test(location.hash)) ? location.hash : ''));
@@ -931,7 +931,7 @@ function boardHeading() {
   return `<div class="board-top ${mobileDetail ? 'hide-small' : ''}"><div class="row"><h1>${isOwner() ? '내 협업실' : '피클 업무함'}</h1>
  <div class="actions">${isOwner() && !DEMO ? action('새 업무', 'handoff', 'plus', 'primary') : action('자료 등록', 'new', 'plus', 'primary')}</div></div>
  ${isOwner() && !DEMO ? '<div class="board-guide">새 업무는 기본으로 <b>피클이 배정</b>합니다. 요청 사항을 먼저 반영해 담당·진행 방식·담당별 지시를 정합니다. 직접 정하려면 새 업무 화면에서 ‘직접 배정’을 고르세요. <a class="inline-link" href="/guide/detail#workflow">배정 방식 비교</a></div>' : ''}
- ${typeof careBand === 'function' ? careBand() : ''}${planList()}
+ ${typeof storageHint === 'function' ? storageHint() : ''}${typeof careBand === 'function' ? careBand() : ''}${planList()}
  <div id="tabs" class="stage-switch" aria-label="상태별 업무 보기"></div></div>`;
 }
 // 관리자 메뉴: 가끔 쓰는 것(사용 안내·로그아웃)만 모은다. 첫 화면은 로고, 보안은 협업 운영 → 보안 탭. 자동 새로고침 때 열린 메뉴는 그대로 둔다.
@@ -2011,10 +2011,11 @@ function operationSection() {
   if (location.hash === '#operations-skills') return 'skills';
   if (['#operations-security', '#security'].includes(location.hash)) return 'security';
   if (location.hash === '#operations-update') return 'update';
+  if (location.hash === '#operations-storage') return 'storage';
   return 'connect';
 }
 function operationNavigation(section) {
-  const sections = { connect: '연결·자동 실행', activity: '활동·보고서', skills: '맞춤 지침', security: '보안', update: '업데이트' };
+  const sections = { connect: '연결·자동 실행', activity: '활동·보고서', skills: '맞춤 지침', storage: '파일 보관함', security: '보안', update: '업데이트' };
   return `<nav class="ops-nav" aria-label="협업 운영 메뉴">${Object.entries(sections).map(([key,title]) =>
     `<a href="#operations${key === 'connect' ? '' : '-' + key}" ${section === key ? 'aria-current="page"' : ''}>${title}</a>`).join('')}</nav>`;
 }
@@ -2075,6 +2076,7 @@ function operations() {
       <div class="ops-manual-grid">${labels.map(manualCard).join('')}</div></section>` : ''}
     ${isOwner() ? `<div ${section === 'activity' ? '' : 'hidden'}>${autonomy.panel()}</div>` : ''}
     ${section === 'security' && typeof secSectionHtml === 'function' ? secSectionHtml() : ''}
+    ${section === 'storage' && typeof storageSectionHtml === 'function' ? storageSectionHtml() : ''}
     ${isOwner() && section === 'update' ? updateSectionHtml() : ''}
   </section>`;
 }
@@ -2132,6 +2134,7 @@ async function enterOperations() {
   if (typeof checkOAuthReach === 'function') checkOAuthReach().catch(() => {});
   const hash = location.hash;
   if (operationSection() === 'security' && typeof secLoad === 'function') secLoad().catch((e) => error(e.message));
+  if (operationSection() === 'storage' && typeof storageLoad === 'function') storageLoad().catch((e) => error(e.message));
   const k = hash.match(/^#operations-(pickle|duet|muse|dots)$/)?.[1];
   if (k && isOwner()) automationCenter.openRole(k);
   await Promise.all([automationCenter.enter(), liveHub.enter()]);

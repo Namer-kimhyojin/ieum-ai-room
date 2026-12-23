@@ -815,7 +815,7 @@ button.ac-item {
 .ops-shell { --ac-pad:clamp(16px,2vw,24px); grid-template-columns:minmax(0,1fr); }
 .ops-shell [hidden] { display:none !important; }
 .ops-nav {
-  display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px;
+  display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px;
   padding:5px; background:#e8edf6; border-radius:14px;
 }
 .ops-nav a {
@@ -866,9 +866,7 @@ button.ac-item {
 .ops-shell .ac-rows { max-height:55vh; overflow:auto; }
 @media(max-width:760px) {
   .ops-manual-grid { grid-template-columns:minmax(0,1fr); }
-  .ops-nav { grid-template-columns:repeat(6,minmax(0,1fr)); }
-  .ops-nav a { grid-column:span 2; }
-  .ops-nav a:nth-child(-n+2) { grid-column:span 3; }
+  .ops-nav { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .ops-nav a { font-size:.9375rem; }
 }
 @media(min-width:901px) and (max-width:1050px) {

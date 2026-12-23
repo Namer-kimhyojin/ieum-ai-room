@@ -155,7 +155,7 @@ async function debateDriveRoom(env, owner, { id, consent }) {
   ensure(
     ['open', 'paused', 'report'].includes(room.status),
     409,
-    '종료된 토론에서는 Drive로 자료를 주고받을 수 없습니다.',
+    '종료된 토론에서는 외부 드라이브와 자료를 주고받을 수 없습니다.',
   );
 }
 async function debateVerifiedBytes(env, row) {

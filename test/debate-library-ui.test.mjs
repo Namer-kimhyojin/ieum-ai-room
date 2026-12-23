@@ -127,7 +127,8 @@ test('debate library exposes the owner tools, participant scope, Drive hooks and
     '텍스트 파일 만들기',
     'Drive 링크 추가',
     'Google Drive',
-    'Drive로 복사',
+    '원드라이브',
+    '드라이브로 보내기',
     '공유 해제',
     '피클 · 듀엣',
   ])

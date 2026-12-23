@@ -85,7 +85,7 @@ function host({ site = null, split = false, addressUnknown = false } = {}) {
     read_database_overview: () => ({
       selected_binding_name: 'DB',
       tables: ['ieum_job', 'ieum_link', 'ieum_duet_oauth', 'ieum_muse_work',
-        'ieum_monitor', 'ieum_file', 'ieum_upload', 'ieum_drive','ieum_project','ieum_revision','ieum_event','ieum_approval','ieum_artifact','ieum_project_check','ieum_step_read','ieum_debate','ieum_debate_file','ieum_checkin',
+        'ieum_monitor', 'ieum_file', 'ieum_upload', 'ieum_drive', 'ieum_onedrive','ieum_project','ieum_revision','ieum_event','ieum_approval','ieum_artifact','ieum_project_check','ieum_step_read','ieum_debate','ieum_debate_file','ieum_checkin',
           'ieum_attention','ieum_live','ieum_comment','ieum_file_read','ieum_guidance','ieum_dots_subscription','ieum_dots_delivery','ieum_automation_window',
           'ieum_progress','ieum_cycle','ieum_policy','ieum_auto_output','ieum_claude_wake','ieum_claude_delivery','ieum_rest_poll','ieum_rest_native',
           'ieum_connect_client','ieum_connect_grant','ieum_dots_cloud','ieum_plan_request','ieum_connect_pair',
@@ -351,7 +351,7 @@ test('resuming a pending second version waits for the complete workspace and ver
 
 // --- 기존 사이트 업데이트 -------------------------------------------------
 const old = 'e'.repeat(40);
-const plan = { from: '1.20.0', to: '1.28.0', commit: old, migrations: ['drizzle/0048_next.sql'], changed: [] };
+const plan = { from: '1.20.0', to: '1.29.0', commit: old, migrations: ['drizzle/0048_next.sql'], changed: [] };
 function updatable({ info = plan, deployed = {}, ...rest } = {}) {
   const h = host({ site: { ...ownerSite, latest_version_number: 3, current_live_url: origin,
     mcp_connection: { mcp_url: origin + '/mcp', plugin_id: 'fixture-plugin' } }, ...rest });
@@ -393,7 +393,7 @@ test('update check reports the versions and publishes nothing', async () => {
   assert.equal(h.argsFor('save_version_and_deploy_private').length, 0);
   assert.equal(h.argsFor('create_site').length, 0);
   assert.ok(!JSON.stringify([h.commands, h.calls, h.progress, r]).includes(credential.token));
-  assert.equal((await updatable({ info: { ...plan, from: '1.28.0' } }).run({ update: 'check' })).mode, 'current');
+  assert.equal((await updatable({ info: { ...plan, from: '1.29.0' } }).run({ update: 'check' })).mode, 'current');
 });
 
 test('an approved update goes to the same Site in a fresh folder and verifies the result', async () => {
@@ -403,11 +403,11 @@ test('an approved update goes to the same Site in a fresh folder and verifies th
   const r = await h.run({ update: 'apply', approvedCommit: old });
   assert.equal(r.mode, 'updated');
   assert.equal(r.from, '1.20.0');
-  assert.equal(r.to, '1.28.0');
+  assert.equal(r.to, '1.29.0');
   assert.equal(r.version, 4);
   assert.equal(r.url, origin);
   assert.equal(r.schema_verified, true);
-  assert.deepEqual(h.dirs, [directory + '-v1.28.0']);
+  assert.deepEqual(h.dirs, [directory + '-v1.29.0']);
   assert.equal(h.argsFor('create_site').length, 0);
   assert.equal(h.argsFor('save_version_and_deploy_private').length, 1);
   const push = h.commands.map((c) => c.cmd).find((c) => c.includes("'push'"));
@@ -431,13 +431,13 @@ test('an update stops for edited source, an unfinished install, or a failed rele
 });
 
 test('an interrupted update resumes the running release instead of publishing twice', async () => {
-  const h = updatable({ info: { ...plan, from: '1.28.0' }, deployed: { status: 'publishing' } });
+  const h = updatable({ info: { ...plan, from: '1.29.0' }, deployed: { status: 'publishing' } });
   let polls = 0;
   h.api.get_deployment_status = () => ({ ...h.state.deployment, status: ++polls < 3 ? 'publishing' : 'succeeded' });
   assert.equal((await h.run({ update: 'apply', approvedCommit: old })).mode, 'updated');
   assert.equal(h.argsFor('save_version_and_deploy_private').length, 0);
   // 소스는 올라갔지만 배포 전에 끊긴 경우: 지금 게시된 커밋이 다르면 이어서 게시한다.
-  const pushed = updatable({ info: { ...plan, from: '1.28.0', commit: commit_sha } });
+  const pushed = updatable({ info: { ...plan, from: '1.29.0', commit: commit_sha } });
   assert.equal((await pushed.run({ update: 'check' })).mode, 'update-available');
   assert.equal((await pushed.run({ update: 'apply', approvedCommit: commit_sha })).mode, 'updated');
   assert.equal(pushed.argsFor('save_version_and_deploy_private').length, 1);

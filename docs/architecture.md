@@ -184,7 +184,7 @@ ieum_files({op:'submit',id,file_id,text:'좌석 수와 남은 준비 사항을 �
 
 ### Google Drive 접근
 
-링크 보관과 직접 파일 전송은 별도 경로입니다. `worker/drive.js`는 소유자가 승인한 `drive.file` 범위로만 목록을 조회하고 사본을 전송합니다. 이음의 파일 수신 권한은 Google의 공유 범위를 바꾸지 않습니다. 개인 앱과 공용 앱 설정, 인증 정보 보관은 [개발 및 운영](development.md)을 참고하세요.
+링크 보관과 직접 파일 전송은 별도 경로입니다. `worker/drive.js`는 Google에서 소유자가 승인한 `drive.file` 범위, 원드라이브에서 `Files.ReadWrite.AppFolder` 범위로만 목록을 조회하고 사본을 전송합니다. 이음의 파일 수신 권한은 Google의 공유 범위를 바꾸지 않습니다. 개인 앱과 공용 앱 설정, 인증 정보 보관은 [개발 및 운영](development.md)을 참고하세요.
 
 ## 데이터 모델
 
@@ -195,6 +195,7 @@ ieum_files({op:'submit',id,file_id,text:'좌석 수와 남은 준비 사항을 �
 | `ieum_file` | 업무별 파일 번호와 작성자, 유형, 수신자, 이전 버전, 저장 위치와 무결성 정보 |
 | `ieum_upload` | 전송 중인 파일의 업로드 식별자, 소유자, 역할과 만료 시각 |
 | `ieum_drive` | 소유자별 Google 연결 상태와 암호화한 자격 증명 |
+| `ieum_onedrive` | 소유자별 원드라이브(개인 계정) 연결 상태와 암호화한 자격 증명 |
 | `ieum_job` | 원문, 배정 역할, 역할별 결과·제출 경로, 최종 보고, 자동 협업 여부와 순차 상태. `owner`와 `request_id` 조합은 고유 |
 | `ieum_link` | 소유자·역할별 브라우저 연결 요청, 세션과 전용 키 해시, 사용 시각 |
 | `ieum_dots_activity` | 계정별 닷츠 도구의 최근 조회 시각, 조회 시 업무 유무와 최근 제출 시각 |

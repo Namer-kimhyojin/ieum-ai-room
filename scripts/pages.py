@@ -23,6 +23,7 @@ DOCS = {
     'development': ('개발과 운영', '빌드, 테스트, 패키지 생성과 배포 절차를 확인하세요.'),
     'design-cloudflare-unified': ('설계안', 'Cloudflare 통합 구조와 보안 설계 초안을 살펴보세요.'),
     'platform': ('설계안 · 환경 선택', 'Cloudflare·ChatGPT Sites·Claude 아티팩트 중 골라 설치하는 플랫폼과 사이트·커넥터 보완계획입니다.'),
+    'design-onedrive': ('설계 · 파일 보관함', '원드라이브 ‘이음’ 폴더와 구글 드라이브를 연결하는 구조와 정한 이유입니다.'),
     'collaboration-design': ('설계안 · MECE 협업', '참여자가 늘어도 효율이 떨어지지 않게 질문을 나누고 역할·관점·최종 정리를 정하는 규칙입니다.'),
 }
 # 문서에 쓸 수 있는 Workers 주소는 예시뿐이다. 실제 개인 주소가 들어가면 생성을 멈춘다.

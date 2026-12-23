@@ -1626,7 +1626,7 @@ test('the on-demand file dialog separates owner options, Muse approval and safe 
     await ui.click('files', 'open', String(id));
     assert.match(modal(), /문안 &amp; 검토/);
     assert.match(modal(), /data-value="image"/);
-    for (const op of ['drive', 'export', 'share', 'link'])
+    for (const op of ['open-drive', 'open-onedrive', 'export', 'share', 'link'])
       assert.equal(modal().includes('data-value="' + op + '"'), isOwner, op);
     assert.equal(modal().includes('data-value="submit"'), !isOwner);
     await ui.click('files', 'text', '22');

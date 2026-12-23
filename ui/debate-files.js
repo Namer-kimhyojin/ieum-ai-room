@@ -79,7 +79,7 @@ const debateFiles = (() => {
         <div class="dbf-actions">
           ${preview ? button('다운로드', 'download', n, 'download') : ''}
           ${action('번호·이름 복사', 'clip', 'copy', 'light', `data-target="dbf-ref-${h(n)}"`)}
-          ${isOwner() && !link ? button('Drive로 복사', 'export', n) : ''}
+          ${isOwner() && !link ? button('드라이브로 보내기', 'export', n) : ''}
         </div>
         <span id="dbf-ref-${h(n)}" hidden>토론 자료 #${h(n)} · ${h(file.name)}</span>
         ${deliveries(d, file)}
@@ -131,7 +131,7 @@ const debateFiles = (() => {
           ),
         )
         .join('')}
-      ${button('Google Drive', 'drive', '', 'folder')}
+      ${button('Google Drive', 'drive', '', 'folder')}${button('원드라이브', 'onedrive', '', 'folder')}
     </div>
     <small>파일당 8 MiB까지 · 파일과 링크 합계 20개까지</small>
     <details id="dbf-panel" ${mode ? 'open' : 'hidden'}>
@@ -164,7 +164,7 @@ const debateFiles = (() => {
     return `<section class="dbf" data-room="${h(d.id)}" aria-label="토론 자료">
       <h3>${icon('folder')} 토론 자료 <span>${files.length} / 20</span></h3>
       <div class="dbf-scope">${icon('lock')}<span>관리자 · ${readers(d)}</span></div>
-      ${canAdd(d) ? editor(d) : isOwner() ? `<small>${active(d) ? '20개를 모두 사용했습니다. 새 자료를 추가하려면 먼저 공유를 해제하세요.' : '종료된 토론에는 새 자료를 추가할 수 없습니다.'}</small>${button('Google Drive', 'drive', '', 'folder')}` : ''}
+      ${canAdd(d) ? editor(d) : isOwner() ? `<small>${active(d) ? '20개를 모두 사용했습니다. 새 자료를 추가하려면 먼저 공유를 해제하세요.' : '종료된 토론에는 새 자료를 추가할 수 없습니다.'}</small>${button('Google Drive', 'drive', '', 'folder')}${button('원드라이브', 'onedrive', '', 'folder')}` : ''}
       <div class="dbf-status" role="status" aria-live="polite"></div>
       ${files.length ? `<label class="dbf-search">자료 검색
         <input data-dbf="search" type="search" placeholder="파일 이름 또는 #번호" autocomplete="off" maxlength="160" value="${h(fileView(d).query)}"></label>` : ''}
@@ -371,10 +371,10 @@ const debateFiles = (() => {
         showResults(area, d, true);
         return;
       }
-      if (op === 'drive' || op === 'export') {
+      if (op === 'drive' || op === 'onedrive' || op === 'export') {
         if (!isOwner() || (op === 'export' && (!file || file.drive_url))) return;
         if (op === 'export') return await openDebateDrive(d, refresh, file);
-        return await openDebateDrive(d, refresh);
+        return await openDebateDrive(d, refresh, undefined, op);
       }
       if (Object.hasOwn(forms, op) || op === 'close') {
         if (canAdd(d)) show(area, key(d.id), op === 'close' ? null : op);

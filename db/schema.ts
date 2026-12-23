@@ -221,6 +221,16 @@ export const googleDrive = sqliteTable('ieum_drive', {
   clientBox: text('client_box'),
   connected: integer('connected_at'),
 });
+// 원드라이브 연결(0049). 칸은 구글과 같다.
+export const oneDrive = sqliteTable('ieum_onedrive', {
+  owner: text('owner').primaryKey().notNull(),
+  stateHash: text('state_hash'),
+  stateUntil: integer('state_until'),
+  verifier: text('verifier'),
+  tokenBox: text('token_box'),
+  clientBox: text('client_box'),
+  connected: integer('connected_at'),
+});
 
 // A project may be created before any agent has been connected. The current
 // revision is a single compare-and-swap aggregate including steps, capability

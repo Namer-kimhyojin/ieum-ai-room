@@ -403,6 +403,8 @@ async function state(db, user) {
     ...(role === 'owner'
       ? { skills: roleSkills, pickle_reports: await pendingPickleReports(db,owner), role_off: await roleOffList(db, owner), role_switchable: roleSwitchable(), pause: roomPauseView(await roomPause(db, owner)),
           care: await careList(db, owner, rows),
+          // 첫 화면의 '파일 보관함 연결하기' 안내는 업무가 하나도 없을 때만 묻는다.
+          ...(rows.length ? {} : { storage_linked: await driveLinked(db, owner) }),
           // 새 업무 화면의 '최종 정리' 고르기: 운영 설정의 기본 담당과, 지금 연결된 비서.
           report_maker: (await autoSettings(db, owner)).policy.job_maker,
           report_ready: await memo(db, 'report-ready:' + owner, () => deliverableReach(db, owner)) }
@@ -1065,12 +1067,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.28.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.29.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.28.0',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.29.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1079,11 +1081,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 연결·자동 실행 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.28.0',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.29.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.28.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.29.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -1390,9 +1392,9 @@ async function ieumRequest(req,env) {
         return new Response(archive.data,{headers:{...head,'Content-Type':'application/zip',
           'Content-Disposition':'attachment; filename="ieum-education-example.zip"'}});
       }
-      if (path.startsWith('/api/drive/')) {
+      if (/^\/api\/(?:one)?drive\//.test(path)) {
         const response=await driveEndpoint(req,env,u);
-        if(response.ok && ['/api/drive/debate-import','/api/drive/import'].includes(path))env.liveOwner=viewer(req).owner;
+        if(response.ok && /\/(?:debate-)?import$/.test(path))env.liveOwner=viewer(req).owner;
         return response;
       }
       if (museWorkOAuth.matches(path)) return await museWorkOAuth.endpoint(env.DB, req, u, env);

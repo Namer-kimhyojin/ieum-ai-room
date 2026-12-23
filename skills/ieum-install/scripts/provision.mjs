@@ -120,7 +120,7 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
       try{
         const db=await call('read_database_overview',{project_id,binding_name:'DB'});
         const expected=['ieum_job','ieum_link','ieum_duet_oauth','ieum_muse_work',
-          'ieum_monitor','ieum_file','ieum_upload','ieum_drive','ieum_project','ieum_revision','ieum_event','ieum_approval','ieum_artifact','ieum_project_check','ieum_step_read','ieum_debate','ieum_debate_file','ieum_checkin',
+          'ieum_monitor','ieum_file','ieum_upload','ieum_drive','ieum_onedrive','ieum_project','ieum_revision','ieum_event','ieum_approval','ieum_artifact','ieum_project_check','ieum_step_read','ieum_debate','ieum_debate_file','ieum_checkin',
           'ieum_attention','ieum_live','ieum_comment','ieum_file_read','ieum_guidance','ieum_dots_subscription','ieum_dots_delivery','ieum_automation_window',
           'ieum_progress','ieum_cycle','ieum_policy','ieum_auto_output','ieum_claude_wake','ieum_claude_delivery','ieum_rest_poll','ieum_rest_native',
           'ieum_connect_client','ieum_connect_grant','ieum_dots_cloud','ieum_plan_request','ieum_connect_pair',

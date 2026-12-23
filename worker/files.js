@@ -689,6 +689,10 @@ async function libraryStatusForSetup(env, owner) {
     'SELECT client_box IS NOT NULL AS custom, token_box IS NOT NULL AS connected FROM ieum_drive WHERE owner=?',
     owner,
   );
+  let onedrive = null;
+  try {
+    onedrive = await first(env.DB, 'SELECT token_box IS NOT NULL AS connected FROM ieum_onedrive WHERE owner=?', owner);
+  } catch {} // 새 표를 아직 만들지 않은 설치본
   return {
     storage_readable: readable,
     max_bytes: fileSizeLimit,
@@ -698,5 +702,6 @@ async function libraryStatusForSetup(env, owner) {
     drive_can_configure: driveHasKey(env) && !driveReady(env),
     drive_configured: driveReady(env) || !!(driveHasKey(env) && drive?.custom),
     drive_connected: !!drive?.connected,
+    onedrive_connected: !!onedrive?.connected,
   };
 }

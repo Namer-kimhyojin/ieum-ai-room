@@ -8,7 +8,7 @@
 
 ```sh
 work=$(mktemp -d)
-git clone --quiet --branch v1.28.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
+git clone --quiet --branch v1.29.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
 python3 -m zipfile -e "$work/ieum/downloads/ieum-install.zip" "$work/package"
 cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
 ```
@@ -74,10 +74,12 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
 
 ## Google Drive
 
+설치를 마칠 때 “구글 드라이브나 원드라이브를 지금 연결할까요? 나중에 해도 됩니다.”라고 한 번 묻고, 원하면 `/room#operations-storage`(파일 보관함)에서 화면의 순서를 따르게 하세요. 원드라이브는 개인 계정만 되며 리디렉션 URI는 `/api/onedrive/callback`입니다.
+
 문서와 이미지를 이음에 직접 올리는 기능은 Google 계정 없이도 작동합니다. 관리자는 Drive 연결 없이도 공유 주소를 추가할 수 있습니다. 이음 안의 공유 대상과 Google의 원본 열람 권한은 따로 관리하세요. Google Drive는 설치를 마친 뒤 사용자가 별도로 요청하면 연결하세요.
 
 - Google Cloud에서 Drive API를 사용 설정하고 웹 애플리케이션용 OAuth 클라이언트를 만듭니다. 설치된 협업실의 실제 HTTPS 주소 뒤에 `/api/drive/callback`을 붙여 승인된 리디렉션 URI로 등록하세요.
-- 해당 사이트의 Worker 비밀 설정에 `GOOGLE_DRIVE_TOKEN_KEY`를 등록합니다. 설치본마다 안전하게 생성한 무작위 32바이트를 16진수 64자로 저장하세요. 키를 바꾸면 기존 연결의 인증 정보를 읽을 수 없어 다시 설정하고 승인해야 합니다.
+- 닷츠 알림용 `IEUM_EVENTS_KEY`를 이미 넣었다면 키를 더 만들지 않아도 됩니다. 없으면 해당 사이트의 Worker 비밀 설정에 사용자가 `IEUM_EVENTS_KEY`나 `GOOGLE_DRIVE_TOKEN_KEY`를 등록합니다. 설치본마다 안전하게 생성한 무작위 32바이트를 16진수 64자로 저장하세요. 키를 바꾸면 기존 연결의 인증 정보를 읽을 수 없어 다시 설정하고 승인해야 합니다.
 - 공통 OAuth 클라이언트를 쓰려면 같은 비밀 설정에 `GOOGLE_DRIVE_CLIENT_ID`와 `GOOGLE_DRIVE_CLIENT_SECRET`을 함께 등록합니다. 공통 설정이 없으면 관리자가 공동 자료실의 **Google Drive → Google OAuth 최초 설정**에서 자신의 클라이언트 ID와 보안 비밀번호를 직접 입력할 수 있습니다.
 - 비밀값을 스킬, 설치 ZIP, 소스, 배포 매니페스트, 채팅이나 로그에 넣지 마세요. 비밀 설정 기능이 없으면 Drive를 미연결로 두고 직접 업로드를 안내하세요.
 - 소유자가 `drive.file` 범위를 승인한 뒤 이 앱이 만들었거나 접근을 허용받은 파일을 선택합니다. 가져온 파일의 수신자는 별도로 지정하세요. 내보내기는 내 Drive에 새 사본을 만듭니다. 양쪽에서 자동으로 변경 사항을 동기화하지 않습니다.

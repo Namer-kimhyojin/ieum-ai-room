@@ -121,11 +121,15 @@ test('Drive UI · 토론 참여자와 사본을 확인한 뒤에만 가져오고
 test('Drive UI · 내보내기는 본인의 비공개 사본으로 제한하고 계정 전환과 비서 접근을 차단한다', async () => {
   const x = setup();
   await x.open(x.model.files[0]);
+  assert.match(x.modal.html, /어디로 보낼까요/);
+  assert.equal(x.calls.length, 0, '보낼 곳을 고르기 전에는 묻지 않는다');
+  await x.click('export-drive', 9);
   assert.match(x.modal.html, /비공개 사본/);
   assert.equal(x.calls.length, 1);
   await x.click('drive-export', 9);
   assert.deepEqual(x.calls.pop(), ['drive/debate-export', { id: 3, file_id: 9, consent: true }]);
   await x.open(x.model.files[0]);
+  await x.click('export-drive', 9);
   x.context.state.compose_workspace = 'B';
   await x.click('drive-export', 9);
   x.context.role = 'duet';

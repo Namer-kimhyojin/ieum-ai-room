@@ -30,6 +30,13 @@
 
 > 설정 코드는 설치 폴더의 `ieum-setup-code.txt`에 있습니다. 한 번만 쓸 수 있고, 다른 사람이나 AI 대화에 보내면 안 됩니다.
 
+### 구글 드라이브·원드라이브도 바로 연결하기 (선택)
+
+지문을 등록하고 빈 업무함이 보이면 **연결하기**를 누르세요. 나중에 **협업 운영 → 파일 보관함**에서 해도 됩니다. 순서는 [드라이브 연결하기](user-guide.md#구글-드라이브원드라이브-연결하기)에 있습니다.
+
+- 필요한 암호화 열쇠는 설정 코드를 만들 때 함께 등록됩니다. 값은 화면에 나오지 않습니다.
+- 예전에 설치해서 **먼저 암호화 열쇠가 필요합니다**가 보이면 `node scripts/setup-code.mjs --key-only`를 한 번 실행하세요. 이미 열쇠가 있으면 바꾸지 않습니다.
+
 ## 내 계정에 생기는 것
 
 | 이름 | 하는 일 | 무료 한도 |
@@ -99,7 +106,7 @@ AI 앱 없이 설치할 때만 필요합니다. Windows PowerShell 기준입니�
 **1. 받아서 로그인하기**
 
 ```powershell
-git clone --branch v1.28.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.29.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 $env:PYTHONUTF8="1"
 npm ci

@@ -4134,3 +4134,20 @@ a.ops-dl:hover { border-color: var(--primary, #4f5bd5); }
   .care-band li { align-items: stretch; flex-direction: column; gap: 8px; }
   .care-actions button { flex: 1; }
 }
+/* 파일 보관함(협업 운영)과 새 협업실의 연결 안내 */
+.storage-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin: 16px 0; }
+.ops-storage .ac-card { padding: var(--ac-pad); }
+.ops-storage h2, .ops-storage h3 { margin: 0 0 8px; }
+.storage-card { display: flex; flex-direction: column; margin: 0; }
+.storage-card p { margin: 0 0 8px; line-height: 1.6; }
+.storage-card h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.storage-card .actions { margin-top: auto; padding-top: 12px; }
+.storage-state { flex: none; padding: 2px 8px; border-radius: 6px; background: #eef1f7; color: #4b5670; font-size: 0.8rem; font-weight: 500; }
+.storage-state.is-on { background: #e4f5ea; color: #1c6b3a; }
+.storage-hint { display: flex; align-items: center; gap: 12px; margin: 12px 0; padding: 14px 16px; border: 1px solid #d5ddf0; border-radius: 12px; background: #f7f9ff; }
+.storage-hint > div:first-of-type { flex: 1; }
+.storage-hint small { display: block; margin-top: 2px; color: #4b5670; }
+.storage-hint .actions { flex-shrink: 0; margin: 0; }
+@media (max-width: 640px) {
+  .storage-hint { align-items: stretch; flex-direction: column; }
+}

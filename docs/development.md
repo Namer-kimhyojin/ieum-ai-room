@@ -4,7 +4,7 @@
 
 ## 공개 범위와 버전
 
-현재 설치 스킬 릴리스는 **1.28.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.28.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
+현재 설치 스킬 릴리스는 **1.29.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.29.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
 
 공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. `.openai/hosting.json`의 `YOUR_SITES_PROJECT_ID`는 새 환경에서 채울 예시값입니다.
 
@@ -179,7 +179,7 @@ python3 scripts/package-installer.py --check
 |---|---|
 | 웹 화면, 입력 폼과 협업 운영 | `ui/app.js`, `ui/style.css`, `ui/index.html` |
 | 공동 자료실 화면과 파일 처리 | `ui/files.js`, `worker/files.js` |
-| 문서 내용 추출과 Google Drive 연동 | `worker/extract.js`, `worker/drive.js` |
+| 문서 내용 추출과 Google Drive·원드라이브 연동 | `worker/extract.js`, `worker/drive.js` |
 | 담당자 추천 규칙 | `shared/classify.js` |
 | 단계 변경, 검토 자료 공개 범위와 재시도 | `worker/workflow.js` |
 | 웹 요청과 소유자용 MCP | `worker/index.js` |
@@ -207,7 +207,7 @@ python3 scripts/package-installer.py --check
 2. 공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 `python3 scripts/package-installer.py`를 사용합니다.
 3. `git status --short`에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.
 
-### 설치 ZIP 구성 (1.28.0)
+### 설치 ZIP 구성 (1.29.0)
 
 `scripts/package-installer.py`가 `assets/source.json`에 담는 범위입니다.
 
@@ -236,20 +236,34 @@ Sites 설치본에서 쓰지 않는 Cloudflare 전용 기능: 닷츠 클라우�
 
 ## Google Drive 직접 연결 설정
 
-주소만 등록하거나 파일을 직접 업로드할 때는 Google OAuth가 필요 없습니다. **소유자가 Drive에서 가져오거나 Drive로 복사하려는 경우에만** 다음 항목을 설정하세요.
+주소만 등록하거나 파일을 직접 업로드할 때는 Google OAuth가 필요 없습니다. **소유자가 Drive에서 가져오거나 Drive로 보내려는 경우에만** 다음 항목을 설정하세요.
 
 1. Google Cloud 프로젝트에서 Drive API를 사용 설정합니다. OAuth 동의 화면과 앱 사용자를 설정하고 필요한 경우 테스트 사용자를 등록합니다.
 2. **웹 애플리케이션** 유형으로 OAuth 클라이언트를 만듭니다. 승인된 리디렉션 URI는 `{내 협업실 주소}/api/drive/callback`입니다. 기본 주소에 경로를 한 번만 붙여 정확히 일치시키세요.
-3. 배포 환경의 서버 비밀값 저장소에 `GOOGLE_DRIVE_TOKEN_KEY`를 설정합니다. 암호학적으로 안전한 난수 32바이트를 16진수 64자리로 표현한 값입니다. 기존 암호화 데이터를 다시 읽으려면 같은 키가 필요합니다.
+3. 배포 환경의 서버 비밀값 저장소에 `GOOGLE_DRIVE_TOKEN_KEY`를 설정합니다. 없으면 `IEUM_EVENTS_KEY`에서 HKDF로 나눠 만든 키를 씁니다. 암호학적으로 안전한 난수 32바이트를 16진수 64자리로 표현한 값입니다. 기존 암호화 데이터를 다시 읽으려면 같은 키가 필요합니다.
 4. 아래 한 가지 방식으로 OAuth 앱을 설정합니다. 서버 비밀값 설정이 지원되지 않는 환경에서는 링크 등록 또는 수동 업로드·다운로드를 사용하세요.
 5. 소유자 계정으로 자료실에서 **Google Drive**를 열고 `drive.file` 범위를 확인해 승인합니다. 가상 자료로 가져오기, 수신자 지정, 내 드라이브로 사본 전송과 연결 해제를 확인하세요.
 
 | 방식 | 필요한 설정 |
 |---|---|
 | 공용 OAuth 앱 | 서버 비밀값에 `GOOGLE_DRIVE_CLIENT_ID`와 `GOOGLE_DRIVE_CLIENT_SECRET`을 함께 설정합니다. 사용자별 Google 권한은 각 소유자가 별도로 승인합니다. |
-| 개인 OAuth 앱 | 서버에 `GOOGLE_DRIVE_TOKEN_KEY`만 설정한 환경에서는 각 소유자가 이음의 개인 앱 설정에 본인의 웹 클라이언트 ID와 비밀값을 직접 입력합니다. 개인 비밀값은 암호화해 저장하고 다시 표시하지 않습니다. |
+| 개인 OAuth 앱 | 서버에 암호화 키만 설정한 환경에서는 각 소유자가 이음의 개인 앱 설정에 본인의 웹 클라이언트 ID와 비밀값을 직접 입력합니다. 개인 비밀값은 암호화해 저장하고 다시 표시하지 않습니다. |
 
 비밀값과 토큰을 대화, 업무 원문, 클라이언트 코드, ZIP, 저장소, 화면 캡처나 로그에 남기지 마세요. 인증 대기 중이거나 연결된 개인 앱의 설정을 바꾸려면 먼저 연결을 해제해야 합니다. 이미 전송한 사본은 해제 뒤에도 남습니다. Google 쪽 철회가 실패했다면 계정에서도 접근 권한을 제거하세요.
+
+## 원드라이브 직접 연결 설정
+
+개인 마이크로소프트 계정만 지원합니다. 구조와 정한 이유는 [설계 문서](design-onedrive.md)에 있습니다.
+
+1. 암호화 키는 위와 같습니다. `IEUM_EVENTS_KEY`와 `GOOGLE_DRIVE_TOKEN_KEY` 중 하나면 됩니다. 원드라이브용 키는 항상 HKDF로 따로 만듭니다.
+2. Microsoft Entra 관리 화면에서 앱을 등록합니다. 이름은 `이음`(폴더 이름이 됩니다), 계정 유형은 개인 Microsoft 계정만, 리디렉션 URI는 **웹** `{내 협업실 주소}/api/onedrive/callback`입니다.
+3. 클라이언트 암호의 **값**과 애플리케이션 ID를 **협업 운영 → 파일 보관함 → 원드라이브**에 넣습니다. 공용 앱 방식은 없습니다.
+4. 요청하는 권한은 `Files.ReadWrite.AppFolder offline_access`뿐입니다. 승인 요청은 PKCE(S256)를 쓰고 10분 동안 유효합니다.
+
+- 길: `/api/onedrive/{configure,forget,status,start,cancel,disconnect,callback,list,import,export,debate-import,debate-export}`. 모두 소유자 전용입니다.
+- 내려받기는 Microsoft가 준 임시 주소로 하고, 그 주소에는 접근 토큰을 보내지 않습니다.
+- Microsoft에는 토큰을 취소하는 주소가 없습니다. **연결 해제**는 이음에 저장한 값을 지우고, 계정 쪽 권한은 사용자가 지웁니다.
+- 가짜 응답으로만 시험했습니다. 실제 계정에서 폴더 만들기, 목록, 가져오기, 보내기를 확인하세요.
 
 ## 직접 배포할 때 확인할 사항
 
