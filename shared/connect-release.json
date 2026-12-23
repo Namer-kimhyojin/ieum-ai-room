@@ -1,8 +1,8 @@
 {
-  "version": "0.11.1",
-  "tag": "pc-v0.11.1",
+  "version": "0.11.2",
+  "tag": "pc-v0.11.2",
   "files": {
-    "ieum-connect.exe": "c864479b16a6d0a71f08d537f7de75a898a7916816bd139265b7f6fb78775c07",
-    "ieum-connect-tray.exe": "eafaed517295c876ec09e7f1abb2f24935191b23d14329553b7910bffb61303e"
+    "ieum-connect.exe": "d6e1f4fcab6fc38020facae3b3b952dd9e746441e5d31133cc2d4e18c47e99bb",
+    "ieum-connect-tray.exe": "d68aa2eb188621e07675866e3629774f007c650595a4efbdc0d3782ef112d420"
   }
 }

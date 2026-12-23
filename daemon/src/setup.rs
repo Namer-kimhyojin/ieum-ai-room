@@ -210,6 +210,26 @@ pub fn parse_cli_choice(s: &str) -> Result<(Role, Cli), String> {
     Ok((Role::parse(r.trim())?, cli))
 }
 
+/// 묻기 전에 골라 두는 비서: 이 PC에서 쓰던 비서, 없으면 피클을 뺀 모두.
+/// 피클은 앱에서 일하는 것이 기본이라, 협업실에서 PC에 맡긴 때만 골라 둔다.
+pub fn default_roles(existing: &[(Role, bool, Option<Vec<String>>)], pickle_on_pc: bool) -> Vec<Role> {
+    let on = |r: &Role| existing.iter().any(|(k, enabled, _)| k == r && *enabled);
+    let used: Vec<Role> = Role::ALL.into_iter().filter(|r| on(r) && (*r != Role::Pickle || pickle_on_pc)).collect();
+    if used.is_empty() {
+        return Role::ALL.into_iter().filter(|r| *r != Role::Pickle).collect();
+    }
+    used
+}
+
+/// 협업실에서 피클의 실행 방식을 PC로 골랐는지 (마지막 확인 때 받은 값)
+pub fn pickle_on_pc(config_path: &Path) -> bool {
+    crate::state::read_state(&crate::config::sibling(config_path, crate::state::STATE_FILE))
+        .unwrap_or_default()
+        .roles
+        .get(Role::Pickle.as_str())
+        .is_some_and(|r| r.runner.as_deref() == Some("pc"))
+}
+
 fn roles_text(roles: &[Role]) -> String {
     roles.iter().map(|r| r.as_str()).collect::<Vec<_>>().join(",")
 }
@@ -395,7 +415,7 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
     let roles: Vec<Role> = match &opts.roles {
         Some(r) => r.clone(),
         None => {
-            let def = roles_text(&Role::ALL);
+            let def = roles_text(&default_roles(&existing_roles, pickle_on_pc(cfg_path)));
             let mut tries = 0;
             loop {
                 let s = ask(
@@ -919,6 +939,16 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pickle_is_left_out_unless_this_pc_already_runs_it() {
+        use Role::*;
+        let row = |r, on| (r, on, None);
+        assert_eq!(default_roles(&[], false), vec![Duet, Muse, Dots, Gemini, Grok], "처음 설치: 피클은 앱에서 일한다");
+        assert_eq!(default_roles(&[row(Pickle, true), row(Dots, true), row(Duet, false)], false), vec![Dots], "앱이 맡은 피클은 다시 고르지 않는다");
+        assert_eq!(default_roles(&[row(Pickle, true), row(Dots, true)], true), vec![Pickle, Dots], "사용자가 PC에 맡긴 피클은 그대로");
+        assert_eq!(default_roles(&[row(Pickle, true)], false), vec![Duet, Muse, Dots, Gemini, Grok]);
+    }
 
     #[test]
     fn role_list_parsing() {

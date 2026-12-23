@@ -325,7 +325,7 @@ fn run_with(
     let opts = SetupOptions {
         config_path: f.cfg.clone(),
         origin: Some(server.origin.clone()),
-        roles: None,
+        roles: Some(Role::ALL.to_vec()),
         yes: true,
         open_login: false,
         skip_autostart: false,

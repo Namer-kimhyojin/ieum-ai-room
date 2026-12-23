@@ -266,12 +266,10 @@ fn on_cmd(ctx: &Rc<RefCell<Ctx>>, win: &Rc<Cell<Option<GuiWindow>>>, cmd: UiComm
 /// 처음 화면에 보일 선택: 기존 설정의 역할·실행 도구
 fn existing_choices(config_path: &Path) -> (Vec<Role>, BTreeMap<Role, Cli>) {
     let text = std::fs::read_to_string(config_path).unwrap_or_default();
-    let mut picked = Vec::new();
+    let existing = merge::read_roles(&text);
+    let picked = crate::setup::default_roles(&existing, crate::setup::pickle_on_pc(config_path));
     let mut map = BTreeMap::new();
-    for (role, enabled, cmd) in merge::read_roles(&text) {
-        if enabled {
-            picked.push(role);
-        }
+    for (role, _, cmd) in existing {
         if let Some(c) = cmd.as_deref().and_then(cli_of_command) {
             map.insert(role, c);
         }

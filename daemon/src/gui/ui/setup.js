@@ -72,7 +72,7 @@
       const box = el('input');
       box.type = 'checkbox';
       box.dataset.role = r.role;
-      box.checked = first ? (initial && initial.length ? initial.includes(r.role) : true) : keep.has(r.role);
+      box.checked = first ? (initial || []).includes(r.role) : keep.has(r.role);
       box.addEventListener('change', refreshNext);
       const sel = el('select');
       sel.dataset.role = r.role;

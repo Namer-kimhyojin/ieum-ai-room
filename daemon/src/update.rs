@@ -5,7 +5,6 @@
 //! - ChatGPT Sites 협업실에는 실행 파일이 없으므로 설명서 사이트(GitHub Pages)에서 같은 일을 한다.
 //!   이때는 설명서 사이트에 협업실 주소를 보내지 않는다(주소는 이 PC의 명령 안에서만 쓴다)
 
-use std::time::Duration;
 
 /// 이 프로그램 버전 (예: "0.4.0")
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
@@ -62,7 +61,7 @@ pub fn fetch_latest(origin: &str) -> Result<Option<String>, String> {
     if !valid_origin(origin) {
         return Err("협업실 주소가 올바르지 않습니다".into());
     }
-    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(15)).user_agent(crate::USER_AGENT).build();
+    let agent = crate::agent(15).build();
     let resp = agent.get(&version_url(origin)).call().map_err(|e| format!("버전 확인 실패: {e}"))?;
     let body = resp.into_string().map_err(|e| format!("버전 확인 실패: {e}"))?;
     Ok(version_from_json(&body))

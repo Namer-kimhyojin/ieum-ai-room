@@ -371,7 +371,7 @@ pub fn parse_runners(body: &str) -> Option<Vec<(Role, Option<String>, Option<u64
 
 /// 조회 간격을 협업실에 저장 (그 역할의 조회 키로). Ok(false): 이 기능이 없는 옛 협업실
 pub fn push_interval(origin: &str, key: &str, role: Role, seconds: u64) -> Result<bool, String> {
-    let agent = ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(15)).user_agent(crate::USER_AGENT).build();
+    let agent = crate::agent(15).redirects(0).build();
     let r = gate::pass(agent.post(&format!("{}/api/v1/device/interval", origin.trim_end_matches('/'))), origin)
         .set("Authorization", &format!("Bearer {key}"))
         .set("Content-Type", "application/json")
@@ -390,7 +390,7 @@ pub fn push_interval(origin: &str, key: &str, role: Role, seconds: u64) -> Resul
 
 /// 협업실에 연결 끊기를 알려 이 조회 키를 폐기한다. Ok(false): 이 기능이 없는 옛 협업실
 pub fn push_disconnect(origin: &str, key: &str, role: Role, device: &str) -> Result<bool, String> {
-    let agent = ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(10)).user_agent(crate::USER_AGENT).build();
+    let agent = crate::agent(10).redirects(0).build();
     let r = gate::pass(agent.post(&format!("{}/api/v1/device/disconnect", origin.trim_end_matches('/'))), origin)
         .set("Authorization", &format!("Bearer {key}"))
         .set("Content-Type", "application/json")

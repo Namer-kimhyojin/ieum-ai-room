@@ -284,7 +284,7 @@ pub fn check_and_save_gemini_key(gemini_dir: &Path, raw: &str) -> Result<String,
     if key.len() < 20 || key.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("키 모양이 아닙니다(공백·짧음) · 저장하지 않았습니다".into());
     }
-    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(15)).user_agent(crate::USER_AGENT).build();
+    let agent = crate::agent(15).build();
     let note = match agent
         .get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1")
         .set("x-goog-api-key", key)

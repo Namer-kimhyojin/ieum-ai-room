@@ -197,7 +197,7 @@ pub fn blocked(origin: &str, r: &ureq::Response) -> bool {
 
 /// 문을 지나 협업실에 닿는지 확인 (공개 버전 주소, 협업실 키는 보내지 않음)
 pub fn check(origin: &str) -> Result<(), String> {
-    let agent = ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(20)).user_agent(crate::USER_AGENT).build();
+    let agent = crate::agent(20).redirects(0).build();
     let url = format!("{}/connect/version", origin.trim_end_matches('/'));
     match pass(agent.get(&url), origin).call() {
         Ok(r) | Err(ureq::Error::Status(_, r)) if blocked(origin, &r) => Err(match token(origin) {

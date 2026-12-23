@@ -248,7 +248,9 @@
     const sum = el('summary');
     const keys = r.key === null ? '키 확인 불가' : r.key ? '키 있음' : '키 없음';
     sum.append(el('b', null, r.label), el('span', 'muted', r.configured
-      ? [r.enabled ? '사용' : '꺼짐', r.cli || '직접 지정한 명령', r.runner && r.runner !== 'pc' ? RUNNER[r.runner] + '이 맡음' : '확인 ' + every(r.interval_seconds) + '마다', keys].join(' · ')
+      ? (r.enabled && r.runner && r.runner !== 'pc'
+        ? ['이 PC는 쉼', RUNNER[r.runner] + '이 맡음', keys]
+        : [r.enabled ? '사용' : '꺼짐', r.cli || '직접 지정한 명령', '확인 ' + every(r.interval_seconds) + '마다', keys]).join(' · ')
       : '이 PC에 연결하지 않음'));
     d.append(sum);
     const setup = button(r.configured ? '다시 설정' : '연결하기', () => send({ cmd: 'setup_role', role: r.role }));
