@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>설계 · 파일 보관함 · 이음 AI 협업실</title><meta name="description" content="원드라이브 ‘이음’ 폴더와 구글 드라이브를 연결하는 구조와 정한 이유입니다.">
+<link rel="icon" href="icon.svg"><link rel="stylesheet" href="guide.css"><script defer src="guide.js"></script></head>
+<body id="top"><a class="skip" href="#content">본문 바로가기</a>
+<header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음</a>
+<nav aria-label="설명서"><a href="cloudflare.html">설치</a><a href="connections.html">연결</a><a href="user-guide.html">사용</a><a href="troubleshooting.html">문제 해결</a><a href="more.html" aria-current="page">자세한 문서</a></nav><a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room">GitHub</a></div></header>
+<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="목표" href="#목표">목표</a><a data-section="하지-않는-것" href="#하지-않는-것">하지 않는 것</a><a data-section="방법-비교" href="#방법-비교">방법 비교</a><a data-section="서버" href="#서버">서버</a><a data-section="암호화-열쇠" href="#암호화-열쇠">암호화 열쇠</a><a data-section="화면" href="#화면">화면</a></aside><article><h1 id="원드라이브-주고받기와-첫-설치-때-파일-보관함-연결">원드라이브 주고받기와 첫 설치 때 파일 보관함 연결</h1><section class="glance" aria-label="한눈에 보기"><h2>한눈에 보기</h2><p>원드라이브와 구글 드라이브 파일을 이음과 주고받는 구조입니다.</p>
+<ul class="facts">
+ <li><b>폴더 하나만</b>원드라이브의 ‘앱 › 이음’ 폴더</li>
+ <li><b>누를 때만</b>자동으로 가져오거나 보내지 않음</li>
+ <li><b>개인 계정만</b>회사·학교 계정은 제외</li>
+ <li><b>열쇠는 암호화</b>연결을 해제하면 이음에서 지움</li>
+</ul>
+<ul class="points"><li>예: 폴더에 견적서.xlsx 넣기 → 자료실에서 가져오기 → 검토 → 최종본을 같은 폴더로 보내기</li></ul>
+</section><div class="expand"><button type="button" data-expand>모두 펼치기</button></div><details class="sec"><summary><span class="pre">시작 전에</span></summary><div class="body">
+<p>사용자 결정(2026-12-23): 개인 마이크로소프트 계정으로 파일 주고받기까지 만든다. 구글 드라이브도 처음 설치할 때 바로 설정할 수 있게 한다.</p>
+</div></details><details class="sec"><summary><h2 id="목표">목표</h2></summary><div class="body">
+<ul>
+<li>원드라이브 ‘앱/이음’ 폴더의 파일을 업무·토론 자료실로 가져오고, 자료실 파일을 같은 폴더로 보낸다.</li>
+<li>새로 설치한 사람은 서버 비밀값을 따로 넣지 않고 화면에서 구글·원드라이브를 연결한다.</li>
+<li>업무가 하나도 없어도 연결할 수 있다: 협업 운영 → 파일 보관함.</li>
+</ul>
+</div></details><details class="sec"><summary><h2 id="하지-않는-것">하지 않는 것</h2></summary><div class="body">
+<ul>
+<li>폴더 밖 파일 열람, 자동 가져오기·자동 보내기, 원본 덮어쓰기, 공유 권한 변경.</li>
+<li>회사·학교 계정(조직 정책으로 막힐 수 있음). 로그인 주소를 <code>consumers</code>로 고정한다.</li>
+</ul>
+</div></details><details class="sec"><summary><h2 id="방법-비교">방법 비교</h2></summary><div class="body">
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>방법</th>
+<th>판단</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>앱 전용 폴더 권한(<code>Files.ReadWrite.AppFolder</code>)</td>
+<td>채택. 사용자가 넣은 파일도 보이고 나머지는 못 본다</td>
+</tr>
+<tr>
+<td>원드라이브 전체 권한</td>
+<td>제외. 연결 정보가 새면 전체가 노출된다</td>
+</tr>
+<tr>
+<td>주소만 등록</td>
+<td>제외. 비서가 내용을 못 읽는다</td>
+</tr>
+</tbody>
+</table></div>
+</div></details><details class="sec"><summary><h2 id="서버">서버</h2></summary><div class="body">
+<ul>
+<li><code>worker/drive.js</code>의 승인·보관·취소 절차를 두 서비스가 함께 쓴다. 서비스별 차이만 <code>driveKinds</code>에 둔다.</li>
+<li>길: <code>/api/drive/*</code>(구글, 그대로), <code>/api/onedrive/*</code>. 저장 표: <code>ieum_drive</code>, 새 표 <code>ieum_onedrive</code>(같은 칸).</li>
+<li>내려받기: 파일 정보의 임시 주소를 쓰고, 그 주소에는 접근 열쇠를 보내지 않는다. 올리기: 같은 이름이 있으면 새 이름으로 만든다.</li>
+<li>마이크로소프트는 사용할 때마다 갱신 열쇠를 새로 준다. 동시에 두 작업이 돌아도 연결이 풀리지 않게 한다.</li>
+<li>연결 해제: 마이크로소프트에는 앱이 부르는 철회 주소가 없다. 이음의 열쇠를 지우고, 계정에서 권한을 지우는 곳을 안내한다.</li>
+</ul>
+</div></details><details class="sec"><summary><h2 id="암호화-열쇠">암호화 열쇠</h2></summary><div class="body">
+<ul>
+<li>구글: <code>GOOGLE_DRIVE_TOKEN_KEY</code>가 있으면 그대로 쓰고, 없으면 <code>IEUM_EVENTS_KEY</code>에서 용도를 나눠 만든다(HKDF).</li>
+<li>원드라이브: 둘 중 있는 것에서 용도를 나눠 만든다.</li>
+<li>새 설치: <code>scripts/setup-code.mjs</code>가 둘 다 없을 때만 <code>IEUM_EVENTS_KEY</code>를 만들어 등록한다. 목록을 못 읽으면 건드리지 않는다(기존 값을 덮으면 저장된 연결이 풀린다). 값은 파일에도 화면에도 남기지 않는다.</li>
+</ul>
+</div></details><details class="sec"><summary><h2 id="화면">화면</h2></summary><div class="body">
+<ul>
+<li>협업 운영에 ‘파일 보관함’ 구역: 구글 드라이브·원드라이브 상태, 연결 순서, 연결 해제.</li>
+<li>처음 설치해 업무가 없고 연결도 없으면 업무함에 연결 안내 한 줄. ‘나중에’를 누르면 그 기기에서 다시 보이지 않는다.</li>
+<li>자료실·토론 자료: ‘원드라이브’, ‘드라이브로 보내기’ 버튼. 보낼 곳은 ‘드라이브로 보내기’를 누른 뒤 고른다. 가져오기 전에 개인정보·기관 내부 자료인지 확인하게 한다.</li>
+</ul>
+</div></details></article></div></main>
+<footer><div class="wrap"><span>이음 1.29.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+</body></html>
