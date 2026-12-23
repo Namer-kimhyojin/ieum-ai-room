@@ -8,7 +8,7 @@
 
 ```sh
 work=$(mktemp -d)
-git clone --quiet --branch v1.29.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
+git clone --quiet --branch v1.30.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
 python3 -m zipfile -e "$work/ieum/downloads/ieum-install.zip" "$work/package"
 cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
 ```
@@ -38,7 +38,8 @@ const result = await provision({
 });
 store("ieumInstallResult", result);
 text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
-  skill:result.skill,mcp:result.mcp,schema:result.schema_verified});
+  skill:result.skill,mcp:result.mcp,schema:result.schema_verified,
+  connection:result.connection,plugin_id:result.plugin_id});
 ```
 
 한 번에 하나의 설치만 실행하세요. 중단된 설치는 같은 계정의 소유 목록을 확인하고 위 호출에 `resumeId`로 확인한 프로젝트 ID를 지정해 이어갑니다. 호스트가 `store`를 제공하지 않으면 해당 호스트의 비공개 작업 상태를 사용하세요. 도구의 실제 이름이 다르면 호스트가 주는 동일 기능을 연결하세요. 신규 설치를 위해 유료 모델 API나 별도 OAuth 키를 만들 필요가 없습니다.
@@ -59,8 +60,18 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
 
 배포가 `succeeded`이면 사용자가 메뉴를 찾아다니지 않도록 아래 순서로 이어 갑니다. 게시할 때 사이트의 플러그인이 자동으로 생기고, 이미 연결되어 있을 수도 있습니다. 별도 앱, MCP 주소, 키, OAuth 설정은 만들지 마세요.
 
-1. **먼저 시험하기** · 이음 도구가 보이면 읽기만 하는 `ieum_status`를 한 번 부릅니다. 답이 오면 연결이 끝난 것입니다. 업무를 만들거나 제출하지 마세요.
-2. **안 보일 때만 설치 화면 띄우기** · `result.plugin_id`로 `plugin_management.suggest_plugins`를 `{"plugin_ids": ["<result.plugin_id>"]}`로 부릅니다. Install과 Connect는 사용자가 누릅니다.
+**연결까지 끝내야 설치가 끝난 것입니다.** `provision`이 플러그인이 생길 때까지 기다렸다가 연결을 확인하고, 필요하면 설치 화면을 띄웁니다. 결과 `connection`에 따라 이어 가세요.
+
+| `connection` | 뜻 | 할 일 |
+|---|---|---|
+| `verified` | 이 협업실의 도구가 답함 | 끝. 3번으로 |
+| `offered` | 설치 화면을 띄움 | 사용자에게 Install → Connect를 누르라고 하고, 누른 뒤 1번으로 시험 |
+| `installed` | 이미 설치됨 | 새 대화에서 1번으로 시험하도록 안내 |
+| `manual` | 이 셀에 연결 도구가 없음 | 2번을 직접 실행 |
+| `pending` | 플러그인이 아직 없음 | 잠시 뒤 `get_site`(`include_mcp_connection=true`)로 `plugin_id`를 다시 확인하고 2번으로. 다시 게시하지 않음 |
+
+1. **먼저 시험하기** · 이음 도구가 보이면 읽기만 하는 `ieum_status`를 한 번 부릅니다. 답이 오면 연결이 끝난 것입니다. 업무를 만들거나 제출하지 마세요. 다른 이음 협업실도 연결돼 있으면 `ieum_board` 결과의 `room`이 이 주소인지 확인하세요.
+2. **안 보일 때만 설치 화면 띄우기** · `result.plugin_id`로 `plugin_management.suggest_plugins`를 `{"plugin_ids": ["<result.plugin_id>"]}`로 부릅니다. `connection`이 `offered`면 이미 띄웠으므로 다시 띄우지 않습니다. Install과 Connect는 사용자가 누릅니다.
    - ‘Already installed’가 나오면 새 대화에서 다시 시험합니다.
    - 이 도구가 없으면 플러그인 → Personal → Created by you → 이음 → Install → Connect를 안내합니다.
 3. **예약 제안하기** · 1번이나 2번으로 연결을 확인한 뒤에만 합니다. `get_site`로 이 사이트의 `automations`를 봅니다.
@@ -71,6 +82,15 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
    - 예약이 저장된 것과 실제로 돈 것은 다릅니다. 첫 실행 뒤 `/room#operations`의 닷츠 기록을 보라고 알립니다.
 
 나머지 순서와 문구는 [Sites 설치 안내](sites.md)의 ‘ChatGPT 전용 기능 켜기’를 따르세요. 비밀값 `IEUM_EVENTS_KEY`는 사용자가 사이트 설정에 직접 넣습니다. `.openai/hosting.json`이나 소스에 넣지 마세요.
+
+## 사이트 출입 열쇠 만들기
+
+사용자가 PC 연결 도구의 설치 창에서 복사한 문구로 부탁할 때만 만듭니다. 비공개 사이트에 PC 프로그램이 들어올 때 쓰는 열쇠(Sites bypass token)이며, 사이트 공개 범위는 바꾸지 않습니다.
+
+- 부탁한 주소가 이 계정이 소유한 이음 사이트인지 먼저 확인합니다.
+- 새로 만들면 앞 열쇠를 못 쓰게 됩니다. 다른 PC에 이미 넣은 열쇠가 있는지 묻고, 있으면 그 PC에도 새 열쇠를 넣어야 한다고 알린 뒤 만듭니다.
+- 열쇠는 사용자에게 한 번만 보여 주고 PC 설치 창에만 넣게 하세요. 파일, 소스, 로그, 협업실, 업무 댓글에 적지 마세요.
+- 열쇠를 만드는 도구가 없으면 그대로 알리고 공개 범위를 바꾸는 방법으로 대신하지 마세요.
 
 ## Google Drive
 

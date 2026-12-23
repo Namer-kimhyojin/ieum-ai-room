@@ -93,6 +93,8 @@ pub struct RoleSetting {
 #[derive(Debug, Clone, Serialize)]
 pub struct SettingsView {
     pub origin: String,
+    /// ChatGPT Sites 협업실이면 사이트 출입 열쇠가 있는가. 다른 협업실이면 None
+    pub site_key: Option<bool>,
     pub version: &'static str,
     pub config_path: String,
     pub autostart: bool,
@@ -108,8 +110,10 @@ pub fn settings_view(config_path: &Path, secrets: &dyn SecretStore, autostart: b
         Err(e) => (None, Some(e)),
     };
     let has = |r: Role, k: KeyKind| secrets.get_kind(r, k).ok().map(|v| v.is_some());
+    let origin = cfg.as_ref().map(|c| c.origin.clone()).unwrap_or_else(|| config::DEFAULT_ORIGIN.into());
     SettingsView {
-        origin: cfg.as_ref().map(|c| c.origin.clone()).unwrap_or_else(|| config::DEFAULT_ORIGIN.into()),
+        site_key: crate::gate::gated(&origin).then(|| crate::gate::token(&origin).is_some()),
+        origin,
         version: crate::update::CURRENT,
         config_path: config_path.display().to_string(),
         autostart,

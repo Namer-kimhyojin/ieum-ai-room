@@ -1,6 +1,7 @@
 //! 이음 REST 조회 API (GET /api/v1/{role}/check, /poll) 클라이언트와 응답 해석.
 
 use crate::config::Role;
+use crate::gate;
 use serde::Deserialize;
 use std::fmt;
 use std::time::Duration;
@@ -116,6 +117,8 @@ pub enum PollError {
     RoleMismatch { expected: String, got: String },
     /// 3xx: 리디렉션 거부 (재시도 간격 늘림)
     Redirect(u16),
+    /// ChatGPT Sites 문 앞에서 막힘: 사이트 출입 열쇠 문제. 협업실 키는 멀쩡하므로 멈추지 않는다 (재시도 간격 늘림)
+    Gate,
     /// 그 외 HTTP 오류 (5xx 등, 재시도 간격 늘림)
     Http(u16),
     /// 네트워크 오류 (재시도 간격 늘림)
@@ -144,6 +147,7 @@ impl fmt::Display for PollError {
             ),
             PollError::Redirect(c) => write!(f, "HTTP {c} 리디렉션 거부 · origin 주소를 확인하세요"),
             PollError::RoleOff => write!(f, "{ROLE_OFF_PREFIX} · 협업실 협업 운영에서 이 비서를 켜면 다시 조회합니다"),
+            PollError::Gate => f.write_str(gate::BLOCKED_MSG),
             PollError::Http(c) => write!(f, "HTTP {c} 서버 오류"),
             PollError::Network(m) => write!(f, "네트워크 오류: {m}"),
             PollError::Invalid(m) => write!(f, "응답 형식 오류: {m}"),
@@ -314,14 +318,13 @@ impl Client {
     pub fn fetch(&self, role: Role, ep: Endpoint, key: &str) -> Result<PollResponse, PollError> {
         let url = endpoint_url(&self.origin, role, ep);
         let auth = format!("Bearer {key}");
-        let result = self
-            .agent
-            .get(&url)
+        let result = gate::pass(self.agent.get(&url), &self.origin)
             .set("Authorization", &auth)
             .set("Accept", "application/json")
             .call();
         drop(auth);
         let resp = match result {
+            Ok(r) | Err(ureq::Error::Status(_, r)) if gate::blocked(&self.origin, &r) => return Err(PollError::Gate),
             Ok(r) => r,
             Err(ureq::Error::Status(code, r)) => {
                 // 꺼 둔 비서: 403 {"role_off":true} → 키 문제가 아니므로 멈추지 않는다.

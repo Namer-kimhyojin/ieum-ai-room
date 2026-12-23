@@ -10,7 +10,7 @@ use crate::gui::SETUP_HTML;
 use crate::install::{self, ToolEnv, ToolStatus};
 use crate::secrets::KeyringStore;
 use crate::setup::{self, Io, SetupEnv, SetupEvent, SetupOptions};
-use crate::{lock, merge, pair, schedule};
+use crate::{gate, lock, merge, pair, schedule};
 use serde_json::json;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -80,6 +80,19 @@ fn detect(ctx: &Ctx, hwnd: isize) {
         if let Ok(mut c) = cache.lock() {
             *c = Some(st);
         }
+    });
+}
+
+/// ChatGPT Sites 협업실이면 문을 지날 수 있는지 확인해 열쇠 칸을 보이거나 감춘다
+fn check_site(hwnd: isize, origin: &str) {
+    if !gate::gated(origin) {
+        return;
+    }
+    let origin = origin.to_string();
+    post_from_thread(hwnd, "site", &json!({ "state": "checking", "phrase": gate::ask_phrase(&origin) }));
+    std::thread::spawn(move || match gate::check(&origin) {
+        Ok(()) => post_from_thread(hwnd, "site", &json!({ "state": "ok" })),
+        Err(e) => post_from_thread(hwnd, "site", &json!({ "state": "need", "text": if e.starts_with(gate::BLOCKED_PREFIX) { String::new() } else { e } })),
     });
 }
 
@@ -172,7 +185,22 @@ fn on_cmd(ctx: &Rc<RefCell<Ctx>>, win: &Rc<Cell<Option<GuiWindow>>>, cmd: UiComm
     let hwnd = w.hwnd();
     let Ok(mut c) = ctx.try_borrow_mut() else { return };
     match cmd {
-        UiCommand::Ready | UiCommand::Detect => detect(&c, hwnd),
+        UiCommand::Ready | UiCommand::Detect => {
+            detect(&c, hwnd);
+            check_site(hwnd, &c.origin);
+        }
+        UiCommand::OpenChatgpt => crate::tray::open_url("https://chatgpt.com/"),
+        UiCommand::SiteKey { key } => {
+            let origin = c.origin.clone();
+            post_from_thread(hwnd, "site", &json!({ "state": "checking" }));
+            std::thread::spawn(move || {
+                let v = match gate::save_checked(&gate::KeyringSlots, &origin, &key.0) {
+                    Ok(()) => json!({ "state": "ok" }),
+                    Err(e) => json!({ "state": "need", "text": e }),
+                };
+                post_from_thread(hwnd, "site", &v);
+            });
+        }
         UiCommand::Choose { .. } => {
             if let Ok((roles, map)) = choices(&cmd) {
                 let changed = map != c.cli;

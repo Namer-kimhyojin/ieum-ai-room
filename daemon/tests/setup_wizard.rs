@@ -317,6 +317,8 @@ fn run_with(
         start_tray: &tray,
         pair_wait: Some(Duration::from_secs(30)),
         install: test_hooks(Vec::new()),
+        ask_site_key: &|| None,
+        site_slots: &ieum_connect::gate::KeyringSlots,
         events,
         cancelled: &|| false,
     };
@@ -499,6 +501,8 @@ fn wizard_fails_clearly_without_any_cli() {
         start_tray: &ok,
         pair_wait: Some(Duration::from_secs(5)),
         install: test_hooks(Vec::new()),
+        ask_site_key: &|| None,
+        site_slots: &ieum_connect::gate::KeyringSlots,
         events: &|_| {},
         cancelled: &|| false,
     };
@@ -545,6 +549,8 @@ fn wizard_rejects_http_origin() {
         start_tray: &ok,
         pair_wait: None,
         install: test_hooks(Vec::new()),
+        ask_site_key: &|| None,
+        site_slots: &ieum_connect::gate::KeyringSlots,
         events: &|_| {},
         cancelled: &|| false,
     };
@@ -628,6 +634,8 @@ fn run_one(dir: &Path, path_dirs: Vec<PathBuf>, server: &Server, store: &MemoryS
         start_tray: &ok,
         pair_wait: Some(Duration::from_secs(30)),
         install: test_hooks(Vec::new()),
+        ask_site_key: &|| None,
+        site_slots: &ieum_connect::gate::KeyringSlots,
         events: &|_| {},
         cancelled: &|| false,
     };
@@ -775,6 +783,8 @@ fn wizard_is_not_done_until_the_tool_is_logged_in() {
         start_tray: &|| Ok(String::new()),
         pair_wait: Some(Duration::from_secs(30)),
         install: InstallHooks { live: false, progress: None, node_dirs: vec![], open_login: &give_up, has_env: &|_| false },
+        ask_site_key: &|| None,
+        site_slots: &ieum_connect::gate::KeyringSlots,
         events: &push,
         cancelled: &|| false,
     };

@@ -2,6 +2,8 @@
 //! - 협업실의 공개 주소 `/connect/version`에서 배포본 버전만 읽는다 (키·로그인 없음)
 //! - 업데이트는 협업실의 `/connect.ps1?update=1`이 하는 것과 같다: 내려받기 → SHA-256 검증 → 교체 → 트레이 다시 켜기
 //!   (설정과 승인은 그대로 둔다)
+//! - ChatGPT Sites 협업실에는 실행 파일이 없으므로 설명서 사이트(GitHub Pages)에서 같은 일을 한다.
+//!   이때는 설명서 사이트에 협업실 주소를 보내지 않는다(주소는 이 PC의 명령 안에서만 쓴다)
 
 use std::time::Duration;
 
@@ -43,13 +45,25 @@ pub fn version_from_json(body: &str) -> Option<String> {
     parse(s).map(|_| s.to_string())
 }
 
+/// 실행 파일이 없는 협업실(ChatGPT Sites)이 쓰는 공개 설명서 사이트
+pub const GUIDE: &str = "https://namer-kimhyojin.github.io/ieum-ai-room";
+
+/// 최신 버전을 묻는 주소
+pub fn version_url(origin: &str) -> String {
+    if crate::gate::sites(origin) {
+        format!("{GUIDE}/connect.json")
+    } else {
+        format!("{origin}/connect/version")
+    }
+}
+
 /// 배포본 최신 버전 조회 (없거나 실패하면 None). 네트워크를 쓰므로 별도 스레드에서 부른다.
 pub fn fetch_latest(origin: &str) -> Result<Option<String>, String> {
     if !valid_origin(origin) {
         return Err("협업실 주소가 올바르지 않습니다".into());
     }
     let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(15)).user_agent(crate::USER_AGENT).build();
-    let resp = agent.get(&format!("{origin}/connect/version")).call().map_err(|e| format!("버전 확인 실패: {e}"))?;
+    let resp = agent.get(&version_url(origin)).call().map_err(|e| format!("버전 확인 실패: {e}"))?;
     let body = resp.into_string().map_err(|e| format!("버전 확인 실패: {e}"))?;
     Ok(version_from_json(&body))
 }
@@ -59,7 +73,11 @@ pub fn update_command(origin: &str) -> Option<(String, Vec<String>)> {
     if !valid_origin(origin) {
         return None;
     }
-    let script = format!("irm '{origin}/connect.ps1?update=1' | iex; Start-Sleep -Seconds 4");
+    let script = if crate::gate::sites(origin) {
+        format!("$env:IEUM_ORIGIN='{origin}'; $env:IEUM_UPDATE='1'; irm '{GUIDE}/connect.txt' | iex; Start-Sleep -Seconds 4")
+    } else {
+        format!("irm '{origin}/connect.ps1?update=1' | iex; Start-Sleep -Seconds 4")
+    };
     Some(("powershell.exe".into(), vec!["-NoProfile".into(), "-Command".into(), script]))
 }
 

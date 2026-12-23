@@ -5,6 +5,19 @@
 </ol></div>
 <main>
   <section id="p1">
+    <div class="site hidden" id="site">
+      <h2>사이트 출입 열쇠를 넣으세요</h2>
+      <p class="muted">이 협업실은 ChatGPT에 있어서, 이 프로그램이 들어가려면 열쇠가 하나 필요합니다. 처음 한 번만 넣습니다.</p>
+      <ol class="how">
+        <li>아래 문구를 복사해 ChatGPT에 붙여 넣기
+          <textarea id="site-phrase" readonly rows="3" aria-label="ChatGPT에 붙여 넣을 문구"></textarea>
+          <span class="side"><button class="small" id="site-copy">문구 복사</button><button class="small" id="site-open">ChatGPT 열기</button></span></li>
+        <li>ChatGPT가 준 열쇠를 여기에 붙여 넣기
+          <form class="side" id="site-form"><input type="password" id="site-value" autocomplete="off" required aria-label="사이트 출입 열쇠"><button class="primary small" id="site-save">확인하고 저장</button></form></li>
+      </ol>
+      <p class="muted">열쇠는 이 PC의 Windows 자격 증명 관리자에만 저장합니다. 다른 PC도 쓰면 같은 열쇠를 넣으세요. 새로 만들면 앞 열쇠는 못 쓰게 됩니다.</p>
+      <p class="said" id="site-said" role="status"></p>
+    </div>
     <p>이 PC에서 일할 비서와 실행 도구를 고르세요. PC가 켜져 있을 때 정한 간격마다 협업실을 확인합니다.</p>
     <ul class="rows" id="rows"><li class="wait">실행 도구를 찾는 중…</li></ul>
     <p class="plan hidden" id="plan" aria-live="polite"></p>

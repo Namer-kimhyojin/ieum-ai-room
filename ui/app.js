@@ -3696,7 +3696,7 @@ function guidePage() {
  <div class="schedule-list panel">${g.schedule.map(([role, time, title, url, desc]) => `<div><time>${time}</time><div><a class="inline-link" href="/guide/detail#${role}">${names[role]} 설정 문구</a><p>${h(desc)}</p></div><a class="inline-link" href="${h(url)}" aria-label="${h(title)} 공식 안내" target="_blank" rel="noopener noreferrer">공식 안내 ↗</a></div>`).join('')}</div>
  </details><p>${h(g.check)}</p><p><a class="inline-link" href="https://ai.meta.com/muse/" target="_blank" rel="noopener noreferrer">Meta 뮤즈 기능 안내 ↗</a></p><p>${h(g.limits)}</p><p><a class="inline-link" href="/room#operations">연결 기록 확인</a></p></section>
  <section class="guide-block" id="pc"><h2>PC 연결 도구 (ieum-connect) · 선택 사항</h2>
- <p>없어도 앱·서버 방식으로 쓸 수 있습니다. Windows PC가 켜져 있을 때 여섯 비서의 연결·조회·실행을 한 대에서 맡기고 싶을 때만 쓰세요. ChatGPT Sites 설치본은 실행 파일을 배포하지 않습니다.</p>
+ <p>없어도 앱·서버 방식으로 쓸 수 있습니다. Windows PC가 켜져 있을 때 여섯 비서의 연결·조회·실행을 한 대에서 맡기고 싶을 때만 쓰세요.</p>
  ${guidePairs(g.pcTool)}
  <div class="skill-actions"><a class="inline-link" href="/room#operations">협업 운영 → PC 연결·관리</a></div></section>
  <section class="guide-block" id="security"><h2>보안</h2>

@@ -183,7 +183,7 @@ const src = [
   read('ui/app.js'),
 ].join('\n;\n');
 const clock = 100_000;
-async function room({ ready = true } = {}) {
+async function room({ ready = true, guide = null } = {}) {
   const agents = ['pickle', 'duet', 'muse', 'dots'].map((role) => ({
     role, connected: true,
     monitor: { interval_minutes: 0, external_confirmed: false, next_check: null, overdue: false, last_check: null, configured_at: null, prompt: '' },
@@ -194,7 +194,7 @@ async function room({ ready = true } = {}) {
     revision: role === 'dots' ? 'r1' : null, issued_at: null, last_test: null,
     last_poll: role === 'dots' ? clock - 60 : null, previous_poll: null, last_ready: role === 'dots' ? 0 : null,
     native: { last_poll: null, previous_poll: null, last_test: null, polls: 0, last_ready: null },
-    connect_ready: ready,
+    connect_ready: ready, connect_guide: guide,
   }));
   const state = { role: 'owner', jobs: [], agents, compose_workspace: 'a' };
   const calls = [], nodes = new Map(), toasts = [], handlers = {};
@@ -299,6 +299,18 @@ test('협업 운영 · 실행 파일을 배포하지 않는 협업실은 설치 
   assert.match(html, /앱 기본 방식/);
   // 코드 입력과 역할별 상태는 그대로(다른 곳에서 받은 PC 도구도 연결 가능).
   assert.equal(html.match(/data-ac="paircode"/g).length, 1);
+});
+
+test('협업 운영 · ChatGPT Sites는 설명서 사이트에서 받는 명령과 출입 열쇠 안내를 보여 준다', async () => {
+  const cmd = "$env:IEUM_ORIGIN='https://site.example'; irm 'https://namer-kimhyojin.github.io/ieum-ai-room/connect.txt' | iex";
+  const html = (await room({ ready: false, guide: cmd })).html();
+  assert.ok(html.includes('id="ops-pc-install">' + cmd.replaceAll("'", '&#39;') + '<'), html.match(/ops-pc-install">[^<]*/)?.[0]);
+  assert.match(html, /사이트 출입 열쇠/);
+  // AI 도구는 출입 열쇠를 보낼 수 없으므로 직접 등록하는 명령 대신 PC 연결 도구가 등록하게 한다.
+  assert.doesNotMatch(html, /mcp add/);
+  assert.match(html, /id="ac-cli-dots-mcp">ieum-connect setup --roles dots --cli dots=codex</);
+  assert.match(html, /협업실 화면이나 채팅에는 열쇠를 다시 적지 마세요/);
+  assert.doesNotMatch(html, /배포하지 않습니다|\/connect\.cmd|\/downloads\/ieum-connect\.exe/);
 });
 
 test('협업 운영 · 코드 확인 → 요청 내용 표시 → MCP 선택 → 연결 승인', async () => {

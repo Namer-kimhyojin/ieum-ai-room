@@ -1067,12 +1067,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.29.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.30.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.29.0',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.30.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1081,11 +1081,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 연결·자동 실행 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.29.0',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.30.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.29.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.30.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -1324,43 +1324,50 @@ async function mcp(db, req, r, env) {
   }
   return json({ ...base, result });
 }
-export default {
-  async fetch(req, bindings, ctx) {
-    const env=Object.create(bindings || null);
-    if(typeof ctx?.waitUntil==='function')env.defer=(work)=>ctx.waitUntil(work);
-    // Without R2, files live in a dedicated D1 database (binding FILES).
-    if(!env.BUCKET && env.FILES) env.BUCKET=d1Bucket(env.FILES);
-    try {
-      req=await authenticate(req,env);
-    } catch (e) {
-      return e instanceof Issue ? json({ error: e.message }, e.code) : json({ error: '로그인 상태를 확인한 후 다시 시도하세요.' }, 503);
-    }
-    if(authMode==='passkey'){
-      const u=new URL(req.url);
-      if(['/login','/login.js','/login.css'].includes(u.pathname)||u.pathname.startsWith('/auth/')){
-        try {
-          return await passkeyEndpoint(req,env,u);
-        } catch (e) {
-          return e instanceof Issue ? json({ error: e.message }, e.code) : json({ error: '로그인 상태를 확인한 후 다시 시도하세요.' }, 503);
-        }
+async function roomFetch(req, bindings, ctx) {
+  const env=Object.create(bindings || null);
+  if(typeof ctx?.waitUntil==='function')env.defer=(work)=>ctx.waitUntil(work);
+  // Without R2, files live in a dedicated D1 database (binding FILES).
+  if(!env.BUCKET && env.FILES) env.BUCKET=d1Bucket(env.FILES);
+  try {
+    req=await authenticate(req,env);
+  } catch (e) {
+    return e instanceof Issue ? json({ error: e.message }, e.code) : json({ error: '로그인 상태를 확인한 후 다시 시도하세요.' }, 503);
+  }
+  if(authMode==='passkey'){
+    const u=new URL(req.url);
+    if(['/login','/login.js','/login.css'].includes(u.pathname)||u.pathname.startsWith('/auth/')){
+      try {
+        return await passkeyEndpoint(req,env,u);
+      } catch (e) {
+        return e instanceof Issue ? json({ error: e.message }, e.code) : json({ error: '로그인 상태를 확인한 후 다시 시도하세요.' }, 503);
       }
-      // Owner pages open the sign-in page first, then come back.
-      if(req.method==='GET'&&passkeyPages.includes(u.pathname)&&!req.headers.get('oai-authenticated-user-id'))
-        return new Response(null,{status:302,headers:{...head,Location:'/login?next='+encodeURIComponent(u.pathname+u.search)}});
     }
-    let response=await ieumRequest(req,env);
-    if(env.ownerRefresh && !(response.headers.get('set-cookie')||'').includes('__Host-ieum-owner=')){
-      response=new Response(response.body,response);
-      response.headers.append('Set-Cookie',env.ownerRefresh);
-    }
-    const owner=env.liveOwner||env.retryOwner;
-    if(response.ok && owner) {
-      const work=pumpLive(env,owner,!!env.liveOwner);
-      if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
-      else await work;
-    }
-    return response;
-  },
+    // Owner pages open the sign-in page first, then come back.
+    if(req.method==='GET'&&passkeyPages.includes(u.pathname)&&!req.headers.get('oai-authenticated-user-id'))
+      return new Response(null,{status:302,headers:{...head,Location:'/login?next='+encodeURIComponent(u.pathname+u.search)}});
+  }
+  let response=await ieumRequest(req,env);
+  if(env.ownerRefresh && !(response.headers.get('set-cookie')||'').includes('__Host-ieum-owner=')){
+    response=new Response(response.body,response);
+    response.headers.append('Set-Cookie',env.ownerRefresh);
+  }
+  const owner=env.liveOwner||env.retryOwner;
+  if(response.ok && owner) {
+    const work=pumpLive(env,owner,!!env.liveOwner);
+    if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
+    else await work;
+  }
+  return response;
+}
+// 협업실이 한 답이라는 표시. PC 연결 도구가 ChatGPT Sites의 문 앞에서 막힌 답과 구분한다 (daemon/src/gate.rs).
+const marked = (r) => {
+  const out = new Response(r.body, r);
+  out.headers.set('X-Ieum', '1');
+  return out;
+};
+export default {
+  fetch: async (req, bindings, ctx) => marked(await roomFetch(req, bindings, ctx)),
   // Cron (wrangler.toml [triggers]): optional Dots cloud run, only for owners who turned it on.
   async scheduled(event, bindings, ctx) {
     const env=Object.create(bindings || null);

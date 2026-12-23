@@ -12,6 +12,7 @@ pub mod clis;
 pub mod command;
 pub mod config;
 pub mod engine;
+pub mod gate;
 pub mod gui;
 pub mod install;
 pub mod lock;

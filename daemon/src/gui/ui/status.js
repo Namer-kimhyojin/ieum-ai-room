@@ -311,6 +311,9 @@
     for (const li of document.querySelectorAll('#sets > li')) $('details', li).open = open.has(li.dataset.role);
     $('#autostart').checked = settings.autostart;
     $('#origin').value = settings.origin;
+    $('#site-line').classList.toggle('hidden', settings.site_key === null);
+    $('#site-state').textContent = settings.site_key ? '저장됨 · ChatGPT에 있는 협업실에 들어갈 때 씁니다' : '없음 · 넣어야 협업실에 들어갑니다';
+    $('#site-change').textContent = settings.site_key ? '바꾸기' : '넣기';
     $('#version').textContent = 'v' + settings.version;
     $('#config-path').textContent = settings.config_path;
     if (settings.error) said(settings.error, false);
@@ -333,6 +336,10 @@
     said('설치 창에서 새 협업실의 승인을 받으면 주소가 바뀝니다');
     send({ cmd: 'change_origin', origin });
   });
+  $('#site-change').addEventListener('click', () => askSecret({
+    title: '사이트 출입 열쇠', note: 'ChatGPT가 만들어 준 열쇠를 붙여 넣습니다. 맞는지 확인한 뒤 Windows 자격 증명 관리자에만 저장합니다. 만드는 문구는 비서 → 다시 연결 창에 있습니다.',
+    page: 'ChatGPT 열기', onPage: () => send({ cmd: 'open_chatgpt' }), onSave: (key) => send({ cmd: 'site_key', key }),
+  }));
   $('#check-update').addEventListener('click', () => { said('새 버전 확인 중…'); send({ cmd: 'check_update' }); });
   $('#open-config').addEventListener('click', () => send({ cmd: 'open_config' }));
 

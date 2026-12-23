@@ -42,6 +42,8 @@ async function restOverview(db, owner) {
       last_ready: row?.last_ready ?? null,
       // The room shows the one-line installer only when this site really serves the PC tool.
       connect_ready: connectReady(),
+      // ChatGPT Sites: the command that installs from the public guide site instead.
+      connect_guide: connectReady() ? null : connectCommand(oauthIssuer),
     };
   });
 }
@@ -516,12 +518,14 @@ function connectCliSteps(cli) {
   ];
 }
 
-function connectScript(origin, files, update = false, pick = null, version = null) {
+// guide: 설명서 사이트용(connect.txt). 실행 파일을 받을 폴더 주소이며, 협업실 주소는 명령에 적힌 $env:IEUM_ORIGIN에서 읽는다.
+function connectScript(origin, files, update = false, pick = null, version = null, guide = null) {
   const sha = /^[a-f0-9]{64}$/;
   const names = ['ieum-connect.exe', 'ieum-connect-tray.exe'].filter((n) => sha.test(files?.[n] || ''));
-  const valid = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin);
+  const valid = !!guide || /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin);
   const title = update ? '업데이트' : pick ? '설정 · ' + pick.role + ' · ' + pick.cli : '설치';
-  const head = ['# 이음 PC 연결 도구 ' + title, '# 사용법: irm ' + (valid ? origin : '<협업실 주소>') + '/connect.ps1 | iex', ''];
+  const head = ['# 이음 PC 연결 도구 ' + title,
+    '# 사용법: ' + (guide ? 'ChatGPT Sites 협업실 > 협업 운영 > PC 연결·관리의 설치 명령' : 'irm ' + (valid ? origin : '<협업실 주소>') + '/connect.ps1 | iex'), ''];
   if (!valid || !names.includes('ieum-connect.exe'))
     return [...head,
       '& {',
@@ -539,7 +543,17 @@ function connectScript(origin, files, update = false, pick = null, version = nul
     "  $ErrorActionPreference = 'Stop'",
     "  $ProgressPreference = 'SilentlyContinue'",
     '  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12',
-    '  $origin = ' + q(origin),
+    ...(guide
+      ? [
+          "  $origin = ([string]$env:IEUM_ORIGIN).Trim().TrimEnd('/')",
+          "  $update = $env:IEUM_UPDATE -eq '1'",
+          '  $env:IEUM_ORIGIN = $null; $env:IEUM_UPDATE = $null',
+          "  if ($origin -notmatch '^https://[a-zA-Z0-9][a-zA-Z0-9.-]*\\.(chatgpt|chatgpt-team)\\.site$') {",
+          "    Write-Host '협업실 주소가 없습니다 · 협업실 > 협업 운영 > PC 연결·관리에서 설치 명령을 복사해 그대로 붙여 넣으세요' -ForegroundColor Yellow",
+          '    return',
+          '  }',
+        ]
+      : ['  $origin = ' + q(origin)]),
     "  $dir = Join-Path $env:LOCALAPPDATA 'Programs\\ieum-connect'",
     '  $files = @(',
     names.map((n) => '    @{ Name = ' + q(n) + '; Sha256 = ' + q(files[n]) + ' }').join(',\r\n'),
@@ -561,7 +575,7 @@ function connectScript(origin, files, update = false, pick = null, version = nul
     "    $temp = $target + '.download'",
     "    Write-Host ('내려받는 중 · ' + $f.Name)",
     '    try {',
-    "      Invoke-WebRequest -UseBasicParsing -Uri ($origin + '/downloads/' + $f.Name) -OutFile $temp",
+    "      Invoke-WebRequest -UseBasicParsing -Uri (" + (guide ? q(guide) : "$origin + '/downloads/'") + ' + $f.Name) -OutFile $temp',
     '    } catch {',
     '      Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $temp',
     "      Write-Host ('내려받기 실패 · ' + $f.Name + ' · 인터넷 연결을 확인한 뒤 다시 실행하세요.') -ForegroundColor Red",
@@ -621,6 +635,15 @@ function connectScript(origin, files, update = false, pick = null, version = nul
         ]
       : names.includes('ieum-connect-tray.exe')
       ? [
+          ...(guide
+            ? [
+                '  if ($update) {',
+                "    Write-Host '업데이트 완료 · 트레이를 다시 켭니다'",
+                "    Start-Process -FilePath (Join-Path $dir 'ieum-connect-tray.exe')",
+                '    return',
+                '  }',
+              ]
+            : []),
           "  $tray = Join-Path $dir 'ieum-connect-tray.exe'",
           "  if (Test-Path -LiteralPath $tray) { $run = $tray; $runArgs = @('--setup', '--origin', $origin) }",
           "  else { $run = Join-Path $dir 'ieum-connect.exe'; $runArgs = @('setup', '--origin', $origin) }",
@@ -637,6 +660,14 @@ function connectScript(origin, files, update = false, pick = null, version = nul
 // scripts/build.mjs sets connectFiles only for an exe that has the setup wizard.
 const connectServed = () => (authMode === 'sites' || typeof connectFiles === 'undefined' ? null : connectFiles);
 const connectReady = () => !!connectServed()?.['ieum-connect.exe'];
+// ChatGPT Sites 협업실은 공개 설명서 사이트에서 받는다. 주소는 PC 안의 명령에만 있고 설명서 사이트로 보내지 않는다.
+const connectGuide = 'https://namer-kimhyojin.github.io/ieum-ai-room';
+const connectCommand = (origin) =>
+  connectReady()
+    ? 'irm ' + origin + '/connect.ps1 | iex'
+    : authMode === 'sites' && /^https:\/\/[a-z0-9][a-z0-9.-]*\.(chatgpt|chatgpt-team)\.site$/i.test(origin)
+      ? "$env:IEUM_ORIGIN='" + origin + "'; irm '" + connectGuide + "/connect.txt' | iex"
+      : null;
 function connectInstaller(u) {
   const files = connectServed();
   const update = u.searchParams.get('update') === '1';

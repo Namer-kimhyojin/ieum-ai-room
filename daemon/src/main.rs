@@ -467,7 +467,15 @@ fn cmd_setup(
         }
     };
     let start_tray = || start_tray_now(&exe, &config_path_abs, cfg_abs.as_deref());
-    let env = SetupEnv::from_process(&store, &open_url, &autostart, &start_tray);
+    let mut env = SetupEnv::from_process(&store, &open_url, &autostart, &start_tray);
+    let site_key = || {
+        std::io::stdin()
+            .is_terminal()
+            .then(|| rpassword::prompt_password("  사이트 출입 열쇠: ").ok())
+            .flatten()
+            .filter(|k| !k.trim().is_empty())
+    };
+    env.ask_site_key = &site_key;
     let opts = SetupOptions {
         config_path: config_path_abs.clone(),
         origin,
@@ -477,8 +485,8 @@ fn cmd_setup(
         skip_autostart,
         cli: cli.into_iter().collect(),
     };
-    let stdin = std::io::stdin();
-    let mut input = stdin.lock();
+    // 표준 입력을 잡고 있지 않는다 (열쇠를 숨겨서 물을 때 함께 쓰므로)
+    let mut input = std::io::BufReader::with_capacity(1, std::io::stdin());
     let mut out = std::io::stdout();
     let mut io = setup::Io {
         out: &mut out,

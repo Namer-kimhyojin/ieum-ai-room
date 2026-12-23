@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// 화면이 보낼 수 있는 메시지 최대 길이
-pub const MAX_MESSAGE: usize = 2048;
+pub const MAX_MESSAGE: usize = 12_000; // 사이트 출입 열쇠(최대 8000자)가 들어갈 만큼
 
 /// 화면에서 받은 비밀값 (디버그 출력에 값이 나오지 않게)
 #[derive(Clone, PartialEq, Eq, Deserialize)]
@@ -62,6 +62,10 @@ pub enum UiCommand {
     /// 이 PC에 연결된 비서를 모두 끊기
     ForgetAll,
     SetKey { role: String, mcp: bool, key: Secret },
+    /// ChatGPT Sites 협업실의 사이트 출입 열쇠 확인·저장
+    SiteKey { key: Secret },
+    /// 열쇠를 만들러 ChatGPT 열기
+    OpenChatgpt,
     /// 로그온 자동 실행 켜기·끄기
     Autostart { on: bool },
     /// 협업실 주소 바꾸기 → 그 주소로 설치 창
@@ -164,6 +168,8 @@ mod tests {
         );
         let k = parse_command(r#"{"cmd":"gemini_key","key":"SECRETVALUE"}"#).unwrap();
         assert!(!format!("{k:?}").contains("SECRETVALUE"), "키는 디버그 출력에도 나오지 않음");
+        let long = "k".repeat(8000);
+        assert_eq!(parse_command(&format!(r#"{{"cmd":"site_key","key":"{long}"}}"#)).unwrap(), UiCommand::SiteKey { key: Secret(long) });
         assert_eq!(parse_command(r#"{"cmd":"forget_all"}"#).unwrap(), UiCommand::ForgetAll);
         assert_eq!(parse_command(r#"{"cmd":"console"}"#).unwrap(), UiCommand::Console);
         assert_eq!(parse_command(r#"{"cmd":"login","cli":"claude"}"#).unwrap(), UiCommand::Login { cli: "claude".into() });
@@ -186,7 +192,7 @@ mod tests {
             r#"{"cmd":"change_origin","origin":"http://evil.example/x"}"#.to_string(),
             r#"{"cmd":"window","act":"maximize"}"#.to_string(),
             r#"{"cmd":"window"}"#.to_string(),
-            format!(r#"{{"cmd":"choose","roles":["{}"],"cli":{{}}}}"#, "a".repeat(3000)),
+            format!(r#"{{"cmd":"choose","roles":["{}"],"cli":{{}}}}"#, "a".repeat(MAX_MESSAGE)),
         ] {
             assert!(parse_command(&raw).is_err(), "{raw}");
         }

@@ -15,7 +15,7 @@ use crate::state::State;
 use crate::lock::{self, InstanceLock};
 use crate::logger::{Logger, DEFAULT_MAX_BYTES, LOG_FILE};
 use crate::secrets::KeyringStore;
-use crate::{clis::Cli, install, merge, remote, schedule};
+use crate::{clis::Cli, gate, install, merge, remote, schedule};
 use crate::service::Service;
 use crate::state::{StateStore, STATE_FILE};
 use crate::trayinfo::{self, Look, Snapshot};
@@ -510,7 +510,7 @@ fn manage_cmd(win: isize, cmd: UiCommand) {
     // 설정·키가 바뀌면 작업자를 다시 시작하므로, 에이전트가 일하는 중에는 바꾸지 않는다
     let changes = matches!(
         cmd,
-        UiCommand::SaveRole { .. } | UiCommand::Forget { .. } | UiCommand::ForgetAll | UiCommand::SetKey { .. } | UiCommand::Upgrade { .. } | UiCommand::Install { .. }
+        UiCommand::SaveRole { .. } | UiCommand::Forget { .. } | UiCommand::ForgetAll | UiCommand::SetKey { .. } | UiCommand::SiteKey { .. } | UiCommand::Upgrade { .. } | UiCommand::Install { .. }
     );
     if working && changes {
         return say(false, "에이전트가 작업을 처리하는 중입니다 · 끝난 뒤 다시 누르세요");
@@ -542,6 +542,12 @@ fn manage_cmd(win: isize, cmd: UiCommand) {
                 Some(o) => remote::push_disconnect(o, key, r, &device),
                 None => Ok(false),
             });
+            // 모두 끊으면 사이트 출입 열쇠도 이 PC에서 지운다 (협업실에 알린 뒤)
+            if let (None, Some(o)) = (role, origin.as_deref().filter(|o| gate::gated(o))) {
+                if let Err(e) = gate::clear(&gate::KeyringSlots, o) {
+                    say(false, &e);
+                }
+            }
             config::signal_reload(&path);
             let text = r.as_ref().unwrap_or_else(|e| e);
             if let Some(l) = logger {
@@ -618,6 +624,19 @@ fn manage_cmd(win: isize, cmd: UiCommand) {
             if let Ok(r) = Role::parse(&role) {
                 finish(manage::save_key(&KeyringStore, r, mcp, &key.0));
             }
+        }
+        UiCommand::OpenChatgpt => open_url("https://chatgpt.com/"),
+        UiCommand::SiteKey { key } => {
+            let Some(origin) = cfg.map(|c| c.origin.clone()).filter(|o| gate::gated(o)) else { return };
+            say(true, "사이트 출입 열쇠 확인 중…");
+            std::thread::spawn(move || {
+                let r = gate::save_checked(&gate::KeyringSlots, &origin, &key.0);
+                if r.is_ok() {
+                    config::signal_reload(&path);
+                }
+                say(r.is_ok(), r.as_ref().map(|_| "사이트 출입 열쇠를 저장했습니다").unwrap_or_else(|e| e));
+                settings();
+            });
         }
         UiCommand::CheckRole { role } => {
             let (Ok(r), Some(cfg)) = (Role::parse(&role), cfg) else { return };

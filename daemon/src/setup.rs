@@ -5,6 +5,7 @@
 
 use crate::api::{Client, Endpoint, PollError};
 use crate::clis::{self, cli_of_command, default_cli, first_cli, Cli, Detected};
+use crate::gate;
 use crate::config::{self, Role, DEFAULT_ORIGIN};
 use crate::install::{self, Ask, InstallHooks, InstallResult};
 use crate::mcpreg::{self, Entry};
@@ -75,6 +76,10 @@ pub struct SetupEnv<'a> {
     pub pair_wait: Option<Duration>,
     /// CLI 설치·로그인 (시험에서는 가짜 npm/winget·로그인 창)
     pub install: InstallHooks<'a>,
+    /// 사이트 출입 열쇠(ChatGPT Sites)를 화면에 보이지 않게 묻기. None이면 물을 수 없음(창·자동 실행)
+    pub ask_site_key: &'a dyn Fn() -> Option<String>,
+    /// 사이트 출입 열쇠를 저장할 곳
+    pub site_slots: &'a dyn gate::Slots,
     /// 진행 신호 받기 (콘솔은 무시)
     pub events: &'a dyn Fn(SetupEvent),
     /// 참이면 다음 단계 전·승인 대기 중에 멈춤 (창을 닫았을 때)
@@ -101,6 +106,8 @@ impl<'a> SetupEnv<'a> {
             start_tray,
             pair_wait: None,
             install: InstallHooks::from_process(),
+            ask_site_key: &no_site_key,
+            site_slots: &gate::KeyringSlots,
             events: &no_events,
             cancelled: &not_cancelled,
         }
@@ -296,6 +303,37 @@ fn begin(io: &mut Io, env: &SetupEnv, n: u8, title: &str) -> Result<(), String> 
     Ok(())
 }
 
+fn no_site_key() -> Option<String> {
+    None
+}
+
+/// ChatGPT Sites 협업실: 문을 지날 열쇠가 있는지 확인하고, 없으면 물어서 저장한다
+fn site_gate(env: &SetupEnv, io: &mut Io, origin: &str) -> Result<(), String> {
+    let Err(mut why) = gate::check(origin) else {
+        say!(io, "  사이트 출입 열쇠 확인됨");
+        return Ok(());
+    };
+    for _ in 0..3 {
+        if !why.starts_with(gate::BLOCKED_PREFIX) {
+            return Err(why);
+        }
+        say!(io, "  이 협업실은 ChatGPT Sites에 있어 사이트 출입 열쇠가 필요합니다");
+        say!(io, "  1) ChatGPT에 아래 문구를 붙여 넣어 열쇠를 받으세요");
+        say!(io, "     {}", gate::ask_phrase(origin));
+        say!(io, "  2) 받은 열쇠를 여기에 붙여 넣으세요 (화면에 표시되지 않음, Windows 자격 증명 관리자에만 저장)");
+        let Some(key) = (env.ask_site_key)() else { return Err(why) };
+        match gate::save_checked(env.site_slots, origin, &key) {
+            Ok(()) => {
+                say!(io, "  사이트 출입 열쇠를 저장했습니다");
+                return Ok(());
+            }
+            Err(e) => say!(io, "  {e}"),
+        }
+        why = gate::BLOCKED_MSG.into();
+    }
+    Err(why)
+}
+
 fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupReport, String> {
     let mut report = SetupReport::default();
     let cfg_path = &opts.config_path;
@@ -336,6 +374,9 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
     };
     say!(io, "  → {origin}");
     report.origin = origin.clone();
+    if gate::gated(&origin) {
+        site_gate(env, io, &origin)?;
+    }
 
     // ② CLI 확인
     begin(io, env, 2, "AI 에이전트 CLI 확인 (claude · codex · agy · gemini · grok · muse)")?;
@@ -675,9 +716,8 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
                 },
                 Err(e) => {
                     let w = format!(
-                        "{role}: Gemini 설정을 자동 수정하지 못했습니다({e}). settings.json의 mcpServers에 직접 추가: \"{name}\": {{\"url\": \"{}\", \"type\": \"http\", \"headers\": {{\"Authorization\": \"{}\"}}}}",
-                        mcpreg::bridge_url(&origin),
-                        mcpreg::auth_header_ref(*role)
+                        "{role}: Gemini 설정을 자동 수정하지 못했습니다({e}). settings.json의 mcpServers에 직접 추가: \"{name}\": {}",
+                        mcpreg::gemini_server(*role, &origin)
                     );
                     say!(io, "  {w}");
                     report.warnings.push(w);

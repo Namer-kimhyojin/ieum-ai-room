@@ -108,13 +108,37 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
   let base=(current.current_live_url||current.expected_url||site.expected_url||'').replace(/\/$/,'');
   const checkBase=()=>need(base.startsWith('https://'+site.slug+'.')&&/^https:\/\/[a-z0-9.-]+\.chatgpt(?:-team)?\.site$/.test(base),'Wait for the generated HTTPS Site address');
   if(base)checkBase();
+  // ChatGPT의 자체 연결(플러그인). 설치 화면까지만 띄우고 Install·Connect는 사용자가 누른다.
+  // 연결 문제로 끝난 설치를 실패로 만들지 않는다. 결과는 connection으로 알린다.
+  const find=re=>tools[Object.keys(tools).find(k=>re.test(k)&&typeof tools[k]==='function')];
+  const connect=async plugin=>{
+    const board=find(/(^|_)ieum_board$/);
+    if(board){
+      try{if(unwrap(await board({}))?.room===base+'/room')return 'verified'}catch{/* 다른 협업실이거나 아직 연결 전 */}
+    }
+    if(!plugin)return 'pending';
+    const suggest=find(/(^|_)suggest_plugins$/);
+    if(!suggest)return 'manual';
+    try{
+      const r=await suggest({plugin_ids:[plugin]});
+      if(r?.isError)return 'manual';
+      return /already installed/i.test(JSON.stringify(r)??'')?'installed':'offered';
+    }catch{return 'manual'}
+  };
   const finish=async(mode,deploy)=>{
-    const live=await get(true);
+    let live=await get(true);
     verify(live);
+    // 게시 직후에는 플러그인이 조금 늦게 생긴다.
+    for(let i=0;i<8&&!(live.mcp_connection?.mcp_url&&live.mcp_connection.plugin_id);i++){
+      progress({stage:'waiting_plugin',project_id});
+      await wait(3000);
+      live=await get(true);
+      verify(live);
+    }
     const url=(deploy?.url||live.current_live_url||'').replace(/\/$/,'');
     need(url===base,'Published origin does not match the registered installation');
     const mcp=live.mcp_connection;
-    need(mcp?.mcp_url===base+'/mcp','Confirm the private MCP endpoint on this Site. No new Site created.');
+    need(!mcp?.mcp_url||mcp.mcp_url===base+'/mcp','Confirm the private MCP endpoint on this Site. No new Site created.');
     let schema=false;
     if(method('read_database_overview')){
       try{
@@ -129,7 +153,9 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
         schema=db.selected_binding_name==='DB'&&expected.every(t=>db.tables.includes(t));
       }catch{/* Some accounts restrict database inspection. Report this separately. */}
     }
-    return {mode,project_id,url,room:url+'/room',guide:url+'/guide',agents:url+'/room#agents',
+    const connection=await connect(mcp?.plugin_id);
+    progress({stage:'connect_'+connection,project_id});
+    return {mode,project_id,connection,url,room:url+'/room',guide:url+'/guide',agents:url+'/room#agents',
       skill:url+'/skill.zip',mcp:mcp?.mcp_url||null,plugin_id:mcp?.plugin_id||null,schema_verified:schema,
       deployment_id:deploy?.id||null,version:live.latest_version_number,
       ...(info?{from:info.from,to:info.to,migrations:info.migrations}:{})};

@@ -500,8 +500,9 @@ const automationCenter = (() => {
         note: `v${cliNode[cli]} 이상이면 다음으로 · 없으면 winget install -e --id OpenJS.NodeJS.LTS` },
       { id: 'install', title: '① CLI 설치', cmd: 'npm install -g ' + cliPackage[cli], note: '설치 후 새 PowerShell 창에서 계속' },
       { id: 'login', title: '② 로그인', cmd: login[0], note: login[1] },
-      { id: 'mcp', title: '③ MCP 등록', cmd: mcp,
-        note: cli === 'gemini' ? '~/.gemini/settings.json 의 "mcpServers"에 추가 (gemini mcp add는 키를 파일에 풀어 씀)'
+      { id: 'mcp', title: '③ MCP 등록', cmd: connectGuide() ? `ieum-connect setup --roles ${k} --cli ${k}=${cli}` : mcp,
+        note: connectGuide() ? 'ChatGPT Sites 협업실은 출입 열쇠가 필요해 PC 연결 도구가 대신 등록하고 이어 줍니다'
+          : cli === 'gemini' ? '~/.gemini/settings.json 의 "mcpServers"에 추가 (gemini mcp add는 키를 파일에 풀어 씀)'
           : '키 값은 붙여 넣지 않음 · ieum-connect가 실행할 때 ' + env + '로 넣음 · 마법사가 이미 등록했으면 생략' },
       { id: 'check', title: '④ 시험', cmd: `ieum-connect check ${k}`, note: `${cli} mcp list 에 ${cli === 'codex' ? 'ieum_' : 'ieum-'}${k}가 보이면 등록 완료` },
     ];
@@ -576,9 +577,18 @@ const automationCenter = (() => {
       ${why ? `<small class="ops-pc-why">${h(why)}</small>` : ''}
       ${connectorManual(k)}</li>`;
   }
+  // ChatGPT Sites는 실행 파일을 배포할 수 없어 공개 설명서 사이트에서 받는 명령을 서버가 준다.
+  const connectGuide = () => (Array.isArray(snapshot?.rest) && snapshot.rest.find((r) => typeof r?.connect_guide === 'string')?.connect_guide) || '';
   // Set by the server only when this site serves a wizard-capable ieum-connect.exe (not on ChatGPT Sites).
   const connectReady = () => Array.isArray(snapshot?.rest) && snapshot.rest.some((r) => r?.connect_ready === true);
   function pcInstall() {
+    if (!connectReady() && connectGuide())
+      return `<li><b>① 설치</b> · 시작 메뉴에서 PowerShell을 열고 붙여 넣은 뒤 Enter
+          <div class="ac-command" id="ops-pc-install">${h(connectGuide())}</div>
+          <div class="ac-line">${action('명령 복사', 'clip', 'copy', 'light', 'data-target="ops-pc-install"')}</div>
+          <p class="ops-pc-key"><b>처음 한 번, 사이트 출입 열쇠를 넣습니다</b><br>
+            이 협업실은 ChatGPT에 있어서 PC 프로그램은 열쇠가 있어야 들어옵니다. 설치 창에 나오는 문구를 ChatGPT에 붙여 넣고, 받은 열쇠를 설치 창에 넣으세요.</p>
+          <small>열쇠는 PC의 설치 창에만 넣고, 협업실 화면이나 채팅에는 열쇠를 다시 적지 마세요 · 다른 PC에도 같은 열쇠를 씁니다(새로 만들면 앞 열쇠는 못 씀) · Windows 보호 화면이 나오면 ‘추가 정보 → 실행’</small></li>`;
     if (!connectReady())
       return `<li><b>① 설치</b> · 이 협업실은 PC 연결 도구를 배포하지 않습니다
           <small>Cloudflare 설치본에서 관리자가 배포할 때만 제공 · 지금은 앱이나 서버 방식을 쓰세요</small></li>`;
@@ -1335,12 +1345,22 @@ const automationCenter = (() => {
       `<div class="prose" id="chatgpt-site-${key}" hidden>${h(value)}</div>`;
     const step = (item, more = '') => `<li><b>${h(item.title)}</b> ${h(item.do)}${item.example ? `<br><small>${h(item.example)}</small>` : ''}${more ? `<div class="actions">${more}</div>` : ''}</li>`;
     return `<div class="chatgpt-box"><p>${h(g.intro)}</p><ol class="chatgpt-steps">
-      ${step(g.plugin)}
+      ${step(g.plugin, copy('확인 문구 복사', 'plugin-say', g.plugin.say) + copy('연결 부탁 문구 복사', 'plugin-ask', g.plugin.ask))}
       ${step(g.chat, g.chat.examples.map((x, i) => copy('“' + x + '” 복사', 'say-' + i, x)).join(''))}
       ${step(g.schedule, copy('예약 부탁 문구 복사', 'schedule-ask', g.schedule.ask) + copy('직접 만들 때 넣을 문구 복사', 'schedule', g.schedule.text))}
       ${step(g.events, copy('키 만드는 명령 복사', 'key', g.events.command) + (PROMPTS.dots?.events ? copy('이벤트 설정 문구 복사', 'events', PROMPTS.dots.events) : ''))}
       ${step(g.screen, copy('“' + g.screen.say + '” 복사', 'screen', g.screen.say))}
       </ol><p><b>안 되는 것</b></p><ul>${g.limits.map((x) => `<li>${h(x)}</li>`).join('')}</ul></div>`;
+  }
+  // ChatGPT가 이음 플러그인으로 닷츠의 일을 한 번이라도 확인한 시각. 없으면 연결을 확인하지 못한 것이다.
+  function chatgptSeen() {
+    const seen = (panel('dots')?.activity?.history || []).filter((x) => !x.via || x.via === 'account');
+    return Math.max(0, ...seen.map((x) => x.at || 0));
+  }
+  function chatgptWay(way) {
+    const at = chatgptSeen();
+    return way('chatgpt', GUIDE.chatgptSite.title, '대화 안 현황판 · 파일 바로 올리기 · 사이트 예약 · 알림',
+      at ? '연결됨 · ' + stamp(at) : '연결 확인 필요', at ? 'ac-good' : 'ac-bad', chatgptPanel(), wayOpen('ops-way-chatgpt', !at));
   }
   function waysPanel() {
     const way = (id, title, meta, badge, tone, body, open) =>
@@ -1357,7 +1377,7 @@ const automationCenter = (() => {
         <div><dt>PC</dt><dd><b>내 PC의 연결 도구가 실행</b><span>여섯 비서 모두 됩니다. PC가 켜져 있어야 합니다.</span></dd></div>
       </dl>
       ${autorunPanel()}
-      ${typeof personalSite !== 'undefined' && personalSite ? way('chatgpt', GUIDE.chatgptSite.title, '대화 안 현황판 · 파일 바로 올리기 · 사이트 예약 · 알림', 'PC 불필요', '', chatgptPanel(), wayOpen('ops-way-chatgpt', false)) : ''}
+      ${typeof personalSite !== 'undefined' && personalSite ? chatgptWay(way) : ''}
       ${way('app', '앱 예약 설정', '비서마다 앱에서 할 일과 지금 상태', 'PC 불필요', '', appWays(), wayOpen('ops-way-app', false))}
       ${way('pc', 'PC 연결·관리', '설치 · 코드 입력 · 연결된 PC', on ? on + '명 맡는 중' : 'PC 필요', '', pcPanel(), pcOpen)}
     </section>`;

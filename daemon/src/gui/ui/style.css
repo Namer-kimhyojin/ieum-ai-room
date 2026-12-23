@@ -324,3 +324,12 @@ h2.group small { font-weight: 400; margin-left: 4px; }
 button.add { border-style: dashed; color: var(--muted); }
 button.add:hover { color: var(--primary); border-color: var(--primary); }
 .cut-all { margin-top: 18px; }
+
+/* 사이트 출입 열쇠 (ChatGPT Sites 협업실, 설치 창) */
+.site { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 0 0 16px; }
+.site h2 { margin: 0 0 4px; }
+.site .how { color: var(--text); }
+.site .how li + li { margin-top: 12px; }
+.site .side { margin-top: 8px; }
+.site .how { margin-bottom: 12px; }
+.site textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; font: inherit; resize: none; border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: var(--bg); color: var(--text); }

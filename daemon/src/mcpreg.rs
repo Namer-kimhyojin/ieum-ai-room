@@ -7,6 +7,10 @@
 //!   (Claude Code는 헤더의 ${VAR}를 연결 시점에 풀고, 설정 파일에는 참조 그대로 둔다)
 //! - gemini: ~/.gemini/settings.json의 mcpServers에 직접 병합
 //!   (`gemini mcp add`는 저장할 때 기존 항목의 ${VAR}를 실제 값으로 풀어 써서 키가 파일에 남을 수 있으므로 쓰지 않음)
+//!
+//! ChatGPT Sites 협업실은 문 앞에서 사이트 출입 열쇠를 확인하므로 AI 도구가 직접 접속할 수 없다.
+//! 그때는 모든 도구에 중계(`ieum-connect mcp-stdio <역할> --origin <주소>`)를 등록하고,
+//! 열쇠는 중계가 OS 자격 증명 저장소에서 읽어 붙인다(에이전트에는 넘기지 않음).
 
 use crate::clis::Cli;
 use crate::config::Role;
@@ -64,6 +68,59 @@ impl Entry {
     }
 }
 
+/// 중계로 등록해야 하는 협업실인가 (ChatGPT Sites)
+pub fn relayed(origin: &str) -> bool {
+    crate::gate::sites(origin)
+}
+
+fn relay_exe() -> String {
+    crate::mcpstdio::proxy_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "ieum-connect".into())
+}
+
+/// 중계 인자: mcp-stdio <역할> --origin <주소>
+pub fn relay_args(role: Role, origin: &str) -> Vec<String> {
+    ["mcp-stdio", role.as_str(), "--origin", origin.trim_end_matches('/')].map(String::from).to_vec()
+}
+
+/// 환경 변수 참조 (값 아님)
+fn env_ref(role: Role) -> String {
+    format!("${{{}}}", mcp_env_var(role))
+}
+
+/// 중계 서버 항목: 실행 파일·인자·환경 변수 참조
+pub fn relay_server(role: Role, origin: &str) -> Value {
+    json!({ "command": relay_exe(), "args": relay_args(role, origin), "env": { mcp_env_var(role): env_ref(role) } })
+}
+
+/// 중계로 써야 하는 협업실의 기존 항목 분류. None이면 주소로 분류한다.
+/// `env_in_entry`: 키 참조가 항목 안에 있어야 하는 도구인가 (Codex는 실행할 때 이름만 넘긴다)
+fn by_relay(s: &Value, role: Role, origin: &str, env_in_entry: bool) -> Option<Entry> {
+    if !relayed(origin) {
+        return None;
+    }
+    let url = s.get("httpUrl").or_else(|| s.get("url")).and_then(Value::as_str);
+    if url.is_some_and(|u| same_url(u, &bridge_url(origin))) {
+        return Some(Entry::Broken("ChatGPT Sites에는 직접 접속할 수 없음".into()));
+    }
+    let args: Vec<&str> = s.get("args")?.as_array()?.iter().filter_map(Value::as_str).collect();
+    let ["mcp-stdio", r, "--origin", o] = args[..] else { return None };
+    if !same_url(o, origin) {
+        return Some(Entry::Conflict(o.chars().take(120).collect()));
+    }
+    let exe = s.get("command").and_then(Value::as_str).unwrap_or("");
+    if r != role.as_str() || (exe != relay_exe() && !Path::new(exe).is_file()) {
+        return Some(Entry::Broken("연결 도구 위치나 비서가 다름".into()));
+    }
+    if !env_in_entry {
+        return Some(Entry::EnvRef);
+    }
+    Some(match s.get("env").and_then(|e| e.get(mcp_env_var(role))).and_then(Value::as_str).map(str::trim) {
+        Some(v) if v == env_ref(role) => Entry::EnvRef,
+        Some(v) if !v.is_empty() => Entry::Literal,
+        _ => Entry::Broken("키 환경 변수가 지정되지 않음".into()),
+    })
+}
+
 fn same_url(a: &str, b: &str) -> bool {
     a.trim().trim_end_matches('/').eq_ignore_ascii_case(b.trim().trim_end_matches('/'))
 }
@@ -106,6 +163,9 @@ pub fn classify_codex(list_json: &str, role: Role, origin: &str) -> Entry {
         return Entry::Missing;
     };
     let t = item.get("transport").cloned().unwrap_or(Value::Null);
+    if let Some(e) = by_relay(&t, role, origin, false) {
+        return e;
+    }
     if let Some(e) = by_url(t.get("url").and_then(Value::as_str).or(Some("")), origin) {
         return e;
     }
@@ -162,6 +222,9 @@ pub fn classify_claude(claude_json: &Value, role: Role, origin: &str) -> Entry {
     let Some(s) = claude_json.get("mcpServers").and_then(|m| m.get(&name)) else {
         return Entry::Missing;
     };
+    if let Some(e) = by_relay(s, role, origin, true) {
+        return e;
+    }
     if let Some(e) = by_url(s.get("url").and_then(Value::as_str).or(Some("")), origin) {
         return e;
     }
@@ -174,6 +237,9 @@ pub fn classify_gemini(settings: &Value, role: Role, origin: &str) -> Entry {
     let Some(s) = settings.get("mcpServers").and_then(|m| m.get(&name)) else {
         return Entry::Missing;
     };
+    if let Some(e) = by_relay(s, role, origin, true) {
+        return e;
+    }
     let url = s
         .get("httpUrl")
         .or_else(|| s.get("url"))
@@ -187,6 +253,11 @@ pub fn classify_gemini(settings: &Value, role: Role, origin: &str) -> Entry {
 
 /// codex mcp add 인자 (키 값 없음, 환경 변수 이름만)
 pub fn codex_add_args(role: Role, origin: &str) -> Vec<String> {
+    if relayed(origin) {
+        let mut a: Vec<String> = vec!["mcp".into(), "add".into(), Cli::Codex.mcp_server_name(role), "--".into(), relay_exe()];
+        a.extend(relay_args(role, origin));
+        return a;
+    }
     vec![
         "mcp".into(),
         "add".into(),
@@ -200,6 +271,18 @@ pub fn codex_add_args(role: Role, origin: &str) -> Vec<String> {
 
 /// claude mcp add 인자 (키 값 없음, ${IEUM_<역할>_MCP_KEY} 참조만)
 pub fn claude_add_args(role: Role, origin: &str) -> Vec<String> {
+    if relayed(origin) {
+        let mut a: Vec<String> = ["mcp", "add", "--scope", "user"].map(String::from).to_vec();
+        a.extend([
+            Cli::Claude.mcp_server_name(role),
+            "--env".into(),
+            format!("{}={}", mcp_env_var(role), env_ref(role)),
+            "--".into(),
+            relay_exe(),
+        ]);
+        a.extend(relay_args(role, origin));
+        return a;
+    }
     vec![
         "mcp".into(),
         "add".into(),
@@ -267,7 +350,7 @@ pub fn grok_upsert(text: &str, role: Role, origin: &str) -> Result<Option<String
         None => Entry::Missing,
         Some(s) => {
             let s = serde_json::to_value(s).map_err(|e| bad(e.to_string()))?;
-            match by_url(s.get("url").and_then(Value::as_str).or(Some("")), origin) {
+            match by_relay(&s, role, origin, true).or_else(|| by_url(s.get("url").and_then(Value::as_str).or(Some("")), origin)) {
                 Some(e) => e,
                 None if s.get("bearer_token_env_var").and_then(Value::as_str) == Some(mcp_env_var(role).as_str()) => Entry::EnvRef,
                 None => by_auth_header(auth_of(s.get("headers")).as_deref(), role),
@@ -287,11 +370,19 @@ pub fn grok_upsert(text: &str, role: Role, origin: &str) -> Result<Option<String
         })
         .as_table_like_mut()
         .ok_or_else(|| bad("mcp_servers가 표가 아닙니다".into()))?;
-    let mut headers = toml_edit::InlineTable::new();
-    headers.insert("Authorization", auth_header_ref(role).into());
     let mut t = toml_edit::Table::new();
-    t.insert("url", toml_edit::value(bridge_url(origin)));
-    t.insert("headers", toml_edit::value(headers));
+    if relayed(origin) {
+        let mut env = toml_edit::InlineTable::new();
+        env.insert(mcp_env_var(role), env_ref(role).into());
+        t.insert("command", toml_edit::value(relay_exe()));
+        t.insert("args", toml_edit::value(relay_args(role, origin).into_iter().collect::<toml_edit::Array>()));
+        t.insert("env", toml_edit::value(env));
+    } else {
+        let mut headers = toml_edit::InlineTable::new();
+        headers.insert("Authorization", auth_header_ref(role).into());
+        t.insert("url", toml_edit::value(bridge_url(origin)));
+        t.insert("headers", toml_edit::value(headers));
+    }
     servers.insert(&name, toml_edit::Item::Table(t));
     Ok(Some(doc.to_string()))
 }
@@ -302,7 +393,8 @@ pub fn muse_upsert(settings: &mut Value, role: Role, origin: &str) -> Result<boo
     let name = Cli::Muse.mcp_server_name(role);
     let entry = match settings.get("mcp_servers").and_then(|m| m.get(&name)) {
         None => Entry::Missing,
-        Some(s) => by_url(s.get("url").and_then(Value::as_str).or(Some("")), origin)
+        Some(s) => by_relay(s, role, origin, true)
+            .or_else(|| by_url(s.get("url").and_then(Value::as_str).or(Some("")), origin))
             .unwrap_or_else(|| by_auth_header(auth_of(s.get("headers")).as_deref(), role)),
     };
     if !needs_write(entry, &format!("muse {name}"))? {
@@ -316,14 +408,29 @@ pub fn muse_upsert(settings: &mut Value, role: Role, origin: &str) -> Result<boo
         .ok_or("Muse 설정의 mcp_servers가 객체가 아닙니다")?
         .insert(
             name,
-            json!({
-                "transport": "streamable_http",
-                "url": bridge_url(origin),
-                "headers": { "Authorization": auth_header_ref(role) },
-                "mode": "optional",
-            }),
+            if relayed(origin) {
+                let mut s = relay_server(role, origin);
+                s["transport"] = json!("stdio");
+                s["mode"] = json!("optional");
+                s
+            } else {
+                json!({
+                    "transport": "streamable_http",
+                    "url": bridge_url(origin),
+                    "headers": { "Authorization": auth_header_ref(role) },
+                    "mode": "optional",
+                })
+            },
         );
     Ok(true)
+}
+
+/// Gemini 설정에 넣을 서버 항목
+pub fn gemini_server(role: Role, origin: &str) -> Value {
+    if relayed(origin) {
+        return relay_server(role, origin);
+    }
+    json!({ "url": bridge_url(origin), "type": "http", "headers": { "Authorization": auth_header_ref(role) } })
 }
 
 /// Gemini 설정에 ieum-<역할> 항목을 넣거나(없을 때) 인증을 고친다(깨졌을 때).
@@ -342,6 +449,10 @@ pub fn gemini_upsert(settings: &mut Value, role: Role, origin: &str) -> Result<b
         .as_object_mut()
         .ok_or("Gemini 설정의 mcpServers가 객체가 아닙니다")?;
     let name = Cli::Gemini.mcp_server_name(role);
+    if relayed(origin) {
+        servers.insert(name, relay_server(role, origin));
+        return Ok(true);
+    }
     match servers.get_mut(&name).and_then(Value::as_object_mut) {
         Some(existing) => {
             // 깨진 인증만 고치고 나머지(설명·제한 시간 등)는 유지
@@ -354,14 +465,7 @@ pub fn gemini_upsert(settings: &mut Value, role: Role, origin: &str) -> Result<b
             headers.insert("Authorization".into(), Value::String(auth_header_ref(role)));
         }
         None => {
-            servers.insert(
-                name,
-                json!({
-                    "url": bridge_url(origin),
-                    "type": "http",
-                    "headers": { "Authorization": auth_header_ref(role) },
-                }),
-            );
+            servers.insert(name, gemini_server(role, origin));
         }
     }
     Ok(true)
@@ -438,6 +542,15 @@ pub fn scrub_gemini_value(v: &mut Value, injected: &[(Role, &str)]) -> usize {
     };
     for role in Role::ALL {
         let name = Cli::Gemini.mcp_server_name(role);
+        // 중계 항목: env에 풀려 저장된 키를 참조로 되돌린다
+        let var = mcp_env_var(role);
+        if let Some(v) = servers.get_mut(&name).and_then(|s| s.get_mut("env")).and_then(|e| e.get_mut(&var)) {
+            let cur = v.as_str().unwrap_or("").trim();
+            if cur.is_empty() || injected.iter().any(|(r, k)| *r == role && !k.is_empty() && cur == *k) {
+                *v = Value::String(env_ref(role));
+                n += 1;
+            }
+        }
         let Some(headers) = servers
             .get_mut(&name)
             .and_then(|s| s.get_mut("headers"))

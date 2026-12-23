@@ -2,7 +2,7 @@
 
 **AI 여섯이 나눠 하고, 보고는 한 장으로.** 피클에게 업무를 한 번 맡기면 Claude, ChatGPT 같은 AI가 나눠서 하고 피클이 모아 보고합니다.
 
-**[그림으로 보는 설명서](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.29.0** · [설치 스킬 받기](downloads/ieum-install.zip)
+**[그림으로 보는 설명서](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.30.0** · [설치 스킬 받기](downloads/ieum-install.zip)
 
 ```mermaid
 flowchart LR
@@ -56,11 +56,11 @@ ChatGPT 사용자는 같은 스킬로 [ChatGPT에 설치](https://namer-kimhyoji
 - 여섯을 모두 연결하지 않아도 됩니다. PC를 켜 두지 않아도 됩니다
 - 업무와 파일은 내 계정에 저장됩니다. 업무를 맡은 AI 앱은 그 내용을 읽으니 개인정보는 넣지 마세요
 
-## 1.29.0에서 바뀐 점
+## 1.30.0에서 바뀐 점
 
-- **원드라이브(개인 계정)**: 원드라이브의 ‘앱 › 이음’ 폴더와 업무 파일을 주고받습니다. 예: 폴더에 `견적서.xlsx` 넣기 → 업무 자료실 → 원드라이브 → 가져오기
-- **파일 보관함 탭**: 협업 운영에서 구글 드라이브와 원드라이브를 한곳에서 연결하고 끊습니다
-- **처음 설치할 때 바로 연결**: 새 협업실 첫 화면이 드라이브 연결을 안내합니다. Cloudflare에 새로 설치하면 암호화 열쇠도 저절로 등록됩니다
-- 원드라이브는 실제 마이크로소프트 계정으로 아직 시험하지 않았습니다
+- **PC 연결 도구 0.11.0**: ChatGPT Sites 협업실에서도 쓸 수 있습니다. Cloudflare 협업실은 쓰는 방법이 그대로입니다
+- **PC 연결 도구 설치**(ChatGPT Sites 설치): 협업 운영 → PC 연결·관리의 명령으로 설치하고, 처음 한 번 사이트 출입 열쇠를 넣습니다
+- **ChatGPT 연결까지 이어서**(ChatGPT Sites 설치): 설치가 끝나면 이음 플러그인 설치 화면을 띄웁니다. Install → Connect만 누르면 됩니다
+- 실제 ChatGPT Sites 계정으로는 아직 시험하지 않았습니다(ChatGPT Sites 설치)
 
 이전 버전 기록은 [CHANGELOG.md](CHANGELOG.md)에 있습니다.

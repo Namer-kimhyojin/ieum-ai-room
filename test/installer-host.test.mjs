@@ -349,9 +349,87 @@ test('resuming a pending second version waits for the complete workspace and ver
   assert.equal(h.argsFor('save_version_and_deploy_private').length, 2);
 });
 
+// --- 게시한 뒤 ChatGPT 자체 연결 -------------------------------------------
+const boardTool = 'mcp__codex_apps__ieum__ieum_board', suggestTool = 'plugin_management__suggest_plugins';
+const offering = (h, reply = { status: 'shown' }) => {
+  h.suggested = [];
+  h.tools[suggestTool] = async (args) => { h.suggested.push(args); return { structuredContent: reply }; };
+  return h;
+};
+
+test('게시가 끝나면 이 사이트의 플러그인 설치 화면을 한 번 띄운다', async () => {
+  const h = offering(host());
+  const r = await h.run();
+  assert.equal(r.mode, 'installed');
+  assert.equal(r.plugin_id, 'fixture-plugin');
+  assert.equal(r.connection, 'offered');
+  assert.deepEqual(h.suggested, [{ plugin_ids: ['fixture-plugin'] }]);
+  assert.ok(h.progress.some((e) => e.stage === 'connect_offered'));
+});
+
+test('플러그인이 늦게 생겨도 기다렸다가 연결한다', async () => {
+  const h = offering(host()), get = h.api.get_site;
+  let left = 3;
+  h.api.get_site = (args) => {
+    const s = get(args);
+    if (args.include_mcp_connection && left-- > 0) delete s.mcp_connection;
+    return s;
+  };
+  const r = await h.run();
+  assert.equal(r.connection, 'offered');
+  assert.equal(r.mcp, origin + '/mcp');
+});
+
+test('끝내 플러그인이 생기지 않으면 설치는 성공으로 두고 연결만 남았다고 알린다', async () => {
+  const h = offering(host()), get = h.api.get_site;
+  h.api.get_site = (args) => { const s = get(args); delete s.mcp_connection; return s; };
+  const r = await h.run();
+  assert.equal(r.mode, 'installed');
+  assert.equal(r.connection, 'pending');
+  assert.equal(r.mcp, null);
+  assert.deepEqual(h.suggested, []);
+});
+
+test('다른 주소의 MCP가 붙은 사이트는 연결하지 않고 멈춘다', async () => {
+  const h = offering(host()), get = h.api.get_site;
+  h.api.get_site = (args) => { const s = get(args); if (s.mcp_connection) s.mcp_connection = { mcp_url: 'https://other.example/mcp', plugin_id: 'x' }; return s; };
+  await assert.rejects(h.run(), /MCP endpoint/);
+  assert.deepEqual(h.suggested, []);
+});
+
+test('이미 연결돼 있으면 이 협업실의 답인지 확인하고 설치 화면을 띄우지 않는다', async () => {
+  const h = offering(host());
+  h.tools[boardTool] = async (args) => { assert.deepEqual(args, {}); return { structuredContent: { room: origin + '/room' } }; };
+  assert.equal((await h.run()).connection, 'verified');
+  assert.deepEqual(h.suggested, []);
+  // 다른 협업실의 이음이 연결돼 있으면 이 사이트의 플러그인을 따로 띄운다.
+  h.tools[boardTool] = async () => ({ structuredContent: { room: 'https://other.example/room' } });
+  assert.equal((await h.run()).connection, 'offered');
+  assert.equal(h.suggested.length, 1);
+});
+
+test('이미 설치됨·도구 없음·도구 오류를 구분하고, 연결 문제로 설치를 실패시키지 않는다', async () => {
+  const installed = offering(host());
+  installed.tools[suggestTool] = async () => ({ content: [{ type: 'text', text: 'Already installed' }] });
+  assert.equal((await installed.run()).connection, 'installed');
+  assert.equal((await host().run()).connection, 'manual');
+  const broken = host();
+  broken.tools[suggestTool] = async () => { throw Error('unavailable'); };
+  broken.tools[boardTool] = async () => ({ isError: true });
+  assert.equal((await broken.run()).connection, 'manual');
+});
+
+test('업데이트한 뒤에도 연결을 확인하고, 확인만 할 때는 화면을 띄우지 않는다', async () => {
+  const h = offering(updatable());
+  await h.run({ update: 'check' });
+  assert.deepEqual(h.suggested, []);
+  assert.equal((await h.run({ update: 'apply', approvedCommit: old })).connection, 'offered');
+  assert.equal(h.suggested.length, 1);
+});
+
 // --- 기존 사이트 업데이트 -------------------------------------------------
 const old = 'e'.repeat(40);
-const plan = { from: '1.20.0', to: '1.29.0', commit: old, migrations: ['drizzle/0048_next.sql'], changed: [] };
+const plan = { from: '1.20.0', to: '1.30.0', commit: old, migrations: ['drizzle/0048_next.sql'], changed: [] };
 function updatable({ info = plan, deployed = {}, ...rest } = {}) {
   const h = host({ site: { ...ownerSite, latest_version_number: 3, current_live_url: origin,
     mcp_connection: { mcp_url: origin + '/mcp', plugin_id: 'fixture-plugin' } }, ...rest });
@@ -393,7 +471,7 @@ test('update check reports the versions and publishes nothing', async () => {
   assert.equal(h.argsFor('save_version_and_deploy_private').length, 0);
   assert.equal(h.argsFor('create_site').length, 0);
   assert.ok(!JSON.stringify([h.commands, h.calls, h.progress, r]).includes(credential.token));
-  assert.equal((await updatable({ info: { ...plan, from: '1.29.0' } }).run({ update: 'check' })).mode, 'current');
+  assert.equal((await updatable({ info: { ...plan, from: '1.30.0' } }).run({ update: 'check' })).mode, 'current');
 });
 
 test('an approved update goes to the same Site in a fresh folder and verifies the result', async () => {
@@ -403,11 +481,11 @@ test('an approved update goes to the same Site in a fresh folder and verifies th
   const r = await h.run({ update: 'apply', approvedCommit: old });
   assert.equal(r.mode, 'updated');
   assert.equal(r.from, '1.20.0');
-  assert.equal(r.to, '1.29.0');
+  assert.equal(r.to, '1.30.0');
   assert.equal(r.version, 4);
   assert.equal(r.url, origin);
   assert.equal(r.schema_verified, true);
-  assert.deepEqual(h.dirs, [directory + '-v1.29.0']);
+  assert.deepEqual(h.dirs, [directory + '-v1.30.0']);
   assert.equal(h.argsFor('create_site').length, 0);
   assert.equal(h.argsFor('save_version_and_deploy_private').length, 1);
   const push = h.commands.map((c) => c.cmd).find((c) => c.includes("'push'"));
@@ -431,13 +509,13 @@ test('an update stops for edited source, an unfinished install, or a failed rele
 });
 
 test('an interrupted update resumes the running release instead of publishing twice', async () => {
-  const h = updatable({ info: { ...plan, from: '1.29.0' }, deployed: { status: 'publishing' } });
+  const h = updatable({ info: { ...plan, from: '1.30.0' }, deployed: { status: 'publishing' } });
   let polls = 0;
   h.api.get_deployment_status = () => ({ ...h.state.deployment, status: ++polls < 3 ? 'publishing' : 'succeeded' });
   assert.equal((await h.run({ update: 'apply', approvedCommit: old })).mode, 'updated');
   assert.equal(h.argsFor('save_version_and_deploy_private').length, 0);
   // 소스는 올라갔지만 배포 전에 끊긴 경우: 지금 게시된 커밋이 다르면 이어서 게시한다.
-  const pushed = updatable({ info: { ...plan, from: '1.29.0', commit: commit_sha } });
+  const pushed = updatable({ info: { ...plan, from: '1.30.0', commit: commit_sha } });
   assert.equal((await pushed.run({ update: 'check' })).mode, 'update-available');
   assert.equal((await pushed.run({ update: 'apply', approvedCommit: commit_sha })).mode, 'updated');
   assert.equal(pushed.argsFor('save_version_and_deploy_private').length, 1);

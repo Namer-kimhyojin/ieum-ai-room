@@ -1,6 +1,6 @@
 // 설치 창: ① 비서 고르기 → ② 협업실 승인 → ③ 완료
 (function () {
-  let page = 1, rows = [], timer = null, left = 0, results = [], doneOk = null, initial = null, failText = '', warnings = [], waiting = false;
+  let page = 1, rows = [], timer = null, left = 0, results = [], doneOk = null, initial = null, failText = '', warnings = [], waiting = false, site = 'ok';
   const STEP_TEXT = { 4: '설정 저장', 5: '협업실과 연결', 6: '실행 도구에 이음 등록', 7: '연결 확인', 8: '자동 실행 등록', 9: '정리' };
 
   function show(n) {
@@ -49,7 +49,7 @@
   function refreshNext() {
     const next = $('#next');
     if (page === 1) {
-      next.disabled = picked().length === 0 || rows.length === 0;
+      next.disabled = picked().length === 0 || rows.length === 0 || site !== 'ok';
       next.textContent = drawPlan() ? '준비하고 연결' : '다음';
     }
     else next.disabled = false;
@@ -220,6 +220,31 @@
   ieum.on('results_fix', (d) => {
     for (const r of results) r.fix = (d.fix || {})[r.role];
     if (page === 3) renderResults();
+  });
+
+  // ChatGPT Sites 협업실: 사이트 출입 열쇠가 맞아야 다음으로 간다
+  ieum.on('site', (d) => {
+    const saving = site === 'need' && d.state === 'checking';
+    site = d.state;
+    if (d.phrase) $('#site-phrase').value = d.phrase;
+    if (!saving) $('#site').classList.toggle('hidden', site !== 'need');
+    $('#site-save').disabled = site === 'checking';
+    $('#site-said').textContent = site === 'checking' ? '열쇠 확인 중…' : d.text || '';
+    $('#site-said').className = 'said ' + (site === 'need' && d.text ? 'bad' : '');
+    if (site === 'ok') $('#site-value').value = '';
+    refreshNext();
+  });
+  $('#site-copy').addEventListener('click', () => {
+    $('#site-phrase').select();
+    const ok = document.execCommand('copy');
+    $('#site-said').className = 'said';
+    $('#site-said').textContent = ok ? '복사했습니다 · ChatGPT에 붙여 넣으세요' : '문구를 골라 Ctrl+C로 복사하세요';
+  });
+  $('#site-open').addEventListener('click', () => send({ cmd: 'open_chatgpt' }));
+  $('#site-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const key = $('#site-value').value.trim();
+    if (key) send({ cmd: 'site_key', key });
   });
 
   $('#next').addEventListener('click', () => {

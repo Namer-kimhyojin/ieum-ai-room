@@ -1006,6 +1006,7 @@ button.ac-item {
 .run-hint { font-size:.875rem; color:#6b4a00; }
 .run-row > .ops-run-log p { margin:6px 0 0; font-size:.875rem; color:var(--muted, #637083); }
 .ops-pc-why { display:block; color:#9b1c1c; }
+.ops-pc-key { margin:10px 0 6px; padding:10px 12px; border-radius:10px; background:var(--shade, #f3f4f8); }
 .ops-device-roles { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
 .ops-device-roles .avatar { width:22px; height:22px; vertical-align:middle; }
 .ops-device-roles small { color:var(--muted, #6b7080); }

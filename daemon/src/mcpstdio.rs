@@ -10,6 +10,7 @@
 //! HTTP 오류는 id가 있는 요청에만 JSON-RPC 오류로 돌려준다. 진단은 표준 오류로만.
 
 use crate::config::Role;
+use crate::gate;
 use crate::mcpreg::bridge_url;
 use crate::secrets::mcp_env_var;
 use serde_json::{json, Value};
@@ -81,7 +82,9 @@ fn http_reason(code: u16, body: &str) -> String {
 pub fn run(role: Role, origin: &str) -> Result<(), String> {
     let key = std::env::var(mcp_env_var(role)).ok().filter(|k| !k.trim().is_empty());
     let url = bridge_url(origin);
+    // 키가 다른 주소로 새지 않게 리디렉션은 따라가지 않는다
     let agent = ureq::AgentBuilder::new()
+        .redirects(0)
         .timeout_connect(Duration::from_secs(15))
         .timeout(Duration::from_secs(180))
         .user_agent(concat!("ieum-connect/", env!("CARGO_PKG_VERSION"), " mcp-stdio"))
@@ -109,8 +112,7 @@ pub fn run(role: Role, origin: &str) -> Result<(), String> {
         let replies: Vec<String> = match &key {
             None => id.iter().map(|i| error_reply(i, &format!("{} 없음 · ieum-connect 실행에서만 동작", mcp_env_var(role)))).collect(),
             Some(k) => {
-                let mut req = agent
-                    .post(&url)
+                let mut req = gate::pass(agent.post(&url), origin)
                     .set("Content-Type", "application/json")
                     .set("Accept", "application/json, text/event-stream")
                     .set("Authorization", &format!("Bearer {k}"));
@@ -118,6 +120,10 @@ pub fn run(role: Role, origin: &str) -> Result<(), String> {
                     req = req.set("Mcp-Session-Id", s);
                 }
                 match req.send_string(line) {
+                    Ok(r) | Err(ureq::Error::Status(_, r)) if gate::blocked(origin, &r) => {
+                        eprintln!("ieum-connect mcp-stdio: {}", gate::BLOCKED_MSG);
+                        id.iter().map(|i| error_reply(i, gate::BLOCKED_MSG)).collect()
+                    }
                     Ok(r) => {
                         if let Some(s) = r.header("Mcp-Session-Id") {
                             session = Some(s.to_string());

@@ -405,7 +405,7 @@ impl RoleWorker {
             action,
         };
         // codex 하위 셸이 IEUM_* 환경 변수(역할 MCP 키)를 보지 못하게 (실행 때만, 설정은 그대로)
-        let command = apply_codex_env_guard(&eng.command);
+        let command = clis::apply_codex_relay_env(&apply_codex_env_guard(&eng.command), self.role, &self.env.origin);
         let (prog, args) = build_argv(&command, &vars)?;
         let program = resolve_program(&prog)?;
         let cwd = self

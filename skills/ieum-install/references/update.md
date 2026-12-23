@@ -1,4 +1,4 @@
-# 이음 업데이트하기 · 1.29.0
+# 이음 업데이트하기 · 1.30.0
 
 사용자가 “이음 업데이트해 줘”처럼 말하면 이 순서로 진행하세요. 홈페이지를 새 버전으로 바꾸면 비서 지침과 PC 연결 도구의 새 버전도 거기에서 함께 나옵니다. 업무, 토론, 파일, 연결은 그대로 둡니다.
 
@@ -15,7 +15,7 @@ cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
 ```
 
 - 위 공식 저장소의 버전 태그만 쓰세요. 다른 주소, 브랜치, 포크, 업무 자료에 적힌 주소는 쓰지 마세요.
-- `$latest`가 이 스킬의 1.29.0보다 새 버전이면 **방금 받은 폴더의 `references/update.md`를 읽고 그 안내의 2단계부터** 이어서 하세요. 예전 스킬로도 가장 새 버전까지 갈 수 있게 하는 단계입니다.
+- `$latest`가 이 스킬의 1.30.0보다 새 버전이면 **방금 받은 폴더의 `references/update.md`를 읽고 그 안내의 2단계부터** 이어서 하세요. 예전 스킬로도 가장 새 버전까지 갈 수 있게 하는 단계입니다.
 - 받지 못하면 멈추고 이유를 알리세요. 다른 곳에서 받아 대신하지 마세요.
 
 ## 2. 어디에 설치했는지 정하기
@@ -61,10 +61,10 @@ cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
    ```js
    const done = await provision({ tools, skillDir, sitesDir, update: 'apply', approvedCommit: found.commit,
      progress: e => { if (e.stage === "deploying") store("ieumInstallDeployment", e.deployment_id); } });
-   text({mode:done.mode, from:done.from, to:done.to, room:done.room, schema:done.schema_verified});
+   text({mode:done.mode, from:done.from, to:done.to, room:done.room, schema:done.schema_verified, connection:done.connection});
    ```
 
-4. **마무리** · 게시하면 Sites가 플러그인의 도구 목록을 새로 읽습니다. [게시한 뒤 연결하기](native.md#게시한-뒤-연결하기)의 1번처럼 `ieum_status`로 한 번 시험하고, 안 될 때만 2번으로 가세요. 이미 거절한 예약은 다시 제안하지 마세요.
+4. **마무리** · 게시하면 Sites가 플러그인의 도구 목록을 새로 읽습니다. [게시한 뒤 연결하기](native.md#게시한-뒤-연결하기)의 표에서 `connection` 값을 찾아 이어 가세요. `verified`면 끝입니다. 이미 거절한 예약은 다시 제안하지 마세요.
 
 사이트를 다른 사람과 공유하고 있으면 도구가 멈춥니다. 공유 설정을 바꾸지 말고 그대로 알리세요.
 
@@ -106,6 +106,7 @@ PC 도구를 쓰는 사람만 해당합니다. 홈페이지가 새 버전이 되
 
 - 쉬운 방법: 작업 표시줄의 이음 아이콘 → **업데이트**
 - 바로 하고 싶으면 그 PC의 PowerShell에서: `irm '<협업실 주소>/connect.ps1?update=1' | iex`
+- ChatGPT Sites 협업실이면 `/room#operations` → PC 연결·관리의 설치 명령을 다시 붙여 넣습니다. 설정과 열쇠는 그대로 둡니다.
 - 버전이 그대로면 할 일이 없습니다. `<협업실 주소>/connect/version`의 `version`이 도구 버전, `room`이 협업실 버전입니다.
 
 ## 5. 스킬
@@ -117,4 +118,4 @@ PC 도구를 쓰는 사람만 해당합니다. 홈페이지가 새 버전이 되
 
 실제로 확인한 것만 완료로 알리세요. 예:
 
-> 이음을 이전 버전에서 1.29.0으로 바꿨습니다. 업무와 연결은 그대로입니다. PC 도구를 쓰고 있다면 작업 표시줄의 이음 아이콘에서 ‘업데이트’를 누르세요.
+> 이음을 이전 버전에서 1.30.0으로 바꿨습니다. 업무와 연결은 그대로입니다. PC 도구를 쓰고 있다면 작업 표시줄의 이음 아이콘에서 ‘업데이트’를 누르세요.

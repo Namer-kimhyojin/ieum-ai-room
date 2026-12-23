@@ -9,6 +9,7 @@
 //! 받은 키는 OS 자격 증명 저장소에만 저장하고 화면·로그에 표시하지 않는다.
 
 use crate::config::Role;
+use crate::gate;
 use crate::secrets::{check_key_format, is_mcp_key, KeyCheck, KeyKind, SecretStore};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -194,12 +195,11 @@ impl PairClient {
         let parse = |r: ureq::Response| -> Option<Value> {
             r.into_string().ok().and_then(|t| serde_json::from_str(&t).ok())
         };
-        match self
-            .agent
-            .post(&url)
+        match gate::pass(self.agent.post(&url), &self.origin)
             .set("Content-Type", "application/json")
             .send_string(&body.to_string())
         {
+            Ok(r) | Err(ureq::Error::Status(_, r)) if gate::blocked(&self.origin, &r) => Err((None, gate::BLOCKED_MSG.into())),
             Ok(r) => parse(r).ok_or_else(|| (None, "응답 해석 실패".to_string())),
             Err(ureq::Error::Status(404, _)) => Ok(json!({"status": "expired"})),
             Err(ureq::Error::Status(code, r)) => {

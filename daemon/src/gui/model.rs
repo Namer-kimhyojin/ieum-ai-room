@@ -146,7 +146,7 @@ pub fn cut(s: &str, max: usize) -> String {
 pub fn fix_for(error: &str, cli: Option<Cli>) -> Fix {
     if error.starts_with(ROLE_OFF_PREFIX) {
         Fix::OpenRoom
-    } else if error.contains(DISCONNECTED_MSG) || error.contains("연결을 해제했습니다") || error.starts_with("키 없음") || error.contains("HTTP 401") || error.contains("HTTP 403") {
+    } else if error.contains(crate::gate::BLOCKED_PREFIX) || error.contains(DISCONNECTED_MSG) || error.contains("연결을 해제했습니다") || error.starts_with("키 없음") || error.contains("HTTP 401") || error.contains("HTTP 403") {
         Fix::Reconnect
     } else if error.contains("찾을 수 없습니다") {
         cli.map(Fix::InstallCli).unwrap_or(Fix::None)
@@ -362,6 +362,7 @@ mod tests {
     #[test]
     fn fix_for_maps_errors() {
         assert_eq!(fix_for("HTTP 401 · 연결이 해제되었습니다 · '다시 연결'을 누르세요", None), Fix::Reconnect);
+        assert_eq!(fix_for(&format!("{} · 연속 실패 2회", crate::gate::BLOCKED_MSG), None), Fix::Reconnect);
         assert_eq!(fix_for("키 없음 · '다시 연결'로 협업실 승인을 받으세요", None), Fix::Reconnect);
         assert_eq!(fix_for("꺼짐 · 협업실 협업 운영에서 이 비서를 켜면 다시 조회합니다", None), Fix::OpenRoom);
         assert_eq!(fix_for("PATH에서 'codex'을 찾을 수 없습니다.", Some(Cli::Codex)), Fix::InstallCli(Cli::Codex));

@@ -417,15 +417,18 @@ pub fn claude_mcp_file(role: Role) -> String {
 /// Claude 역할 MCP 설정: ieum-<역할> 서버 하나만. 키는 값 대신 ${IEUM_<역할>_MCP_KEY} 참조
 /// (Claude Code가 --mcp-config 파일의 헤더에서 환경 변수를 펼침. 작업자는 그 역할 키만 자식에 넘김)
 pub fn claude_mcp_json(role: Role, origin: &str) -> String {
-    let v = serde_json::json!({
-        "mcpServers": {
-            Cli::Claude.mcp_server_name(role): {
-                "type": "http",
-                "url": crate::mcpreg::bridge_url(origin),
-                "headers": { "Authorization": crate::mcpreg::auth_header_ref(role) }
-            }
-        }
-    });
+    let server = if crate::mcpreg::relayed(origin) {
+        let mut s = crate::mcpreg::relay_server(role, origin);
+        s["type"] = serde_json::json!("stdio");
+        s
+    } else {
+        serde_json::json!({
+            "type": "http",
+            "url": crate::mcpreg::bridge_url(origin),
+            "headers": { "Authorization": crate::mcpreg::auth_header_ref(role) }
+        })
+    };
+    let v = serde_json::json!({ "mcpServers": { Cli::Claude.mcp_server_name(role): server } });
     serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
 }
 
@@ -623,6 +626,21 @@ pub fn apply_codex_env_guard(command: &[String]) -> Vec<String> {
         .position(|a| a.contains("{prompt}") || a == "-")
         .unwrap_or(out.len());
     out.splice(pos..pos, ["-c".to_string(), CODEX_SHELL_ENV_GUARD.to_string()]);
+    out
+}
+
+/// ChatGPT Sites 협업실: 중계 서버에 역할 MCP 키가 든 환경 변수의 이름만 넘기게 한다
+/// (Codex는 허락한 이름의 환경 변수만 MCP 서버에 넘긴다). 다른 협업실·다른 도구는 그대로.
+pub fn apply_codex_relay_env(command: &[String], role: Role, origin: &str) -> Vec<String> {
+    let mut out = command.to_vec();
+    if !crate::mcpreg::relayed(origin) || cli_of_command(command) != Some(Cli::Codex) || !command.iter().any(|a| a == "exec") {
+        return out;
+    }
+    let key = format!("mcp_servers.{}.env_vars=", Cli::Codex.mcp_server_name(role));
+    if !command.iter().any(|a| a.starts_with(&key)) {
+        let pos = out.iter().position(|a| a.contains("{prompt}") || a == "-").unwrap_or(out.len());
+        out.splice(pos..pos, ["-c".to_string(), format!("{key}[\"{}\"]", crate::secrets::mcp_env_var(role))]);
+    }
     out
 }
 
