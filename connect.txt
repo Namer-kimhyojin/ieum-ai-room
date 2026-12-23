@@ -2,6 +2,7 @@
 # 사용법: ChatGPT Sites 협업실 > 협업 운영 > PC 연결·관리의 설치 명령
 
 & {
+  if ($PSVersionTable.PSVersion.Major -lt 6) { $env:PSModulePath = @($env:PSModulePath -split ';' | Where-Object { $_ -and $_ -notmatch '\\PowerShell\\|\\Microsoft\.PowerShell_' }) -join ';' }
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -14,8 +15,8 @@
   }
   $dir = Join-Path $env:LOCALAPPDATA 'Programs\ieum-connect'
   $files = @(
-    @{ Name = 'ieum-connect.exe'; Sha256 = '8835ab7125294174b48e2eff249a8db151c4764b76c84424f9c411acac8f63b4' },
-    @{ Name = 'ieum-connect-tray.exe'; Sha256 = 'ef835115c7ff3609606a8df72469c5fb65b22e0a227aab17e467244e7c1484a7' }
+    @{ Name = 'ieum-connect.exe'; Sha256 = 'c864479b16a6d0a71f08d537f7de75a898a7916816bd139265b7f6fb78775c07' },
+    @{ Name = 'ieum-connect-tray.exe'; Sha256 = 'eafaed517295c876ec09e7f1abb2f24935191b23d14329553b7910bffb61303e' }
   )
   Write-Host ('이음 PC 연결 도구 설치 · ' + $origin)
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -24,7 +25,7 @@
     $temp = $target + '.download'
     Write-Host ('내려받는 중 · ' + $f.Name)
     try {
-      Invoke-WebRequest -UseBasicParsing -Uri ('https://github.com/Namer-kimhyojin/ieum-ai-room/releases/download/pc-v0.11.0/' + $f.Name) -OutFile $temp
+      Invoke-WebRequest -UseBasicParsing -Uri ('https://github.com/Namer-kimhyojin/ieum-ai-room/releases/download/pc-v0.11.1/' + $f.Name) -OutFile $temp
     } catch {
       Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $temp
       Write-Host ('내려받기 실패 · ' + $f.Name + ' · 인터넷 연결을 확인한 뒤 다시 실행하세요.') -ForegroundColor Red
