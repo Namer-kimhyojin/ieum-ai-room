@@ -17,12 +17,12 @@ OUTPUT = ROOT / 'downloads/ieum-install.zip'
 FILES = (
     '.gitignore', 'package.json', 'package-lock.json', 'drizzle.config.ts', 'db/schema.ts',
     'drizzle-files/0000_files.sql',
-    'scripts/build.mjs', 'scripts/materials.py', 'scripts/check-roundtrip.py',
+    'scripts/build.mjs', 'scripts/room-skills.mjs', 'scripts/materials.py', 'scripts/check-roundtrip.py',
     'scripts/assess-assignments.mjs', 'scripts/assess-pilot.mjs',
     # shared modules
     'shared/guide.json', 'shared/capabilities.json', 'shared/capabilities.js', 'shared/classify.js', 'shared/plan.js', 'shared/compose.js', 'shared/documents.js',
     'shared/notice.js', 'shared/hangul.js', 'shared/mece.js', 'shared/presentation.js', 'shared/poster.js', 'shared/debate.js',
-    'shared/auto-docs.js', 'shared/report-doc.js', 'shared/assignment.mjs', 'shared/pilot.mjs', 'shared/node-install.ps1',
+    'shared/auto-docs.js', 'shared/report-doc.js', 'shared/assignment.mjs', 'shared/pilot.mjs', 'shared/node-install.ps1', 'shared/connect-release.json',
     # worker modules (same order as scripts/build.mjs)
     'worker/index.js', 'worker/projects.js', 'worker/steps.js', 'worker/workflow.js', 'worker/coordination.js',
     'worker/files.js', 'worker/chatgpt.js', 'worker/extract.js', 'worker/drive.js', 'worker/recovery.js', 'worker/guidance.js',
@@ -34,7 +34,7 @@ FILES = (
     'worker/dots-cloud.js', 'worker/plan.js', 'worker/deliverables.js', 'worker/devices.js', 'worker/runner.js', 'worker/autorun.js', 'worker/role-switch.js', 'worker/pause.js', 'worker/care.js', 'worker/maintenance.js', 'worker/release.js', 'worker/push.js', 'worker/usage.js', 'ui/push.js', 'ui/usage.js', 'ui/pause.js', 'ui/care.js', 'ui/storage.js', 'ui/push-sw.js', 'ui/guide.js', 'ui/guide.css',
     # web page
     'ui/index.html', 'ui/chatgpt-board.html', 'ui/prompts.json', 'ui/app.js', 'ui/compose.js', 'ui/pilot.js',
-    'ui/assignment-check.js', 'ui/connection-check.js', 'ui/auto-download.js', 'ui/automation.js',
+    'ui/assignment-check.js', 'ui/connection-check.js', 'ui/auto-download.js', 'ui/automation.js', 'ui/qr.js', 'ui/easy.js', 'ui/easy.css',
     'ui/autonomy.js', 'ui/live.js', 'ui/pulse.js', 'ui/debate.js', 'ui/debate-files.js', 'ui/debate-handoff.js',
     'ui/debate-report.js', 'ui/security.js', 'ui/style.css', 'ui/compose.css', 'ui/debate.css', 'ui/debate-files.css',
     'ui/debate-report.css', 'ui/debate-sources.css', 'ui/automation.css', 'ui/autonomy.css', 'ui/live.css', 'ui/security.css',
@@ -67,7 +67,7 @@ FILES = (
 )
 # Tests that only make sense in this repository or on Cloudflare: wrangler.toml, the installer skill itself,
 # or the passkey sign-in (IEUM_AUTH=passkey) against the neutral template origin. Sites signs the owner in.
-REPO_ONLY_TESTS = ('test/connect-sites.test.mjs', 'test/passkey-phone.test.mjs', 'test/connect-skill.test.mjs', 'test/d1-bucket.test.mjs', 'test/installer-host.test.mjs', 'test/installer-update.test.mjs', 'test/update-cloudflare.test.mjs', 'test/passkey.test.mjs', 'test/github-update.test.mjs', 'test/setup-code.test.mjs')
+REPO_ONLY_TESTS = ('test/agent-entry.test.mjs', 'test/easy-connect.test.mjs', 'test/connect-sites.test.mjs', 'test/passkey-phone.test.mjs', 'test/connect-skill.test.mjs', 'test/d1-bucket.test.mjs', 'test/installer-host.test.mjs', 'test/installer-update.test.mjs', 'test/update-cloudflare.test.mjs', 'test/passkey.test.mjs', 'test/github-update.test.mjs', 'test/setup-code.test.mjs', 'test/install-cloudflare.test.mjs', 'test/install-guide.test.mjs', 'test/setup-window.test.mjs')
 MIGRATION = re.compile(r'(\d{4})_[a-z0-9_]+\.sql')
 BREAKPOINT = '--> statement-breakpoint'
 SKILL_FILES = ('SKILL.md', 'agents/openai.yaml', 'scripts/install.py', 'scripts/provision.mjs',

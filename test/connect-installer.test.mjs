@@ -14,6 +14,9 @@ const downloads = 'dist/public/downloads';
 const sums = existsSync(downloads + '/ieum-connect.sha256')
   ? read(downloads + '/ieum-connect.sha256').trim().split('\n').map((line) => line.split('  '))
   : null;
+// 실행 파일 없이 만든 협업실(대부분, 설치 묶음 포함)은 GitHub에 올린 파일을 쓴다.
+const release = JSON.parse(read('shared/connect-release.json'));
+const served = sums ?? Object.entries(release.files).map(([name, sum]) => [sum, name]);
 // The installer script builder alone, without the rest of the Worker.
 const connectScript = new Function('NODE_INSTALL', read('worker/rest-poll.js') + '\n;return connectScript;')(read('shared/node-install.ps1'));
 const secret = /(?:ieum_|irp_|iga_|ia_)[a-f0-9]{20,}|Authorization|Bearer/i;
@@ -21,7 +24,7 @@ const secret = /(?:ieum_|irp_|iga_|ia_)[a-f0-9]{20,}|Authorization|Bearer/i;
 test('connect.ps1 · 로그인 없이 받으며, 이 협업실 주소와 실행 파일 해시만 담는다', async (t) => {
   const f = fixture(t);
   // ChatGPT Sites(IEUM_AUTH 없음)는 정적 내려받기가 없어 항상 안내 스크립트.
-  for (const [env, served] of [[f.env, false], [{ ...f.env, IEUM_AUTH: 'passkey' }, !!sums], [{ ...f.env, IEUM_AUTH: 'access' }, !!sums]]) {
+  for (const [env, ready] of [[f.env, false], [{ ...f.env, IEUM_AUTH: 'passkey' }, true], [{ ...f.env, IEUM_AUTH: 'access' }, true]]) {
     const r = await worker.fetch(new Request(origin + '/connect.ps1'), env);
     assert.equal(r.status, 200);
     assert.equal(r.headers.get('content-type'), 'text/plain; charset=utf-8');
@@ -31,24 +34,27 @@ test('connect.ps1 · 로그인 없이 받으며, 이 협업실 주소와 실행 
     assert.doesNotMatch(body, secret);
     // 관리자 권한, 다른 프로그램 실행, 창 닫기(exit)는 없다.
     assert.doesNotMatch(body, /RunAs|Set-ExecutionPolicy|\bexit\b|iex\s*\(|Invoke-Expression/i);
-    if (!served) {
+    if (!ready) {
       assert.match(body, /실행 파일이 아직 배포되지 않았습니다/);
       assert.doesNotMatch(body, /Invoke-WebRequest|Start-Process/);
       continue;
     }
     assert.ok(body.includes("$origin = '" + origin + "'"));
-    for (const [sum, name] of sums) {
+    for (const [sum, name] of served) {
       assert.match(sum, /^[a-f0-9]{64}$/);
-      assert.equal(createHash('sha256').update(readFileSync(join(downloads, name))).digest('hex'), sum);
+      if (sums) assert.equal(createHash('sha256').update(readFileSync(join(downloads, name))).digest('hex'), sum);
       assert.ok(body.includes("@{ Name = '" + name + "'; Sha256 = '" + sum + "' }"), name);
     }
     assert.match(body, /Tls12/);
-    assert.match(body, /Invoke-WebRequest -UseBasicParsing -Uri \(\$origin \+ '\/downloads\/' \+ \$f\.Name\)/);
+    if (sums) assert.match(body, /Invoke-WebRequest -UseBasicParsing -Uri \(\$origin \+ '\/downloads\/' \+ \$f\.Name\)/);
+    else assert.ok(body.includes('https://github.com/Namer-kimhyojin/ieum-ai-room/releases/download/' + release.tag + '/'));
     assert.match(body, /Join-Path \$env:LOCALAPPDATA 'Programs\\ieum-connect'/);
     assert.match(body, /Get-FileHash -Algorithm SHA256/);
     assert.match(body, /SHA256 불일치/);
     assert.match(body, /Unblock-File/);
     assert.equal(body.match(/Start-Process/g).length, 1);
+    // 설치 프로그램이 되돌리려고 남긴 앞 버전(.keep)도 지운다. 남으면 다음 설치 때 새 버전 자리에 들어간다
+    assert.match(body, /Extension -in '\.old', '\.keep' \} \| Remove-Item/);
     // 트레이 exe가 있으면 설치 창(--setup), 없으면 콘솔 마법사
     assert.match(body, /\$tray = Join-Path \$dir 'ieum-connect-tray\.exe'/);
     assert.match(body, /if \(Test-Path -LiteralPath \$tray\) \{ \$run = \$tray; \$runArgs = @\('--setup', '--origin', \$origin\) \}/);
@@ -69,10 +75,9 @@ test('PC 도구 업데이트 · 버전 조회는 공개·DB 없이, 업데이트
   const r = await worker.fetch(new Request(origin + '/connect/version'), env);
   assert.equal(r.status, 200);
   const v = await r.json();
-  if (sums) {
-    assert.match(v.version, /^\d+\.\d+\.\d+$/);
-    for (const [sum, name] of sums) assert.equal(v.files[name], sum);
-  } else assert.deepEqual([v.version, v.files], [null, null]);
+  assert.match(v.version, /^\d+\.\d+\.\d+$/);
+  if (!sums) assert.equal(v.version, release.version);
+  for (const [sum, name] of served) assert.equal(v.files[name], sum);
   assert.doesNotMatch(JSON.stringify(v), secret);
   // ChatGPT Sites는 내려받기가 없으니 버전도 없다
   assert.equal((await (await worker.fetch(new Request(origin + '/connect/version'), f.env)).json()).version, null);
@@ -329,7 +334,7 @@ test('협업 운영 · 실행 파일을 배포하지 않는 협업실은 설치 
   const html = b.html();
   assert.match(html, /id="ops-pc"/);
   assert.doesNotMatch(html, /connect\.ps1|\/downloads\/ieum-connect\.exe|id="ops-pc-install"/);
-  assert.match(html, /이 협업실은 PC 연결 도구를 배포하지 않습니다/);
+  assert.match(html, /설치 파일을 준비하지 못했습니다[\s\S]*협업 운영 → 업데이트/);
   assert.match(html, /앱 기본 방식/);
   // 코드 입력과 역할별 상태는 그대로(다른 곳에서 받은 PC 도구도 연결 가능).
   assert.equal(html.match(/data-ac="paircode"/g).length, 1);

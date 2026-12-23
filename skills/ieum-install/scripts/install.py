@@ -15,13 +15,22 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 KIND = 'ieum-personal/v1'
-VERSION = '1.30.2'
+VERSION = '1.31.0'
 ROLES = ('pickle', 'duet', 'muse', 'dots', 'gemini', 'grok')
 SOURCE_SHA256 = '__SOURCE_SHA256__'
 HOME = Path(__file__).resolve().parents[1]
 UPSTREAM = 'https://ieum.example.invalid'
 TITLE = '이음 · 내 AI 협업실'
-SLUG = re.compile(r'ieum-personal-[a-f0-9]{12}')
+# One word is enough: ieum first, then another plain word when that address is taken.
+# Older installations keep ieum-personal-<12 hex>.
+WORDS = (
+    'haru', 'haneul', 'byeol', 'bada', 'namu', 'sol', 'dal', 'bom', 'gaon', 'maru', 'nuri', 'dasom', 'sora', 'garam',
+    'noeul', 'baram', 'onda', 'saebom', 'mirae', 'danbi', 'dalbit', 'byeolbit', 'haessal', 'gureum', 'narae',
+    'areum', 'hanbit', 'boram', 'onnuri', 'pureum', 'dodam', 'darae', 'miru', 'nabi', 'parang', 'sonamu', 'haedal',
+    'gaeul', 'gyeoul', 'yeoreum', 'madang', 'darak', 'sarang', 'modu', 'hamkke', 'dure', 'pumasi', 'sallim', 'iyagi',
+    'gotgan', 'chaekbang', 'saebyeok', 'noeulbit', 'kkumteo', 'jari', 'ondal', 'norang', 'dongne', 'maeul',
+)
+SLUG = re.compile(r'ieum(?:-personal-[a-f0-9]{12}|-[a-z]{2,10}[0-9]{3})?|[a-z]{2,10}(?:[0-9]{2})?')
 ID = re.compile(r'appgprj_[a-zA-Z0-9_-]{12,100}')
 SAFE_NAME = re.compile(r'^[a-zA-Z0-9_./-]+$')
 MIGRATION = re.compile(r'drizzle/\d{4}_[a-z0-9_]+\.sql')
@@ -89,6 +98,12 @@ def source():
     return tree, hashlib.sha256(raw).hexdigest()
 
 
+def addresses():
+    """Names to try in order, the shortest first. The last one is long enough for hosts that refuse short names."""
+    words = secrets.SystemRandom().sample(WORDS, 5)
+    return ['ieum', *words[:3], words[3] + str(10 + secrets.randbelow(90)), 'ieum-' + words[4] + str(100 + secrets.randbelow(900))]
+
+
 def preflight():
     _, sha = source()
     for tool in ['git', 'node', 'npm']:
@@ -97,7 +112,7 @@ def preflight():
     check(int(node.split('.')[0]) >= 24, 'Node.js 24 or newer is required')
     check(sys.version_info >= (3, 9), 'Python 3.9 or newer is required')
     return {'kind': KIND, 'version': VERSION, 'template_sha256': sha, 'node': node,
-            'slug': 'ieum-personal-' + secrets.token_hex(6), 'title': TITLE}
+            'slugs': addresses(), 'title': TITLE}
 
 
 def identity(project, origin):

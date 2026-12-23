@@ -11,7 +11,7 @@ const buf = new Uint8Array([1, 2, 3]).buffer;
 const page = async (path) => (await worker.fetch(new Request(site + path), { IEUM_AUTH: 'passkey' })).text();
 
 // 로그인·승인 화면 스크립트를 실제로 돌리는 작은 브라우저 흉내.
-function browser({ mobile = false, registered = true, fail, transports = ['hybrid', 'internal'] } = {}) {
+function browser({ hash = '', mobile = false, registered = true, fail, transports = ['hybrid', 'internal'] } = {}) {
   const asked = [], sent = [], nodes = {};
   const node = (id) => (nodes[id] ??= {
     id, hidden: true, disabled: false, value: '', checked: false, textContent: '', className: '', dataset: {}, on: {},
@@ -24,7 +24,7 @@ function browser({ mobile = false, registered = true, fail, transports = ['hybri
   };
   const ctx = vm.createContext({
     URLSearchParams, Uint8Array, atob, btoa, String, Object, Error, confirm: () => true, PublicKeyCredential: class {},
-    location: { search: '', replace: (to) => sent.push(['go', to]) },
+    location: { search: '', hash, replace: (to) => sent.push(['go', to]) },
     document: { getElementById: node, querySelector: (s) => node(s.replace(/^#/, '')), querySelectorAll: () => [] },
     navigator: {
       userAgentData: { mobile },
@@ -123,4 +123,12 @@ test('휴대폰 QR · 협업실 본인 확인 창에서도 휴대폰을 고를 �
 
 test('로그인 화면 · 숨긴 항목은 모양 지정이 있어도 보이지 않는다', async () => {
   assert.match(await page('/login.css'), /\[hidden\]\{display:none!important\}/);
+});
+
+test('로그인 뒤에도 하던 일로 간다 · 휴대폰으로 찍은 승인 주소의 # 뒤를 이어 준다', async () => {
+  for (const [hash, to] of [['#operations-pc-ABCD2345', '/room#operations-pc-ABCD2345'], ['#connect-dots', '/room#connect-dots'], ['', '/room'], ['#<script>', '/room']]) {
+    const b = await open('/login.js', { hash });
+    await b.click('signin-button');
+    assert.deepEqual(b.sent.at(-1), ['go', to]);
+  }
 });

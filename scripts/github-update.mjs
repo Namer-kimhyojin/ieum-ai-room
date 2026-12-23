@@ -4,8 +4,7 @@
 // 예약 실행은 데이터 구조가 그대로이거나 새 표만 추가하는 버전을 바꾼다. 이미 있는 표를 건드리면 기다리고(오류 아님), 사람이
 // Actions → 이음 자동 업데이트 → Run workflow에서 update를 고르면 바꾼다. 실제 오류만 실패로 끝내 GitHub 메일 알림을 받는다.
 import { spawn } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const count = (found) => Object.values(found?.migrations || {}).reduce((n, list) => n + (Array.isArray(list) ? list.length : 0), 0);
@@ -53,6 +52,9 @@ export async function autoUpdate({ want = 'check', scheduled = false, autoMigrat
   const n = count(found);
   const base = { from: found.from, to: found.to, migrations: n };
   if (found.mode === 'current') return { ...base, mode: 'current', text: `이미 최신 버전입니다 (${found.from}).` };
+  // 직접 더한 연결은 기본 설정으로 올리면 빠진다. 예) 파일을 두는 R2
+  if (found.custom?.length)
+    return { ...base, mode: 'waiting', text: `새 버전 ${found.to}이 있습니다. 직접 더한 설정(${found.custom.join(', ')})이 빠지지 않도록 바꾸지 않았습니다. 설치할 때 쓴 AI에게 “이음을 최신 버전으로 업데이트해 줘”라고 맡기세요. 업무와 파일은 그대로입니다.` };
   if (want === 'check')
     return { ...base, mode: 'update-available', text: `새 버전 ${found.to}이 있습니다 (지금 ${found.from}). 데이터 구조 변경 ${n}개. 바꾸려면 ${where}.` };
   const safe = n > 0 && safeMigrations(found, read);
@@ -86,7 +88,7 @@ function updateCloudflare(step, origin, approvedFrom) {
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const env = process.env;
   const report = (out) => {
     console.log(out.text);

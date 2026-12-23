@@ -165,6 +165,8 @@ fn wizard_asks_for_the_site_key_before_anything_else() {
             pathext: ".CMD".into(),
             claude_json: dir.join("c.json"),
             gemini_settings: dir.join("g.json"),
+            grok_config: dir.join("grok.toml"),
+            muse_settings: dir.join("muse.json"),
             host: "T".into(),
             open_url: &|_| {},
             autostart: &ok,

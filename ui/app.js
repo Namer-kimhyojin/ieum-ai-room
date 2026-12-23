@@ -2,7 +2,7 @@
 const DEMO = location.pathname === '/demo';
 const personalSite = typeof PERSONAL_INSTALL !== 'undefined' && PERSONAL_INSTALL;
 const agentView = location.pathname === '/agent';
-const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|storage|security|update|pickle|duet|muse|dots))?|automation|live|agents|security)$/;
+const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|storage|security|update|pickle|duet|muse|dots|gemini|grok|pc-[A-Z0-9]{8}))?|connect-(?:pickle|duet|muse|dots|gemini|grok|all)(?:-(?:app|pc))?|automation|live|agents|security)$/;
 const roomLogin =
   '/signin-with-chatgpt?return_to=' +
   encodeURIComponent('/room' + ((['#compose', '#debate'].includes(location.hash) || operationHash.test(location.hash)) ? location.hash : ''));
@@ -1664,9 +1664,12 @@ function releaseBanner() {
   const ask = (personalSite ? '$ieum-install ' : '') + '이음(' + location.origin + ')을 최신 버전으로 업데이트해 줘.';
   return '<section class="release-note"><b>새 버전 ' + h(r.latest) + '이 나왔습니다</b> <small>지금은 ' + h(r.current) + '</small>' +
     (r.changes?.length ? '<ul>' + r.changes.map((x) => '<li>' + h(x) + '</li>').join('') + '</ul>' : '') +
-    '<p>문구를 복사해 이음을 설치한 ' + (personalSite ? 'ChatGPT' : 'Claude Code') + '에 붙여 넣으세요. 바꾸기 전에 내용을 보여 주고 확인을 받습니다. 업무와 파일은 그대로입니다.</p>' +
-    '<div class="actions">' + action('업데이트 문구 복사', 'clip', 'copy', 'primary', 'data-target="update-request"') +
-    '<a class="secondary" href="https://namer-kimhyojin.github.io/ieum-ai-room/downloads/ieum-install.zip" rel="noopener noreferrer">새 설치 스킬 받기</a>' + action('닫기', 'release-close', 'close', 'light') +
+    '<p>' + (personalSite ? '문구를 복사해 이음을 설치한 ChatGPT에 붙여 넣으세요.'
+      : 'Windows 컴퓨터에서 설치 파일을 받아 두 번 클릭하세요. AI로 설치했다면 문구를 복사해 Claude Code에 붙여 넣어도 됩니다.') +
+    ' 바꾸기 전에 확인을 받습니다. 업무와 파일은 그대로입니다.</p>' +
+    '<div class="actions">' + (personalSite ? '' : '<a class="easy-link primary" href="https://namer-kimhyojin.github.io/ieum-ai-room/downloads/ieum-install.cmd" rel="noopener noreferrer">설치 파일 받기</a>') +
+    action('업데이트 문구 복사', 'clip', 'copy', personalSite ? 'primary' : 'secondary', 'data-target="update-request"') +
+    (personalSite ? '<a class="secondary" href="https://namer-kimhyojin.github.io/ieum-ai-room/downloads/ieum-install.zip" rel="noopener noreferrer">새 설치 스킬 받기</a>' : '') + action('닫기', 'release-close', 'close', 'light') +
     '</div><div class="prose" id="update-request" hidden>' + h(ask) + '</div></section>';
 }
 function hasPath(a) {
@@ -1949,7 +1952,7 @@ function operationConnection(k) {
       : '');
   return `<div class="ops-connection" tabindex="-1" id="ops-connection-${k}">
     <div class="ac-between"><h3><span class="ops-step-num">1</span>이음 연결 · 업무·토론 접근 권한</h3><span class="pair-status ${pairWaiting(pair) ? 'holding' : primary ? 'enabled' : ''}">${h(label)}</span></div>
-    <p>${h(automationCenter.accessHelp?.(k) || '')}</p><p>${h(permissions[k])}</p>${reach ? `<p class="ops-reach-warn" role="status">${h(names[k] + ' · ' + reach)}</p>` : ''}${pairBox(k, pair)}${account}${more}
+    <p>${h(automationCenter.accessHelp?.(k) || '')}</p><p>${h(permissions[k])}</p>${reach ? `<p class="ops-reach-warn" role="status">${h(names[k] + ' · ' + reach)}</p>` : ''}${automationCenter.marking?.(k) ? `<p class="pair-box">${names[k]}의 6자리 번호는 맨 위 ‘비서 연결하기’에 적으세요.</p>` : pairBox(k, pair)}${account}${more}
   </div>`;
 }
 const expandedPanels = new Set();
@@ -2088,7 +2091,7 @@ function updateSectionHtml() {
   // 이 협업실 주소는 지금 설치한 곳의 문구에만 넣는다. 다른 설치 방식의 문구는 주소 없이.
   const ask = (way) => (way === 'sites' ? '$ieum-install ' : '') + '이음' + (way === here ? '(' + location.origin + ')' : '') + '을 최신 버전으로 업데이트해 줘.';
   const say = (way) => `<div class="prose up-ask" id="update-ask-${way}">${h(ask(way))}</div>
-      <div class="actions">${action('문구 복사', 'clip', 'copy', way === here ? 'primary' : 'light', `data-target="update-ask-${way}"`)}</div>`;
+      <div class="actions">${action('문구 복사', 'clip', 'copy', way === here && way === 'sites' ? 'primary' : 'light', `data-target="update-ask-${way}"`)}</div>`;
   const head = (way, title) => `<h3>${title}${way === here ? ' <span class="up-this">이 협업실</span>' : ''}</h3>`;
   const row = (what, how) => '<tr><th scope="row">' + what + '</th><td>' + how + '</td></tr>';
   const sites = `<div class="ac-card up-way" data-way="sites">${head('sites', 'ChatGPT Sites에 설치했다면')}
@@ -2100,7 +2103,10 @@ function updateSectionHtml() {
         <li>ChatGPT Sites는 ChatGPT 안에서만 바꿀 수 있어 저절로 바뀌지는 않습니다. 새 버전이 나오면 협업실 맨 위 알림으로 알려 줍니다.</li>
         <li>사이트를 직접 고친 적이 있으면, 고친 내용이 새 버전으로 덮인다고 먼저 알려 줍니다.</li></ul></div>`;
   const cloudflare = `<div class="ac-card up-way" data-way="cloudflare">${head('cloudflare', 'Cloudflare에 설치했다면')}
-      <p class="up-best">가장 편한 방법 · <b>GitHub 자동 업데이트</b> (한 번 준비하면 매일 새벽 저절로)</p>
+      <p class="up-best">가장 쉬운 방법 · <b>설치 파일 두 번 클릭</b> (Windows)</p>
+      <ol class="up-steps"><li>설치 파일을 받아 두 번 클릭하기</li><li>“새 버전으로 바꿀까요?”에 <b>y</b> 누르고 Enter</li></ol>
+      <div class="actions"><a class="easy-link ${here === 'cloudflare' ? 'primary' : 'light'}" href="${pages}downloads/ieum-install.cmd" rel="noopener noreferrer">설치 파일 받기</a></div>
+      <p class="up-best">저절로 바뀌게 하려면 · <b>GitHub 자동 업데이트</b> (한 번 준비하면 매일 새벽)</p>
       <details class="up-auto"><summary>준비 5단계 보기</summary><ol>
         <li>GitHub에 <b>비공개 저장소</b> 만들기. 예: my-ieum-update</li>
         <li><a class="inline-link" href="${pages}downloads/ieum-update.yml" rel="noopener noreferrer">ieum-update.yml</a>을 <code>.github/workflows/ieum-update.yml</code>로 올리기</li>
@@ -2108,7 +2114,7 @@ function updateSectionHtml() {
         <li>저장소 Settings → Secrets에 <code>CLOUDFLARE_API_TOKEN</code> · <code>CLOUDFLARE_ACCOUNT_ID</code> · <code>IEUM_ORIGIN</code>(협업실 주소) 넣기</li>
         <li>Actions → 이음 자동 업데이트 → Run workflow → <code>check</code>로 시험</li></ol>
         <p class="ops-muted">기존 자료의 구조를 바꾸는 버전만 기다립니다. 그때는 Run workflow에서 <code>update</code>를 고르세요. 공개 저장소는 쓰지 마세요. <a class="inline-link" href="${pages}cloudflare.html" rel="noopener noreferrer">자세한 순서</a></p></details>
-      <p class="up-best">지금 바로 바꾸려면 · <b>Claude Code에 한마디</b></p>
+      <p class="up-best">AI에게 맡기려면 · <b>Claude Code에 한마디</b></p>
       <ol class="up-steps"><li>이음을 설치할 때 쓴 Claude Code에 아래 문구 붙여 넣기</li><li>바뀌는 내용을 보여 주면 “응”</li></ol>
       ${say('cloudflare')}
       <details><summary>직접 명령으로 하기</summary><p>새 버전 소스 폴더에서 확인부터 합니다. 확인은 아무것도 바꾸지 않습니다.</p>
@@ -2135,7 +2141,7 @@ async function enterOperations() {
   const hash = location.hash;
   if (operationSection() === 'security' && typeof secLoad === 'function') secLoad().catch((e) => error(e.message));
   if (operationSection() === 'storage' && typeof storageLoad === 'function') storageLoad().catch((e) => error(e.message));
-  const k = hash.match(/^#operations-(pickle|duet|muse|dots)$/)?.[1];
+  const k = hash.match(/^#operations-(pickle|duet|muse|dots|gemini|grok)$/)?.[1];
   if (k && isOwner()) automationCenter.openRole(k);
   await Promise.all([automationCenter.enter(), liveHub.enter()]);
   if (mode !== 'operations' || location.hash !== hash) return;

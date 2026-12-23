@@ -343,7 +343,8 @@ async function pairDevice(db, req, step) {
     await hash(device), code, roles[0], JSON.stringify(roles), Number(mcp), host, now,
     meta.ip_hash, meta.country, meta.asn, meta.org, meta.ua);
     return json({ device, code, role: roles[0], roles, mcp, expires_in: pairTtl, interval: 3,
-      approve: oauthIssuer + '/room#operations' });
+      // 코드는 # 뒤에 있어 서버 기록에 남지 않는다. 화면은 읽은 뒤 주소에서 지우고, 승인은 소유자가 직접 누른다.
+      approve: oauthIssuer + '/room#operations-pc-' + code.replace('-', '') });
   }
   ensure(Object.keys(input).length === 1 && typeof input.device === 'string' && /^[a-f0-9]{80}$/.test(input.device), 400, '요청 형식을 확인하세요.');
   const key = await hash(input.device);
@@ -417,7 +418,7 @@ async function pairApprove(db, owner, input) {
   const row = await pairFind(db, input.code);
   let roles = row.roles;
   if (input.roles !== undefined) {
-    ensure(Array.isArray(input.roles) && input.roles.length >= 1 && input.roles.length <= 5 && new Set(input.roles).size === input.roles.length &&
+    ensure(Array.isArray(input.roles) && input.roles.length >= 1 && input.roles.length <= pairOrder.length && new Set(input.roles).size === input.roles.length &&
       input.roles.every((r) => typeof r === 'string' && row.roles.includes(r)),
     400, '연결할 역할을 PC가 요청한 역할 중에서 하나 이상 고르세요.');
     roles = pairOrder.filter((r) => input.roles.includes(r));
@@ -448,6 +449,8 @@ const pcScriptRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const connectClis = ['claude', 'codex', 'agy', 'gemini', 'grok', 'muse'];
 // PC 도구의 기본 실행 도구와 같음 (daemon/src/clis.rs preferred_cli)
 const connectDefaultCli = { pickle: 'agy', duet: 'claude', muse: 'agy', dots: 'codex', gemini: 'agy', grok: 'claude' };
+// 연결 창이 열리자마자 이 비서를 연결한다. 예: /connect.cmd?for=grok · all이면 그 PC에서 바로 되는 비서를 모두 연결한다.
+const connectFor = (u) => [...pcScriptRoles, 'all'].find((r) => r === u.searchParams.get('for')) || null;
 function connectPick(u) {
   const role = u.searchParams.get('role');
   if (!pcScriptRoles.includes(role)) return null;
@@ -527,7 +530,8 @@ function connectCliSteps(cli) {
 }
 
 // guide: 설명서 사이트용(connect.txt). 실행 파일을 받을 폴더 주소이며, 협업실 주소는 명령에 적힌 $env:IEUM_ORIGIN에서 읽는다.
-function connectScript(origin, files, update = false, pick = null, version = null, guide = null) {
+// base: 협업실이 실행 파일을 갖고 있지 않을 때 받을 폴더 주소(GitHub 배포본). role: 연결 창을 이 비서에서 시작한다.
+function connectScript(origin, files, update = false, pick = null, version = null, guide = null, base = null, role = null) {
   const sha = /^[a-f0-9]{64}$/;
   const names = ['ieum-connect.exe', 'ieum-connect-tray.exe'].filter((n) => sha.test(files?.[n] || ''));
   const valid = !!guide || /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin);
@@ -547,6 +551,16 @@ function connectScript(origin, files, update = false, pick = null, version = nul
   const ifOld = (lines) => (fresh ? ['  if ($need) {', ...lines.map((l) => '  ' + l), '  }'] : lines);
   return [...head,
     '& {',
+    // 회사·학교 PC는 스크립트를 제한해 두기도 한다. 영어 오류 대신 까닭과 다른 방법을 알린다.
+    "  if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {",
+    "    Write-Host '프로그램 설치를 막아 둔 PC입니다 (회사·학교 PC에서 흔합니다).' -ForegroundColor Yellow",
+    "    Write-Host '다른 PC에서 하거나, 협업실의 비서 연결하기에서 PC 없이 쓰는 방법을 고르세요.'",
+    '    return',
+    '  }',
+    "  if ([Environment]::OSVersion.Version.Major -lt 10 -or -not [Environment]::Is64BitOperatingSystem) {",
+    "    Write-Host 'Windows 10·11(64비트)에서만 설치할 수 있습니다. 협업실의 비서 연결하기에서 PC 없이 쓰는 방법을 고르세요.' -ForegroundColor Yellow",
+    '    return',
+    '  }',
     // PowerShell 7에서 이어 켜진 Windows PowerShell은 7판 부품 목록을 물려받아 Get-FileHash를 찾지 못한다
     "  if ($PSVersionTable.PSVersion.Major -lt 6) { $env:PSModulePath = @($env:PSModulePath -split ';' | Where-Object { $_ -and $_ -notmatch '\\\\PowerShell\\\\|\\\\Microsoft\\.PowerShell_' }) -join ';' }",
     ...(pick ? [...connectCliSteps(pick.cli)] : []),
@@ -557,9 +571,10 @@ function connectScript(origin, files, update = false, pick = null, version = nul
       ? [
           "  $origin = ([string]$env:IEUM_ORIGIN).Trim().TrimEnd('/')",
           "  $update = $env:IEUM_UPDATE -eq '1'",
-          '  $env:IEUM_ORIGIN = $null; $env:IEUM_UPDATE = $null',
-          "  if ($origin -notmatch '^https://[a-zA-Z0-9][a-zA-Z0-9.-]*\\.(chatgpt|chatgpt-team)\\.site$') {",
-          "    Write-Host '협업실 주소가 없습니다 · 협업실 > 협업 운영 > PC 연결·관리에서 설치 명령을 복사해 그대로 붙여 넣으세요' -ForegroundColor Yellow",
+          "  $role = if ($env:IEUM_ROLE -match '^(all|" + pcScriptRoles.join('|') + ")$') { $env:IEUM_ROLE } else { '' }",
+          '  $env:IEUM_ORIGIN = $null; $env:IEUM_UPDATE = $null; $env:IEUM_ROLE = $null',
+          "  if ($origin -notmatch '^https://[a-zA-Z0-9][a-zA-Z0-9-]*(\\.[a-zA-Z0-9-]+)+$') {",
+          "    Write-Host '협업실 주소가 없습니다 · 협업실 > 협업 운영 > 비서 연결하기에서 설치 파일을 받아 여세요' -ForegroundColor Yellow",
           '    return',
           '  }',
         ]
@@ -584,9 +599,17 @@ function connectScript(origin, files, update = false, pick = null, version = nul
     '    $target = Join-Path $dir $f.Name',
     "    $temp = $target + '.download'",
     "    Write-Host ('내려받는 중 · ' + $f.Name)",
-    '    try {',
-    "      Invoke-WebRequest -UseBasicParsing -Uri (" + (guide ? q(guide) : "$origin + '/downloads/'") + ' + $f.Name) -OutFile $temp',
-    '    } catch {',
+    // 인터넷이 잠깐 끊겨도 세 번까지 다시 받는다
+    '    $got = $false',
+    '    foreach ($wait in 0, 2, 5) {',
+    '      if ($wait) { Start-Sleep -Seconds $wait }',
+    '      try {',
+    "        Invoke-WebRequest -UseBasicParsing -Uri (" + (guide || base ? q(guide || base) : "$origin + '/downloads/'") + ' + $f.Name) -OutFile $temp',
+    '        $got = $true',
+    '        break',
+    '      } catch { }',
+    '    }',
+    '    if (-not $got) {',
     '      Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $temp',
     "      Write-Host ('내려받기 실패 · ' + $f.Name + ' · 인터넷 연결을 확인한 뒤 다시 실행하세요.') -ForegroundColor Red",
     '      return',
@@ -603,6 +626,7 @@ function connectScript(origin, files, update = false, pick = null, version = nul
     // (any process whose file is in the install folder, including a renamed *.old one) so the files can
     // be replaced; the setup wizard below starts the new tray again.
     '  $mine = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($dir + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) })',
+    "  $hadTray = @($mine | Where-Object { $_.ProcessName -like 'ieum-connect-tray*' }).Count -gt 0",
     '  if ($mine.Count) {',
     "    Write-Host ('실행 중인 PC 연결 도구를 멈추고 교체합니다 · ' + $mine.Count + '개')",
     '    $mine | Stop-Process -Force -ErrorAction SilentlyContinue',
@@ -626,12 +650,14 @@ function connectScript(origin, files, update = false, pick = null, version = nul
     '      return',
     '    }',
     '  }',
-    "  Get-ChildItem -LiteralPath $dir -Filter '*.old' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue",
+    "  Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.old', '.keep' } | Remove-Item -Force -ErrorAction SilentlyContinue",
     "  Write-Host ('설치 완료 · ' + $dir) -ForegroundColor Green"]),
     ...(pick
       ? [
           // 이 창에서 그대로 마법사를 실행해 모든 진행이 보인다 (설정·코드 연결·MCP 등록·확인·자동 실행·트레이)
           "  $ErrorActionPreference = 'Continue'",
+          // 켜져 있던 트레이는 바로 다시 켠다. 승인을 기다리다 창을 닫아도 이미 연결한 비서는 계속 일한다
+          ...(names.includes('ieum-connect-tray.exe') ? ["  if ($hadTray) { Start-Process -FilePath (Join-Path $dir 'ieum-connect-tray.exe') }"] : []),
           "  & (Join-Path $dir 'ieum-connect.exe') setup --origin $origin --roles '" + pick.role + "' --cli '" + pick.role + '=' + pick.cli + "'",
           "  if ($LASTEXITCODE -eq 0) { Write-Host '모두 마쳤습니다 · 트레이 아이콘에서 상태를 볼 수 있습니다' -ForegroundColor Green }",
           "  else { Write-Host '일부 단계가 끝나지 않았습니다 · 위의 안내를 확인하고 이 파일을 다시 실행하세요' -ForegroundColor Yellow }",
@@ -657,8 +683,15 @@ function connectScript(origin, files, update = false, pick = null, version = nul
           "  $tray = Join-Path $dir 'ieum-connect-tray.exe'",
           "  if (Test-Path -LiteralPath $tray) { $run = $tray; $runArgs = @('--setup', '--origin', $origin) }",
           "  else { $run = Join-Path $dir 'ieum-connect.exe'; $runArgs = @('setup', '--origin', $origin) }",
-          "  Write-Host '연결 창을 엽니다 · ① 비서 고르기 ② 협업실에서 확인 코드 승인 ③ 완료'",
-          '  Start-Process -FilePath $run -ArgumentList $runArgs',
+          ...(guide ? ["  if ($role -and $run -eq $tray) { $runArgs += '--auto'; if ($role -ne 'all') { $runArgs += @('--role', $role) } }"]
+            : role === 'all' ? ["  if ($run -eq $tray) { $runArgs += '--auto' }"]
+            : pcScriptRoles.includes(role) ? ["  if ($run -eq $tray) { $runArgs += @('--auto', '--role', '" + role + "') }"] : []),
+          "  Write-Host '연결 창을 엽니다 · 이제 이 창은 닫아도 됩니다'",
+          '  try { Start-Process -FilePath $run -ArgumentList $runArgs }',
+          '  catch {',
+          "    Write-Host '이 PC가 프로그램 실행을 막았습니다 (백신이나 회사·학교 PC 설정).' -ForegroundColor Red",
+          "    Write-Host '다른 PC에서 하거나, 협업실의 비서 연결하기에서 PC 없이 쓰는 방법을 고르세요.'",
+          '  }',
         ]
       : [
           "  Write-Host '새 창에서 설정 마법사를 시작합니다.'",
@@ -667,8 +700,13 @@ function connectScript(origin, files, update = false, pick = null, version = nul
     '}', ''].join('\r\n');
 }
 // Only Cloudflare serves dist/public (wrangler.toml [assets]); ChatGPT Sites has no static downloads.
-// scripts/build.mjs sets connectFiles only for an exe that has the setup wizard.
-const connectServed = () => (authMode === 'sites' || typeof connectFiles === 'undefined' ? null : connectFiles);
+// scripts/build.mjs sets connectFiles only for an exe that has the setup wizard. The source has no exe, so a room
+// built without Rust (most rooms, and every GitHub Actions update) points at the signed-off GitHub release instead.
+const connectOwn = () => (typeof connectFiles === 'undefined' ? null : connectFiles);
+const connectBase = () => 'https://github.com/Namer-kimhyojin/ieum-ai-room/releases/download/' + connectRelease.tag + '/';
+const connectOfficial = () => !connectOwn() && typeof connectRelease === 'object' && !!connectRelease;
+const connectServed = () => (authMode === 'sites' ? null : connectOfficial() ? connectRelease.files : connectOwn());
+const connectServedVersion = () => (connectOfficial() ? connectRelease.version : typeof connectVersion === 'string' ? connectVersion : null);
 const connectReady = () => !!connectServed()?.['ieum-connect.exe'];
 // ChatGPT Sites 협업실은 공개 설명서 사이트에서 받는다. 주소는 PC 안의 명령에만 있고 설명서 사이트로 보내지 않는다.
 const connectGuide = 'https://namer-kimhyojin.github.io/ieum-ai-room';
@@ -681,8 +719,8 @@ const connectCommand = (origin) =>
 function connectInstaller(u) {
   const files = connectServed();
   const update = u.searchParams.get('update') === '1';
-  const version = typeof connectVersion === 'string' ? connectVersion : null;
-  return new Response(connectScript(u.origin, files, update, update ? null : connectPick(u), version), {
+  return new Response(connectScript(u.origin, files, update, update ? null : connectPick(u), connectServedVersion(), null,
+    connectOfficial() ? connectBase() : null, connectFor(u)), {
     headers: { ...head, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
       'Content-Disposition': 'inline; filename="connect.ps1"' },
   });
@@ -690,18 +728,25 @@ function connectInstaller(u) {
 
 // GET /connect.cmd (public, 홈페이지의 '배치 파일 받기'): 더블클릭하면 PowerShell로 /connect.ps1을 실행한다.
 // cmd 파일은 코드 페이지에 따라 한글이 깨지므로 ASCII만 쓰고, 안내 문구는 PowerShell 스크립트가 보여 준다.
-function connectBatch(origin, pick) {
+function connectBatch(origin, pick, role = null, guide = false) {
   if (!/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin)) return null;
-  const url = origin + '/connect.ps1' + (pick ? '?role=' + pick.role + '&cli=' + pick.cli : '');
+  const shell = '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -Command ';
+  // 사이트 문 앞에서 막히는 ChatGPT Sites는 설명서 사이트의 설치 문구를 쓴다. 협업실 주소는 PC 안에만 둔다.
+  if (guide)
+    return ['@echo off', 'title IEUM PC connector', 'echo IEUM - please wait...', 'set "IEUM_ORIGIN=' + origin + '"', ...(role ? ['set "IEUM_ROLE=' + role + '"'] : []),
+      shell + '"irm \'' + connectGuide + '/connect.txt\' | iex"',
+      'if errorlevel 1 echo Failed. Check the internet connection and run this file again.', 'echo.', 'pause', ''].join('\r\n');
+  const url = origin + '/connect.ps1' + (pick ? '?role=' + pick.role + '&cli=' + pick.cli : role ? '?for=' + role : '');
   return ['@echo off', 'title IEUM PC connector' + (pick ? ' - ' + pick.role : ''), 'echo IEUM PC connector: ' + url.replace('&', '^&'), 'echo.',
-    'powershell -NoProfile -Command "irm \'' + url + '\' | iex"',
+    shell + '"irm \'' + url + '\' | iex"',
     'if errorlevel 1 echo PowerShell failed. Open PowerShell and run: irm ' + url.replace('&', '^&') + ' ^| iex',
     'echo.', 'pause', ''].join('\r\n');
 }
 function connectBatchFile(u) {
-  const body = connectReady() ? connectBatch(u.origin, connectPick(u)) : null;
+  const body = connectReady() ? connectBatch(u.origin, connectPick(u), connectFor(u))
+    : connectCommand(u.origin) ? connectBatch(u.origin, null, connectFor(u), true) : null;
   if (!body) return new Response('PC connector is not served here.', { status: 404, headers: { ...head, 'Content-Type': 'text/plain; charset=utf-8' } });
-  const pick = connectPick(u);
+  const pick = connectPick(u) || (connectFor(u) && { role: connectFor(u) });
   return new Response(body, {
     headers: { ...head, 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store',
       'Content-Disposition': 'attachment; filename="ieum-connect' + (pick ? '-' + pick.role : '') + '.cmd"' },
@@ -712,7 +757,7 @@ function connectBatchFile(u) {
 // room은 협업실 버전이다. 업데이트 도구가 앞뒤 버전을 확인할 때 쓴다.
 function connectVersionInfo() {
   const files = connectServed();
-  const version = files?.['ieum-connect.exe'] && typeof connectVersion === 'string' ? connectVersion : null;
+  const version = files?.['ieum-connect.exe'] ? connectServedVersion() : null;
   return new Response(JSON.stringify({ version, files: version ? files : null, room: typeof releaseVersion === 'string' ? releaseVersion : null }), {
     headers: { ...head, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
   });

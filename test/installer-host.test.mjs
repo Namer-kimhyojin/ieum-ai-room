@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { provision } from '../skills/ieum-install/scripts/provision.mjs';
+import { shortNames } from '../scripts/install-cloudflare.mjs';
 
 const project_id = 'appgprj_' + 'a'.repeat(32);
-const profile = { kind: 'ieum-personal/v1', title: '이음 · 내 AI 협업실', slug: 'ieum-personal-abcdef012345' };
+const profile = { kind: 'ieum-personal/v1', title: '이음 · 내 AI 협업실', slug: 'ieum' };
+const slugs = ['ieum', 'haru', 'sol', 'dal', 'bom27', 'ieum-haru274'];
 const origin = 'https://' + profile.slug + '.example.chatgpt.site';
-const directory = '/sites/' + profile.slug;
+const directory = '/sites/' + profile.slug + '-' + project_id.slice(-6);
 const archive = directory + '/release.tgz';
 const commit_sha = 'b'.repeat(40);
 const addressRelease = { project_id, commit_sha: 'c'.repeat(40), archive: directory + '-address/release.tgz' };
@@ -42,9 +44,11 @@ const ownerSite = {
 };
 
 // State survives a second provision() call. No shell, clock or network is involved.
-function host({ site = null, split = false, addressUnknown = false } = {}) {
+function host({ site = null, split = false, addressUnknown = false, refuse = [] } = {}) {
   const calls = [], commands = [], inputs = [], progress = [];
   const state = { site, version: null, deployment: null };
+  const at = () => 'https://' + (state.site?.slug || profile.slug) + '.example.chatgpt.site';
+  const folder = () => { const x = state.site.slug; return '/sites/' + x + (x.includes('-') ? '' : '-' + project_id.slice(-6)); };
   const save = (payload) => {
     const number = ++state.site.latest_version_number;
     const file_count = payload.archive === addressRelease.archive ? 2 : 8;
@@ -61,7 +65,9 @@ function host({ site = null, split = false, addressUnknown = false } = {}) {
   const api = {
     list_sites: () => ({ items: state.site ? [state.site] : [] }),
     create_site: (args) => {
+      if (refuse.length) return refuse.shift()(state, args);
       state.site = { ...ownerSite, ...args };
+      state.site.expected_url = at() + '/';
       if (addressUnknown) delete state.site.expected_url;
       return { ...state.site, source_repository_credential: credential };
     },
@@ -76,10 +82,10 @@ function host({ site = null, split = false, addressUnknown = false } = {}) {
     save_version_and_deploy_private: (payload) => { save(payload); return deploy(); },
     list_site_versions: () => ({ items: [state.version,state.previous].filter(Boolean) }),
     get_deployment_status: () => {
-      state.site.current_live_url = origin;
+      state.site.current_live_url = at();
       if (state.version.archive_storage.file_count !== 2)
-        state.site.mcp_connection = { mcp_url: origin + '/mcp', plugin_id: 'fixture-plugin' };
-      state.deployment = { ...state.deployment, status: 'succeeded', url: origin };
+        state.site.mcp_connection = { mcp_url: at() + '/mcp', plugin_id: 'fixture-plugin' };
+      state.deployment = { ...state.deployment, status: 'succeeded', url: at() };
       return state.deployment;
     },
     read_database_overview: () => ({
@@ -98,17 +104,17 @@ function host({ site = null, split = false, addressUnknown = false } = {}) {
   const tools = {
     exec_command: async (args) => {
       commands.push(args);
-      if (args.cmd.includes("'preflight'")) return success(profile);
+      if (args.cmd.includes("'preflight'")) return success({ kind: profile.kind, title: profile.title, slugs });
       if (args.cmd.includes("'prepare'")) {
         state.pendingAddress = args.cmd.includes("'--origin' 'pending'");
-        const target = state.pendingAddress ? 'pending' : origin;
-        const dir = directory + (state.pendingAddress ? '-address' : '');
+        const target = state.pendingAddress ? 'pending' : at();
+        const dir = folder() + (state.pendingAddress ? '-address' : '');
         assert.ok(args.cmd.includes("'--origin' '" + target + "'"));
         assert.ok(args.cmd.includes("'--directory' '" + dir + "'"));
         return success({ project_id, origin: target, archive: dir + '/release.tgz', passed: 1 });
       }
       assert.equal(args.tty, true);
-      assert.equal(args.workdir, directory + (state.pendingAddress ? '-address' : ''));
+      assert.equal(args.workdir, folder() + (state.pendingAddress ? '-address' : ''));
       const helper = args.cmd.startsWith("'node'");
       const output = helper ? 'Ready for Site workflow JSON on stdin' : 'Ready for private Site input';
       return { session_id: 17, output };
@@ -123,6 +129,7 @@ function host({ site = null, split = false, addressUnknown = false } = {}) {
     tools['mcp__codex_apps__sites_' + op] = async (args) => {
       calls.push([op, args]);
       const result = api[op](args);
+      if (result?.isError) return result;
       return op === 'list_sites'
         ? { content: [{ type: 'text', text: JSON.stringify(result) }] }
         : { structuredContent: result };
@@ -429,7 +436,7 @@ test('업데이트한 뒤에도 연결을 확인하고, 확인만 할 때는 화
 
 // --- 기존 사이트 업데이트 -------------------------------------------------
 const old = 'e'.repeat(40);
-const plan = { from: '1.20.0', to: '1.30.2', commit: old, migrations: ['drizzle/0048_next.sql'], changed: [] };
+const plan = { from: '1.20.0', to: '1.31.0', commit: old, migrations: ['drizzle/0048_next.sql'], changed: [] };
 function updatable({ info = plan, deployed = {}, ...rest } = {}) {
   const h = host({ site: { ...ownerSite, latest_version_number: 3, current_live_url: origin,
     mcp_connection: { mcp_url: origin + '/mcp', plugin_id: 'fixture-plugin' } }, ...rest });
@@ -471,7 +478,7 @@ test('update check reports the versions and publishes nothing', async () => {
   assert.equal(h.argsFor('save_version_and_deploy_private').length, 0);
   assert.equal(h.argsFor('create_site').length, 0);
   assert.ok(!JSON.stringify([h.commands, h.calls, h.progress, r]).includes(credential.token));
-  assert.equal((await updatable({ info: { ...plan, from: '1.30.2' } }).run({ update: 'check' })).mode, 'current');
+  assert.equal((await updatable({ info: { ...plan, from: '1.31.0' } }).run({ update: 'check' })).mode, 'current');
 });
 
 test('an approved update goes to the same Site in a fresh folder and verifies the result', async () => {
@@ -481,11 +488,11 @@ test('an approved update goes to the same Site in a fresh folder and verifies th
   const r = await h.run({ update: 'apply', approvedCommit: old });
   assert.equal(r.mode, 'updated');
   assert.equal(r.from, '1.20.0');
-  assert.equal(r.to, '1.30.2');
+  assert.equal(r.to, '1.31.0');
   assert.equal(r.version, 4);
   assert.equal(r.url, origin);
   assert.equal(r.schema_verified, true);
-  assert.deepEqual(h.dirs, [directory + '-v1.30.2']);
+  assert.deepEqual(h.dirs, [directory + '-v1.31.0']);
   assert.equal(h.argsFor('create_site').length, 0);
   assert.equal(h.argsFor('save_version_and_deploy_private').length, 1);
   const push = h.commands.map((c) => c.cmd).find((c) => c.includes("'push'"));
@@ -509,14 +516,77 @@ test('an update stops for edited source, an unfinished install, or a failed rele
 });
 
 test('an interrupted update resumes the running release instead of publishing twice', async () => {
-  const h = updatable({ info: { ...plan, from: '1.30.2' }, deployed: { status: 'publishing' } });
+  const h = updatable({ info: { ...plan, from: '1.31.0' }, deployed: { status: 'publishing' } });
   let polls = 0;
   h.api.get_deployment_status = () => ({ ...h.state.deployment, status: ++polls < 3 ? 'publishing' : 'succeeded' });
   assert.equal((await h.run({ update: 'apply', approvedCommit: old })).mode, 'updated');
   assert.equal(h.argsFor('save_version_and_deploy_private').length, 0);
   // 소스는 올라갔지만 배포 전에 끊긴 경우: 지금 게시된 커밋이 다르면 이어서 게시한다.
-  const pushed = updatable({ info: { ...plan, from: '1.30.2', commit: commit_sha } });
+  const pushed = updatable({ info: { ...plan, from: '1.31.0', commit: commit_sha } });
   assert.equal((await pushed.run({ update: 'check' })).mode, 'update-available');
   assert.equal((await pushed.run({ update: 'apply', approvedCommit: commit_sha })).mode, 'updated');
   assert.equal(pushed.argsFor('save_version_and_deploy_private').length, 1);
+});
+
+const taken = () => ({ isError: true, content: [{ type: 'text', text: 'Slug is already taken' }] });
+const install = (h) => provision({ tools: h.tools, skillDir: '/skills/ieum-install', sitesDir: '/sites', progress: (x) => h.progress.push(x), pause: async () => {} });
+
+test('a short address that someone else owns is replaced by another one', async () => {
+  const h = host({ refuse: [taken, taken] });
+  await install(h);
+  // 한 단어를 차례로 써 보고, 그 사이 만들어진 사이트가 없는지 매번 목록을 확인한다.
+  assert.deepEqual(h.argsFor('create_site').map((x) => x.slug), ['ieum', 'haru', 'sol']);
+  assert.equal(h.argsFor('list_sites').length, 3);
+  // 거절하는 말은 서비스마다 다르다.
+  for (const text of ['This slug is not available', 'slug_not_available', "That address isn't available", 'Slug must be unique', 'slug is used by another site']) {
+    const said = host({ refuse: [() => ({ isError: true, content: [{ type: 'text', text }] })] });
+    await install(said);
+    assert.equal(said.argsFor('create_site').length, 2, text);
+  }
+  // 짧은 이름을 받지 않는 곳에서는 길이가 넉넉한 마지막 이름까지 간다.
+  const short = () => ({ isError: true, content: [{ type: 'text', text: 'Invalid slug: at least 6 characters' }] });
+  const picky = host({ refuse: [short, short, short, short, short] });
+  await install(picky);
+  assert.equal(picky.argsFor('create_site').at(-1).slug, 'ieum-haru274');
+  const never = host({ refuse: slugs.map(() => taken) });
+  await assert.rejects(install(never), /create_site/);
+  assert.equal(never.argsFor('create_site').length, slugs.length);
+});
+
+test('an unrelated Site of the owner with a plain name does not stop the installation', async () => {
+  const other = { id: 'appgprj_' + 'z'.repeat(32), title: '내 가게', slug: 'haru', description: '' };
+  const h = host();
+  const list = h.api.list_sites;
+  h.api.list_sites = () => ({ items: [other, ...list().items] });
+  await install(h);
+  assert.equal(h.argsFor('create_site').length, 1);
+});
+
+test('any other failure of the first registration is never retried', async () => {
+  for (const refuse of [
+    () => ({ isError: true, content: [{ type: 'text', text: 'Quota reached' }] }),
+    () => ({ isError: true, content: [{ type: 'text', text: 'Permission denied: site name already managed' }] }),
+    () => { throw Error('network timeout'); },
+    // The answer was lost but the Site exists.
+    (state, args) => { state.site = { ...ownerSite, ...args }; return taken(); },
+  ]) {
+    const h = host({ refuse: [refuse] });
+    await assert.rejects(install(h), /create_site/);
+    assert.equal(h.argsFor('create_site').length, 1);
+  }
+});
+
+test('new addresses are one word, and the Cloudflare installer draws from the same words', () => {
+  const inspect = `
+import json, runpy
+kit = runpy.run_path('skills/ieum-install/scripts/install.py')
+print(json.dumps([list(kit['WORDS']), [kit['addresses']() for _ in range(20)], [bool(kit['SLUG'].fullmatch(s)) for s in
+  ('ieum', 'haru', 'haru27', 'ieum-haru274', 'ieum-personal-0123456789ab', 'ieum-haru27', 'ieum-personal-xyz', 'ieum-', 'other-haru274')]]))`;
+  const [words, drawn, shapes] = JSON.parse(execFileSync('python3', ['-X', 'utf8', '-I', '-B', '-c', inspect], { encoding: 'utf8', env: { PATH: process.env.PATH } }));
+  assert.deepEqual(shapes, [true, true, true, true, true, false, false, false, false]);
+  for (const list of drawn) {
+    assert.equal(list[0], 'ieum');
+    assert.ok(list.slice(1, 4).every((x) => words.includes(x)) && new Set(list).size === 6, list.join());
+  }
+  assert.deepEqual(shortNames(() => 0).slice(0, words.length), words);
 });

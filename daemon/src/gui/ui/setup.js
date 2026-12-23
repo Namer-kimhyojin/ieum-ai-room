@@ -1,7 +1,11 @@
 // 설치 창: ① 비서 고르기 → ② 협업실 승인 → ③ 완료
 (function () {
-  let page = 1, rows = [], timer = null, left = 0, results = [], doneOk = null, initial = null, failText = '', warnings = [], waiting = false, site = 'ok';
-  const STEP_TEXT = { 4: '설정 저장', 5: '협업실과 연결', 6: '실행 도구에 이음 등록', 7: '연결 확인', 8: '자동 실행 등록', 9: '정리' };
+  let page = 1, rows = [], timer = null, left = 0, results = [], doneOk = null, initial = null, failText = '', warnings = [], waiting = false, site = 'ok', room = 'ok';
+  const STEP_TEXT = { 4: '설정 저장', 5: '협업실 승인', 6: '비서에게 이음 알려 주기', 7: '연결 확인', 8: '컴퓨터를 켜면 저절로 시작', 9: '마무리' };
+  // 비서마다 무엇으로 로그인하는지. 예) 듀엣 → Claude 계정
+  const ACCOUNT = { claude: 'Claude 계정', codex: 'ChatGPT 계정', agy: '구글 계정', gemini: 'Gemini API 키', grok: 'Grok 유료 구독', muse: 'Muse 유료 구독' };
+  // move: 이 컴퓨터가 지금 다른 협업실에 연결돼 있을 때 { from, roles }
+  let have = new Set(), auto = null, move = null;
 
   function show(n) {
     page = n;
@@ -10,9 +14,10 @@
       $('#s' + i).className = i === n ? 'on' : i < n ? 'done' : '';
     }
     const next = $('#next');
-    next.textContent = n === 3 ? '닫기' : '다음';
+    next.textContent = n === 3 ? '닫기' : '연결하기';
     next.classList.toggle('hidden', n === 2);
     $('#cancel').classList.toggle('hidden', n === 3);
+    $('#add-more').classList.toggle('hidden', n !== 3);
     refreshNext();
   }
 
@@ -23,7 +28,7 @@
     const names = (list) => [...new Set(list.map((r) => CLI[r.cli]))];
     return {
       install: names(used.filter((r) => !r.installed)),
-      login: names(used.filter((r) => !r.installed || r.login === 'need')),
+      login: [...new Set(used.filter((r) => !r.installed || r.login === 'need').map((r) => ACCOUNT[r.cli]))],
       paid: names(used.filter((r) => PAID.includes(r.cli) && r.login !== 'ok')),
     };
   }
@@ -31,16 +36,16 @@
     const p = plan(), box = $('#plan');
     const lines = [];
     if (p.install.length) lines.push(`설치: ${p.install.join(', ')}`);
-    if (p.login.length) lines.push(`로그인 창 열기: ${p.login.join(', ')}`);
+    if (p.login.length) lines.push(`로그인: ${p.login.join(', ')}`);
     box.classList.toggle('hidden', !lines.length);
-    box.textContent = lines.length ? `연결하기 전에 준비합니다 · ${lines.join(' · ')}${p.paid.length ? ` (${p.paid.join(', ')}는 유료)` : ''}` : '';
+    box.textContent = lines.length ? `‘연결하기’를 누르면 알아서 진행합니다 · ${lines.join(' · ')}${p.paid.length ? ` (${p.paid.join(', ')}는 유료)` : ''}` : '';
     return lines.length > 0;
   }
 
   // 코드를 받기 전(도구 설치·로그인 중)에는 코드 칸과 입력 안내를 감춘다
   function preparing(on) {
     $('#p2').classList.toggle('prep', on);
-    $('#code-title').textContent = on ? '연결에 쓸 실행 도구를 준비합니다' : '협업실에서 아래 확인 코드를 입력하세요';
+    $('#code-title').textContent = on ? '프로그램을 준비하고 있습니다' : '협업실 화면에도 이 코드가 보이나요?';
   }
 
   function picked() {
@@ -49,10 +54,74 @@
   function refreshNext() {
     const next = $('#next');
     if (page === 1) {
-      next.disabled = picked().length === 0 || rows.length === 0 || site !== 'ok';
-      next.textContent = drawPlan() ? '준비하고 연결' : '다음';
+      next.disabled = picked().length === 0 || rows.length === 0 || site !== 'ok' || room !== 'ok';
+      drawPlan();
+      drawPicks();
+      drawReady();
     }
     else next.disabled = false;
+  }
+
+  // 비서 카드: 누르면 그 비서 하나만 고른다. 여러 비서는 ‘자세히 고르기’의 체크로 고른다
+  function pickOnly(role) {
+    for (const c of document.querySelectorAll('#rows input[type=checkbox]')) c.checked = c.dataset.role === role;
+    refreshNext();
+  }
+  // 이 PC에서 바로 되는 비서: 본래 AI가 설치·로그인돼 있고 아직 연결하지 않은 것. 피클은 앱에서 일하는 것이 기본이라 뺀다
+  const ready = () => rows.filter((r) => r.native && r.installed && r.login === 'ok' && r.role !== 'pickle' && !have.has(r.role)).map((r) => r.role);
+  function drawReady() {
+    const list = move ? together(auto?.role ? [auto.role] : ready()) : ready();
+    $('#ready').classList.toggle('hidden', !list.length || page !== 1);
+    const who = list.map((r) => LABEL[r]).join(', ');
+    $('#ready-title').textContent = move ? `이 컴퓨터는 지금 다른 협업실(${move.from.replace('https://', '')})에 연결돼 있습니다` : '이 컴퓨터에서 바로 되는 비서';
+    $('#ready-who').textContent = move ? `함께 옮길 비서: ${who}. 옮기면 앞 협업실에서는 일하지 않습니다` : who;
+    $('#ready-go').textContent = move ? '이 협업실로 옮기기' : '한 번에 연결하기';
+    $('#ready-go').disabled = site !== 'ok' || !rows.length;
+    $('#pick-title').textContent = list.length ? '하나만 고르려면' : '어떤 비서를 연결할까요?';
+  }
+  // 한 컴퓨터는 협업실 하나에만 연결한다. 옮길 때는 쓰던 비서도 함께 옮긴다
+  const together = (roles) => [...new Set([...roles, ...(move?.roles || [])])];
+  function begin(roles) {
+    if (move) roles = together(roles || picked());
+    move = auto = null;
+    if (roles) for (const c of document.querySelectorAll('#rows input[type=checkbox]')) c.checked = roles.includes(c.dataset.role);
+    results = [];
+    warnings = [];
+    failText = '';
+    send({ cmd: 'choose', roles: picked(), cli: clis() });
+    send({ cmd: 'start' });
+    $('#left').textContent = '실행 도구를 확인하는 중…';
+    preparing(true);
+    show(2);
+    progress(4);
+  }
+  // 설치 파일이 열어 준 창: 누르지 않아도 바로 시작한다. 할 일은 협업실의 ‘연결 승인’ 하나만 남는다
+  function maybeAuto() {
+    if (!auto || move || page !== 1 || site !== 'ok' || room !== 'ok' || !rows.length) return;
+    const roles = auto.role ? [auto.role] : ready();
+    auto = null;
+    if (roles.length) begin(roles);
+  }
+  function drawPicks() {
+    if (!rows.length) return;
+    const on = picked(), box = $('#picks'), at = document.activeElement?.dataset?.pick;
+    box.replaceChildren(...rows.map((r, i) => {
+      const b = el('button', 'pick');
+      const mine = on.includes(r.role);
+      b.type = 'button';
+      b.dataset.pick = r.role;
+      b.dataset.role = r.role;
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(mine));
+      b.tabIndex = mine || (!on.length && i === 0) ? 0 : -1;
+      const who = el('span', 'who');
+      who.append(el('b', null, r.label), el('span', 'muted', r.native ? ACCOUNT[r.cli] : `${ACCOUNT[r.cli]}으로 대신`));
+      b.append(el('span', 'face', r.label[0]), who);
+      if (have.has(r.role)) b.append(el('span', 'chip ok', '연결됨'));
+      b.addEventListener('click', () => pickOnly(r.role));
+      return b;
+    }));
+    if (at) $(`#picks [data-pick="${at}"]`)?.focus();
   }
 
   function chipFor(r) {
@@ -123,7 +192,7 @@
   }
 
   function renderResults() {
-    $('#result').textContent = failText || (doneOk ? '연결을 마쳤습니다. 트레이 아이콘에서 상태를 볼 수 있습니다.' : '일부 비서는 확인이 필요합니다. 줄 옆의 안내대로 고친 뒤 다시 실행하세요.');
+    $('#result').textContent = failText || (doneOk ? `${results.map((r) => LABEL[r.role] || r.role).join('·')} 연결이 끝났습니다. 이제 컴퓨터가 켜져 있으면 알아서 일합니다.` : '아직 할 일이 남았습니다. 아래 단추를 누르세요.');
     $('#result').className = 'result ' + (doneOk ? 'ok' : 'bad');
     const list = $('#results');
     list.textContent = '';
@@ -148,6 +217,7 @@
   }
 
   ieum.on('rows', (d) => { rows = d.rows || []; if (initial === null) initial = d.picked || []; renderRows();
+    maybeAuto();
     // 끝 화면에서 로그인을 마치면 그 도구를 쓰는 비서를 모두 정상으로
     if (page !== 3) return;
     const ready = new Set(rows.filter((r) => r.login === 'ok').map((r) => r.role));
@@ -155,6 +225,9 @@
     doneOk = !failText && results.length > 0 && results.every((r) => r.ok);
     renderResults();
   });
+  ieum.on('auto', (d) => { auto = d || {}; maybeAuto(); });
+  ieum.on('move', (d) => { move = d || null; refreshNext(); });
+  ieum.on('have', (d) => { have = new Set(d || []); refreshNext(); });
   ieum.on('log', (line) => { $('#logbox').classList.remove('hidden'); addLog($('#term'), line); });
   ieum.on('warnings', (d) => { warnings = d || []; if (page === 3) renderResults(); });
   ieum.on('failed', (d) => { failText = (d && d.text) || ''; if (page === 3) renderResults(); });
@@ -217,9 +290,40 @@
       if (!$('#code').classList.contains('expired')) { show(3); renderResults(); }
     }
   });
+  ieum.on('approve', (d) => {
+    const svg = qrSvg(d.url || '');
+    $('#phone-qr').innerHTML = svg;
+    $('#phone').classList.toggle('hidden', !svg);
+  });
   ieum.on('results_fix', (d) => {
     for (const r of results) r.fix = (d.fix || {})[r.role];
     if (page === 3) renderResults();
+  });
+
+  // 협업실 주소를 모르면(설치 프로그램을 직접 받아 연 경우) 주소부터 받는다
+  function onRoom(d) {
+    const asked = room !== 'ok';
+    room = d.state;
+    $('#room').classList.toggle('hidden', room === 'ok');
+    $('#after-room').classList.toggle('hidden', room !== 'ok');
+    $('#room-save').disabled = room === 'checking';
+    $('#room-said').textContent = room === 'checking' ? '협업실을 찾는 중…' : d.text || '';
+    $('#room-said').className = 'said ' + (d.text ? 'bad' : '');
+    if (room === 'need') $('#room-value').focus();
+    if (room === 'ok' && asked) send({ cmd: 'detect' });
+    refreshNext();
+  }
+  ieum.on('room', onRoom);
+  // 주소를 잘못 넣어 엉뚱한 열쇠를 묻는 경우: 주소부터 다시 받는다
+  $('#site-room').addEventListener('click', () => {
+    site = 'ok';
+    $('#site').classList.add('hidden');
+    onRoom({ state: 'need' });
+  });
+  $('#room-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const url = $('#room-value').value.trim();
+    if (url) send({ cmd: 'room', url });
   });
 
   // ChatGPT Sites 협업실: 사이트 출입 열쇠가 맞아야 다음으로 간다
@@ -233,6 +337,7 @@
     $('#site-said').className = 'said ' + (site === 'need' && d.text ? 'bad' : '');
     if (site === 'ok') $('#site-value').value = '';
     refreshNext();
+    maybeAuto();
   });
   $('#site-copy').addEventListener('click', () => {
     $('#site-phrase').select();
@@ -248,18 +353,21 @@
   });
 
   $('#next').addEventListener('click', () => {
-    if (page === 1) {
-      results = [];
-      warnings = [];
-      failText = '';
-      send({ cmd: 'choose', roles: picked(), cli: clis() });
-      send({ cmd: 'start' });
-      $('#left').textContent = '실행 도구를 확인하는 중…';
-      preparing(true);
-      show(2);
-      progress(4);
-    } else if (page === 3) send({ cmd: 'close' });
+    if (page === 1) begin();
+    else if (page === 3) send({ cmd: 'close' });
   });
+  // 방향 키로도 비서를 고른다
+  $('#picks').addEventListener('keydown', (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    const at = rows.findIndex((r) => r.role === document.activeElement?.dataset?.pick);
+    if (!step || at < 0) return;
+    e.preventDefault();
+    const r = rows[(at + step + rows.length) % rows.length];
+    pickOnly(r.role);
+    $(`#picks [data-pick="${r.role}"]`).focus();
+  });
+  $('#ready-go').addEventListener('click', () => begin(auto?.role && move ? [auto.role] : ready()));
+  $('#add-more').addEventListener('click', () => { pickOnly(null); show(1); send({ cmd: 'detect' }); });
   $('#cancel').addEventListener('click', () => send({ cmd: 'close' }));
   $('#open-room').addEventListener('click', () => send({ cmd: 'open_room' }));
   $('#new-code').addEventListener('click', () => restart('new_code'));

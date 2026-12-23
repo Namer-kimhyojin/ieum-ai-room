@@ -4,6 +4,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { writeFileSync } from 'node:fs';
+import { roomSkills } from '../scripts/room-skills.mjs';
 
 // 스킬을 넣은 앱이 이음 연결(MCP)까지 이어서 추가하거나 안내하는지 확인한다.
 const roles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
@@ -64,6 +66,18 @@ test('skills downloaded from a room already contain that room address', (t) => {
   assert.deepEqual(readFileSync('downloads/ieum-duet.zip'), before, 'the public ZIP must stay neutral');
 });
 
+test('파이썬 없이 채운 협업실 스킬은 파이썬이 만든 것과 내용이 같다', (t) => {
+  const out = personalised(t);
+  const packs = roomSkills(JSON.parse(read('downloads/room-skills.json')), room);
+  assert.deepEqual(Object.keys(packs).sort(), ['ieum', ...roles.map((r) => 'ieum-' + r)].sort());
+  for (const [name, data] of Object.entries(packs)) {
+    const file = join(out, name + '-js.zip');
+    writeFileSync(file, data);
+    assert.deepEqual(unzip(file), unzip(join(out, name + '.zip')), name);
+  }
+  for (const bad of ['http://ieum.example.workers.dev', room + '/', room + '?a=1', '']) assert.throws(() => roomSkills({}, bad), /주소/, bad);
+});
+
 test('only a plain https room address may be written into skills', (t) => {
   const out = mkdtempSync(join(tmpdir(), 'ieum-skills-'));
   t.after(() => rmSync(out, { recursive: true, force: true }));
@@ -96,7 +110,7 @@ test('connected assistants keep receiving their unchanged role instructions', as
 
 test('a Cloudflare build serves skills with its own address and leaves the public ZIPs alone', { timeout: 120_000 }, () => {
   const build = read('scripts/build.mjs');
-  assert.match(build, /'--origin', originInput, '--out', roomSkills/);
-  assert.ok(build.includes("(roomSkills || 'downloads') + '/' + name + '.zip'"));
-  assert.ok(build.includes("roomSkills ? roomSkills + '/ieum.zip' : 'ui/skill.zip'"));
+  assert.match(build, /roomSkills\(JSON\.parse\(read\('downloads\/room-skills\.json'\)\), originInput\)/);
+  assert.ok(build.includes("mySkills?.[name] || fs.readFileSync('downloads/' + name + '.zip')"));
+  assert.ok(build.includes("mySkills?.ieum || fs.readFileSync('ui/skill.zip')"));
 });

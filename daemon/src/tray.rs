@@ -939,8 +939,8 @@ pub fn main() -> i32 {
     let (config_path, custom_config) = parse_args();
     gwin::set_dpi_aware();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let setup_flow::TrayMode::Setup { origin, role } = setup_flow::tray_args(&args) {
-        return setup_flow::run_setup_window(origin, role, config_path, custom_config);
+    if let setup_flow::TrayMode::Setup { origin, role, auto } = setup_flow::tray_args(&args) {
+        return setup_flow::run_setup_window(origin, role, auto, config_path, custom_config);
     }
     // 트레이 중복 실행 방지 (이미 떠 있으면 조용히 끝냄)
     let _tray_lock = match lock::acquire(&config::sibling(&config_path, crate::tray_lock_file())) {

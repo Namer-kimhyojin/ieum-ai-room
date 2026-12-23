@@ -279,7 +279,7 @@ button.stop { background: #c62828; border-color: #c62828; color: #fff; }
 .line-set:first-child { border-top: 0; }
 .line-set b { display: inline-block; min-width: 84px; }
 .line-set .path { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-input[type='url'], input[type='password'] {
+input[type='url'], input[type='text'], input[type='password'] {
   font: inherit; flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; background: var(--card); color: var(--text);
 }
 dialog.ask { width: min(420px, 90vw); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; background: var(--card); color: var(--text); }
@@ -294,7 +294,7 @@ dialog.ask label { display: flex; align-items: center; gap: 10px; margin-top: 10
 button.link { border: 0; background: none; padding: 0; color: var(--primary); text-decoration: underline; font-size: 13px; }
 .plan { margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--shade); font-size: 13px; }
 .plan + .muted { margin-top: 10px; }
-.prep .code, .prep #code-actions, .prep .how { display: none; }
+.prep .code, .prep #phone, .prep #code-actions, .prep #code-note, .prep .how { display: none; }
 
 /* 비서 묶음 (상태 창) */
 h2.group { font-size: 13px; font-weight: 700; color: var(--muted); margin: 18px 0 8px; }
@@ -326,6 +326,9 @@ button.add:hover { color: var(--primary); border-color: var(--primary); }
 .cut-all { margin-top: 18px; }
 
 /* 사이트 출입 열쇠 (ChatGPT Sites 협업실, 설치 창) */
+.ready { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 0 0 20px; }
+.ready p { margin: 0; }
+.ready button { flex: none; }
 .site { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 0 0 16px; }
 .site h2 { margin: 0 0 4px; }
 .site .how { color: var(--text); }
@@ -333,3 +336,17 @@ button.add:hover { color: var(--primary); border-color: var(--primary); }
 .site .side { margin-top: 8px; }
 .site .how { margin-bottom: 12px; }
 .site textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; font: inherit; resize: none; border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: var(--bg); color: var(--text); }
+
+/* 설치 창 ①: 비서 하나 고르기 */
+h2.big { font-size: 20px; margin: 4px 0; }
+.picks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+.pick { display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 10px 14px; border-radius: 12px; text-align: left; }
+.pick .who { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.pick .who b { font-size: 16px; }
+.pick[aria-checked='true'] { border-color: var(--primary); background: var(--shade); box-shadow: inset 0 0 0 1px var(--primary); }
+.more { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+.more summary { cursor: pointer; padding: 4px 0; }
+.more .rows { margin: 8px 0; color: var(--text); }
+.code-box .lead { font-size: 18px; font-weight: 700; margin: 0; }
+.code-box p.how { padding: 0; text-align: center; }
+#phone-qr svg { width: 168px; height: 168px; margin: 8px auto 4px; display: block; border-radius: 8px; }

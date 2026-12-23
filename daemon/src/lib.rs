@@ -8,6 +8,8 @@
 
 pub mod agentfail;
 pub mod api;
+#[cfg(windows)]
+pub mod bundle;
 pub mod clis;
 pub mod command;
 pub mod config;

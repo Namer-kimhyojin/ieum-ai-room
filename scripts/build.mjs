@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
+import { roomSkills } from './room-skills.mjs';
 // wrangler deploy는 이 빌드를 다시 돌린다. 그때 주소가 없으면 OAuth 연결이 모두 404가 되므로 올리기 전에 멈춘다.
 // 주소를 아직 모르는 첫 배포만 IEUM_ORIGIN=first로 통과한다. wrangler는 실행 중인 명령을 WRANGLER_COMMAND로 알려 준다.
 const originInput = process.env.IEUM_ORIGIN?.trim() || '';
@@ -37,13 +38,27 @@ if (personal) {
   assert.equal(new URL(config.origin).origin,config.origin);
   assert.ok(fs.readFileSync('worker/oauth.js','utf8').includes("'"+config.origin+"'"));
 } else {
-  execFileSync('python3',['scripts/package-installer.py'],{stdio:'inherit'});
+  regenerate('scripts/package-installer.py');
 }
-execFileSync('python3', ['scripts/materials.py'], { stdio: 'inherit' });
-// 협업실에서 내려받는 스킬에는 내 주소를 채운다. 주소를 모르는 빌드와 downloads/의 공개용 ZIP은 빈칸으로 둔다.
-const roomSkills = originInput && originInput !== 'first' ? 'dist/skills' : '';
-if (roomSkills) execFileSync('python3', ['scripts/materials.py', '--origin', originInput, '--out', roomSkills], { stdio: 'inherit' });
+regenerate('scripts/materials.py');
+// 받아 온 소스에는 만들어 둔 파일이 이미 들어 있다. 파이썬은 원본을 고친 사람만 필요하므로, 없으면 있는 파일을 그대로 쓴다.
+// 공식 Windows 파이썬에는 python3라는 이름이 없고, 파이썬이 없는 PC의 python3는 스토어만 연다.
+function python() {
+  for (const cmd of [['python3'], ['python'], ['py', '-3']]) {
+    const r = spawnSync(cmd[0], [...cmd.slice(1), '-c', 'import sys; sys.exit(sys.version_info < (3, 9))'], { stdio: 'ignore', timeout: 30000, windowsHide: true });
+    if (r.status === 0) return cmd;
+  }
+  return null;
+}
+function regenerate(script) {
+  const cmd = (regenerate.python ??= python() || []);
+  if (cmd.length) return execFileSync(cmd[0], [...cmd.slice(1), script], { stdio: 'inherit', env: { ...process.env, PYTHONUTF8: '1' } });
+  assert.ok(!personal, 'ChatGPT Sites 설치본을 만들려면 파이썬 3.9 이상이 필요합니다.');
+  console.log('파이썬이 없어 ' + script + ' 다시 만들기를 건너뜁니다 (들어 있는 파일을 씁니다).');
+}
 const read = (p) => fs.readFileSync(p, 'utf8');
+// 협업실에서 내려받는 스킬에는 내 주소를 채운다. 주소를 모르는 빌드와 downloads/의 공개용 ZIP은 빈칸으로 둔다.
+const mySkills = originInput && originInput !== 'first' && !personal ? roomSkills(JSON.parse(read('downloads/room-skills.json')), originInput) : null;
 const dir = 'dist/server';
 fs.mkdirSync(dir, { recursive: true });
 const prompts = JSON.parse(read('ui/prompts.json'));
@@ -65,7 +80,7 @@ for (const role of ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok']) {
   assert.ok(meta && Number.isFinite(Date.parse(meta[1])), 'Missing automation scope for ' + name);
   roleSkills[role] = { role, name, version, revision, summary, instructions,
     updated_at: Date.parse(meta[1]) / 1000, automation: { job: meta[2], debate: meta[3] } };
-  skillZips['/skills/' + name + '.zip'] = fs.readFileSync((roomSkills || 'downloads') + '/' + name + '.zip').toString('base64');
+  skillZips['/skills/' + name + '.zip'] = (mySkills?.[name] || fs.readFileSync('downloads/' + name + '.zip')).toString('base64');
 }
 const page = read('ui/index.html').replace(
   '<!-- page-description -->',
@@ -109,10 +124,10 @@ const js =
   ';\nconst PROMPTS = ' +
   JSON.stringify(prompts) +
   ';\n' +
-  '\n;\n'+['debate-files','debate-handoff','debate-report','debate','automation','autonomy','auto-download','live','connection-check','security','push','usage','pause','care','storage','guide','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
+  '\n;\n'+['debate-files','debate-handoff','debate-report','debate','qr','easy','automation','autonomy','auto-download','live','connection-check','security','push','usage','pause','care','storage','guide','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
   (fs.existsSync('ui/files.js') ? '\n;\n' + read('ui/files.js') : '');
 const assets = {
-  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/guide.css')+'\n'+read('ui/autonomy.css')+'\n'+read('ui/live.css')+'\n'+read('ui/security.css')],
+  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/easy.css')+'\n'+read('ui/guide.css')+'\n'+read('ui/autonomy.css')+'\n'+read('ui/live.css')+'\n'+read('ui/security.css')],
   '/app.js': ['text/javascript', js],
   '/setup.md': ['text/markdown', read('skills/ieum/references/setup.md')],
   '/push-sw.js': ['text/javascript', read('ui/push-sw.js')],
@@ -176,7 +191,10 @@ if (!personal) {
       Object.entries(connectFiles).map(([name, sum]) => sum + '  ' + name + '\n').join(''));
 }
 const connectReady = !!connectFiles['ieum-connect.exe'];
+// 이 PC에 실행 파일이 없으면(개발 환경이 없는 PC, GitHub 자동 업데이트) 협업실이 공식 배포본을 안내한다.
+const connectRelease = JSON.parse(read('shared/connect-release.json'));
 let result =
+  'const connectRelease=' + JSON.stringify(connectRelease) + ';\n' +
   'const connectFiles=' + JSON.stringify(connectReady ? connectFiles : null) + ';\n' +
   'const connectVersion=' + JSON.stringify(connectReady ? connectVersion : null) + ';\n' +
   'const installerZip=' + JSON.stringify(personal ? null : fs.readFileSync('downloads/ieum-install.zip').toString('base64')) + ';\n' +
@@ -185,7 +203,7 @@ let result =
   ';\nconst prompts=' +
   JSON.stringify(prompts) +
   ';\nconst skillZip=' +
-  JSON.stringify(fs.readFileSync(roomSkills ? roomSkills + '/ieum.zip' : 'ui/skill.zip').toString('base64')) +
+  JSON.stringify((mySkills?.ieum || fs.readFileSync('ui/skill.zip')).toString('base64')) +
   ';\nconst roleSkills=' +
   JSON.stringify(roleSkills) +
   ';\nconst skillZips=' +
@@ -249,4 +267,4 @@ if (sitesHosting) {
 fs.cpSync('drizzle', 'dist/drizzle', { recursive: true });
 assert(typeof (await import('../dist/server/index.js')).default.fetch === 'function');
 console.log('Worker ' + Buffer.byteLength(result) + ' bytes');
-console.log(connectReady ? 'PC connector downloads: ' + Object.keys(connectFiles).join(', ') : 'PC connector downloads: none (connect.ps1 serves an error script)');
+console.log(connectReady ? 'PC connector downloads: ' + Object.keys(connectFiles).join(', ') : 'PC connector downloads: GitHub release ' + connectRelease.tag);

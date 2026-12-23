@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 
 const wrangler = (command, input) =>
-  spawnSync('npx wrangler ' + command, {
+  spawnSync('npx --yes wrangler@4 ' + command, {
     input,
     shell: true,
     encoding: 'utf8',

@@ -297,6 +297,15 @@ pub fn claude_add_args(role: Role, origin: &str) -> Vec<String> {
     ]
 }
 
+/// 등록 지우기 인자 (codex·claude)
+pub fn remove_args(cli: Cli, role: Role) -> Vec<String> {
+    let mut a: Vec<String> = ["mcp".into(), "remove".into(), cli.mcp_server_name(role)].to_vec();
+    if cli == Cli::Claude {
+        a.extend(["-s".into(), "user".into()]);
+    }
+    a
+}
+
 /// 고칠 때 먼저 지울 명령 (안내용)
 pub fn remove_hint(cli: Cli, role: Role) -> String {
     let n = cli.mcp_server_name(role);
@@ -340,24 +349,62 @@ fn needs_write(e: Entry, name: &str) -> Result<bool, String> {
     }
 }
 
+/// Grok 설정(config.toml)에서 ieum-<역할> 상태
+pub fn classify_grok(text: &str, role: Role, origin: &str) -> Result<Entry, String> {
+    let bad = |e: String| format!("Grok 설정 형식 오류: {e}");
+    let current: toml::Value = toml::from_str(text).map_err(|e| bad(e.message().to_string()))?;
+    let Some(s) = current.get("mcp_servers").and_then(|m| m.get(Cli::Grok.mcp_server_name(role))) else {
+        return Ok(Entry::Missing);
+    };
+    let s = serde_json::to_value(s).map_err(|e| bad(e.to_string()))?;
+    Ok(match by_relay(&s, role, origin, true).or_else(|| by_url(s.get("url").and_then(Value::as_str).or(Some("")), origin)) {
+        Some(e) => e,
+        None if s.get("bearer_token_env_var").and_then(Value::as_str) == Some(mcp_env_var(role).as_str()) => Entry::EnvRef,
+        None => by_auth_header(auth_of(s.get("headers")).as_deref(), role),
+    })
+}
+
+/// Muse 설정(settings.json)에서 ieum-<역할> 상태
+pub fn classify_muse(settings: &Value, role: Role, origin: &str) -> Entry {
+    match settings.get("mcp_servers").and_then(|m| m.get(Cli::Muse.mcp_server_name(role))) {
+        None => Entry::Missing,
+        Some(s) => by_relay(s, role, origin, true)
+            .or_else(|| by_url(s.get("url").and_then(Value::as_str).or(Some("")), origin))
+            .unwrap_or_else(|| by_auth_header(auth_of(s.get("headers")).as_deref(), role)),
+    }
+}
+
+/// 이 도구가 `origin` 협업실용으로 넣은 등록만 지운다. 바뀌면 Some(새 내용). 사용자가 직접 넣은 주소·키는 그대로 둔다
+pub fn grok_forget(text: &str, origin: &str) -> Result<Option<String>, String> {
+    let mut doc = text.parse::<toml_edit::DocumentMut>().map_err(|e| format!("Grok 설정 형식 오류: {e}"))?;
+    let mut changed = false;
+    for role in Role::ALL {
+        if classify_grok(text, role, origin)? == Entry::EnvRef {
+            if let Some(t) = doc.get_mut("mcp_servers").and_then(|m| m.as_table_like_mut()) {
+                changed |= t.remove(&Cli::Grok.mcp_server_name(role)).is_some();
+            }
+        }
+    }
+    Ok(changed.then(|| doc.to_string()))
+}
+
+/// Gemini·Muse 설정에서 이 도구가 `origin` 협업실용으로 넣은 등록만 지운다. 바뀌었으면 true
+pub fn json_forget(settings: &mut Value, cli: Cli, origin: &str) -> bool {
+    let (key, classify): (_, fn(&Value, Role, &str) -> Entry) =
+        if cli == Cli::Muse { ("mcp_servers", classify_muse) } else { ("mcpServers", classify_gemini) };
+    let ours: Vec<String> = Role::ALL.into_iter().filter(|r| classify(settings, *r, origin) == Entry::EnvRef).map(|r| cli.mcp_server_name(r)).collect();
+    if let Some(m) = settings.get_mut(key).and_then(Value::as_object_mut) {
+        m.retain(|k, _| !ours.contains(k));
+    }
+    !ours.is_empty()
+}
+
 /// Grok 설정(config.toml)의 [mcp_servers.ieum-<역할>]을 맞춘다. 바뀌면 Some(새 내용).
 /// 키는 `${IEUM_<역할>_MCP_KEY}` 참조만 (Grok이 실행할 때 펼침). 다른 설정·주석은 그대로 둔다.
 pub fn grok_upsert(text: &str, role: Role, origin: &str) -> Result<Option<String>, String> {
     let name = Cli::Grok.mcp_server_name(role);
     let bad = |e: String| format!("Grok 설정 형식 오류: {e}");
-    let current: toml::Value = toml::from_str(text).map_err(|e| bad(e.message().to_string()))?;
-    let entry = match current.get("mcp_servers").and_then(|m| m.get(&name)) {
-        None => Entry::Missing,
-        Some(s) => {
-            let s = serde_json::to_value(s).map_err(|e| bad(e.to_string()))?;
-            match by_relay(&s, role, origin, true).or_else(|| by_url(s.get("url").and_then(Value::as_str).or(Some("")), origin)) {
-                Some(e) => e,
-                None if s.get("bearer_token_env_var").and_then(Value::as_str) == Some(mcp_env_var(role).as_str()) => Entry::EnvRef,
-                None => by_auth_header(auth_of(s.get("headers")).as_deref(), role),
-            }
-        }
-    };
-    if !needs_write(entry, &format!("grok {name}"))? {
+    if !needs_write(classify_grok(text, role, origin)?, &format!("grok {name}"))? {
         return Ok(None);
     }
     let mut doc = text.parse::<toml_edit::DocumentMut>().map_err(|e| bad(e.to_string()))?;
@@ -391,13 +438,7 @@ pub fn grok_upsert(text: &str, role: Role, origin: &str) -> Result<Option<String
 /// mode=optional: 사람이 직접 연 Muse Code(역할 키 없음)는 이 서버만 건너뛰고 정상으로 시작한다.
 pub fn muse_upsert(settings: &mut Value, role: Role, origin: &str) -> Result<bool, String> {
     let name = Cli::Muse.mcp_server_name(role);
-    let entry = match settings.get("mcp_servers").and_then(|m| m.get(&name)) {
-        None => Entry::Missing,
-        Some(s) => by_relay(s, role, origin, true)
-            .or_else(|| by_url(s.get("url").and_then(Value::as_str).or(Some("")), origin))
-            .unwrap_or_else(|| by_auth_header(auth_of(s.get("headers")).as_deref(), role)),
-    };
-    if !needs_write(entry, &format!("muse {name}"))? {
+    if !needs_write(classify_muse(settings, role, origin), &format!("muse {name}"))? {
         return Ok(false);
     }
     let root = settings.as_object_mut().ok_or("Muse 설정 최상위가 객체가 아닙니다")?;

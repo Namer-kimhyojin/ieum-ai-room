@@ -32,7 +32,7 @@ REPO = 'https://github.com/Namer-kimhyojin/ieum-ai-room'
 # 쉬운 쪽(website/pages)이 있는 문서는 자세한 문서를 {문서}-full.html로 낸다. 나머지는 만드는 사람용이라 이름을 그대로 쓴다.
 EASY = {
     'index': ('이음', 'AI 여섯이 나눠 일하고 한 장으로 보고하는 나만의 협업실, 이음을 소개합니다.'),
-    'cloudflare': ('설치하기', '쓰고 있는 AI에게 한 줄만 말해 내 Cloudflare 무료 계정에 이음을 설치하는 방법입니다.'),
+    'cloudflare': ('설치하기', '설치 파일을 두 번 클릭해 내 Cloudflare 무료 계정에 이음을 설치하는 방법입니다.'),
     'installation': ('ChatGPT에 설치하기', 'ChatGPT 사용자가 이음을 설치하는 방법입니다.'),
     'connections': ('비서 연결하기', '피클, Claude, ChatGPT, Gemini, Grok, Meta AI를 이음에 연결하는 방법입니다.'),
     'user-guide': ('사용하기', '업무 맡기기, 토론, 문서 만들기, 자료 공유를 그림으로 설명합니다.'),
@@ -50,8 +50,10 @@ files['downloads/ieum-install.zip'] = (ROOT/'downloads/ieum-install.zip').read_b
 # GitHub 자동 업데이트(Cloudflare 설치본): 사용자가 내 비공개 저장소에 올리는 워크플로 파일.
 files['downloads/ieum-update.yml'] = (ROOT/'downloads/ieum-update.yml').read_bytes()
 # ChatGPT Sites 협업실의 PC 연결 도구 설치·업데이트. 실행 파일은 GitHub 릴리스(shared/connect-release.json)에 있다.
-for name, body in json.loads(subprocess.run(['node', str(ROOT/'scripts/connect-guide.mjs')], capture_output=True, check=True).stdout).items():
-    files[name] = body.encode()
+# 협업실 설치 파일(더블클릭)과 그 설치 문구도 함께 올린다(scripts/install-guide.mjs).
+for script in ('connect-guide.mjs', 'install-guide.mjs'):
+    for name, body in json.loads(subprocess.run(['node', str(ROOT/'scripts'/script)], capture_output=True, check=True).stdout).items():
+        files[name] = body.encode()
 # 협업실이 새 버전을 알아채는 공개 파일. 바뀐 점은 README에서 가져온다.
 VERSION_NOW = json.loads((ROOT/'package.json').read_text(encoding='utf-8'))['version']
 readme = (ROOT/'README.md').read_text(encoding='utf-8')
@@ -102,6 +104,7 @@ def page(key, title, desc, body, nav=None, full=''):
 
 # 비서 그림은 협업실 화면(ui/app.js)의 것을 그대로 가져와 화면과 설명서가 어긋나지 않게 한다.
 VERSION = json.loads((ROOT/'package.json').read_text())['version']
+SETUP = f"{REPO}/releases/download/{json.loads((ROOT/'shared/connect-release.json').read_text())['tag']}/ieum-connect-setup.exe"
 ICONS = dict(re.findall(r"^  (pickle|duet|muse|dots|gemini|grok|owner):\s*'(<[^']+)'", (ROOT/'ui/app.js').read_text(), re.M))
 assert len(ICONS)==7, ICONS.keys()
 def avatar(m):
@@ -144,7 +147,7 @@ for key,(title,desc) in EASY.items():
     body = (WWW/'pages'/f'{key}.html').read_text()
     body = re.sub(r'\{\{role:(\w+)\}\}', avatar, body)
     body = re.sub(r'\{\{shot:([^}]+)\}\}', shot, body)
-    body = re.sub(r'\{\{list:(\w+)\}\}', doclist, body).replace('{{v}}', VERSION)
+    body = re.sub(r'\{\{list:(\w+)\}\}', doclist, body).replace('{{v}}', VERSION).replace('{{setup}}', SETUP)
     assert '{{' not in body, key
     body = one_line_each(body)
     page(key, title, desc, body if key=='index' else f'<div class="page">{body}</div>',

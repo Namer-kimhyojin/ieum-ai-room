@@ -4,6 +4,7 @@ use clap::{Parser, Subcommand};
 use ieum_connect::api::{Client, Endpoint};
 use ieum_connect::clis::{self, Cli as AgentCli};
 use ieum_connect::config::{self, Config, Role};
+use ieum_connect::gui::setup_flow::restart_tray_after_close;
 use ieum_connect::install::{self, Ask, InstallResult, ToolEnv};
 use ieum_connect::lock;
 use ieum_connect::logger::{Logger, DEFAULT_MAX_BYTES, LOG_FILE};
@@ -493,8 +494,13 @@ fn cmd_setup(
         out: &mut out,
         input: &mut input,
     };
-    let report = setup::run_setup(&opts, &env, &mut io)?;
-    Ok(report.ok())
+    let had_config = config_path_abs.is_file();
+    let done = setup::run_setup(&opts, &env, &mut io);
+    // 설치 명령이 멈춘 트레이를 다시 켠다. 중간에 멈춰도 쓰던 연결은 계속 동작한다 (설치 창과 같은 규칙)
+    if done.is_err() && !skip_autostart && restart_tray_after_close(had_config, config_path_abs.is_file()) {
+        let _ = start_tray();
+    }
+    Ok(done?.ok())
 }
 
 /// 기본 브라우저로 열기 (셸 미사용)

@@ -84,8 +84,11 @@ const loginScript = `
     e.name === 'NotAllowedError' ? (phone ? 'QR 확인이 끝나지 않았습니다. PC와 휴대폰의 블루투스와 인터넷이 켜져 있는지 보고 다시 누르세요.' +
       (what === '로그인' ? ' 휴대폰에 패스키가 없다고 나오면, 로그인된 기기에서 협업 운영 → 보안 → 새 기기 추가로 휴대폰을 먼저 추가하세요.' : '') : what + '을 취소했거나 시간이 지났습니다. 다시 시도하세요.')
       : e.name === 'InvalidStateError' ? '이 기기는 이미 등록했습니다. 로그인하세요.' : e.message;
+  // 설치 파일이 여는 주소에는 설정 코드가 # 뒤에 있다(서버로 보내지 않는 자리). 칸에 넣고 주소에서는 지운다.
+  const given = (/^#code=([A-Z0-9]{4}(?:-[A-Z0-9]{4}){4})$/.exec(location.hash) || [])[1];
+  if (given) { $('code').value = given; history.replaceState(null, '', location.pathname + location.search); }
   // setup: show the setup-code form. registered: a passkey exists, so this adds a device.
-  function show(registered, setup = !registered) {
+  function show(registered, setup = !registered || !!given) {
     $('signin').hidden = setup;
     $('setup').hidden = !setup;
     $('reset-row').hidden = !registered;
@@ -94,9 +97,13 @@ const loginScript = `
       ? '등록한 패스키로 로그인하세요.'
       : registered
         ? '새 기기를 추가합니다. 설정 코드로 패스키를 등록하세요.'
-        : '처음 한 번, 설정 코드로 패스키를 등록하세요.';
+        : given
+          ? '설정 코드는 넣어 두었습니다. ‘패스키 등록’을 누르고 지문이나 PIN으로 확인하세요.'
+          : '처음 한 번, 설정 코드로 패스키를 등록하세요.';
   }
-  const done = (to) => { say('로그인했습니다. 이동합니다.', true); location.replace(to || next); };
+  // 주소 뒤에 붙은 할 일(#connect-dots, #operations-pc-ABCD2345)은 서버가 볼 수 없으므로 여기서 이어 준다
+  const task = /^#(?:connect|operations)-[A-Za-z0-9-]{1,40}$/.test(location.hash) ? location.hash : '';
+  const done = (to) => { say('로그인했습니다. 이동합니다.', true); to = to || next; location.replace(to.includes('#') ? to : to + task); };
   async function register(phone) {
     const code = $('code').value.trim();
     if (!code) return say('설정 코드를 넣으세요.');

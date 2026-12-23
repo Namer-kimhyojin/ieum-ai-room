@@ -37,6 +37,37 @@ pub fn valid_origin(origin: &str) -> bool {
         && port.len() <= 5
 }
 
+/// 사람이 붙여 넣은 글에서 협업실 주소만 꺼내기. 예) `ieum.haru27.workers.dev/room#operations` → `https://ieum.haru27.workers.dev`
+pub fn origin_from(text: &str) -> Option<String> {
+    let t = text.trim().to_ascii_lowercase();
+    let t = t.strip_prefix("https://").or_else(|| t.strip_prefix("http://")).unwrap_or(&t);
+    let host = t.split(['/', '?', '#']).next()?;
+    let origin = format!("https://{host}");
+    let labels = host.split('.').count() > 1 && host.split('.').all(|l| !l.is_empty() && !l.starts_with('-'));
+    (labels && valid_origin(&origin)).then_some(origin)
+}
+
+/// 이 PC에서 협업실을 설치했으면 그 주소 (설치 파일이 `내 폴더\ieum\ieum-room.json`에 적어 둔다)
+pub fn installed_room(home: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(home.join("ieum").join("ieum-room.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    origin_from(v.get("origin")?.as_str()?)
+}
+
+/// 그 주소가 이음 협업실인지 묻는다. ChatGPT Sites는 문 앞에서 막히므로 출입 열쇠를 넣을 때 확인한다
+pub fn find_room(origin: &str) -> Result<(), String> {
+    if crate::gate::sites(origin) {
+        return Ok(());
+    }
+    let wrong = "이 주소에서 이음 협업실을 찾지 못했습니다. 협업실을 연 브라우저의 주소를 그대로 복사해 붙여 넣으세요";
+    let r = crate::agent(15).build().get(&version_url(origin)).call().map_err(|e| match e {
+        ureq::Error::Transport(_) => "이 주소에 연결하지 못했습니다. 주소와 인터넷 연결을 확인하세요".to_string(),
+        _ => wrong.to_string(),
+    })?;
+    let body: serde_json::Value = r.into_string().ok().and_then(|b| serde_json::from_str(&b).ok()).ok_or(wrong)?;
+    if body.get("version").is_some() { Ok(()) } else { Err(wrong.into()) }
+}
+
 /// `/connect/version` 응답에서 버전 꺼내기
 pub fn version_from_json(body: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
@@ -103,6 +134,28 @@ mod tests {
         for bad in ["ftp://x", "https://", "https://a.b/path", "https://a'b", "https://a b", "https://a:99999x"] {
             assert!(!valid_origin(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn origin_from_anything_pasted() {
+        for t in ["https://ieum.haru27.workers.dev", " HTTPS://Ieum.haru27.workers.dev/room#operations \n", "ieum.haru27.workers.dev/", "http://ieum.haru27.workers.dev/login?next=1"] {
+            assert_eq!(origin_from(t).as_deref(), Some("https://ieum.haru27.workers.dev"), "{t}");
+        }
+        for t in ["", "이음", "ieum", "https://", "a b.dev", "https://a@b.dev", "x'.dev; calc", ".dev"] {
+            assert_eq!(origin_from(t), None, "{t}");
+        }
+    }
+
+    #[test]
+    fn reads_room_installed_on_this_pc() {
+        let home = std::env::temp_dir().join(format!("ieum-room-{}", std::process::id()));
+        assert_eq!(installed_room(&home), None);
+        std::fs::create_dir_all(home.join("ieum")).unwrap();
+        std::fs::write(home.join("ieum/ieum-room.json"), r#"{"origin":"https://ieum.haru27.workers.dev","done":true}"#).unwrap();
+        assert_eq!(installed_room(&home).as_deref(), Some("https://ieum.haru27.workers.dev"));
+        std::fs::write(home.join("ieum/ieum-room.json"), r#"{"account":"x","done":false}"#).unwrap();
+        assert_eq!(installed_room(&home), None);
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

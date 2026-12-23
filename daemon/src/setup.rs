@@ -68,6 +68,8 @@ pub struct SetupEnv<'a> {
     pub pathext: String,
     pub claude_json: PathBuf,
     pub gemini_settings: PathBuf,
+    pub grok_config: PathBuf,
+    pub muse_settings: PathBuf,
     pub host: String,
     pub open_url: &'a dyn Fn(&str),
     pub autostart: &'a dyn Fn() -> Result<String, String>,
@@ -100,6 +102,8 @@ impl<'a> SetupEnv<'a> {
             pathext: std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into()),
             claude_json: mcpreg::claude_json_path(),
             gemini_settings: mcpreg::gemini_settings_path(),
+            grok_config: mcpreg::grok_config_path(),
+            muse_settings: mcpreg::muse_settings_path(),
             host: pair::host_name(),
             open_url,
             autostart,
@@ -213,12 +217,17 @@ pub fn parse_cli_choice(s: &str) -> Result<(Role, Cli), String> {
 /// 묻기 전에 골라 두는 비서: 이 PC에서 쓰던 비서, 없으면 피클을 뺀 모두.
 /// 피클은 앱에서 일하는 것이 기본이라, 협업실에서 PC에 맡긴 때만 골라 둔다.
 pub fn default_roles(existing: &[(Role, bool, Option<Vec<String>>)], pickle_on_pc: bool) -> Vec<Role> {
-    let on = |r: &Role| existing.iter().any(|(k, enabled, _)| k == r && *enabled);
-    let used: Vec<Role> = Role::ALL.into_iter().filter(|r| on(r) && (*r != Role::Pickle || pickle_on_pc)).collect();
+    let used = used_roles(existing, pickle_on_pc);
     if used.is_empty() {
         return Role::ALL.into_iter().filter(|r| *r != Role::Pickle).collect();
     }
     used
+}
+
+/// 이 PC에 이미 연결해 쓰는 비서. 설치 창은 처음이면 아무도 고르지 않고 사용자가 하나를 고르게 한다.
+pub fn used_roles(existing: &[(Role, bool, Option<Vec<String>>)], pickle_on_pc: bool) -> Vec<Role> {
+    let on = |r: &Role| existing.iter().any(|(k, enabled, _)| k == r && *enabled);
+    Role::ALL.into_iter().filter(|r| on(r) && (*r != Role::Pickle || pickle_on_pc)).collect()
 }
 
 /// 협업실에서 피클의 실행 방식을 PC로 골랐는지 (마지막 확인 때 받은 값)
@@ -317,10 +326,14 @@ fn begin(io: &mut Io, env: &SetupEnv, n: u8, title: &str) -> Result<(), String> 
     if (env.cancelled)() {
         return Err(pair::PAIR_CANCELLED.into());
     }
+    announce(io, env, n, title);
+    Ok(())
+}
+
+fn announce(io: &mut Io, env: &SetupEnv, n: u8, title: &str) {
     const MARK: [&str; 9] = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"];
     step(io, MARK[(n - 1) as usize], title);
     (env.events)(SetupEvent::Step { n, title: title.to_string() });
-    Ok(())
 }
 
 fn no_site_key() -> Option<String> {
@@ -354,6 +367,46 @@ fn site_gate(env: &SetupEnv, io: &mut Io, origin: &str) -> Result<(), String> {
     Err(why)
 }
 
+fn save_config(io: &mut Io, path: &Path, before: Option<&str>, text: &str) -> Result<(), String> {
+    match merge::write_with_backup(path, text)? {
+        Some(b) => say!(io, "  저장: {} (이전 설정 백업: {})", path.display(), b.display()),
+        None if before == Some(text) => say!(io, "  변경 없음: {}", path.display()),
+        None => say!(io, "  저장: {}", path.display()),
+    }
+    Ok(())
+}
+
+/// 협업실을 옮길 때: 이 도구가 앞 협업실용으로 넣은 등록을 모두 지운다. 대신 실행할 때 쓰는 등록도 함께 지워야
+/// 새 협업실에서 막히지 않는다. 사용자가 직접 넣은 주소와 키는 그대로 둔다. (지운 것은 실행할 때 새 주소로 다시 들어간다)
+/// 돌려주는 값은 지우지 못한 곳의 이유
+fn forget_room(io: &mut Io, env: &SetupEnv, old: &str, codex: Option<(&Path, &str)>, claude: Option<(&Path, &serde_json::Value)>, gemini: Option<&mut serde_json::Value>) -> Vec<String> {
+    let mut remove = |cli: Cli, path: &Path, ours: &dyn Fn(Role) -> bool| {
+        for role in Role::ALL.into_iter().filter(|r| ours(*r)) {
+            say!(io, "  {:<7} {cli} {}: 앞 협업실 등록을 지움", role.as_str(), cli.mcp_server_name(role));
+            let _ = run_cli(path, &mcpreg::remove_args(cli, role));
+        }
+    };
+    if let Some((path, list)) = codex {
+        remove(Cli::Codex, path, &|r| mcpreg::classify_codex(list, r, old) == Entry::EnvRef);
+    }
+    if let Some((path, json)) = claude {
+        remove(Cli::Claude, path, &|r| mcpreg::classify_claude(json, r, old) == Entry::EnvRef);
+    }
+    let grok = std::fs::read_to_string(&env.grok_config).map_or(Ok(None), |t| mcpreg::grok_forget(&t, old)).and_then(|new| match new {
+        Some(t) => merge::write_with_backup(&env.grok_config, &t).map(|_| ()),
+        None => Ok(()),
+    });
+    let muse = mcpreg::read_json_file(&env.muse_settings).and_then(|mut v| match mcpreg::json_forget(&mut v, Cli::Muse, old) {
+        true => mcpreg::write_json_with_backup(&env.muse_settings, &v).map(|_| ()),
+        false => Ok(()),
+    });
+    let gemini = match gemini.and_then(|v| mcpreg::json_forget(v, Cli::Gemini, old).then_some(v)) {
+        Some(v) => mcpreg::write_json_with_backup(&env.gemini_settings, v).map(|_| ()),
+        None => Ok(()),
+    };
+    [grok, muse, gemini].into_iter().filter_map(Result::err).collect()
+}
+
 fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupReport, String> {
     let mut report = SetupReport::default();
     let cfg_path = &opts.config_path;
@@ -372,15 +425,25 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
     let default_origin = opts
         .origin
         .clone()
-        .or(existing_origin)
-        .unwrap_or_else(|| DEFAULT_ORIGIN.to_string());
+        .or(existing_origin.clone())
+        .or_else(|| std::env::var_os("USERPROFILE").and_then(|h| crate::update::installed_room(Path::new(&h))))
+        .or_else(|| Some(DEFAULT_ORIGIN.to_string()))
+        // 주소를 모르면 기본값 없이 묻는다
+        .filter(|o| !o.ends_with(".invalid"))
+        .unwrap_or_default();
     let origin = if let Some(o) = &opts.origin {
         config::validate_origin(o)?
     } else {
         let mut tries = 0;
         loop {
-            let input = ask(io, opts.yes, &format!("  주소 [Enter={default_origin}]: "), &default_origin);
-            match config::validate_origin(&input) {
+            let question = if default_origin.is_empty() {
+                "  협업실을 연 브라우저의 주소를 붙여 넣으세요: ".to_string()
+            } else {
+                format!("  주소 [Enter={default_origin}]: ")
+            };
+            let input = ask(io, opts.yes, &question, &default_origin);
+            let cleaned = config::validate_origin(&input).or_else(|e| crate::update::origin_from(&input).ok_or(e));
+            match cleaned {
                 Ok(o) => break o,
                 Err(e) => {
                     say!(io, "  {e}");
@@ -550,11 +613,11 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
         plans.push(RolePlan { role, command });
     }
     let merged = merge::merge_config(existing_text.as_deref(), &origin, &plans)?;
-    let backup = merge::write_with_backup(cfg_path, &merged)?;
-    match &backup {
-        Some(b) => say!(io, "  저장: {} (이전 설정 백업: {})", cfg_path.display(), b.display()),
-        None if existing_text.as_deref() == Some(merged.as_str()) => say!(io, "  변경 없음: {}", cfg_path.display()),
-        None => say!(io, "  저장: {}", cfg_path.display()),
+    // 다른 협업실에서 옮겨 오는 중이면 승인을 받은 뒤(⑤)에 저장한다. 그 전에 멈추면 앞 협업실이 그대로 동작한다
+    let moving = existing_origin.as_deref().filter(|o| !o.trim().trim_end_matches('/').eq_ignore_ascii_case(&origin) && !o.ends_with(".invalid"));
+    match moving {
+        Some(old) => say!(io, "  승인을 받은 뒤에 저장합니다 (그때까지 앞 협업실 {old} 연결을 그대로 둡니다)"),
+        None => save_config(io, cfg_path, existing_text.as_deref(), &merged)?,
     }
     for &(role, cli, keep) in &choices {
         say!(
@@ -574,30 +637,35 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
     // MCP 등록 상태 파악 (⑤ MCP 키 필요 여부 판단에 씀)
     let codex_text: Option<Result<String, String>> = choices
         .iter()
-        .any(|(_, c, _)| *c == Cli::Codex)
+        .any(|(_, c, _)| *c == Cli::Codex || moving.is_some())
         .then(|| cli_path(Cli::Codex).ok_or_else(|| "codex 없음".to_string()).and_then(|p| codex_list(&p)));
     let claude_json = mcpreg::read_json_file(&env.claude_json).unwrap_or_else(|_| serde_json::json!({}));
     let mut gemini_json = mcpreg::read_json_file(&env.gemini_settings);
-    let inspect = |role: Role, cli: Cli, gem: &Result<serde_json::Value, String>| -> Entry {
+    let inspect = |role: Role, cli: Cli, gem: &Result<serde_json::Value, String>, origin: &str| -> Entry {
         match cli {
             Cli::Codex => match &codex_text {
-                Some(Ok(t)) => mcpreg::classify_codex(t, role, &origin),
+                Some(Ok(t)) => mcpreg::classify_codex(t, role, origin),
                 Some(Err(e)) => Entry::Broken(e.clone()),
                 None => Entry::Missing,
             },
-            Cli::Claude => mcpreg::classify_claude(&claude_json, role, &origin),
+            Cli::Claude => mcpreg::classify_claude(&claude_json, role, origin),
             // 실행 때마다 실행 폴더에 `ieum-connect mcp-stdio <역할>`로 등록 (키는 환경 변수로만)
             // Grok·Muse도 실행 때마다 사용자 설정에 참조만 등록 (engine::ensure_mcp)
             Cli::Antigravity | Cli::Grok | Cli::Muse => Entry::EnvRef,
             Cli::Gemini => match gem {
-                Ok(v) => mcpreg::classify_gemini(v, role, &origin),
+                Ok(v) => mcpreg::classify_gemini(v, role, origin),
                 Err(e) => Entry::Broken(e.clone()),
             },
         }
     };
     let states: Vec<(Role, Cli, Entry)> = choices
         .iter()
-        .map(|&(r, c, _)| (r, c, inspect(r, c, &gemini_json)))
+        .map(|&(r, c, _)| {
+            let now = inspect(r, c, &gemini_json, &origin);
+            // 협업실을 옮길 때: 이 도구가 앞 협업실용으로 넣은 등록은 지우고 새로 넣는다(forget_room). 사용자가 직접 넣은 주소는 그대로 둔다
+            let ours = matches!(now, Entry::Conflict(_)) && moving.is_some_and(|o| inspect(r, c, &gemini_json, o) == Entry::EnvRef);
+            (r, c, if ours { Entry::Missing } else { now })
+        })
         .collect();
 
     // ⑤ 코드 연결
@@ -606,17 +674,18 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
     // (역할, MCP 키 필요). 조회 키만 필요한 역할은 MCP 키를 바꾸지 않도록 따로 연결
     let mut need: Vec<(Role, bool)> = Vec::new();
     for (role, _, entry) in &states {
-        let rest_needed = match env.secrets.get(*role) {
-            Ok(Some(k)) => matches!(
-                client.fetch(*role, Endpoint::Check, &k),
-                Err(PollError::Unauthorized(_)) | Err(PollError::RoleMismatch { .. })
-            ),
-            Ok(None) => true,
-            Err(_) => true,
-        };
+        // 가진 키를 협업실이 받지 않음: 다른 협업실로 옮겼거나 키가 바뀜 → 함께 받은 MCP 키도 새로 받는다.
+        // 옮길 때는 새 협업실이 이 키를 받는다고 답한 경우만 그대로 쓴다. 답이 없으면 승인부터 받는다
+        let stored = env.secrets.get(*role).ok().flatten();
+        let rejected = stored.as_ref().is_some_and(|k| match client.fetch(*role, Endpoint::Check, k) {
+            Ok(_) | Err(PollError::RoleOff) => false,
+            Err(PollError::Unauthorized(_)) | Err(PollError::RoleMismatch { .. }) => true,
+            Err(_) => moving.is_some(),
+        });
+        let rest_needed = stored.is_none() || rejected;
         let has_key = matches!(env.secrets.get_kind(*role, KeyKind::Mcp), Ok(Some(_)))
             || env_has_mcp_key(*role);
-        let mcp_needed = entry.needs_key() && !has_key;
+        let mcp_needed = entry.needs_key() && (!has_key || rejected);
         if rest_needed || mcp_needed {
             need.push((*role, mcp_needed));
         }
@@ -629,7 +698,33 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
         say!(io, "  MCP 키가 필요한 역할과 조회 키만 필요한 역할을 나눠 확인 코드를 두 번 받습니다");
         say!(io, "  (조회 키만 받는 역할의 기존 MCP 키·OAuth 연결은 바꾸지 않음)");
     }
+    // 새 협업실의 열쇠를 받는 순간 앞 협업실 열쇠는 없어지므로, 첫 승인 바로 뒤에 설정과 등록을 함께 옮긴다
+    let mut waiting = moving;
+    let mut new_mcp: Vec<Role> = Vec::new(); // 이번에 MCP 키를 새로 받은 역할
+    let gemini_backed_up = moving.is_some_and(|o| Role::ALL.into_iter().any(|r| inspect(r, Cli::Gemini, &gemini_json, o) == Entry::EnvRef));
+    let mut move_room = |io: &mut Io, report: &mut SetupReport, old: &str| -> Result<(), String> {
+        let (codex, claude) = (cli_path(Cli::Codex), cli_path(Cli::Claude));
+        let list = codex_text.as_ref().and_then(|t| t.as_deref().ok());
+        for e in forget_room(io, env, old, codex.as_deref().zip(list), claude.as_deref().map(|p| (p, &claude_json)), gemini_json.as_mut().ok()) {
+            let w = format!("앞 협업실 등록을 모두 지우지 못했습니다: {e}");
+            say!(io, "  {w}");
+            report.warnings.push(w);
+        }
+        save_config(io, cfg_path, existing_text.as_deref(), &merged)?;
+        // Claude 전용 설정도 함께 옮긴다. 다음 코드를 기다리는 동안 켜져 있는 트레이가 앞 협업실로 접속하지 않는다
+        for role in Role::ALL {
+            let p = cfg_dir.join(clis::claude_mcp_file(role));
+            if p.is_file() {
+                merge::write_atomic(&p, &clis::claude_mcp_json(role, &origin))?;
+            }
+        }
+        Ok(())
+    };
     for (pair_roles, want_mcp) in rounds {
+        // 이미 옮겼으면 창을 닫아도 등록(⑥)까지 마치고 멈춘다. 새 설정과 앞 등록이 섞인 채로 남지 않는다
+        if moving.is_some() && waiting.is_none() && (env.cancelled)() {
+            break;
+        }
         say!(
             io,
             "  연결할 역할: {} · MCP 키 {}",
@@ -683,11 +778,20 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
                     say!(io, "  {w}");
                     report.warnings.push(w);
                 }
+                new_mcp.extend(outcome.stored.iter().filter(|(_, mcp)| *mcp).map(|(r, _)| *r));
+                if let Some(old) = waiting.take_if(|_| !outcome.stored.is_empty()) {
+                    move_room(io, &mut report, old)?;
+                }
             }
+            Err(e) if e == pair::PAIR_CANCELLED && moving.is_some() && waiting.is_none() => break,
             Err(e) if e == pair::PAIR_CANCELLED => return Err(e),
             Err(e) => {
                 if e == pair::PAIR_EXPIRED || e == pair::PAIR_TIMEOUT {
                     (env.events)(SetupEvent::PairExpired);
+                }
+                // 승인을 받지 못했으면 옮기지 않는다
+                if waiting.is_some() {
+                    return Err(e);
                 }
                 let w = format!("코드 연결 실패: {e}");
                 say!(io, "  {w}");
@@ -696,8 +800,26 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
         }
     }
 
+    if let Some(old) = waiting {
+        if !need.is_empty() {
+            return Err("승인된 비서가 없어 옮기지 않았습니다. 앞 협업실 연결은 그대로입니다".into());
+        }
+        // 새 협업실이 받는 열쇠를 이미 가지고 있음
+        move_room(io, &mut report, old)?;
+    }
+    if moving.is_some() {
+        // 앞 협업실의 MCP 키는 새 협업실에서 쓸 수 없다. 남겨 두면 '키 있음'으로 보여 다시 받지 않는다
+        for (role, _) in need.iter().filter(|(r, _)| !new_mcp.contains(r)) {
+            let _ = env.secrets.clear_kind(*role, KeyKind::Mcp);
+        }
+    }
+
     // ⑥ MCP 등록
-    begin(io, env, 6, "역할별 MCP 서버 등록 (키는 파일에 쓰지 않고 환경 변수 참조만)")?;
+    const REGISTER: &str = "역할별 MCP 서버 등록 (키는 파일에 쓰지 않고 환경 변수 참조만)";
+    match moving {
+        Some(_) => announce(io, env, 6, REGISTER),
+        None => begin(io, env, 6, REGISTER)?,
+    }
     let mut gemini_changed = false;
     let mut final_states: Vec<(Role, Cli, Entry)> = Vec::new();
     for (role, cli, entry) in &states {
@@ -772,7 +894,13 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
     }
     if gemini_changed {
         if let Ok(v) = &gemini_json {
-            match mcpreg::write_json_with_backup(&env.gemini_settings, v) {
+            // 옮기면서 이미 백업했으면 그 백업을 덮어쓰지 않는다
+            let saved = if gemini_backed_up {
+                serde_json::to_string_pretty(v).map_err(|e| e.to_string()).and_then(|t| merge::write_atomic(&env.gemini_settings, &t)).map(|_| None)
+            } else {
+                mcpreg::write_json_with_backup(&env.gemini_settings, v)
+            };
+            match saved {
                 Ok(Some(b)) => say!(io, "  Gemini 설정 저장: {} (백업 {})", env.gemini_settings.display(), b.display()),
                 Ok(None) => say!(io, "  Gemini 설정 저장: {}", env.gemini_settings.display()),
                 Err(e) => {
@@ -945,6 +1073,8 @@ mod tests {
         use Role::*;
         let row = |r, on| (r, on, None);
         assert_eq!(default_roles(&[], false), vec![Duet, Muse, Dots, Gemini, Grok], "처음 설치: 피클은 앱에서 일한다");
+        assert!(used_roles(&[], false).is_empty(), "설치 창: 처음이면 아무도 고르지 않고 사용자가 하나를 고른다");
+        assert_eq!(used_roles(&[row(Dots, true), row(Duet, false)], false), vec![Dots], "이미 쓰던 비서만 골라 둔다");
         assert_eq!(default_roles(&[row(Pickle, true), row(Dots, true), row(Duet, false)], false), vec![Dots], "앱이 맡은 피클은 다시 고르지 않는다");
         assert_eq!(default_roles(&[row(Pickle, true), row(Dots, true)], true), vec![Pickle, Dots], "사용자가 PC에 맡긴 피클은 그대로");
         assert_eq!(default_roles(&[row(Pickle, true)], false), vec![Duet, Muse, Dots, Gemini, Grok]);

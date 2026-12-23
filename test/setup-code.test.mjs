@@ -12,7 +12,7 @@ function run(t, { names = [], listFails = false, args = [] } = {}) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const log = path.join(dir, 'log.jsonl');
   fs.writeFileSync(path.join(dir, 'stub.mjs'), `import fs from 'node:fs';
-const args = process.argv.slice(2);
+const args = process.argv.slice(2).filter((x) => x !== '--yes');
 if (args[2] === 'list') {
   if (${listFails}) process.exit(1);
   console.log(JSON.stringify(${JSON.stringify(names)}.map((name) => ({ name, type: 'secret_text' }))));

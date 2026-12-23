@@ -236,6 +236,7 @@ if \"%~1\"==\"--help\" goto help\r\n\
 if \"%~2\"==\"--help\" goto help\r\n\
 if \"%~1 %~2\"==\"mcp list\" goto list\r\n\
 if \"%~1 %~2\"==\"mcp add\" goto ok\r\n\
+if \"%~1 %~2\"==\"mcp remove\" goto ok\r\n\
 exit /b 1\r\n\
 :ver\r\necho {version}\r\nexit /b 0\r\n\
 :help\r\necho {help}\r\nexit /b 0\r\n\
@@ -311,6 +312,8 @@ fn run_with(
         pathext: ".COM;.EXE;.BAT;.CMD".into(),
         claude_json: f.claude_json.clone(),
         gemini_settings: f.gemini.clone(),
+        grok_config: f.dir.join("grok.toml"),
+        muse_settings: f.dir.join("muse.json"),
         host: "TEST-PC".into(),
         open_url: &open,
         autostart: &auto,
@@ -482,6 +485,166 @@ fn wizard_yes_end_to_end_and_rerun() {
     let _ = std::fs::remove_dir_all(&f.dir);
 }
 
+/// 다른 협업실로 옮길 때: 앞 협업실의 키로는 새 협업실에 들어갈 수 없으므로 조회 키와 MCP 키를 모두 새로 받고,
+/// 이 도구가 앞 협업실용으로 넣어 둔 등록만 새 주소로 바꾼다
+#[test]
+fn moving_to_another_room_renews_keys_and_registrations() {
+    let server = Server::start();
+    let f = fixture(&server);
+    let store = MemoryStore::new();
+    for r in Role::ALL {
+        store.set(r, &format!("irp_{}", "9".repeat(40))).unwrap();
+        store.set_kind(r, KeyKind::Mcp, &format!("ieum_{}", "9".repeat(80))).unwrap();
+    }
+    let old = "https://old.example.dev/bridge";
+    std::fs::write(
+        f.bin.join("codex-list.json"),
+        json!([{"name": "ieum_muse", "transport": {"type": "streamable_http", "url": old, "bearer_token_env_var": "IEUM_MUSE_MCP_KEY"}},
+               // 듀엣을 Codex가 대신 실행하던 때의 등록
+               {"name": "ieum_duet", "transport": {"type": "streamable_http", "url": old, "bearer_token_env_var": "IEUM_DUET_MCP_KEY"}},
+               // 사용자가 직접 넣은 다른 주소는 건드리지 않는다
+               {"name": "ieum_dots", "transport": {"type": "streamable_http", "url": "https://mine.example.dev/bridge", "bearer_token_env_var": "IEUM_DOTS_MCP_KEY"}}])
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        &f.claude_json,
+        json!({"mcpServers": {"ieum-duet": {"type": "http", "url": old, "headers": {"Authorization": "Bearer ${IEUM_DUET_MCP_KEY}"}}}}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        &f.gemini,
+        json!({"mcpServers": {"ieum-pickle": {"url": old, "headers": {"Authorization": "Bearer ${IEUM_PICKLE_MCP_KEY}"}},
+                              "ieum-muse": {"url": old, "headers": {"Authorization": "Bearer ${IEUM_MUSE_MCP_KEY}"}},
+                              "ieum-dots": {"url": old, "headers": {"Authorization": "Bearer my-own-key"}}}}).to_string(),
+    )
+    .unwrap();
+    // 그록·뮤즈는 일할 때 등록하므로 앞 협업실 것만 지워 두면 새 주소로 다시 들어간다
+    let mine = "# 내 설정\n[mcp_servers.mine]\nurl = \"https://x.dev/mcp\"\n";
+    std::fs::write(f.dir.join("grok.toml"), format!("{mine}\n[mcp_servers.ieum-grok]\nurl = \"{old}\"\nheaders = {{ Authorization = \"Bearer ${{IEUM_GROK_MCP_KEY}}\" }}\n")).unwrap();
+    std::fs::write(
+        f.dir.join("muse.json"),
+        json!({"schema_version": 1, "mcp_servers": {"mine": {"url": "https://x.dev/mcp"}, "ieum-muse": {"url": old, "headers": {"Authorization": "Bearer ${IEUM_MUSE_MCP_KEY}"}}}}).to_string(),
+    )
+    .unwrap();
+    let (_, out) = run(&f, &server, &store, &RefCell::new(Vec::new()), &RefCell::new(0));
+    for r in [Role::Duet, Role::Muse, Role::Pickle] {
+        assert_eq!(store.get(r).unwrap(), Some(token(r.as_str())), "{r}: {out}");
+        assert_eq!(store.get_kind(r, KeyKind::Mcp).unwrap(), Some(mcp_key(r.as_str())), "{r}: {out}");
+    }
+    let codex = std::fs::read_to_string(f.bin.join("codex.log")).unwrap();
+    let at = |s: &str| codex.find(s).unwrap_or_else(|| panic!("{s} 없음\n{codex}"));
+    assert!(at("mcp remove ieum_muse") < at("mcp add ieum_muse"), "{codex}");
+    assert!(!codex.contains("mcp remove ieum_dots") && !codex.contains("mcp add ieum_dots"), "{codex}");
+    let claude = std::fs::read_to_string(f.bin.join("claude.log")).unwrap();
+    assert!(claude.find("mcp remove ieum-duet -s user").unwrap() < claude.find("mcp add --transport http --scope user ieum-duet").unwrap(), "{claude}");
+    let gem = std::fs::read_to_string(&f.gemini).unwrap();
+    let bak = std::fs::read_to_string(f.gemini.with_file_name("settings.json.bak")).unwrap();
+    assert!(bak.contains("ieum-pickle") && bak.contains("ieum-muse"), "백업은 옮기기 전 내용: {bak}");
+    let gem: Value = serde_json::from_str(&gem).unwrap();
+    assert_eq!(gem["mcpServers"]["ieum-pickle"]["url"], format!("{}/bridge", server.origin));
+    assert_eq!(gem["mcpServers"].get("ieum-muse"), None, "대신 실행하던 때의 등록도 지움");
+    assert_eq!(gem["mcpServers"]["ieum-dots"]["url"], old, "직접 넣은 키는 그대로");
+    assert!(codex.contains("mcp remove ieum_duet") && !codex.contains("mcp add ieum_duet"), "{codex}");
+    assert_eq!(std::fs::read_to_string(f.dir.join("grok.toml")).unwrap().trim_end(), mine.trim_end());
+    let muse: Value = serde_json::from_str(&std::fs::read_to_string(f.dir.join("muse.json")).unwrap()).unwrap();
+    assert_eq!(muse, json!({"schema_version": 1, "mcp_servers": {"mine": {"url": "https://x.dev/mcp"}}}));
+    let _ = std::fs::remove_dir_all(&f.dir);
+}
+
+/// 옮기다가 승인을 받지 못하면(창을 닫거나 코드가 만료되면) 앞 협업실이 그대로 동작하고, 다음에 다시 옮길 수 있다.
+/// 승인을 받은 바로 뒤에 멈추면 앞 협업실 열쇠가 이미 없으므로, 등록까지 새 협업실로 마저 옮기고 멈춘다
+#[test]
+fn an_unfinished_move_keeps_the_old_room() {
+    for when in ["창 닫음", "만료", "승인 뒤 닫음", "새 주소 응답 없음"] {
+        let (expired, approved) = (when == "만료", when == "승인 뒤 닫음");
+        let server = Server::start();
+        let f = fixture(&server);
+        let before = std::fs::read_to_string(&f.cfg).unwrap();
+        let old = json!({"mcpServers": {"ieum-duet": {"type": "http", "url": "https://old.example.dev/bridge", "headers": {"Authorization": "Bearer ${IEUM_DUET_MCP_KEY}"}}}}).to_string();
+        std::fs::write(&f.claude_json, &old).unwrap();
+        std::fs::write(&f.gemini, json!({"mcpServers": {"ieum-pickle": {"url": "https://old.example.dev/bridge", "headers": {"Authorization": "Bearer ${IEUM_PICKLE_MCP_KEY}"}}}}).to_string()).unwrap();
+        let store = MemoryStore::new();
+        for r in [Role::Duet, Role::Dots] {
+            store.set(r, "irp_old").unwrap();
+            store.set_kind(r, KeyKind::Mcp, "ieum_old").unwrap();
+        }
+        // 아무도 듣지 않는 주소: 열쇠가 맞는지 알 수 없으므로 옮기지 않는다
+        let silent = when == "새 주소 응답 없음";
+        let origin = if silent { format!("http://{}", TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap()) } else { server.origin.clone() };
+        // 이 도구가 앞 협업실용으로 만들어 둔 Claude 전용 설정
+        let own_file = f.cfg.with_file_name("claude-mcp-duet.json");
+        std::fs::write(&own_file, &old).unwrap();
+        let between = RefCell::new(String::new());
+        let asked = std::cell::Cell::new(false);
+        let (noop, ok) = (|_: &str| asked.set(true), || Ok(String::new()));
+        let events = RefCell::new(Vec::new());
+        let env = SetupEnv {
+            secrets: &store,
+            path_dirs: vec![f.bin.clone()],
+            pathext: ".COM;.EXE;.BAT;.CMD".into(),
+            claude_json: f.claude_json.clone(),
+            gemini_settings: f.gemini.clone(),
+            grok_config: f.dir.join("grok.toml"),
+            muse_settings: f.dir.join("muse.json"),
+            host: "TEST-PC".into(),
+            open_url: &noop,
+            autostart: &ok,
+            start_tray: &ok,
+            pair_wait: Some(Duration::from_millis(if expired { 0 } else { 30_000 })),
+            install: test_hooks(Vec::new()),
+            ask_site_key: &|| None,
+            site_slots: &ieum_connect::gate::KeyringSlots,
+            events: &|e| events.borrow_mut().push(e),
+            // 확인 코드가 나온 뒤 창을 닫음
+            cancelled: &|| if approved {
+                let moved = store.get(Role::Duet).unwrap() == Some(token("duet"));
+                if moved && between.borrow().is_empty() {
+                    *between.borrow_mut() = std::fs::read_to_string(&own_file).unwrap();
+                }
+                moved
+            } else { !expired && asked.get() },
+        };
+        let opts = SetupOptions {
+            config_path: f.cfg.clone(),
+            origin: Some(origin),
+            // 닷츠는 조회 키만 필요하므로 코드를 두 번 받는다
+            roles: Some(if approved { vec![Role::Duet, Role::Dots] } else { vec![Role::Duet] }),
+            yes: true,
+            open_login: false,
+            skip_autostart: true,
+            cli: BTreeMap::new(),
+        };
+        let mut out = Vec::new();
+        let mut input = std::io::Cursor::new(Vec::new());
+        let e = run_setup(&opts, &env, &mut Io { out: &mut out, input: &mut input }).expect_err(when);
+        let text = String::from_utf8(out).unwrap();
+        let why = if expired { ieum_connect::pair::PAIR_TIMEOUT } else { ieum_connect::pair::PAIR_CANCELLED };
+        assert!(silent || e == why, "{e}\n{text}");
+        assert_eq!(events.borrow().contains(&SetupEvent::PairExpired), expired);
+        if approved {
+            let (cfg, gem) = (std::fs::read_to_string(&f.cfg).unwrap(), std::fs::read_to_string(&f.gemini).unwrap());
+            assert!(cfg.contains(&server.origin) && cfg.contains("# 내 메모"), "{cfg}");
+            assert!(!gem.contains("ieum-pickle"), "{gem}");
+            let claude = std::fs::read_to_string(f.bin.join("claude.log")).unwrap();
+            assert!(claude.find("mcp remove ieum-duet -s user").unwrap() < claude.find("mcp add --transport http --scope user ieum-duet").expect("새 등록"), "{claude}");
+            // 두 번째 코드를 기다리는 동안 켜져 있는 트레이가 Claude를 실행해도 앞 협업실로 가지 않는다
+            assert!(between.borrow().contains(&server.origin), "{}", between.borrow());
+            assert!(std::fs::read_to_string(&own_file).unwrap().contains(&server.origin));
+            assert_eq!(store.get_kind(Role::Duet, KeyKind::Mcp).unwrap(), Some(mcp_key("duet")));
+            assert_eq!(store.get_kind(Role::Dots, KeyKind::Mcp).unwrap(), None, "앞 협업실의 MCP 키를 남기지 않는다");
+            let _ = std::fs::remove_dir_all(&f.dir);
+            continue;
+        }
+        assert_eq!(std::fs::read_to_string(&f.cfg).unwrap(), before, "{text}");
+        assert_eq!(std::fs::read_to_string(&f.claude_json).unwrap(), old);
+        assert_eq!(std::fs::read_to_string(&own_file).unwrap(), old);
+        assert_eq!(store.get_kind(Role::Duet, KeyKind::Mcp).unwrap().as_deref(), Some("ieum_old"));
+        assert!(!std::fs::read_to_string(f.bin.join("claude.log")).unwrap_or_default().contains("mcp "));
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+}
+
 #[test]
 fn wizard_fails_clearly_without_any_cli() {
     let server = Server::start();
@@ -495,6 +658,8 @@ fn wizard_fails_clearly_without_any_cli() {
         pathext: ".COM;.EXE;.BAT;.CMD".into(),
         claude_json: dir.join(".claude.json"),
         gemini_settings: dir.join("settings.json"),
+        grok_config: dir.join("grok.toml"),
+        muse_settings: dir.join("muse.json"),
         host: "T".into(),
         open_url: &noop,
         autostart: &ok,
@@ -543,6 +708,8 @@ fn wizard_rejects_http_origin() {
         pathext: ".CMD".into(),
         claude_json: dir.join("c.json"),
         gemini_settings: dir.join("g.json"),
+        grok_config: dir.join("grok.toml"),
+        muse_settings: dir.join("muse.json"),
         host: "T".into(),
         open_url: &noop,
         autostart: &ok,
@@ -628,6 +795,8 @@ fn run_one(dir: &Path, path_dirs: Vec<PathBuf>, server: &Server, store: &MemoryS
         pathext: ".COM;.EXE;.BAT;.CMD".into(),
         claude_json: dir.join(".claude.json"),
         gemini_settings: dir.join("gemini").join("settings.json"),
+        grok_config: dir.join("grok.toml"),
+        muse_settings: dir.join("muse.json"),
         host: "TEST-PC".into(),
         open_url: &noop,
         autostart: &ok,
@@ -777,6 +946,8 @@ fn wizard_is_not_done_until_the_tool_is_logged_in() {
         pathext: ".COM;.EXE;.BAT;.CMD".into(),
         claude_json: f.claude_json.clone(),
         gemini_settings: f.gemini.clone(),
+        grok_config: f.dir.join("grok.toml"),
+        muse_settings: f.dir.join("muse.json"),
         host: "TEST-PC".into(),
         open_url: &|_| {},
         autostart: &|| Ok(String::new()),
@@ -814,6 +985,9 @@ fn wizard_pair_expired_event() {
     let server = Server::start();
     server.seen.lock().unwrap().expire = true;
     let f = fixture(&server);
+    // 같은 협업실에서 다시 연결하는 경우 (옮기는 경우는 an_unfinished_move_keeps_the_old_room)
+    let cfg = std::fs::read_to_string(&f.cfg).unwrap().replace("https://old.example.dev", &server.origin);
+    std::fs::write(&f.cfg, cfg).unwrap();
     let store = MemoryStore::new();
     let (opened, autostarts) = (RefCell::new(Vec::new()), RefCell::new(0));
     let ev = RefCell::new(Vec::new());

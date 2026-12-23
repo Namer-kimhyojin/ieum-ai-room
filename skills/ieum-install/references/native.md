@@ -8,7 +8,7 @@
 
 ```sh
 work=$(mktemp -d)
-git clone --quiet --branch v1.30.2 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
+git clone --quiet --branch v1.31.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
 python3 -m zipfile -e "$work/ieum/downloads/ieum-install.zip" "$work/package"
 cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
 ```
@@ -17,7 +17,7 @@ cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
 
 ## 호스트 실행
 
-Sites 네이티브 도구와 `exec_command`, `write_stdin`이 함께 제공되는 도구 실행 셀에서 실행합니다. 서버나 브라우저에 설치하는 자바스크립트가 아닙니다. 호스트가 모듈을 직접 읽을 수 있으면 `import {provision} from './scripts/provision.mjs'`로 불러옵니다. 코드 셀에서만 도구를 묶을 수 있는 경우 다음 예시를 사용하세요. `skillDir`은 위에서 확인한 경로로, `sitesDir`은 실행 환경의 Sites 전용 작업 영역으로 지정하세요. 공식 `site-workflow.mjs`가 설치된 환경에서는 `workflowPath`에 그 절대경로를 전달하세요. 제공되지 않으면 내장 Git 방식이 사용됩니다.
+Sites 네이티브 도구와 `exec_command`, `write_stdin`이 함께 제공되는 도구 실행 셀에서 실행합니다. 서버나 브라우저에 설치하는 자바스크립트가 아닙니다. 호스트가 모듈을 직접 읽을 수 있으면 `import {provision} from './scripts/provision.mjs'`로 불러옵니다. 코드 셀에서만 도구를 묶을 수 있는 경우 다음 예시를 사용하세요. `skillDir`은 위에서 확인한 경로(마지막에 `pwd`가 보여 준 곳, 그 안에 `scripts`가 있음)로, `sitesDir`은 실행 환경의 Sites 전용 작업 영역(예: `/workspace/sites`)으로 지정하세요. 공식 `site-workflow.mjs`가 설치된 환경에서는 `workflowPath`에 그 절대경로를 전달하세요. 제공되지 않으면 내장 Git 방식이 사용됩니다.
 
 ```js
 const skillDir = '/absolute/path/to/ieum-install';
@@ -48,8 +48,8 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
 
 도구 셀을 사용할 수 없으면 같은 흐름을 개별 네이티브 도구로 수행하세요. 입력 및 검증 조건은 `scripts/provision.mjs`를 따릅니다.
 
-1. `list_sites`로 현재 소유 목록의 모든 페이지를 확인합니다. 설명에 `[ieum-personal/v1]`이 있고 슬러그가 `ieum-personal-`과 12자리 소문자 16진수 조합인 설치를 찾습니다. 같은 이름, 비슷한 미완성 설치 또는 후보가 여러 개이면 새로 만들지 말고 소유자와 대상부터 확인합니다.
-2. 신규 설치인 경우 `python3 scripts/install.py preflight`의 결과를 확인합니다. `create_site`에는 그 title과 slug, `[ieum-personal/v1] 피클·듀엣·뮤즈·닷츠·제미나이·그록을 연결하는 독립된 개인 협업실` 설명과 `creation_intent=user_requested`를 사용합니다. ID를 즉시 기록합니다. `get_site`로 소유자, 비공개 상태와 개별 공유 없음, HTTPS 예상 주소, 대상 프로젝트를 확인합니다. 개인 협업실과 MCP가 이미 배포되어 있으면 다시 배포하지 않습니다. 게시 전에는 MCP 연결 정보 요청을 끄고 소유자 한 명만 허용된 상태인지 확인합니다. 중단된 버전은 `list_site_versions`와 `get_deployment_status`로 먼저 확인합니다.
+1. `list_sites`로 현재 소유 목록의 모든 페이지를 확인합니다. 설명에 `[ieum-personal/v1]`이 있고 슬러그가 한 단어(예: `ieum`, `haru`)이거나, `ieum-`과 낱말·숫자 세 자리이거나, 예전 방식인 `ieum-personal-`과 12자리 소문자 16진수인 설치를 찾습니다. 같은 이름, 비슷한 미완성 설치 또는 후보가 여러 개이면 새로 만들지 말고 소유자와 대상부터 확인합니다.
+2. 신규 설치인 경우 `python3 scripts/install.py preflight`의 결과를 확인합니다. `create_site`에는 그 title과 `slugs`의 첫 이름(`ieum`), `[ieum-personal/v1] 피클·듀엣·뮤즈·닷츠·제미나이·그록을 연결하는 독립된 개인 협업실` 설명과 `creation_intent=user_requested`를 사용합니다. 이미 쓰는 주소라는 답이면 소유 목록에 새 사이트가 없는지 확인한 뒤 `slugs`의 다음 이름으로 다시 만듭니다. 이름을 길게 지어내지 마세요. ID를 즉시 기록합니다. `get_site`로 소유자, 비공개 상태와 개별 공유 없음, HTTPS 예상 주소, 대상 프로젝트를 확인합니다. 개인 협업실과 MCP가 이미 배포되어 있으면 다시 배포하지 않습니다. 게시 전에는 MCP 연결 정보 요청을 끄고 소유자 한 명만 허용된 상태인지 확인합니다. 중단된 버전은 `list_site_versions`와 `get_deployment_status`로 먼저 확인합니다.
 3. 예상 주소를 받지 못하면 `provision`은 동일 프로젝트에서 주소를 먼저 확보합니다. `--origin pending`과 별도 `-address` 작업 폴더로 준비 문구만 있는 첫 버전을 비공개 배포하고 성공 결과의 실제 주소를 사용합니다. 원격 첫 커밋이 이 스킬의 초기 파일과 일치할 때만 이어서 완성본을 올립니다. 기존 작업이나 초안을 덮어쓰지 마세요. 사이트가 하나인데 버전이 두 개 생길 수 있습니다.
 4. `python3 scripts/install.py prepare --directory "$SITE_DIR" --origin "$EXPECTED_URL" --project-id "$SITE_ID"`를 새 전용 디렉터리에 실행합니다. 주소 확인용 임시 버전은 저장소를 연결하지 않습니다. 완성본에서 생성한 소스와 테스트 결과, D1 `DB`·R2 `BUCKET`·`mcp`가 포함된 매니페스트, 배포 tar를 확인합니다. 다른 디렉터리나 수정된 설치본을 덮어쓰지 마세요.
 5. Sites가 제공한 해당 프로젝트의 소스 자격 정보를 메모리로만 전달합니다. 공식 소스 도우미가 있으면 도우미의 비공개 stdin으로 전달합니다. 없으면 위 prepare 명령에서 `prepare`를 `push`로 바꾸고, 에코가 꺼졌다는 준비 신호가 나온 후에만 자격 정보 객체를 비공개 stdin으로 전달합니다. 안전한 입력을 지원하지 않으면 중단합니다. 반환된 커밋과 원격을 대조합니다.
@@ -64,7 +64,7 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
 
 | `connection` | 뜻 | 할 일 |
 |---|---|---|
-| `verified` | 이 협업실의 도구가 답함 | 끝. 3번으로 |
+| `verified` | 이 협업실의 도구가 답함 | 연결 끝. 3번으로 |
 | `offered` | 설치 화면을 띄움 | 사용자에게 Install → Connect를 누르라고 하고, 누른 뒤 1번으로 시험 |
 | `installed` | 이미 설치됨 | 새 대화에서 1번으로 시험하도록 안내 |
 | `manual` | 이 셀에 연결 도구가 없음 | 2번을 직접 실행 |
@@ -74,7 +74,12 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
 2. **안 보일 때만 설치 화면 띄우기** · `result.plugin_id`로 `plugin_management.suggest_plugins`를 `{"plugin_ids": ["<result.plugin_id>"]}`로 부릅니다. `connection`이 `offered`면 이미 띄웠으므로 다시 띄우지 않습니다. Install과 Connect는 사용자가 누릅니다.
    - ‘Already installed’가 나오면 새 대화에서 다시 시험합니다.
    - 이 도구가 없으면 플러그인 → Personal → Created by you → 이음 → Install → Connect를 안내합니다.
-3. **예약 제안하기** · 1번이나 2번으로 연결을 확인한 뒤에만 합니다. `get_site`로 이 사이트의 `automations`를 봅니다.
+3. **새 업무 알림 켜기 (기본)** · 연결을 확인한 대화에서 이어서 합니다. 사용자가 따로 부탁하지 않아도 설치의 한 단계로 하고, 켰다고 한 줄로 알립니다. 싫다고 하면 하지 않습니다.
+   - `ieum_setup({role:"dots"})`의 `chatgpt.events.ready`가 `true`인지 봅니다.
+   - 이 대화가 MCP Events 구독을 지원하면 닷츠 대상 `ieum.attention`을 `ttlMs=null`로 한 번 구독합니다. 이미 활성 구독이 있으면 그대로 씁니다. 결과가 불명확하면 다시 만들지 않습니다.
+   - 구독 도구가 이 대화에 없으면 `/room#operations`에서 **닷츠**를 누르고 **메시지 복사** → ChatGPT 새 대화에서 @이음을 고른 뒤 보내라고 안내합니다. 켜졌다고 말하지 않습니다.
+   - 구독만 합니다. 업무를 열거나 제출하지 않습니다.
+4. **예약 제안하기** · 1번이나 2번으로 연결을 확인한 뒤에만 합니다. `get_site`로 이 사이트의 `automations`를 봅니다.
    - 값이 없거나 `null`이면 겹치는지 알 수 없으므로 만들지도 제안하지도 않습니다.
    - 같은 일을 하는 예약이 있으면 그대로 둡니다. 멈춰 있어도 사용자가 부탁하기 전에는 다시 켜지 않습니다.
    - 빈 목록이면 `offer_site_schedule`로 **한 번만** 제안합니다. 문구는 `ieum_setup`의 `chatgpt.schedule.text`를 그대로, 간격은 1시간, 시간대는 사용자의 것으로 합니다. 사용자가 단추로 수락하면 예약이 생기므로 `create_schedule`을 또 부르지 않습니다.

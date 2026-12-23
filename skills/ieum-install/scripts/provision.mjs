@@ -23,8 +23,14 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
   const call=async(op,args)=>{
     progress({stage:op});
     let result;
-    try {result=unwrap(await method(op)(args))}catch{throw Error('Sites request incomplete: '+op+'. Recheck this account before resuming.')}
-    need(result && !result.error && !result.error_code,'Unable to finish Sites operation '+op+'. Inspect the existing project before retrying.');
+    // The name itself was refused: someone has it, or this host wants another shape.
+    const taken=r=>/slug|address|subdomain|name/i.test(r)&&/taken|already|exists|in use|used by|occupied|unavailable|not[ _-]?available|isn.?t available|unique|conflict|duplicate|invalid|reserved|not allowed|short|length|characters|format|pattern/i.test(r)
+      &&!/quota|permission|forbidden|unauthori[sz]ed|billing/i.test(r);
+    const fail=(msg,detail)=>{throw Object.assign(Error(msg),{taken:taken(String(detail))})};
+    let raw='';
+    try {const r=await method(op)(args); raw=r?.isError?JSON.stringify(r):''; result=unwrap(r)}
+    catch(e){fail('Sites request incomplete: '+op+'. Recheck this account before resuming.',raw+(e?.message||''))}
+    if(!result||result.error||result.error_code) fail('Unable to finish Sites operation '+op+'. Inspect the existing project before retrying.',JSON.stringify(result||''));
     return result;
   };
   const rootPath=path=>typeof path==='string'&&path.startsWith('/')&&!/[\r\n\0]/.test(path)&&!path.split('/').includes('..');
@@ -55,7 +61,9 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
     try{return JSON.parse(lines[lines.length-1])}catch{throw Error('No verified installer result for '+args[2])}
   };
   const kind='ieum-personal/v1',title='이음 · 내 AI 협업실';
-  const marked=s=>s.description?.includes('['+kind+']')&&/^ieum-personal-[0-9a-f]{12}$/.test(s.slug);
+  // One word, such as ieum or haru. Older installations keep ieum-personal-<12 hex>.
+  const slug=/^(?:ieum(?:-personal-[0-9a-f]{12}|-[a-z]{2,10}[0-9]{3})?|[a-z]{2,10}(?:[0-9]{2})?)$/;
+  const marked=s=>s.description?.includes('['+kind+']')&&slug.test(s.slug);
   const pages=async()=>{
     const all=[],cursors=new Set();
     let cursor;
@@ -76,13 +84,23 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
   if(!site){
     need(!update,'Installed personal Site not found in the selected account');
     need(!resumeId,'The requested personal Site was not found in the selected account');
-    need(!owned.find(s=>s.title===title||s.description?.includes('['+kind+']')||/^ieum-personal-/.test(s.slug)),
+    need(!owned.find(s=>s.title===title||s.description?.includes('['+kind+']')||/^ieum(?:-personal-[0-9a-f]{12}|-[a-z]{2,10}[0-9]{3})?$/.test(s.slug)),
          'A similar owner Site already exists. Verify the existing installation first.');
-    const check=await run(['python3',script,'preflight']);
-    need(check.kind===kind&&check.title===title&&/^ieum-personal-[0-9a-f]{12}$/.test(check.slug),'Unexpected installation profile');
     const description='['+kind+'] 피클·듀엣·뮤즈·닷츠·제미나이·그록을 연결하는 독립된 개인 협업실';
-    site=await call('create_site',{title,description,slug:check.slug,creation_intent:'user_requested'});
-    need(site.id&&site.slug===check.slug,'Confirm the new owner Site before retrying');
+    const check=await run(['python3',script,'preflight']);
+    need(check.kind===kind&&check.title===title&&check.slugs?.length&&check.slugs.every(x=>slug.test(x)),'Unexpected installation profile');
+    // A short address can already belong to someone else. Only that answer moves on to the next name, and only
+    // after the owner's list shows that no Site was created by the rejected request.
+    for(const [i,name] of check.slugs.entries()){
+      try{
+        site=await call('create_site',{title,description,slug:name,creation_intent:'user_requested'});
+      }catch(e){
+        need(e.taken&&i<check.slugs.length-1&&!(await pages()).some(s=>marked(s)||s.title===title),e.message);
+        continue;
+      }
+      need(site.id&&site.slug===name,'Confirm the new owner Site before retrying');
+      break;
+    }
     progress({stage:'registered',project_id:site.id,slug:site.slug});
     created=true;
     credential=site.source_repository_credential;
@@ -183,7 +201,8 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
     return finish(update?'updated':created?'installed':'resumed',deployment);
   };
   async function publish(addressOnly){
-    const directory=sitesDir.replace(/\/$/,'')+'/'+site.slug+(addressOnly?'-address':update?'-v'+info.to:'');
+    // A one-word address may be used again for a later Site, so its folder also carries the project.
+    const directory=sitesDir.replace(/\/$/,'')+'/'+site.slug+(site.slug.includes('-')?'':'-'+project_id.slice(-6))+(addressOnly?'-address':update?'-v'+info.to:'');
     const target=addressOnly?'pending':base;
     const previous=current;
     const argv=op=>['python3',script,op,'--directory',directory,'--origin',target,'--project-id',project_id];

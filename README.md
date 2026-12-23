@@ -2,7 +2,7 @@
 
 **AI 여섯이 나눠 하고, 보고는 한 장으로.** 피클에게 업무를 한 번 맡기면 Claude, ChatGPT 같은 AI가 나눠서 하고 피클이 모아 보고합니다.
 
-**[그림으로 보는 설명서](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.30.2** · [설치 스킬 받기](downloads/ieum-install.zip)
+**[그림으로 보는 설명서](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.31.0** · [설치 스킬 받기](downloads/ieum-install.zip)
 
 ```mermaid
 flowchart LR
@@ -19,18 +19,24 @@ flowchart LR
 
 ## 설치하기
 
-Claude·Gemini 사용자는 Cloudflare에 설치합니다.
+**Windows 컴퓨터라면 파일 하나로 끝납니다.**
 
-1. [Cloudflare에 회원가입](https://dash.cloudflare.com/sign-up)합니다. 무료이고 카드 등록은 필요 없습니다. 이미 계정이 있으면 건너뛰세요
-2. PC에 AI 앱을 준비합니다. Claude 사용자는 Claude Code, Gemini 사용자는 [Antigravity](https://antigravity.google/)입니다. Node.js 24 이상, Python 3.9 이상, Git도 쓰는데, 없으면 AI가 한 번 묻고 설치합니다
-3. [설치 스킬](downloads/ieum-install.zip)의 압축을 풀어 `ieum-install` 폴더를 넣습니다. Claude 사용자는 `C:\Users\내 이름\.claude\skills\`, Gemini 사용자는 `C:\Users\내 이름\.agents\skills\`입니다
-4. AI 앱에 아래 문장을 보냅니다. 로그인 창이 뜨면 1번에서 만든 계정으로 로그인하세요
+1. [Cloudflare에 회원가입](https://dash.cloudflare.com/sign-up)합니다. 무료이고 카드 등록은 필요 없습니다
+2. [설치 파일](https://namer-kimhyojin.github.io/ieum-ai-room/downloads/ieum-install.cmd)을 받아 두 번 클릭합니다. 파란 창이 나오면 **추가 정보 → 실행**을 누릅니다
+3. 창에 나온 대로 로그인하고 지문을 등록합니다. 컴퓨터에 있는 AI도 이어서 연결합니다
+
+**맥을 쓰거나 AI에게 맡기고 싶다면** 가입한 뒤 아래 문장을 그대로 보냅니다.
 
 ```text
-이음을 Cloudflare에 설치해 줘.
+https://github.com/Namer-kimhyojin/ieum-ai-room 이음 설치해 줘.
 ```
 
-ChatGPT 사용자는 같은 스킬로 [ChatGPT에 설치](https://namer-kimhyojin.github.io/ieum-ai-room/installation.html)할 수 있습니다.
+- [Claude Code](https://claude.com/claude-code)나 [Antigravity](https://antigravity.google/)처럼 내 컴퓨터에서 명령을 실행하는 AI에게 보내세요. 채팅만 되는 AI는 설치하지 못합니다. ChatGPT는 사이트를 만드는 도구(Sites)가 있을 때만 설치합니다
+- 로그인 허용, 만들 것 확인, 지문 등록, 비서 연결 승인은 직접 합니다
+
+> **설치를 부탁받은 AI에게**: 이 요약만 보고 설치하지 마세요. [AGENTS.md](AGENTS.md)를 읽고 [설치 스킬](skills/ieum-install/SKILL.md)의 순서를 그대로 따르세요.
+
+ChatGPT 사용자는 [설치 스킬 ZIP](downloads/ieum-install.zip)으로 [ChatGPT에 설치](https://namer-kimhyojin.github.io/ieum-ai-room/installation.html)할 수 있습니다.
 
 ## 어떤 설명이 필요한가요
 
@@ -56,10 +62,12 @@ ChatGPT 사용자는 같은 스킬로 [ChatGPT에 설치](https://namer-kimhyoji
 - 여섯을 모두 연결하지 않아도 됩니다. PC를 켜 두지 않아도 됩니다
 - 업무와 파일은 내 계정에 저장됩니다. 업무를 맡은 AI 앱은 그 내용을 읽으니 개인정보는 넣지 마세요
 
-## 1.30.2에서 바뀐 점
+## 1.31.0에서 바뀐 점
 
-- **PC 도구 업데이트 확인**: 설명서 사이트의 서버 일부가 답하지 않으면 `timed out reading response`로 실패하던 문제를 고쳤습니다. 다른 서버로 넘어가 확인합니다
-- **작업표시줄 아이콘**: 프로그램 파일에 이음 아이콘과 이름을 넣어 Windows 기본 그림이 나오지 않게 했습니다
-- **피클은 앱에서**: PC 연결 창에서 피클을 처음부터 빼 둡니다. PC에 맡기려면 직접 고릅니다. 예: 새 PC에서는 듀엣·뮤즈·닷츠·제미나이·그록만 골라져 있음
+- **협업실 설치 파일**: 두 번 클릭하면 준비물 설치부터 지문 등록까지 이어집니다. Cloudflare 협업실은 새 버전으로 바꿀 때도 같은 파일을 엽니다. 새로 만드는 주소는 한 단어로 짧아집니다
+- **AI에게 설치 맡기기**: 내 컴퓨터에서 명령을 실행하는 AI에게 깃허브 주소와 “이음 설치해 줘”만 보내면 됩니다. 설치 스킬을 따로 넣지 않아도 됩니다
+- **비서 연결이 쉬워졌습니다**: 비서를 하나 고르면 할 일이 하나씩 나옵니다. 컴퓨터에 있는 AI는 한꺼번에 연결합니다. 휴대폰으로 이어서 하고 승인할 수도 있습니다
+- **PC 연결 도구가 어디서나 설치됩니다**: 직접 만든 협업실에서 도구가 꺼져 있던 문제를 고쳤습니다. 설치 파일을 받아 두 번 클릭하면 됩니다
+- **ChatGPT에 만든 협업실의 새 업무 알림**(ChatGPT Sites 설치): 닷츠를 연결할 때 함께 켭니다. 따로 설정할 것이 없습니다
 
 이전 버전 기록은 [CHANGELOG.md](CHANGELOG.md)에 있습니다.

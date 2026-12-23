@@ -13,6 +13,7 @@ macro_rules! page {
             include_str!($body),
             "<script>",
             include_str!("ui/app.js"),
+            include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/qr.js")),
             include_str!($js),
             "</script></body></html>"
         )
@@ -49,6 +50,8 @@ mod tests {
             assert!(page.contains("class=\"titlebar\"") || page.contains("'titlebar'"), "제목 표시줄");
             assert!(page.contains("cmd: 'window', act: 'drag'") && page.contains("winButton('minimize'") && page.contains("winButton('close'"));
         }
+        // 설치 창은 비서 하나를 고르는 카드로 시작하고, 끝나면 다른 비서를 더할 수 있다
+        assert!(SETUP_HTML.contains("어떤 비서를 연결할까요?") && SETUP_HTML.contains("비서 더 연결하기") && SETUP_HTML.contains("pickOnly"));
         // 비서를 맡은 것·다른 곳에서 실행·안 쓰는 것으로 나눠 보여 주고, 처음이면 안내부터
         assert!(STATUS_HTML.contains("id=\"welcome\"") && STATUS_HTML.contains("id=\"elsewhere\"") && STATUS_HTML.contains("id=\"unused\""));
     }

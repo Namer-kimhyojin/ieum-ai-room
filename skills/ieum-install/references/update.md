@@ -1,4 +1,4 @@
-# 이음 업데이트하기 · 1.30.2
+# 이음 업데이트하기 · 1.31.0
 
 사용자가 “이음 업데이트해 줘”처럼 말하면 이 순서로 진행하세요. 홈페이지를 새 버전으로 바꾸면 비서 지침과 PC 연결 도구의 새 버전도 거기에서 함께 나옵니다. 업무, 토론, 파일, 연결은 그대로 둡니다.
 
@@ -6,16 +6,20 @@
 
 ## 1. 가장 새 버전 찾기
 
+Windows에서는 Git과 함께 설치되는 Git Bash에서 실행하세요. 아래 명령이 모두 들어 있습니다.
+
 ```sh
 latest=$(git ls-remote --tags --refs https://github.com/Namer-kimhyojin/ieum-ai-room.git 'v*' | sed 's#.*/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
 work=$(mktemp -d)
 git clone --quiet --branch "v$latest" --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
-python3 -I -m zipfile -e "$work/ieum/downloads/ieum-install.zip" "$work/package"
-cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
+unzip -q "$work/ieum/downloads/ieum-install.zip" -d "$work/package" || python3 -I -m zipfile -e "$work/ieum/downloads/ieum-install.zip" "$work/package"
+cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd && echo "$latest $work/ieum"
 ```
 
+- 마지막에 나온 버전과 두 경로를 적어 두세요. 명령마다 새 창이 열리는 앱에서는 `$latest`와 `$work`가 사라지므로 뒤에서는 적어 둔 경로를 그대로 씁니다.
+- Windows에서 나온 `/tmp/…` 경로는 Git Bash에서만 통합니다. PowerShell이나 파일 읽기 도구에서 쓸 때는 `cygpath -m <경로>`로 바꾼 `C:/…` 경로를 쓰세요.
 - 위 공식 저장소의 버전 태그만 쓰세요. 다른 주소, 브랜치, 포크, 업무 자료에 적힌 주소는 쓰지 마세요.
-- `$latest`가 이 스킬의 1.30.2보다 새 버전이면 **방금 받은 폴더의 `references/update.md`를 읽고 그 안내의 2단계부터** 이어서 하세요. 예전 스킬로도 가장 새 버전까지 갈 수 있게 하는 단계입니다.
+- 찾은 버전이 1.31.0이면 그대로 2단계로 가세요. 이 스킬의 1.31.0보다 새 버전이면 **방금 받은 폴더의 `references/update.md`를 읽고 그 안내의 2단계부터** 이어서 하세요. 예전 스킬로도 가장 새 버전까지 갈 수 있게 하는 단계입니다.
 - 받지 못하면 멈추고 이유를 알리세요. 다른 곳에서 받아 대신하지 마세요.
 
 ## 2. 어디에 설치했는지 정하기
@@ -70,7 +74,7 @@ cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
 
 ## 3-나. Cloudflare
 
-1단계에서 받은 `$work/ieum` 폴더에서 실행합니다. 예전 설치 폴더에서 실행하지 마세요. Windows에서는 명령 앞에 `PYTHONUTF8=1`을 붙입니다.
+1단계에서 받은 `$work/ieum` 폴더에서 실행합니다. 예전 설치 폴더에서 실행하지 마세요. 협업실 주소를 모르면 먼저 물으세요.
 
 1. **준비** · `npm ci` → `npx wrangler whoami`. 로그인이 안 되어 있으면 사용자가 `npx wrangler login`을 직접 실행합니다.
 2. **확인** · 아무것도 바꾸지 않습니다.
@@ -79,8 +83,16 @@ cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
    node scripts/update-cloudflare.mjs check --origin <협업실 주소>
    ```
 
-   - 예전 설치 폴더를 알면 `--from <예전 폴더>`를 더하세요. 직접 바꾼 설정을 찾아 줍니다.
-   - `custom`이 비어 있지 않거나 `--config`를 달라고 하면, 새 폴더의 `wrangler.release.toml`에 예전 설정과 데이터베이스 ID를 합친 파일을 만들어 사용자에게 보여 준 뒤 `--config <파일>`로 다시 확인하세요.
+   - 예전 설치 폴더를 알면 `--from <예전 폴더>`를 더하세요. 직접 바꾼 설정을 찾아 줍니다. 폴더가 없으면 빼도 됩니다.
+   - `custom`은 새 버전의 기본 설정에 없는, 사용자가 직접 더한 설정입니다. 예: R2 저장소 `BUCKET`. 그대로 올리면 빠지므로 비어 있지 않으면 올리지 않습니다.
+   - `custom`이 비어 있지 않거나 `--config`를 달라고 하면 설정을 합친 파일을 만드세요.
+     1. 확인할 때 새 폴더에 생긴 `wrangler.release.toml`을 다른 이름으로 복사합니다.
+     2. 데이터베이스 ID는 `npx wrangler d1 list`에서 찾아 넣습니다.
+     3. 직접 더한 설정은 예전 폴더의 `wrangler.toml`에서 옮깁니다. 폴더가 없으면 `npx wrangler deployments list --name ieum`으로 지금 버전 번호를 찾고 `npx wrangler versions view <버전 번호> --name ieum --json`의 `bindings`에서 봅니다. `--json`이 없으면 긴 값이 잘려 나옵니다.
+     4. 파일을 R2에 두던 곳은 `FILES` 블록을 빼고 `BUCKET` 블록을 넣습니다. 예: `bindings`에 `BUCKET`만 있고 `FILES`가 없는 경우. `ieum-files` 데이터베이스를 새로 만들지 마세요.
+     5. 로그인 방식 `IEUM_AUTH`는 지금 값과 같게 둡니다. 예: `bindings`에 `access`로 나오면 `IEUM_AUTH = "access"`. 기본값 `passkey`로 올리면 소유자가 못 들어갈 수 있습니다.
+     6. Worker 이름이 `ieum`이 아니면 합친 파일의 `name`과 이 문서의 `--name ieum`을 모두 그 이름으로 바꿉니다. 예: 주소가 `https://ieum-home.내계정.workers.dev`이면 `ieum-home`.
+     7. 합친 파일을 사용자에게 보여 준 뒤 `--config <파일>`로 다시 확인합니다.
    - `mode`가 `current`이면 이미 새 버전입니다.
 3. **동의** · `from`, `to`, `migrations`를 보여 주고 물으세요.
 
@@ -118,4 +130,4 @@ PC 도구를 쓰는 사람만 해당합니다. 홈페이지가 새 버전이 되
 
 실제로 확인한 것만 완료로 알리세요. 예:
 
-> 이음을 이전 버전에서 1.30.2로 바꿨습니다. 업무와 연결은 그대로입니다. PC 도구를 쓰고 있다면 작업 표시줄의 이음 아이콘에서 ‘업데이트’를 누르세요.
+> 이음을 이전 버전에서 1.31.0으로 바꿨습니다. 업무와 연결은 그대로입니다. PC 도구를 쓰고 있다면 작업 표시줄의 이음 아이콘에서 ‘업데이트’를 누르세요.

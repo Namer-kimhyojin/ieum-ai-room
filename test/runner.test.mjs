@@ -141,6 +141,9 @@ test('배치 파일 · 글자 깨짐 없는 ASCII이고 비서·CLI는 정해진
   assert.match(r.headers.get('content-disposition'), /ieum-connect-dots\.cmd/);
   assert.match(text, /^[\x09\x0a\x0d\x20-\x7e]+$/);
   for (const line of text.split('\r\n').filter((l) => /^(if errorlevel 1 )?echo /.test(l))) assert.doesNotMatch(line, /[^^]&/);
+  // 바꾸느라 끈 트레이는 확인 코드를 기다리기 전에 다시 켠다. 도중에 창을 닫아도 쓰던 비서가 멈추지 않는다
+  const script = await (await worker.fetch(new Request(origin + '/connect.ps1?role=dots&cli=codex'), { ...f.env, IEUM_AUTH: 'passkey' })).text();
+  assert.ok(script.indexOf('if ($hadTray) { Start-Process') > 0 && script.indexOf('if ($hadTray) { Start-Process') < script.indexOf("ieum-connect.exe') setup"));
   const bad = await (await get('?role=dots&cli=codex%22%26calc')).text();
   assert.doesNotMatch(bad, /calc/);
 });

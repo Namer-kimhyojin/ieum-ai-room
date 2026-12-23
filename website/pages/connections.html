@@ -1,15 +1,26 @@
-<div class="lead"><h1>비서 연결하기</h1><p>비서마다 처음 한 번만 합니다. 쓰는 앱만 연결하세요.</p></div>
+<div class="lead"><h1>비서 연결하기</h1><p>비서를 하나 고르면 할 일이 하나씩 나옵니다. 처음 한 번만 하면 됩니다.</p></div>
 
 <ol class="path row" id="idea">
- <li><h3>출입증 주기</h3><p>AI 앱에 내 협업실 주소를 넣고 승인합니다.</p></li>
- <li><h3>할 일 알려 주기</h3><p>협업실이 만들어 준 메시지를 복사해 그 앱에 붙여넣습니다</p></li>
- <li><h3>언제 볼지 정하기</h3><p>새 업무가 있는지 얼마나 자주 확인할지 고릅니다</p></li>
+ <li><h3>협업 운영 열기</h3><p>내 협업실 맨 위 메뉴에 있습니다</p></li>
+ <li><h3>비서 누르기</h3><p>예: ChatGPT를 쓰면 <b>닷츠</b></p></li>
+ <li><h3>화면에 나온 대로 하기</h3><p>두 단계면 끝납니다. 끝난 단계는 저절로 넘어갑니다.</p></li>
 </ol>
 
 <section id="screen">
- <h2>협업실이 다음 할 일을 알려 줍니다</h2>
- <p><b>협업 운영</b>에서 비서의 <b>설정</b>을 누르면 순서가 나옵니다. 파란 테두리 칸만 하면 되고, 끝난 칸은 저절로 완료로 바뀝니다.</p>
- {{shot:setup|닷츠 설정 순서 화면. 1번 이음 연결은 완료, 2번 닷츠에게 보낼 메시지가 지금 할 일로 표시됨|닷츠를 연결하는 실제 화면입니다. 지금은 ‘메시지 복사’를 눌러 ChatGPT에 붙여넣을 차례입니다}}
+ {{shot:setup|비서 연결하기 화면. 그록을 골라 첫 단계인 Grok에 이음 넣기가 보임|그록을 고른 화면입니다. 지금 할 일 하나만 보입니다. 막히면 ‘안 돼요’를 누르세요.}}
+</section>
+
+<section id="best">
+ <h2>비서마다 이 방법으로 하세요</h2>
+ <p>화면이 알아서 골라 주므로 외울 필요는 없습니다.</p>
+ <table>
+  <thead><tr><th>비서</th><th>먼저 할 방법</th><th>안 되면</th></tr></thead>
+  <tbody>
+   <tr><td>피클</td><td>피클 대화에 문구를 보내고 숫자 6개 적기</td><td>컴퓨터에 설치해서 연결</td></tr>
+   <tr><td>듀엣, 뮤즈, 닷츠, 제미나이, 그록</td><td>쓰는 앱에 이음 주소 넣기</td><td>컴퓨터에 설치해서 연결</td></tr>
+  </tbody>
+ </table>
+ <p><b>협업실을 ChatGPT에 만들었다면</b> 닷츠는 ChatGPT에서 이음을 켜고, 듀엣·뮤즈·제미나이·그록은 바로 컴퓨터에 설치합니다. 다른 회사 앱은 ChatGPT 안의 협업실에 들어오지 못하기 때문입니다.</p>
 </section>
 
 <section id="ask">
@@ -20,14 +31,14 @@
 </section>
 
 <section id="apps">
- <h2>앱별로 주소 넣는 곳</h2>
+ <h2>직접 주소를 넣고 싶을 때</h2>
  <p>내 협업실 주소가 <code>https://ieum.내계정.workers.dev</code>라면 끝에 <code>/mcp</code>를 붙입니다. 듀엣만 <code>/bridge</code>입니다.</p>
  <div class="qa">
   <details open><summary>{{role:pickle}}<span>피클 <small>주소 대신 번호로 연결</small></span></summary><div class="in"><ol><li>협업 운영 → 피클 → <b>연결 시작</b> → <b>요청 문구 복사</b></li><li>피클 대화에 붙여넣기</li><li>피클 화면에 뜬 6자리 번호를 협업실에 직접 입력 → 승인</li></ol></div></details>
   <details><summary>{{role:duet}}<span>듀엣 <small>Claude · 자동 호출은 유료 요금제</small></span></summary><div class="in"><ol><li>Claude → 설정 → 커넥터 → <b>맞춤 커넥터 추가</b></li><li>주소 끝에 <code>/bridge</code>를 붙여 넣기</li><li>이음 화면에서 <b>듀엣 연결 승인</b></li></ol></div></details>
   <details><summary>{{role:muse}}<span>뮤즈 <small>Meta AI 앱</small></span></summary><div class="in"><ol><li>뮤즈 커넥터에 <code>/mcp</code> 주소 넣기</li><li>이음 승인 화면에서 <b>뮤즈</b> 고르기</li><li>협업실에서 <b>조회 키 발급</b> → 뮤즈 커넥터의 보안 입력란에만 붙여넣기</li></ol><p>키는 대화창에 붙여넣지 마세요</p></div></details>
   <details><summary>{{role:dots}}<span>닷츠 <small>ChatGPT · 매시간 예약은 유료 요금제</small></span></summary><div class="in"><ol><li>PC 브라우저로 <code>chatgpt.com/plugins</code> 열기 → ＋ → <b>Add custom MCP server</b></li><li><code>/mcp</code> 주소 넣기 → <b>Create as a plugin</b> → 설치</li><li>이음 승인 화면에서 <b>닷츠</b> 고르기</li></ol></div></details>
-  <details><summary>{{role:gemini}}<span>제미나이 <small>웹에서만 추가 가능</small></span></summary><div class="in"><ol><li>gemini.google.com → 설정 → 커넥터 → <b>+ 맞춤</b></li><li><code>/mcp</code> 주소 넣기 (고급 설정은 비워 두기)</li><li>이음 승인 화면에서 <b>제미나이</b> 고르기</li></ol><p>계정에 따라 메뉴가 없을 수 있습니다. 그때는 아래 PC 연결 도구를 쓰세요.</p></div></details>
+  <details><summary>{{role:gemini}}<span>제미나이 <small>웹에서만 추가 가능</small></span></summary><div class="in"><ol><li>gemini.google.com → 설정 → 커넥터 → <b>+ 맞춤</b></li><li><code>/mcp</code> 주소 넣기 (고급 설정은 비워 두기)</li><li>이음 승인 화면에서 <b>제미나이</b> 고르기</li></ol><p>계정에 따라 메뉴가 없을 수 있습니다. 그때는 아래 ‘컴퓨터에 설치해서 연결하기’로 하세요.</p></div></details>
   <details><summary>{{role:grok}}<span>그록 <small>유료 요금제 필요</small></span></summary><div class="in"><ol><li>Grok → 커넥터 → 새 커넥터 → <b>맞춤(Custom)</b></li><li><code>/mcp</code> 주소 넣기</li><li>이음 승인 화면에서 <b>그록</b> 고르기</li></ol></div></details>
  </div>
 </section>
@@ -45,18 +56,17 @@
 </section>
 
 <section id="pc">
- <h2>PC 연결 도구 <span class="tag">안 써도 됨</span></h2>
- <p>앱 연결이 안 되거나 더 자주 확인하고 싶을 때만 Windows PC에 설치합니다.</p>
+ <h2>컴퓨터에 설치해서 연결하기 <span class="tag">앱 연결이 안 될 때</span></h2>
+ <p>Windows 10·11 컴퓨터가 필요하고, 컴퓨터가 켜져 있을 때 비서가 일합니다. 여러 AI를 쓴다면 이 방법이 가장 빠릅니다. 한 번에 모두 연결합니다.</p>
  <ol class="path">
-  <li><h3>PowerShell에 붙여넣기</h3><p>주소는 내 협업실 주소로 바꿉니다</p><pre><code>irm https://ieum.내계정.workers.dev/connect.ps1 | iex</code></pre></li>
-  <li><h3>쓸 비서 고르기</h3><p>필요한 프로그램이 없으면 설치와 로그인까지 이어서 해 줍니다</p></li>
-  <li><h3>화면의 코드 입력하기</h3><p>협업 운영 → <b>PC 연결·관리</b> → 코드 입력 → 지문 확인 → 승인</p></li>
+  <li><h3>설치 파일 두 번 클릭하기</h3><p>협업 운영에서 <b>내 컴퓨터에 있는 비서 한꺼번에 연결하기</b>를 누르고 설치 파일을 받으세요. 파란 보호 창이 뜨면 <b>추가 정보 → 실행</b>을 누르세요.</p></li>
+  <li><h3>열린 창에서 ‘연결하기’ 누르기</h3><p>필요한 프로그램은 저절로 설치합니다. 로그인 창이 뜨면 로그인하세요.</p></li>
+  <li><h3>같은 코드면 승인하기</h3><p>협업실이 저절로 열립니다. 두 화면의 코드가 같으면 <b>연결 승인</b>을 누르세요.</p></li>
  </ol>
- <details><summary>ChatGPT Sites에 설치했어요</summary><div class="in"><ol>
-  <li>협업 운영 → <b>PC 연결·관리</b>의 명령을 복사해 PowerShell에 붙여 넣기</li>
-  <li>설치 창에 나온 문구를 ChatGPT에 붙여 넣기</li>
-  <li>받은 <b>사이트 출입 열쇠</b>를 설치 창에 넣기</li>
- </ol><p>협업실이 ChatGPT 안에 있어서 PC 프로그램은 열쇠가 있어야 들어갑니다. 처음 한 번만 넣습니다.</p></div></details>
+ <details><summary>설치 파일이 안 열려요</summary><div class="in"><p>아래 설치 프로그램을 받아 두 번 클릭하세요. 창이 주소를 물으면 내 협업실 주소를 붙여 넣으세요.</p><p><a class="btn" href="{{setup}}" rel="noopener">PC 연결 도구 설치 프로그램 받기</a></p><p>그것도 안 되면 시작 단추 옆 검색칸에 powershell을 쳐서 연 창에 아래 한 줄을 붙여 넣고 Enter를 누르세요. 주소는 내 협업실 주소로 바꿉니다.</p><pre><code>irm https://ieum.내계정.workers.dev/connect.ps1 | iex</code></pre><p>협업실을 ChatGPT에 만들었다면 이 명령 대신 협업 운영의 <b>자세한 설정·기록 → PC 연결·관리</b>에 나온 명령을 복사해 붙여 넣으세요.</p></div></details>
+ <details><summary>휴대폰으로 하고 있어요</summary><div class="in"><p>비서를 고르고 앱에 연결하는 일은 휴대폰에서도 됩니다. 컴퓨터에 설치하는 단계만 컴퓨터에서 여세요. 화면에 나온 주소를 컴퓨터로 보내면 하던 단계가 그대로 나옵니다.</p><p>승인도 휴대폰으로 할 수 있습니다. 컴퓨터 창의 <b>휴대폰으로 승인하기</b>를 누르고 QR을 찍으세요.</p></div></details>
+ <details><summary>‘사이트 출입 열쇠’를 넣으래요</summary><div class="in"><p>협업실을 ChatGPT에 만든 경우입니다. 창에 나온 문구를 ChatGPT에 보내고, 받은 열쇠를 그 창에 넣으세요. 처음 한 번만 합니다.</p></div></details>
+ <details><summary>회사나 학교 컴퓨터라 막혀요</summary><div class="in"><p>관리자가 프로그램 설치를 막은 컴퓨터에는 설치할 수 없습니다. 다른 컴퓨터에서 하거나 앱에 바로 연결하세요.</p></div></details>
 </section>
 
 <section id="safe">

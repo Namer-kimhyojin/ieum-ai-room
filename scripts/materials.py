@@ -9,13 +9,15 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = 'https://ieum.example.invalid'
-GUIDE = json.loads((ROOT / 'shared/guide.json').read_text())
-PROMPTS = json.loads((ROOT / 'ui/prompts.json').read_text())
+GUIDE = json.loads((ROOT / 'shared/guide.json').read_text(encoding='utf-8'))
+PROMPTS = json.loads((ROOT / 'ui/prompts.json').read_text(encoding='utf-8'))
 SKILL = ROOT / 'skills/ieum'
 ROLES = ('pickle', 'duet', 'muse', 'dots', 'gemini', 'grok')
 # Split so that a personal install, which rewrites the address in this file, leaves it alone.
 NEUTRAL = 'https://ieum.example' + '.invalid'
 BLANK = '{내 협업실 주소}'
+# 협업실이 나눠 주는 스킬의 본문. 주소 자리만 남겨 두고, 빌드(scripts/room-skills.mjs)가 파이썬 없이 채운다.
+SLOT = 'https://ieum-room-address.example'
 
 
 def manual():
@@ -180,19 +182,41 @@ def role_skill(role):
     return (head + step + body).encode()
 
 
-def contents():
+def skills():
+    """{ZIP 이름: {파일: 내용}} and the usage guide, for the current BASE."""
     doc = manual()
     files = {'SKILL.md': text(SKILL / 'SKILL.md').replace(NEUTRAL, known() or NEUTRAL).encode(),
              'agents/openai.yaml': codex_dependency(text(SKILL / 'agents/openai.yaml')),
              'references/connect.md': connect_guide()}
     files['references/setup.md'] = doc
-    result = {SKILL / 'references/setup.md': doc, ROOT / 'ui/skill.zip': skill_archive('ieum', files)}
+    result = {'ieum': files}
     for role in ROLES:
         name = 'ieum-' + role
         files = {'SKILL.md': role_skill(role), 'references/connect.md': connect_guide()}
         if role == 'dots' and known():
             files['agents/openai.yaml'] = codex_dependency('interface:\n  display_name: "이음 닷츠"\n')
-        result[ROOT / 'downloads' / (name + '.zip')] = skill_archive(name, files)
+        result[name] = files
+    return doc, result
+
+
+def room_skills():
+    global BASE
+    keep, BASE = BASE, SLOT
+    try:
+        _, packs = skills()
+    finally:
+        BASE = keep
+    return (json.dumps({n: {p: d.decode() for p, d in f.items()} for n, f in packs.items()}, ensure_ascii=False, indent=1) + '\n').encode()
+
+
+def contents():
+    doc, packs = skills()
+    result = {SKILL / 'references/setup.md': doc}
+    for name, files in packs.items():
+        result[ROOT / ('ui/skill.zip' if name == 'ieum' else 'downloads/' + name + '.zip')] = skill_archive(name, files)
+    # 개인 설치본(ChatGPT Sites)은 자기 주소를 이미 알고 있어 이 파일을 쓰지 않는다
+    if not known():
+        result[ROOT / 'downloads/room-skills.json'] = room_skills()
     return result
 
 

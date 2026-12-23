@@ -590,8 +590,8 @@ const automationCenter = (() => {
             이 협업실은 ChatGPT에 있어서 PC 프로그램은 열쇠가 있어야 들어옵니다. 설치 창에 나오는 문구를 ChatGPT에 붙여 넣고, 받은 열쇠를 설치 창에 넣으세요.</p>
           <small>열쇠는 PC의 설치 창에만 넣고, 협업실 화면이나 채팅에는 열쇠를 다시 적지 마세요 · 다른 PC에도 같은 열쇠를 씁니다(새로 만들면 앞 열쇠는 못 씀) · Windows 보호 화면이 나오면 ‘추가 정보 → 실행’</small></li>`;
     if (!connectReady())
-      return `<li><b>① 설치</b> · 이 협업실은 PC 연결 도구를 배포하지 않습니다
-          <small>Cloudflare 설치본에서 관리자가 배포할 때만 제공 · 지금은 앱이나 서버 방식을 쓰세요</small></li>`;
+      return `<li><b>① 설치</b> · 설치 파일을 준비하지 못했습니다
+          <small>협업실을 업데이트하면 나타납니다 · 협업 운영 → 업데이트</small></li>`;
     const install = 'irm ' + location.origin + '/connect.ps1 | iex';
     return `<li><b>① 설치</b> · PowerShell에 붙여 넣고 Enter
           <div class="ac-command" id="ops-pc-install">${h(install)}</div>
@@ -599,6 +599,58 @@ const automationCenter = (() => {
             <a class="ops-dl" href="/connect.cmd" download="ieum-connect.cmd">배치 파일 받기</a>
             <a class="inline-link" href="/downloads/ieum-connect.exe" download>실행 파일 직접 받기</a></div>
           <small>PowerShell 대신 배치 파일을 더블클릭해도 같습니다 · 처음 실행 시 Windows 보호 화면이 나오면 ‘추가 정보 → 실행’ · 연결 창이 CLI 설치·로그인·MCP 등록까지 처리</small></li>`;
+  }
+  // 비서 연결하기(ui/easy.js)의 승인 상자. 코드가 같은지만 보면 되도록 줄이고, 나머지 선택은 ‘자세히’에 둔다.
+  // PC가 MCP 키를 청했으면 그 키가 있어야 일을 하므로 미리 체크해 둔다(끌 수 있음).
+  function easyApprove() {
+    const p = pairPeek, from = p.from || {};
+    const where = [from.country ? countryName(from.country) : '', from.org ? h(from.org) : ''].filter(Boolean).join(' · ');
+    // 피클은 모든 업무를 보는 비서라 미리 체크하지 않고, 접어 두지도 않는다
+    const wide = p.roles.filter((k) => pairRoleNote[k]);
+    const box = (id, on, text, key, extra = '') => `<label class="ops-pair-mcp"><input type="checkbox" id="${id}" data-ac="${key}" ${extra} ${on ? 'checked' : ''}> <span>${text}</span></label>`;
+    return `<div class="easy-approve" id="ac-pair-request" tabindex="-1" role="status">
+      ${p.mismatch ? `<p class="ops-pair-alert" role="alert"><b>요청 위치 ${countryName(from.country)} · 지금 브라우저 ${countryName(p.here)}</b><br>직접 시작한 연결이 아니면 ‘취소’를 누르세요.</p>` : ''}
+      <p>컴퓨터 창에도 이 코드가 보이나요?</p><strong class="easy-code">${h(p.code)}</strong>
+      <p><b>${p.host ? h(p.host) : '이름 없는 PC'}</b> <small>(PC가 밝힌 이름 · 확인 안 됨)${where ? ' · ' + where : ''}<br>${h(p.roles.map(name).join('·'))} 연결 · 메시지나 전화로 받은 코드라면 ‘취소’를 누르세요</small></p>
+      ${wide.map((k) => box('ac-pair-role-' + k, pairPick.has(k), `<b>${name(k)}${p.roles.length > 1 ? '도' : ''} 연결</b> · ${pairRoleNote[k]}을 줍니다. 내 컴퓨터일 때만 체크하세요`, 'pairrole', `data-role="${k}"`)).join('')}
+      <div class="easy-row">${command('같아요 · 연결 승인', 'pair-approve', 'lock', 'primary', 'id="easy-approve"')}${command('취소', 'pair-cancel', '', 'flat')}</div>
+      <details><summary>자세히</summary>
+        ${p.roles.filter((k) => !wide.includes(k)).map((k) => box('ac-pair-role-' + k, pairPick.has(k), name(k) + ' 연결', 'pairrole', `data-role="${k}"`)).join('')}
+        ${p.mcp ? box('ac-pair-mcp', pairMcp, 'MCP 키도 함께 발급 (그 비서의 이전 MCP 키는 새 키로 바뀜)', 'pairmcp') : ''}
+        ${box('ac-pair-run', pairRun, '자동 실행도 이 PC가 맡기', 'pairrun')}</details></div>`;
+  }
+  const codeField = () => `<div class="ac-line ops-pair"><label>확인 코드 <input id="ac-pair-code" data-ac="paircode" inputmode="text" autocomplete="off" maxlength="9" placeholder="ABCD-2345" value="${h(pairCode)}"></label>
+            ${command('확인', 'pair-peek', 'check', 'light')}</div>`;
+  const easy = typeof connectEasy !== 'function' || typeof GUIDE === 'undefined' || !GUIDE.easy ? null : connectEasy({
+    command_: command, facts: (k) => flowFacts(k, true), now: () => flowNow(), ready: () => !!snapshot, off: (k) => (state?.role_off || []).includes(k),
+    onPc: (k) => connectorActive(k), resting: (k) => pcRole(k)?.state === 'rest', roomPaused: () => typeof pauseState === 'function' && !!pauseState(), pcHost: (k) => pcRole(k)?.d.host || '컴퓨터',
+    // PC 연결 도구 없이 MCP 키를 앱에 직접 넣어 하루 안에 쓴 비서
+    byKey: (k) => Array.isArray(devices) && !devices.some((d) => d.roles.includes(k)) && flowNow() - (state?.agents?.find((a) => a.role === k)?.mcp_seen || 0) < 86400,
+    // 이 비서를 맡은 컴퓨터가 15분 넘게 소식이 없으면 그 이름. 연결을 해제했으면(키 없음) 빈 값
+    pcAway: (k) => (Array.isArray(devices) && keyRow(k)?.revision && !pcRole(k) && devices.filter((d) => d.roles.includes(k)).map((d) => d.host || '다른 컴퓨터')[0]) || '',
+    keyAt: (k) => keyRow(k)?.issued_at || 0,
+    // after보다 뒤에 온 오류만. 예) 승인하기 전의 ‘승인을 받으세요’는 이미 지난 말이다
+    pcError: (k, after = 0) => { const r = pcRole(k); return r?.state === 'error' && r.d.last_seen > after ? r.text || '확인 필요' : ''; },
+    pcs: () => (Array.isArray(devices) ? devices : []).filter((d) => snapshot && snapshot.now - d.last_seen < 86400).map((d) => d.host || '이름 없는 컴퓨터'),
+    notWindows: () => typeof navigator !== 'undefined' && !!navigator.userAgent && !/Windows/.test(navigator.userAgent),
+    onPhone: () => typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/.test(navigator.userAgent || ''),
+    pair: () => pairPeek, dropPair: () => { pairPeek = null; pairCode = ''; }, approveBox: easyApprove, codeField,
+    pairBox: (k) => pairBox(k, state?.agents?.find((a) => a.role === k)?.pair),
+    alerts: () => autorun?.roles?.dots?.events || null,
+  });
+  // PC 창이 연 주소(#operations-pc-ABCD2345)에서 코드를 받아 승인 화면을 띄운다. 승인은 소유자가 직접 누른다.
+  async function fromPc() {
+    // 휴대폰·다른 기기에서 이어 온 주소. 예) #connect-dots, #connect-dots-pc, #connect-all
+    const [, role, way] = (easy && /^#connect-(pickle|duet|muse|dots|gemini|grok|all)(?:-(app|pc))?$/.exec(location.hash)) || [];
+    if (role && isOwner()) { globalThis.history?.replaceState(null, '', location.pathname + location.search + '#operations'); easy.open(role, way); draw(); $('#ops-easy')?.scrollIntoView?.({ block: 'start' }); return; }
+    const plain = easy && /^#operations-pc-([A-Z0-9]{8})$/.exec(location.hash)?.[1];
+    if (!plain || !isOwner()) return;
+    globalThis.history?.replaceState(null, '', location.pathname + location.search + '#operations');
+    pairCode = plain.slice(0, 4) + '-' + plain.slice(4);
+    await peekPair(true);
+    if (pairPeek) easy.fromPc(pairPeek.roles, plain, pairPeek.from.at);
+    draw();
+    $('#ops-easy')?.scrollIntoView?.({ block: 'start' });
   }
   // ③ PC 연결 도구 (선택 · PC 필요): 설치 → 코드 입력 → 역할 상태·직접 설정 → 연결된 PC 원격 관리.
   function pcPanel() {
@@ -609,9 +661,7 @@ const automationCenter = (() => {
       <ol class="ops-pc-steps">
         ${pcInstall()}
         <li><b>② 코드 입력</b> · 마법사 화면의 8자리 코드 (예: ABCD-2345) · 코드 하나로 여러 비서 연결
-          <div class="ac-line ops-pair"><label>확인 코드 <input id="ac-pair-code" data-ac="paircode" inputmode="text" autocomplete="off" maxlength="9" placeholder="ABCD-2345" value="${h(pairCode)}"></label>
-            ${command('확인', 'pair-peek', 'check', 'light')}</div>
-          ${pairRequestBox()}</li>
+          ${easy?.approving() ? '<p>위 ‘비서 연결하기’에서 이어서 하세요.</p>' : codeField() + pairRequestBox()}</li>
         <li><b>③ 역할별 상태 · 직접 설정</b>
           <ul class="ops-pc-roles">${connectorOrder.map(connectorRow).join('')}</ul></li>
       </ol>
@@ -871,11 +921,14 @@ const automationCenter = (() => {
     return name(k) + ' 대화에 붙여 넣으세요. 도착하면 자동으로 다음 단계로 넘어갑니다.';
   }
   const flowSpec = (k) => (typeof GUIDE !== 'undefined' && GUIDE.setupFlow?.roles?.[k]) || null;
-  function flowFacts(k) {
-    const conn = state?.agents?.find((a) => a.role === k) || panel(k) || {};
+  // appOnly: PC 도구가 쓰는 키(조회 키·MCP 키)의 기록을 빼고 앱에서 온 것만 본다. PC가 꺼졌다고 그 기록이 앱의 것이 되지는 않는다
+  function flowFacts(k, appOnly = false) {
+    const all = state?.agents?.find((a) => a.role === k) || panel(k) || {};
+    const conn = appOnly ? { ...all, mcp_issued: null, mcp_seen: null } : all;
     const row = keyRow(k) || {};
     // PC 연결 도구가 같은 키로 조회 중이면 그 기록은 앱 예약의 증거가 아니다.
-    const key = connectorActive(k) ? {} : row;
+    // 닷츠 앱은 이 키를 쓰지 않으므로, 목록에서 지운 PC의 옛 기록이 남아 있어도 앱의 것이 아니다.
+    const key = connectorActive(k) || (appOnly && (k === 'dots' || devices?.some?.((d) => d.roles.includes(k)))) ? {} : row;
     const native = k === 'dots' ? {} : row.native || {};
     const [label, at, tone] = accessPath(k, conn);
     const poll = latest(native.last_poll, key.last_poll, scheduledCheck(k));
@@ -1183,6 +1236,7 @@ const automationCenter = (() => {
       <ul class="run-list">${connectorOrder.filter(lane).map(runRow).join('')}</ul></div>`;
   }
   function openPc() {
+    expandedPanels.add('ops-more');
     expandedPanels.add('ops-way-pc');
     if (typeof collapsedPanels !== 'undefined') collapsedPanels.delete('ops-way-pc');
     draw();
@@ -1294,6 +1348,7 @@ const automationCenter = (() => {
       roles[k] = { mode: Object.hasOwn(autorunModes, x.mode) ? x.mode : 'none', available: x.available === true, enabled: x.enabled === true,
         last_run: Number.isFinite(x.last_run) ? x.last_run : null, next_run: Number.isFinite(x.next_run) ? x.next_run : null,
         note: typeof x.note === 'string' ? x.note.slice(0, 200) : '',
+        events: x.events ? { ready: x.events.ready === true, active: Number(x.events.active) || 0 } : null,
         log: (Array.isArray(x.log) ? x.log : []).filter((e) => e && Number.isFinite(e.at)).slice(0, 20)
           .map((e) => ({ at: e.at, outcome: String(e.outcome || ''), detail: typeof e.detail === 'string' ? e.detail.slice(0, 120) : '' })) };
     }
@@ -1365,13 +1420,14 @@ const automationCenter = (() => {
     return way('chatgpt', GUIDE.chatgptSite.title, '대화 안 현황판 · 파일 바로 올리기 · 사이트 예약 · 알림',
       at ? '연결됨 · ' + stamp(at) : '연결 확인 필요', at ? 'ac-good' : 'ac-bad', chatgptPanel(), wayOpen('ops-way-chatgpt', !at));
   }
+  let waysHtml = '';
   function waysPanel() {
     const way = (id, title, meta, badge, tone, body, open) =>
       `<details class="ops-way" data-way="${id}" data-panel="ops-way-${id}" id="ops-way-${id}" ${open ? 'open' : ''}>
         <summary><span><b>${title}</b><small>${meta}</small></span><span class="ac-badge ${tone}">${badge}</span></summary>${body}</details>`;
     const pcOpen = expandedPanels.has('ops-way-pc') || !!pairPeek || !!pairCode;
     const on = connectorOrder.filter(connectorActive).length;
-    return `<section class="ac-card ac-padding ops-ways" id="ops-ways" tabindex="-1" aria-labelledby="ops-ways-title">
+    return waysHtml = `<section class="ac-card ac-padding ops-ways" id="ops-ways" tabindex="-1" aria-labelledby="ops-ways-title">
       <h2 id="ops-ways-title">비서별 자동 실행</h2>
       <p class="run-lead">비서마다 <b>하나만</b> 고르세요. 고르지 않은 방식은 쉽니다.</p>
       <dl class="run-ways">
@@ -1827,6 +1883,7 @@ const automationCenter = (() => {
     const keep = (el) => el && el.contains?.(focus);
     const grid = $('#ac-agents');
     if (!grid) return draw();
+    easy?.repaint();
     const band = $('#ops-issues'), next = issueBand();
     if (!keep(band)) {
       if (band) band.outerHTML = next;
@@ -1849,6 +1906,9 @@ const automationCenter = (() => {
     if (all && !keep(all)) all.outerHTML = needTable();
     const summary = $('#ac-agents .ops-summary');
     if (summary && !keep(summary)) summary.outerHTML = opsSummary(built);
+    // 안내만 열어 둔 때에는 PC 목록과 자동 실행 방식도 새로 그린다. 세부 설정을 열어 두었으면 그대로 둔다
+    const ways = !expanded.size && !window.getSelection?.()?.toString() && $('#ops-ways'), before = waysHtml;
+    if (ways && !keep(ways) && waysPanel() !== before) ways.outerHTML = waysHtml;
   }
   // 연결 현황과 세부 설정이 같은 세 단계로 읽히도록 한다: ① 이음 연결 → ② 자동 실행 → ③ 실제 처리.
   function lastWork(k) {
@@ -2019,11 +2079,14 @@ const automationCenter = (() => {
         <p class="ops-muted ops-security-link"><button type="button" class="flat" data-sec="open">${icon('lock')}전체 연결·모두 끊기 → 보안</button></p>
       </section>`;
     }).join('');
-    return `<section id="ac-agents" aria-label="비서별 연결과 실행">
+    const body = `<section id="ac-agents" aria-label="비서별 연결과 실행">
       ${opsSummary(summary)}
       ${needTable()}
       <div class="ops-agent-grid">${cards}</div>${details}
     </section>${waysPanel()}`;
+    if (!easy) return body;
+    return easy.page() + `<details class="ops-more" data-panel="ops-more" ${expandedPanels.has('ops-more') || expanded.size ? 'open' : ''}>
+      <summary><b>자세한 설정·기록</b> <small>비서별 상태 · 실행 방식 · 연결된 PC</small></summary>${body}</details>`;
   }
 
   function item(i) {
@@ -2277,7 +2340,7 @@ const automationCenter = (() => {
   }
   // 비서 세부 설정을 펼쳐 둔 화면: 통째로 다시 그리지 않고 바뀐 상태만 고친다(입력 중인 칸은 그대로).
   function detailOpen() {
-    return live() && isOwner() && mode === 'operations' && operationSection() === 'connect' && !!snapshot && expanded.size > 0 &&
+    return live() && isOwner() && mode === 'operations' && operationSection() === 'connect' && !!snapshot && (expanded.size > 0 || !!easy?.waiting()) &&
       !(typeof ownerAway === 'function' && ownerAway()) && !busy && !modal.open && !document.hidden && !drafts.size;
   }
   function idle() {
@@ -2299,12 +2362,14 @@ const automationCenter = (() => {
     if (live() && isOwner() && !document.hidden && !reading)
       // 문구를 복사하고 도착을 기다리는 동안은 15초마다 본다. 예: 그록에 붙여 넣음 → 15초 안에 3단계 ✓
       timerId = setTimeout(() => (idle() || detailOpen() ? refresh(true) : poll()),
-        !failures && [...expanded].some((k) => flowMark(k, 'message') && flowModel(k)?.current?.id === 'test') ? 15000 : backoff[failures]);
+        !failures && mode === 'operations' && operationSection() === 'connect' && easy?.waiting() ? 8000
+          : !failures && [...expanded].some((k) => flowMark(k, 'message') && flowModel(k)?.current?.id === 'test') ? 15000 : backoff[failures]);
   }
   async function enter() {
     ensure();
     if (isOwner()) {
       if (!document.hidden) await refresh();
+      await fromPc();
     } else {
       // Opening the tab is never a check, even after a previous scheduled execution.
       reset();
@@ -2385,8 +2450,8 @@ const automationCenter = (() => {
       }
     }
   }
-  async function peekPair() {
-    const field = $('#ac-pair-code');
+  async function peekPair(linked = false) {
+    const field = linked ? null : $('#ac-pair-code');
     const plain = pairPlain(typeof field?.value === 'string' && field.value ? field.value : pairCode);
     if (plain.length !== 8) return toast('PC 화면의 8자리 확인 코드를 입력하세요. 예: ABCD-2345');
     const code = plain.slice(0, 4) + '-' + plain.slice(4);
@@ -2405,8 +2470,12 @@ const automationCenter = (() => {
         mismatch: r.country_mismatch === true,
       };
       // Default: every requested role except 피클; no MCP key until the owner ticks it.
+      // ‘비서 연결하기’에서는 PC가 청한 MCP 키를 미리 체크한다(없으면 일을 못 함).
+      const simple = !!easy && (linked || easy.approving());
       pairPick = new Set(roles.filter((k) => k !== 'pickle'));
-      pairMcp = false;
+      pairMcp = simple && pairPeek.mcp;
+      // 고른 비서와 다른 코드를 적었으면 코드가 청한 비서로 화면을 맞춘다
+      if (!linked && easy?.approving()) easy.fromPc(roles, plain, pairPeek.from.at);
     } catch (e) {
       pairPeek = null;
       toast(e?.message || '확인 코드를 확인하지 못했습니다.');
@@ -2425,7 +2494,8 @@ const automationCenter = (() => {
       const tick = $('#ac-pair-role-' + k);
       return typeof tick?.checked === 'boolean' ? tick.checked : pairPick.has(k);
     });
-    if (!picked.length) return toast('연결할 역할을 하나 이상 체크하세요. 예: 닷츠');
+    let done = false;
+    if (!picked.length) return toast(request.roles.length === 1 ? `‘${name(request.roles[0])} 연결’ 칸을 체크한 뒤 승인하세요` : '연결할 역할을 하나 이상 체크하세요. 예: 닷츠');
     try {
       const r = await api('pairconnect', { code: request.code, roles: picked, mcp, run_on_pc });
       const roles = (Array.isArray(r?.roles) ? r.roles : request.roles).filter((k) => labels.includes(k));
@@ -2434,11 +2504,15 @@ const automationCenter = (() => {
       pairCode = '';
       pairMcp = false;
       pairPick = new Set();
+      done = true;
+      easy?.approved();
     } catch (e) {
       pairPeek = null;
       toast(e?.message || '연결을 승인하지 못했습니다.');
     }
     await refresh();
+    // 승인하는 사이에 컴퓨터가 보낸 ‘승인을 받으세요’는 지난 말이므로, 승인 시각을 방금 받은 서버 시각으로 다시 적는다
+    if (done) easy?.approved();
     draw();
   }
   function askRest(k, revoke) {
@@ -2726,6 +2800,12 @@ const automationCenter = (() => {
     }
     if (op === 'check' || op === 'save' || op === 'confirm') return submit(op, k);
     if (!snapshot && !['access','tracking','toggle','pair-peek','pair-approve','pair-cancel','device-confirm'].includes(op)) return;
+    if (isOwner() && easy && op?.startsWith('easy-')) {
+      easy.click(op, btn);
+      return poll();
+    }
+    // 자세한 설정 안으로 데려가는 버튼은 접힌 상자부터 연다. 예: 조치 필요 → ‘설정’
+    if (['access', 'tracking', 'flow', 'way', 'pc-open', 'toggle', 'agents'].includes(op)) expandedPanels.add('ops-more');
     if (op === 'open') {
       const row = snapshot.items.find((i) => i.type === source && i.id === Number(id));
       if (row) return automationOpen(row);
@@ -2814,6 +2894,11 @@ const automationCenter = (() => {
       markFlow(k, 'schedule');
       return toast('확인했습니다. 첫 예약 조회가 도착하면 자동으로 완료됩니다.');
     }
+    if (op === 'access' && easy?.marking(k)) {
+      $('#ops-easy')?.scrollIntoView?.({ block: 'start' });
+      $('#pair-mark-' + k)?.focus?.({ preventScroll: true });
+      return;
+    }
     if (['access','tracking','flow'].includes(op) && mode === 'operations') {
       openRole(k);
       // ② 자동 실행 설정은 ‘설정 순서’ 한 곳에서 이어서 한다. 예: 닷츠 2단계 설정하기 → 설정 순서 4단계(지금 할 일) 펼침
@@ -2848,6 +2933,6 @@ const automationCenter = (() => {
   function autorunLog() {
     return connectorOrder.flatMap((k) => (autorun?.roles?.[k]?.log || []).map((e) => ({ ...e, role: k })));
   }
-  return { page, enter, reset, input, refresh, click, openRole, repaintStatus, accessHelp: k => routes[k][1], reachWarning, connectUse, needTable, setupFlow: flowModel, flowCopied,
+  return { page, enter, reset, input, refresh, click, openRole, repaintStatus, marking: (k) => !!easy?.marking(k), accessHelp: k => routes[k][1], reachWarning, connectUse, needTable, setupFlow: flowModel, flowCopied,
     redraw: draw, autorunLog, issues };
 })();

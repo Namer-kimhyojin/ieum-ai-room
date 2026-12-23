@@ -1,10 +1,10 @@
 # Node.js 자동 설치: nodejs.org 공식 압축본을 내 계정 폴더에 푼다 (관리자 확인·약관 질문·winget 필요 없음).
 # PC 연결 도구(daemon/src/install.rs)와 설치 명령(worker/rest-poll.js)이 이 파일 하나를 같이 쓴다.
-function Install-IeumNode([string]$base, [string]$dest) {
+function Install-IeumNode([string]$base, [string]$dest, [string]$arch) {
   $ErrorActionPreference = 'Stop'
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
   $web = New-Object Net.WebClient
-  $arch = if (($env:PROCESSOR_ARCHITEW6432 + $env:PROCESSOR_ARCHITECTURE) -match 'ARM64') { 'arm64' } else { 'x64' }
+  if (-not $arch) { $arch = if (($env:PROCESSOR_ARCHITEW6432 + $env:PROCESSOR_ARCHITECTURE) -match 'ARM64') { 'arm64' } else { 'x64' } }
   # 목록은 최신 버전이 먼저다. lts가 이름이면 장기 지원판, false면 아니다
   $found = [regex]::Match($web.DownloadString($base + '/index.json'), '"version":"(v\d+\.\d+\.\d+)"[^{}]*"lts":"')
   if (-not $found.Success) { throw 'Node.js 버전 목록을 읽지 못했습니다' }

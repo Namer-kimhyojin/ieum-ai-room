@@ -29,6 +29,8 @@ pub enum UiCommand {
     Detect,
     /// ① 고른 비서와 실행 도구
     Choose { roles: Vec<String>, cli: BTreeMap<String, String> },
+    /// 협업실 주소를 모를 때 붙여 넣은 주소
+    Room { url: String },
     /// ② 연결 시작 (확인 코드 받기)
     Start,
     /// 만료된 코드 대신 새 코드
@@ -170,6 +172,7 @@ mod tests {
         assert!(!format!("{k:?}").contains("SECRETVALUE"), "키는 디버그 출력에도 나오지 않음");
         let long = "k".repeat(8000);
         assert_eq!(parse_command(&format!(r#"{{"cmd":"site_key","key":"{long}"}}"#)).unwrap(), UiCommand::SiteKey { key: Secret(long) });
+        assert_eq!(parse_command(r#"{"cmd":"room","url":"ieum.x.dev/room"}"#).unwrap(), UiCommand::Room { url: "ieum.x.dev/room".into() });
         assert_eq!(parse_command(r#"{"cmd":"forget_all"}"#).unwrap(), UiCommand::ForgetAll);
         assert_eq!(parse_command(r#"{"cmd":"console"}"#).unwrap(), UiCommand::Console);
         assert_eq!(parse_command(r#"{"cmd":"login","cli":"claude"}"#).unwrap(), UiCommand::Login { cli: "claude".into() });

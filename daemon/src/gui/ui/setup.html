@@ -1,10 +1,17 @@
 <div class="steps" data-drag><ol>
   <li id="s1" class="on">① 비서 고르기</li>
-  <li id="s2">② 협업실 승인</li>
+  <li id="s2">② 코드 확인</li>
   <li id="s3">③ 완료</li>
 </ol></div>
 <main>
   <section id="p1">
+    <div class="site hidden" id="room">
+      <h2>내 협업실 주소를 붙여 넣으세요</h2>
+      <p class="muted">협업실을 연 브라우저 맨 위의 주소를 복사하면 됩니다. 처음 한 번만 묻습니다.<br>예: ieum.내계정.workers.dev</p>
+      <form class="side" id="room-form"><input type="text" id="room-value" autocomplete="off" spellcheck="false" required aria-label="협업실 주소"><button class="primary" id="room-save">확인</button></form>
+      <p class="said" id="room-said" role="status"></p>
+    </div>
+    <div id="after-room">
     <div class="site hidden" id="site">
       <h2>사이트 출입 열쇠를 넣으세요</h2>
       <p class="muted">이 협업실은 ChatGPT에 있어서, 이 프로그램이 들어가려면 열쇠가 하나 필요합니다. 처음 한 번만 넣습니다.</p>
@@ -17,27 +24,35 @@
       </ol>
       <p class="muted">열쇠는 이 PC의 Windows 자격 증명 관리자에만 저장합니다. 다른 PC도 쓰면 같은 열쇠를 넣으세요. 새로 만들면 앞 열쇠는 못 쓰게 됩니다.</p>
       <p class="said" id="site-said" role="status"></p>
+      <button class="small" id="site-room">협업실 주소 바꾸기</button>
     </div>
-    <p>이 PC에서 일할 비서와 실행 도구를 고르세요. PC가 켜져 있을 때 정한 간격마다 협업실을 확인합니다.</p>
-    <ul class="rows" id="rows"><li class="wait">실행 도구를 찾는 중…</li></ul>
+    <div class="ready hidden" id="ready">
+      <p><b id="ready-title">이 컴퓨터에서 바로 되는 비서</b><br><span id="ready-who"></span></p>
+      <button class="primary" id="ready-go">한 번에 연결하기</button>
+    </div>
+    <h2 class="big" id="pick-title">어떤 비서를 연결할까요?</h2>
+    <p class="muted">하나만 고르세요. 다른 비서는 끝난 뒤에 더 연결할 수 있습니다.</p>
+    <div class="picks" id="picks" role="radiogroup" aria-labelledby="pick-title"><p class="wait">준비된 프로그램을 찾는 중…</p></div>
     <p class="plan hidden" id="plan" aria-live="polite"></p>
-    <p class="muted">그록은 Grok Build, 뮤즈는 Muse Code를 고르면 본래 AI가 답합니다. 둘 다 유료 구독이나 API 키가 필요합니다. 피클은 앱에서 일하므로 처음에는 빠져 있습니다. PC에서 다른 AI가 피클을 대신하게 하려면 직접 고르세요.</p>
     <p class="muted" id="busy"></p>
+    <details class="more"><summary>자세히 고르기 · 여러 비서, 다른 AI</summary>
+      <ul class="rows" id="rows"><li class="wait">실행 도구를 찾는 중…</li></ul>
+      <p class="muted">그록은 Grok Build, 뮤즈는 Muse Code를 고르면 본래 AI가 답합니다. 둘 다 유료 구독이나 API 키가 필요합니다. 피클은 앱에서 일하는 것이 기본입니다.</p>
+    </details>
+    </div>
   </section>
   <section id="p2" class="hidden">
     <div class="code-box">
-      <p class="muted" id="code-title">협업실에서 아래 확인 코드를 입력하세요</p>
+      <p class="lead" id="code-title">협업실 화면에도 이 코드가 보이나요?</p>
       <div class="code" id="code">····-····</div>
+      <p id="code-note">보이면 협업실에서 <b>연결 승인</b>을 누르세요. 이 창은 저절로 넘어갑니다.</p>
       <p class="left" id="left"></p>
       <div class="side" id="code-actions">
-        <button class="primary" id="open-room">협업실 열기</button>
+        <button class="primary" id="open-room">승인 화면 열기</button>
         <button class="hidden" id="new-code">새 코드 받기</button>
       </div>
-      <ol class="how">
-        <li>협업실 → 협업 운영 → PC 연결·관리에서 코드 입력</li>
-        <li>연결할 비서를 확인하고 승인</li>
-        <li>승인되면 이 창이 저절로 다음으로 넘어갑니다</li>
-      </ol>
+      <details class="more hidden" id="phone"><summary>휴대폰으로 승인하기</summary><div id="phone-qr"></div><p>휴대폰 카메라로 찍으면 승인 화면이 열립니다.</p></details>
+      <p class="muted how">승인 화면이 안 보이면 ‘승인 화면 열기’를 누르세요. 코드를 넣는 칸이 나오면 위 코드를 적으세요.</p>
     </div>
     <ul class="progress" id="progress"></ul>
   </section>
@@ -46,7 +61,7 @@
     <ul class="rows" id="results"></ul>
     <ul class="warnings" id="warnings"></ul>
     <div class="retry hidden" id="retry">
-      <button class="small" id="console">콘솔로 실행</button>
+      <button class="small" id="console">자세한 창으로 실행</button>
       <button class="small" id="again">처음부터 다시</button>
     </div>
   </section>
@@ -56,7 +71,8 @@
   </details>
 </main>
 <footer>
-  <span class="grow" id="foot">선택 사항 · PC 없이도 협업실 앱 연결로 쓸 수 있습니다</span>
+  <span class="grow" id="foot">컴퓨터가 켜져 있을 때 비서가 일합니다</span>
+  <button class="hidden" id="add-more">비서 더 연결하기</button>
   <button id="cancel">취소</button>
   <button class="primary" id="next" disabled>다음</button>
 </footer>

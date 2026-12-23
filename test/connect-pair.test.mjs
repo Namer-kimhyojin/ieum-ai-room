@@ -67,7 +67,7 @@ test('마법사 연결 · 코드 하나로 여러 역할의 조회 키와 MCP �
   assert.deepEqual(s.roles, ['duet', 'dots']);
   assert.equal(s.mcp, true);
   assert.equal(s.expires_in, 600);
-  assert.match(s.approve, /\/room#operations$/);
+  assert.equal(new URL(s.approve).hash, '#operations-pc-' + s.code.replace('-', ''));
   // 승인 전 미리보기: 무엇을 연결하는지 보여 주고 아무것도 발급하지 않는다.
   const peek = await f.api('/api/pairpeek', { code: s.code });
   assert.deepEqual([peek.roles, peek.mcp, peek.host], [['duet', 'dots'], true, 'DESKTOP-ABC']);
@@ -329,4 +329,7 @@ test('그록 · PC 연결 코드 하나로 여섯 비서 키를 받고 그록 �
   assert.equal(r.status, 200);
   assert.equal((await r.json()).role, 'grok');
   assert.equal(await bridgeRole(f, g.mcp_key), 'grok');
+  // 여섯을 모두 체크해도 승인된다
+  const six = await start(f, { roles: all, mcp: true, host: 'PC-6' });
+  assert.deepEqual((await f.api('/api/pairconnect', { code: six.code, roles: all, mcp: true })).roles, all);
 });
