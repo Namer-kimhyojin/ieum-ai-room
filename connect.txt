@@ -15,8 +15,8 @@
   }
   $dir = Join-Path $env:LOCALAPPDATA 'Programs\ieum-connect'
   $files = @(
-    @{ Name = 'ieum-connect.exe'; Sha256 = 'c864479b16a6d0a71f08d537f7de75a898a7916816bd139265b7f6fb78775c07' },
-    @{ Name = 'ieum-connect-tray.exe'; Sha256 = 'eafaed517295c876ec09e7f1abb2f24935191b23d14329553b7910bffb61303e' }
+    @{ Name = 'ieum-connect.exe'; Sha256 = 'd6e1f4fcab6fc38020facae3b3b952dd9e746441e5d31133cc2d4e18c47e99bb' },
+    @{ Name = 'ieum-connect-tray.exe'; Sha256 = 'd68aa2eb188621e07675866e3629774f007c650595a4efbdc0d3782ef112d420' }
   )
   Write-Host ('이음 PC 연결 도구 설치 · ' + $origin)
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -25,7 +25,7 @@
     $temp = $target + '.download'
     Write-Host ('내려받는 중 · ' + $f.Name)
     try {
-      Invoke-WebRequest -UseBasicParsing -Uri ('https://github.com/Namer-kimhyojin/ieum-ai-room/releases/download/pc-v0.11.1/' + $f.Name) -OutFile $temp
+      Invoke-WebRequest -UseBasicParsing -Uri ('https://github.com/Namer-kimhyojin/ieum-ai-room/releases/download/pc-v0.11.2/' + $f.Name) -OutFile $temp
     } catch {
       Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $temp
       Write-Host ('내려받기 실패 · ' + $f.Name + ' · 인터넷 연결을 확인한 뒤 다시 실행하세요.') -ForegroundColor Red
