@@ -1,0 +1,137 @@
+# 이음 협업실 설치 1.31.0 · 내 Cloudflare 계정에 만듭니다
+# 사용법: irm https://namer-kimhyojin.github.io/ieum-ai-room/install.txt | iex
+& {
+  if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+    Write-Host '프로그램 설치를 막아 둔 PC입니다 (회사·학교 PC에서 흔합니다). 다른 PC에서 이 파일을 여세요.' -ForegroundColor Yellow
+    return
+  }
+  if ([Environment]::OSVersion.Version.Major -lt 10 -or -not [Environment]::Is64BitOperatingSystem) {
+    Write-Host 'Windows 10·11(64비트)에서만 됩니다. 다른 PC에서 이 파일을 여세요.' -ForegroundColor Yellow
+    return
+  }
+# Node.js 자동 설치: nodejs.org 공식 압축본을 내 계정 폴더에 푼다 (관리자 확인·약관 질문·winget 필요 없음).
+# PC 연결 도구(daemon/src/install.rs)와 설치 명령(worker/rest-poll.js)이 이 파일 하나를 같이 쓴다.
+function Install-IeumNode([string]$base, [string]$dest, [string]$arch) {
+  $ErrorActionPreference = 'Stop'
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+  $web = New-Object Net.WebClient
+  if (-not $arch) { $arch = if (($env:PROCESSOR_ARCHITEW6432 + $env:PROCESSOR_ARCHITECTURE) -match 'ARM64') { 'arm64' } else { 'x64' } }
+  # 목록은 최신 버전이 먼저다. lts가 이름이면 장기 지원판, false면 아니다
+  $found = [regex]::Match($web.DownloadString($base + '/index.json'), '"version":"(v\d+\.\d+\.\d+)"[^{}]*"lts":"')
+  if (-not $found.Success) { throw 'Node.js 버전 목록을 읽지 못했습니다' }
+  $version = $found.Groups[1].Value
+  $name = 'node-' + $version + '-win-' + $arch
+  $sum = [regex]::Match($web.DownloadString($base + '/' + $version + '/SHASUMS256.txt'), '(?m)^([0-9a-f]{64})  ' + [regex]::Escape($name + '.zip') + '\s*$')
+  if (-not $sum.Success) { throw 'Node.js 확인 값(SHA-256)을 읽지 못했습니다' }
+  $work = $dest + '.new'
+  if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
+  $null = New-Item -ItemType Directory -Force -Path $work
+  try {
+    Write-Output ('Node.js ' + $version + ' 내려받는 중 (약 35MB)')
+    $zip = Join-Path $work 'node.zip'
+    $web.DownloadFile($base + '/' + $version + '/' + $name + '.zip', $zip)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $file = [IO.File]::OpenRead($zip)
+    try { $got = [BitConverter]::ToString($sha.ComputeHash($file)).Replace('-', '').ToLower() } finally { $file.Close() }
+    if ($got -ne $sum.Groups[1].Value) { throw '내려받은 Node.js가 공식 파일과 다릅니다' }
+    Write-Output 'Node.js 푸는 중'
+    & (Join-Path $env:SystemRoot 'System32\tar.exe') -xf $zip -C $work
+    $new = Join-Path $work $name
+    if (-not (Test-Path -LiteralPath (Join-Path $new 'npm.cmd')) -or -not (Test-Path -LiteralPath (Join-Path $new 'node.exe'))) { throw 'Node.js 압축을 풀지 못했습니다' }
+    # npm으로 설치하는 도구는 공식 설치판과 같은 폴더(%APPDATA%\npm)에 둔다
+    [IO.File]::WriteAllText((Join-Path $new 'node_modules\npm\npmrc'), 'prefix=${APPDATA}\npm')
+    $null = New-Item -ItemType Directory -Force -Path (Join-Path $env:APPDATA 'npm')
+    $old = $dest + '.old'
+    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+    if (Test-Path -LiteralPath $dest) { Move-Item -LiteralPath $dest -Destination $old }
+    try { Move-Item -LiteralPath $new -Destination $dest }
+    catch { if (Test-Path -LiteralPath $old) { Move-Item -LiteralPath $old -Destination $dest }; throw }
+    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
+  } finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+  Write-Output ('Node.js ' + $version + ' 설치됨')
+}
+# 새로 여는 창에서도 찾도록 내 계정 PATH 끝에 더한다 (있던 값과 %변수%는 그대로)
+function Add-IeumUserPath([string[]]$dirs, [string]$at = 'Environment') {
+  $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($at, $true)
+  try {
+    $old = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+    $have = @($old -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') })
+    $add = @($dirs | Where-Object { $have -notcontains $_.TrimEnd('\') })
+    if (-not $add.Count) { return }
+    $key.SetValue('Path', ((@($old.TrimEnd(';')) + $add) -ne '' -join ';'), 'ExpandString')
+  } finally { $key.Close() }
+  # 바뀐 것을 Windows에 알린다 (없는 이름을 지우면 알림만 나간다)
+  [Environment]::SetEnvironmentVariable('IEUM_PATH_CHANGED', $null, 'User')
+}
+  function Test-RoomNode([string]$exe) {
+    if (-not $exe -or -not (Test-Path -LiteralPath $exe) -or -not (Test-Path -LiteralPath (Join-Path (Split-Path $exe) 'npx.cmd'))) { return $false }
+    # 배포 도구(workerd)는 Windows에서 x64용만 있다. ARM PC에서도 x64용 Node.js로 돌린다
+    try { return [bool]((& $exe -p 'process.version + process.arch') -match '^v(\d+)\..*x64$' -and [int]$Matches[1] -ge 24) } catch { return $false }
+  }
+  $ErrorActionPreference = 'Stop'
+  $ProgressPreference = 'SilentlyContinue'
+  try {
+    Write-Host '이음 협업실 설치 1.31.0'
+    Write-Host '준비물을 확인합니다. 처음이면 2~3분 걸립니다.'
+    $programs = Join-Path $env:LOCALAPPDATA 'Programs'
+    $arm = ($env:PROCESSOR_ARCHITEW6432 + $env:PROCESSOR_ARCHITECTURE) -match 'ARM64'
+    $own = Join-Path $programs $(if ($arm) { 'ieum-node-x64' } else { 'ieum-node' })
+    $node = @(@(Get-Command node.exe -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source }) + (Join-Path $env:ProgramFiles 'nodejs\node.exe') + (Join-Path $own 'node.exe') |
+      Where-Object { Test-RoomNode $_ })[0]
+    if (-not $node) {
+      $null = New-Item -ItemType Directory -Force -Path $programs
+      Install-IeumNode 'https://nodejs.org/dist' $own 'x64' | ForEach-Object { Write-Host ('  ' + $_) }
+      $node = Join-Path $own 'node.exe'
+    }
+    $root = Join-Path $env:USERPROFILE 'ieum'
+    $dir = Join-Path $root '1.31.0'
+    if (-not (Test-Path -LiteralPath (Join-Path $dir 'scripts\install-cloudflare.mjs'))) {
+      if (Test-Path -LiteralPath $dir) { throw ('같은 이름의 다른 폴더가 있습니다. 이름을 바꾸고 다시 여세요: ' + $dir) }
+      Write-Host '  이음 1.31.0 내려받는 중'
+      $work = Join-Path $root 'new-1.31.0'
+      if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
+      $null = New-Item -ItemType Directory -Force -Path $work
+      try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+        $got = $false
+        foreach ($wait in 0, 2, 5) {
+          if ($wait) { Start-Sleep -Seconds $wait }
+          try { (New-Object Net.WebClient).DownloadFile('https://github.com/Namer-kimhyojin/ieum-ai-room/archive/refs/tags/v1.31.0.zip', (Join-Path $work 'source.zip')); $got = $true; break } catch { }
+        }
+        if (-not $got) { throw '이음을 내려받지 못했습니다. 인터넷 연결을 확인하세요.' }
+        # 한글 사용자 이름이 든 경로를 tar에 넘기지 않도록 폴더로 들어가서 푼다
+        Push-Location -LiteralPath $work
+        try { & (Join-Path $env:SystemRoot 'System32\tar.exe') -xf source.zip } finally { Pop-Location }
+        $new = Join-Path $work 'ieum-ai-room-1.31.0'
+        if (-not (Test-Path -LiteralPath (Join-Path $new 'scripts\install-cloudflare.mjs')) -or
+          ([IO.File]::ReadAllText((Join-Path $new 'package.json')) | ConvertFrom-Json).version -ne '1.31.0') { throw '내려받은 파일이 온전하지 않습니다.' }
+        Move-Item -LiteralPath $new -Destination $dir
+      } finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    $env:IEUM_INSTALLER = '1'
+    $env:Path = (Split-Path $node) + ';' + $env:Path
+    # 질문이 바로 보이도록 이 창을 그대로 넘긴다. -Wait는 새로 열린 브라우저까지 기다리므로 쓰지 않는다
+    $run = Start-Process -FilePath $node -ArgumentList 'scripts/install-cloudflare.mjs' -WorkingDirectory $dir -NoNewWindow -PassThru
+    $null = $run.Handle
+    $run.WaitForExit()
+    $note = Join-Path $root 'ieum-room.json'
+    if ($run.ExitCode -in 0, 10 -and (Test-Path -LiteralPath $note)) {
+      $room = [IO.File]::ReadAllText($note) | ConvertFrom-Json
+      if ($room.done -and $room.origin) {
+        [IO.File]::WriteAllText((Join-Path ([Environment]::GetFolderPath('Desktop')) '이음 협업실.url'), "[InternetShortcut]`r`nURL=" + $room.origin + "/room`r`n")
+        Write-Host '바탕화면에 이음 협업실 바로 가기를 만들었습니다.'
+        if ($run.ExitCode -eq 10) {
+          Write-Host ''
+          Write-Host '마지막으로 이 PC에 있는 AI(Claude, ChatGPT, 구글 등)를 찾아 한꺼번에 연결합니다.'
+          if ((Read-Host '지금 연결하려면 Enter, 나중에 하려면 n을 누르고 Enter') -notmatch '^s*[nNㅜ]') {
+            Invoke-Expression (Invoke-RestMethod -Uri ($room.origin + '/connect.ps1?for=all'))
+          }
+        }
+      }
+    }
+  } catch {
+    Write-Host ''
+    Write-Host ('멈췄습니다: ' + $_.Exception.Message) -ForegroundColor Red
+    Write-Host '이 파일을 다시 열면 이어서 합니다.'
+  }
+}
