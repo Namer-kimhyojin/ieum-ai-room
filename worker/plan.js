@@ -40,7 +40,7 @@ const planReportRule = (report) => '최종 정리는 사용자가 ' +
   (report.role === 'agent' ? '배정한 비서 중 자동 추천으로 정했습니다' : roleNames[report.role] + '에게 맡겼습니다') + '(' + report.format +
   '). 그대로 적용되니 바꾸지 말고, 정리만 맡은 비서는 roles에 넣지 마세요.';
 // connected: 연결된 역할(deliverableReach). 결과물마다 추천 담당·대체 여부·요청문을 함께 보냅니다.
-function planView(r, connected = null) {
+function planView(r, connected = null, content = false) {
   const candidates = JSON.parse(r.roles);
   const allowed = [...candidates, 'pickle'];
   const fixed = r.deliverables ? JSON.parse(r.deliverables) : [];
@@ -69,6 +69,7 @@ function planView(r, connected = null) {
     job_id: r.job_id ?? null,
     status: r.cancelled_at ? 'cancelled' : r.job_id ? 'assigned' : 'pending',
     rules: [
+      ...(content ? [contentPlanRule] : []),
       '사용자 요청 사항(directive)을 가장 먼저 반영하세요.',
       r.roles_locked ? '담당은 사용자가 고정했습니다. roles를 그대로 사용하세요.' : '담당은 후보(roles) 안에서 업무에 맞게 고르세요.',
       r.workflow ? '진행 방식은 사용자가 ' + (r.workflow === 'sequential' ? '순차' : '병렬') + '로 정했습니다.' : '진행 방식(parallel·sequential)은 피클이 정하세요.',
@@ -94,7 +95,8 @@ function planView(r, connected = null) {
 // 피클이 읽는 배정 요청 목록. 연결 상태는 한 번만 읽습니다.
 async function planViews(db, owner, rows) {
   const connected = rows.length ? await deliverableReach(db, owner) : null;
-  return rows.map((r) => planView(r, connected));
+  const contents = await contentRequests(db, owner, rows.map((r) => r.request_id));
+  return rows.map((r) => planView(r, connected, contents.has(r.request_id)));
 }
 async function pendingPlans(db, owner) {
   return all(db, 'SELECT * FROM ieum_plan_request WHERE owner=? AND job_id IS NULL AND cancelled_at IS NULL ORDER BY id', owner);
@@ -170,13 +172,17 @@ async function planMerge(db, user, data) {
     if (order !== undefined) ensure(Array.isArray(order) && order.join() === fixed.join(), 409, '사용자가 정한 처리 순서를 바꿀 수 없습니다.');
     order = fixed;
   }
+  const content = (await contentRequests(db, user.owner, [p.request_id])).has(p.request_id);
+  if (content) order = contentOrder(roles, order);
   // 소유자가 정한 결과물: 종류·형식·정한 옵션·정한 담당은 고정, 피클은 빈 옵션과 담당만 채웁니다.
   const fixed = p.deliverables ? JSON.parse(p.deliverables) : [];
   let deliverables = data.deliverables;
   if (fixed.length) {
     const given = deliverables ?? fixed;
     const keep = '사용자가 정한 결과물(종류·형식·옵션·담당)은 바꿀 수 없습니다. 빈 옵션과 담당만 정하세요.';
-    ensure(Array.isArray(given) && given.length === fixed.length, 409, keep);
+    // 콘텐츠 업무에는 피클이 자료 조사 결과물을 더할 수 있다(외부 검색은 조사 결과물 담당만 한다).
+    const extra = content && Array.isArray(given) ? given.slice(fixed.length) : [];
+    ensure(Array.isArray(given) && given.length === fixed.length + extra.length && extra.every((g) => g?.kind === 'research'), 409, keep);
     deliverables = fixed.map((f, i) => {
       const g = given[i];
       ensure(g && typeof g === 'object' && !Array.isArray(g), 400, '결과물 항목을 확인하세요.');
@@ -186,7 +192,7 @@ async function planMerge(db, user, data) {
         (g.role === undefined || !f.role || g.role === f.role) &&
         Object.entries(f.options).every(([k, v]) => options[k] === undefined || options[k] === v), 409, keep);
       return { kind: f.kind, format: f.format, options: { ...options, ...f.options }, ...(f.role || g.role ? { role: f.role || g.role } : {}) };
-    });
+    }).concat(extra);
     // 사용자가 결과물 담당을 정했으면 그 담당은 roles에서 뺄 수 없습니다. 예) 이미지 담당 닷츠 → roles에 dots
     for (const f of fixed)
       if (f.role && f.role !== 'pickle')
@@ -200,6 +206,7 @@ async function planMerge(db, user, data) {
       '사용자가 정한 최종 정리 담당과 형식을 바꿀 수 없습니다.');
   return {
     plan: p,
+    content,
     data: {
       request_id: p.request_id,
       title: p.title,

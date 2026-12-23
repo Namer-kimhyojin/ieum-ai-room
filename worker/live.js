@@ -348,6 +348,7 @@ function liveMutation(name, a) {
     return !['list', 'get', 'next', 'file_list', 'file_begin', 'file_chunk'].includes(a.action);
   if (op === 'thread') return ['post', 'resolve'].includes(a.action);
   if (op === 'files') return !['list', 'begin', 'chunk'].includes(a.op);
+  if (op === 'post') return a.op === 'upload';
   return [
     'debate_brief',
     'debate_speak',

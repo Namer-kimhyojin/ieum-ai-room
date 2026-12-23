@@ -157,7 +157,9 @@ function isStepUpFresh(session, seconds = stepUpSeconds) {
 }
 // Owner API calls that need step-up only for some inputs (worker/index.js also has ownerStepUpPaths).
 // rest issue: a new REST key · devicecommand disconnect: revokes a PC's REST keys.
+// content: 내 인스타그램·페이스북·쓰레드 연결, 승인 없이 올리기 켜기
 const ownerStepUpWhen = (path, data) =>
+  (path === 'content' && ((data?.action === 'account' && ['paste', 'client', 'start'].includes(data.op)) || (data?.action === 'rule' && data.mode === 'auto'))) ||
   (path === 'rest' && data?.action === 'issue') || (path === 'devicecommand' && data?.type === 'disconnect');
 // Sensitive owner work needs a passkey check within the last 5 minutes. Only the built-in
 // passkey sign-in can re-check; Sites and Cloudflare Access sign the owner in elsewhere.

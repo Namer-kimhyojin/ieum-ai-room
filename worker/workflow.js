@@ -306,6 +306,7 @@ async function changeStep(db, user, row, data, action, systemRetry = false, file
   }
   const saved=await commitStep(db,row,f,changes,event,receipt);
   if(action==='return' && row.deliverables)await reportReopen(db,user.owner,row.id);
+  if(action==='return')await contentReturned(db,user.owner,row.id);
   if(action==='return')await trackProgress(db,user.owner,'job',row.id,data.target,'returned',user.role==='owner'?'owner':checkVia(user));
   return saved;
 }

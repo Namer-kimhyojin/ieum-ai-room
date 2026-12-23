@@ -3,9 +3,10 @@ const DEMO = location.pathname === '/demo';
 const personalSite = typeof PERSONAL_INSTALL !== 'undefined' && PERSONAL_INSTALL;
 const agentView = location.pathname === '/agent';
 const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|storage|security|update|pickle|duet|muse|dots|gemini|grok|pc-[A-Z0-9]{8}))?|connect-(?:pickle|duet|muse|dots|gemini|grok|all)(?:-(?:app|pc))?|automation|live|agents|security)$/;
+const contentHash = /^#content(?:-(?:accounts|rule))?$/;
 const roomLogin =
   '/signin-with-chatgpt?return_to=' +
-  encodeURIComponent('/room' + ((['#compose', '#debate'].includes(location.hash) || operationHash.test(location.hash)) ? location.hash : ''));
+  encodeURIComponent('/room' + ((['#compose', '#debate'].includes(location.hash) || operationHash.test(location.hash) || contentHash.test(location.hash)) ? location.hash : ''));
 
 const $ = (sel) => document.querySelector(sel);
 const root = $('#root'),
@@ -788,6 +789,7 @@ async function load() {
   offerSiteTools();
   if (typeof resumeDriveDebate !== 'undefined' && resumeDriveDebate) return resumeDriveSource();
   if (mode === 'debate') await discussion.enter();
+  if (mode === 'content') await contentEnter();
   if (mode === 'operations') await enterOperations();
   if (mode === 'automation') await automationCenter.enter();
 }
@@ -931,7 +933,7 @@ function boardHeading() {
   return `<div class="board-top ${mobileDetail ? 'hide-small' : ''}"><div class="row"><h1>${isOwner() ? '내 협업실' : '피클 업무함'}</h1>
  <div class="actions">${isOwner() && !DEMO ? action('새 업무', 'handoff', 'plus', 'primary') : action('자료 등록', 'new', 'plus', 'primary')}</div></div>
  ${isOwner() && !DEMO ? '<div class="board-guide">새 업무는 기본으로 <b>피클이 배정</b>합니다. 요청 사항을 먼저 반영해 담당·진행 방식·담당별 지시를 정합니다. 직접 정하려면 새 업무 화면에서 ‘직접 배정’을 고르세요. <a class="inline-link" href="/guide/detail#workflow">배정 방식 비교</a></div>' : ''}
- ${typeof storageHint === 'function' ? storageHint() : ''}${typeof careBand === 'function' ? careBand() : ''}${planList()}
+ ${typeof storageHint === 'function' ? storageHint() : ''}${typeof contentHint === 'function' ? contentHint() : ''}${typeof careBand === 'function' ? careBand() : ''}${planList()}
  <div id="tabs" class="stage-switch" aria-label="상태별 업무 보기"></div></div>`;
 }
 // 관리자 메뉴: 가끔 쓰는 것(사용 안내·로그아웃)만 모은다. 첫 화면은 로고, 보안은 협업 운영 → 보안 탭. 자동 새로고침 때 열린 메뉴는 그대로 둔다.
@@ -983,7 +985,7 @@ function render() {
     brand +
     '<nav aria-label="협업실 메뉴">' +
     tab('jobs', '업무함', 'box') +
-    (DEMO ? '' : tab('debate', 'AI 토론방', 'chat') + tab('compose', '문서 제작', 'paper') +
+    (DEMO ? '' : tab('debate', 'AI 토론방', 'chat') + tab('compose', '문서 제작', 'paper') + (isOwner() ? tab('content', '콘텐츠', 'send') : '') +
       tab('operations', '협업 운영<span class="live-count" id="live-count" hidden></span>', 'pulse')) +
     '</nav><div class="account">' +
     // Slot for the security badge (new connections, new sign-in countries).
@@ -1001,6 +1003,8 @@ function render() {
       ? discussion.page()
       : mode === 'compose'
       ? composer.page()
+      : mode === 'content'
+      ? contentPage()
       : jobForm
       ? jobPage()
       : (agentView ? roleSkill(role, state.skill) : '') +
@@ -1252,7 +1256,7 @@ function flowInputs(j) {
       .map(
         ({ role: k, text }, i) => `<article><div class="row"><b>${names[k]}</b>
       ${action('복사', 'copy', 'copy', 'flat', 'data-target="review-input-' + i + '"')}</div>
-      <div class="prose" id="review-input-${i}">${h(text)}</div></article>`,
+      ${richBox(text, 'review-input-' + i)}</article>`,
       )
       .join('')}</section>`;
 }
@@ -1288,7 +1292,7 @@ function flowRecords(j) {
       archive.length
         ? `<details><summary>이전 버전 보기 · ${archive.length}건</summary>
       <p>반려 전 결과를 최근 12건까지 보관합니다. 현재 취합본에는 포함되지 않습니다.</p>
-      ${archive.map((entry) => `<details><summary>${names[entry.role]} · 버전 ${entry.version} · ${time(entry.at)}</summary><div class="prose">${h(entry.text)}</div></details>`).join('')}</details>`
+      ${archive.map((entry) => `<details><summary>${names[entry.role]} · 버전 ${entry.version} · ${time(entry.at)}</summary>${richBox(entry.text)}</details>`).join('')}</details>`
         : ''
     }
   </div>`;
@@ -1330,7 +1334,7 @@ function jobBrief(j) {
 // 정리할 자료(다른 담당의 결과)와 본문 제출.
 function reportSources(j) {
   return Object.entries(j.brief.report_sources || {}).map(([k, text]) =>
-    `<details class="report-source" open><summary>${avatar(k)} ${names[k]} 결과</summary><div class="prose">${h(text)}</div></details>`).join('') +
+    `<details class="report-source" open><summary>${avatar(k)} ${names[k]} 결과</summary>${richBox(text)}</details>`).join('') +
     (readOnlyMuse() ? '' : action('정리 본문 제출', 'reporttext', 'plus', 'primary'));
 }
 function reportTextDialog() {
@@ -1446,9 +1450,7 @@ function details(j) {
             '</small>') +
         '</div>' +
         (value
-          ? '<div class="prose">' +
-            h(value) +
-            '</div>' +
+          ? richBox(value) +
             resultFileLink(j, k) +
             (j.via?.[k] ? '<small>' + h(j.via[k]) + '</small>' : '')
           : (k === 'muse' && eligible ? museTask(j) : '') + taskButton) +
@@ -1456,6 +1458,7 @@ function details(j) {
       );
     })
     .join('');
+  if (typeof contentUploaded === 'function') cards += contentUploaded(j);
   const report = canPost()
     ? '<section class="final"><div class="row"><h3>' +
       avatar('pickle') +
@@ -1467,7 +1470,7 @@ function details(j) {
           : '') +
       '</div>' +
       (j.final
-        ? '<div class="prose" id="summary">' + h(j.final) + '</div>' + resultFileLink(j, 'final') + reviewStatus(j)
+        ? richBox(j.final, 'summary') + resultFileLink(j, 'final') + reviewStatus(j)
         : '<p>' +
           (j.flow?.blocked
             ? '문제 해결 후 취합을 진행할 수 있습니다.'
@@ -1494,9 +1497,9 @@ function details(j) {
         : '') +
     ' <b>#' +
     String(j.id).padStart(3, '0') +
-    '</b> <span>·</span> ' +
+    '</b> <span class="when">' +
     time(j.created_at) +
-    ' 등록</div>' +
+    ' 등록</span></div>' +
     (j.via?.created ? '<small>' + h(j.via.created) + '</small>' : '') +
     '<h2 class="title">' +
     h(j.title) +
@@ -1556,9 +1559,7 @@ function details(j) {
     (j.report && canPost()
       ? '<details class="auto-report" ' +
         (!j.final ? 'open' : '') +
-        '><summary>이음 자동 취합본</summary><p>담당자가 제출한 내용을 모았습니다. 피클이 최종 보고를 작성할 때 참고하는 자료입니다.</p><div class="prose" id="digest">' +
-        h(j.report) +
-        '</div>' +
+        '><summary>이음 자동 취합본</summary><p>담당자가 제출한 내용을 모았습니다. 피클이 최종 보고를 작성할 때 참고하는 자료입니다.</p>' + richBox(j.report, 'digest') +
         action('취합본 복사', 'copy', 'copy', 'light', 'data-target="digest"') +
         '</details>'
       : '') +
@@ -1569,9 +1570,9 @@ function details(j) {
 }
 // Same sentences as the app approval page (worker/connect.js connectRolePermissions).
 const permissions = {
-  pickle: '모든 업무 원문·담당 결과·최종 보고 열람, 업무 등록·최종 보고 저장 (반려·재시도 포함), 댓글 작성, 파일 올리기, 문서 제작 단계 처리',
+  pickle: '모든 업무 원문·담당 결과·최종 보고 열람, 업무 등록·최종 보고 저장 (반려·재시도 포함), 댓글 작성, 파일 올리기, 문서 제작 단계 처리, 콘텐츠 업무의 올릴 글 확인',
   duet: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표',
-  muse: '배정 업무 원문·내 결과 열람, 문안별 승인 없이 결과·파일 게시, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표',
+  muse: '배정 업무 원문·내 결과 열람, 문안별 승인 없이 결과·파일 게시, 콘텐츠 업무의 올릴 글 올리기, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표',
   dots: '배정 자료의 사실·수치 검토 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언',
   gemini: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표·자료 등록',
   grok: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표·자료 등록',
@@ -2262,6 +2263,7 @@ function switchBoard(next) {
   if (mode === 'operations') return enterOperations();
   else if (mode === 'automation') automationCenter.enter();
   else if (mode === 'debate') discussion.enter({ list: true });
+  else if (mode === 'content') contentEnter().catch((e) => error(e.message));
   else if (!DEMO) syncOpenBoard();
 }
 function boardForUrl() {
@@ -2270,6 +2272,7 @@ function boardForUrl() {
     return agentView && location.hash === '#automation' ? 'automation' : 'operations';
   }
   if (!DEMO && location.hash === '#debate') return 'debate';
+  if (!DEMO && !agentView && contentHash.test(location.hash)) return 'content';
   if (location.hash === '#compose') return 'compose';
   return 'jobs';
 }
@@ -2990,8 +2993,9 @@ async function click(btn) {
     case 'compose':
     case 'debate':
     case 'operations':
+    case 'content':
     case 'jobs':
-      if (DEMO && ['compose','debate','operations'].includes(a)) break;
+      if (DEMO && ['compose','debate','operations','content'].includes(a)) break;
       if (mode === 'debate' && discussion.holdTransfer()) return;
       if (!DEMO) history.replaceState(null, '', location.pathname + (a === 'jobs' ? '' : '#' + a));
       switchBoard(a);
@@ -3001,6 +3005,7 @@ async function click(btn) {
       if (mode === 'automation') return automationCenter.refresh();
       if (mode === 'debate') return discussion.refresh();
       if (mode === 'compose') return composer.refresh();
+      if (mode === 'content') return contentLoad();
       await load();
       if (role) toast('새로고침했습니다.');
       break;
@@ -3178,7 +3183,7 @@ async function click(btn) {
       try {
         // One-time login codes are secrets too: cleared from the clipboard after 60 s.
         if (target === 'onecode') await copySecret($('#' + target).textContent);
-        else await navigator.clipboard.writeText($('#' + target).textContent);
+        else await navigator.clipboard.writeText($('#' + target).dataset.copy ?? $('#' + target).textContent);
         if (modal.open) btn.textContent = '복사됨';
         else if (isOwner() && target?.startsWith('manual-text-')) toast('업무와 토론 지침을 복사했습니다. 연결 설정 요청은 포함하지 않았습니다.');
         else if (isOwner() && target?.startsWith('instructions-')) toast('초기 설정 요청과 지침 전문을 복사했습니다. 해당 비서에게 한 번만 보내세요.');
@@ -3582,6 +3587,7 @@ function guideLinks(prefix = '') {
     ['live', '활동·보고서'],
     ['debate', 'AI 토론방'],
     ['production', '문서 제작'],
+    ['content', '콘텐츠'],
     ['install', '설치 두 가지'],
     ['connect', '앱별 연결'],
     ['workflow', '업무 방식'],
@@ -3646,7 +3652,7 @@ function skillDownloads(home = false) {
   </section>`;
 }
 function guidePairs(rows) {
-  return `<dl class="flow-instructions">${rows.map(([t, d]) => `<div><dt>${h(t)}</dt><dd>${h(d)}</dd></div>`).join('')}</dl>`;
+  return `<dl class="flow-instructions">${rows.map(([t, d]) => `<div><dt${t.length > 4 ? ' class="wide"' : ''}>${h(t)}</dt><dd>${h(d)}</dd></div>`).join('')}</dl>`;
 }
 function guidePage() {
   const g = GUIDE;
@@ -3670,6 +3676,11 @@ function guidePage() {
  <p>외부 AI 없이 운영계획서, 예산표, 참가 안내문을 만드세요. ‘6종 모두 선택’으로 결재용 HWPX, 편집 가능한 발표자료 PPTX, 안내 포스터 PNG를 추가할 수 있습니다. 저장할 때까지 입력 내용은 기기에만 남습니다.</p>
  <div class="skill-actions"><a href="/room#compose" class="cta">문서 제작 열기</a>
  <a class="inline-link" href="/examples/education.zip" download>기본 3종 ZIP</a> <a class="inline-link" href="/examples/education-all.zip" download>교육 자료 6종 ZIP</a></div></section>
+ <section class="start-guide" id="content"><h2>인스타그램·쓰레드·페이스북에 올리기</h2>
+ <p>‘콘텐츠’에 주제를 적으면 피클이 조사와 기획을 비서들에게 나누고 뮤즈가 글을 완성합니다. 내가 승인한 글만 정한 시각에 올라갑니다(기본값). 처음 한 번 메타 개발자 사이트에서 무료 앱을 만들어 연결해야 합니다.</p>
+ ${contentGuide()}
+ <p>토큰과 시크릿 코드는 이음 화면에만 넣고 비서와의 대화에는 넣지 마세요. 실제 계정으로는 아직 시험하지 않았으니 첫 글은 로그아웃한 브라우저에서 잘 보이는지 확인하세요.</p>${typeof contentLate === 'function' ? contentLate() : ''}
+ <div class="skill-actions"><a href="/room#content" class="cta">콘텐츠 열기</a><a href="/room#content-accounts" class="inline-link">계정 연결하기</a></div></section>
  <section class="start-guide"><h2>앱으로 협업 시작하기</h2>${guideList(g.start)}<p>${h(g.intro)}</p></section>
  <section class="guide-block" id="install"><h2>설치 두 가지</h2>
  <p>어느 쪽이든 기본은 PC 없이 앱 연결로 동작합니다. 버전 ${h(g.version)} 기준입니다.</p>

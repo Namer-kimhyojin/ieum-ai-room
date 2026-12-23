@@ -1,6 +1,6 @@
 # Cloudflare에 이음 설치하기
 
-> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.31.0** · [설계안](../design-cloudflare-unified.md)
+> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.32.0** · [설계안](../design-cloudflare-unified.md)
 
 > **기본 정책** · 이음은 피클 중심 협업입니다. 기본은 REST API와 각 앱의 기본 기능으로 **PC 없이** 동작합니다. PC 연결 도구는 편의를 위한 **선택 사항**입니다.
 
@@ -30,7 +30,7 @@
 ## 1. 저장소 받기와 로그인
 
 ```sh
-git clone --branch v1.31.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.32.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 npm ci
 npx wrangler login
@@ -140,11 +140,11 @@ curl -X POST https://{내 협업실}/api/v2/tools/ieum_checkin \
 - 승인 화면 경고: 메시지로 받은 코드는 입력하지 마세요
 - 키 60일 미사용 시 만료 · 앱 연결 90일마다 재승인 · 키 복사 60초 뒤 클립보드 정리
 
-## 업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 · 1.18.0 · 1.19.0 · 1.20.0 · 1.21.0 · 1.22.0 · 1.23.0 · 1.24.0 · 1.25.0 · 1.26.0 · 1.26.1 · 1.27.0 · 1.27.1 · 1.28.0 · 1.29.0 · 1.30.0 · 1.30.1 · 1.30.2 → 1.31.0)
+## 업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 · 1.18.0 · 1.19.0 · 1.20.0 · 1.21.0 · 1.22.0 · 1.23.0 · 1.24.0 · 1.25.0 · 1.26.0 · 1.26.1 · 1.27.0 · 1.27.1 · 1.28.0 · 1.29.0 · 1.30.0 · 1.30.1 · 1.30.2 · 1.31.0 → 1.32.0)
 
 ```sh
-git clone --branch v1.31.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.31.0
-cd ieum-1.31.0
+git clone --branch v1.32.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.32.0
+cd ieum-1.32.0
 npm ci
 node scripts/update-cloudflare.mjs check --origin https://ieum.내계정.workers.dev                       # 읽기만 함
 node scripts/update-cloudflare.mjs apply --origin https://ieum.내계정.workers.dev --approved-from 1.21.0  # 확인한 버전
@@ -159,6 +159,7 @@ node scripts/update-cloudflare.mjs apply --origin https://ieum.내계정.workers
 - 파일을 R2에 두어 `ieum-files`가 없는 설치는 새로 만들지 않고 `BUCKET`을 합친 파일로 올리기
 - 업무·토론·파일은 그대로 유지
 - GitHub 자동 업데이트: [`downloads/ieum-update.yml`](../../downloads/ieum-update.yml)을 내 **비공개** 저장소의 `.github/workflows/`에 두고 비밀값 `CLOUDFLARE_API_TOKEN`(Workers 편집 + D1 편집) · `CLOUDFLARE_ACCOUNT_ID` · `IEUM_ORIGIN` 등록 → 매일 03:17(한국) 공식 저장소의 가장 새 `v*.*.*` 태그로 `scripts/github-update.mjs` 실행 · 예약 실행은 마이그레이션이 없거나 새 표와 그 색인만 만들 때 `apply`, 이미 있는 표를 바꾸면(열 추가 포함) 기다림(Run workflow `update` 또는 변수 `IEUM_AUTO_MIGRATE=yes`) · `ieum-update.json`은 실행 결과 파일로 30일 보관
+- 1.31.0 → 1.32.0은 새 마이그레이션 `0050_content`(콘텐츠 발행: 표 6개 추가)가 있음 · **배포 전에** 같은 명령으로 적용, 기존 데이터는 그대로 · PC 도구 0.12.1은 업데이트 실패 때 되돌리기·예전 버전 막기
 - 1.30.2 → 1.31.0은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨 · 실행 파일이 없는 설치본도 PC 도구를 GitHub 공식 파일로 설치 · PC 도구 0.12.0은 비서 하나씩 연결
 - 1.30.1 → 1.30.2는 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨 · PC 도구 0.11.2는 업데이트 확인·아이콘·피클 기본값
 - 1.30.0 → 1.30.1은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨 · PC 도구 0.11.1은 필요한 프로그램 자동 설치

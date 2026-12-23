@@ -193,17 +193,23 @@ async function reviewFinal(db, user, data) {
     return { ok: true, id, closed_at: closed.closed_at };
   }
   const feedback = valid(data.feedback, 4000);
-  const selected = workers.filter((k) => Array.isArray(data.roles) && data.roles.includes(k));
+  let selected = workers.filter((k) => Array.isArray(data.roles) && data.roles.includes(k));
   ensure(selected.length && selected.length === data.roles.length);
   ensure(data.workflow === undefined || ['parallel', 'sequential'].includes(data.workflow));
-  const sequential = data.workflow === 'sequential';
+  // 콘텐츠 업무는 어디에서 수정을 요청해도 뮤즈가 마지막에 다시 올린다. 예) 닷츠에게만 요청 → 닷츠 → 뮤즈 → 피클
+  const content = await contentOpen(db, owner, id);
+  if (content) {
+    await ensureRolesOn(db, owner, ['muse']);
+    selected = [...selected.filter((k) => k !== 'muse'), 'muse'];
+  }
+  const sequential = !!content || data.workflow === 'sequential';
   const flow = sequential ? JSON.stringify(newFlow(selected, {}, user.role, now)) : null;
-  const assigned = JSON.stringify(selected);
+  const assigned = JSON.stringify(workers.filter((k) => selected.includes(k)));
   // 수정 요청 업무도 운영 설정의 담당이 결과보고 문서를 다시 만든다.
   // 업무에서 직접 고른 정리 담당과 형식은 그대로 잇는다.
   const prior = await first(db, 'SELECT deliverables FROM ieum_job WHERE owner=? AND id=?', owner, id);
   const chosen = prior?.deliverables && JSON.parse(prior.deliverables).find((d) => d.report && d.want);
-  const made = await reportAdd(db, owner, [], selected, null, chosen ? { role: chosen.want, format: chosen.format } : null);
+  const made = content ? [] : await reportAdd(db, owner, [], selected, null, chosen ? { role: chosen.want, format: chosen.format } : null);
   // Both competing decisions are checked inside their respective SQL statements.
   await run(
     db,
@@ -229,6 +235,7 @@ async function reviewFinal(db, user, data) {
     '이미 완료했거나 다른 수정 요청이 접수되었습니다. 새로고침한 뒤 확인하세요.',
   );
   await deliverableEnsure(db, owner, child);
+  if (content) await contentRelink(db, owner, id, child.id);
   await trackProgress(db,owner,'job',id,'owner','returned','owner');
   return { ok: true, id, followup_id: child.id, receipt: receiptFor(child, user.role) };
 }

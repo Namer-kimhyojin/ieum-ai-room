@@ -36,6 +36,7 @@ function roomPauseSaves(name, a) {
   if (['submit', 'finalize', 'debate_speak', 'result', 'final'].includes(op)) return true;
   if (op === 'debate') return ['speak', 'vote', 'conclude'].includes(a?.action);
   if (op === 'files') return a?.op === 'submit';
+  if (op === 'post') return a?.op === 'upload';
   return ['deliverable', 'deliverables'].includes(op) && a?.action === 'submit';
 }
 async function ensureRoomOpen(db, owner, name = null, args = null) {

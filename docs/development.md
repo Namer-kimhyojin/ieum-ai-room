@@ -4,7 +4,7 @@
 
 ## 공개 범위와 버전
 
-현재 설치 스킬 릴리스는 **1.31.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.31.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
+현재 설치 스킬 릴리스는 **1.32.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.32.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
 
 공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. `.openai/hosting.json`의 `YOUR_SITES_PROJECT_ID`는 새 환경에서 채울 예시값입니다.
 
@@ -208,7 +208,7 @@ python3 scripts/package-installer.py --check
 2. 공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 `python3 scripts/package-installer.py`를 사용합니다.
 3. `git status --short`에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.
 
-### 설치 ZIP 구성 (1.31.0)
+### 설치 ZIP 구성 (1.32.0)
 
 `scripts/package-installer.py`가 `assets/source.json`에 담는 범위입니다.
 
@@ -251,6 +251,14 @@ Sites 설치본에서 쓰지 않는 Cloudflare 전용 기능: 닷츠 클라우�
 | 개인 OAuth 앱 | 서버에 암호화 키만 설정한 환경에서는 각 소유자가 이음의 개인 앱 설정에 본인의 웹 클라이언트 ID와 비밀값을 직접 입력합니다. 개인 비밀값은 암호화해 저장하고 다시 표시하지 않습니다. |
 
 비밀값과 토큰을 대화, 업무 원문, 클라이언트 코드, ZIP, 저장소, 화면 캡처나 로그에 남기지 마세요. 인증 대기 중이거나 연결된 개인 앱의 설정을 바꾸려면 먼저 연결을 해제해야 합니다. 이미 전송한 사본은 해제 뒤에도 남습니다. Google 쪽 철회가 실패했다면 계정에서도 접근 권한을 제거하세요.
+
+## 콘텐츠 발행 설정
+
+구조와 정한 이유는 [설계 문서](design-content.md)에 있습니다. 서버 비밀값은 더 넣지 않습니다. 소유자가 자기 메타 앱의 번호와 시크릿 코드(또는 토큰)를 화면에 넣습니다.
+
+1. 암호화 키는 파일 보관함과 같은 것(`IEUM_EVENTS_KEY` 또는 `GOOGLE_DRIVE_TOKEN_KEY`)을 씁니다.
+2. 돌아올 주소는 `{내 협업실 주소}/api/social/{instagram|threads|facebook}/callback` 형식이며 화면에서 복사합니다.
+3. 게시는 `worker/content.js`의 5분 점검과 요청 뒤 점검이 한 번에 한 곳씩 합니다. 시험은 `test/meta-fixture.mjs`의 가짜 메타 서버로만 합니다.
 
 ## 원드라이브 직접 연결 설정
 

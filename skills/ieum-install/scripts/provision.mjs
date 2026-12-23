@@ -167,7 +167,7 @@ export async function provision({tools, skillDir, sitesDir='/workspace/sites', p
           'ieum_progress','ieum_cycle','ieum_policy','ieum_auto_output','ieum_claude_wake','ieum_claude_delivery','ieum_rest_poll','ieum_rest_native',
           'ieum_connect_client','ieum_connect_grant','ieum_dots_cloud','ieum_plan_request','ieum_connect_pair',
           'ieum_connect_device','ieum_connect_command','ieum_connect_run','ieum_autorun','ieum_autorun_log',
-          'ieum_deliverable','ieum_deliverable_upload'];
+          'ieum_deliverable','ieum_deliverable_upload','ieum_social','ieum_content_rule','ieum_content','ieum_post','ieum_post_image','ieum_post_target'];
         schema=db.selected_binding_name==='DB'&&expected.every(t=>db.tables.includes(t));
       }catch{/* Some accounts restrict database inspection. Report this separately. */}
     }

@@ -10,7 +10,7 @@ const { connectScript, connectGuide } = new Function(read('worker/rest-poll.js')
 
 export const guide = connectGuide;
 export const guideScript = (r) =>
-  connectScript(null, r.files, false, null, null, 'https://github.com/Namer-kimhyojin/ieum-ai-room/releases/download/' + r.tag + '/');
+  connectScript(null, r.files, false, null, r.version, 'https://github.com/Namer-kimhyojin/ieum-ai-room/releases/download/' + r.tag + '/');
 export const guideVersion = (r) => JSON.stringify({ version: r.version, files: r.files }) + '\n';
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

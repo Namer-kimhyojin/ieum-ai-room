@@ -1,6 +1,6 @@
 // 챙길 업무: 저절로 끝나지 않을 업무를 소유자 업무함 맨 위와 휴대폰 알림으로 알려 준다. 저장하는 값은 없다.
 // kind  waiting 하루 넘게 결과 없음(병렬) · late·blocked 순차 협업의 지연·문제 · collect 결과는 모였고 취합 요청 전
-//       report 하루 넘게 피클 최종 보고 없음 · review 최종 보고가 왔고 사용자 확인만 남음
+//       report 하루 넘게 피클 최종 보고 없음 · review 최종 보고가 왔고 사용자 확인만 남음(콘텐츠 업무는 콘텐츠 화면에서 승인하므로 뺀다)
 // 예) #4 · 듀엣 결과 없음 · 5일째 → [다시 맡기기](dispatch) · [닫기](review close)
 const careAfter = 86400;
 function careOf(row, now, lastSubmit) {
@@ -26,7 +26,9 @@ const careOrder = { waiting: 0, blocked: 0, late: 0, report: 0, collect: 1, revi
 async function careList(db, owner, rows, now = stamp()) {
   const sent = await all(db, "SELECT item_id AS id,max(at) AS at FROM ieum_progress WHERE owner=? AND scope='job' AND stage='submitted' GROUP BY item_id", owner);
   const last = new Map(sent.map((r) => [r.id, r.at]));
-  return rows.map((row) => careOf(row, now, last.get(row.id))).filter(Boolean)
+  const content = await contentJobs(db, owner);
+  return rows.map((row) => careOf(row, now, last.get(row.id)))
+    .filter((c) => c && !(c.kind === 'review' && content.has(c.id)))
     .sort((a, b) => careOrder[a.kind] - careOrder[b.kind] || (a.since ?? 0) - (b.since ?? 0) || a.id - b.id);
 }
 // 휴대폰 알림(5분 점검): 멈춘 업무만, 한국 시간 오전 9시~오후 9시에, 같은 멈춤은 한 번만.
@@ -45,15 +47,18 @@ async function carePush(env) {
     if (!news.length) continue;
     for (const c of news) await run(db, 'INSERT OR IGNORE INTO ieum_push_sent(owner,event_key,at) VALUES(?,?,?)', owner, keyOf(c), now);
     const lines = news.slice(0, 3).map((c) => '#' + c.id + ' ' + [...c.title].slice(0, 24).join('') + ' · ' + c.roles.map((k) => roleNames[k]).join('·'));
-    await run(db, `INSERT INTO ieum_push_note(owner,title,body,at) VALUES(?,?,?,?)
-      ON CONFLICT(owner) DO UPDATE SET title=excluded.title,body=excluded.body,at=excluded.at`,
-    owner, '이음 · 멈춘 업무 ' + news.length + '건',
-    lines.join(', ') + (news.length > 3 ? ' 외 ' + (news.length - 3) + '건' : '') + '. 업무함에서 다시 맡기거나 닫으세요.', now);
-    const key = await pushKey(db);
-    if (!key) continue;
-    const subs = await all(db, 'SELECT * FROM ieum_push_sub WHERE owner=? AND fails<5', owner);
-    await Promise.allSettled(subs.map((s) => pushSend(db, key, s)));
+    await ownerPush(db, owner, '이음 · 멈춘 업무 ' + news.length + '건',
+      lines.join(', ') + (news.length > 3 ? ' 외 ' + (news.length - 3) + '건' : '') + '. 업무함에서 다시 맡기거나 닫으세요.');
   }
+}
+// 휴대폰 알림 한 건. 내용은 이음에 두고, 알림 회사에는 '새 알림이 있다'는 신호만 보낸다.
+async function ownerPush(db, owner, title, body) {
+  await run(db, `INSERT INTO ieum_push_note(owner,title,body,at) VALUES(?,?,?,?)
+    ON CONFLICT(owner) DO UPDATE SET title=excluded.title,body=excluded.body,at=excluded.at`, owner, title, body, stamp());
+  const key = await pushKey(db);
+  if (!key) return;
+  const subs = await all(db, 'SELECT * FROM ieum_push_sub WHERE owner=? AND fails<5', owner);
+  await Promise.allSettled(subs.map((s) => pushSend(db, key, s)));
 }
 // 끝내지 않고 닫기·다시 열기. 받은 결과는 그대로 두고 비서에게 더 맡기지 않는다. 최종 보고가 있으면 완료 확정을 쓴다.
 async function careClose(db, owner, id, close) {

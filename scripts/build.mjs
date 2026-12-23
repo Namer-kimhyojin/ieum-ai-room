@@ -124,10 +124,10 @@ const js =
   ';\nconst PROMPTS = ' +
   JSON.stringify(prompts) +
   ';\n' +
-  '\n;\n'+['debate-files','debate-handoff','debate-report','debate','qr','easy','automation','autonomy','auto-download','live','connection-check','security','push','usage','pause','care','storage','guide','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
+  '\n;\n'+['debate-files','debate-handoff','debate-report','debate','qr','easy','automation','autonomy','auto-download','live','connection-check','security','push','usage','pause','care','storage','rich','content','guide','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
   (fs.existsSync('ui/files.js') ? '\n;\n' + read('ui/files.js') : '');
 const assets = {
-  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/easy.css')+'\n'+read('ui/guide.css')+'\n'+read('ui/autonomy.css')+'\n'+read('ui/live.css')+'\n'+read('ui/security.css')],
+  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/easy.css')+'\n'+read('ui/guide.css')+'\n'+read('ui/autonomy.css')+'\n'+read('ui/live.css')+'\n'+read('ui/security.css')+'\n'+read('ui/content.css')],
   '/app.js': ['text/javascript', js],
   '/setup.md': ['text/markdown', read('skills/ieum/references/setup.md')],
   '/push-sw.js': ['text/javascript', read('ui/push-sw.js')],
@@ -224,7 +224,7 @@ let result =
   '\n' +
   read('worker/extract.js') +
   '\n' +
-  read('worker/drive.js') +
+  read('worker/drive.js') + '\n' + read('worker/social.js') + '\n' + read('worker/content.js') +
   '\n' +
   read('worker/recovery.js')+'\n'+read('worker/guidance.js')+'\n'+read('worker/live.js')+'\n'+read('worker/thread.js')+'\n'+read('worker/mcp-events.js')+'\nconst NODE_INSTALL='+JSON.stringify(read('shared/node-install.ps1'))+';\n'+read('worker/rest-poll.js')+'\n'+read('worker/automation.js')+'\n'+read('worker/automation-queue.js')+'\n'+read('worker/debate.js')+'\n'+read('worker/debate-files.js')+'\n'+read('worker/debate-delivery.js')+'\n'+read('worker/duet-debate.js')+'\n'+read('worker/bridge.js') +
   '\nconst claudeDocument=' +

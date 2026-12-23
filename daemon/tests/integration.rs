@@ -713,7 +713,8 @@ fn worker_follows_remote_commands() {
     let w = RoleWorker::new(Role::Dots, rc, env).with_control(control.clone());
     let h = std::thread::spawn(move || w.run_loop());
     assert!(wait_until(|| polls(&server) == 1, 3000));
-    assert!(control.take_report_due(), "조회 뒤 보고 예약");
+    // 서버가 요청을 센 뒤에도 답을 처리하는 데 잠깐 걸린다
+    assert!(wait_until(|| control.take_report_due(), 3000), "조회 뒤 보고 예약");
 
     // 지금 확인 → 3600초를 기다리지 않고 바로 조회
     control.request_check(Some(&[Role::Dots]));
@@ -721,7 +722,8 @@ fn worker_follows_remote_commands() {
 
     // 일시 중지 → 지금 확인을 눌러도 조회 안 함
     control.set_paused(None, true);
-    std::thread::sleep(Duration::from_millis(400));
+    let logged = |s: &str| std::fs::read_to_string(dir.join("test.log")).unwrap_or_default().contains(s);
+    assert!(wait_until(|| logged("협업실 요청으로 일시 중지"), 5000), "일시 중지");
     control.request_check(None);
     std::thread::sleep(Duration::from_millis(1000));
     assert_eq!(polls(&server), 2, "일시 중지 중 조회 안 함");

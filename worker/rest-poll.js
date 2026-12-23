@@ -546,8 +546,10 @@ function connectScript(origin, files, update = false, pick = null, version = nul
       "  Write-Host '대신 협업 운영 > 역할별 세부 설정 > 자동 실행의 [앱 자체 방식]을 쓰세요.'",
       '}', ''].join('\r\n');
   const q = (s) => "'" + s.replaceAll("'", "''") + "'";
-  // 비서 설정: 같은 버전 이상이 이미 있으면 내려받지 않는다 (트레이를 멈추지 않음)
-  const fresh = pick && /^\d+\.\d+\.\d+$/.test(version || '');
+  const hasTray = names.includes('ieum-connect-tray.exe');
+  // 더 새 버전이 있으면 그대로 둔다 (다른 협업실이나 예전 설치 파일로 되돌아가지 않게).
+  // 비서 설정은 같은 버전이고 내용까지 같을 때도 내려받지 않는다 (트레이를 멈추지 않음)
+  const fresh = /^\d+\.\d+\.\d+$/.test(version || '');
   const ifOld = (lines) => (fresh ? ['  if ($need) {', ...lines.map((l) => '  ' + l), '  }'] : lines);
   return [...head,
     '& {',
@@ -584,14 +586,20 @@ function connectScript(origin, files, update = false, pick = null, version = nul
     names.map((n) => '    @{ Name = ' + q(n) + '; Sha256 = ' + q(files[n]) + ' }').join(',\r\n'),
     '  )',
     "  Write-Host ('이음 PC 연결 도구 " + (update ? '업데이트' : '설치') + " · ' + $origin)",
+    ...(hasTray ? ["  $tray = Join-Path $dir 'ieum-connect-tray.exe'"] : []),
     ...(fresh
       ? [
-          "  $exe = Join-Path $dir 'ieum-connect.exe'",
-          '  $need = $true',
-          '  if (Test-Path -LiteralPath $exe) {',
-          "    try { $have = ((& $exe --version) -split ' ')[-1]; $need = [version]$have -lt [version]'" + version + "' } catch { $need = $true }",
-          "    if (-not $need) { Write-Host ('  이미 최신 · v' + $have) }",
+          // 하나라도 없거나 예전 것이면 모두 받는다. 0.11.2 앞의 실행 파일에는 버전 정보가 없어 0.0.0으로 읽힌다
+          "  $want = [version]'" + version + "'",
+          '  $need = $false',
+          '  foreach ($f in $files) {',
+          '    $at = Join-Path $dir $f.Name',
+          '    $info = (Get-Item -LiteralPath $at -ErrorAction SilentlyContinue).VersionInfo',
+          '    $have = [version]::new([int]$info.FileMajorPart, [int]$info.FileMinorPart, [int]$info.FileBuildPart)',
+          '    if ($have -lt $want -or ($have -eq $want' +
+            (pick ? ' -and (Get-FileHash -Algorithm SHA256 -LiteralPath $at).Hash.ToLowerInvariant() -ne $f.Sha256' : '') + ')) { $need = $true }',
           '  }',
+          "  if (-not $need) { Write-Host ('  이미 최신 · v' + $have) }",
         ]
       : []),
     ...ifOld(['  New-Item -ItemType Directory -Force -Path $dir | Out-Null',
@@ -626,29 +634,57 @@ function connectScript(origin, files, update = false, pick = null, version = nul
     // (any process whose file is in the install folder, including a renamed *.old one) so the files can
     // be replaced; the setup wizard below starts the new tray again.
     '  $mine = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($dir + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) })',
-    "  $hadTray = @($mine | Where-Object { $_.ProcessName -like 'ieum-connect-tray*' }).Count -gt 0",
+    // 처음 연결하는 동안에는 연결 창도 같은 프로그램이다. 설정이 없는데 켜면 '오류' 표시만 남으므로 세지 않는다
+    "  $hadTray = @($mine | Where-Object { $_.ProcessName -like 'ieum-connect-tray*' }).Count -gt 0 -and (Test-Path -LiteralPath (Join-Path $env:APPDATA 'ieum-connect\\config.toml'))",
     '  if ($mine.Count) {',
     "    Write-Host ('실행 중인 PC 연결 도구를 멈추고 교체합니다 · ' + $mine.Count + '개')",
     '    $mine | Stop-Process -Force -ErrorAction SilentlyContinue',
     '    $mine | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue',
     '  }',
-    '  foreach ($f in $files) {',
-    '    $target = Join-Path $dir $f.Name',
-    "    $temp = $target + '.download'",
-    '    try {',
-    // A running copy cannot be overwritten, but it can be renamed out of the way.
-    "      $old = $target + '.old'",
-    '      Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $old',
-    "      if (Test-Path -LiteralPath $old) { $old = $target + '.' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.old' }",
-    '      if (Test-Path -LiteralPath $target) { Move-Item -Force -LiteralPath $target -Destination $old }',
-    '      Move-Item -Force -LiteralPath $temp -Destination $target',
-    '      Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $old',
-    '    } catch {',
-    '      foreach ($g in $files) { Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath ((Join-Path $dir $g.Name) + \'.download\') }',
-    '      if (-not (Test-Path -LiteralPath $target) -and (Test-Path -LiteralPath $old)) { Move-Item -Force -LiteralPath $old -Destination $target -ErrorAction SilentlyContinue }',
-    "      Write-Host ('설치 실패 · ' + $f.Name + ' · 작업 관리자에서 ieum-connect를 모두 끝낸 뒤 다시 실행하세요.') -ForegroundColor Red",
-    '      return',
+    // 백신이 새 파일을 살피는 동안에는 이름을 바꿀 수 없다. 2초까지 다시 해 본다
+    '  $move = {',
+    '    param($from, $to)',
+    '    foreach ($n in 1..10) {',
+    '      try { Move-Item -Force -LiteralPath $from -Destination $to; return }',
+    '      catch { if ($n -eq 10) { throw }; Start-Sleep -Milliseconds 200 }',
     '    }',
+    '  }',
+    // 앞 버전은 모두 바꾸고 새 도구가 켜질 때까지 옆에 둔다. 어디서 실패하든 두 파일을 함께 되돌린다
+    "  $had = Test-Path -LiteralPath (Join-Path $dir 'ieum-connect.exe')",
+    '  $done = @()',
+    '  try {',
+    '    foreach ($f in $files) {',
+    "      $why = $f.Name + ' · 작업 관리자에서 ieum-connect를 모두 끝낸 뒤 다시 실행하세요.'",
+    '      $target = Join-Path $dir $f.Name',
+    '      $old = $null',
+    '      if (Test-Path -LiteralPath $target) {',
+    "        $old = $target + '.' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.old'",
+    '        & $move $target $old',
+    '      }',
+    '      $done += @{ Target = $target; Old = $old }',
+    "      & $move ($target + '.download') $target",
+    '    }',
+    // 앞 버전을 지우기 전에 새 프로그램이 정말 켜지는지 본다
+    "    $why = '이 PC가 새 프로그램 실행을 막았습니다 (백신이나 회사·학교 PC 설정).'",
+    "    $ran = Start-Process -FilePath (Join-Path $dir 'ieum-connect.exe') -ArgumentList '--version' -WindowStyle Hidden -Wait -PassThru",
+    '    if ($ran.ExitCode) { throw $why }',
+    // 켜져 있던 트레이는 바로 다시 켠다. 승인을 기다리다 창을 닫아도 이미 연결한 비서는 계속 일한다
+    ...(!hasTray ? []
+      : update || guide ? ['    if ($hadTray' + (update ? ' -or $true' : ' -or $update') + ') { Start-Process -FilePath $tray; $hadTray = $true }']
+      : ['    if ($hadTray) { Start-Process -FilePath $tray }']),
+    '  } catch {',
+    '    $back = $true',
+    '    foreach ($d in $done) {',
+    '      Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $d.Target',
+    '      if ($d.Old) { try { & $move $d.Old $d.Target } catch { $back = $false } }',
+    '    }',
+    "    foreach ($g in $files) { Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath ((Join-Path $dir $g.Name) + '.download') }",
+    "    Write-Host ('설치 실패 · ' + $why) -ForegroundColor Red",
+    "    if (-not $back) { Write-Host '쓰던 버전으로 되돌리지 못했습니다. 컴퓨터를 껐다 켠 뒤 다시 실행하세요.' -ForegroundColor Red }",
+    "    elseif ($had) { Write-Host '쓰던 버전은 그대로 두었습니다.' }",
+    "    else { Write-Host '계속 막히면 다른 PC에서 하거나, 협업실의 비서 연결하기에서 PC 없이 쓰는 방법을 고르세요.' }",
+    ...(hasTray ? ['    if ($hadTray) { try { Start-Process -FilePath $tray } catch { } }'] : []),
+    '    return',
     '  }',
     "  Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.old', '.keep' } | Remove-Item -Force -ErrorAction SilentlyContinue",
     "  Write-Host ('설치 완료 · ' + $dir) -ForegroundColor Green"]),
@@ -656,31 +692,27 @@ function connectScript(origin, files, update = false, pick = null, version = nul
       ? [
           // 이 창에서 그대로 마법사를 실행해 모든 진행이 보인다 (설정·코드 연결·MCP 등록·확인·자동 실행·트레이)
           "  $ErrorActionPreference = 'Continue'",
-          // 켜져 있던 트레이는 바로 다시 켠다. 승인을 기다리다 창을 닫아도 이미 연결한 비서는 계속 일한다
-          ...(names.includes('ieum-connect-tray.exe') ? ["  if ($hadTray) { Start-Process -FilePath (Join-Path $dir 'ieum-connect-tray.exe') }"] : []),
           "  & (Join-Path $dir 'ieum-connect.exe') setup --origin $origin --roles '" + pick.role + "' --cli '" + pick.role + '=' + pick.cli + "'",
           "  if ($LASTEXITCODE -eq 0) { Write-Host '모두 마쳤습니다 · 트레이 아이콘에서 상태를 볼 수 있습니다' -ForegroundColor Green }",
           "  else { Write-Host '일부 단계가 끝나지 않았습니다 · 위의 안내를 확인하고 이 파일을 다시 실행하세요' -ForegroundColor Yellow }",
         ]
-      : update && names.includes('ieum-connect-tray.exe')
+      : update && hasTray
       ? [
           // 설정은 그대로 두고 트레이만 다시 켭니다(승인 다시 받지 않음).
-          "  $run = Join-Path $dir 'ieum-connect-tray.exe'",
           "  Write-Host '업데이트 완료 · 트레이를 다시 켭니다'",
-          '  Start-Process -FilePath $run',
+          '  if (-not $hadTray) { Start-Process -FilePath $tray }',
         ]
-      : names.includes('ieum-connect-tray.exe')
+      : hasTray
       ? [
           ...(guide
             ? [
                 '  if ($update) {',
                 "    Write-Host '업데이트 완료 · 트레이를 다시 켭니다'",
-                "    Start-Process -FilePath (Join-Path $dir 'ieum-connect-tray.exe')",
+                '    if (-not $hadTray) { Start-Process -FilePath $tray }',
                 '    return',
                 '  }',
               ]
             : []),
-          "  $tray = Join-Path $dir 'ieum-connect-tray.exe'",
           "  if (Test-Path -LiteralPath $tray) { $run = $tray; $runArgs = @('--setup', '--origin', $origin) }",
           "  else { $run = Join-Path $dir 'ieum-connect.exe'; $runArgs = @('setup', '--origin', $origin) }",
           ...(guide ? ["  if ($role -and $run -eq $tray) { $runArgs += '--auto'; if ($role -ne 'all') { $runArgs += @('--role', $role) } }"]

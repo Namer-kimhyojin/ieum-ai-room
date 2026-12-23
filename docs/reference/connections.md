@@ -274,6 +274,7 @@ npx wrangler d1 migrations apply ieum --remote
    - 휴대폰: `/room#connect-dots`처럼 비서까지 정해진 주소나 QR로 같은 화면을 이어서 엶 · PC 창의 QR을 찍으면 휴대폰에서 승인
    - 명령으로 설치: PowerShell에서 `irm https://ieum.내계정.workers.dev/connect.ps1 | iex` (비서를 정하려면 `/connect.ps1?for=dots`)
    - 협업실에 실행 파일이 없으면 GitHub 릴리스의 공식 파일을 받음(1.31.0부터) · 어느 쪽이든 SHA-256 확인, 받기는 3번까지 시도
+   - 파일을 바꾸다 실패하면 쓰던 버전으로 되돌리고 다시 켬 · 더 새 버전이 설치되어 있으면 예전 설치 파일을 열어도 바꾸지 않음(0.12.1)
    - 설치 못 하는 PC는 이유를 알림: Windows 10 미만, 32비트, 관리자가 스크립트·프로그램 실행을 막은 PC
    - ChatGPT Sites 협업실: 설치 창이 **사이트 출입 열쇠**를 물음 → 창의 문구를 ChatGPT에 붙여 넣어 받은 값을 입력 → Windows 자격 증명 관리자에 저장, 이 협업실 주소로만 보냄
    - 열쇠를 새로 만들면 앞 열쇠는 못 씀 · 바꾸려면 상태 창 → 설정 → **사이트 출입 열쇠**

@@ -43,6 +43,10 @@ const secEventNames = {
   role_off: '비서 끄기',
   room_pause: '협업실 일시정지',
   room_resume: '협업실 다시 시작',
+  social_on: '게시 계정 연결',
+  social_off: '게시 계정 연결 해제',
+  content_auto_on: '승인 없이 올리기 켜기',
+  content_auto_off: '승인 없이 올리기 끄기',
 };
 // PC 원격 명령(device_command)의 type. 예: 'PC 원격 명령 · 연결 해제 · 듀엣·닷츠 · DESKTOP-1 (PC가 밝힌 이름)'
 const secCommandNames = { pause: '일시 중지', resume: '다시 시작', check_now: '지금 확인', disconnect: '연결 해제' };

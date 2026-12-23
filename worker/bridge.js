@@ -153,6 +153,7 @@ function roleTools(role, workOAuth = false) {
       ),
     );
   }
+  if (primary || muse) defs.push(contentTool());
   return defs.map((t) => ({ ...t, inputSchema: { ...t.inputSchema, additionalProperties: false } }));
 }
 function summaryFor(j, role) {
@@ -289,6 +290,7 @@ async function roleOperation(db, user, name, args, env) {
     return job;
   }
   if (name === 'ieum_create') return create(db, user, args);
+  if (name === 'ieum_post') return contentToolRun(env, user, args);
   if (name === 'ieum_finalize') return saveFinal(env, user, args);
   if (name === 'ieum_submit') {
     return save(db, user, args);

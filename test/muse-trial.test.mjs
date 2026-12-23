@@ -510,6 +510,7 @@ test('Muse work DCR reads assigned tasks only and permits reviewed automatic sub
     'ieum_get',
     'ieum_list',
     'ieum_next',
+    'ieum_post',
     'ieum_project',
     'ieum_read',
     'ieum_skill',

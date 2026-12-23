@@ -25,7 +25,7 @@ FILES = (
     'shared/auto-docs.js', 'shared/report-doc.js', 'shared/assignment.mjs', 'shared/pilot.mjs', 'shared/node-install.ps1', 'shared/connect-release.json',
     # worker modules (same order as scripts/build.mjs)
     'worker/index.js', 'worker/projects.js', 'worker/steps.js', 'worker/workflow.js', 'worker/coordination.js',
-    'worker/files.js', 'worker/chatgpt.js', 'worker/extract.js', 'worker/drive.js', 'worker/recovery.js', 'worker/guidance.js',
+    'worker/files.js', 'worker/chatgpt.js', 'worker/extract.js', 'worker/drive.js', 'worker/social.js', 'worker/content.js', 'worker/recovery.js', 'worker/guidance.js',
     'worker/live.js', 'worker/thread.js', 'worker/mcp-events.js', 'worker/rest-poll.js', 'worker/automation.js',
     'worker/automation-queue.js', 'worker/debate.js', 'worker/debate-files.js', 'worker/debate-delivery.js',
     'worker/duet-debate.js', 'worker/bridge.js', 'worker/claude-client.json', 'worker/oauth.js', 'worker/muse.js',
@@ -37,7 +37,7 @@ FILES = (
     'ui/assignment-check.js', 'ui/connection-check.js', 'ui/auto-download.js', 'ui/automation.js', 'ui/qr.js', 'ui/easy.js', 'ui/easy.css',
     'ui/autonomy.js', 'ui/live.js', 'ui/pulse.js', 'ui/debate.js', 'ui/debate-files.js', 'ui/debate-handoff.js',
     'ui/debate-report.js', 'ui/security.js', 'ui/style.css', 'ui/compose.css', 'ui/debate.css', 'ui/debate-files.css',
-    'ui/debate-report.css', 'ui/debate-sources.css', 'ui/automation.css', 'ui/autonomy.css', 'ui/live.css', 'ui/security.css',
+    'ui/debate-report.css', 'ui/debate-sources.css', 'ui/automation.css', 'ui/autonomy.css', 'ui/live.css', 'ui/security.css', 'ui/rich.js', 'ui/content.js', 'ui/content.css',
     # usage and role skills
     'skills/ieum/SKILL.md', 'skills/ieum/agents/openai.yaml', 'skills/ieum/references/connect.md',
     'skills/ieum-pickle/SKILL.md', 'skills/ieum-duet/SKILL.md', 'skills/ieum-muse/SKILL.md', 'skills/ieum-dots/SKILL.md', 'skills/ieum-gemini/SKILL.md', 'skills/ieum-grok/SKILL.md',
@@ -53,7 +53,7 @@ FILES = (
     'test/debate-files.test.mjs', 'test/debate-flow.test.mjs', 'test/debate-handoff.test.mjs',
     'test/debate-library-ui.test.mjs', 'test/debate-moderation.test.mjs', 'test/debate-parallel.test.mjs',
     'test/debate-report.test.mjs', 'test/debate-rules.test.mjs', 'test/debate-ui.test.mjs',
-    'test/documents.test.mjs', 'test/dots-cloud.test.mjs', 'test/drive.test.mjs', 'test/onedrive.test.mjs', 'test/duet-auto.test.mjs',
+    'test/documents.test.mjs', 'test/dots-cloud.test.mjs', 'test/drive.test.mjs', 'test/onedrive.test.mjs', 'test/meta-fixture.mjs', 'test/social.test.mjs', 'test/content.test.mjs', 'test/content-ui.test.mjs', 'test/rich.test.mjs', 'test/duet-auto.test.mjs',
     'test/duet-oauth.test.mjs', 'test/extract.test.mjs', 'test/files-d1.test.mjs', 'test/files.test.mjs',
     'test/guidance.test.mjs', 'test/hangul.test.mjs', 'test/ieum.test.mjs', 'test/installation.test.mjs',
     'test/live-ui.test.mjs', 'test/live.test.mjs', 'test/lockdown.test.mjs', 'test/mcp-events.test.mjs', 'test/metrics.test.mjs',

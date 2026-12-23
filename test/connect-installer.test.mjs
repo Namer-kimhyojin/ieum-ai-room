@@ -52,7 +52,9 @@ test('connect.ps1 · 로그인 없이 받으며, 이 협업실 주소와 실행 
     assert.match(body, /Get-FileHash -Algorithm SHA256/);
     assert.match(body, /SHA256 불일치/);
     assert.match(body, /Unblock-File/);
-    assert.equal(body.match(/Start-Process/g).length, 1);
+    // 켜는 것은 방금 설치한 도구뿐이다: 켜지는지 확인, 트레이 다시 켜기, 되돌린 뒤 다시 켜기, 연결 창
+    assert.deepEqual([...body.matchAll(/Start-Process (.+?)(?= -ArgumentList| \}|\r)/g)].map((m) => m[1]),
+      ["-FilePath (Join-Path $dir 'ieum-connect.exe')", '-FilePath $tray', '-FilePath $tray', '-FilePath $run']);
     // 설치 프로그램이 되돌리려고 남긴 앞 버전(.keep)도 지운다. 남으면 다음 설치 때 새 버전 자리에 들어간다
     assert.match(body, /Extension -in '\.old', '\.keep' \} \| Remove-Item/);
     // 트레이 exe가 있으면 설치 창(--setup), 없으면 콘솔 마법사
@@ -86,8 +88,7 @@ test('PC 도구 업데이트 · 버전 조회는 공개·DB 없이, 업데이트
   const up = connectScript('https://ieum.example.workers.dev', files, true);
   assert.match(up, /PC 연결 도구 업데이트/);
   assert.match(up, /SHA256 불일치/);
-  assert.equal(up.match(/Start-Process/g).length, 1);
-  assert.match(up, /Start-Process -FilePath \$run$/m);
+  assert.match(up, /if \(-not \$hadTray\) \{ Start-Process -FilePath \$tray \}/);
   assert.doesNotMatch(up, /--setup/);
   assert.match(connectScript('https://ieum.example.workers.dev', files), /'--setup'/);
 });
@@ -177,6 +178,128 @@ test('비서별 배치 파일 · 없는 CLI는 공식 방법으로 설치하고 
     { input: Buffer.from(body).toString('base64'), encoding: 'utf8', timeout: 60000, windowsHide: true });
     assert.equal(r.stdout.trim(), '0', cli + r.stderr);
   }
+});
+
+// 내려받기와 실행만 가짜로 바꾸고 파일 바꾸기는 실제 PowerShell로 한다. before: 이미 설치된 파일
+const ps = process.platform !== 'win32' ? { skip: true } : {};
+const both = ['ieum-connect.exe', 'ieum-connect-tray.exe'];
+const pair = Object.fromEntries(both.map((n) => [n, 'a'.repeat(64)]));
+// 실제 프로그램은 내용 대신 해시로 견준다
+const seen = (b) => (b.length > 200 ? createHash('sha256').update(b).digest('hex') : b.toString());
+function playInstall(script, before, stub = '', { config = true, ...env } = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'ieum-swap-')), dir = join(home, 'Programs', 'ieum-connect');
+  try {
+    mkdirSync(dir, { recursive: true });
+    for (const [n, body] of Object.entries(before)) writeFileSync(join(dir, n), body);
+    const file = join(home, 'c.ps1');
+    mkdirSync(join(home, 'ieum-connect'));
+    if (config) writeFileSync(join(home, 'ieum-connect', 'config.toml'), '');
+    writeFileSync(file, '\ufeff' + [
+      '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
+      'Import-Module Microsoft.PowerShell.Utility',
+      "$dir0 = Join-Path $env:LOCALAPPDATA 'Programs\\ieum-connect'",
+      'function Start-Sleep {}', 'function Stop-Process {}', 'function Wait-Process {}',
+      "function Get-FileHash { @{ Hash = 'a' * 64 } }",
+      "function Invoke-WebRequest { param([switch]$UseBasicParsing,$Uri,$OutFile) Write-Host ('GET ' + $Uri); [IO.File]::WriteAllText($OutFile, 'new') }",
+      "function Start-Process { param($FilePath,$ArgumentList) Write-Host ('RUN ' + (Split-Path -Leaf $FilePath) + ' ' + $ArgumentList + ' <' + (Get-Content -LiteralPath $FilePath -TotalCount 1) + '>') }",
+      "function Get-Process { if (Test-Path (Join-Path $dir0 'ieum-connect-tray.exe')) { @{ Path = (Join-Path $dir0 'ieum-connect-tray.exe'); ProcessName = 'ieum-connect-tray' } } }",
+      stub, script].join('\n'));
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file],
+      { encoding: 'utf8', timeout: 60000, windowsHide: true, env: { ...process.env, LOCALAPPDATA: home, APPDATA: home, ...env } });
+    // 새 프로그램이 켜지는지 보는 실행(--version)은 빼고 적는다
+    const runs = (r.stdout.match(/^RUN .*$/gm) || []).map((l) => l.trim()).filter((l) => !l.includes('--version'));
+    return { out: r.stdout + r.stderr, runs, files: Object.fromEntries(readdirSync(dir).sort().map((n) => [n, seen(readFileSync(join(dir, n)))])) };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+const at = 'https://ieum.example.workers.dev';
+// 비서별 설치에서 AI 프로그램 설치·로그인(이 컴퓨터를 건드린다)과 마지막 설정 마법사는 빼고 파일 바꾸기만 본다
+const forOne = (files, version) => {
+  const src = read('worker/rest-poll.js'), cli = '...(pick ? [...connectCliSteps(pick.cli)] : []),';
+  assert.equal(src.split(cli).length, 2);
+  const s = new Function('NODE_INSTALL', src.replace(cli, '') + '\n;return connectScript;')('')(at, files, false, { role: 'muse', cli: 'muse' }, version);
+  const wizard = /^ {2}& \(Join-Path \$dir 'ieum-connect\.exe'\) setup .*$/m;
+  assert.match(s, wizard);
+  return s.replace(wizard, "  Write-Host 'RUN setup'");
+};
+const kinds = () => [
+  ['업데이트', connectScript(at, pair, true, null, '0.13.0')],
+  ['설치', connectScript(at, pair, false, null, '0.13.0')],
+  ['비서별', forOne(pair, '0.13.0')],
+  ['설명서', connectScript(null, pair, false, null, '0.13.0', 'https://github.example/pc-v0.13.0/')],
+];
+
+test('connect.ps1 · 파일을 바꾸다 실패하면 두 파일 모두 앞 버전으로 되돌리고 도구를 다시 켠다', ps, () => {
+  const before = Object.fromEntries(both.map((n) => [n, 'old ' + n]));
+  for (const [kind, script] of kinds()) {
+    const env = { IEUM_ORIGIN: at };
+    // 다른 프로그램이 두 번째 파일을 붙잡고 있어 바꿀 수 없음
+    const held = playInstall(script, before, "$held = [IO.File]::Open((Join-Path $dir0 'ieum-connect-tray.exe'), 'Open', 'Read', 'Read')", env);
+    assert.deepEqual(held.files, before, kind + '\n' + held.out);
+    assert.match(held.out, /설치 실패/, kind);
+    assert.match(held.out, /쓰던 버전은 그대로/, kind);
+    assert.match(held.out, /설치 실패 · ieum-connect-tray\.exe/, kind);
+    assert.deepEqual(held.runs, ['RUN ieum-connect-tray.exe  <old ieum-connect-tray.exe>'], kind + '\n' + held.out);
+    // 백신이 새 프로그램 실행을 막음
+    const blocked = playInstall(script, before,
+      "function Start-Process { param($FilePath,$ArgumentList) $w = [IO.File]::ReadAllText($FilePath); if ($w -eq 'new') { throw 'blocked' }; Write-Host ('RUN ' + $w) }", env);
+    assert.deepEqual(blocked.files, before, kind + '\n' + blocked.out);
+    assert.match(blocked.out, /설치 실패 · 이 PC가 새 프로그램 실행을 막았습니다/, kind);
+    assert.deepEqual(blocked.runs, ['RUN old ieum-connect-tray.exe'], kind + '\n' + blocked.out);
+    // 트레이를 꺼 두었어도 새 프로그램이 막히면 되돌린다. 쓰던 버전을 먼저 지우지 않는다
+    const off = playInstall(script, before, "function Get-Process {}\nfunction Start-Process { throw 'blocked' }", env);
+    assert.deepEqual(off.files, before, kind + '\n' + off.out);
+    assert.match(off.out, /실행을 막았습니다[\s\S]*쓰던 버전은 그대로/, kind);
+    assert.doesNotMatch(off.out, /설치 완료/, kind);
+    // 켜지기는 하는데 바로 끝나 버리는 경우(백신이 끄거나 파일이 상함)도 같다
+    const dies = playInstall(script, before, "function Get-Process {}\nfunction Start-Process { @{ ExitCode = 5 } }", env);
+    assert.deepEqual(dies.files, before, kind + '\n' + dies.out);
+    // 첫 번째 파일이 막히면 그 파일 이름을 알린다
+    const first = playInstall(script, before, "$held = [IO.File]::Open((Join-Path $dir0 'ieum-connect.exe'), 'Open', 'Read', 'Read')", env);
+    assert.deepEqual(first.files, before, kind + '\n' + first.out);
+    assert.match(first.out, /설치 실패 · ieum-connect\.exe/, kind);
+    // 잠깐 붙잡혔다 풀리면 그대로 이어서 끝낸다
+    const late = playInstall(script, before,
+      "$global:held = [IO.File]::Open((Join-Path $dir0 'ieum-connect-tray.exe'), 'Open', 'Read', 'Read')\nfunction Start-Sleep { $global:held.Dispose() }", env);
+    assert.deepEqual(late.files, Object.fromEntries(both.map((n) => [n, 'new'])), kind + '\n' + late.out);
+    assert.match(late.out, /설치 완료/, kind);
+  }
+  // 처음 설치하다 실패한 경우에는 '쓰던 버전'이 없다
+  for (const stub of ["function Move-Item { throw 'held' }", "function Start-Process { throw 'blocked' }"]) {
+    const first = playInstall(kinds()[1][1], {}, stub);
+    assert.match(first.out, /설치 실패[\s\S]*PC 없이 쓰는 방법/);
+    assert.doesNotMatch(first.out, /쓰던 버전/);
+    assert.deepEqual(first.files, {}, '반만 설치된 채로 남지 않음');
+  }
+  // 처음 설치하다 연결 창이 가려져 설치 파일을 한 번 더 연 경우: 설정이 없으니 오류 표시만 뜨는 트레이를 켜지 않는다
+  for (const [kind, script] of kinds().filter(([k]) => k === '설치' || k === '설명서'))
+    assert.deepEqual(playInstall(script, before, '', { IEUM_ORIGIN: at, config: false }).runs, ['RUN ieum-connect-tray.exe --setup --origin ' + at + ' <new>'], kind);
+});
+
+test('connect.ps1 · 더 새 버전이 설치되어 있으면 예전 버전으로 되돌리지 않는다', ps, () => {
+  // PING.EXE: 버전 정보가 이음보다 큰(10.x) 실제 프로그램
+  const ping = readFileSync(join(process.env.SystemRoot, 'System32', 'PING.EXE'));
+  const newer = Object.fromEntries(both.map((n) => [n, ping])), kept = Object.fromEntries(both.map((n) => [n, seen(ping)]));
+  const quiet = "function Start-Process { param($FilePath,$ArgumentList) Write-Host ('RUN ' + (Split-Path -Leaf $FilePath) + ' ' + $ArgumentList) }";
+  for (const [kind, script] of kinds()) {
+    const r = playInstall(script, newer, quiet, { IEUM_ORIGIN: at });
+    assert.deepEqual(r.files, kept, kind + '\n' + r.out);
+    assert.doesNotMatch(r.out, /GET|멈추고/, kind);
+    assert.match(r.out, /이미 최신 · v10\./, kind);
+    assert.match(r.out, /^RUN /m, kind + ': 연결 창은 그대로 연다');
+    // 한쪽만 새 버전이면(바꾸다 꺼진 경우) 둘을 같은 버전으로 맞춘다
+    const mixed = playInstall(script, { ...newer, 'ieum-connect-tray.exe': 'old' }, quiet, { IEUM_ORIGIN: at });
+    assert.deepEqual(mixed.files, Object.fromEntries(both.map((n) => [n, 'new'])), kind + '\n' + mixed.out);
+  }
+  // 같은 버전: 비서별 설치는 내용까지 같을 때만 건너뛰고, 설치 파일은 고치는 데도 쓰이므로 늘 다시 깐다
+  const v = spawnSync('powershell.exe', ['-NoProfile', '-Command', "$v = (Get-Item $env:SystemRoot\\System32\\PING.EXE).VersionInfo; '{0}.{1}.{2}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart"],
+    { encoding: 'utf8', timeout: 60000, windowsHide: true }).stdout.trim();
+  const one = forOne(pair, v);
+  assert.match(playInstall(one, newer, quiet).out, /이미 최신/);
+  const other = forOne({ ...pair, 'ieum-connect-tray.exe': 'b'.repeat(64) }, v);
+  assert.match(playInstall(other, newer, quiet).out, /GET /);
+  assert.match(playInstall(connectScript(at, pair, false, null, v), newer, quiet).out, /GET /);
 });
 
 test('정적 내려받기 · setup 마법사가 없는 실행 파일은 배포하지 않는다', () => {

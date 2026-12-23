@@ -380,9 +380,9 @@ test('앱 연결 · 동의 화면은 역할별 실제 권한을 보여 준다 (�
   const f = setup(t);
   const reg = (await f.register({ client_name: 'ChatGPT', redirect_uris: [chatgpt], token_endpoint_auth_method: 'none' })).body;
   const { html } = await ask(f, reg.client_id, chatgpt);
-  assert.ok(html.includes('<b>피클</b></span><small>모든 업무 원문·담당 결과·최종 보고 열람, 업무 등록·최종 보고 저장 (반려·재시도 포함), 댓글 작성, 파일 올리기, 문서 제작 단계 처리</small>'));
+  assert.ok(html.includes('<b>피클</b></span><small>모든 업무 원문·담당 결과·최종 보고 열람, 업무 등록·최종 보고 저장 (반려·재시도 포함), 댓글 작성, 파일 올리기, 문서 제작 단계 처리, 콘텐츠 업무의 올릴 글 확인</small>'));
   assert.ok(html.includes('<b>듀엣</b></span><small>배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표</small>'));
-  assert.ok(html.includes('<b>뮤즈</b></span><small>배정 업무 원문·내 결과 열람, 문안별 승인 없이 결과·파일 게시, 댓글 작성'));
+  assert.ok(html.includes('<b>뮤즈</b></span><small>배정 업무 원문·내 결과 열람, 문안별 승인 없이 결과·파일 게시, 콘텐츠 업무의 올릴 글 올리기, 댓글 작성'));
   assert.ok(html.includes('<b>닷츠</b><em class="oauth-tag good">이 앱에 추천</em></span><small>배정 자료의 사실·수치 검토 결과·파일 제출, 댓글 작성'));
   assert.ok(html.includes('어느 역할도 연결 관리·키 발급은 할 수 없습니다.'));
   // 예전의 잘못된 안내(피클도 업무 등록 권한 없음)는 없다.

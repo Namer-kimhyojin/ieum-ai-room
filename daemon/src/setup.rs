@@ -702,7 +702,7 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
     let mut waiting = moving;
     let mut new_mcp: Vec<Role> = Vec::new(); // 이번에 MCP 키를 새로 받은 역할
     let gemini_backed_up = moving.is_some_and(|o| Role::ALL.into_iter().any(|r| inspect(r, Cli::Gemini, &gemini_json, o) == Entry::EnvRef));
-    let mut move_room = |io: &mut Io, report: &mut SetupReport, old: &str| -> Result<(), String> {
+    let move_room = |io: &mut Io, report: &mut SetupReport, gemini_json: &mut Result<serde_json::Value, String>, old: &str| -> Result<(), String> {
         let (codex, claude) = (cli_path(Cli::Codex), cli_path(Cli::Claude));
         let list = codex_text.as_ref().and_then(|t| t.as_deref().ok());
         for e in forget_room(io, env, old, codex.as_deref().zip(list), claude.as_deref().map(|p| (p, &claude_json)), gemini_json.as_mut().ok()) {
@@ -720,10 +720,159 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
         }
         Ok(())
     };
+    // MCP 서버 등록과 역할별 격리 인자. 열쇠와 상관없으므로 승인을 받은 뒤라면 언제 해도 된다
+    let register = |io: &mut Io, report: &mut SetupReport, gemini_json: &mut Result<serde_json::Value, String>| -> Result<Vec<(Role, Cli, Entry)>, String> {
+        let mut gemini_changed = false;
+        let mut final_states: Vec<(Role, Cli, Entry)> = Vec::new();
+        for (role, cli, entry) in &states {
+            let name = cli.mcp_server_name(*role);
+            let mut now = entry.clone();
+            match (cli, entry) {
+                (Cli::Codex, Entry::Missing) | (Cli::Claude, Entry::Missing) => {
+                    let args = if *cli == Cli::Codex {
+                        mcpreg::codex_add_args(*role, &origin)
+                    } else {
+                        mcpreg::claude_add_args(*role, &origin)
+                    };
+                    match cli_path(*cli).map(|p| run_cli(&p, &args)) {
+                        Some(Ok((true, _, _))) => {
+                            say!(io, "  {:<7} {cli} {name}: 등록함", role.as_str());
+                            now = Entry::EnvRef;
+                        }
+                        Some(Ok((false, out, err))) => {
+                            let w = format!("{role}: {cli} {name} 등록 실패: {}", first_line(&format!("{err}\n{out}")));
+                            say!(io, "  {w}");
+                            report.warnings.push(w);
+                        }
+                        Some(Err(e)) => {
+                            let w = format!("{role}: {cli} {name} 등록 실패: {e}");
+                            say!(io, "  {w}");
+                            report.warnings.push(w);
+                        }
+                        None => {}
+                    }
+                }
+                (Cli::Gemini, Entry::Missing) | (Cli::Gemini, Entry::Broken(_)) => match gemini_json.as_mut() {
+                    Ok(v) => match mcpreg::gemini_upsert(v, *role, &origin) {
+                        Ok(changed) => {
+                            gemini_changed |= changed;
+                            now = Entry::EnvRef;
+                            say!(io, "  {:<7} gemini {name}: 등록함", role.as_str());
+                        }
+                        Err(e) => {
+                            let w = format!("{role}: gemini {name} 등록 실패: {e}");
+                            say!(io, "  {w}");
+                            report.warnings.push(w);
+                        }
+                    },
+                    Err(e) => {
+                        let w = format!(
+                            "{role}: Gemini 설정을 자동 수정하지 못했습니다({e}). settings.json의 mcpServers에 직접 추가: \"{name}\": {}",
+                            mcpreg::gemini_server(*role, &origin)
+                        );
+                        say!(io, "  {w}");
+                        report.warnings.push(w);
+                    }
+                },
+                (_, Entry::Broken(m)) => {
+                    let w = format!(
+                        "{role}: {cli} {name} 등록이 깨져 있습니다({m}) → '{}' 후 setup 다시 실행",
+                        mcpreg::remove_hint(*cli, *role)
+                    );
+                    say!(io, "  {w}");
+                    report.warnings.push(w);
+                }
+                (_, Entry::Conflict(u)) => {
+                    let w = format!(
+                        "{role}: {cli} {name}가 다른 주소({u})를 가리켜 그대로 뒀습니다 → 바꾸려면 '{}' 후 setup 다시 실행",
+                        mcpreg::remove_hint(*cli, *role)
+                    );
+                    say!(io, "  {w}");
+                    report.warnings.push(w);
+                }
+                (_, e) => say!(io, "  {:<7} {cli} {name}: {}", role.as_str(), e.describe()),
+            }
+            final_states.push((*role, *cli, now));
+        }
+        if gemini_changed {
+            if let Ok(v) = &*gemini_json {
+                // 옮기면서 이미 백업했으면 그 백업을 덮어쓰지 않는다
+                let saved = if gemini_backed_up {
+                    serde_json::to_string_pretty(v).map_err(|e| e.to_string()).and_then(|t| merge::write_atomic(&env.gemini_settings, &t)).map(|_| None)
+                } else {
+                    mcpreg::write_json_with_backup(&env.gemini_settings, v)
+                };
+                match saved {
+                    Ok(Some(b)) => say!(io, "  Gemini 설정 저장: {} (백업 {})", env.gemini_settings.display(), b.display()),
+                    Ok(None) => say!(io, "  Gemini 설정 저장: {}", env.gemini_settings.display()),
+                    Err(e) => {
+                        let w = format!("Gemini 설정 저장 실패: {e}");
+                        say!(io, "  {w}");
+                        report.warnings.push(w);
+                    }
+                }
+            }
+        }
+        // Codex: 등록된 다른 역할 서버 끄기 인자를 실제 등록 상태에 맞춤
+        if choices.iter().any(|(_, c, _)| *c == Cli::Codex) || existing_roles.iter().any(|(_, _, c)| c.as_deref().and_then(cli_of_command) == Some(Cli::Codex)) {
+            if let Some(Ok(list)) = cli_path(Cli::Codex).map(|p| codex_list(&p)) {
+                let names = mcpreg::codex_names(&list).unwrap_or_default();
+                let text = std::fs::read_to_string(cfg_path).unwrap_or_else(|_| merged.clone());
+                if let Some(updated) = merge::update_codex_isolation(&text, &names)? {
+                    merge::write_atomic(cfg_path, &updated)?;
+                    say!(io, "  codex 명령에 다른 역할 MCP 끄기 인자 반영");
+                }
+            }
+        }
+        // Claude: 그 역할 MCP 서버만 로드 (user 범위 다른 ieum-* 서버 차단).
+        // 환경 변수 키로 쓰는 역할(needs_key)만 적용. OAuth·직접 키 등록은 그 등록을 그대로 쓰고 --allowedTools로만 제한
+        let claude_iso = clis::claude_supports_isolation(det(Cli::Claude));
+        let mut claude_wanted: Vec<(Role, Option<PathBuf>)> = Vec::new();
+        for (role, cli, entry) in &final_states {
+            if *cli != Cli::Claude {
+                continue;
+            }
+            let file = if claude_iso && entry.needs_key() {
+                let p = cfg_dir.join(clis::claude_mcp_file(*role));
+                match merge::write_atomic(&p, &clis::claude_mcp_json(*role, &origin)) {
+                    Ok(()) => Some(p),
+                    Err(e) => {
+                        let w = format!("{role}: Claude MCP 설정 파일 저장 실패({e}) → 다른 역할 MCP 격리 없이 실행");
+                        say!(io, "  {w}");
+                        report.warnings.push(w);
+                        None
+                    }
+                }
+            } else {
+                if !claude_iso {
+                    say!(io, "  {:<7} claude: 이 버전은 --strict-mcp-config 없음 → --allowedTools로만 제한 (claude update 권장)", role.as_str());
+                } else {
+                    say!(io, "  {:<7} claude: 기존 {} 등록을 그대로 씀 → --allowedTools로만 제한", role.as_str(), entry.describe());
+                }
+                None
+            };
+            claude_wanted.push((*role, file));
+        }
+        if !claude_wanted.is_empty() {
+            let text = std::fs::read_to_string(cfg_path).unwrap_or_else(|_| merged.clone());
+            if let Some(updated) = merge::update_claude_isolation(&text, &claude_wanted)? {
+                merge::write_atomic(cfg_path, &updated)?;
+                say!(io, "  claude 명령에 역할 MCP 격리 인자 반영 (--strict-mcp-config)");
+            }
+        }
+        Ok(final_states)
+    };
+    let mut registered = None;
+    let mut left = rounds.len();
     for (pair_roles, want_mcp) in rounds {
-        // 이미 옮겼으면 창을 닫아도 등록(⑥)까지 마치고 멈춘다. 새 설정과 앞 등록이 섞인 채로 남지 않는다
-        if moving.is_some() && waiting.is_none() && (env.cancelled)() {
-            break;
+        left -= 1;
+        // 등록하는 사이에 창을 닫았으면 받을 곳이 없는 승인 화면을 더 띄우지 않는다
+        if (env.cancelled)() {
+            // 이미 옮겼으면 등록(⑥)까지 마치고 멈춘다. 새 설정과 앞 등록이 섞인 채로 남지 않는다
+            if moving.is_some() && waiting.is_none() {
+                break;
+            }
+            return Err(pair::PAIR_CANCELLED.into());
         }
         say!(
             io,
@@ -780,7 +929,13 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
                 }
                 new_mcp.extend(outcome.stored.iter().filter(|(_, mcp)| *mcp).map(|(r, _)| *r));
                 if let Some(old) = waiting.take_if(|_| !outcome.stored.is_empty()) {
-                    move_room(io, &mut report, old)?;
+                    move_room(io, &mut report, &mut gemini_json, old)?;
+                }
+                // 다음 코드를 기다리는 몇 분 동안에도 승인된 비서는 일을 받는다. 그 전에 등록을 마친다
+                if left > 0 && !outcome.stored.is_empty() {
+                    registered = Some(register(io, &mut report, &mut gemini_json)?);
+                    // 열쇠만 새로 받으면 설정 내용이 그대로여서, 켜져 있는 트레이에 직접 알려야 멈춘 비서가 다시 일한다
+                    config::signal_reload(cfg_path);
                 }
             }
             Err(e) if e == pair::PAIR_CANCELLED && moving.is_some() && waiting.is_none() => break,
@@ -805,7 +960,7 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
             return Err("승인된 비서가 없어 옮기지 않았습니다. 앞 협업실 연결은 그대로입니다".into());
         }
         // 새 협업실이 받는 열쇠를 이미 가지고 있음
-        move_room(io, &mut report, old)?;
+        move_room(io, &mut report, &mut gemini_json, old)?;
     }
     if moving.is_some() {
         // 앞 협업실의 MCP 키는 새 협업실에서 쓸 수 없다. 남겨 두면 '키 있음'으로 보여 다시 받지 않는다
@@ -820,144 +975,13 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
         Some(_) => announce(io, env, 6, REGISTER),
         None => begin(io, env, 6, REGISTER)?,
     }
-    let mut gemini_changed = false;
-    let mut final_states: Vec<(Role, Cli, Entry)> = Vec::new();
-    for (role, cli, entry) in &states {
-        let name = cli.mcp_server_name(*role);
-        let mut now = entry.clone();
-        match (cli, entry) {
-            (Cli::Codex, Entry::Missing) | (Cli::Claude, Entry::Missing) => {
-                let args = if *cli == Cli::Codex {
-                    mcpreg::codex_add_args(*role, &origin)
-                } else {
-                    mcpreg::claude_add_args(*role, &origin)
-                };
-                match cli_path(*cli).map(|p| run_cli(&p, &args)) {
-                    Some(Ok((true, _, _))) => {
-                        say!(io, "  {:<7} {cli} {name}: 등록함", role.as_str());
-                        now = Entry::EnvRef;
-                    }
-                    Some(Ok((false, out, err))) => {
-                        let w = format!("{role}: {cli} {name} 등록 실패: {}", first_line(&format!("{err}\n{out}")));
-                        say!(io, "  {w}");
-                        report.warnings.push(w);
-                    }
-                    Some(Err(e)) => {
-                        let w = format!("{role}: {cli} {name} 등록 실패: {e}");
-                        say!(io, "  {w}");
-                        report.warnings.push(w);
-                    }
-                    None => {}
-                }
-            }
-            (Cli::Gemini, Entry::Missing) | (Cli::Gemini, Entry::Broken(_)) => match gemini_json.as_mut() {
-                Ok(v) => match mcpreg::gemini_upsert(v, *role, &origin) {
-                    Ok(changed) => {
-                        gemini_changed |= changed;
-                        now = Entry::EnvRef;
-                        say!(io, "  {:<7} gemini {name}: 등록함", role.as_str());
-                    }
-                    Err(e) => {
-                        let w = format!("{role}: gemini {name} 등록 실패: {e}");
-                        say!(io, "  {w}");
-                        report.warnings.push(w);
-                    }
-                },
-                Err(e) => {
-                    let w = format!(
-                        "{role}: Gemini 설정을 자동 수정하지 못했습니다({e}). settings.json의 mcpServers에 직접 추가: \"{name}\": {}",
-                        mcpreg::gemini_server(*role, &origin)
-                    );
-                    say!(io, "  {w}");
-                    report.warnings.push(w);
-                }
-            },
-            (_, Entry::Broken(m)) => {
-                let w = format!(
-                    "{role}: {cli} {name} 등록이 깨져 있습니다({m}) → '{}' 후 setup 다시 실행",
-                    mcpreg::remove_hint(*cli, *role)
-                );
-                say!(io, "  {w}");
-                report.warnings.push(w);
-            }
-            (_, Entry::Conflict(u)) => {
-                let w = format!(
-                    "{role}: {cli} {name}가 다른 주소({u})를 가리켜 그대로 뒀습니다 → 바꾸려면 '{}' 후 setup 다시 실행",
-                    mcpreg::remove_hint(*cli, *role)
-                );
-                say!(io, "  {w}");
-                report.warnings.push(w);
-            }
-            (_, e) => say!(io, "  {:<7} {cli} {name}: {}", role.as_str(), e.describe()),
+    let final_states = match registered {
+        Some(done) => {
+            say!(io, "  앞에서 이미 등록함");
+            done
         }
-        final_states.push((*role, *cli, now));
-    }
-    if gemini_changed {
-        if let Ok(v) = &gemini_json {
-            // 옮기면서 이미 백업했으면 그 백업을 덮어쓰지 않는다
-            let saved = if gemini_backed_up {
-                serde_json::to_string_pretty(v).map_err(|e| e.to_string()).and_then(|t| merge::write_atomic(&env.gemini_settings, &t)).map(|_| None)
-            } else {
-                mcpreg::write_json_with_backup(&env.gemini_settings, v)
-            };
-            match saved {
-                Ok(Some(b)) => say!(io, "  Gemini 설정 저장: {} (백업 {})", env.gemini_settings.display(), b.display()),
-                Ok(None) => say!(io, "  Gemini 설정 저장: {}", env.gemini_settings.display()),
-                Err(e) => {
-                    let w = format!("Gemini 설정 저장 실패: {e}");
-                    say!(io, "  {w}");
-                    report.warnings.push(w);
-                }
-            }
-        }
-    }
-    // Codex: 등록된 다른 역할 서버 끄기 인자를 실제 등록 상태에 맞춤
-    if choices.iter().any(|(_, c, _)| *c == Cli::Codex) || existing_roles.iter().any(|(_, _, c)| c.as_deref().and_then(cli_of_command) == Some(Cli::Codex)) {
-        if let Some(Ok(list)) = cli_path(Cli::Codex).map(|p| codex_list(&p)) {
-            let names = mcpreg::codex_names(&list).unwrap_or_default();
-            let text = std::fs::read_to_string(cfg_path).unwrap_or_else(|_| merged.clone());
-            if let Some(updated) = merge::update_codex_isolation(&text, &names)? {
-                merge::write_atomic(cfg_path, &updated)?;
-                say!(io, "  codex 명령에 다른 역할 MCP 끄기 인자 반영");
-            }
-        }
-    }
-    // Claude: 그 역할 MCP 서버만 로드 (user 범위 다른 ieum-* 서버 차단).
-    // 환경 변수 키로 쓰는 역할(needs_key)만 적용. OAuth·직접 키 등록은 그 등록을 그대로 쓰고 --allowedTools로만 제한
-    let claude_iso = clis::claude_supports_isolation(det(Cli::Claude));
-    let mut claude_wanted: Vec<(Role, Option<PathBuf>)> = Vec::new();
-    for (role, cli, entry) in &final_states {
-        if *cli != Cli::Claude {
-            continue;
-        }
-        let file = if claude_iso && entry.needs_key() {
-            let p = cfg_dir.join(clis::claude_mcp_file(*role));
-            match merge::write_atomic(&p, &clis::claude_mcp_json(*role, &origin)) {
-                Ok(()) => Some(p),
-                Err(e) => {
-                    let w = format!("{role}: Claude MCP 설정 파일 저장 실패({e}) → 다른 역할 MCP 격리 없이 실행");
-                    say!(io, "  {w}");
-                    report.warnings.push(w);
-                    None
-                }
-            }
-        } else {
-            if !claude_iso {
-                say!(io, "  {:<7} claude: 이 버전은 --strict-mcp-config 없음 → --allowedTools로만 제한 (claude update 권장)", role.as_str());
-            } else {
-                say!(io, "  {:<7} claude: 기존 {} 등록을 그대로 씀 → --allowedTools로만 제한", role.as_str(), entry.describe());
-            }
-            None
-        };
-        claude_wanted.push((*role, file));
-    }
-    if !claude_wanted.is_empty() {
-        let text = std::fs::read_to_string(cfg_path).unwrap_or_else(|_| merged.clone());
-        if let Some(updated) = merge::update_claude_isolation(&text, &claude_wanted)? {
-            merge::write_atomic(cfg_path, &updated)?;
-            say!(io, "  claude 명령에 역할 MCP 격리 인자 반영 (--strict-mcp-config)");
-        }
-    }
+        None => register(io, &mut report, &mut gemini_json)?,
+    };
     for (role, _, entry) in &final_states {
         if entry.needs_key()
             && !matches!(env.secrets.get_kind(*role, KeyKind::Mcp), Ok(Some(_)))

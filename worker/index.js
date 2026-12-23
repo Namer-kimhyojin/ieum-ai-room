@@ -403,6 +403,7 @@ async function state(db, user) {
     ...(role === 'owner'
       ? { skills: roleSkills, pickle_reports: await pendingPickleReports(db,owner), role_off: await roleOffList(db, owner), role_switchable: roleSwitchable(), pause: roomPauseView(await roomPause(db, owner)),
           care: await careList(db, owner, rows),
+          content_waiting: await contentWaiting(db, owner),
           // 첫 화면의 '파일 보관함 연결하기' 안내는 업무가 하나도 없을 때만 묻는다.
           ...(rows.length ? {} : { storage_linked: await driveLinked(db, owner) }),
           // 새 업무 화면의 '최종 정리' 고르기: 운영 설정의 기본 담당과, 지금 연결된 비서.
@@ -410,7 +411,7 @@ async function state(db, user) {
           report_ready: await memo(db, 'report-ready:' + owner, () => deliverableReach(db, owner)) }
       : { skill: roleSkills[role], next_id: await preferredJob(db, user, visible) }),
     ...(role === 'muse' && user.channel !== 'MCP' ? { browser_write: canSubmitMuseDraft(user) } : {}),
-    ...(role === 'pickle' ? { overdue: await overdueChecks(db, owner) } : {}),
+    ...(role === 'pickle' ? { overdue: await overdueChecks(db, owner), content_posts: await contentPosts(db, owner) } : {}),
     ...(['owner', 'pickle'].includes(role) ? { plans: (await planAction(db, user, { action: 'list' })).plans } : {}),
     agents: role === 'owner' ? await connections(db, owner) : [],
     jobs: visible.map((row) => present(row, role)),
@@ -460,7 +461,8 @@ async function create(db, user, data, reportBy = null) {
   ensure(!test || !planned.length, 400);
   // 정리 맡기기: 업무마다 고른 최종 정리 담당과 형식. 배정 요청에서 온 것은 요청할 때 이미 확인했다.
   const ask = test ? null : delegated?.plan.report ? JSON.parse(delegated.plan.report) : await reportChoice(db, owner, data.report);
-  const made = test ? planned : await reportAdd(db, owner, planned, selected, reportBy, ask);
+  // 콘텐츠 업무의 결과물은 발행안이라 결과보고 문서를 따로 만들지 않는다.
+  const made = test || delegated?.content ? planned : await reportAdd(db, owner, planned, selected, reportBy, ask);
   if (test) ensure(user.role === 'owner' && user.channel === 'ChatGPT' &&
     data.workflow === 'parallel' && !data.auto_assign && assigned === '["duet","dots"]' &&
     title === '듀엣·닷츠 전달 시험' && source === '가상 자료 · 가온홀 정원 40명. 전달 확인 전용이며 제출과 외부 작업은 없습니다.');
@@ -496,6 +498,7 @@ async function create(db, user, data, reportBy = null) {
   );
   const j = await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND request_id=?', owner, req);
   if (delegated && j) await run(db, 'UPDATE ieum_plan_request SET job_id=? WHERE owner=? AND id=? AND job_id IS NULL', j.id, owner, delegated.plan.id);
+  if (delegated?.content && j) await contentLink(db, owner, req, j.id);
   ensure(
     j &&
       j.title === title &&
@@ -689,6 +692,11 @@ async function route(db, req, agent, path, data, env) {
   if (path === 'flow') return reply(await flowAction(db, user, data));
   if (path === 'result' || path === 'final') return reply(path === 'final' ? await saveFinal(env, user, data) : await save(db, user, data));
   if (role !== 'owner') throw permission();
+  if (path === 'content') {
+    if (ownerStepUpWhen(path, data)) requireStepUp(env);
+    env.contentOwner = owner;
+    return json(await contentAction(env, req, owner, data));
+  }
   // Sensitive owner work needs a passkey check within 5 minutes (passkey sign-in only).
   if (ownerStepUpPaths.includes(path) || ownerStepUpWhen(path, data)) requireStepUp(env);
   if (ownerAccountPaths.includes(path)) return ownerAccountAction(env, req, owner, path, data);
@@ -1067,12 +1075,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.31.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.32.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.31.0',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.32.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1081,11 +1089,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 연결·자동 실행 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.31.0',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.32.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.31.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.32.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -1362,6 +1370,13 @@ async function roomFetch(req, bindings, ctx) {
     if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
     else await work;
   }
+  // 콘텐츠 예약 게시. 5분 점검이 없는 설치본(ChatGPT Sites)도 여기서 이어 간다. 바뀐 것이 없으면 30초에 한 번만 본다.
+  const poster=env.contentOwner||owner;
+  if(response.ok && poster && env.DB) {
+    const work=contentTick(env,poster,!!(env.contentOwner||env.liveOwner)).catch(()=>console.warn('Content will continue on the next check'));
+    if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
+    else await work;
+  }
   return response;
 }
 // 협업실이 한 답이라는 표시. PC 연결 도구가 ChatGPT Sites의 문 앞에서 막힌 답과 구분한다 (daemon/src/gate.rs).
@@ -1381,7 +1396,7 @@ export default {
     // Every step is wrapped: one failing step never cuts the others short.
     const quiet=(f)=>env.DB?Promise.resolve().then(f).catch(()=>console.warn('Scheduled step skipped')):null;
     await quiet(()=>roomPauseTick(env));
-    const work=Promise.all([quiet(()=>dotsCloudTick(env)),quiet(()=>pairSweep(env.DB,stamp())),quiet(()=>deviceSweep(env.DB)),quiet(()=>autorunCron(env)),quiet(()=>carePush(env))]);
+    const work=Promise.all([quiet(()=>dotsCloudTick(env)),quiet(()=>pairSweep(env.DB,stamp())),quiet(()=>deviceSweep(env.DB)),quiet(()=>autorunCron(env)),quiet(()=>carePush(env)),quiet(()=>contentCron(env))]);
     if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
     else await work;
   },
@@ -1408,6 +1423,10 @@ async function ieumRequest(req,env) {
         if(response.ok && /\/(?:debate-)?import$/.test(path))env.liveOwner=viewer(req).owner;
         return response;
       }
+      // 콘텐츠 발행: 메타 로그인에서 돌아오는 주소, 내 사진 올리기·미리보기, 메타가 잠깐 가져가는 사진 주소
+      if (path.startsWith('/api/social/')) return await socialEndpoint(req, env, u);
+      if (path === '/api/content/image') return await contentImageEndpoint(req, env, u);
+      if (path.startsWith('/api/v1/post-image/')) return await contentPublicImage(env, req, path.slice(19));
       if (museWorkOAuth.matches(path)) return await museWorkOAuth.endpoint(env.DB, req, u, env);
       if (museTrialOAuth.matches(path)) return await museTrialOAuth.endpoint(env.DB, req, u);
       if (/^Bearer imw?[ar]_/i.test(req.headers.get('authorization') || ''))

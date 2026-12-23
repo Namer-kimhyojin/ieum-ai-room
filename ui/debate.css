@@ -73,22 +73,22 @@
 }
 .dt-circle {
   display: flex;
-  gap: 18px;
+  gap: clamp(8px, 2.6vw, 18px);
   align-items: center;
   justify-content: center;
   margin-bottom: 24px;
 }
 .dt-circle .avatar {
-  width: 48px;
-  height: 48px;
+  width: clamp(34px, 11vw, 48px);
+  height: clamp(34px, 11vw, 48px);
   position: relative;
-  border-radius: 16px;
+  border-radius: 30%;
 }
 .dt-circle .avatar + .avatar::before {
   content: '';
   position: absolute;
-  right: calc(100% + 3px);
-  width: 12px;
+  right: calc(100% + 2px);
+  width: clamp(4px, 1.4vw, 14px);
   border-top: 2px dotted #abb2cd;
 }
 .dt-circle .avatar svg {
@@ -667,7 +667,7 @@ button.dt-quote {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 2px 0;
+  padding: 12px 2px;
   font-size: 13px;
   color: var(--muted);
 }
@@ -687,6 +687,6 @@ button.dt-quote {
 .dt-pick span { display: grid; gap: 2px; }
 .dt-pick small { color: var(--muted); font-weight: 400; }
 /* 라운드별 답변 패스 */
-.dt-pass { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dt-pass { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0 -10px; }
 .dt-pass button { padding: 4px 10px; font-size: 12px; }
 .dt-pass .dt-pass-on { border-color: #8d8bec; color: #3937b0; }

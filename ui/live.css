@@ -367,3 +367,9 @@ dialog:has(#lh-thread) {
     gap: 6px;
   }
 }
+/* 휴대폰: 요청마다 단추 네 개를 한 줄에 */
+@media (max-width: 650px) {
+  .lh-event .lh-buttons { flex-wrap: nowrap; gap: 4px; }
+  .lh-event .lh-buttons button { flex: 0 1 auto; padding-inline: 9px; font-size: 0.8125rem; white-space: nowrap; }
+  .lh-event .lh-buttons .flat svg { display: none; }
+}

@@ -8,6 +8,27 @@ pub fn install_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|p| Path::new(&p).join("Programs").join("ieum-connect"))
 }
 
+/// 실행 파일에 적힌 버전. 파일이 없거나 버전 정보가 없으면(0.11.2 앞) None
+#[cfg(windows)]
+pub fn file_version(path: &Path) -> Option<(u32, u32, u32)> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, VS_FIXEDFILEINFO};
+    let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: 0으로 끝나는 경로와 물어본 크기만큼의 버퍼를 넘기고, 돌려받은 위치는 그 버퍼가 살아 있는 동안만 읽는다
+    unsafe {
+        let mut info = vec![0u8; GetFileVersionInfoSizeW(name.as_ptr(), std::ptr::null_mut()) as usize];
+        let (mut at, mut len) = (std::ptr::null_mut(), 0u32);
+        let found = !info.is_empty()
+            && GetFileVersionInfoW(name.as_ptr(), 0, info.len() as u32, info.as_mut_ptr().cast()) != 0
+            && VerQueryValueW(info.as_ptr().cast(), [b'\\' as u16, 0].as_ptr(), &mut at, &mut len) != 0
+            && len as usize >= std::mem::size_of::<VS_FIXEDFILEINFO>();
+        found.then(|| {
+            let v = at.cast::<VS_FIXEDFILEINFO>().read_unaligned();
+            (v.dwFileVersionMS >> 16, v.dwFileVersionMS & 0xffff, v.dwFileVersionLS >> 16)
+        })
+    }
+}
+
 const TRAY: &str = "ieum-connect-tray.exe";
 
 fn at(dir: &Path, name: &str, kind: &str) -> PathBuf {
@@ -58,7 +79,6 @@ fn recover(dir: &Path, files: &[(&str, &[u8])]) {
 /// 새 파일을 옆에 써 둔다. 쓰던 도구를 끄기 전에 하므로, 자리가 모자라거나 막히면 아무것도 바뀌지 않는다
 fn stage(dir: &Path, files: &[(&str, &[u8])]) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("설치 폴더를 만들지 못했습니다: {e}"))?;
-    recover(dir, files);
     clean(dir);
     files.iter().try_for_each(|(name, body)| std::fs::write(at(dir, name, "download"), body).map_err(|e| format!("파일을 쓰지 못했습니다: {e}")))
 }
@@ -168,13 +188,21 @@ fn one_at_a_time(lock: &Path, busy: impl FnOnce(), work: impl FnOnce() -> Result
 /// 어디서 실패하든 두 파일을 함께 되돌리고, 껐던 도구는 다시 켠다
 fn install_in(dir: &Path, files: &[(&str, &[u8])], open: &dyn Fn(&Path, &[&str]) -> std::io::Result<()>) -> Result<(), String> {
     let tray = dir.join(TRAY);
+    let start = || {
+        open(&tray, &["--setup"]).map_err(|_| {
+            "이 PC가 프로그램 실행을 막았습니다 (백신이나 회사·학교 PC 설정).\n다른 PC에서 하거나, 협업실의 ‘비서 연결하기’에서 PC 없이 쓰는 방법을 고르세요.".to_string()
+        })
+    };
+    recover(dir, files);
+    // 예전에 받아 둔 설치 파일이면 더 새 버전을 덮어쓰지 않는다. 쓰던 도구도 끄지 않고 연결 창만 연다
+    if files.iter().all(|(name, _)| file_version(&dir.join(name)) > crate::update::parse(crate::update::CURRENT)) {
+        return start();
+    }
     let mut stopped = 0;
     let done = stage(dir, files).and_then(|()| {
         stopped = stop_in(dir);
         swap(dir, files)?;
-        open(&tray, &["--setup"]).map_err(|_| {
-            "이 PC가 프로그램 실행을 막았습니다 (백신이나 회사·학교 PC 설정).\n다른 PC에서 하거나, 협업실의 ‘비서 연결하기’에서 PC 없이 쓰는 방법을 고르세요.".to_string()
-        })
+        start()
     });
     let kept = done.is_err() && files.iter().any(|(name, _)| at(dir, name, "old").exists());
     let back = done.is_ok() || restore(dir, files);
@@ -274,6 +302,45 @@ mod tests {
         put(&[("a.exe", b"5")]);
         assert_eq!(names(&dir), ["a.exe", "b.exe", "설정.toml"], "찌꺼기를 남기지 않고 다른 파일은 건드리지 않음");
         assert_eq!(opened.get(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 예전에 받아 둔 설치 파일을 열어도 새 버전을 덮어쓰지 않고, 쓰던 도구를 끄지 않은 채 연결 창만 연다
+    #[test]
+    fn an_older_installer_keeps_the_newer_version() {
+        let dir = std::env::temp_dir().join(format!("ieum-bundle-newer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 버전 정보가 이음보다 큰(10.x) 실제 프로그램
+        let ping = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("PING.EXE");
+        let newer = std::fs::read(&ping).unwrap();
+        let (tray, exe) = (dir.join(TRAY), dir.join("ieum-connect.exe"));
+        std::fs::copy(&ping, &tray).unwrap();
+        std::fs::copy(&ping, &exe).unwrap();
+        let files: [(&str, &[u8]); 2] = [("ieum-connect.exe", b"old"), (TRAY, b"old")];
+        let calls = std::cell::RefCell::new(Vec::new());
+        let open = |_: &Path, args: &[&str]| {
+            calls.borrow_mut().push(args.join(" "));
+            Ok(())
+        };
+        let mut running = hidden(&tray, &["-n", "60", "127.0.0.1"]).spawn().unwrap();
+        install_in(&dir, &files, &open).unwrap();
+        let alive = running.try_wait().unwrap().is_none();
+        running.kill().unwrap();
+        running.wait().unwrap();
+        assert!(alive, "쓰던 도구를 끄지 않음");
+        assert_eq!(*calls.borrow(), ["--setup"]);
+        assert_eq!((std::fs::read(&tray).unwrap() == newer, std::fs::read(&exe).unwrap() == newer), (true, true));
+        assert_eq!(names(&dir), [TRAY, "ieum-connect.exe"]);
+        // 한쪽만 새 버전이거나 하나가 없으면 두 파일을 같은 버전으로 맞춘다
+        for broken in [Some("앞 버전"), None] {
+            std::fs::copy(&ping, &exe).unwrap();
+            match broken {
+                Some(t) => std::fs::write(&tray, t).unwrap(),
+                None => std::fs::remove_file(&tray).unwrap(),
+            }
+            install_in(&dir, &files, &open).unwrap();
+            assert_eq!((std::fs::read(&tray).unwrap(), std::fs::read(&exe).unwrap()), (b"old".to_vec(), b"old".to_vec()));
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

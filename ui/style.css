@@ -1113,6 +1113,24 @@ a.secondary {
 .prose {
   font-size: 1rem;
 }
+/* 비서가 보낸 글의 제목·목록·표(ui/rich.js) */
+.rich { white-space: normal; }
+.rich > * { margin: 0 0 0.75em; }
+.rich > :last-child { margin-bottom: 0; }
+.rich > p, .final .rich > p { margin-left: 0; white-space: pre-wrap; color: inherit; font-size: inherit; line-height: inherit; }
+.final:has(#summary) .report-note { margin-left: 0; }
+.rich h4 { margin-top: 1.1em; margin-bottom: 0.35em; font-size: 1em; font-weight: 700; color: var(--text); }
+.rich > h4:first-child { margin-top: 0; }
+.rich ul { padding-left: 1.25em; }
+.rich li { margin: 0.2em 0; }
+.rich li.in { margin-left: 1.25em; }
+.rich hr { border: 0; border-top: 1px solid var(--line); }
+.rich code { padding: 1px 5px; border-radius: 5px; background: #eef1f7; font-size: 0.92em; }
+.rich pre { padding: 10px 12px; border-radius: 8px; background: #f3f5fa; font-size: 0.875em; white-space: pre-wrap; }
+.rich-table { overflow-x: auto; }
+.rich-table table { width: 100%; border-collapse: collapse; font-size: 0.94em; }
+.rich-table :is(th, td) { min-width: 72px; padding: 7px 10px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.rich-table th { background: #f3f5fa; font-weight: 600; }
 footer.wrap {
   display: flex;
   gap: 10px;
@@ -2844,6 +2862,10 @@ dialog .actions {
   margin: 13px 0;
   line-height: 1.75;
 }
+.flow-instructions > div:has(> dt.wide) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
 .flow-instructions dt {
   color: #4140a7;
   font-weight: 700;
@@ -3611,7 +3633,8 @@ dialog .file-advice {
     flex-wrap: wrap;
   }
   .file-entry .job-actions button {
-    flex: 1;
+    flex: 1 0 auto;
+    white-space: nowrap;
   }
   .file-entry > small {
     grid-column: 1 / -1;
@@ -4131,8 +4154,11 @@ a.ops-dl:hover { border-color: var(--primary, #4f5bd5); }
 .care-band summary { padding: 10px 0; color: #7a5320; cursor: pointer; }
 .care-close { margin-top: 12px; text-align: right; }
 @media (max-width: 620px) {
-  .care-band li { align-items: stretch; flex-direction: column; gap: 8px; }
-  .care-actions button { flex: 1; }
+  .care-band li { flex-wrap: wrap; gap: 4px 8px; }
+  .care-title { flex-basis: 100%; }
+  .care-actions { gap: 4px; }
+  .care-actions button { min-height: 36px; padding: 0 12px; font-size: 0.875rem; }
+  .care-actions .flat { color: #4b5670; }
 }
 /* 파일 보관함(협업 운영)과 새 협업실의 연결 안내 */
 .storage-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin: 16px 0; }
@@ -4151,3 +4177,25 @@ a.ops-dl:hover { border-color: var(--primary, #4f5bd5); }
 @media (max-width: 640px) {
   .storage-hint { align-items: stretch; flex-direction: column; }
 }
+.meta .when { white-space: nowrap; }
+aside .inline-link { color: #cdceff; }
+/* 휴대폰: 누르는 곳은 손가락 크기로, 순서 바꾸기는 한 줄에 한 명씩 화살표를 맞춘다. */
+@media (max-width: 640px) {
+  .brand { min-height: 40px; }
+  summary { min-height: 40px; padding-block: 8px; }
+  .order-list { display: grid; gap: 6px; }
+  .order-item { display: flex; padding: 4px 6px 4px 12px; border-radius: 12px; }
+  .order-item .order-move { margin-left: auto; gap: 4px; }
+  .order-item .order-move .icon { min-width: 40px; min-height: 40px; }
+  .skill-actions .inline-link, .method-choice .actions .inline-link, .home-shortcuts a, .account > a, .eg-footlinks a { display: inline-flex; align-items: center; min-height: 36px; }
+}
+@media (min-width: 641px) and (max-width: 1000px) {
+  .file-entry { grid-template-columns: minmax(0, 1fr); }
+  .file-entry > .job-actions { grid-row: 3; grid-column: 1; justify-self: start; margin-top: 8px; }
+}
+.start-guide + .start-guide { margin-top: 48px; }
+/* 안내의 #automation 구역이 협업 운영 화면의 작은 글자를 물려받지 않게 한다. */
+.plan-item > button { flex-shrink: 0; white-space: nowrap; }
+.start-guide#automation { margin-top: 0; padding: 4px 2px; font-size: inherit; }
+.start-guide#automation h2 { font-size: 1.35rem; }
+.start-guide#automation p { margin: 10px 0 14px; font-size: inherit; line-height: 1.75; }

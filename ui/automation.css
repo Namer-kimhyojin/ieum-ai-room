@@ -994,7 +994,7 @@ button.ac-item {
 .run-pick input:checked + span { background:var(--primary, #4a49c9); color:#fff; }
 .run-pick input:focus-visible + span { outline:2px solid var(--primary, #4a49c9); outline-offset:2px; }
 .run-pick label.off { cursor:not-allowed; }
-.run-pick label.off span { color:#8b95a5; font-weight:400; text-decoration:line-through; }
+.run-pick label.off span { color:#667085; font-weight:400; text-decoration:line-through; }
 .ops-method > .run-pick { margin:10px 0; }
 .run-state { display:grid; gap:4px; justify-items:start; min-width:0; }
 .run-state small, .run-every small { color:var(--muted, #637083); font-size:.8125rem; }

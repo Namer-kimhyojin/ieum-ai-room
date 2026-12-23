@@ -10,8 +10,9 @@
 .easy-pick:hover { border-color:var(--primary); background:var(--shade); }
 .easy-pick:focus-visible, .easy-link:focus-visible, .easy summary:focus-visible { outline:3px solid var(--primary); outline-offset:2px; }
 .easy-pick .avatar { grid-row:1 / 4; }
+.easy-pick .avatar svg { width:23px; height:23px; }
 .easy-pick b { font-size:1.1rem; }
-.easy-pick span { color:var(--muted); font-size:.92rem; }
+.easy-pick span:not(.avatar) { color:var(--muted); font-size:.92rem; }
 .easy-pick em { font-style:normal; font-size:.9rem; color:var(--muted); }
 .easy-pick.ok em { color:#17724a; font-weight:600; }
 .easy-pick.mid em { color:#8a5300; font-weight:600; }

@@ -12,5 +12,7 @@ fn both_programs_carry_icon_and_name() {
         let bytes = std::fs::read(exe).unwrap();
         let name: Vec<u8> = "이음 PC 연결 도구\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
         assert!(bytes.windows(name.len()).any(|w| w == name), "{exe} 이름");
+        // 설치 프로그램과 설치 명령이 이 값으로 더 새 버전인지 가린다
+        assert_eq!(ieum_connect::bundle::file_version(exe.as_ref()), ieum_connect::update::parse(env!("CARGO_PKG_VERSION")), "{exe} 버전");
     }
 }

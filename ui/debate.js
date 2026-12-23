@@ -51,6 +51,7 @@ const discussion = (() => {
   const drafts = new Map();
   const member = (k) => labels.includes(k) || k === 'owner';
   const who = (k) => (member(k) ? names[k] : '이음');
+  const say = (text) => (typeof rich === 'function' ? rich(text) : h(text));
   const face = (k) => (member(k) ? avatar(k) : '');
   const op = (title, value, symbol = '', style = 'light', extra = '') =>
     action(title, 'debate-op', symbol, style, `data-value="${value}" ${extra}`);
@@ -272,7 +273,7 @@ const discussion = (() => {
         ${hasEditor(d) && !answer(d) ? op('답글', 'reply', '', 'flat', `data-id="${h(m.id)}" aria-label="${h(m.id)}번에 답글"`) : ''}</div>
         ${m.reply_to ? quote(d, m.reply_to) : ''}
         ${m.kind === 'vote' ? `<strong>${h(voteName(d, m))}</strong>` : ''}
-        <div class="dt-prose">${h(m.text)}</div></div></article>`
+        <div class="dt-prose rich">${say(m.text)}</div></div></article>`
         );
       })
       .join('');
@@ -363,7 +364,7 @@ const discussion = (() => {
       <h2>${face('pickle')} 피클의 최종 보고</h2>
       ${decisionPanel(d)}
       ${Object.entries(conclusion(d).labels)
-        .map(([k, title]) => `<div><h3>${title}</h3><div class="dt-prose">${h(d.report[k])}</div></div>`)
+        .map(([k, title]) => `<div><h3>${title}</h3><div class="dt-prose rich">${say(d.report[k])}</div></div>`)
         .join('')}
       ${
         isOwner()

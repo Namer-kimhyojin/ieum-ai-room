@@ -31,6 +31,7 @@ function createMuseOAuth(work) {
     'ieum_get',
     'ieum_next',
     'ieum_submit',
+    'ieum_post',
   ];
   const workTools = work ? roleTools('muse', true).filter((t) => workToolNames.includes(t.name)) : [];
   const museMethods = ['none', 'client_secret_basic', 'client_secret_post'];

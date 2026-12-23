@@ -108,8 +108,9 @@ test('설치 명령 · 막힌 PC에는 까닭과 다른 방법을 한국어로 �
     const down = "Import-Module Microsoft.PowerShell.Utility\nfunction Start-Sleep {}\nfunction Get-FileHash { @{ Hash = 'a' * 64 } }\nfunction Get-Process {}\n";
     // 두 번 끊겨도 세 번째에 받는다. 실행이 막히면 다른 방법을 알린다.
     const out = run(down + "$global:n = 0\nfunction Invoke-WebRequest { param([switch]$UseBasicParsing,$Uri,$OutFile) $global:n++; if ($global:n -lt 3) { throw 'cut' }; Set-Content -LiteralPath $OutFile 'x' }\nfunction Start-Process { throw 'blocked' }", { IEUM_ROLE: 'grok' });
-    assert.match(out, /설치 완료/);
-    assert.match(out, /이 PC가 프로그램 실행을 막았습니다/);
+    assert.equal(out.match(/내려받는 중/g).length, 2);
+    assert.match(out, /설치 실패 · 이 PC가 새 프로그램 실행을 막았습니다/);
+    assert.doesNotMatch(out, /설치 완료/);
     assert.match(out, /PC 없이/);
     const old = run('$ExecutionContext.SessionState.LanguageMode = "ConstrainedLanguage"');
     assert.match(old, /프로그램 설치를 막아 둔 PC/);

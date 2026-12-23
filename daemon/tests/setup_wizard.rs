@@ -300,6 +300,22 @@ fn run_with(
     cli: BTreeMap<Role, Cli>,
     events: &dyn Fn(SetupEvent),
 ) -> (bool, String) {
+    let (r, text) = run_until(f, server, store, opened, autostarts, cli, events, &|| false);
+    (r.expect("마법사 성공"), text)
+}
+
+/// `cancelled`: 창을 닫았는지
+#[allow(clippy::too_many_arguments)]
+fn run_until(
+    f: &Fixture,
+    server: &Server,
+    store: &MemoryStore,
+    opened: &RefCell<Vec<String>>,
+    autostarts: &RefCell<usize>,
+    cli: BTreeMap<Role, Cli>,
+    events: &dyn Fn(SetupEvent),
+    cancelled: &dyn Fn() -> bool,
+) -> (Result<bool, String>, String) {
     let open = |u: &str| opened.borrow_mut().push(u.to_string());
     let auto = || {
         *autostarts.borrow_mut() += 1;
@@ -323,7 +339,7 @@ fn run_with(
         ask_site_key: &|| None,
         site_slots: &ieum_connect::gate::KeyringSlots,
         events,
-        cancelled: &|| false,
+        cancelled,
     };
     let opts = SetupOptions {
         config_path: f.cfg.clone(),
@@ -337,12 +353,12 @@ fn run_with(
     let mut out = Vec::new();
     let mut input = std::io::Cursor::new(Vec::new());
     let mut io = Io { out: &mut out, input: &mut input };
-    let report = run_setup(&opts, &env, &mut io).expect("마법사 성공");
+    let r = run_setup(&opts, &env, &mut io).map(|report| report.ok());
     let text = String::from_utf8(out).unwrap();
     if std::env::var_os("IEUM_WIZ_SHOW").is_some() {
         eprintln!("{text}");
     }
-    (report.ok(), text)
+    (r, text)
 }
 
 #[test]
@@ -549,6 +565,79 @@ fn moving_to_another_room_renews_keys_and_registrations() {
     assert_eq!(std::fs::read_to_string(f.dir.join("grok.toml")).unwrap().trim_end(), mine.trim_end());
     let muse: Value = serde_json::from_str(&std::fs::read_to_string(f.dir.join("muse.json")).unwrap()).unwrap();
     assert_eq!(muse, json!({"schema_version": 1, "mcp_servers": {"mine": {"url": "https://x.dev/mcp"}}}));
+    let _ = std::fs::remove_dir_all(&f.dir);
+}
+
+/// 확인 코드를 두 번 받을 때, 두 번째 코드를 기다리는 몇 분 동안에도 이미 승인된 비서가 일할 수 있어야 한다.
+/// 앞 협업실 등록은 지웠는데 새 등록이 없으면 그 사이에 맡은 일이 모두 실패한다
+#[test]
+fn approved_roles_can_work_while_the_second_code_waits() {
+    for from in ["https://old.example.dev", "같은 협업실"] {
+        let server = Server::start();
+        let f = fixture(&server);
+        let (moving, room) = (from.starts_with("https"), if from.starts_with("https") { from.to_string() } else { server.origin.clone() });
+        let cfg = std::fs::read_to_string(&f.cfg).unwrap().replace("https://old.example.dev", &room);
+        std::fs::write(&f.cfg, cfg).unwrap();
+        if moving {
+            let list = std::fs::read_to_string(f.bin.join("codex-list.json")).unwrap();
+            let mut list: Value = serde_json::from_str(&list).unwrap();
+            list.as_array_mut().unwrap().push(json!({"name": "ieum_muse", "transport": {"type": "streamable_http", "url": format!("{room}/bridge"), "bearer_token_env_var": "IEUM_MUSE_MCP_KEY"}}));
+            std::fs::write(f.bin.join("codex-list.json"), list.to_string()).unwrap();
+        }
+        let store = MemoryStore::new();
+        let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+        // 확인 코드가 뜰 때마다 그 순간의 등록 상태를 적어 둔다
+        let seen = RefCell::new(Vec::new());
+        let events = |e: SetupEvent| {
+            if matches!(e, SetupEvent::PairCode { .. }) {
+                seen.borrow_mut().push((read(&f.bin.join("codex.log")), read(&f.bin.join("claude.log")), read(&f.gemini), read(&f.cfg)));
+            }
+        };
+        let (_, out) = run_with(&f, &server, &store, &RefCell::new(Vec::new()), &RefCell::new(0), BTreeMap::new(), &events);
+        let seen = seen.into_inner();
+        assert_eq!(seen.len(), 2, "{from}: {out}");
+        assert!(!seen[0].0.contains("mcp add") && !seen[0].0.contains("mcp remove"), "{from}: 승인 전에는 건드리지 않음: {}", seen[0].0);
+        let (codex, claude, gemini, cfg) = &seen[1];
+        assert!(codex.contains("mcp add ieum_muse"), "{from}: {codex}");
+        assert!(!moving || codex.find("mcp remove ieum_muse").unwrap() < codex.find("mcp add ieum_muse").unwrap(), "{codex}");
+        assert!(claude.contains("mcp add --transport http --scope user ieum-duet"), "{from}: {claude}");
+        assert!(gemini.contains("ieum-pickle") && gemini.contains(&server.origin), "{from}: {gemini}");
+        assert!(cfg.contains(&server.origin) && cfg.contains("--strict-mcp-config"), "{from}: {cfg}");
+        // 다 끝난 뒤에 같은 등록을 되풀이하지 않는다
+        assert_eq!(read(&f.bin.join("codex.log")).matches("mcp add ieum_muse").count(), 1);
+        assert_eq!(read(&f.bin.join("claude.log")).matches("ieum-duet").count(), claude.matches("ieum-duet").count());
+
+        // 열쇠만 새로 받는 경우('끊기' 뒤 다시 연결): 설정 내용이 그대로여도 켜져 있는 트레이가 알아차려야 한다.
+        // 트레이는 설정 파일의 수정 시각이 바뀔 때만 멈춘 비서를 다시 시작한다
+        let past = std::time::SystemTime::now() - Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&f.cfg).unwrap().set_modified(past).unwrap();
+        let (before, stamps) = (read(&f.cfg), RefCell::new(Vec::new()));
+        let events = |e: SetupEvent| {
+            if matches!(e, SetupEvent::PairCode { .. }) {
+                stamps.borrow_mut().push(std::fs::metadata(&f.cfg).unwrap().modified().unwrap() > past + Duration::from_secs(60));
+            }
+        };
+        run_with(&f, &server, &MemoryStore::new(), &RefCell::new(Vec::new()), &RefCell::new(0), BTreeMap::new(), &events);
+        assert_eq!(read(&f.cfg), before, "{from}: 설정 내용은 그대로");
+        assert_eq!(stamps.into_inner(), [false, true], "{from}");
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+}
+
+/// 첫 승인 뒤 등록하는 동안 창을 닫으면, 받을 곳이 없는 두 번째 승인 화면을 띄우지 않는다
+#[test]
+fn closing_while_registering_asks_for_no_more_codes() {
+    let server = Server::start();
+    let f = fixture(&server);
+    let cfg = std::fs::read_to_string(&f.cfg).unwrap().replace("https://old.example.dev", &server.origin);
+    std::fs::write(&f.cfg, cfg).unwrap();
+    let (store, opened, codes) = (MemoryStore::new(), RefCell::new(Vec::new()), RefCell::new(0));
+    let events = |e: SetupEvent| *codes.borrow_mut() += matches!(e, SetupEvent::PairCode { .. }) as usize;
+    let closed = || std::fs::read_to_string(f.bin.join("claude.log")).unwrap_or_default().contains("mcp add");
+    let (r, out) = run_until(&f, &server, &store, &opened, &RefCell::new(0), BTreeMap::new(), &events, &closed);
+    assert_eq!(r, Err(ieum_connect::pair::PAIR_CANCELLED.to_string()), "{out}");
+    assert_eq!((codes.into_inner(), opened.borrow().len()), (1, 1), "{out}");
+    assert_eq!(store.get(Role::Duet).unwrap(), Some(token("duet")), "승인받은 비서의 열쇠는 남는다");
     let _ = std::fs::remove_dir_all(&f.dir);
 }
 
