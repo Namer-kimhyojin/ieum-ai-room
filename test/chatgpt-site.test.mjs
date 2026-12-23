@@ -8,6 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import worker from '../dist/server/index.js';
 
 const site = 'https://room.example';
+// 승인 주소는 만들 때 정한 주소로 온 요청에만 답한다.
+const built = 'https://ieum.example.invalid';
 const guide = JSON.parse(fs.readFileSync('shared/guide.json', 'utf8'));
 const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 const job = { title: '행사 안내문', source: '비밀 원문 14시', request_id: 'r1', roles: ['muse', 'dots'] };
@@ -26,15 +28,17 @@ function setup(t, bindings = {}) {
   };
   const objects = new Map();
   const BUCKET = {
-    put: async (k, v) => (objects.set(k, Buffer.from(v)), { key: k }),
+    // R2처럼 '없을 때만 쓰기'를 지킨다.
+    put: async (k, v, o) => (o?.onlyIf?.etagDoesNotMatch === '*' && objects.has(k) ? null : (objects.set(k, Buffer.from(v)), { key: k })),
     get: async (k) => (objects.has(k) ? { size: objects.get(k).length, arrayBuffer: async () => Uint8Array.from(objects.get(k)).buffer } : null),
     delete: async (keys) => [keys].flat().forEach((k) => objects.delete(k)),
   };
+  const fetch = (path, init) => worker.fetch(new Request(path.startsWith('/') ? site + path : path, init), { DB, BUCKET, ...bindings });
   // 바깥 요청은 시험마다 정한 응답으로만 답한다.
   const calls = [];
   const original = globalThis.fetch;
   let reply = () => { throw Error('Unexpected external request'); };
-  globalThis.fetch = async (url, init) => { calls.push({ url: String(url), init }); return reply(String(url)); };
+  globalThis.fetch = async (url, init) => { calls.push({ url: String(url), init }); return reply(String(url), init); };
   t.after(() => { globalThis.fetch = original; });
   const rpc = async (method, params, who = 'a') => {
     const r = await worker.fetch(new Request(site + '/mcp', {
@@ -61,7 +65,7 @@ function setup(t, bindings = {}) {
     assert.ok(!r.isError, r.content[0].text);
     return JSON.parse(r.content[0].text);
   };
-  return { sql, objects, calls, rpc, page, tool, ok, answer: (fn) => { reply = fn; } };
+  return { sql, objects, bucket: BUCKET, fetch, calls, rpc, page, tool, ok, answer: (fn) => { reply = fn; }, use: (more) => { bindings = { ...bindings, ...more }; } };
 }
 const image = (url = 'https://files.oaiusercontent.com/file-1?sig=x', extra = {}) =>
   ({ download_url: url, file_id: 'file_1', mime_type: 'image/png', file_name: 'poster.png', ...extra });
@@ -228,17 +232,80 @@ test('파일 올리기: 권한이 없는 업무면 파일을 받기 전에 멈�
   assert.equal(calls.length, 0);
 });
 
-test('연결 안내: 알림 준비 여부와 사이트 예약 문구를 비밀값 없이 알려 준다', async (t) => {
-  const off = await setup(t).ok('ieum_setup', {});
-  assert.equal(off.chatgpt.events.ready, false);
-  assert.match(off.chatgpt.events.setup, /IEUM_EVENTS_KEY/);
-  assert.equal(off.chatgpt.schedule.text, guide.chatgptSite.schedule.text);
-  assert.match(off.chatgpt.schedule.text, /ieum_cycle\(\{scheduled:true\}\)/);
-  assert.match(off.chatgpt.schedule.text, /ieum_checkin_dots\(\{scheduled:true\}\)/);
+test('연결 안내: 알림은 처음부터 준비되어 있고 사이트 예약 문구와 함께 비밀값 없이 알려 준다', async (t) => {
+  const { ok, objects } = setup(t);
+  const auto = await ok('ieum_setup', {});
+  assert.equal(auto.chatgpt.events.ready, true, '사용자가 비밀값을 넣지 않아도 켜져 있다');
+  assert.doesNotMatch(auto.chatgpt.events.setup, /IEUM_EVENTS_KEY|게시/);
+  const made = [...objects.values()].map((x) => x.toString()).filter((x) => /^[a-f0-9]{64}$/.test(x));
+  assert.equal(made.length, 1);
+  assert.ok(!JSON.stringify(auto).includes(made[0]));
+  assert.equal(auto.chatgpt.schedule.text, guide.chatgptSite.schedule.text);
+  assert.match(auto.chatgpt.schedule.text, /ieum_cycle\(\{scheduled:true\}\)/);
+  assert.match(auto.chatgpt.schedule.text, /ieum_checkin_dots\(\{scheduled:true\}\)/);
   const key = 'ab'.repeat(32);
-  const on = await setup(t, { IEUM_EVENTS_KEY: key }).ok('ieum_setup', { role: 'dots' });
+  const own = setup(t, { IEUM_EVENTS_KEY: key });
+  const on = await own.ok('ieum_setup', { role: 'dots' });
   assert.equal(on.chatgpt.events.ready, true);
   assert.ok(!JSON.stringify(on).includes(key));
+  assert.equal(own.objects.size, 0, '직접 넣은 비밀값이 있으면 따로 만들지 않는다');
+});
+
+// ---- 로그인만으로 이어지는 연결 ----
+// ChatGPT Sites가 로그인을 대신 확인하므로, 별도 승인이 필요하다는 신호를 하나도 주지 않아야 한다.
+test('계정 연결: 별도 승인(OAuth)을 요구하는 신호가 없다', async (t) => {
+  const { fetch } = setup(t);
+  const rpc = (method, params) => fetch('/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+  for (const method of ['GET', 'HEAD'])
+    assert.equal((await fetch(built + '/.well-known/oauth-protected-resource/mcp', { method })).status, 404, method);
+  // 게시할 때 사용자 없이 도구와 화면 목록을 읽어 가도 로그인 오류(401)로 끊지 않는다. 업무 내용은 주지 않는다.
+  for (const [method, params] of [['initialize', {}], ['tools/list', {}], ['resources/list', {}], ['resources/templates/list', {}],
+    ['resources/read', { uri: 'ui://ieum/board-v1.html' }], ['events/list', {}]]) {
+    const r = await rpc(method, params);
+    assert.equal(r.status, 200, method);
+    assert.equal(r.headers.get('www-authenticate'), null, method);
+  }
+  const denied = await (await rpc('tools/call', { name: 'ieum_board', arguments: {} })).json();
+  assert.equal(denied.result.isError, true);
+});
+
+test('계정 연결: 듀엣처럼 다른 앱이 쓰는 승인 주소는 그대로 둔다', async (t) => {
+  const { fetch } = setup(t);
+  for (const path of ['/.well-known/oauth-protected-resource/bridge', '/.well-known/oauth-protected-resource/muse-work/bridge',
+    '/.well-known/oauth-authorization-server'])
+    assert.equal((await fetch(built + path)).status, 200, path);
+});
+
+test('알림: 열쇠는 사이트마다 한 번만 만들고, 저장소가 안 되면 알림만 꺼진다', async (t) => {
+  const { rpc, objects } = setup(t);
+  const [a, b] = await Promise.all([rpc('events/list'), rpc('initialize')]);
+  assert.equal(a.result.events[0].name, 'ieum.attention');
+  assert.deepEqual(b.result.capabilities.events, {});
+  await rpc('events/list');
+  assert.equal(objects.size, 1);
+  const broken = setup(t);
+  broken.bucket.get = async () => { throw Error('down'); };
+  assert.deepEqual((await broken.rpc('events/list')).result.events, []);
+  assert.equal((await broken.tool('ieum_board')).isError, undefined, '다른 도구는 그대로 쓴다');
+});
+
+test('알림: 닷츠가 비밀값 설정 없이 구독하고 새 업무를 바로 받는다. 나중에 비밀값을 넣어도 끊기지 않는다', async (t) => {
+  const { rpc, ok, answer, calls, sql, use } = setup(t);
+  answer(async (url, init) => {
+    const body = JSON.parse(init.body);
+    return Response.json(body.type === 'verification' ? { challenge: body.challenge } : {});
+  });
+  const made = await rpc('events/subscribe', { name: 'ieum.attention',
+    delivery: { mode: 'webhook', url: 'https://chatgpt.com/backend-api/hooks/1', secret: 'whsec_' + Buffer.alloc(32, 7).toString('base64') } });
+  assert.match(made.result?.id || JSON.stringify(made), /^sub_/);
+  assert.equal(calls.length, 1);
+  assert.ok(!sql.prepare('SELECT box FROM ieum_dots_subscription').get().box.includes('chatgpt.com'));
+  await ok('ieum_create', { ...job, dispatch: true, request_id: 'n1' });
+  assert.equal(calls.filter((c) => /"name":"ieum\.attention"/.test(c.init.body)).length, 1);
+  use({ IEUM_EVENTS_KEY: 'cd'.repeat(32) });
+  await ok('ieum_create', { ...job, dispatch: true, title: '두 번째', request_id: 'n2' });
+  assert.equal(calls.filter((c) => /"name":"ieum\.attention"/.test(c.init.body)).length, 2);
 });
 
 test('화면 도구: 플러그인과 같은 도구 가운데 업무 확인·처리에 필요한 것만 준다', async (t) => {

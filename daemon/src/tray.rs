@@ -935,6 +935,7 @@ fn parse_args() -> (PathBuf, bool) {
 
 /// 트레이 진입점. 종료 코드를 돌려준다.
 pub fn main() -> i32 {
+    crate::command::forget_ps_modules();
     let (config_path, custom_config) = parse_args();
     gwin::set_dpi_aware();
     let args: Vec<String> = std::env::args().skip(1).collect();

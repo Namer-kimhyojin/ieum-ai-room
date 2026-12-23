@@ -76,6 +76,9 @@ pub struct PollResponse {
     /// poll_after_seconds가 사용자가 협업실에서 정한 값인가 (PC 설정보다 우선)
     #[serde(default)]
     pub interval_set: Option<bool>,
+    /// 협업실 전체가 일시정지 중인가 (resting과 함께 온다)
+    #[serde(default)]
+    pub paused: Option<bool>,
 }
 
 impl PollResponse {

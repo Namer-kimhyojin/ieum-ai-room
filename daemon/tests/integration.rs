@@ -196,6 +196,10 @@ fn fake_command(out: &Path) -> Vec<String> {
 }
 
 fn worker(role: Role, origin: &str, dir: &Path, out: &Path) -> RoleWorker {
+    worker_with(role, origin, dir, fake_command(out))
+}
+
+fn worker_with(role: Role, origin: &str, dir: &Path, command: Vec<String>) -> RoleWorker {
     let env = WorkerEnv {
         origin: origin.to_string(),
         logger: Arc::new(Logger::new(dir.join("test.log"), 5 * 1024 * 1024, false)),
@@ -207,7 +211,7 @@ fn worker(role: Role, origin: &str, dir: &Path, out: &Path) -> RoleWorker {
     let rc = RoleConfig {
         enabled: true,
         interval_seconds: None,
-        command: fake_command(out),
+        command,
         timeout_seconds: 120,
         stdin_prompt: false,
         workdir: None,
@@ -239,6 +243,49 @@ fn resting_role_never_runs_and_room_interval_wins() {
     server.set(200, &IDLE.replace("3600", "60").replace("\"ready\"", "\"runner\":\"pc\",\"interval_set\":true,\"ready\""));
     let s = w.step();
     assert!(matches!(s, Step::Idle(d) if d.as_secs() == 60), "{s:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 설정한 뒤 사용자가 Codex에서 다른 비서 연결을 지워도 닷츠는 실행된다
+/// (등록되지 않은 이름을 끄라고 하면 Codex가 "invalid transport"로 시작하지 못함)
+#[cfg(windows)]
+#[test]
+fn codex_run_drops_switches_for_removed_servers() {
+    let server = MockServer::start();
+    let dir = temp_dir("codexlist");
+    let out = dir.join("args.txt");
+    std::fs::write(dir.join("list.json"), r#"[{"name":"ieum_dots"},{"name":"ieum_duet"}]"#).unwrap();
+    std::fs::write(dir.join("codex.cmd"), "@echo off\r\nif \"%~1\"==\"mcp\" (type \"%~dp0list.json\" & exit /b 0)\r\necho %*>>\"%~dp0args.txt\"\r\n").unwrap();
+    let command = [dir.join("codex.cmd").to_str().unwrap(), "exec", "-c", "mcp_servers.ieum_gemini.enabled=false", "-c", "mcp_servers.ieum_duet.enabled=false", "{prompt}"].map(String::from).to_vec();
+    let mut w = worker_with(Role::Dots, &server.origin, &dir, command);
+    server.set(200, BUSY);
+    assert!(matches!(w.step(), Step::Ran { .. }));
+    let args = String::from_utf8_lossy(&std::fs::read(&out).unwrap()).into_owned();
+    assert!(args.contains("mcp_servers.ieum_duet.enabled=false") && !args.contains("ieum_gemini"), "{args}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 협업실 일시정지: 실행하지 않고, 정해 둔 실행 방식·간격을 지우지 않는다.
+/// (지우면 상태 보고 때마다 '바뀜'으로 보여 1분마다 다시 확인하게 된다)
+#[test]
+fn paused_room_keeps_the_chosen_runner_and_interval() {
+    let server = MockServer::start();
+    let dir = temp_dir("pause");
+    let out = dir.join("runs.txt");
+    let mut w = worker(Role::Dots, &server.origin, &dir, &out);
+    server.set(200, &IDLE.replace("3600", "600").replace("\"ready\"", "\"runner\":\"pc\",\"interval_set\":true,\"ready\""));
+    w.step();
+    let state = || -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(dir.join("state.json")).unwrap()).unwrap() };
+    server.set(200, &BUSY.replace("3600", "300").replace("\"ready\"", "\"resting\":true,\"paused\":true,\"since\":1,\"until\":null,\"ready\""));
+    let s = w.step();
+    assert!(matches!(s, Step::Idle(d) if d.as_secs() == 300), "{s:?}");
+    assert!(runs(&out).is_empty());
+    let st = state();
+    let dots = &st["roles"]["dots"];
+    assert_eq!((&dots["runner"], &dots["room_interval"], &dots["room_paused"]), (&"pc".into(), &600.into(), &true.into()), "{dots}");
+    server.set(200, IDLE);
+    w.step();
+    assert!(state()["roles"]["dots"].get("room_paused").is_none(), "다시 시작하면 표시도 사라짐");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

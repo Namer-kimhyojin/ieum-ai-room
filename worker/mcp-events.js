@@ -30,13 +30,70 @@ const dotsEventObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const dotsEventActive = `(s.expires IS NULL OR s.expires>?) AND
   (s.binding='account' OR EXISTS(SELECT 1 FROM ieum_link l
    WHERE l.owner=s.owner AND l.role='dots' AND l.mcp_hash=s.binding))`;
+const dotsEventSecret = (key) => typeof key === 'string' && /^[a-f0-9]{64}$/i.test(key);
+const dotsEventRoot = (env) => [env.IEUM_EVENTS_KEY ?? env.GOOGLE_DRIVE_TOKEN_KEY, env.siteEventsKey].find(dotsEventSecret);
 function dotsEventsReady(env) {
-  const key = env.IEUM_EVENTS_KEY ?? env.GOOGLE_DRIVE_TOKEN_KEY;
-  return typeof key === 'string' && /^[a-f0-9]{64}$/i.test(key);
+  return !!dotsEventRoot(env);
+}
+const dotsEventList = (env) => ({ result: { events: dotsEventsReady(env) ? [dotsEventSpec] : [] } });
+// ChatGPT Sites gives an installer no way to register a secret, so the room makes its own.
+// It lives in the file storage, apart from the sealed subscriptions in D1. No route reads this object.
+const siteEventsObject = 'system/events-key';
+const siteEventsMemo = new WeakMap();
+async function siteEventsKey(env, path) {
+  const store = env.BUCKET;
+  if (!store) return;
+  if (dotsEventsReady(env)) {
+    // The owner's own secret comes first. Look for an earlier key only if a sealed box needs it.
+    env.siteEventsOlder = () => siteEventsLoad(env, store, false);
+    return;
+  }
+  if (path === '/mcp' || path === '/bridge' || /^\/(?:role-)?api\//.test(path)) env.siteEventsKey = await siteEventsLoad(env, store, true);
+}
+async function siteEventsLoad(env, store, create) {
+  // Only the finished value is shared. A Worker must not wait on another request's storage call.
+  if (siteEventsMemo.has(store)) return siteEventsMemo.get(store);
+  const read = async () => {
+    const saved = await store.get(siteEventsObject);
+    const key = saved && new TextDecoder().decode(await saved.arrayBuffer());
+    return dotsEventSecret(key) ? key : null;
+  };
+  try {
+    let key = await read();
+    if (!key && create) {
+      const fresh = new TextEncoder().encode(
+        Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''));
+      // Create once: a simultaneous first request elsewhere keeps the earlier key.
+      await store.put(siteEventsObject, fresh, { onlyIf: { etagDoesNotMatch: '*' } }).catch(() => null);
+      key = await read();
+      if (!key) {
+        // Storage without conditional writes.
+        await store.put(siteEventsObject, fresh);
+        key = await read();
+      }
+    }
+    if (key) siteEventsMemo.set(store, key);
+    return key;
+  } catch {
+    // Only the notifications wait for the next request.
+    console.warn('Event key unavailable');
+    return null;
+  }
 }
 async function dotsEventBox(env, identity, value, open = false) {
+  const input = dotsEventRoot(env);
+  if (!open || !env.siteEventsOlder) return dotsEventSeal(input, identity, value, open);
+  try {
+    return await dotsEventSeal(input, identity, value, true);
+  } catch (e) {
+    // Sealed before the owner added a secret to this site.
+    const older = await env.siteEventsOlder();
+    if (!older) throw e;
+    return dotsEventSeal(older, identity, value, true);
+  }
+}
+async function dotsEventSeal(input, identity, value, open) {
   // Use a domain-separated key even if the deployment already has a storage key.
-  const input = env.IEUM_EVENTS_KEY ?? env.GOOGLE_DRIVE_TOKEN_KEY;
   const material = await crypto.subtle.importKey(
     'raw',
     Uint8Array.from(input.match(/../g), (s) => parseInt(s, 16)),
@@ -276,7 +333,7 @@ async function dotsEventOperation(env, user, r) {
   try {
     if (!(await isBound())) return denied();
     if (r.method === 'events/list')
-      return { result: { events: dotsEventsReady(env) ? [dotsEventSpec] : [] } };
+      return dotsEventList(env);
     if (!dotsEventOperations.includes(r.method))
       return failure(-32601, 'Method not found');
     const p = r.params;

@@ -1,11 +1,11 @@
-# 내 Cloudflare에 설치하기 · 1.30.0
+# 내 Cloudflare에 설치하기 · 1.30.1
 
 사용자가 이음 협업실을 Cloudflare에 설치하거나 이어서 설치해 달라고 하면 아래 순서대로 진행한다. 설명만 요청하면 실행하지 말고 순서만 안내한다.
 
 ## 원칙
 
 - 스킬 ZIP의 `assets/source.json`은 ChatGPT Sites 전용이다. `wrangler.toml`이 없으므로 여기서는 쓰지 않는다.
-- 소스는 GitHub 저장소의 **고정 태그 `v1.30.0`**만 받는다. 다른 브랜치·최신 커밋·포크를 쓰지 않는다.
+- 소스는 GitHub 저장소의 **고정 태그 `v1.30.1`**만 받는다. 다른 브랜치·최신 커밋·포크를 쓰지 않는다.
 - 비밀값(API 토큰, 설정 코드, AUD, 암호화 키, 비밀번호)을 **대화로 받거나 출력하지 않는다**. 사용자가 직접 `wrangler secret put` 등을 실행하게 한다.
 - Cloudflare 계정에 자원을 만들기 전에 만들 목록(D1 `ieum`, D1 `ieum-files`, Worker `ieum`)을 보여 주고 한 번 확인받는다.
 - 이미 있는 자원은 다시 만들지 않고 재사용한다. 삭제·덮어쓰기는 하지 않는다.
@@ -13,17 +13,35 @@
 - Windows에서는 모든 빌드·배포 명령 앞에 `PYTHONUTF8=1`을 설정한다.
 - 문서·보고의 주소 예시는 `https://ieum.내계정.workers.dev`처럼 쓴다. 다른 사람의 주소를 예시로 쓰지 않는다.
 
+## 0. 필요한 프로그램 자동 설치
+
+`node -v`(24 이상), `git --version`, `python --version`(3.9 이상)으로 확인한다. 모두 있으면 바로 1단계로 간다.
+
+1. 빠진 것과 6단계에서 설치할 것을 모아 한 번만 묻는다. 예: “Node.js와 Git이 없어 설치하겠습니다. 끝나면 PC 연결 도구도 설치합니다. 각 프로그램의 사용 약관에 동의하고 진행할까요? PC 연결 도구가 필요 없으면 빼 드립니다.”
+2. 동의하면 **빠진 것만** 설치한다. 사용자가 사이트에서 직접 내려받게 하지 않는다. Windows 확인 창이 뜨면 ‘예’를 누르게 한다.
+
+   ```sh
+   winget install -e --id OpenJS.NodeJS.LTS --source winget --accept-source-agreements --accept-package-agreements
+   winget install -e --id Git.Git --source winget --accept-source-agreements --accept-package-agreements
+   winget install -e --id Python.Python.3.13 --source winget --accept-source-agreements --accept-package-agreements
+   ```
+
+   - 뒤에 붙은 선택 항목을 빼지 않는다. 빼면 처음 쓰는 PC에서 약관 질문에 멈춘다(`0x8a150042`).
+   - `winget`이 없으면 https://nodejs.org, https://git-scm.com, https://www.python.org 의 공식 설치 파일을 안내한다.
+   - 맥은 Homebrew가 있으면 `brew install node git python`, 없으면 위 공식 사이트를 안내한다.
+3. 설치했는데 명령을 찾지 못하면 지금 창이 새 위치를 모르는 것이다. 새 셸에서 다시 확인하고, 그래도 없으면 AI 앱을 껐다 켠 뒤 “이음 설치 이어서 해 줘”라고 말하게 한다.
+
 ## 1. 소스 받기와 준비 확인
 
 1. 새로 설치하면 빈 폴더에서 고정 태그를 받는다.
 
    ```sh
-   git clone --branch v1.30.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum
+   git clone --branch v1.30.1 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum
    cd ieum
    ```
 
-   - 이미 받은 폴더가 있으면(`wrangler.toml`과 `worker/access-auth.js`가 함께 있는 폴더) 그 폴더에서 `git describe --tags`가 `v1.30.0`인지 확인한다. 다르면 사용자에게 알리고 새 폴더에 다시 받는다.
-2. 도구 확인: `node -v`(24 이상), `python3 --version` 또는 `python --version`(3.9 이상), `git --version`.
+   - 이미 받은 폴더가 있으면(`wrangler.toml`과 `worker/access-auth.js`가 함께 있는 폴더) 그 폴더에서 `git describe --tags`가 `v1.30.1`인지 확인한다. 다르면 사용자에게 알리고 새 폴더에 다시 받는다.
+2. 0단계의 프로그램이 모두 확인됐는지 본다.
 3. `npm ci`로 의존성을 설치한다.
 4. `npx wrangler whoami`로 로그인 상태를 확인한다. 로그인이 안 되어 있으면 사용자에게 터미널에서 `npx wrangler login`을 직접 실행해 달라고 하고 기다린다.
 
@@ -74,6 +92,18 @@
 4. 다른 비서도 연결하고 싶은지 묻고, 고른 비서의 순서만 주소를 채워 안내한다. 한꺼번에 모두 보여 주지 않는다.
 5. 스킬이 필요한 앱에는 `<주소>/skills/ieum-{역할}.zip`을 받게 한다. 이 파일에는 주소가 이미 들어 있다.
 
+### PC 연결 도구 설치 (Windows · 0단계에서 동의한 경우)
+
+PC가 켜져 있는 동안 새 업무를 스스로 확인해 AI를 실행하는 도구다. PowerShell에서 실행한다.
+
+```powershell
+irm <주소>/connect.ps1 | iex
+```
+
+- 도구, Node.js, 고른 비서의 AI 프로그램까지 차례로 설치하고 설정 창을 연다. 따로 준비할 것은 없다.
+- 사용자가 할 일은 셋뿐이다: 설정 창에서 비서 고르기, AI 로그인, 협업실에서 확인 코드 승인.
+- 빼기로 했으면 건너뛴다. 나중에 **협업 운영 → 비서별 자동 실행**에서 설치할 수 있다.
+
 ### 파일 보관함 연결 (선택)
 
 이렇게 묻는다: “구글 드라이브나 원드라이브를 지금 연결할까요? 나중에 해도 됩니다.” 원하면 `<주소>/room#operations-storage`를 열게 하고 화면의 순서를 따르게 한다.
@@ -85,7 +115,7 @@
 ## 7. 결과 보고
 
 - 협업실 주소와 `/room`, `/guide`, `/room#operations`, `/room#security` 링크
-- 만든 자원: D1 `ieum`·`ieum-files` 이름과 ID, Worker 이름, 설치한 태그 `v1.30.0`
+- 만든 자원: D1 `ieum`·`ieum-files` 이름과 ID, Worker 이름, 설치한 태그 `v1.30.1`
 - 끝나지 않은 단계(패스키 등록, 브라우저 확인)와 이유
 - 연결 결과: 지금 쓰는 앱의 추가·승인 여부, 남은 비서
 - 비서 연결: 기본은 PC 없이 앱 연결로 동작
@@ -101,7 +131,7 @@
 
 ## 기존 설치 업데이트
 
-[업데이트하기](update.md)를 따른다. `scripts/update-cloudflare.mjs`가 확인, 되돌릴 지점 기록, 데이터 구조 적용, 배포, 버전 확인을 차례로 한다. 1.11.x부터 모든 버전에서 1.30.0으로 바로 올릴 수 있다.
+[업데이트하기](update.md)를 따른다. `scripts/update-cloudflare.mjs`가 확인, 되돌릴 지점 기록, 데이터 구조 적용, 배포, 버전 확인을 차례로 한다. 1.11.x부터 모든 버전에서 1.30.1로 바로 올릴 수 있다.
 
 - 파일 데이터베이스 `ieum-files`가 없던 아주 예전 설치는 먼저 2단계 3번대로 만든다.
 - 사용자에게 알린다: 1.12 이전에서 오면 다음 로그인부터 14일·90일 규칙이 적용되고, 중요한 작업은 지문을 다시 확인한다.

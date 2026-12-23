@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +15,7 @@ const sums = existsSync(downloads + '/ieum-connect.sha256')
   ? read(downloads + '/ieum-connect.sha256').trim().split('\n').map((line) => line.split('  '))
   : null;
 // The installer script builder alone, without the rest of the Worker.
-const connectScript = new Function(read('worker/rest-poll.js') + '\n;return connectScript;')();
+const connectScript = new Function('NODE_INSTALL', read('worker/rest-poll.js') + '\n;return connectScript;')(read('shared/node-install.ps1'));
 const secret = /(?:ieum_|irp_|iga_|ia_)[a-f0-9]{20,}|Authorization|Bearer/i;
 
 test('connect.ps1 · 로그인 없이 받으며, 이 협업실 주소와 실행 파일 해시만 담는다', async (t) => {
@@ -107,6 +107,32 @@ test('connect.ps1 · 실행 파일이 없거나 해시·주소가 이상하면 �
   }
 });
 
+test('connect.ps1 · PowerShell 7에서 이어 켜져도 Windows PowerShell이 Get-FileHash를 찾는다', { skip: process.platform !== 'win32' }, () => {
+  const sha = 'a'.repeat(64), files = { 'ieum-connect.exe': sha };
+  const scripts = [connectScript('https://ieum.example.workers.dev', files, true), connectScript('https://ieum.example.workers.dev', files, false, { role: 'muse', cli: 'muse' }, '0.11.1')];
+  const dir = mkdtempSync(join(tmpdir(), 'ieum-ps7-'));
+  try {
+    // PowerShell 7.5의 부품 목록과 같은 모양: 5.1이 읽으면 irm·iex는 되지만 Get-FileHash만 사라진다
+    const seven = join(dir, 'PowerShell', '7', 'Modules'), mod = join(seven, 'Microsoft.PowerShell.Utility');
+    mkdirSync(mod, { recursive: true });
+    writeFileSync(join(mod, 'Microsoft.PowerShell.Utility.psd1'), "@{ GUID='1DA87E53-152B-403E-98DC-74D7B4D63D59'; ModuleVersion='7.0.0.0'; CompatiblePSEditions=@('Core'); PowerShellVersion='3.0'; CmdletsToExport=@('Invoke-Expression','Invoke-RestMethod','Get-FileHash'); FunctionsToExport=@(); NestedModules=@('Microsoft.PowerShell.Commands.Utility.dll') }");
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== 'psmodulepath'));
+    env.PSModulePath = seven + ';' + join(process.env.SystemRoot, 'System32\\WindowsPowerShell\\v1.0\\Modules');
+    const run = (line) => {
+      const body = ('& {\n' + line + '\n(Get-FileHash $env:SystemRoot\\win.ini).Algorithm\npowershell -NoProfile -Command "(Get-FileHash $env:SystemRoot\\win.ini).Algorithm"\n}').replaceAll("'", "''");
+      return spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "'" + body + "' | iex"], { env, encoding: 'utf8', timeout: 60000, windowsHide: true }).stdout.trim();
+    };
+    assert.equal(run(''), '', '대비가 없으면 실패하는 환경인지 확인');
+    for (const body of scripts) {
+      const line = body.split('\r\n').find((l) => l.includes('PSModulePath')) || '';
+      assert.equal(run(line).replace(/\s+/g, ' '), 'SHA256 SHA256');
+      assert.ok(body.indexOf(line) < body.search(/Get-FileHash|powershell -NoProfile/));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('connect.ps1 · 둥근 따옴표가 없어 PowerShell 작은따옴표 문자열이 끊기지 않는다', () => {
   // PowerShell은 ‘ ’ ‚ ‛ 를 작은따옴표로, “ ” „ 를 큰따옴표로 취급한다.
   const sha = 'a'.repeat(64);
@@ -133,6 +159,12 @@ test('비서별 배치 파일 · 없는 CLI는 공식 방법으로 설치하고 
     assert.ok(body.indexOf(install) < body.indexOf('& $tool.Source ' + login) && body.indexOf('② 로그인') < body.indexOf("--cli '" + role + '=' + cli), cli);
     assert.doesNotMatch(body, /undefined|[\u2018\u2019\u201a\u201b\u201c\u201d\u201e]/, cli);
     assert.equal(/\(유료\)/.test(body), cli === 'grok' || cli === 'muse', cli);
+    // Node.js: 공식 압축본을 먼저, winget은 약관 질문에 멈추지 않게(0x8a150042) 답을 붙여서만
+    const npm = body.includes('install -g');
+    assert.equal(body.includes("Install-IeumNode 'https://nodejs.org/dist'"), npm, cli);
+    for (const line of body.split(/\r?\n/).filter((l) => l.includes('winget install')))
+      assert.match(line, /--source winget --accept-source-agreements --accept-package-agreements/);
+    assert.equal(body.includes('winget install'), npm, cli);
     if (process.platform !== 'win32') continue;
     // PowerShell 5.1로 문법만 확인 (실행하지 않음)
     const r = spawnSync('powershell', ['-NoProfile', '-Command',
@@ -149,6 +181,8 @@ test('정적 내려받기 · setup 마법사가 없는 실행 파일은 배포�
   const exe = join(downloads, 'ieum-connect.exe');
   if (!existsSync(exe) || process.platform !== 'win32') return;
   // 배포본은 `setup --origin`을 받아야 한다(connect.ps1이 그대로 실행). 임시 프로필로 도움말만 확인.
+  // 새 PC에 없는 Visual C++ 부품을 찾으면 켜지지 않는다.
+  assert.doesNotMatch(readFileSync(exe, 'latin1'), /vcruntime140/i);
   const home = mkdtempSync(join(tmpdir(), 'ieum-connect-test-'));
   try {
     const r = spawnSync(exe, ['setup', '--help'], { encoding: 'utf8', timeout: 20000, windowsHide: true,

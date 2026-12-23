@@ -32,10 +32,13 @@ const oauthReachTexts = {
   blocked: '사이트 로그인 화면이 외부 OAuth 요청을 막고 있습니다 · 공개 범위 확인 필요',
   redirect: 'OAuth 주소가 다른 화면으로 이동합니다 · 공개 범위 확인 필요',
 };
+// 비공개 ChatGPT Sites는 로그인한 사람만 들어오므로 막히는 것이 정상이다. 공개로 바꾸게 하지 않고 PC 연결 도구를 권한다.
+const oauthReachSites = '비공개 사이트라 앱에서 바로 연결할 수 없습니다 · PC 연결 도구 필요';
 const oauthReach = { key: '', at: 0, busy: false, roles: {} };
 function oauthReachWarning(k) {
   const key = (typeof role === 'string' ? role : '') + '/' + (state?.compose_workspace || '');
-  return oauthReach.key === key ? oauthReachTexts[oauthReach.roles[k]] || '' : '';
+  const text = oauthReach.key === key ? oauthReachTexts[oauthReach.roles[k]] || '' : '';
+  return text && typeof personalSite !== 'undefined' && personalSite ? oauthReachSites : text;
 }
 async function checkOAuthReach(request = fetch) {
   if (typeof isOwner !== 'function' || !isOwner() || DEMO || oauthReach.busy) return;

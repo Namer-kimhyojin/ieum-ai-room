@@ -266,14 +266,20 @@ impl RoleWorker {
         self.env.state.clear_notice_for(role);
         self.last_server_interval = resp.poll_after_seconds;
         let resting = resp.resting == Some(true);
+        let paused = resp.paused == Some(true);
         self.room_interval = resp.interval_set == Some(true);
         self.env.state.update(role, |s| {
-            s.runner = resp.runner.clone();
-            s.room_interval = resp.poll_after_seconds.filter(|_| resp.interval_set == Some(true));
+            s.room_paused = paused;
+            // 일시정지 답에 실행 방식·간격이 없으면(1.30.0까지) 아는 값을 지우지 않는다.
+            // 지우면 상태 보고가 '바뀜'으로 알고 1분마다 다시 확인시킨다
+            if !paused || resp.interval_set.is_some() {
+                s.runner = resp.runner.clone();
+                s.room_interval = resp.poll_after_seconds.filter(|_| resp.interval_set == Some(true));
+            }
         });
         if resting {
             // 앱이나 서버가 이 비서를 맡음: 실행하지 않고, 바뀌었는지 보려고 확인만 이어간다
-            self.log("쉼 · 협업실에서 다른 실행 방식을 골랐습니다");
+            self.log(if paused { "쉼 · 협업실이 일시정지 중입니다" } else { "쉼 · 협업실에서 다른 실행 방식을 골랐습니다" });
             self.clear_hold();
             self.env.state.update(role, |s| s.last_error = None);
             self.env.state.record_poll(role, "쉼");
@@ -405,7 +411,8 @@ impl RoleWorker {
             action,
         };
         // codex 하위 셸이 IEUM_* 환경 변수(역할 MCP 키)를 보지 못하게 (실행 때만, 설정은 그대로)
-        let command = clis::apply_codex_relay_env(&apply_codex_env_guard(&eng.command), self.role, &self.env.origin);
+        let command = engine::fit_codex(eng.command.clone(), self.role, &self.env.origin)?;
+        let command = clis::apply_codex_relay_env(&apply_codex_env_guard(&command), self.role, &self.env.origin);
         let (prog, args) = build_argv(&command, &vars)?;
         let program = resolve_program(&prog)?;
         let cwd = self

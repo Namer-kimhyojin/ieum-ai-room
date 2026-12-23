@@ -349,7 +349,8 @@ test('실행 기록 보관 · 기기당 최근 200건, 30일 지난 기록은 cr
   const key = await f.issue('dots');
   const device = hex(16);
   const insert = f.sql.prepare('INSERT INTO ieum_connect_run(owner,device,role,at,outcome,seconds) VALUES(?,?,?,?,?,?)');
-  for (let i = 0; i < 210; i++) insert.run(owner, device, 'dots', now() - 1000 - i, 'ok', 1);
+  const base = now() - 1000; // 넣는 중에 초가 바뀌어도 같은 시각이 겹치지 않게 한 번만 읽는다
+  for (let i = 0; i < 210; i++) insert.run(owner, device, 'dots', base - i, 'ok', 1);
   await f.reportOk(key, pc(device, { runs: [{ role: 'dots', at: new Date().toISOString(), outcome: 'timeout', seconds: 900 }] }));
   assert.equal(f.count('ieum_connect_run'), 200);
   assert.equal(f.count('ieum_connect_run', "outcome='timeout'"), 1, '새 기록은 남는다');

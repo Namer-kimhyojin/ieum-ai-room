@@ -1939,7 +1939,7 @@ function operationConnection(k) {
   const others = pick('alt', 'aid'), unused = Object.keys(rows).filter((row) => rows[row] && !lead.includes(row) && !others.includes(row));
   const group = (title, list) => list.length ? `<div class="connect-group"><h4>${title}</h4>${list.map((row) => rows[row]).join('')}</div>` : '';
   const account = '';
-  const reach = typeof oauthReachWarning === 'function' ? oauthReachWarning(k) : '';
+  const reach = automationCenter.reachWarning?.(k) || '';
   const more = `<p class="connect-one">아래 방식 중 하나만 연결하면 됩니다.${inUse.length ? ' 지금은 이미 연결돼 있습니다.' : ' ‘필요’ 표시부터 하세요.'}</p>` +
     lead.map((row) => rows[row]).join('') +
     `<details data-panel="extra-${k}" ${expandedPanels.has('extra-' + k) || pair ? 'open' : ''}><summary>다른 연결 방식 (고급) · 대신 가능 ${others.length} · 필요 없음 ${unused.length}</summary>` +

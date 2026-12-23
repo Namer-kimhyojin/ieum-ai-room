@@ -28,6 +28,7 @@ pub fn role_state(st: &RoleState, paused: bool, busy: bool) -> (&'static str, St
         Some(p) if st.stopped.is_some() => ("error", p),
         _ if paused => ("paused", "일시 중지".into()),
         _ if busy => ("busy", "작업 처리 중".into()),
+        _ if st.room_paused => ("rest", "협업실이 일시정지 중이라 쉽니다".into()),
         _ if other_runner(st).is_some() => {
             ("rest", format!("협업실에서 {} 정해 이 PC는 쉽니다", other_runner(st).unwrap_or_default()))
         }
@@ -62,6 +63,8 @@ mod tests {
         assert_eq!(role_state(&RoleState::default(), false, true).0, "busy");
         let rest = RoleState { runner: Some("server".into()), last_error: Some("HTTP 503".into()), ..Default::default() };
         assert_eq!(role_state(&rest, false, false).0, "rest");
+        let room = RoleState { room_paused: true, ..Default::default() };
+        assert_eq!(role_state(&room, false, false), ("rest", "협업실이 일시정지 중이라 쉽니다".to_string()));
         assert!(role_state(&rest, false, false).1.contains("서버 자동 실행"));
         let pc = RoleState { runner: Some("pc".into()), hold: Some("사용 한도".into()), last_error: Some("사용 한도".into()), ..Default::default() };
         assert_eq!(role_state(&pc, false, false).0, "hold");

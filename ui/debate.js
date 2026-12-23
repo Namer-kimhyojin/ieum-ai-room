@@ -146,7 +146,6 @@ const discussion = (() => {
       mode: sample ? 'pros' : 'auto',
       rounds: 'auto',
       speak: 'auto',
-      order: 'auto',
       pick: true,
       moderated: true,
       directive: '',
@@ -178,7 +177,7 @@ const discussion = (() => {
       <fieldset><legend>발언 방식</legend>
         <div class="dt-group">${[['auto', '피클이 정함'], ['turn', '차례대로'], ['together', '같은 라운드 동시 발언']]
           .map(([v, t]) => `<label class="${v === 'auto' ? 'dt-auto-pick' : ''}"><input type="radio" name="dt-speak" value="${v}" data-draft="speak" ${f.speak === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
-        <p class="dt-tip">동시 발언은 순서를 기다리지 않고 각자 한 번씩 발언한 뒤 다음 단계로 넘어갑니다. 지정 질문에는 지목된 비서가 먼저 답합니다.</p></fieldset>
+        <p class="dt-tip">차례대로는 참여자 목록 순서로 한 명씩 발언합니다. 동시 발언은 순서를 기다리지 않고 각자 한 번씩 발언한 뒤 다음 단계로 넘어갑니다. 지정 질문에는 지목된 비서가 먼저 답합니다.</p></fieldset>
       <fieldset><legend>라운드</legend>
         <div class="dt-group">${[['auto', '피클이 정함'], ...[1, 2, 3, 4, 5].map((n) => [String(n), n + '회'])].map(([v, t]) => `<label class="${v === 'auto' ? 'dt-auto-pick' : ''}"><input type="radio" name="dt-rounds" value="${v}" data-draft="rounds" ${String(f.rounds) === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
         <p class="dt-tip" id="dt-round-hint">${roundHint(f)}</p></fieldset>
@@ -203,8 +202,6 @@ const discussion = (() => {
         })
         .join('')}</div>
       <label class="dt-consent dt-pick"><input type="checkbox" id="dt-pick" data-draft="pick" ${f.pick ? 'checked' : ''}><span><b>피클이 후보 중에서 참여자 고르기</b><small>끄면 고른 후보가 모두 참여합니다. 역할을 직접 적은 비서는 항상 참여합니다.</small></span></label>
-      <fieldset><legend>발언 순서</legend>
-        <div class="dt-group">${[['auto', '피클이 정함'], ['fixed', '듀엣 → 뮤즈 → 닷츠']].map(([v, t]) => `<label class="${v === 'auto' ? 'dt-auto-pick' : ''}"><input type="radio" name="dt-order" value="${v}" data-draft="order" ${f.order === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
       <fieldset><legend>답변 패스 허용 <small>선택</small></legend>
         <div class="dt-group">${workers.map((k) => `<label><input type="checkbox" data-draft="passok-${k}" ${f['passok-' + k] ? 'checked' : ''}><span>${who(k)}</span></label>`).join('')}</div>
         <p class="dt-tip">허용한 비서는 역할 밖이거나 보탤 내용이 없을 때 이유를 남기고 그 라운드 차례를 넘깁니다. 관리자는 허용과 상관없이 토론 중 언제든 현재 차례를 넘길 수 있습니다.</p></fieldset>
@@ -218,8 +215,8 @@ const discussion = (() => {
   }
   // 피클이 정하는 항목과 사용자가 정한 항목을 한 줄로.
   function delegateNote(d) {
-    const label = { participants: '참여자', mode: '토론 방식', order: '발언 순서', parallel: '발언 방식', rounds: '라운드 수' };
-    const left = (d.delegated || ['mode']).map((k) => label[k]);
+    const label = { participants: '참여자', mode: '토론 방식', parallel: '발언 방식', rounds: '라운드 수' };
+    const left = (d.delegated || ['mode']).map((k) => label[k]).filter(Boolean);
     const free = d.participants.slice(1).filter((r) => !(d.role_locks || []).includes(r));
     if (free.length) left.push('역할(' + free.map(who).join('·') + ')');
     const locked = (d.role_locks || []).filter((r) => r !== 'pickle');
@@ -302,7 +299,6 @@ const discussion = (() => {
           : `<label class="dt-field">${who(k)} 역할<input type="text" data-draft="assign-${k}" maxlength="200" value="${h(f['assign-' + k] ?? d.roles[k])}"></label>`).join('')}
         ${(d.delegated || []).includes('participants') ? `<fieldset class="dt-field"><legend>참여자 <small>후보 중에서 고르기</small></legend>${d.participants.slice(1).map((k) => `<label class="dt-consent"><input type="checkbox" data-draft="assign-in-${k}" ${(f['assign-in-' + k] ?? true) ? 'checked' : ''} ${(d.role_locks || []).includes(k) ? 'disabled' : ''}>${who(k)}</label>`).join('')}</fieldset>` : ''}
         ${(d.delegated || ['mode']).includes('mode') ? `<label class="dt-field">토론 방식<select data-draft="assign-mode">${Object.entries(debateRules.modes).map(([key, t]) => `<option value="${h(key)}" ${(f['assign-mode'] ?? d.mode) === key ? 'selected' : ''}>${h(t)}</option>`).join('')}</select></label>` : ''}
-        ${(d.delegated || []).includes('order') ? `<label class="dt-field">발언 순서 <small>피클 다음 순서대로 비서 이름을 쉼표로</small><input type="text" data-draft="assign-order" value="${h(f['assign-order'] ?? d.participants.slice(1).map(who).join(', '))}"></label>` : ''}
         ${(d.delegated || []).includes('parallel') ? `<label class="dt-field">발언 방식<select data-draft="assign-parallel"><option value="no" ${(f['assign-parallel'] ?? (d.parallel ? 'yes' : 'no')) === 'no' ? 'selected' : ''}>차례대로</option><option value="yes" ${(f['assign-parallel'] ?? (d.parallel ? 'yes' : 'no')) === 'yes' ? 'selected' : ''}>같은 라운드 동시 발언</option></select></label>` : ''}
         ${(d.delegated || []).includes('rounds') ? `<label class="dt-field">라운드 수<select data-draft="assign-rounds">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${Number(f['assign-rounds'] ?? d.rounds) === n ? 'selected' : ''}>${n}회</option>`).join('')}</select></label>` : ''}
       </fieldset>` : ''}
@@ -806,7 +802,6 @@ const discussion = (() => {
       // 기본은 피클이 정함. 사용자가 고른 항목과 직접 적은 역할은 그대로 따른다(피클 진행이 꺼져 있으면 기본값).
       const items = f.moderated ? [
         f.mode === 'auto' && 'mode',
-        f.order === 'auto' && participants.length > 2 && 'order',
         f.speak === 'auto' && 'parallel',
         f.rounds === 'auto' && 'rounds',
         f.pick && participants.length > 2 && 'participants',
@@ -830,12 +825,6 @@ const discussion = (() => {
           ? { participants: d.participants.filter((k) => k === 'pickle' || f['assign-in-' + k] !== false) } : {}),
         ...(Object.keys(assigned).length ? { roles: assigned } : {}),
         ...(opening && f['assign-mode'] && f['assign-mode'] !== d.mode ? { mode: f['assign-mode'] } : {}),
-        ...(opening && (d.delegated || []).includes('order') && f['assign-order'] ? { order: (() => {
-          const byName = Object.fromEntries(d.participants.slice(1).map((k) => [who(k).replace(/<[^>]*>/g, '').trim(), k]));
-          const list = f['assign-order'].split(/[,→>\s]+/).filter(Boolean).map((t) => byName[t] || t);
-          if (list.join() === d.participants.slice(1).join()) return undefined;
-          return list;
-        })() } : {}),
         ...(opening && (d.delegated || []).includes('parallel') && f['assign-parallel'] && (f['assign-parallel'] === 'yes') !== !!d.parallel ? { parallel: f['assign-parallel'] === 'yes' } : {}),
         ...(opening && (d.delegated || []).includes('rounds') && f['assign-rounds'] && Number(f['assign-rounds']) !== d.rounds ? { rounds: Number(f['assign-rounds']) } : {}),
         text: requireValue('text', '내용을 입력하세요.'),

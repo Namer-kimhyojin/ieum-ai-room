@@ -37,6 +37,9 @@ pub struct RoleState {
     /// 협업실에 저장된 PC 조회 간격(초). 정하지 않았으면 None
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room_interval: Option<u64>,
+    /// 협업실이 일시정지 중이라 쉬는가
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub room_paused: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

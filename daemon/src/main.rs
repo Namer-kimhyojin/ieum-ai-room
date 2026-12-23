@@ -188,6 +188,7 @@ fn own_console() -> bool {
 }
 
 fn main() -> ExitCode {
+    ieum_connect::command::forget_ps_modules();
     utf8_console();
     let cli = Cli::parse();
     let custom_config = cli.config.clone();

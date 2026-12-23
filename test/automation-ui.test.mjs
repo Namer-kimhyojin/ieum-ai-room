@@ -516,11 +516,25 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     for (const k of ['plugin', 'chat', 'schedule', 'events', 'screen']) assert.ok(box.includes('<b>' + g[k].title + '</b>'), k);
     assert.ok(box.includes(g.schedule.text));
     assert.ok(box.includes(g.schedule.ask), '예약은 말 한마디로 부탁할 수 있다');
-    assert.match(box, /IEUM_EVENTS_KEY/);
+    assert.doesNotMatch(box, /IEUM_EVENTS_KEY|키 만드는/, '알림은 비밀값 없이 켜져 있다');
     assert.match(box, /이벤트 설정 문구 복사/);
     for (const x of g.chat.examples) assert.ok(box.includes(x), x);
     // 복사 단추마다 복사할 글이 있다.
     for (const [, id] of box.matchAll(/data-target="([\w-]+)"/g)) assert.ok(box.includes('id="' + id + '"'), id);
+  });
+
+  test('닷츠 설정 순서 · Sites에서는 주소를 넣는 화면 대신 플러그인 연결 문구를 준다', async () => {
+    const step = async (sites) => {
+      const f = await room({ sites });
+      const html = f.html();
+      const from = html.indexOf('id="ops-flow-dots"');
+      return from < 0 ? '' : html.slice(from).match(/data-step="connect"[\s\S]*?<\/li>/)[0];
+    };
+    const g = JSON.parse(read('shared/guide.json')).chatgptSite;
+    const site = await step(true);
+    assert.ok(site.includes(g.plugin.ask) && site.includes(g.plugin.say));
+    assert.doesNotMatch(site, /연결 화면 열기/);
+    assert.match(await step(false), /연결 화면 열기/);
   });
 
   test('ChatGPT 전용 기능 · 연결을 확인하기 전에는 펼쳐 두고 확인 문구부터, 닷츠가 한 번 확인하면 접는다', async () => {
@@ -572,13 +586,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
 
   test('새 버전 알림 · 바뀐 점과 업데이트 문구를 보여 주고, 설치한 곳에 맞는 앱을 알려 준다', async () => {
     assert.doesNotMatch((await room()).html() + (await room()).node('#root').innerHTML, /새 버전/);
-    const release = { current: '1.21.0', latest: '1.30.0', changes: ['한마디 업데이트 <b>'] };
+    const release = { current: '1.21.0', latest: '1.30.1', changes: ['한마디 업데이트 <b>'] };
     for (const [sites, app, phrase] of [[false, 'Claude Code', '이음(https://example.test)을 최신 버전으로 업데이트해 줘.'],
       [true, 'ChatGPT', '$ieum-install 이음(https://example.test)을 최신 버전으로 업데이트해 줘.']]) {
       const f = await room({ sites, release });
       const html = f.node('#root').innerHTML;
       const box = html.slice(html.indexOf('class="release-note"')).split('</section>')[0];
-      assert.match(box, /새 버전 1\.30\.0/);
+      assert.match(box, /새 버전 1\.30\.1/);
       assert.match(box, /지금은 1\.21\.0/);
       assert.ok(box.includes('한마디 업데이트 &lt;b&gt;'));
       assert.ok(box.includes(app), app);
@@ -943,16 +957,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(f.timers.at(-1).ms, 60000);
   });
 
-  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.30.0', async () => {
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.30.1', async () => {
     const f = await room({ path: '/guide/detail' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
-    assert.equal(version, '1.30.0');
+    assert.equal(version, '1.30.1');
     assert.equal(JSON.parse(read('shared/guide.json')).version, version);
     assert.ok(html.includes('버전 ' + version));
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
-    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.30\.0[\s\S]*?ChatGPT Sites에 설치/);
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.30\.1[\s\S]*?ChatGPT Sites에 설치/);
     // 설치 스킬은 하나: 두 방법 모두 같은 ZIP을 받는다.
     assert.doesNotMatch(html, /ieum-install-cf/);
     assert.match(html, /href="\/ieum-install\.zip" download/);
@@ -1143,6 +1157,41 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     const open = await room({ devices: [], autorun: { roles: {} } });
     for (let i = 0; i < 4; i++) await open.settle();
     assert.doesNotMatch(open.html(), /외부 OAuth 요청을 막고/);
+  });
+
+  test('비공개 ChatGPT Sites · PC가 맡은 비서는 막힌 주소로 경고하지 않고, 나머지는 PC 연결을 안내한다', async () => {
+    const on = { state: 'ok', text: '조회 중' };
+    const pc = (roles) => [{ device: hexId('a'), host: 'MY-PC', version: '0.11.1', roles, cli: {}, status: Object.fromEntries(roles.map((k) => [k, on])),
+      paused: false, last_seen: clock - 30, country: null, runs: [], pending: [] }];
+    const runners = (pick) => ({ roles: {}, runners: Object.fromEntries(['duet', 'muse', 'dots'].map((k) => [k,
+      { runner: pick[k] || null, server: { ok: false, why: '' } }])) });
+    const see = async (options) => {
+      const f = await room({ reach: 'blocked', sites: true, ...options });
+      for (let i = 0; i < 4; i++) await f.settle();
+      return f.html();
+    };
+    // 듀엣·뮤즈는 PC가 정상으로 맡고, 닷츠는 PC를 골랐지만 그 PC에 없다.
+    const html = await see({ devices: pc(['duet', 'muse']), autorun: runners({ duet: 'pc', muse: 'pc', dots: 'pc' }) });
+    assert.doesNotMatch(band(html), /듀엣 ·|뮤즈 ·|OAuth/);
+    assert.match(band(html), /닷츠 · PC 연결 필요/);
+    assert.match(band(html), /연결된 PC가 닷츠를 맡고 있지 않습니다/);
+    assert.match(band(html), /PC 없이 쓰려면[^<]*‘앱’/);
+    // 고르지 않았어도 PC가 실제로 맡고 있으면 같다.
+    assert.doesNotMatch(band(await see({ devices: pc(['duet', 'muse']), autorun: { roles: {} } })), /듀엣 ·|뮤즈 ·/);
+    // 뮤즈 카드(PC 작업 중): 경고도, 쓰지 않는 앱 승인·앱 예약 문구도 없다.
+    const busy = await see({ devices: [{ ...pc(['duet', 'muse'])[0], status: { duet: on, muse: { state: 'busy', text: '작업 처리 중' } } }],
+      autorun: runners({ duet: 'pc', muse: 'pc' }), agents: { muse: { mcp_issued: true, mcp_seen: clock - 60 } } });
+    const muse = busy.slice(busy.indexOf('id="ac-agent-muse"')).split('</article>')[0];
+    assert.match(muse, /PC 연결 도구 · MCP 키 사용/);
+    assert.match(muse, /앱 승인 필요 없음/);
+    assert.doesNotMatch(muse, /OAuth|막고 있습니다|비공개 사이트라|앱의 반복 실행/);
+    assert.doesNotMatch(busy, /막고 있습니다|비공개 사이트라/);
+    // PC가 없으면 공개 범위를 바꾸라고 하지 않고 PC 연결 도구를 안내한다.
+    const none = band(await see({ devices: [], autorun: { roles: {} } }));
+    assert.match(none, /뮤즈 · 비공개 사이트라 앱에서 바로 연결할 수 없습니다 · PC 연결 도구 필요/);
+    assert.doesNotMatch(none, /공개 범위 확인|주소를 대조/);
+    // Cloudflare 협업실도 PC가 맡은 비서는 경고하지 않는다.
+    assert.doesNotMatch(band(await see({ sites: false, devices: pc(['duet', 'muse']), autorun: { roles: {} } })), /OAuth/);
   });
 
   test('활동·보고서 탭 · 통합 업무 목록과 실제 처리 기록(접힘)만, 보고 등록 필터', async () => {

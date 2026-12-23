@@ -81,6 +81,16 @@ test('확인 간격 · 협업실에서 바꾸면 PC 조회 응답에, PC에서 �
   assert.equal((await f.api('/api/autorun', {})).runners.duet.runner, null);
 });
 
+test('일시정지 중에도 PC 조회 답의 실행 방식·간격은 상태 보고 답과 같다 (다르면 PC가 1분마다 다시 확인한다)', async (t) => {
+  const f = setup(t);
+  const key = await f.issue('duet');
+  await f.api('/api/runnerset', { role: 'duet', runner: 'pc', pc_interval: 600 });
+  await f.api('/api/roompause', { action: 'pause', until: 'manual' });
+  const got = await f.poll('duet', key, PC);
+  assert.deepEqual([got.paused, got.resting, got.needs_attention, got.runner, got.interval_set, got.poll_after_seconds], [true, true, false, 'pc', true, 600]);
+  assert.deepEqual((await f.report(key, ['duet'])).runners.duet, { runner: 'pc', interval: 600 });
+});
+
 test('PC 상태 · PC가 보고한 비서별 상태만 받아 그대로 돌려주고, 상태를 보내지 않는 옛 도구는 null', async (t) => {
   const f = setup(t);
   const key = await f.issue('dots');

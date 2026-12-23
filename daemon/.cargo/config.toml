@@ -1,0 +1,4 @@
+# Visual C++ 부품(vcruntime140.dll)을 실행 파일 안에 넣는다. 없으면 새 PC에서 프로그램이 아예 켜지지 않는다.
+# RUSTFLAGS 환경 변수를 주면 이 설정이 무시되므로 배포용으로 만들 때는 거기에도 -C target-feature=+crt-static을 넣는다.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

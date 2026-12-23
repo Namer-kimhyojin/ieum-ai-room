@@ -19,8 +19,9 @@ use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateIconFromResourceEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GetSystemMetrics, IsWindow,
-    LoadCursorW, PostMessageW, RegisterClassW, SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow,
-    CS_HREDRAW, CS_VREDRAW, HTCAPTION, ICON_BIG, ICON_SMALL, IDC_ARROW, LR_DEFAULTCOLOR, NCCALCSIZE_PARAMS,
+    LoadCursorW, MessageBoxW, PostMessageW, RegisterClassW, SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow,
+    CS_HREDRAW, CS_VREDRAW, HTCAPTION, ICON_BIG, ICON_SMALL, IDC_ARROW, IDOK, LR_DEFAULTCOLOR,
+    MB_ICONINFORMATION, MB_OKCANCEL, MB_SETFOREGROUND, NCCALCSIZE_PARAMS,
     SM_CXICON, SM_CXSCREEN, SM_CXSMICON, SM_CYSCREEN, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     SW_MINIMIZE, SW_RESTORE, SW_SHOW, WM_APP, WM_CLOSE, WM_DESTROY, WM_NCCALCSIZE, WM_NCLBUTTONDOWN, WM_SETICON,
     WNDCLASSW, WS_CAPTION, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
@@ -127,6 +128,40 @@ fn register_class() {
     unsafe { RegisterClassW(&wc) };
 }
 
+/// Microsoft 공식 설치 파일(약 2MB). 서명을 확인한 뒤 내 계정에 조용히 설치한다 (관리자 확인 없음).
+const WEBVIEW_SCRIPT: &str = "$ErrorActionPreference = 'Stop'\n\
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072\n\
+    $exe = Join-Path $env:TEMP ('ieum-webview2-' + [Guid]::NewGuid() + '.exe')\n\
+    try {\n\
+      (New-Object Net.WebClient).DownloadFile('https://go.microsoft.com/fwlink/p/?LinkId=2124703', $exe)\n\
+      $sign = Get-AuthenticodeSignature -LiteralPath $exe\n\
+      if ($sign.Status -ne 'Valid' -or $sign.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { exit 1 }\n\
+      $run = Start-Process -FilePath $exe -ArgumentList '/silent', '/install' -Wait -PassThru\n\
+      exit $run.ExitCode\n\
+    } finally { Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue }";
+
+/// 화면을 그리는 Windows 부품(WebView2)이 없으면 한 번 설치한다. 실패하면 부르는 쪽이 콘솔·메시지 상자로 대신한다.
+fn ensure_webview() {
+    use std::os::windows::process::CommandExt;
+    static TRIED: std::sync::Once = std::sync::Once::new();
+    TRIED.call_once(|| {
+        if wry::webview_version().is_ok() {
+            return;
+        }
+        let text = wide("화면을 띄우는 데 필요한 Microsoft 부품(WebView2)이 이 PC에 없어 설치합니다.\n\n확인을 누르면 1~2분 뒤 창이 열립니다.");
+        let title = wide("이음 PC 연결 도구");
+        // SAFETY: 0으로 끝나는 UTF-16 문자열 포인터를 넘긴다.
+        let ok = unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OKCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND) };
+        if ok == IDOK {
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let _ = std::process::Command::new("powershell.exe")
+                .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", WEBVIEW_SCRIPT])
+                .creation_flags(CREATE_NO_WINDOW)
+                .status();
+        }
+    });
+}
+
 /// 창을 열고 내장 HTML을 띄운다. size는 96dpi 기준 크기(화면 배율에 맞춰 키움).
 /// WebView2를 못 띄우면 Err("WebView2 …")를 돌려준다.
 pub fn open(title: &str, html: &str, size: (i32, i32), on_cmd: Box<dyn FnMut(UiCommand)>) -> Result<GuiWindow, String> {
@@ -135,6 +170,7 @@ pub fn open(title: &str, html: &str, size: (i32, i32), on_cmd: Box<dyn FnMut(UiC
     let dpi = unsafe { GetDpiForSystem() }.max(96) as i32;
     let (w, h) = (size.0 * dpi / 96, size.1 * dpi / 96);
     let (sw, sh) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    ensure_webview();
     let class = wide(CLASS);
     let title_w = wide(title);
     // SAFETY: 등록한 창 종류로 최상위 창 하나를 만든다.

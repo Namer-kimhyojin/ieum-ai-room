@@ -2,13 +2,13 @@
 
 ## 준비
 
-현재 계정으로 Sites를 만들고 비공개 배포할 수 있는 환경이 필요합니다. Node.js 24 이상, npm, Git, Python 3.9 이상이 필요합니다. 일반 웹 채팅만 지원하는 환경에서는 실행되지 않습니다.
+현재 계정으로 Sites를 만들고 비공개 배포할 수 있는 환경이 필요합니다. Node.js 24 이상, npm, Git, Python 3.9 이상이 필요합니다. 내 PC에서 실행하는데 빠진 것이 있으면 무엇을 설치할지 한 번 묻고, 동의하면 `winget install -e --id <이름> --source winget --accept-source-agreements --accept-package-agreements`로 설치하세요. 이름은 `OpenJS.NodeJS.LTS`, `Git.Git`, `Python.Python.3.13`입니다. 일반 웹 채팅만 지원하는 환경에서는 실행되지 않습니다.
 
 설치 ZIP의 `ieum-install` 디렉터리 또는 이 저장소 전체의 `skills/ieum-install` 디렉터리를 사용합니다. 원본 저장소에서는 `downloads/ieum-install.zip`도 필요합니다. 스킬이 읽기 전용 자료로만 보이면 호스트가 제공하는 해당 리소스를 파일로 복원하세요. 동봉 리소스에 접근할 수 없는 경우 이 프로젝트의 고정 버전을 임시 디렉터리에 받아도 됩니다.
 
 ```sh
 work=$(mktemp -d)
-git clone --quiet --branch v1.30.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
+git clone --quiet --branch v1.30.1 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
 python3 -m zipfile -e "$work/ieum/downloads/ieum-install.zip" "$work/package"
 cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
 ```
@@ -70,7 +70,7 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
 | `manual` | 이 셀에 연결 도구가 없음 | 2번을 직접 실행 |
 | `pending` | 플러그인이 아직 없음 | 잠시 뒤 `get_site`(`include_mcp_connection=true`)로 `plugin_id`를 다시 확인하고 2번으로. 다시 게시하지 않음 |
 
-1. **먼저 시험하기** · 이음 도구가 보이면 읽기만 하는 `ieum_status`를 한 번 부릅니다. 답이 오면 연결이 끝난 것입니다. 업무를 만들거나 제출하지 마세요. 다른 이음 협업실도 연결돼 있으면 `ieum_board` 결과의 `room`이 이 주소인지 확인하세요.
+1. **먼저 시험하기** · 이음 도구가 보이면 읽기만 하는 `ieum_board`를 한 번 부릅니다. 결과의 `room`이 이 사이트의 `/room` 주소면 연결이 끝난 것입니다. 다른 주소면 다른 협업실이 답한 것이므로 2번으로 갑니다. 업무를 만들거나 제출하지 마세요.
 2. **안 보일 때만 설치 화면 띄우기** · `result.plugin_id`로 `plugin_management.suggest_plugins`를 `{"plugin_ids": ["<result.plugin_id>"]}`로 부릅니다. `connection`이 `offered`면 이미 띄웠으므로 다시 띄우지 않습니다. Install과 Connect는 사용자가 누릅니다.
    - ‘Already installed’가 나오면 새 대화에서 다시 시험합니다.
    - 이 도구가 없으면 플러그인 → Personal → Created by you → 이음 → Install → Connect를 안내합니다.
@@ -81,7 +81,7 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
    - 사용자가 처음부터 예약을 부탁했으면 `create_schedule`을 씁니다. 부르기 직전에 `automations`를 다시 확인합니다.
    - 예약이 저장된 것과 실제로 돈 것은 다릅니다. 첫 실행 뒤 `/room#operations`의 닷츠 기록을 보라고 알립니다.
 
-나머지 순서와 문구는 [Sites 설치 안내](sites.md)의 ‘ChatGPT 전용 기능 켜기’를 따르세요. 비밀값 `IEUM_EVENTS_KEY`는 사용자가 사이트 설정에 직접 넣습니다. `.openai/hosting.json`이나 소스에 넣지 마세요.
+나머지 순서와 문구는 [Sites 설치 안내](sites.md)의 ‘ChatGPT 전용 기능 켜기’를 따르세요. 새 업무 알림에 쓰는 열쇠는 이음이 스스로 만들므로 따로 넣지 않습니다. 비밀값은 `.openai/hosting.json`이나 소스에 넣지 마세요.
 
 ## 사이트 출입 열쇠 만들기
 
@@ -99,7 +99,7 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
 문서와 이미지를 이음에 직접 올리는 기능은 Google 계정 없이도 작동합니다. 관리자는 Drive 연결 없이도 공유 주소를 추가할 수 있습니다. 이음 안의 공유 대상과 Google의 원본 열람 권한은 따로 관리하세요. Google Drive는 설치를 마친 뒤 사용자가 별도로 요청하면 연결하세요.
 
 - Google Cloud에서 Drive API를 사용 설정하고 웹 애플리케이션용 OAuth 클라이언트를 만듭니다. 설치된 협업실의 실제 HTTPS 주소 뒤에 `/api/drive/callback`을 붙여 승인된 리디렉션 URI로 등록하세요.
-- 닷츠 알림용 `IEUM_EVENTS_KEY`를 이미 넣었다면 키를 더 만들지 않아도 됩니다. 없으면 해당 사이트의 Worker 비밀 설정에 사용자가 `IEUM_EVENTS_KEY`나 `GOOGLE_DRIVE_TOKEN_KEY`를 등록합니다. 설치본마다 안전하게 생성한 무작위 32바이트를 16진수 64자로 저장하세요. 키를 바꾸면 기존 연결의 인증 정보를 읽을 수 없어 다시 설정하고 승인해야 합니다.
+- 닷츠 알림용 열쇠는 이음이 스스로 만들지만 Drive에는 쓰지 않습니다. `IEUM_EVENTS_KEY`를 이미 넣었다면 키를 더 만들지 않아도 됩니다. 없으면 해당 사이트의 Worker 비밀 설정에 사용자가 `IEUM_EVENTS_KEY`나 `GOOGLE_DRIVE_TOKEN_KEY`를 등록합니다. 설치본마다 안전하게 생성한 무작위 32바이트를 16진수 64자로 저장하세요. 키를 바꾸면 기존 연결의 인증 정보를 읽을 수 없어 다시 설정하고 승인해야 합니다.
 - 공통 OAuth 클라이언트를 쓰려면 같은 비밀 설정에 `GOOGLE_DRIVE_CLIENT_ID`와 `GOOGLE_DRIVE_CLIENT_SECRET`을 함께 등록합니다. 공통 설정이 없으면 관리자가 공동 자료실의 **Google Drive → Google OAuth 최초 설정**에서 자신의 클라이언트 ID와 보안 비밀번호를 직접 입력할 수 있습니다.
 - 비밀값을 스킬, 설치 ZIP, 소스, 배포 매니페스트, 채팅이나 로그에 넣지 마세요. 비밀 설정 기능이 없으면 Drive를 미연결로 두고 직접 업로드를 안내하세요.
 - 소유자가 `drive.file` 범위를 승인한 뒤 이 앱이 만들었거나 접근을 허용받은 파일을 선택합니다. 가져온 파일의 수신자는 별도로 지정하세요. 내보내기는 내 Drive에 새 사본을 만듭니다. 양쪽에서 자동으로 변경 사항을 동기화하지 않습니다.

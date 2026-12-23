@@ -406,7 +406,8 @@ test('MCP Events · actual account and Dots bridge advertise, subscribe and unsu
     (method, params = {}) =>
       f.api(path, { jsonrpc: '2.0', id: 1, method, params }, credentials);
   const account = rpc('/mcp');
-  assert.equal((await account('initialize')).result.capabilities.events, undefined);
+  // 계정 연결(ChatGPT Sites)은 비밀값이 없어도 스스로 만든 열쇠로 켜져 있다.
+  assert.deepEqual((await account('initialize')).result.capabilities.events, {});
   f.env.IEUM_EVENTS_KEY = randomBytes(32).toString('hex');
   const role = async (name) =>
     rpc('/bridge', { 'x-ieum-key': (await f.api('/api/key', { role: name })).key });

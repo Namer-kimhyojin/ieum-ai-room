@@ -215,11 +215,11 @@ test('one installation skill covers Cloudflare and ChatGPT Sites', { skip: perso
   assert.match(cloudflare, /wrangler deploy/);
   assert.match(sites, /provision\.mjs/);
   // Sites 안내는 ChatGPT 전용 기능을 켜는 순서와 비밀값을 사용자가 직접 넣는다는 점을 담는다.
-  for (const word of ['Install → Connect', 'ieum_board', 'ieum_upload_dots', 'Create schedule', 'IEUM_EVENTS_KEY', 'More actions → Settings'])
+  for (const word of ['Install → Connect', 'ieum_board', 'ieum_upload_dots', 'Create schedule', '이벤트 설정 문구', '스스로 만들'])
     assert.ok(sites.includes(word), word);
   assert.match(native, /plugin_id[\s\S]*사용자가 누릅니다/);
   // 설치한 AI가 연결을 먼저 시험하고, 안 될 때만 설치 화면을 띄우며, 예약은 겹치지 않게 제안한다.
-  for (const word of ['ieum_status', 'suggest_plugins', 'plugin_ids', 'offer_site_schedule', 'create_schedule', 'automations'])
+  for (const word of ['ieum_board', 'suggest_plugins', 'plugin_ids', 'offer_site_schedule', 'create_schedule', 'automations'])
     assert.ok(native.includes(word), word);
   // 업데이트 안내: 가장 새 태그를 찾고, 새 버전의 안내로 넘어가며, 바꾸기 전에 확인을 받는다.
   const update = zip[prefix + 'references/update.md'];

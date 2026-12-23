@@ -6,7 +6,7 @@
 |---|---|---|
 | Cloudflare 계정 | 이음이 설치되는 내 공간입니다 | [가입 페이지](https://dash.cloudflare.com/sign-up)에서 이메일로 가입합니다. 무료이고 카드와 도메인은 필요 없습니다. |
 | AI 앱 | 설치를 대신해 줍니다 | Claude 사용자는 [Claude Code](https://claude.com/claude-code), Gemini 사용자는 Google의 [Antigravity](https://antigravity.google/)를 설치하고 로그인해 둡니다. |
-| Node.js 24 이상, Python 3.9 이상, Git | 설치할 때 쓰는 프로그램입니다 | 빠진 것은 AI가 알려 줍니다. |
+| Node.js 24 이상, Python 3.9 이상, Git | 설치할 때 쓰는 프로그램입니다 | 미리 설치하지 않아도 됩니다. 빠진 것은 AI가 한 번 묻고 설치합니다. |
 
 **설치 스킬을 넣는 위치**
 
@@ -106,7 +106,7 @@ AI 앱 없이 설치할 때만 필요합니다. Windows PowerShell 기준입니�
 **1. 받아서 로그인하기**
 
 ```powershell
-git clone --branch v1.30.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.30.1 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 $env:PYTHONUTF8="1"
 npm ci

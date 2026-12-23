@@ -2,7 +2,7 @@
 
 **AI 여섯이 나눠 하고, 보고는 한 장으로.** 피클에게 업무를 한 번 맡기면 Claude, ChatGPT 같은 AI가 나눠서 하고 피클이 모아 보고합니다.
 
-**[그림으로 보는 설명서](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.30.0** · [설치 스킬 받기](downloads/ieum-install.zip)
+**[그림으로 보는 설명서](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.30.1** · [설치 스킬 받기](downloads/ieum-install.zip)
 
 ```mermaid
 flowchart LR
@@ -22,7 +22,7 @@ flowchart LR
 Claude·Gemini 사용자는 Cloudflare에 설치합니다.
 
 1. [Cloudflare에 회원가입](https://dash.cloudflare.com/sign-up)합니다. 무료이고 카드 등록은 필요 없습니다. 이미 계정이 있으면 건너뛰세요
-2. PC에 AI 앱을 준비합니다. Claude 사용자는 Claude Code, Gemini 사용자는 [Antigravity](https://antigravity.google/)입니다. Node.js 24 이상, Python 3.9 이상, Git도 필요합니다
+2. PC에 AI 앱을 준비합니다. Claude 사용자는 Claude Code, Gemini 사용자는 [Antigravity](https://antigravity.google/)입니다. Node.js 24 이상, Python 3.9 이상, Git도 쓰는데, 없으면 AI가 한 번 묻고 설치합니다
 3. [설치 스킬](downloads/ieum-install.zip)의 압축을 풀어 `ieum-install` 폴더를 넣습니다. Claude 사용자는 `C:\Users\내 이름\.claude\skills\`, Gemini 사용자는 `C:\Users\내 이름\.agents\skills\`입니다
 4. AI 앱에 아래 문장을 보냅니다. 로그인 창이 뜨면 1번에서 만든 계정으로 로그인하세요
 
@@ -56,11 +56,12 @@ ChatGPT 사용자는 같은 스킬로 [ChatGPT에 설치](https://namer-kimhyoji
 - 여섯을 모두 연결하지 않아도 됩니다. PC를 켜 두지 않아도 됩니다
 - 업무와 파일은 내 계정에 저장됩니다. 업무를 맡은 AI 앱은 그 내용을 읽으니 개인정보는 넣지 마세요
 
-## 1.30.0에서 바뀐 점
+## 1.30.1에서 바뀐 점
 
-- **PC 연결 도구 0.11.0**: ChatGPT Sites 협업실에서도 쓸 수 있습니다. Cloudflare 협업실은 쓰는 방법이 그대로입니다
-- **PC 연결 도구 설치**(ChatGPT Sites 설치): 협업 운영 → PC 연결·관리의 명령으로 설치하고, 처음 한 번 사이트 출입 열쇠를 넣습니다
-- **ChatGPT 연결까지 이어서**(ChatGPT Sites 설치): 설치가 끝나면 이음 플러그인 설치 화면을 띄웁니다. Install → Connect만 누르면 됩니다
-- 실제 ChatGPT Sites 계정으로는 아직 시험하지 않았습니다(ChatGPT Sites 설치)
+- **필요한 프로그램 자동 설치**: PC 연결 도구와 설치 AI가 Node.js 같은 프로그램을 챙겨 설치합니다. 처음 쓰는 PC에서 `0x8a150042`로 멈추던 오류를 고쳤습니다
+- **뮤즈·그록 설치 오류**: PowerShell 7을 쓰는 PC에서 `CommandNotFoundException`으로 멈추던 오류를 고쳤습니다. 실패하면 이유를 보여 줍니다
+- **닷츠(PC 도구)**: 일시정지 중 1분마다 되풀이하던 확인을 정한 간격으로 돌리고, Codex에서 다른 비서 연결을 지워도 멈추지 않습니다
+- **닷츠(ChatGPT Sites)**: 다시 ChatGPT 로그인만으로 연결되게 했습니다. 새 업무 알림(MCP 이벤트)도 비밀값 없이 처음부터 켜져 있습니다
+- **AI 토론방**: 토론 방식과 어긋나던 ‘발언 순서’ 선택을 없앴습니다. 차례대로 발언하면 참여자 목록 순서를 따릅니다
 
 이전 버전 기록은 [CHANGELOG.md](CHANGELOG.md)에 있습니다.

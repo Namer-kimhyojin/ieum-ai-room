@@ -32,7 +32,7 @@ function storageSectionHtml() {
     <p>선택 기능입니다. 연결하지 않아도 업무 자료실에서 파일을 직접 올리고 내려받을 수 있습니다.</p>
     ${noKey ? `<div class="ac-card"><h3>먼저 암호화 열쇠가 필요합니다</h3>
       ${personalSite
-        ? '<p>ChatGPT Sites의 이 사이트 설정에 비밀값 <code>IEUM_EVENTS_KEY</code>를 넣고 다시 게시하세요. 닷츠 새 업무 알림에 쓰는 값과 같습니다. <a class="inline-link" href="/guide/detail#install">자세한 순서</a></p>'
+        ? '<p>ChatGPT Sites의 이 사이트 설정에 비밀값 <code>IEUM_EVENTS_KEY</code>를 넣고 다시 게시하세요. 드라이브 연결에만 필요하고, 닷츠 새 업무 알림은 없어도 됩니다. <a class="inline-link" href="/guide/detail#install">자세한 순서</a></p>'
         : `<p>이음을 설치할 때 쓴 AI에게 아래 문구를 보내면 됩니다.</p><div class="prose" id="storage-key-ask">${h(storageKeyAsk)}</div>
       <div class="actions">${action('문구 복사', 'clip', 'copy', 'primary', 'data-target="storage-key-ask"')}</div>`}</div>` : ''}
     <div class="storage-cards">${Object.keys(storageCards).map(storageCard).join('')}</div>

@@ -171,8 +171,10 @@ const debateRules = (() => {
     check(typeof parallel === 'boolean', '동시 발언 여부를 확인하세요.');
     check(typeof delegate === 'boolean' && (!delegate || moderated), '피클에게 맡기려면 피클 진행을 켜세요.');
     // Items the user left to Pickle. Anything not listed stays as the user set it.
-    const delegable = ['participants', 'mode', 'order', 'parallel', 'rounds'];
-    const delegated = a.delegate_items === undefined ? ['mode'] : a.delegate_items;
+    // 'order' was removed: apps with older instructions may still send it, so it is dropped, not refused.
+    const delegable = ['participants', 'mode', 'parallel', 'rounds'];
+    const delegated = a.delegate_items === undefined ? ['mode']
+      : Array.isArray(a.delegate_items) ? a.delegate_items.filter((k) => k !== 'order') : null;
     check(Array.isArray(delegated) && delegated.every((k) => delegable.includes(k)) && new Set(delegated).size === delegated.length,
       '피클에게 맡길 항목을 확인하세요.');
     const directive = a.directive === undefined || a.directive === null || (typeof a.directive === 'string' && !a.directive.trim())
@@ -397,12 +399,12 @@ const debateRules = (() => {
       const text = field(a.text, '내용', 3000);
       // 새 근거 없이 동의만 하는 발언은 저장하지 않습니다. 예: "동의합니다." → 근거를 덧붙이거나 패스
       check(action !== 'speak' || !debateBareAgree(text), '새 근거 없이 동의만 하는 발언은 저장하지 않습니다. 근거를 덧붙이거나 패스하세요.');
-      if (a.roles !== undefined || a.mode !== undefined || a.order !== undefined || a.parallel !== undefined || a.rounds !== undefined || a.participants !== undefined) {
+      if (a.roles !== undefined || a.mode !== undefined || a.parallel !== undefined || a.rounds !== undefined || a.participants !== undefined) {
         check(chair && d.delegate && d.spoken === 0 && !d.messages.some((m) => m.kind === 'moderation'),
           '역할과 진행 방식은 사용자가 맡긴 토론의 개회 진행에서만 정할 수 있습니다.');
         const left = d.delegated || ['mode'];
-        const label = { participants: '참여자', mode: '토론 방식', order: '발언 순서', parallel: '동시·차례 발언', rounds: '라운드 수' };
-        for (const k of ['participants', 'mode', 'order', 'parallel', 'rounds'])
+        const label = { participants: '참여자', mode: '토론 방식', parallel: '동시·차례 발언', rounds: '라운드 수' };
+        for (const k of ['participants', 'mode', 'parallel', 'rounds'])
           if (a[k] !== undefined) check(left.includes(k), label[k] + '은(는) 사용자가 정했습니다.');
         // 참여자: 사용자가 고른 후보 안에서만 줄일 수 있고, 역할을 직접 적은 비서는 뺄 수 없다.
         if (a.participants !== undefined) {
@@ -415,12 +417,6 @@ const debateRules = (() => {
           d.participants = d.participants.filter((r) => pick.includes(r));
         }
         if (a.mode !== undefined) check(typeof a.mode === 'string' && Object.hasOwn(modes, a.mode), '토론 방식을 선택하세요.');
-        if (a.order !== undefined) {
-          const rest = d.participants.slice(1);
-          check(Array.isArray(a.order) && a.order.length === rest.length && new Set(a.order).size === rest.length && a.order.every((r) => rest.includes(r)),
-            '발언 순서에 피클을 뺀 참여 비서를 한 번씩 넣어 주세요.');
-          d.participants = ['pickle', ...a.order];
-        }
         if (a.parallel !== undefined) {
           check(typeof a.parallel === 'boolean', '동시 발언 여부를 확인하세요.');
           if (a.parallel) { d.parallel = true; d.pending = ['pickle']; } else { delete d.parallel; delete d.pending; }
@@ -665,7 +661,7 @@ const debateRules = (() => {
     if (d.chair_pending) {
       const instruction = request + (!d.spoken
         ? (d.delegate
-          ? '참여자·역할·진행 방식은 기본으로 피클이 정합니다. 사용자 요청을 먼저 반영하고 각 비서의 특성(듀엣 계획·절차, 뮤즈 표현·대안, 닷츠 사실·근거 검증, 제미나이 최신 자료·다른 관점, 그록 실시간 반응·화제)에 맞춰 moderate의 roles로 참여자별 역할을 정하세요. 함께 정할 수 있는 항목: ' + ((d.delegated || ['mode']).map((k) => ({ participants: 'participants(피클 포함, 후보 중 실제 참여자. 맞지 않는 후보는 빼기)', mode: 'mode(토론 방식)', order: 'order(피클을 뺀 발언 순서 배열)', parallel: 'parallel(true 동시 발언·false 차례 발언)', rounds: 'rounds(1~5 라운드)' })[k]).join(', ') || '역할만') + '. 나머지 항목과 사용자가 정한 역할(' + ((d.role_locks || []).map((r) => names[r]).join('·') || '없음') + ')은 사용자 지정이므로 바꾸지 마세요. '
+          ? '참여자·역할·진행 방식은 기본으로 피클이 정합니다. 사용자 요청을 먼저 반영하고 각 비서의 특성(듀엣 계획·절차, 뮤즈 표현·대안, 닷츠 사실·근거 검증, 제미나이 최신 자료·다른 관점, 그록 실시간 반응·화제)에 맞춰 moderate의 roles로 참여자별 역할을 정하세요. 함께 정할 수 있는 항목: ' + ((d.delegated || ['mode']).filter((k) => k !== 'order').map((k) => ({ participants: 'participants(피클 포함, 후보 중 실제 참여자. 맞지 않는 후보는 빼기)', mode: 'mode(토론 방식)', parallel: 'parallel(true 동시 발언·false 차례 발언)', rounds: 'rounds(1~5 라운드)' })[k]).join(', ') || '역할만') + '. 나머지 항목과 사용자가 정한 역할(' + ((d.role_locks || []).map((r) => names[r]).join('·') || '없음') + ')은 사용자 지정이므로 바꾸지 마세요. '
           : '') + '토론을 시작합니다. 목표와 판단 기준을 밝히고 각 참여 비서에게 서로 다른 관점과 첫 질문을 제시하세요.'
         : d.round === d.rounds
           ? '마지막 회차를 정리하세요. 합의와 이견, 남은 확인 사항을 구분하고 추가 답변이 끝난 뒤 최종 보고를 별도로 작성하세요.'
@@ -709,11 +705,13 @@ const debateRules = (() => {
         ? prompts[d.mode]
         : d.participants.length === 2
           ? '찬성과 반대 근거를 모두 살피세요.'
+          : /찬성|반대/.test(d.roles?.[role] || '')
+          ? '맡은 역할의 편에서 근거와 한계를 제시하세요.'
           : [
               '찬성 측의 근거와 한계를 제시하세요.',
               '반대 측의 근거와 한계를 제시하세요.',
               '양측의 주장을 비교하고 빠진 쟁점을 제시하세요.',
-            ][i];
+            ][Math.min(i, 2)];
     return (
       request +
       d.round +

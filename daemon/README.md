@@ -91,7 +91,7 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 | 명령 | 하는 일 |
 |---|---|
 | `ieum-connect cli status` | claude·codex·agy·gemini·grok·muse·Node.js·npm·winget 설치 여부·버전·로그인 추정 |
-| `ieum-connect cli install codex` | 동의 후 `npm install -g @openai/codex` (Node.js 없으면 winget 설치 먼저 제안) |
+| `ieum-connect cli install codex` | 동의 후 `npm install -g @openai/codex` (Node.js 없으면 먼저 설치) |
 | `ieum-connect cli login codex` | 새 창에서 로그인, 창이 닫힐 때까지 기다린 뒤 다시 확인 |
 | `ieum-connect cli` | 안내 모드: 상태 표 → 이 PC 역할이 쓰는 CLI만 설치·로그인 제안 (트레이 `CLI 설치·로그인`) |
 
@@ -105,7 +105,12 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 | muse | npm 아님 · `irm https://dev.meta.ai/install.ps1 \| iex` (Meta 공식) → `%LOCALAPPDATA%\Programs\muse` | 불필요 | `muse` 첫 화면 (유료 구독) | `META_API_KEY`·로그인 파일 · 못 찾으면 `확인 불가` |
 
 - 항목마다 동의 질문 `[Y/n]` (Enter = 예, `n` = 아니오). `--yes`면 자동 동의
-- Node.js 없음 → `winget install -e --id OpenJS.NodeJS.LTS` 제안 · winget도 없으면 `https://nodejs.org` 안내만
+- Node.js 없음 → 자동 설치 (`shared/node-install.ps1`)
+  - ① nodejs.org 공식 압축본(최신 LTS)을 받아 SHA-256을 확인하고 `%LOCALAPPDATA%\Programs\ieum-node`에 설치 · 관리자 확인과 약관 질문 없음
+  - ② 안 되면 `winget install -e --id OpenJS.NodeJS.LTS --source winget --accept-source-agreements --accept-package-agreements` (이 선택 항목이 없으면 처음 쓰는 PC에서 `0x8a150042`로 멈춤)
+  - ③ 둘 다 안 되면 `https://nodejs.org` 안내
+- WebView2 없음 → 창을 열 때 Microsoft 공식 설치 파일의 서명을 확인하고 설치 · 안 되면 콘솔 마법사로 대신
+- Visual C++ 부품은 실행 파일 안에 들어 있음 (`.cargo/config.toml`의 `crt-static`)
 - 설치 후 `npm prefix -g` 폴더를 지금 창의 PATH에 바로 추가 (새 창을 열 필요 없음)
 - claude는 공식 설치 스크립트(`irm https://claude.ai/install.ps1 | iex`)로 직접 설치해도 됨
 

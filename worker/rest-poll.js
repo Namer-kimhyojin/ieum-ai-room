@@ -123,16 +123,17 @@ async function restRead(db, req, role, scheduled) {
   if (!actor) return rejected();
   const owner = actor.owner;
   // 일시정지: PC 도구·정기 조회가 AI를 실행하지 않게 '할 일 없음'으로 답하고, 키는 사용한 것으로 남긴다.
-  const pause = await roomPause(db, owner);
-  if (pause) {
-    const kept = await first(db, 'UPDATE ieum_rest_poll SET grace=? WHERE owner=? AND role=? AND digest=? RETURNING role', stamp(), owner, role, digest);
-    return kept ? json({ ...restPaused(role, pause), scheduled }) : rejected();
-  }
-  if (await roleIsOff(db, owner, role)) return json({ error: roleOffMessage(role), role_off: true }, 403);
-  // 이 비서를 맡은 방식만 일을 받는다. 다른 방식의 정기 조회에는 '할 일 없음'으로 답하고 정기 조회로 세지 않는다.
+  // PC 도구에는 정해 둔 실행 방식·간격도 함께 준다. 빼면 PC가 '바뀜'으로 알고 1분마다 다시 확인한다.
   const via = runnerOf(req), lane = await runnerRow(db, owner, role);
   const extra = via === 'pc'
     ? { runner: lane?.runner ?? null, interval_set: !!lane?.pc_interval, ...(lane?.pc_interval ? { poll_after_seconds: lane.pc_interval } : {}) } : {};
+  const pause = await roomPause(db, owner);
+  if (pause) {
+    const kept = await first(db, 'UPDATE ieum_rest_poll SET grace=? WHERE owner=? AND role=? AND digest=? RETURNING role', stamp(), owner, role, digest);
+    return kept ? json({ ...restPaused(role, pause), ...extra, scheduled }) : rejected();
+  }
+  if (await roleIsOff(db, owner, role)) return json({ error: roleOffMessage(role), role_off: true }, 403);
+  // 이 비서를 맡은 방식만 일을 받는다. 다른 방식의 정기 조회에는 '할 일 없음'으로 답하고 정기 조회로 세지 않는다.
   if (scheduled && runnerRests(lane, via)) {
     const kept = await first(db, 'UPDATE ieum_rest_poll SET grace=? WHERE owner=? AND role=? AND digest=? RETURNING role', stamp(), owner, role, digest);
     return kept ? json({ ...restResting(role, lane.runner), ...extra, scheduled }) : rejected();
@@ -470,7 +471,7 @@ function connectCliSteps(cli) {
   return [
     "  function Find-Tool([string]$n) { Get-Command ($n + '.cmd'), ($n + '.exe') -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 }",
     // 방금 설치한 프로그램은 새 창부터 PATH에 잡히므로 이 창에도 더한다
-    "  function Update-ToolPath { $env:Path = @([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), (Join-Path $env:APPDATA 'npm'), (Join-Path $env:LOCALAPPDATA 'agy\\bin'), (Join-Path $env:LOCALAPPDATA 'Programs\\muse'), (Join-Path $env:USERPROFILE '.grok\\bin'), (Join-Path $env:USERPROFILE '.local\\bin')) -join ';' }",
+    "  function Update-ToolPath { $env:Path = @([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), (Join-Path $env:APPDATA 'npm'), (Join-Path $env:LOCALAPPDATA 'Programs\\ieum-node'), (Join-Path $env:LOCALAPPDATA 'agy\\bin'), (Join-Path $env:LOCALAPPDATA 'Programs\\muse'), (Join-Path $env:USERPROFILE '.grok\\bin'), (Join-Path $env:USERPROFILE '.local\\bin')) -join ';' }",
     '  Update-ToolPath',
     "  Write-Host ''",
     "  Write-Host '① " + product + " 설치 확인' -ForegroundColor Cyan",
@@ -480,15 +481,22 @@ function connectCliSteps(cli) {
     ...(script
       ? [
           "    Write-Host '  설치 중 · " + script[0] + " 공식 설치 스크립트'",
-          "    powershell -NoProfile -Command 'irm " + script[1] + " | iex'",
+          "    powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm " + script[1] + " | iex'",
         ]
       : [
           "    if (-not (Find-Tool 'npm')) {",
-          "      if (Find-Tool 'winget') {",
-          "        Write-Host '  Node.js 설치 중 · Windows 확인 창이 뜨면 허용하세요'",
-          "        winget install -e --id OpenJS.NodeJS.LTS",
+          "      Write-Host '  Node.js 설치 중 · nodejs.org 공식 파일 (관리자 확인 없음)'",
+          ...NODE_INSTALL.split('\n').filter((l) => l && !l.startsWith('#')).map((l) => '      ' + l),
+          "      $node = Join-Path $env:LOCALAPPDATA 'Programs\\ieum-node'",
+          "      try { & { Install-IeumNode 'https://nodejs.org/dist' $node; Add-IeumUserPath @($node, (Join-Path $env:APPDATA 'npm')) } | ForEach-Object { Write-Host ('  ' + $_) } }",
+          "      catch { Write-Host ('  ' + $_.Exception.Message) -ForegroundColor Yellow }",
+          '      Update-ToolPath',
+          "      if (-not (Find-Tool 'npm') -and (Find-Tool 'winget')) {",
+          "        Write-Host '  다른 방법으로 다시 설치합니다 · Windows 확인 창이 뜨면 허용하세요'",
+          '        winget install -e --id OpenJS.NodeJS.LTS --source winget --accept-source-agreements --accept-package-agreements',
           '        Update-ToolPath',
-          "      } else { Write-Host '  Node.js가 필요합니다 · https://nodejs.org 에서 LTS를 설치한 뒤 다시 실행하세요' -ForegroundColor Yellow }",
+          '      }',
+          "      if (-not (Find-Tool 'npm')) { Write-Host '  Node.js가 필요합니다 · https://nodejs.org 에서 LTS를 설치한 뒤 다시 실행하세요' -ForegroundColor Yellow }",
           '    }',
           "    $npm = Find-Tool 'npm'",
           "    if ($npm) { Write-Host '  설치 중 · npm install -g " + pkg + "'; & $npm.Source install -g '" + pkg + "' }",
@@ -539,6 +547,8 @@ function connectScript(origin, files, update = false, pick = null, version = nul
   const ifOld = (lines) => (fresh ? ['  if ($need) {', ...lines.map((l) => '  ' + l), '  }'] : lines);
   return [...head,
     '& {',
+    // PowerShell 7에서 이어 켜진 Windows PowerShell은 7판 부품 목록을 물려받아 Get-FileHash를 찾지 못한다
+    "  if ($PSVersionTable.PSVersion.Major -lt 6) { $env:PSModulePath = @($env:PSModulePath -split ';' | Where-Object { $_ -and $_ -notmatch '\\\\PowerShell\\\\|\\\\Microsoft\\.PowerShell_' }) -join ';' }",
     ...(pick ? [...connectCliSteps(pick.cli)] : []),
     "  $ErrorActionPreference = 'Stop'",
     "  $ProgressPreference = 'SilentlyContinue'",

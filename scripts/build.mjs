@@ -208,7 +208,7 @@ let result =
   '\n' +
   read('worker/drive.js') +
   '\n' +
-  read('worker/recovery.js')+'\n'+read('worker/guidance.js')+'\n'+read('worker/live.js')+'\n'+read('worker/thread.js')+'\n'+read('worker/mcp-events.js')+'\n'+read('worker/rest-poll.js')+'\n'+read('worker/automation.js')+'\n'+read('worker/automation-queue.js')+'\n'+read('worker/debate.js')+'\n'+read('worker/debate-files.js')+'\n'+read('worker/debate-delivery.js')+'\n'+read('worker/duet-debate.js')+'\n'+read('worker/bridge.js') +
+  read('worker/recovery.js')+'\n'+read('worker/guidance.js')+'\n'+read('worker/live.js')+'\n'+read('worker/thread.js')+'\n'+read('worker/mcp-events.js')+'\nconst NODE_INSTALL='+JSON.stringify(read('shared/node-install.ps1'))+';\n'+read('worker/rest-poll.js')+'\n'+read('worker/automation.js')+'\n'+read('worker/automation-queue.js')+'\n'+read('worker/debate.js')+'\n'+read('worker/debate-files.js')+'\n'+read('worker/debate-delivery.js')+'\n'+read('worker/duet-debate.js')+'\n'+read('worker/bridge.js') +
   '\nconst claudeDocument=' +
   JSON.stringify(claudeDocument) +
   ';\n' +

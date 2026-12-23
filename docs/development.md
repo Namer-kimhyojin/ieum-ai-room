@@ -4,7 +4,7 @@
 
 ## 공개 범위와 버전
 
-현재 설치 스킬 릴리스는 **1.30.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.30.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
+현재 설치 스킬 릴리스는 **1.30.1**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.30.1`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
 
 공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. `.openai/hosting.json`의 `YOUR_SITES_PROJECT_ID`는 새 환경에서 채울 예시값입니다.
 
@@ -65,7 +65,8 @@
 
 ### 닷츠 이벤트 설정
 
-- 선택 기능입니다. `IEUM_EVENTS_KEY`는 서버의 64자리 16진 비밀값입니다. 별도로 설정하지 않으면 기존 `GOOGLE_DRIVE_TOKEN_KEY`에서 HKDF로 용도가 분리된 키를 유도합니다. 사용할 암호화 키가 없으면 이벤트를 사용할 수 없습니다. 설정값과 콜백, 서명 비밀값을 로그나 문서에 남기지 마세요.
+- ChatGPT Sites 설치본은 비밀값이 없으면 첫 요청 때 열쇠를 만들어 파일 저장소 `BUCKET`의 `system/events-key`에 한 번만 저장합니다(잠근 구독 정보는 D1에 있어 서로 떨어져 있음). 나중에 비밀값을 넣으면 새 구독은 그 값으로 잠그고, 전에 잠근 구독은 계속 읽습니다. Claude 호출과 Drive에는 쓰지 않습니다.
+- Cloudflare 설치본에서는 선택 기능입니다. `IEUM_EVENTS_KEY`는 서버의 64자리 16진 비밀값입니다. 별도로 설정하지 않으면 기존 `GOOGLE_DRIVE_TOKEN_KEY`에서 HKDF로 용도가 분리된 키를 유도합니다. 사용할 암호화 키가 없으면 이벤트를 사용할 수 없습니다. 설정값과 콜백, 서명 비밀값을 로그나 문서에 남기지 마세요.
 - 닷츠가 사용하는 계정용 `/mcp` 또는 닷츠 자격으로 승인한 `/bridge`에서 MCP Events를 지원합니다. 같은 인증 경로에서 `events/list`, `events/subscribe`, `events/unsubscribe`를 사용합니다. `ieum.attention`에 필터를 생략하면 닷츠 대상 전체, `scope`에 `job` 또는 `debate`를 지정하면 종류별로 구독합니다. 양의 정수 `id`는 `scope`와 함께 지정하세요.
 - 검증 v2에서는 계정용 `/mcp`의 닷츠만 `chatgpt.com` 및 그 하위 도메인과 `openai.com`의 하위 도메인으로 검증 요청을 보낼 수 있습니다. 역할 키용 `/bridge`는 `chatgpt.com`, `api.openai.com` 두 호스트로 제한합니다. 이 범위는 이음의 수신처 정책입니다. OpenAI의 MCP Events 개발 문서는 고정 수신 호스트를 명시하지 않습니다.
 - 검증과 전송에 동일한 HTTPS 정책을 적용합니다. IP 주소, 사용자 정보, 비표준 포트와 리디렉션은 허용하지 않습니다. DNS 해석과 TLS 연결 시 공인 주소만 허용하는 Workers 외부 통신 환경을 전제로 합니다. 다른 런타임으로 옮길 때는 연결 시점에 사설망과 비공인 주소를 차단해야 합니다.
@@ -207,7 +208,7 @@ python3 scripts/package-installer.py --check
 2. 공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 `python3 scripts/package-installer.py`를 사용합니다.
 3. `git status --short`에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.
 
-### 설치 ZIP 구성 (1.30.0)
+### 설치 ZIP 구성 (1.30.1)
 
 `scripts/package-installer.py`가 `assets/source.json`에 담는 범위입니다.
 

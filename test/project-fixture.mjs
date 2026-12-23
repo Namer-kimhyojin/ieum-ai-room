@@ -86,7 +86,16 @@ function projectDatabase(sql) {
   };
 }
 
-function projectBucket(objects) {
+function projectBucket(files) {
+  // 이음이 스스로 만드는 알림 열쇠(system/)는 업무 파일 수에 넣지 않는다.
+  const system = new Map();
+  const objects = {
+    of: (key) => (key.startsWith('system/') ? system : files),
+    has: (key) => objects.of(key).has(key),
+    get: (key) => objects.of(key).get(key),
+    set: (key, value) => objects.of(key).set(key, value),
+    delete: (key) => objects.of(key).delete(key),
+  };
   return {
     async put(key, value, opts = {}) {
       if (opts.onlyIf?.etagDoesNotMatch === '*' && objects.has(key)) return null;

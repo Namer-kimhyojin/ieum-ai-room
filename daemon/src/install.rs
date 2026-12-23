@@ -4,7 +4,8 @@
 //! - npm 패키지: `npm view <패키지> name version`
 //!   claude → @anthropic-ai/claude-code (Node 18+), codex → @openai/codex (Node 16+),
 //!   gemini → @google/gemini-cli (Node 20+)
-//! - Node.js 설치: `winget install -e --id OpenJS.NodeJS.LTS` (`winget show --id OpenJS.NodeJS.LTS -e`로 확인)
+//! - Node.js 설치: nodejs.org 공식 압축본을 내 계정 폴더에(관리자 확인·약관 질문 없음, shared/node-install.ps1), 안 되면
+//!   `winget install -e --id OpenJS.NodeJS.LTS` (`winget show --id OpenJS.NodeJS.LTS -e`로 확인)
 //! - 로그인 명령(--help로 확인):
 //!   codex → `codex login` / 상태 `codex login status` ("Not logged in"이면 종료 코드 1)
 //!   claude → `claude auth login` / 상태 `claude auth status --json` ({"loggedIn": true|false})
@@ -67,7 +68,32 @@ pub fn install_text(cli: Cli) -> String {
 }
 
 pub fn winget_node_args() -> Vec<String> {
-    vec!["install".into(), "-e".into(), "--id".into(), NODE_WINGET_ID.into()]
+    // 처음 쓰는 PC에서는 winget이 스토어 약관을 묻는데 창 화면에서는 답할 수 없다(0x8a150042)
+    // → 스토어 원본을 빼고 답을 미리 붙인다
+    ["install", "-e", "--id", NODE_WINGET_ID, "--source", "winget", "--accept-source-agreements", "--accept-package-agreements"]
+        .map(String::from)
+        .to_vec()
+}
+
+/// Node.js 공식 배포 주소
+pub const NODE_DIST_URL: &str = "https://nodejs.org/dist";
+const NODE_SCRIPT: &str = include_str!("../../shared/node-install.ps1");
+
+/// 공식 압축본으로 Node.js를 dest에 설치하는 PowerShell 인자. user_path: 내 계정 PATH에도 더한다
+pub fn node_zip_args(base: &str, dest: &Path, user_path: bool) -> Vec<String> {
+    let q = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    let dest = q(&dest.to_string_lossy());
+    let path = if user_path { format!("Add-IeumUserPath @({dest}, (Join-Path $env:APPDATA 'npm'))") } else { String::new() };
+    let script = format!(
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n{NODE_SCRIPT}\ntry {{ Install-IeumNode {} {dest}; {path} }} catch {{ Write-Output $_.Exception.Message; exit 1 }}",
+        q(base)
+    );
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script].map(String::from).to_vec()
+}
+
+/// 이 도구가 Node.js를 두는 폴더 (%LOCALAPPDATA%\Programs\ieum-node)
+pub fn own_node_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("Programs").join("ieum-node"))
 }
 
 pub fn winget_node_text() -> String {
@@ -325,7 +351,7 @@ pub struct ToolEnv<'a> {
     pub pathext: String,
     /// Gemini 설정 폴더 (~/.gemini)
     pub gemini_dir: PathBuf,
-    /// winget으로 Node.js를 설치한 뒤 PATH에 더할 폴더 (실제: %ProgramFiles%\nodejs)
+    /// Node.js 폴더. 첫 칸에 공식 압축본을 풀고, winget 설치 뒤에는 모두 PATH에 더한다
     pub node_dirs: Vec<PathBuf>,
     /// true: 설치 출력을 화면에 그대로 보이고, 새 PATH를 이 프로세스 환경에도 반영 (실제 사용)
     /// false: 출력을 모아 결과만 표시, 프로세스 환경은 건드리지 않음 (시험)
@@ -344,7 +370,7 @@ pub struct InstallHooks<'a> {
     pub live: bool,
     /// 있으면 설치 출력을 콘솔 대신 여기로 (창 화면)
     pub progress: Option<&'a dyn Fn(&str)>,
-    /// winget으로 Node.js를 설치한 뒤 PATH에 더할 폴더
+    /// Node.js 폴더 (실제: 첫 칸 own_node_dir, 다음 %ProgramFiles%\nodejs)
     pub node_dirs: Vec<PathBuf>,
     /// 로그인 창 실행 (새 콘솔, 끝날 때까지 대기)
     pub open_login: &'a LoginFn<'a>,
@@ -358,10 +384,9 @@ impl InstallHooks<'static> {
         InstallHooks {
             live: true,
             progress: None,
-            node_dirs: ["ProgramFiles", "ProgramW6432"]
-                .iter()
-                .filter_map(std::env::var_os)
-                .map(|pf| PathBuf::from(pf).join("nodejs"))
+            node_dirs: own_node_dir()
+                .into_iter()
+                .chain(["ProgramFiles", "ProgramW6432"].iter().filter_map(std::env::var_os).map(|pf| PathBuf::from(pf).join("nodejs")))
                 .collect(),
             open_login: &open_login_window,
             has_env: &env_set,
@@ -434,15 +459,8 @@ impl<'a> ToolEnv<'a> {
             Ok((st.success(), st.code().map(|c| format!("종료 코드 {c}")).unwrap_or_default()))
         } else {
             let (ok, out, err) = run_capture(program, args, INSTALL_TIMEOUT)?;
-            let last = format!("{err}\n{out}")
-                .lines()
-                .map(str::trim)
-                .rfind(|l| !l.is_empty())
-                .unwrap_or("")
-                .chars()
-                .take(160)
-                .collect();
-            Ok((ok, last))
+            let lines: Vec<String> = format!("{out}\n{err}").lines().map(clean_line).filter(|l| !l.is_empty()).collect();
+            Ok((ok, fail_reason(&lines)))
         }
     }
 
@@ -495,17 +513,38 @@ fn run_lines(program: &Path, args: &[String], progress: &dyn Fn(&str)) -> Result
         });
     }
     drop(tx);
-    let mut last = String::new();
+    let mut lines: Vec<String> = Vec::new();
     for l in rx {
         let l = clean_line(&l);
         // 회전 표시·진행 막대만 있는 줄은 뺀다
-        if l != last && l.chars().any(char::is_alphanumeric) {
+        if lines.last() != Some(&l) && l.chars().any(char::is_alphanumeric) {
             progress(&l);
-            last = l;
+            if lines.len() == 40 {
+                lines.remove(0);
+            }
+            lines.push(l);
         }
     }
     let st = child.wait().map_err(|e| format!("실행 결과 확인 실패: {e}"))?;
-    Ok((st.success(), if st.success() { String::new() } else { last }))
+    Ok((st.success(), fail_reason(&lines)))
+}
+
+/// 화면에 보여 줄 한 줄. PowerShell 오류는 끝이 "+ FullyQualifiedErrorId : …"라 까닭을 알 수 없으므로
+/// "위치 줄:… / At line:…" 바로 앞의 설명을 쓴다. 그 밖에는 마지막 줄
+fn fail_reason(lines: &[String]) -> String {
+    let at = lines.iter().rposition(|l| l.starts_with("위치 ") || l.starts_with("At "));
+    let ps = lines.last().is_some_and(|l| l.starts_with("+ FullyQualifiedErrorId"));
+    let text = match at.filter(|&i| ps && i > 0) {
+        // 긴 설명은 여러 줄로 나뉜다: "명령 : 설명"이 시작하는 줄까지 최대 4줄
+        Some(i) => {
+            let from = (i.saturating_sub(4)..i).rev().find(|&k| lines[k].contains(" : ")).unwrap_or(i - 1);
+            let all = lines[from..i].join(" ");
+            // 첫 문장이면 충분하다 ("이름이 정확한지 확인하고…"는 PowerShell의 상투 문구)
+            all.find("다. ").map(|e| all[..e + "다.".len()].to_string()).unwrap_or(all)
+        }
+        None => lines.last().cloned().unwrap_or_default(),
+    };
+    text.chars().take(240).collect()
 }
 
 /// 터미널 색·커서 코드를 빼고 200자까지
@@ -703,27 +742,45 @@ impl InstallResult {
     }
 }
 
-/// winget으로 Node.js 설치 후 PATH 보완. 설치했으면 npm 경로
+/// Node.js 설치 후 PATH 보완. 설치했으면 npm 경로.
+/// ① nodejs.org 공식 압축본(질문·관리자 확인 없음) ② 안 되면 winget ③ 둘 다 안 되면 안내.
+/// 이미 다른 방법으로 설치한 Node.js가 있으면(업데이트) 두 벌이 되지 않게 winget만 쓴다.
 fn install_node(env: &mut ToolEnv, ask: &mut Ask, question: &str) -> Result<Option<PathBuf>, InstallResult> {
-    let Some(winget) = env.find("winget") else {
+    let own = env.node_dirs.first().cloned();
+    let foreign = env.find("node").is_some_and(|n| n.parent() != own.as_deref());
+    let zip = env.find("powershell").zip(own).filter(|_| !foreign);
+    let winget = env.find("winget");
+    if zip.is_none() && winget.is_none() {
         ask.say(&format!("  Node.js가 필요합니다 → {NODE_URL} 에서 LTS 버전 설치 후 다시 실행하세요"));
-        return Err(InstallResult::Failed("Node.js 없음 (winget도 없음)".into()));
-    };
-    if !ask.confirm(&format!("  {question} ({})", winget_node_text())) {
+        return Err(InstallResult::Failed(format!("Node.js를 설치할 방법을 찾지 못했습니다 → {NODE_URL} 에서 LTS를 설치하세요")));
+    }
+    let how = if zip.is_some() { format!("{NODE_URL} 공식 파일") } else { winget_node_text() };
+    if !ask.confirm(&format!("  {question} ({how})")) {
         return Err(InstallResult::Declined);
     }
-    match env.run_install(&winget, &winget_node_args()) {
-        Ok((true, _)) => {}
-        Ok((false, m)) => return Err(InstallResult::Failed(format!("Node.js 설치 실패 {m}").trim().to_string())),
-        Err(e) => return Err(InstallResult::Failed(e)),
+    let zip = zip.map(|(ps, dest)| (ps, node_zip_args(NODE_DIST_URL, &dest, env.live)));
+    let winget = winget.map(|w| (w, winget_node_args()));
+    let mut why = Vec::new();
+    for (program, args) in [zip, winget].into_iter().flatten() {
+        match env.run_install(&program, &args) {
+            Ok((true, _)) => {
+                // 새 PATH는 새 창부터 반영되므로 이 프로세스에 직접 추가 (첫 칸이 맨 앞에 오도록 거꾸로)
+                for d in env.node_dirs.clone().iter().rev() {
+                    env.add_path_dir(d);
+                }
+                return Ok(env.find("npm"));
+            }
+            Ok((false, m)) | Err(m) => {
+                ask.say(&format!("  {m}"));
+                why.push(m);
+            }
+        }
     }
-    // winget 설치 위치 (새 PATH는 새 창부터 반영되므로 이 프로세스에 직접 추가)
-    for d in env.node_dirs.clone() {
-        env.add_path_dir(&d);
+    if foreign {
+        return Err(InstallResult::Failed(format!("Node.js를 바꾸지 않았습니다 · 새 버전이 없거나 바꾸지 못했습니다 ({})", why.join(" / "))));
     }
-    Ok(env.find("npm"))
+    Err(InstallResult::Failed(format!("Node.js 설치 실패 {} → 인터넷 연결을 확인하고 다시 누르거나 {NODE_URL} 에서 LTS를 설치하세요", why.join(" / "))))
 }
-
 /// npm 전역 설치 폴더를 PATH에 반영 (`npm prefix -g`, Windows는 그 폴더, 그 밖은 bin)
 fn refresh_npm_bin(env: &mut ToolEnv, npm: &Path) {
     let dir = run_capture(npm, &["prefix".to_string(), "-g".to_string()], QUICK)
@@ -746,6 +803,12 @@ fn refresh_npm_bin(env: &mut ToolEnv, npm: &Path) {
 /// 예: "Codex CLI가 없습니다. 지금 설치할까요? (npm install -g @openai/codex) [Y/n]"
 pub fn ensure_cli(cli: Cli, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
     if let Some(p) = env.find(cli.name()) {
+        // npm으로 설치한 도구는 Node.js가 없으면 켜지지 않는다
+        if env.find("node").is_none() && p.with_file_name("node_modules").is_dir() {
+            if let Err(r) = install_node(env, ask, &format!("{}에 필요한 Node.js가 없습니다. 설치할까요?", cli.product())) {
+                return r;
+            }
+        }
         return InstallResult::Present(p);
     }
     if !ask.confirm(&format!("  {}가 없습니다. 지금 설치할까요? ({})", cli.product(), install_text(cli))) {
@@ -840,19 +903,21 @@ fn install_cli(cli: Cli, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
 }
 
 /// agy·grok·muse: 만든 회사의 공식 설치 스크립트를 PowerShell로 실행
-fn install_by_script(cli: Cli, script: &str, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
+pub fn install_by_script(cli: Cli, script: &str, env: &mut ToolEnv, ask: &mut Ask) -> InstallResult {
     let Some(ps) = env.find("powershell").or_else(|| env.find("pwsh")) else {
         let m = format!("PowerShell을 찾지 못했습니다 → 직접 실행: {script}");
         ask.say(&format!("  {m}"));
         return InstallResult::Failed(m);
     };
     ask.say(&format!("  설치 중: {script}"));
-    let args: Vec<String> = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script]
+    // 한글 오류 설명이 깨지지 않게 UTF-8로 받는다
+    let script = format!("[Console]::OutputEncoding = [Text.Encoding]::UTF8; {script}");
+    let args: Vec<String> = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script]
         .iter()
         .map(|s| s.to_string())
         .collect();
-    match env.run_install(&ps, &args) {
-        Ok((true, _)) => {}
+    let said = match env.run_install(&ps, &args) {
+        Ok((true, m)) => m,
         Ok((false, m)) => {
             let msg = format!("{} 설치 실패 {m}", cli.product()).trim().to_string();
             ask.say(&format!("  {msg}"));
@@ -862,7 +927,7 @@ fn install_by_script(cli: Cli, script: &str, env: &mut ToolEnv, ask: &mut Ask) -
             ask.say(&format!("  {e}"));
             return InstallResult::Failed(e);
         }
-    }
+    };
     // 설치 폴더는 새 창부터 PATH에 잡히므로 이 프로세스에 직접 추가 (실제 사용 때만)
     if env.live {
         for d in clis::known_dirs() {
@@ -875,7 +940,9 @@ fn install_by_script(cli: Cli, script: &str, env: &mut ToolEnv, ask: &mut Ask) -
             InstallResult::Installed(p)
         }
         None => {
-            let m = format!("{}를 설치했지만 찾지 못했습니다 → 창을 닫고 새로 열어 다시 실행하세요", cli.product());
+            // 실패를 적고도 정상 종료하는 스크립트가 있어(그록) 마지막에 한 말을 함께 보여 준다
+            let said = if said.is_empty() || said.starts_with("종료 코드") { String::new() } else { format!(" · {said}") };
+            let m = format!("{} 설치를 끝냈지만 프로그램을 찾지 못했습니다{said} → 창을 닫고 새로 열어 다시 실행하세요", cli.product());
             ask.say(&format!("  {m}"));
             InstallResult::Failed(m)
         }
@@ -980,7 +1047,7 @@ mod tests {
         assert_eq!(install_text(Cli::Codex), "npm install -g @openai/codex");
         assert_eq!(install_text(Cli::Claude), "npm install -g @anthropic-ai/claude-code");
         assert_eq!(install_text(Cli::Gemini), "npm install -g @google/gemini-cli");
-        assert_eq!(winget_node_text(), "winget install -e --id OpenJS.NodeJS.LTS");
+        assert!(winget_node_text().starts_with("winget install -e --id OpenJS.NodeJS.LTS --source winget "));
         for c in Cli::ALL {
             assert_eq!(c.install_hint(), install_text(c));
         }

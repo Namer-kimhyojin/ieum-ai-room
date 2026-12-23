@@ -497,7 +497,7 @@ const automationCenter = (() => {
     ];
     return [
       { id: 'node', title: '① CLI 설치 · Node.js 확인', cmd: 'node -v',
-        note: `v${cliNode[cli]} 이상이면 다음으로 · 없으면 winget install -e --id OpenJS.NodeJS.LTS` },
+        note: `v${cliNode[cli]} 이상이면 다음으로 · 없으면 winget install -e --id OpenJS.NodeJS.LTS --source winget --accept-source-agreements --accept-package-agreements · 위의 바로 실행은 Node.js도 저절로 설치` },
       { id: 'install', title: '① CLI 설치', cmd: 'npm install -g ' + cliPackage[cli], note: '설치 후 새 PowerShell 창에서 계속' },
       { id: 'login', title: '② 로그인', cmd: login[0], note: login[1] },
       { id: 'mcp', title: '③ MCP 등록', cmd: connectGuide() ? `ieum-connect setup --roles ${k} --cli ${k}=${cli}` : mcp,
@@ -974,6 +974,9 @@ const automationCenter = (() => {
     const lead = s.state === 'now' || s.state === 'bad';
     switch (s.id) {
       case 'connect':
+        // ChatGPT Sites는 로그인이 곧 연결이다. 주소를 넣는 화면 대신 플러그인 연결을 부탁하는 문구를 준다.
+        if (k === 'dots' && typeof personalSite !== 'undefined' && personalSite)
+          return `<div class="ac-line">${flowCopy(k, '연결 부탁 문구 복사', 'ops-flow-dots-link', GUIDE.chatgptSite.plugin.ask, lead ? 'primary' : 'light')}${flowCopy(k, '확인 문구 복사', 'ops-flow-dots-say', GUIDE.chatgptSite.plugin.say)}${refresh}</div>`;
         return `<div class="ac-line">${command('① 연결 화면 열기', 'access', 'link', lead ? 'primary' : 'flat', role)}${k === 'duet' ? flowCopy(k, '연결 확인 문구 복사', 'ops-flow-duet-check', p.checkMcp) : ''}</div>`;
       case 'key':
         return m.museOAuth ? '<p class="ops-flow-ok">‘이음 뮤즈 업무’ OAuth 연결됨 → 키 없이 진행하세요.</p>'
@@ -1348,7 +1351,7 @@ const automationCenter = (() => {
       ${step(g.plugin, copy('확인 문구 복사', 'plugin-say', g.plugin.say) + copy('연결 부탁 문구 복사', 'plugin-ask', g.plugin.ask))}
       ${step(g.chat, g.chat.examples.map((x, i) => copy('“' + x + '” 복사', 'say-' + i, x)).join(''))}
       ${step(g.schedule, copy('예약 부탁 문구 복사', 'schedule-ask', g.schedule.ask) + copy('직접 만들 때 넣을 문구 복사', 'schedule', g.schedule.text))}
-      ${step(g.events, copy('키 만드는 명령 복사', 'key', g.events.command) + (PROMPTS.dots?.events ? copy('이벤트 설정 문구 복사', 'events', PROMPTS.dots.events) : ''))}
+      ${step(g.events, PROMPTS.dots?.events ? copy('이벤트 설정 문구 복사', 'events', PROMPTS.dots.events) : '')}
       ${step(g.screen, copy('“' + g.screen.say + '” 복사', 'screen', g.screen.say))}
       </ol><p><b>안 되는 것</b></p><ul>${g.limits.map((x) => `<li>${h(x)}</li>`).join('')}</ul></div>`;
   }
@@ -1651,6 +1654,8 @@ const automationCenter = (() => {
       if (k==='dots' && info?.tone==='ac-good') return '앱 연결(/mcp) 유지';
       return '';
     }
+    // PC가 맡으면 앱 예약·루틴은 쓰지 않으므로 유지 안내를 붙이지 않는다.
+    if (cadence(k).via === 'pc') return '';
     const d = snapshot?.preferred?.dots?.account;
     if (k==='dots' && d?.active) {
       const parts = [];
@@ -1692,6 +1697,10 @@ const automationCenter = (() => {
     }
     return late(a) ? 'late' : '';
   }
+  // PC 연결 도구는 외부 OAuth 주소를 쓰지 않는다. PC가 맡은(맡기로 고른) 비서는 주소가 막혀 있어도 문제가 아니다.
+  function reachWarning(k) {
+    return typeof oauthReachWarning === 'function' && cadence(k).via !== 'pc' ? oauthReachWarning(k) : '';
+  }
   function agentIssues({ k, a, connection, waiting, steps }) {
     const out = [];
     const add = (kind, title, note, op) => out.push({ k, kind, title, note, op });
@@ -1700,8 +1709,10 @@ const automationCenter = (() => {
     const token = connection?.muse_oauth_work || connection?.oauth;
     if (token?.access_expired && !token.refresh_available && steps[0]?.state !== 'bad')
       add('token', '접근 토큰 만료', '앱에서 다시 승인하세요.', 'access');
-    const reach = typeof oauthReachWarning === 'function' ? oauthReachWarning(k) : '';
-    if (reach) add('reach', reach, '외부 앱이 이 협업실의 OAuth 주소에 닿지 못합니다. 앱에 등록한 서버 주소와 협업실 주소를 대조하세요.', 'access');
+    const reach = reachWarning(k);
+    if (reach && typeof personalSite !== 'undefined' && personalSite)
+      add('reach', reach, 'ChatGPT Sites는 로그인한 사람만 들어올 수 있어 다른 앱의 요청이 막힙니다. 사이트는 비공개로 두고 PC 연결 도구에서 ' + withObject(k) + ' 추가하세요.', 'pc-open');
+    else if (reach) add('reach', reach, '외부 앱이 이 협업실의 OAuth 주소에 닿지 못합니다. 앱에 등록한 서버 주소와 협업실 주소를 대조하세요.', 'access');
     const duet = k === 'duet' ? snapshot?.preferred?.duet : null;
     if (duet && duet.enabled === false && (duet.connected || autorun?.roles?.duet?.enabled))
       add('policy', '자율 협업 꺼짐 · 듀엣 호출 멈춤', '듀엣 5분 점검 = 자율 협업 + 서버 자동 실행 둘 다 켬', 'settings');
@@ -1845,6 +1856,16 @@ const automationCenter = (() => {
   }
   // ② 자동 실행 단계의 배지·안내는 실제로 돌고 있는 방식(cadence)의 기록에서 계산한다.
   // 예: 닷츠 클라우드 실행 → '클라우드 확인 10:05' · 닷츠 PC 도구 → 'PC 조회 중' · 닷츠 ChatGPT 예약 → 'REST 조회 확인'
+  // 받침에 맞춘 조사. 예) 듀엣을 · 닷츠를
+  const withObject = (k) => name(k) + ((name(k).charCodeAt(name(k).length - 1) - 0xac00) % 28 ? '을' : '를');
+  // 예) 듀엣·뮤즈를 맡은 PC는 있는데 닷츠는 없음 → 그 PC의 도구 창에서 닷츠만 추가하면 된다.
+  function pcMissing(k) {
+    const other = Array.isArray(devices) && snapshot && devices.some((d) => snapshot.now - d.last_seen < 900 && !d.roles.includes(k));
+    const site = k === 'dots' && typeof personalSite !== 'undefined' && personalSite;
+    return (other ? '연결된 PC가 ' + withObject(k) + ' 맡고 있지 않습니다. PC 연결 도구 창에서 ' + withObject(k) + ' 추가하세요. '
+      : '이 비서는 PC가 맡도록 정했습니다. PC를 연결하세요. ')
+      + (site ? 'PC 없이 쓰려면 ‘비서별 자동 실행’에서 ‘앱’을 고르고 ChatGPT에서 이음 플러그인을 연결하세요.' : 'PC 없이 쓰려면 ‘비서별 자동 실행’에서 다른 방식을 고르세요.');
+  }
   function trackingOf(k, app) {
     const c = cadence(k);
     if (c.via === 'cloud') {
@@ -1858,7 +1879,7 @@ const automationCenter = (() => {
     }
     if (c.via === 'pc') {
       const s = pcStatus(k);
-      return { ...s, hint: s.act === 'pc-open' ? '이 비서는 PC가 맡도록 정했습니다. PC를 연결하거나 ‘비서별 자동 실행’에서 다른 방식을 고르세요.'
+      return { ...s, hint: s.act === 'pc-open' ? pcMissing(k)
         : 'PC 연결 도구 창에도 같은 상태가 보입니다. PC가 꺼지면 조회도 멈춥니다.' };
     }
     if (c.via === 'self') return { label: '앱에서 직접 요청', tone: 'ac-good', note: 'Claude 앱에서 “이음 업무 확인해줘”라고 보내면 처리', hint: routes[k][3] };
@@ -1872,7 +1893,7 @@ const automationCenter = (() => {
       ? { label: '최근 처리 ' + stamp(last), tone: snapshot?.now - last < 86400 * 3 ? 'ac-good' : '' }
       : { label: done(access.tone) && done(tracking?.tone) ? '첫 처리 대기' : '앞 단계 완료 후', tone: '' };
     return [
-      { key: 'access', n: 1, title: '이음 연결', method: routes[k][0], hint: routes[k][1], ...access,
+      { key: 'access', n: 1, title: '이음 연결', method: access.label.startsWith('PC 연결 도구') ? '앱 승인 필요 없음' : routes[k][0], hint: routes[k][1], ...access,
         note: [retention(k, true, access), access.note].filter(Boolean).join(' · ') },
       { key: 'tracking', n: 2, title: '자동 실행', method: cadence(k).title, hint: tracking.hint, label: tracking?.label || '확인 중', tone: tracking?.tone || '', op: tracking?.act,
         note: [retention(k, false, tracking), tracking?.note].filter(Boolean).join(' · ') },
@@ -2827,6 +2848,6 @@ const automationCenter = (() => {
   function autorunLog() {
     return connectorOrder.flatMap((k) => (autorun?.roles?.[k]?.log || []).map((e) => ({ ...e, role: k })));
   }
-  return { page, enter, reset, input, refresh, click, openRole, repaintStatus, accessHelp: k => routes[k][1], connectUse, needTable, setupFlow: flowModel, flowCopied,
+  return { page, enter, reset, input, refresh, click, openRole, repaintStatus, accessHelp: k => routes[k][1], reachWarning, connectUse, needTable, setupFlow: flowModel, flowCopied,
     redraw: draw, autorunLog, issues };
 })();

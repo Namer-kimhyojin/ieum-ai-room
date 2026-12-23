@@ -132,25 +132,26 @@ test('피클 배정 · 순차 처리 순서는 사용자 지정이 우선이고,
   await f.denied('/api/jobs', { request_id: 'p1', title: 'x', source: 'y', roles: ['duet', 'dots'], workflow: 'parallel', order: ['dots', 'duet'] }, account(owner), 400);
 });
 
-test('피클 배정 · 맡긴 토론에서 피클은 맡긴 항목(발언 순서·동시 발언·라운드)만 개회 때 정한다', async (t) => {
+test('피클 배정 · 맡긴 토론에서 피클은 맡긴 항목(동시 발언·라운드)만 개회 때 정하고, 발언 순서는 정하지 않는다', async (t) => {
   const f = fixture(t);
   const pickle = await f.browser('pickle');
   const base = { action: 'create', consent: true, title: '시간대', goal: '비교', participants: ['pickle', 'duet', 'muse', 'dots'], mode: 'free', rounds: 2, moderated: true, delegate: true };
   const room = await f.api('/api/debate', { ...base, request_id: crypto.randomUUID(), delegate_items: ['order', 'parallel'] });
   const r = room.room || room;
-  assert.deepEqual(r.delegated, ['order', 'parallel']);
+  // 예전 지침을 쓰는 앱이 order를 보내도 막히지 않고, 순서만 무시한다.
+  assert.deepEqual(r.delegated, ['parallel']);
   const view = await f.api('/role-api/debate', { action: 'get', id: r.id }, pickle);
   const version = (view.room || view).version ?? view.version;
-  assert.match(view.guide, /order\(피클을 뺀 발언 순서/);
+  assert.match(view.guide, /parallel\(true 동시 발언/);
+  assert.doesNotMatch(view.guide, /order|발언 순서/);
   const say = (extra) => ({ action: 'moderate', id: r.id, version, request_id: crypto.randomUUID(), text: '시작', ...extra });
   // 사용자가 정한 라운드 수·토론 방식은 바꿀 수 없다.
   await f.denied('/role-api/debate', say({ rounds: 4 }), pickle, 400);
   await f.denied('/role-api/debate', say({ mode: 'pros' }), pickle, 400);
-  await f.denied('/role-api/debate', say({ order: ['dots', 'duet'] }), pickle, 400);
   const opened = await f.api('/role-api/debate', say({ order: ['dots', 'duet', 'muse'], parallel: false }), pickle);
   const after = opened.room || opened;
-  assert.deepEqual(after.participants, ['pickle', 'dots', 'duet', 'muse']);
-  assert.equal(after.turn, 'dots');
+  assert.deepEqual(after.participants, ['pickle', 'duet', 'muse', 'dots']);
+  assert.equal(after.turn, 'duet');
   assert.equal(after.rounds, 2);
 });
 

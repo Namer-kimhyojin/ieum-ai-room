@@ -137,9 +137,9 @@ fn installs_node_with_winget_when_missing() {
     let text = String::from_utf8(out).unwrap();
     assert_eq!(r, InstallResult::Installed(global.join("gemini.cmd")), "{text}");
     assert!(text.contains("Gemini CLI가 없습니다. 지금 설치할까요? (npm install -g @google/gemini-cli) [Y/n]"), "{text}");
-    assert!(text.contains("Node.js(npm)가 없습니다. 먼저 설치할까요? (winget install -e --id OpenJS.NodeJS.LTS) [Y/n]"), "{text}");
+    assert!(text.contains("Node.js(npm)가 없습니다. 먼저 설치할까요? (winget install -e --id OpenJS.NodeJS.LTS --source winget --accept-source-agreements --accept-package-agreements) [Y/n]"), "{text}");
     let wl = std::fs::read_to_string(bin.join("winget.log")).unwrap();
-    assert_eq!(wl.trim(), "install -e --id OpenJS.NodeJS.LTS");
+    assert_eq!(wl.trim(), "install -e --id OpenJS.NodeJS.LTS --source winget --accept-source-agreements --accept-package-agreements");
     assert!(env.path_dirs.contains(&nodedir));
     let _ = std::fs::remove_dir_all(&d);
 }

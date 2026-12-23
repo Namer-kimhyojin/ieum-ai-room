@@ -163,6 +163,27 @@ pub fn prepare(cli: Cli, role: Role, origin: &str, config_dir: &Path, command: &
     ensure_mcp(cli, role, origin, config_dir).map(|added| (command.to_vec(), added))
 }
 
+/// Codex 실행 직전: 다른 역할 끄기 인자를 지금 등록된 이름에 맞춘다.
+/// 설정한 뒤 사용자가 연결을 지우면 없는 이름을 끄라는 인자가 남아 Codex가 시작하지 못한다("invalid transport").
+/// 등록 목록을 읽지 못하면 명령을 그대로 둔다.
+pub fn fit_codex(command: Vec<String>, role: Role, origin: &str) -> Result<Vec<String>, String> {
+    let relayed = crate::mcpreg::relayed(origin);
+    let switches = command.iter().any(|a| a.starts_with("mcp_servers.ieum_") && a.ends_with(".enabled=false"));
+    if clis::cli_of_command(&command) != Some(Cli::Codex) || !(relayed || switches) {
+        return Ok(command);
+    }
+    let list = ["mcp", "list", "--json"].map(String::from);
+    let names = crate::command::resolve_program(&command[0])
+        .and_then(|p| crate::command::run_capture(&p, &list, Duration::from_secs(30)))
+        .ok()
+        .and_then(|(_, out, _)| crate::mcpreg::codex_names(&out));
+    let Some(names) = names else { return Ok(command) };
+    if relayed && !names.contains(&Cli::Codex.mcp_server_name(role)) {
+        return Err("Codex에 이음 연결이 없습니다 · '다시 연결'을 누르세요".into());
+    }
+    Ok(clis::apply_codex_isolation(&command, role, &names))
+}
+
 /// 이 CLI에 역할 MCP 서버(ieum-<역할> / ieum_<역할>)가 있게 한다. 새로 등록했으면 Ok(true)
 pub fn ensure_mcp(cli: Cli, role: Role, origin: &str, config_dir: &Path) -> Result<bool, String> {
     let run = |args: Vec<String>| -> Result<(bool, String, String), String> {

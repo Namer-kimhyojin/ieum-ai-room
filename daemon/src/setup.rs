@@ -483,6 +483,13 @@ fn run_steps(opts: &SetupOptions, env: &SetupEnv, io: &mut Io) -> Result<SetupRe
     if choices.is_empty() {
         return Err("설치된 AI CLI가 없습니다. 위 '설치:' 명령으로 하나 이상 설치한 뒤 다시 실행하세요 (또는 ieum-connect cli install codex)".into());
     }
+    // 이미 있던 도구라도 Node.js가 빠졌으면 채운다 (있으면 아무것도 하지 않음)
+    for cli in choices.iter().map(|c| c.1).collect::<std::collections::BTreeSet<_>>() {
+        let mut a = Ask { out: &mut *io.out, input: &mut *io.input, yes: opts.yes };
+        if let InstallResult::Failed(m) = install::ensure_cli(cli, &mut tools, &mut a) {
+            report.warnings.push(format!("{} 준비 실패: {m}", cli.name()));
+        }
+    }
     let det = |c: Cli| -> Option<&Detected> { detected.iter().find(|(x, _)| *x == c).map(|(_, d)| d) };
     let cli_path = |c: Cli| -> Option<PathBuf> { det(c).and_then(|d| d.path.clone()) };
     // 로그인 확인 (필요하면 새 창에서 로그인)

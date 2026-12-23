@@ -485,6 +485,16 @@ pub fn run_child(
     run_child_limit(spec, timeout, shutdown, OUTPUT_LOG_CHARS)
 }
 
+/// 프로그램 시작 때 한 번: 물려받은 PowerShell 부품 목록(PSModulePath)을 버린다.
+/// PowerShell 7 창에서 설치·실행하면 7판 목록이 넘어와, 이 도구가 부르는 Windows PowerShell 5.1이
+/// Get-FileHash·Get-AuthenticodeSignature를 찾지 못한다(뮤즈·그록 공식 설치 스크립트가 멈춤).
+/// 없으면 PowerShell이 자기 판에 맞는 기본값을 스스로 만든다.
+pub fn forget_ps_modules() {
+    if cfg!(windows) {
+        std::env::remove_var("PSModulePath");
+    }
+}
+
 /// run_child와 같되 출력 보관 글자 수를 지정한다.
 pub fn run_child_limit(
     spec: &ChildSpec,

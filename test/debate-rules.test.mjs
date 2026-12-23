@@ -49,6 +49,25 @@ test('토론 개설은 피클과 소유자만 가능하며 입력 순서와 무�
   assert.throws(() => rules.create('owner', null, 10), /요청/);
 });
 
+test('찬반 토론은 참여자 순서대로 찬성, 반대, 비교를 맡고 다섯 명이어도 빈 안내가 없다', () => {
+  const all = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
+  let d = room({ participants: all, mode: 'pros' });
+  const seen = [];
+  for (const who of all.slice(1)) {
+    assert.equal(d.turn, who);
+    seen.push(rules.guide(d, who).match(/찬성 측의|반대 측의|양측의 주장을/)?.[0]);
+    assert.doesNotMatch(rules.guide(d, who), /undefined/);
+    d = speak(d);
+  }
+  assert.deepEqual(seen, ['찬성 측의', '반대 측의', '양측의 주장을', '양측의 주장을', '양측의 주장을']);
+});
+
+test('찬반 토론에서 역할로 편을 정하면 그 편을 따르고 다른 편을 함께 지시하지 않는다', () => {
+  let d = room({ mode: 'pros', roles: { duet: '반대 측 대표', muse: '찬성 측 대표' } });
+  assert.match(rules.guide(d, 'duet'), /반대 측 대표.*맡은 역할의 편에서/);
+  assert.doesNotMatch(rules.guide(d, 'duet'), /찬성 측의 근거/);
+});
+
 test('잘못된 설정과 중복 선택지, 참여하지 않는 비서의 역할은 거부한다', () => {
   for (const participants of [
     [],

@@ -211,6 +211,7 @@ pub fn known_dirs() -> Vec<PathBuf> {
             let l = PathBuf::from(l);
             v.push(l.join("agy").join("bin"));
             v.push(l.join("Programs").join("muse"));
+            v.push(l.join("Programs").join("ieum-node"));
         }
         v.push(crate::mcpreg::grok_home().join("bin"));
         // npm 전역 도구와 그 도구가 부르는 Node.js, Claude Code 공식 설치 폴더

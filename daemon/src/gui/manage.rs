@@ -267,7 +267,7 @@ impl ToolJob {
             ToolJob::Install(c) => format!("{} 설치 중… 끝나면 로그인 창이 열립니다", c.product()),
             ToolJob::Upgrade(c) => format!("{} 업데이트 중…", c.product()),
             ToolJob::Login(c) => format!("{} 로그인 중… 열린 로그인 창을 마치면 저절로 이어집니다", c.product()),
-            ToolJob::Node => "Node.js 설치 중… Windows 확인 창이 뜨면 허용하세요".into(),
+            ToolJob::Node => "Node.js 설치 중… 1~2분 걸립니다".into(),
         }
     }
 }

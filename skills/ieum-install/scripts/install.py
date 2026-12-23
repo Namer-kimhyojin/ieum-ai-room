@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 KIND = 'ieum-personal/v1'
-VERSION = '1.30.0'
+VERSION = '1.30.1'
 ROLES = ('pickle', 'duet', 'muse', 'dots', 'gemini', 'grok')
 SOURCE_SHA256 = '__SOURCE_SHA256__'
 HOME = Path(__file__).resolve().parents[1]
@@ -137,6 +137,12 @@ def personalize(project, origin):
                                 '파일은 소유자·작성자와 지정한 수신자만 볼 수 있습니다.')
             guide['install'][1] = ('이 사이트의 소유자 계정으로 ‘이음 · 내 AI 협업실’ 플러그인을 확인하세요. '
                                    '도구를 사용할 때는 연결된 서버 주소가 ' + origin + '/mcp 인지 확인하세요.')
+            # ChatGPT 로그인으로 바로 이어지는 연결. 주소를 직접 넣는 방법은 비공개 사이트에서 막힌다.
+            site, flow = guide['chatgptSite']['dots'], guide['setupFlow']['roles']['dots']
+            guide['roles']['dots']['method'] = site['method']
+            guide['roles']['dots']['steps'][0] = site['step']
+            next(s for s in flow['steps'] if s['id'] == 'connect').update(site['connect'])
+            flow['alt'] = site['alt'] + [x for x in flow['alt'] if 'custom MCP' not in x and 'chatgpt.com/plugins' not in x and '직접 추가한 연결' not in x]
             body = dump(guide)
         if path == 'skills/ieum/SKILL.md':
             body = body.replace('은 공개되어 있고 협업실은 소유자의 ChatGPT 계정별로 분리됩니다.',

@@ -252,6 +252,23 @@ test('토론 방식 일곱 가지별로 개설 미리보기와 피클의 최종 
   }
 });
 
+test('발언 순서는 고르지 않는다. 토론 방식·발언 방식과 어긋나는 선택지를 두지 않는다', async () => {
+  const f = await workspace();
+  await f.click('new');
+  assert.match(f.html(), /<legend>발언 방식<\/legend>/);
+  assert.doesNotMatch(f.html(), /발언 순서|dt-order/);
+  assert.match(f.html(), /차례대로는 참여자 목록 순서로 한 명씩 발언합니다/);
+  // 예전 버전에서 만든 토론에 순서 항목이 남아 있어도 화면에 나오지 않는다.
+  const old = { ...rules.create('owner', { ...args, moderated: true, delegate: true, delegate_items: ['mode'] }, 100),
+    id: 1, version: 1, updated: 100, files: [] };
+  old.delegated = ['mode', 'order'];
+  for (const actor of ['owner', 'pickle']) {
+    const html = (await workspace(actor, old)).html();
+    assert.doesNotMatch(html, /발언 순서|undefined/);
+  }
+  assert.doesNotMatch(rules.guide(old, 'pickle'), /order|undefined/);
+});
+
 test('새 토론에서 피클이 시작하고 질문으로 동료 답변을 받은 뒤 라운드를 정리한다', async () => {
   const owner = await workspace();
   await owner.click('new');
