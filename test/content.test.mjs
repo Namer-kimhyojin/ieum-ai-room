@@ -592,6 +592,77 @@ test('콘텐츠 · 승인할 글·올린 글·못 올린 글은 낮에 한 번�
   assert.deepEqual(sent.map((x) => x.title).slice(3), ['이음 · 글을 올렸습니다']);
 });
 
+test('콘텐츠 · 메타 연결이 끊기면 낮에 한 번만 휴대폰으로 알리고, 다시 연결했다가 또 끊기면 다시 알린다', async (t) => {
+  // 한국 시간 2026-12-29 오전 8시
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 28, 23) });
+  const s = await setup(t, { channels: ['threads'], rule: null });
+  await s.f.api('/api/push', { action: 'subscribe', endpoint: 'https://fcm.googleapis.com/fcm/send/abcdefghijkl', roles: ['muse'] });
+  const sent = [], real = globalThis.fetch;
+  let answer = 201;
+  globalThis.fetch = async (url, opts) => {
+    if (!String(url).startsWith('https://fcm.')) return real(url, opts);
+    sent.push(s.f.sql.prepare('SELECT title,body FROM ieum_push_note').get());
+    return new Response(null, { status: answer });
+  };
+  // 60일 동안 열쇠를 한 번도 늘리지 못해 만료된다.
+  const broken = () => s.f.sql.prepare("UPDATE ieum_social SET refreshed_at=1,expires_at=2 WHERE channel='threads'").run();
+  broken();
+  s.meta.fail.push({ on: /refresh_access_token$/, status: 500, body: 'x' });
+  await s.tick();
+  assert.match((await s.overview()).accounts.find((a) => a.channel === 'threads').problem, /다시 연결/);
+  assert.equal(sent.length, 0, '아침 9시 전에는 보내지 않는다');
+  t.mock.timers.tick(3600 * 1000);
+  answer = 503;
+  await s.tick();
+  answer = 201;
+  t.mock.timers.tick(300 * 1000);
+  await s.tick();
+  assert.equal(sent.length, 2, '닿지 못한 알림은 다음 점검에서 다시 보낸다');
+  assert.equal(sent[1].title, '이음 · 게시 계정 연결이 끊겼습니다');
+  assert.match(sent[1].body, /^쓰레드\. 콘텐츠에서 확인하세요/);
+  for (let i = 0; i < 4; i++) { t.mock.timers.tick(3600 * 1000); await s.tick(); }
+  assert.equal(sent.length, 2, '같은 끊김은 한 번만');
+  await s.content({ action: 'account', op: 'paste', channel: 'threads', token: s.long('pasted') });
+  await s.tick();
+  assert.equal(sent.length, 2);
+  broken();
+  s.meta.fail.push({ on: /refresh_access_token$/, error: { code: 190 } });
+  await s.tick();
+  await s.tick();
+  assert.equal(sent.length, 3);
+  // 그대로 두면 한 달이 넘어도, 그사이 다른 알림이 가도 같은 끊김은 다시 알리지 않는다.
+  s.f.sql.prepare("UPDATE ieum_social SET refreshed_at=9e9 WHERE channel='threads'").run();
+  for (let i = 0; i < 5; i++) {
+    t.mock.timers.tick(10 * 86400 * 1000);
+    await s.f.api('/api/dispatch', { id: (await s.f.api('/api/jobs', { request_id: crypto.randomUUID(), title: '새 업무 ' + i, source: '원문', roles: ['muse'] })).id, confirm: true });
+    await s.tick();
+    await s.tick();
+  }
+  assert.equal(sent.filter((x) => /새 요청/.test(x.title)).length, 5, '새 업무는 알린다');
+  assert.equal(sent.filter((x) => /연결이 끊겼습니다/.test(x.title)).length, 3);
+});
+
+test('콘텐츠 · 여러 알림을 한 번에 보내도 끊긴 계정만 끊겼다고 말한다', async (t) => {
+  // 한국 시간 오전 8시에 하나는 올라가고 하나는 끊긴다. 9시에 함께 알린다.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 28, 23) });
+  const s = await setup(t, { channels: ['threads', 'facebook'], rule: null });
+  await s.f.api('/api/push', { action: 'subscribe', endpoint: 'https://fcm.googleapis.com/fcm/send/abcdefghijkl', roles: ['grok'] });
+  const sent = [], real = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (!String(url).startsWith('https://fcm.')) return real(url, opts);
+    sent.push(s.f.sql.prepare('SELECT title,body FROM ieum_push_note').get());
+    return new Response(null, { status: 201 });
+  };
+  const made = await s.content({ action: 'save', texts: { all: text }, channels: ['facebook'], ai_label: false });
+  await s.content({ action: 'approve', id: made.id, version: made.version });
+  await s.tick();
+  assert.equal(s.meta.posts.length, 1);
+  s.f.sql.prepare("UPDATE ieum_social SET problem='끊김' WHERE channel='threads'").run();
+  t.mock.timers.tick(3600 * 1000);
+  await s.tick();
+  assert.deepEqual({ ...sent[0] }, { title: '이음 · 게시 계정 연결이 끊겼습니다', body: '쓰레드 외 1건. 콘텐츠에서 확인하세요.' });
+});
+
 test('콘텐츠 · 뮤즈가 글만 제출하면 승인 없이 올리기여도 내가 확인한다', async (t) => {
   const s = await setup(t, { channels: ['threads'], rule: { mode: 'auto' } });
   await s.content(start());
@@ -988,6 +1059,59 @@ test('콘텐츠 · 페이스북이 처리하고도 ‘잠시 오류’라고 답
   for (let i = 0; i < 4; i++) { await s.tick(); t.mock.timers.tick(100 * 1000); }
   assert.equal(s.meta.posts.length, 1);
   assert.equal((await s.overview()).posts[0].status, 'done');
+});
+
+// 메타는 '서버 오류, 다시 하세요'를 400과 음수 번호(-1, -2)로 주기도 하고, 200에 읽을 수 없는 본문을 주기도 한다.
+const hiccups = [
+  ['-1', { error: { code: -1, error_subcode: 2207001, message: 'Instagram server error. Try again.' } }],
+  ['-2', { error: { code: -2, error_subcode: 2207003, message: 'It takes too long to download the media.' } }],
+  ['읽을 수 없는 답', { body: '<html>oops</html>' }],
+  ['빈 답', { body: '' }],
+];
+for (const [channel, make, publish] of [['instagram', /\/media$/, /media_publish$/], ['threads', /\/threads$/, /threads_publish$/], ['facebook', null, /feed$/]])
+  test('콘텐츠 · 메타가 잠깐의 오류를 음수 번호나 읽을 수 없는 답으로 줘도 저절로 다시 하고, 이미 올라간 글은 두 번 올리지 않는다 · ' + channel, async (t) => {
+    for (const [name, reply] of hiccups) {
+      const s = await setup(t, { channels: [channel] });
+      // 준비하다가 한 번(페이스북은 준비가 없다), 글을 올린 뒤 답을 잃으며 한 번
+      await approved(t, s, { photo: channel === 'instagram' ? jpeg() : null, fail: [...(make ? [{ on: make, method: 'POST', ...reply }] : []), { on: publish, lost: true, ...reply }] });
+      for (let i = 0; i < 4; i++) { t.mock.timers.tick(1000 * 1000); await s.tick(); }
+      const [now] = (await s.overview()).posts;
+      assert.deepEqual([now.targets[0].status, s.meta.posts.length, s.meta.fail.length], ['done', 1, 0], name + ' · ' + now.targets[0].error);
+      t.mock.timers.reset();
+    }
+  });
+
+test('콘텐츠 · 답을 잃은 뒤 다시 보낸 게시를 메타가 거절해도, 앞에서 올라갔을 수 있으니 새로 올리지 않는다', async (t) => {
+  for (const [error, status] of [[{ code: 9, error_subcode: 2207042 }, 'done'], [{ code: 24, error_subcode: 2207008, message: 'expired' }, 'check'], [{ code: 24, error_subcode: 2207020, message: 'expired' }, 'check']]) {
+    const s = await setup(t, { channels: ['threads'] });
+    // 글은 올라갔는데 답을 잃었고, 준비 상자의 상태도 늦게 바뀐다.
+    await approved(t, s, { fail: [{ on: /threads_publish$/, lost: true }, { on: /threads_publish$/, error }] });
+    const [box] = s.meta.boxes.values();
+    box.status = 'FINISHED';
+    t.mock.timers.tick(100 * 1000);
+    await s.tick();
+    box.status = 'PUBLISHED';
+    for (let i = 0; i < 3; i++) { t.mock.timers.tick(3700 * 1000); await s.tick(); }
+    assert.deepEqual([(await s.overview()).posts[0].targets[0].status, s.meta.posts.length], [status, 1], String(error.error_subcode));
+    t.mock.timers.reset();
+  }
+});
+
+test('콘텐츠 · 하루 한도로 기다린 횟수는 오류 횟수에 넣지 않고, 어느 쪽도 끝없이 되풀이하지 않는다', async (t) => {
+  const limit = { on: /\/threads$/, error: { code: 9, error_subcode: 2207042 } }, oops = { on: /\/threads$/, status: 500, body: 'x' };
+  const run = async (fail, times) => {
+    const s = await setup(t, { channels: ['threads'] });
+    await approved(t, s, { fail });
+    for (let i = 0; i < times; i++) { t.mock.timers.tick(3700 * 1000); await s.tick(); }
+    t.mock.timers.reset();
+    return { left: s.meta.fail.length, posts: s.meta.posts.length, status: (await s.overview()).posts[0].targets[0].status };
+  };
+  // 네 번 기다린 글도 처음 난 오류는 다시 해 보고, 오류가 먼저였어도 한도는 그대로 기다린다.
+  assert.deepEqual(await run([limit, limit, limit, limit, oops, oops], 8), { left: 0, posts: 1, status: 'done' });
+  assert.deepEqual(await run([oops, limit, limit, limit, limit, limit, oops], 9), { left: 0, posts: 1, status: 'done' });
+  // 오류 네 번, 한도 열두 번이면 그만둔다.
+  assert.deepEqual(await run([limit, oops, limit, oops, oops, oops, oops], 9), { left: 1, posts: 0, status: 'failed' });
+  assert.deepEqual(await run(Array(13).fill(limit), 14), { left: 1, posts: 0, status: 'failed' });
 });
 
 test('콘텐츠 · 만드는 중에 그만두면 그사이 예약된 글도 올라가지 않고, 이미 올리는 중이면 알려 준다', async (t) => {

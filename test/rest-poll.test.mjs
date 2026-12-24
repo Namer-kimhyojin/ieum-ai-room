@@ -94,7 +94,7 @@ test('REST · 수동 시험과 5분 경과 후 두 번의 예약 조회가 기�
     ],
     [2, first, second, second, manual, 0],
   );
-  const stored = f.sql.prepare('SELECT * FROM ieum_rest_poll WHERE owner=? AND role=?').get(owner, 'pickle');
+  const stored = f.sql.prepare("SELECT * FROM ieum_role_key WHERE kind='rest' AND retired_at IS NULL AND owner=? AND role=?").get(owner, 'pickle');
   assert.ok(stored.digest && !JSON.stringify(stored).includes(token));
   assert.ok(!JSON.stringify(current).includes(token));
   assert.ok(!JSON.stringify(current).includes(stored.digest));
@@ -303,8 +303,17 @@ test('피클 · 조회 직후 생긴 보고 요청은 다음 예약까지 유지
   const before=await poll(f,'pickle',token);
   f.tick(17);
   await f.api('/api/result',{id,role:'dots',text:'검토 완료'});
-  f.tick(620);
-  const [row]=await view();
+  // 피클 앱 예약은 매일이라 26시간까지는 늦은 것이 아니다. PC가 맡으면 정한 간격 + 1분
+  f.tick(93_500);
+  let [row]=await view();
+  assert.deepEqual([row.stage,row.late,row.late_after],['awaiting_poll',false,93600]);
+  await f.api('/api/runnerset',{role:'pickle',runner:'pc',pc_interval:600});
+  f.sql.prepare("INSERT INTO ieum_rest_poll(owner,role,digest,revision,issued_at) VALUES(?,'pickle','pc','00000000pc',?)").run(owner,before.checked_at);
+  [row]=await view();
+  assert.deepEqual([row.late,row.late_after],[true,660]);
+  await f.api('/api/runnerset',{role:'pickle',runner:'app'});
+  f.tick(100);
+  [row]=await view();
   assert.equal(row.stage,'awaiting_poll');
   assert.equal(row.last_poll,before.checked_at);
   assert.equal(row.late,true);

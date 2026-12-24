@@ -20,7 +20,7 @@ async function lockdown(db, owner, env, req, options = {}) {
        mcp_hash IS NOT NULL AS mcp, (invite IS NOT NULL OR pair_ticket IS NOT NULL) AND session IS NULL AS pending`,
       owner,
     ),
-    // REST poll keys (PC connector, Codex, ChatGPT tasks …).
+    // REST poll keys (PC connector). The app's keys are in ieum_role_key, deleted last.
     q(db, 'DELETE FROM ieum_rest_poll WHERE owner=? RETURNING role', owner),
     // App connections (/connect OAuth: ChatGPT, Codex, Claude …), pending consents included.
     q(db, 'DELETE FROM ieum_connect_grant WHERE owner=? RETURNING role, issued IS NOT NULL AS live', owner),
@@ -48,6 +48,8 @@ async function lockdown(db, owner, env, req, options = {}) {
     q(db, 'DELETE FROM ieum_connect_command WHERE owner=? RETURNING acked IS NULL AS waiting', owner),
     q(db, 'DELETE FROM ieum_connect_device WHERE owner=? RETURNING device', owner),
   ];
+  // 앱의 조회 키와 PC 연결 도구의 연결 키. 멈춘 키의 기록도 남기지 않는다.
+  statements.push(q(db, 'DELETE FROM ieum_role_key WHERE owner=? RETURNING role,kind,retired_at IS NULL AS live', owner));
   if (signOut) statements.push(q(db, 'DELETE FROM ieum_owner_session WHERE hash<>? RETURNING created', current));
   const results = await db.batch(statements);
   const rows = (i) => results[i]?.results || [];
@@ -61,6 +63,7 @@ async function lockdown(db, owner, env, req, options = {}) {
     add(r.role, 'pending', Number(!!r.pending));
   }
   for (const r of rows(1)) add(r.role, 'rest');
+  for (const r of rows(13)) if (r.live) add(r.role, r.kind);
   for (const r of rows(2)) if (r.live) add(r.role, 'app');
   add('duet', 'oauth', rows(3).filter((r) => r.live).length);
   add('muse', 'muse_work', rows(4).filter((r) => r.live).length);
@@ -83,7 +86,7 @@ async function lockdown(db, owner, env, req, options = {}) {
     devices,
     device_commands: commands,
     total: Object.values(counts).reduce((a, b) => a + b, 0) + pairs.length + devices,
-    sessions: signOut ? rows(13).length : null,
+    sessions: signOut ? rows(14).length : null,
     kept: '업무·토론·파일·지침은 그대로입니다.',
     // The PC connector gets 401 on its next poll; the room shows this line and the one-line installer.
     pc_notice: 'PC 연결 도구에서 ‘다시 연결’을 누르세요.',

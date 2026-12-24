@@ -10,6 +10,9 @@ const src = [
   'const liveHub = { reset() {}, page: () => "", enter() {}, dotsControls: () => "", guidanceControls: () => "" }; const autonomy = { panel: () => "", enter() {}, reset() {}, duetControls: () => "" };',
   read('ui/automation.js'),
   read('ui/pause.js'),
+  read('ui/content.js'),
+  read('ui/guide.js'),
+  read('ui/help.js'),
   read('ui/app.js'),
 ].join('\n;\n');
 const clock = 100_000;
@@ -202,6 +205,7 @@ async function board(current = 'owner', integrated = false) {
     handlers.input({ target: el });
   };
   fixture.node = node;
+  fixture.ctx = ctx;
   fixture.route = async hash => {
     ctx.location.hash=hash;
     await ctx.switchBoard(ctx.boardForUrl());
@@ -219,22 +223,46 @@ test('old owner addresses share one operations tab with per-role settings and no
   assert.doesNotMatch(b.html(), /자동 협업 검증|담당 추천 비교|모두 적용/);
   assert.deepEqual(b.calls, [{ action: 'overview' }]);
 });
-test('상단 메뉴 · 일하는 메뉴 5개, 로고·제목은 첫 화면, 안내·로그아웃은 관리자 메뉴, 보안은 협업 운영 탭', async () => {
+test('메뉴 · 일하는 메뉴와 협업 운영 메뉴가 한 줄기로 늘 보이고, 지금 화면 하나만 표시한다', async () => {
   const b = await board('owner', true);
   const html = b.node('#root').innerHTML, head = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+  assert.match(html, /<div class="room" data-mode="operations">\s*<header/);
   const nav = head.slice(head.indexOf('<nav'), head.indexOf('</nav>'));
   assert.deepEqual([...nav.matchAll(/data-action="(\w+)"/g)].map((m) => m[1]), ['jobs', 'debate', 'compose', 'content', 'operations']);
   assert.doesNotMatch(nav, /사용 안내/);
-  assert.match(nav, /aria-current="page"[^>]*>(?:<svg[\s\S]*?<\/svg>)?협업 운영/);
+  // 협업 운영 여섯 화면은 머리줄 안에 있어 어느 화면에서든 한 번에 간다.
+  const sub = head.slice(head.indexOf('<nav class="ops-nav"'), head.lastIndexOf('</nav>'));
+  assert.deepEqual([...sub.matchAll(/<a href="([^"]+)"[^>]*><svg[\s\S]*?<\/svg><span>([^<]+)<\/span><\/a>/g)].map((m) => [m[1], m[2]]),
+    [['#operations', '비서 연결'], ['#operations-activity', '활동 기록'], ['#operations-skills', '비서 지침'], ['#operations-storage', '파일 보관함'], ['#operations-security', '보안'], ['#operations-update', '업데이트']]);
+  // 지금 화면 표시는 하나뿐. 위 갈래인 ‘협업 운영’은 갈래 표시만 한다.
+  assert.equal([...head.matchAll(/aria-current="page"/g)].length, 1);
+  assert.match(sub, /<a href="#operations" aria-current="page">/);
+  assert.match(nav, /class="nav active" data-action="operations"[^>]*aria-current="true"/);
   const menu = head.slice(head.indexOf('<details class="owner-menu"'), head.indexOf('</details>'));
   assert.match(menu, /<summary aria-label="관리자 메뉴">/);
   assert.ok(menu.includes('href="/guide"'));
-  // 첫 화면은 로고·제목으로, 보안은 협업 운영 탭으로 옮겼다. 메뉴에 두 번 두지 않는다.
   assert.doesNotMatch(menu, /이음 첫 화면|보안/);
   assert.match(head, /<a class="brand" href="\/" aria-label="이음 첫 화면"[^>]*><b>[\s\S]*?<\/b>이음<span>/);
-  assert.match(html, /<nav class="ops-nav"[\s\S]*?href="#operations-security"[^>]*>보안<\/a>/);
   // 새 연결·새 나라 알림은 메뉴를 열지 않아도 보인다.
   assert.ok(head.indexOf('id="security-badge"') < head.indexOf('<details class="owner-menu"'));
+});
+test('메뉴 · 업무함에서도 협업 운영 여섯 화면이 보이고 업무함만 지금 화면으로 표시한다', async () => {
+  const b = await board('owner', true);
+  b.ctx.location.hash = '';
+  b.ctx.switchBoard('jobs');
+  const html = b.node('#root').innerHTML, head = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+  assert.match(html, /<div class="room" data-mode="jobs">/);
+  assert.equal([...head.matchAll(/href="#operations[^"]*"/g)].length, 6);
+  assert.equal([...head.matchAll(/aria-current=/g)].length, 1);
+  assert.match(head, /class="nav active" data-action="jobs"[^>]*aria-current="page"/);
+});
+test('이음 줄 · 순서와 지금 차례를 그림과 글로 함께 알린다', async () => {
+  const { ctx } = await board('owner', true);
+  const html = ctx.threadLine([{ role: 'pickle', title: '피클', note: '일을 나눠요', state: 'done' }, { role: 'dots', title: '닷츠', state: 'now' }, { role: 'owner', title: '나' }], '식빵 글이 만들어지는 순서');
+  assert.match(html, /^<ol class="thread" aria-label="식빵 글이 만들어지는 순서">/);
+  assert.equal([...html.matchAll(/<li/g)].length, 3);
+  assert.match(html, /<li class="done">[\s\S]*?<b>피클<\/b><small>일을 나눠요<\/small>/);
+  assert.match(html, /<li class="now" aria-current="step">[\s\S]*?<b>닷츠<\/b><\/li>/);
 });
 test('automation owner sees estimates, distinct scheduled observations and filterable, escaped queue titles', async () => {
   const b = await board();
@@ -365,6 +393,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     read('ui/connection-check.js'),
     read('ui/security.js'),
     read('ui/content.js'),
+    read('ui/guide.js'), read('ui/help.js'),
     read('ui/pause.js'), read('ui/app.js'),
   ].join('\n;\n');
   const clock = 100_000;
@@ -505,7 +534,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.ok(pc.includes('data-ac="paircode"') && pc.includes('id="ac-devices"'));
     assert.ok(html.indexOf('id="ac-agents"') < html.indexOf('id="ops-ways"'));
     const bare = (await room({ devices: [] })).html();
-    assert.match(bare, /피클<\/h3>[\s\S]*?REST API 폴링 · 매일 · 피클 앱 예약/);
+    assert.match(bare, /피클<\/h3>[\s\S]*?하루 한 번 확인 · 피클 앱 예약/);
     assert.doesNotMatch(bare.slice(0, bare.indexOf('id="ops-ways"')), /PC 연결 도구 · /);
   });
 
@@ -587,13 +616,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
 
   test('새 버전 알림 · 바뀐 점과 업데이트 문구를 보여 주고, 설치한 곳에 맞는 앱을 알려 준다', async () => {
     assert.doesNotMatch((await room()).html() + (await room()).node('#root').innerHTML, /새 버전/);
-    const release = { current: '1.21.0', latest: '1.33.0', changes: ['한마디 업데이트 <b>'] };
+    const release = { current: '1.21.0', latest: '1.34.0', changes: ['한마디 업데이트 <b>'] };
     for (const [sites, app, phrase] of [[false, 'Claude Code', '이음(https://example.test)을 최신 버전으로 업데이트해 줘.'],
       [true, 'ChatGPT', '$ieum-install 이음(https://example.test)을 최신 버전으로 업데이트해 줘.']]) {
       const f = await room({ sites, release });
       const html = f.node('#root').innerHTML;
       const box = html.slice(html.indexOf('class="release-note"')).split('</section>')[0];
-      assert.match(box, /새 버전 1\.33\.0/);
+      assert.match(box, /새 버전 1\.34\.0/);
       assert.match(box, /지금은 1\.21\.0/);
       assert.ok(box.includes('한마디 업데이트 &lt;b&gt;'));
       assert.ok(box.includes(app), app);
@@ -698,7 +727,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     const choices = [...detail.matchAll(/<details class="ops-choice[^"]*" role="listitem" data-panel="ops-choice-dots-(\w+)" data-way="\w+" ?(open)?>/g)].map((m) => [m[1], !!m[2]]);
     assert.deepEqual(choices.map(([id]) => id), ['app', 'cloud', 'pc']);
     assert.equal(choices.find(([id]) => id === 'pc')[1], false);
-    assert.equal(choices[0][1], true);
+    // 앱 방식의 할 일은 바로 위 ‘설정 순서’가 보여 준다. 같은 복사 단추가 두 번 나오지 않게 접어 둔다.
+    assert.ok(detail.indexOf('id="ops-flow-dots"') < detail.indexOf('class="ops-choices"'));
+    assert.equal(choices[0][1], false);
+    // 서버(클라우드)로 돌고 있으면 그 설정은 펼쳐 둔다.
+    const cloud = await room({ devices: [], cloud: true, autorun: { roles: { dots: { mode: 'cloud', enabled: true, available: true, log: [] } } } });
+    await cloud.click('toggle', { role: 'dots' });
+    assert.match(cloud.html(), /data-panel="ops-choice-dots-cloud" data-way="cloud" open>/);
   });
 
   test('서버 자동 실행 · 서버를 고른 비서만 지금 실행, 실행 기록과 실패 이유, 409 이유', async () => {
@@ -750,7 +785,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     const before = f.calls.filter((x) => x.path === '/api/devicecommand').length;
     await f.click('device-ask', { device: hexId('a'), type: 'disconnect' });
     assert.equal(f.calls.filter((x) => x.path === '/api/devicecommand').length, before);
-    assert.match(f.node('#modal').innerHTML, /10분 안에 PC 응답이 없으면 서버가 해당 역할의 REST 조회 키를 폐기합니다/);
+    assert.match(f.node('#modal').innerHTML, /PC가 꺼져 있어도 10분 뒤에는 이음이 끊습니다/);
     await f.click('device-confirm');
     assert.deepEqual(f.calls.filter((x) => x.path === '/api/devicecommand').at(-1), { path: '/api/devicecommand', device: hexId('a'), type: 'disconnect' });
     await f.click('device-ask', { device: hexId('c'), type: 'delete' });
@@ -833,6 +868,93 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.doesNotMatch(html, /Claude Code 루틴|시험 신호 보내기/);
   });
 
+  test('연결 시험 창 · 실제로 붙은 길에 맞는 문구를 주고, 스스로 갱신되는 연결은 그렇게 말한다', async () => {
+    const open = async (role, patch, probe = {}) => {
+      const f = await room({ devices: [], agents: { [role]: patch } });
+      f.probe = { now: clock, ready: true, at: null, ...probe };
+      await f.click('probe-access', { role });
+      await f.settle();
+      return f.node('#route-probe').innerHTML;
+    };
+    const app = { authorized_at: clock - 900, app: 'ChatGPT', access_expired: false };
+    assert.match(await open('pickle', { app }), /이음 연결에서 ieum_status만 한 번 호출해 피클\(pickle\) 역할을 확인해 줘/);
+    assert.match(await open('pickle', { connected: true }), /승인된 전용 브라우저에서/);
+    assert.match(await open('muse', { app }), /[^’] ?이음 연결에서 ieum_status만/);
+    assert.doesNotMatch(await open('muse', { app }), /이음 뮤즈 업무 연결에서/);
+    assert.match(await open('muse', { muse_oauth_work: { authorized_at: clock - 900 } }), /이음 뮤즈 업무 연결에서/);
+    const renew = await open('muse', { app }, { renew: true });
+    assert.match(renew, /다음 호출 때 앱이 스스로 이어 붙입니다/);
+    assert.doesNotMatch(renew, /새로 받아야/);
+  });
+
+  test('업무함 · 피클의 보고가 늦으면 앱인지 PC인지에 맞춰 무엇을 볼지 말한다', async () => {
+    const f = await room({ path: '/room' });
+    const hint = (late_after) => runInNewContext('state.pickle_reports = [{ id: 3, late: true, stage: "awaiting_poll", late_after: ' + late_after + ' }]; reportProgress({ id: 3 })', f.ctx);
+    assert.match(hint(93600), /피클 앱의 예약이 켜져 있는지/);
+    assert.match(hint(660), /PC 연결 도구가 켜져 있는지/);
+    assert.doesNotMatch(hint(660), /피클 앱의 예약/);
+  });
+
+  test('닷츠 클라우드 · 건너뛴 일은 실패로 보이지 않고, 다시 할 시각과 못 하는 일을 말한다', async () => {
+    const skip = '건너뜀 · 업무 #7은 파일을 만들어야 합니다. 닷츠 앱에서 “이음 업무 확인해줘”';
+    const cloud = (d) => ({ enabled: true, available: true, models: ['@cf/x/model'], model: '@cf/x/model', runs: 1, last_check: clock - 30, last_run: clock - 60, ...d });
+    const open = async (d) => {
+      const f = await room({ devices: [], cloud: true, extra: { dots_cloud: cloud(d) }, autorun: { roles: { dots: { mode: 'cloud', enabled: true, available: true, log: [] } } } });
+      const html = f.html();
+      return { f, card: html.slice(html.indexOf('id="ac-dots-cloud"')).split('</article>')[0], html };
+    };
+    let v = await open({ last_ok: null, last_result: skip });
+    assert.match(v.card, /class="ac-badge ">파일 일 남음</);
+    assert.ok(v.card.includes(skip));
+    assert.match(v.card, /글만 씁니다/);
+    assert.ok(v.html.split('건너뜀 · 업무 #7').length > 2, '비서 카드에도 같은 글이 보인다');
+    v = await open({ last_ok: false, last_result: '실패 · AI 서버가 붐빕니다.', retry_at: clock + 1500 });
+    assert.match(v.card, /다시 시도/);
+    assert.match(v.card, /새 요청이 오면 바로/);
+    assert.match(v.html, /30분 뒤 저절로 다시 합니다/);
+    assert.doesNotMatch(v.html, /Workers AI 사용량을 확인하세요/);
+    assert.doesNotMatch((await open({ last_ok: true, last_result: '처리 1건' })).card, /다시 시도/);
+  });
+
+  test('비서별 자동 실행 · PC로 골랐지만 맡은 PC가 없으면 앱과 서버가 대신한다고 알린다', async () => {
+    const f = await room({ devices: [], autorun: { roles: {}, runners: { pickle: { runner: 'pc', pc_ready: false, pc_interval: 300, pc_intervals: [300] } } } });
+    assert.match(runRow(f.html(), 'pickle'), /연결할 때까지 앱 예약과 서버가 대신 확인합니다/);
+  });
+
+  test('비서별 자동 실행 · PC에 키는 있는데 그 비서만 보고에 없으면 PC 창에서 켜라고 한다', async () => {
+    const pc = [{ device: hexId('a'), host: 'MY-PC', version: '0.12.1', roles: ['duet'], cli: {}, status: { duet: { state: 'ok', text: '조회 중' } }, paused: false, last_seen: clock - 30, country: null, runs: [], pending: [] }];
+    const f = await room({ devices: pc, autorun: { roles: {}, runners: { pickle: { runner: 'pc', pc_ready: true, pc_interval: 300, pc_intervals: [300] } } } });
+    const row = runRow(f.html(), 'pickle');
+    assert.match(row, /PC에서 꺼짐/);
+    assert.match(row, /PC 창에서 이 비서를 켜거나 다른 방식을 고르세요/);
+    assert.doesNotMatch(row, /맡을 PC가 아직 없습니다/);
+  });
+
+  test('PC 연결 해제 창 · 어떤 키가 멈추고 어떤 키가 그대로인지 알린다', async () => {
+    const f = await room();
+    await f.click('device-ask', { device: f.devices[0].device, source: 'disconnect', type: 'disconnect' });
+    const html = f.node('#modal').innerHTML;
+    assert.match(html, /이 PC가 받은 키가 모두 멈춥니다/);
+    assert.match(html, /앱에 넣은 키와 다른 PC의 키는 그대로입니다/);
+    assert.doesNotMatch(html, /REST/);
+    // 다시 쓰는 법은 명령어가 아니라 화면에 있는 단추로. 끊는 단추는 보안 화면과 같은 빨강
+    assert.doesNotMatch(html, /ieum-connect|<code>/);
+    assert.match(html, /비서 연결[^<]*‘연결하기’/);
+    assert.match(html, /<button[^>]*class="sec-danger"[^>]*id="ac-device-confirm"[^>]*>/);
+  });
+
+  test('비서 연결 · 60일 쉬어 끝난 키는 연결됨으로 세지 않고, 다른 길이 살아 있으면 토큰 만료를 알리지 않는다', async () => {
+    const f = await room({ devices: [] });
+    const use = (a) => { f.ctx.testAgent = { role: 'duet', ...a }; return runInNewContext('automationCenter.connectUse("duet", "key", testAgent)', f.ctx); };
+    const key = { mcp_issued: clock - 80 * 86400, mcp_seen: clock - 61 * 86400 };
+    assert.notEqual(use({ ...key, mcp_expires: clock - 86400 }), 'used');
+    assert.equal(use({ ...key, mcp_expires: clock + 86400 }), 'used');
+    const dead = { oauth: { authorized_at: clock - 90 * 86400, access_expired: true, refresh_available: false } };
+    const issues = async (a) => (await room({ devices: [], agents: { duet: { ...dead, ...a } } })).html().match(/ops-issues band is-(ok|warn)/)[1];
+    assert.equal(await issues({ mcp_issued: clock - 900, mcp_seen: clock - 60, mcp_expires: clock + 86400 }), 'ok');
+    assert.equal(await issues({}), 'warn');
+  });
+
   test('자동 실행 테스트 창 · 상태 한 줄, 진행 막대, 3단계, 빨리 확인하는 방법을 보여 준다', async () => {
     const f = await room({ devices: [] });
     await f.click('probe-tracking', { role: 'dots' });
@@ -844,6 +966,8 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.match(html, /시험 시작[\s\S]*?닷츠가 확인하러 옴[\s\S]*?이음에 기록됨/);
     assert.match(html, /빨리 확인하려면 ChatGPT 예약 작업을 지금 한 번 실행하세요/);
     assert.match(html, /지금 다시 확인/);
+    // 그림글자(이모지)는 기기마다 모양과 색이 달라 쓰지 않는다
+    assert.doesNotMatch(html, /\p{Extended_Pictographic}/u);
     // 기록이 도착하면 성공 표시와 단계 완료.
     f.probe = { now: clock + 120, ready: true, at: clock + 60 };
     await f.click('probe-read', { role: 'dots' });
@@ -903,7 +1027,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     autorun.roles.dots = { ...autorun.roles.dots, mode: 'cloud', enabled: true, last_run: clock - 30 };
     const html = (await room({ devices: [], cloud: true, autorun })).html();
     const { card, badge } = stepTwo(html, 'dots');
-    assert.match(card, /클라우드 실행 · 5분/);
+    assert.match(card, /이음 서버가 5분마다 확인/);
     assert.equal(badge[1], 'ac-good');
     assert.match(badge[2], /^클라우드 확인 /);
     assert.doesNotMatch(card, /키 미발급|전용 조회 키로 1시간마다/);
@@ -917,7 +1041,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.match(stepTwo(html, 'dots').card, /PC 연결 도구 · 1시간 · 최근 보고 /);
     // 듀엣도 PC(기기 a)가 돌리지만 ① 앱 기본 방식 줄은 루틴 상태(미등록)를 그대로 보여 준다.
     const way = html.slice(html.indexOf('id="ac-way-duet"')).split('</li>')[0];
-    assert.match(way, /API 트리거 미등록/);
+    assert.match(way, /바로 부르기 등록 전/);
     assert.match(way, /지금은 PC 연결 도구 · 5분/, '고르기 전에는 앱 줄에 지금 방식을 함께 적는다');
     assert.doesNotMatch(html, /PC 연결 도구 조회 확인/);
   });
@@ -961,16 +1085,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(f.timers.at(-1).ms, 60000);
   });
 
-  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.33.0', async () => {
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.34.0', async () => {
     const f = await room({ path: '/guide/detail' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
-    assert.equal(version, '1.33.0');
+    assert.equal(version, '1.34.0');
     assert.equal(JSON.parse(read('shared/guide.json')).version, version);
     assert.ok(html.includes('버전 ' + version));
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
-    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.33\.0[\s\S]*?ChatGPT Sites에 설치/);
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.34\.0[\s\S]*?ChatGPT Sites에 설치/);
     // 설치 스킬은 하나: 두 방법 모두 같은 ZIP을 받는다.
     assert.doesNotMatch(html, /ieum-install-cf/);
     assert.match(html, /href="\/ieum-install\.zip" download/);
@@ -1002,22 +1126,34 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
   };
   const cardsOf = (html) => html.slice(html.indexOf('class="ops-agent-grid"'), html.indexOf('id="ac-detail-'));
 
-  test('협업 운영 · 탭 6개(연결·자동 실행 → 활동·보고서 → 맞춤 지침 → 파일 보관함 → 보안 → 업데이트)와 운영 설정 버튼, OAuth 연결 점검 버튼 없음', async () => {
+  test('협업 운영 · 화면마다 제 이름과 한 줄 설명을 쓰고, 단추는 그 화면에 필요한 것만 둔다', async () => {
     const f = await room();
+    const headOf = () => { const r = f.node('#root').innerHTML; return r.slice(r.indexOf('class="page-head"'), r.indexOf('id="ops-approvals"')); };
     const root = f.node('#root').innerHTML;
-    const tabs = [...root.matchAll(/<nav class="ops-nav"[\s\S]*?<\/nav>/g)][0][0];
-    assert.deepEqual([...tabs.matchAll(/href="([^"]+)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]]),
-      [['#operations', '연결·자동 실행'], ['#operations-activity', '활동·보고서'], ['#operations-skills', '맞춤 지침'], ['#operations-storage', '파일 보관함'], ['#operations-security', '보안'], ['#operations-update', '업데이트']]);
     assert.doesNotMatch(root, /오류 점검|운영 설정·보고서|OAuth 연결 점검|data-action="connectioncheck"|id="ops-count"|\/ 4 연결 확인/);
-    // 머리줄: 제목·설명·정책 요약(낱개 표시) 왼쪽, 단추 넷은 오른쪽 한 묶음. 정책 요약을 누르면 운영 설정이 열린다.
-    const head = root.slice(root.indexOf('class="ops-header"'), root.indexOf('id="ops-approvals"'));
-    assert.match(head, /<div class="ops-head-text">[\s\S]*?<h1>협업 운영<\/h1>[\s\S]*?<button type="button" class="ops-policy" id="ops-policy" data-action="opssettings"[^>]*>(<span>[^<]+<\/span>)+<\/button>/);
-    assert.match(head, /<div class="ops-head-actions">[\s\S]*?data-usage="open"[^>]*><svg[\s\S]*?비서별 사용량[\s\S]*?data-push="open"[^>]*><svg[\s\S]*?휴대폰 알림[\s\S]*?data-action="opssettings"[^>]*>[\s\S]*?운영 설정[\s\S]*?data-pause="open"[^>]*><svg[\s\S]*?일시정지<\/button>/);
+    const head = headOf();
+    assert.match(head, /<h1>비서 연결<\/h1><p>[^<]+<\/p>/);
+    // 정책 요약을 누르면 운영 설정이 열린다.
+    assert.match(head, /<button type="button" class="ops-policy" id="ops-policy" data-action="opssettings"[^>]*>(<span>[^<]+<\/span>)+<\/button>/);
+    assert.match(head, /data-push="open"[^>]*><svg[\s\S]*?휴대폰 알림[\s\S]*?data-action="opssettings"[^>]*>[\s\S]*?운영 설정[\s\S]*?data-pause="open"[^>]*><svg[\s\S]*?일시정지<\/button>/);
+    assert.doesNotMatch(head, /data-usage/);
     // 브라우저 로그인 코드는 ① 이음 연결 고급 안으로 옮겼다.
     assert.doesNotMatch(root, /data-panel="manual"/);
     await f.click('toggle', { role: 'pickle' });
     assert.match(f.html(), /id="ops-connection-pickle"[\s\S]*?다른 연결 방식 \(고급\)[\s\S]*?브라우저 로그인 코드[\s\S]*?data-action="invite"/);
-    assert.match(f.html(), /data-sec="open"[^>]*>[\s\S]*?전체 연결·모두 끊기 → 보안/);
+    assert.match(f.html(), /data-sec="open"[^>]*>[\s\S]*?보안 → 모든 비서 연결 끊기</);
+    for (const [hash, name] of [['#operations-activity', '활동 기록'], ['#operations-skills', '비서 지침'], ['#operations-storage', '파일 보관함'], ['#operations-security', '보안'], ['#operations-update', '업데이트']]) {
+      f.ctx.location.hash = hash;
+      await f.ctx.switchBoard(f.ctx.boardForUrl());
+      assert.match(headOf(), new RegExp('<h1>' + name + '</h1><p>[^<]+</p>'), name);
+      assert.doesNotMatch(headOf(), /id="ops-policy"|data-pause/, name);
+      assert.equal(/data-usage="open"/.test(headOf()), name === '활동 기록', name);
+      // '지금 점검'은 활동 기록 제목 줄에 하나.
+      assert.equal(/data-action="autonomy" data-auto="run"[^>]*>[\s\S]*?지금 점검/.test(headOf()), name === '활동 기록', name);
+      // 화면 제목과 같은 제목을 안에 또 두지 않는다.
+      const inside = f.node('#root').innerHTML.split('id="ops-approvals"')[1];
+      assert.doesNotMatch(inside, new RegExp('<h2[^>]*>(' + name + '|업무·토론 비서 지침)</h2>'), name);
+    }
   });
 
   test('조치 필요 띠 · 카드 빨간 배지와 같은 판정(재승인·조회 지연·자율 협업 꺼짐·서버 점검 실패·지연 업무·PC 연락 없음)', async () => {
@@ -1051,12 +1187,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     // 표시 순서: 승인 요청 → 재승인 → … → 지연·진행 불가
     assert.ok(inBand.indexOf('pickle:approval') < inBand.indexOf('muse:access'));
     assert.ok(inBand.indexOf('muse:access') < inBand.indexOf('site:delay'));
-    // 고치기 → 활동·보고서(지연·중단 필터)
+    // 고치기 → 활동 기록(지연·중단 필터)
     f.ctx.location.hash = '#operations';
     await f.click('go-activity', { filter: 'delay' });
     assert.equal(f.ctx.location.hash, '#operations-activity');
     // 이상이 없으면 한 줄만.
-    const ok = await room({ devices: [], autorun: { roles: {} } });
+    const linked = { pickle: { connected: true, last_seen: clock - 60 } };
+    const ok = await room({ devices: [], autorun: { roles: {} }, agents: linked });
     assert.match(band(ok.html()), /이상 없음<\/b> · [^<]+ 기준/);
     assert.doesNotMatch(ok.html(), /조치 필요 \d+건/);
   });
@@ -1085,18 +1222,30 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     const html = f.node('#root').innerHTML;
     assert.match(html, /data-section="update"/);
     assert.match(html, /id="automation"[^>]* hidden>/);
-    const page = html.slice(html.indexOf('<section class="ops-update"'), html.indexOf('</section>', html.indexOf('up-keep')));
+    const page = html.slice(html.indexOf('<section class="ops-update"'));
+    // 맨 위: 지금 버전 → 새 버전. 위 알림과 겹치지 않게 이 화면에서는 새 버전 알림을 또 띄우지 않는다.
     assert.match(page, /지금 <b>9\.8\.0<\/b>[\s\S]*?새 버전 <b>9\.9\.0<\/b>/);
+    assert.doesNotMatch(html, /class="release-note"/);
+    // 펼쳐 두는 것은 이 협업실에 맞는 방법 하나. 나머지(자동 업데이트 준비·한마디·명령·다른 설치 방식)는 모두 접는다.
+    const outside = page.replace(/<details[\s\S]*<\/details>/, '');
+    assert.match(outside, /이 협업실[\s\S]*?설치 파일 두 번 클릭[\s\S]*?downloads\/ieum-install\.cmd/);
+    assert.doesNotMatch(outside, /GitHub|ChatGPT Sites|API 토큰|update-cloudflare/);
+    assert.match(outside, /up-keep/);
+    assert.equal((page.match(/class="easy-link primary"|class="primary"/g) || []).length, 1);
     assert.match(page, /<li>새 기기 추가<\/li>/);
     // 두 가지 설치 모두 보이고, 이 협업실(Cloudflare)이 먼저 '이 협업실' 표시와 함께 나온다.
     const cf = page.indexOf('data-way="cloudflare"'), gpt = page.indexOf('data-way="sites"');
     assert.ok(cf > 0 && gpt > cf, '이 협업실 방식이 먼저');
     assert.match(page.slice(cf, gpt), /이 협업실/);
-    assert.doesNotMatch(page.slice(gpt), /up-this/);
-    // Cloudflare: 가장 쉬운 것은 설치 파일, 저절로 바뀌게 하려면 GitHub 자동 업데이트, AI에게 맡기려면 한마디, 명령은 접어 둔다.
+    assert.doesNotMatch(page.slice(gpt), /이 협업실 바꾸기/);
+    // Cloudflare: 가장 쉬운 것은 설치 파일. 저절로 바뀌게 하는 것도 같은 설치 파일이 먼저고, GitHub는 PC를 안 켜는 사람용이다. AI에게 맡기려면 한마디, 명령은 접어 둔다.
     const cfPart = page.slice(cf, gpt);
-    assert.match(cfPart, /설치 파일 두 번 클릭[\s\S]*?downloads\/ieum-install\.cmd[\s\S]*?GitHub 자동 업데이트[\s\S]*?Claude Code에 한마디/);
-    assert.match(cfPart, /GitHub 자동 업데이트[\s\S]*?비공개 저장소[\s\S]*?ieum-update\.yml[\s\S]*?CLOUDFLARE_API_TOKEN[\s\S]*?IEUM_ORIGIN[\s\S]*?Run workflow/);
+    assert.match(cfPart, /설치 파일 두 번 클릭[\s\S]*?downloads\/ieum-install\.cmd[\s\S]*?GitHub가 바꾸기[\s\S]*?Claude Code에 한마디/);
+    const auto = cfPart.split('data-panel="up-auto"')[1].split('data-panel="up-claude"')[0];
+    assert.match(auto, /내 PC가 바꾸기[\s\S]*?새 버전이 나오면 저절로 바꿀까요\?[\s\S]*?GitHub가 바꾸기/, '쉬운 방법이 먼저');
+    assert.match(auto, /PC가 켜진 날[\s\S]*?앞 버전으로 되돌/);
+    assert.equal((cfPart.split('data-panel="up-auto"')[0].match(/저절로 바꿀까요/g) || []).length, 1, '접기 전에도 저절로 바뀌게 할 수 있다고 한 번 알린다');
+    assert.match(cfPart, /GitHub가 바꾸기[\s\S]*?비공개 저장소[\s\S]*?ieum-update\.yml[\s\S]*?CLOUDFLARE_API_TOKEN[\s\S]*?IEUM_ORIGIN[\s\S]*?Run workflow/);
     assert.match(cfPart, /href="https:\/\/namer-kimhyojin\.github\.io\/ieum-ai-room\/downloads\/ieum-update\.yml"/);
     assert.match(cfPart, /Claude Code/);
     assert.match(cfPart, /data-action="clip"[^>]*data-target="update-ask-cloudflare"/);
@@ -1123,12 +1272,12 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.match(sp, /새 버전 소식 없음/);
   });
 
-  test('옛 주소 · #operations-errors는 연결 탭(띠 펼침)으로, #operations-report는 활동·보고서(담당별 기록 펼침)로 넘어간다', async () => {
+  test('옛 주소 · #operations-errors는 연결 탭(띠 펼침)으로, #operations-report는 활동 기록(담당별 기록 펼침)로 넘어간다', async () => {
     const errors = await room({ path: '/room#operations-errors', items: [{ type: 'job', kind: 'manual', id: 4, title: 'x', actors: ['duet'], status: 'blocked', updated: clock }] });
     assert.deepEqual(errors.replaced, ['/room#operations']);
     assert.equal(errors.ctx.operationSection(), 'connect');
     assert.match(errors.node('#root').innerHTML, /data-section="connect"/);
-    assert.match(band(errors.html()), /<details class="ops-issues ac-card"[^>]* open>/);
+    assert.match(band(errors.html()), /<details class="ops-issues band is-warn"[^>]* open>/);
     const report = await room({ path: '/room#operations-report' });
     assert.deepEqual(report.replaced, ['/room#operations-activity']);
     assert.equal(report.ctx.operationSection(), 'activity');
@@ -1187,7 +1336,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     const busy = await see({ devices: [{ ...pc(['duet', 'muse'])[0], status: { duet: on, muse: { state: 'busy', text: '작업 처리 중' } } }],
       autorun: runners({ duet: 'pc', muse: 'pc' }), agents: { muse: { mcp_issued: true, mcp_seen: clock - 60 } } });
     const muse = busy.slice(busy.indexOf('id="ac-agent-muse"')).split('</article>')[0];
-    assert.match(muse, /PC 연결 도구 · MCP 키 사용/);
+    assert.match(muse, /PC 연결 도구 · 연결 키 사용/);
     assert.match(muse, /앱 승인 필요 없음/);
     assert.doesNotMatch(muse, /OAuth|막고 있습니다|비공개 사이트라|앱의 반복 실행/);
     assert.doesNotMatch(busy, /막고 있습니다|비공개 사이트라/);
@@ -1199,11 +1348,56 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.doesNotMatch(band(await see({ sites: false, devices: pc(['duet', 'muse']), autorun: { roles: {} } })), /OAuth/);
   });
 
-  test('활동·보고서 탭 · 통합 업무 목록과 실제 처리 기록(접힘)만, 보고 등록 필터', async () => {
-    const items = [{ type: 'job', kind: 'manual', id: 5, title: '보고 업무', actors: ['pickle'], status: 'closed', updated: clock }];
-    const f = await room({ path: '/room#operations-activity', items });
+  test('비서 연결 · ‘이상 없음’과 ‘조치 필요’는 같은 자리·같은 모양(band)이고, 정책 요약은 쉬운 말이다', async () => {
+    const ok = await room({ devices: [], autorun: { roles: {} }, agents: { pickle: { connected: true, last_seen: clock - 60 } } });
+    assert.match(ok.html(), /<section class="ops-issues band is-ok" id="ops-issues"[^>]* data-count="0">/);
+    const bad = await room({ items: [{ type: 'job', kind: 'manual', id: 4, title: 'x', actors: ['duet'], status: 'blocked', updated: clock }] });
+    assert.match(bad.html(), /<details class="ops-issues band is-warn" id="ops-issues"/);
+    for (const f of [ok, bad]) assert.ok(f.html().indexOf('id="ops-issues"') < f.html().indexOf('id="ac-agents"'));
+    runInContext('autonomy.policy = () => ({ enabled: true, auto_finalize: true, delay: 30, job_maker: "agent", debate_maker: "dots" }); autonomy.makerLine = () => "결과물 담당 업무함=닷츠, 토론방=피클이 직접";', ok.ctx);
+    const said = runInContext('operationPolicyText()', ok.ctx);
+    assert.match(said, /^자율 협업 켬 · /);
+    assert.match(said, /30분 뒤 자동 보고 · 결과물 담당: 업무함은 닷츠, 토론방은 피클이 직접$/);
+  });
+
+  test('비서 카드 · 지금 상태와 다음 할 일 하나만 보이고, 시험·방식 바꾸기는 세부 설정의 ‘지금 상태’에 있다', async () => {
+    const f = await room({ devices: [] });
     const html = f.html();
-    assert.match(html, /id="ac-queue"[\s\S]*?<details class="ac-card ac-padding ops-journal ops-fold" data-panel="ops-journal" >/);
+    for (const k of ['pickle', 'duet', 'muse', 'dots']) {
+      const at = html.indexOf('id="ac-agent-' + k + '"'), card = html.slice(at, html.indexOf('</article>', at));
+      const detail = html.slice(html.indexOf('id="ac-detail-' + k + '"'), html.indexOf('id="ops-connection-' + k + '"'));
+      assert.doesNotMatch(card, /probe-access|probe-tracking|data-way="server"|REST|API|OAuth/, k);
+      assert.equal((card.match(/class="primary"/g) || []).length, 1, k);
+      assert.match(detail, /지금 상태[\s\S]*data-value="access" data-role="[a-z]+"[\s\S]*probe-access[\s\S]*probe-tracking[\s\S]*방식 바꾸기/, k);
+    }
+  });
+
+  test('활동 기록 탭 · 최근 한 일을 누가·무엇을·언제로 먼저, 통합 업무 목록은 접어서, 보고 등록 필터', async () => {
+    const items = [{ type: 'job', kind: 'manual', id: 5, title: '보고 <업무>', actors: ['pickle'], status: 'closed', updated: clock }];
+    const step = (stage, role, more = {}) => ({ scope: 'job', id: 5, role, stage, at: clock - 60, via: 'mcp', ...more });
+    const progress = [step('closed', 'owner', { via: 'owner' }), step('reported', 'pickle'), step('compiled', 'owner', { via: 'system' }),
+      step('submitted', 'duet'), step('reviewed', 'dots', { scope: 'debate', id: 9 }), step('submitted', 'muse', { scope: 'debate', id: 9 }),
+      step('working', 'muse'), step('accepted', 'muse'), step('returned', 'owner', { via: 'owner' })];
+    const f = await room({ path: '/room#operations-activity', items, extra: { progress } });
+    const html = f.html();
+    const did = html.indexOf('최근 한 일'), all = html.indexOf('data-panel="ops-queue"');
+    assert.ok(did > 0 && all > did, '최근 한 일이 먼저');
+    for (const line of ['내가 업무를 끝냈어요', '피클이 보고를 올렸어요', '이음이 결과를 한데 모았어요', '듀엣이 결과를 냈어요', '닷츠가 투표했어요', '뮤즈가 의견을 말했어요', '뮤즈가 일을 시작했어요', '뮤즈가 업무를 받았어요', '내가 다시 해 달라고 돌려보냈어요'])
+      assert.ok(html.includes(line), line);
+    // 제목을 아는 일은 제목으로, 모르는 일은 번호로. 누르면 그 일이 열린다.
+    assert.match(html, /data-value="open"[^>]*data-id="5" data-type="job"[^>]*>[^<]*보고 &lt;업무&gt;/);
+    assert.match(html, /토론 #9/);
+    // 처음 6줄 뒤는 접는다. 어떤 연결로 들어왔는지도 남긴다.
+    const more = html.indexOf('data-panel="ops-journal"');
+    assert.equal((html.slice(did, more).match(/<li/g) || []).length, 6);
+    assert.match(html.slice(more, all), /나머지 3건/);
+    assert.match(html.slice(did, all), /연결 키/);
+    // 통합 업무 목록은 접혀 있고, 다른 화면에서 넘어오면 펼친다.
+    assert.match(html, /<details class="fold[^"]*" data-panel="ops-queue" ?>[\s\S]*?통합 업무 목록[\s\S]*?id="ac-queue"/);
+    await f.click('go-activity', { filter: 'delay' });
+    await f.ctx.switchBoard(f.ctx.boardForUrl());
+    assert.match(f.html(), /data-panel="ops-queue" open>/);
+    assert.doesNotMatch(html, /실제 처리 기록|기록 확인 중|자율 협업 기록을 불러오는 중/);
     assert.match(html, /data-filter="reported"[^>]*>보고 등록/);
     assert.doesNotMatch(html, /data-filter="report"|피클 보고 <span>|id="ops-issues"|ops-agent-grid/);
   });
@@ -1226,9 +1420,25 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.deepEqual(issueIds(strip).sort(), ['muse:access', 'pickle:approval']);
     assert.deepEqual(issueIds(cards).sort(), issueIds(strip).sort());
     assert.match(cards, /브라우저 승인 요청 · 비서 화면의 6자리 번호 입력/);
-    assert.match(f.node('#ac-agents .ops-summary').outerHTML, /연결 준비/);
+    assert.match(f.node('#ac-agents .ops-summary').outerHTML, /<h2>스스로 일할 준비 \d \/ \d</);
     // 쓰이지 않던 갱신 함수는 없다.
     assert.equal(runInContext('typeof automationCenter.updatePaths', f.ctx), 'undefined');
+  });
+
+  test('없어진 이름을 안내하지 않는다 · 보안의 ‘연결된 비서’, 피클의 ‘비서 정해 등록’', () => {
+    const text = ['easy', 'automation', 'autonomy', 'live', 'security'].map((n) => read('ui/' + n + '.js')).join('\n');
+    assert.doesNotMatch(text, /보안 → 연결 한눈에 보기|역할 배분해 등록/);
+    assert.match(text, /모르는 연결이면 보안 → 연결된 비서에서 끊으세요/);
+    assert.match(text, /배정 요청 #[^\n]* 비서 정해 등록/);
+  });
+
+  test('비서 연결 · 확인하지 못했거나 연결한 비서가 없으면 ‘이상 없음’이라고 하지 않는다', async () => {
+    const none = await room({ devices: [], autorun: { roles: {} } });
+    assert.doesNotMatch(none.html(), /이상 없음/);
+    assert.match(band(none.html()), /연결한 비서가 아직 없습니다/);
+    const failed = await room({ devices: [], autorun: { roles: {} }, overview: false, agents: { pickle: { connected: true, last_seen: clock - 60 } } });
+    assert.doesNotMatch(failed.html(), /이상 없음/);
+    assert.match(band(failed.html()), /실행 기록을 확인하지 못했습니다/);
   });
 
   test('자동 실행 개요를 못 받아도 카드에 보이는 조치 필요 항목은 띠에도 있다', async () => {
@@ -1266,6 +1476,27 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     const part = html.slice(at, html.indexOf(`id="ops-tracking-${k}"`, at));
     return part.match(new RegExp(`data-connect="${row}" data-use="(\\w+)"`))?.[1];
   };
+
+  test('조치 필요 · 멈춘 키로 계속 부르는 앱을 언제 왜 멈췄는지와 함께 알리고 새 키 자리를 연다', async () => {
+    const row = (role, extra) => ({ role, url: 'https://example.test/api/v1/' + role + '/poll', prompt: '', polls: 0, revision: 'pc1', app: null, stale: [],
+      native: { last_poll: null, previous_poll: null, last_test: null, polls: 0, last_ready: null }, ...extra });
+    const f = await room({ devices: [], extra: { rest: [
+      row('pickle', { stale: [{ kind: 'rest', retired_at: clock - 3600, retired_by: 'pc', seen: clock - 60 }] }),
+      row('duet', { stale: [{ kind: 'mcp', retired_at: clock - 7200, retired_by: 'issue', seen: clock - 90 }] }),
+      row('muse', { stale: [{ kind: 'rest', retired_at: clock - 7200, retired_by: 'off', seen: clock - 90 }] }),
+      row('dots', {}),
+    ] } });
+    const html = band(f.html());
+    assert.match(html, /data-issue="pickle:key"[\s\S]*?피클[\s\S]*?멈춘 조회 키로 계속 들어오는 곳이 있음[\s\S]*?PC를 다시 연결할 때 바뀐 키[\s\S]*?새 키를 만들어/);
+    assert.match(html, /data-issue="duet:key"[\s\S]*?멈춘 연결 키로 계속 들어오는 곳이 있음[\s\S]*?새 키를 만들 때 바뀐 키/);
+    assert.match(html, /data-issue="muse:key"[\s\S]*?해제한 키[\s\S]*?더 쓰지 않을 앱이면 그 앱의 예약을 끄세요/);
+    assert.ok(!issueIds(f.html()).includes('dots:key'));
+    // 고치기: 조회 키는 설정 순서 안의 키 칸, 연결 키는 이음 연결로
+    assert.match(html, /data-value="flow-key"[^>]*data-role="pickle"|data-role="pickle"[^>]*data-value="flow-key"/);
+    assert.match(html, /data-value="access"[^>]*data-role="duet"|data-role="duet"[^>]*data-value="access"/);
+    await f.click('flow-key', { role: 'pickle' });
+    assert.match(f.html(), /data-panel="flow-key-pickle" open>[\s\S]*?조회 키 발급/);
+  });
 
   test('필요한 연결 · 비서마다 연결 유형 셋과 해야 할 연결 수를 보여 준다', async () => {
     const f = await room({ devices: [] });
@@ -1305,7 +1536,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     autorun.runners = { ...autorun.runners, duet: { ...autorun.runners?.duet, runner: 'pc' } };
     const f = await room({ autorun, devices: [{ ...pc, status: { duet: { state: 'ok', text: '조회 중' } } }], agents: { duet: { mcp_issued: clock - 900, mcp_seen: clock - 60 } } });
     const html = f.html();
-    assert.match(needRow(html, 'duet', 'access'), /data-state="done"[\s\S]*외부 MCP 키/);
+    assert.match(needRow(html, 'duet', 'access'), /data-state="done"[\s\S]*연결 키/);
     assert.match(needRow(html, 'duet', 'start'), /data-state="done"[\s\S]*PC 연결 도구/);
     assert.match(needRow(html, 'duet', 'check'), /data-state="none"[\s\S]*PC 연결 도구가 겸함/);
     assert.match(needBox(html, 'duet'), /모두 완료/);
@@ -1343,7 +1574,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
   test('한눈에 보기 · 비서별 연결 유형 표, 꺼 둔 비서는 꺼짐으로만 표시', async () => {
     const f = await room();
     const table = f.html().match(/<table class="ops-need-table"[\s\S]*?<\/table>/)?.[0] || '';
-    for (const t of ['이음 연결', '자동 실행', '조회 인증']) assert.ok(table.includes(t), t);
+    for (const t of ['이음 연결', '자동 실행', '할 일 확인 권한']) assert.ok(table.includes(t), t);
     assert.equal((table.match(/<tr data-need-role=/g) || []).length, 4);
     runInContext("state.role_off = ['dots']", f.ctx);
     const after = runInContext('automationCenter.needTable()', f.ctx);

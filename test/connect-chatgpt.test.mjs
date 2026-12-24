@@ -31,6 +31,7 @@ function setup(t) {
       const st = sql.prepare(s);
       return { bind: (...a) => ({ first: () => st.get(...a) ?? null, all: () => ({ results: st.all(...a) }), run: () => st.run(...a) }) };
     },
+    batch: async (list) => list.map((st) => st.all()),
   };
   const env = { DB, IEUM_AUTH: 'passkey' };
   const token = randomBytes(40).toString('hex');

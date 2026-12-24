@@ -81,7 +81,8 @@ function socialError(kind, status, data) {
     return new SocialIssue('fix', kind.name + ' 게시 권한이 없습니다. ' + (kind.box === socialKinds.instagram.box ? '프로페셔널 계정인지와 ' : '') + '메타 앱의 권한을 확인한 뒤 다시 연결하세요.', 403);
   if ([4, 9, 17, 32, 613].includes(e.code) || (e.code >= 80000 && e.code < 80100) || status === 429)
     return new SocialIssue('limit', '요청이 많아 메타가 잠시 막았습니다. 한 시간 뒤 다시 시도합니다.', 429);
-  if (e.is_transient === true || [1, 2].includes(e.code) || status >= 500)
+  // 음수 번호는 메타의 '서버 오류, 다시 하세요'다(예: -1/2207001). 400으로 오기도 한다. 읽을 수 없는 답도 거절로 보지 않는다.
+  if (e.is_transient === true || e.code < 0 || !data || [1, 2].includes(e.code) || status >= 500)
     return new SocialIssue('retry', kind.name + '에서 잠시 오류가 났습니다. 다시 시도합니다.');
   // 메타가 준 이유를 짧게 보여 준다. 긴 영문·숫자 묶음(열쇠나 32자리 앱 비밀일 수 있는 것)은 지운다.
   const detail = String(e.error_user_msg || e.message || '').replace(/[\w|.-]{32,}/g, '…').replace(/\s+/g, ' ').trim().slice(0, 200);
@@ -116,7 +117,7 @@ async function socialCall(kind, method, path, params) {
   if (!response.ok || !data || data.error) {
     const issue = socialError(kind, response.status, data), e = data?.error;
     // 메타가 알아듣고 분명히 거절한 답. 잠깐의 오류나 한도는 아니다.
-    issue.refused = !!data && response.status >= 400 && response.status < 500 && issue.why !== 'limit' && e?.code !== 2 && e?.is_transient !== true;
+    issue.refused = !!data && response.status >= 400 && response.status < 500 && issue.why !== 'limit' && e?.code !== 2 && !(e?.code < 0) && e?.is_transient !== true;
     // 5xx이거나 답을 읽지 못했으면 메타가 처리했는지 알 수 없다.
     if (response.status >= 500 || (response.ok && !data)) issue.lost = true;
     throw issue;
@@ -209,8 +210,8 @@ const socialKeep = (row, channel, got) => {
 async function socialStays(db, owner, channel) {
   const now = await first(db, `SELECT account_name AS name,${socialBooked} AS booked,${socialAsked} AS asked FROM ieum_social WHERE owner=? AND channel=?`, owner, channel);
   return [
-    now?.booked && `예약한 글 ${now.booked}건이 ${now.name} ${channel === 'facebook' ? '페이지' : '계정'}에 올라갈 예정입니다. 글이 올라간 뒤에 바꾸거나, ‘발행’에서 예약을 먼저 멈추세요.`,
-    now?.asked && `올라갔는지 확인할 글이 ${now.asked}건 있습니다. ‘발행’에서 먼저 답하세요.`,
+    now?.booked && `예약한 글 ${now.booked}건이 ${now.name} ${channel === 'facebook' ? '페이지' : '계정'}에 올라갈 예정입니다. 글이 올라간 뒤에 바꾸거나, ‘올릴 글’에서 예약을 먼저 멈추세요.`,
+    now?.asked && `올라갔는지 확인할 글이 ${now.asked}건 있습니다. ‘올릴 글’에서 먼저 답하세요.`,
   ].filter(Boolean).join(' ') || null;
 }
 const socialMoved = '그사이 연결이 바뀌었습니다. 새로고침하고 다시 하세요.';
@@ -517,14 +518,16 @@ async function socialReady(kind, account, id) {
 }
 // 게시 한 번. 끝나면 {remote_id, url}, 더 기다려야 하면 null. keep(container)은 다음 단계 전에 DB에 적는다.
 // 두 번 올라가지 않게: 게시 요청을 보내기 바로 전에 'sent:' 표시를 남긴다(인스타그램·쓰레드는 준비 상자 번호, 페이스북은 보낸 시각).
-// 표시가 남아 있으면 올라갔을 수도 있는 글이다. 메타가 분명히 거절했을 때만 지운다.
+// 표시가 남아 있으면 올라갔을 수도 있는 글이다. 처음 보낸 것을 메타가 분명히 거절했을 때만 지운다.
+// 앞서 보내고 답을 잃은 글(before)이면, 이번 거절은 그 글이 안 올라갔다는 뜻이 아니다. 새로 준비하지도 않는다.
 const socialSent = (container) => String(container || '').startsWith('sent:');
-async function socialSend(mark, keep, send) {
+async function socialSend(mark, keep, send, before = null) {
   await keep('sent:' + mark);
   try {
     return await send();
   } catch (e) {
-    if (!e.lost && ['fix', 'limit', 'auth'].includes(e.why)) await keep(null);
+    if (socialSent(before) && e.why === 'again') throw new SocialIssue('unsure', '앞서 보낸 글이 올라갔는지 확인하지 못했습니다.');
+    if (!e.lost && !socialSent(before) && ['fix', 'limit', 'auth'].includes(e.why)) await keep(null);
     throw e;
   }
 }
@@ -555,7 +558,7 @@ const socialSenders = {
       const found = await latest().catch(() => ({}));
       return { remote_id: socialId(found.id), url: found.permalink };
     }
-    const id = socialId((await socialSend(box, keep, () => socialCall(kind, 'POST', socialPath(kind, account.id + '/media_publish'), { creation_id: box, ...token }))).id);
+    const id = socialId((await socialSend(box, keep, () => socialCall(kind, 'POST', socialPath(kind, account.id + '/media_publish'), { creation_id: box, ...token }), target.container)).id);
     const seen = await socialCall(kind, 'GET', socialPath(kind, id), { fields: 'permalink', ...token }).catch(() => ({}));
     return { remote_id: id, url: seen.permalink };
   },
@@ -578,7 +581,7 @@ const socialSenders = {
     if (!ready) return null;
     const send = () => socialCall(kind, 'POST', socialPath(kind, account.id + '/threads_publish'), { creation_id: box, ...token });
     // 이미 올라간 상자로 다시 게시하면 쓰레드는 같은 글 번호를 돌려준다. 거절해도 글은 올라가 있으니 올린 것으로 끝낸다.
-    const id = socialId((ready === 'PUBLISHED' ? await send().catch(() => ({})) : await socialSend(box, keep, send)).id);
+    const id = socialId((ready === 'PUBLISHED' ? await send().catch(() => ({})) : await socialSend(box, keep, send, target.container)).id);
     const seen = id ? await socialCall(kind, 'GET', socialPath(kind, id), { fields: 'permalink', ...token }).catch(() => ({})) : {};
     return { remote_id: id, url: seen.permalink };
   },

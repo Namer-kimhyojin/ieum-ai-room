@@ -27,6 +27,12 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+#debate-handoff fieldset .cp-actions {
+  justify-content: flex-start;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 0;
+}
 #dh-picker,
 #dh-auto {
   padding-top: 12px;

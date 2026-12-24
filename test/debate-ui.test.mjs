@@ -136,6 +136,7 @@ async function workspace(actor = 'owner', room, clipboard) {
   };
   fixture.html = () => node('#root').innerHTML;
   fixture.modal = () => node('#modal').innerHTML;
+  fixture.text = (id) => node(id).textContent;
   assert.match(fixture.html(), /id="discussion"/);
   if (room) await fixture.click('open');
   return fixture;
@@ -177,7 +178,7 @@ test('owner starts a room after consent, recovers a missing response and keeps a
   assert.equal(f.calls.at(-1).reply_to, 1);
   assert.equal(f.room.focus, 'dots');
   await f.click('pause');
-  assert.match(f.html(), /토론 재개/);
+  assert.match(f.html(), /data-value="resume"[^>]*>.*?토론 이어서 하기/s);
   assert.doesNotMatch(f.html(), /data-value="note"/);
   await f.click('resume');
   await f.click('stop');
@@ -255,9 +256,9 @@ test('토론 방식 일곱 가지별로 개설 미리보기와 피클의 최종 
 test('발언 순서는 고르지 않는다. 토론 방식·발언 방식과 어긋나는 선택지를 두지 않는다', async () => {
   const f = await workspace();
   await f.click('new');
-  assert.match(f.html(), /<legend>발언 방식<\/legend>/);
+  assert.match(f.html(), /<legend>말하는 방식<\/legend>/);
   assert.doesNotMatch(f.html(), /발언 순서|dt-order/);
-  assert.match(f.html(), /차례대로는 참여자 목록 순서로 한 명씩 발언합니다/);
+  assert.match(f.html(), /‘차례대로’는 참여자 목록 순서로 한 명씩 말합니다/);
   // 예전 버전에서 만든 토론에 순서 항목이 남아 있어도 화면에 나오지 않는다.
   const old = { ...rules.create('owner', { ...args, moderated: true, delegate: true, delegate_items: ['mode'] }, 100),
     id: 1, version: 1, updated: 100, files: [] };
@@ -282,7 +283,8 @@ test('새 토론에서 피클이 시작하고 질문으로 동료 답변을 받�
   owner.input('consent', true);
   await owner.click('create');
   assert.equal(owner.calls.at(-1).moderated, true);
-  assert.match(owner.html(), /피클 진행 · 토론 시작/);
+  assert.match(owner.html(), /지금은 피클 차례/);
+  assert.match(owner.html(), /주제와 자료를 소개하고 첫 질문을 던집니다/);
   assert.doesNotMatch(owner.html(), /data-value="moderate"/);
   await owner.click('prompt');
   assert.match(owner.modal(), /ieum_read\(action/);
@@ -291,7 +293,7 @@ test('새 토론에서 피클이 시작하고 질문으로 동료 답변을 받�
   assert.match(owner.modal(), /conclusion\.questions/);
   assert.match(owner.modal(), /moderate/);
   await owner.click('list');
-  assert.match(owner.html(), /피클 진행 · 토론 시작/);
+  assert.match(owner.html(), /지금은 피클 차례<\/b> 주제와 자료를 소개하고 첫 질문을 던집니다/);
   const f = await workspace('pickle', owner.room);
   assert.match(f.html(), /진행 발언 쓰기/);
   assert.doesNotMatch(f.html(), /data-value="speak"/);
@@ -308,8 +310,8 @@ test('새 토론에서 피클이 시작하고 질문으로 동료 답변을 받�
   f.room = post(f.room, 'muse', { action: 'speak', text: '부담이 줄어듭니다.' });
   for (const actor of ['duet','muse']) f.room = post(f.room, actor, { action: 'speak', text: '첫 의견' });
   await f.click('refresh');
-  assert.match(f.html(), /피클 진행 · 1라운드 정리/);
-  assert.match(f.html(), /정규 발언 2\/4회/);
+  assert.match(f.html(), /1바퀴 의견을 정리하고 2바퀴를 시작합니다/);
+  assert.match(f.html(), /4번 중 2번 말했습니다/);
   await f.click('reply', 3);
   f.input('text', '이제 실제 비용을 비교하세요.');
   await f.click('moderate');
@@ -319,7 +321,7 @@ test('새 토론에서 피클이 시작하고 질문으로 동료 답변을 받�
   assert.equal(f.room.spoken, 2);
   for (const actor of ['duet','muse']) f.room = post(f.room, actor, { action: 'speak', text: '비용 비교' });
   await f.click('refresh');
-  assert.match(f.html(), /마지막 라운드 정리/);
+  assert.match(f.html(), /마지막 바퀴를 정리합니다/);
   assert.doesNotMatch(f.html(), /data-value="conclude"/);
   f.input('text', '합의와 차이를 구분했습니다.');
   await f.click('moderate');
@@ -354,10 +356,10 @@ test('토론 목록에서 피클의 중간 정리와 닷츠 지정 답변을 구
   const checkpoint = post(opening, 'dots', { action: 'speak', text: '재현성입니다.' });
   const owner = await workspace('owner', checkpoint);
   await owner.click('list');
-  assert.match(owner.html(), /피클 진행 · 1라운드 정리/);
+  assert.match(owner.html(), /지금은 피클 차례<\/b> 1바퀴 의견을 정리하고 2바퀴를 시작합니다/);
   owner.room = post(checkpoint, 'pickle', { action: 'moderate', target: 'dots', text: '검증 방법은?' });
   await owner.click('refresh');
-  assert.match(owner.html(), /닷츠 답변 차례/);
+  assert.match(owner.html(), /지금은 닷츠 차례<\/b> 질문에 답합니다/);
   await owner.click('open');
   await owner.click('prompt');
   assert.match(owner.modal(), /ieum_read_dots\(action/);
@@ -387,7 +389,7 @@ test('듀엣의 정규 발언 요청은 도구 복구 절차만 복사하고 토
   ]) assert.ok(text.includes(step), step);
   assert.doesNotMatch(text, /비공개|credentials-marker|docs\.google\.com|ieum_debate_dots|UUID|Claude 새 대화/);
   const duet = await workspace('duet', d);
-  assert.doesNotMatch(duet.html(), /dt-duet-help|요청 문구 복사/);
+  assert.doesNotMatch(duet.html(), /dt-duet-help|문구 복사|data-value="prompt"/);
   owner.room = post(d, 'duet', { action: 'speak', text: '답변' });
   await owner.click('refresh');
   assert.doesNotMatch(owner.html(), /dt-duet-help/);
@@ -458,4 +460,123 @@ test('듀엣 정규 차례의 복사 대화상자는 질문 없는 준비와 저
   await owner.click('duet-save');
   assert.match(owner.modal(), /저장 문구 복사/);
   assert.doesNotMatch(owner.modal(), /reply_to=/);
+});
+
+// --- 새 화면 틀: 무엇을 먼저 보여 주고 무엇을 접는가 ---
+const folds = (html) => [...html.matchAll(/<details class="fold"[^>]*id="([\w-]+)"/g)].map((m) => m[1]);
+const before = (html, a, b) => {
+  const [i, j] = [html.indexOf(a), html.indexOf(b)];
+  assert.ok(i >= 0, a);
+  assert.ok(j >= 0, b);
+  assert.ok(i < j, a + ' → ' + b);
+};
+
+test('목록은 토론마다 주제·지금 차례·몇 바퀴째인지를 이음 줄과 함께 보여 준다', async () => {
+  const d = { ...initial(), rounds: 3 };
+  const f = await workspace('owner', d);
+  await f.click('list');
+  const html = f.html();
+  assert.match(html, /<h1>AI 토론방<\/h1><p>여러 비서가 번갈아 의견을 내고, 피클이 하나로 정리합니다<\/p>/);
+  assert.equal((html.match(/<h1>/g) || []).length, 1);
+  assert.match(html, /지금 하는 토론/);
+  assert.match(html, /&lt;제목&gt;/);
+  assert.match(html, /지금은 듀엣 차례/);
+  assert.match(html, /3바퀴 중 1바퀴째/);
+  assert.doesNotMatch(html, /라운드/);
+  // 이음 줄: 듀엣이 지금, 뮤즈가 다음, 피클이 마지막에 정리
+  const line = html.match(/<ol class="thread" aria-label="말하는 차례">.*?<\/ol>/s)[0];
+  assert.match(line, /<li class="now" aria-current="step"><span class="avatar duet">/);
+  before(line, 'avatar duet', 'avatar muse');
+  before(line, 'avatar muse', 'avatar pickle');
+  // 끝난 토론은 따로 모으고, 보고를 읽을 수 있다고 알린다.
+  let done = d;
+  for (let i = 0; i < 3; i++) for (const actor of ['duet', 'muse']) done = post(done, actor, { action: 'speak', text: '의견 ' + i + actor });
+  f.room = post(done, 'pickle', { action: 'conclude', ...report });
+  await f.click('refresh');
+  assert.match(f.html(), /끝난 토론/);
+  assert.match(f.html(), /피클의 보고 보기/);
+  assert.doesNotMatch(f.html(), /지금 하는 토론/);
+});
+
+test('토론이 없으면 토론이 이어지는 순서와 예시를 먼저 보여 준다', async () => {
+  const f = await workspace();
+  assert.match(f.html(), /<ol class="thread" aria-label="토론이 이어지는 순서">/);
+  assert.match(f.html(), /data-value="sample"/);
+  assert.equal((f.html().match(/class="primary"/g) || []).length, 1);
+  const agent = await workspace('muse');
+  assert.match(agent.html(), /참여할 토론이 아직 없습니다/);
+  assert.doesNotMatch(agent.html(), /data-value="(?:new|sample)"/);
+});
+
+test('토론 안은 주제 → 지금 할 일 → 의견 순서이고, 자료·보고서·관리는 접어 둔다', async () => {
+  const f = await workspace('owner', post(initial(), 'duet', { action: 'speak', text: '첫 의견' }));
+  const html = f.html();
+  assert.match(html, /<h1>&lt;제목&gt;<\/h1>/);
+  assert.equal((html.match(/<h1>/g) || []).length, 1);
+  before(html, '<h1>', '지금은 뮤즈 차례');
+  before(html, '지금은 뮤즈 차례', '뮤즈에게 보낼 문구 복사');
+  before(html, '뮤즈에게 보낼 문구 복사', '첫 의견');
+  assert.match(html, /뮤즈가 이음에 들어오면/);
+  assert.deepEqual(folds(html), ['dt-fold-people', 'dt-fold-ballot', 'dt-fold-files', 'dt-fold-rules', 'dt-fold-records', 'dt-fold-manage']);
+  // 처음에는 모두 접혀 있다. 접힌 곳에 기능이 그대로 있다.
+  assert.doesNotMatch(html, /<details class="fold"[^>]* open/);
+  const part = (id) => html.slice(html.indexOf('id="' + id + '"')).split('<details class="fold"')[0];
+  for (const value of ['docx', 'minutes']) assert.match(part('dt-fold-records'), new RegExp('data-value="' + value + '"'));
+  for (const value of ['pause', 'stop', 'enable_chair']) assert.match(part('dt-fold-manage'), new RegExp('data-value="' + value + '"'));
+  assert.match(part('dt-fold-people'), /data-value="pass_set"/);
+  assert.match(part('dt-fold-rules'), /공통 기준/);
+  assert.match(part('dt-fold-rules'), /<dt>토론 번호<\/dt><dd>#1</);
+  // 눈에 띄는 단추는 지금 할 일에 하나. 의견 남기기는 보태는 일이라 옅게 둔다
+  assert.deepEqual([...html.matchAll(/class="primary"[^>]*data-value="(\w+)"/g)].map((m) => m[1]), ['prompt']);
+  assert.match(html, /class="light"[^>]*data-value="note"/);
+});
+
+test('최종 보고가 있으면 보고가 맨 위에 오고, 추천안부터 읽는다', async () => {
+  let room = initial();
+  for (const actor of ['duet', 'muse']) room = post(room, actor, { action: 'speak', text: '근거 ' + actor });
+  room = post(room, 'pickle', { action: 'conclude', ...report });
+  const html = (await workspace('owner', room)).html();
+  before(html, '<h1>', 'id="dt-report"');
+  before(html, 'id="dt-report"', '근거 duet');
+  before(html, '추천안과 다음 조치', '토론 요약');
+  before(html, '토론 요약', '합의한 내용');
+  for (const text of Object.values(report)) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /보낼 문구 복사|data-value="(?:pause|stop|note)"/);
+});
+
+test('새 토론은 주제와 정할 것부터 묻고, 나머지는 기본값과 함께 접어 둔다', async () => {
+  const f = await workspace();
+  await f.click('new');
+  const html = f.html();
+  assert.match(html, /<h1>새 토론<\/h1>/);
+  before(html, 'id="dt-title"', 'id="dt-goal"');
+  before(html, 'id="dt-goal"', 'id="dt-include-duet"');
+  before(html, 'id="dt-include-duet"', '<details class="fold"');
+  before(html, '<details class="fold"', 'data-draft="mode"');
+  before(html, 'data-draft="mode"', 'data-value="create"');
+  for (const id of ['title', 'goal', 'directive', 'options', 'moderated', 'pick', 'consent', 'round-hint', 'mode-hint', 'chair-role', 'auto-off', 'decision-preview', 'agenda', 'mandates', 'duty-duet', 'role-duet'])
+    assert.match(html, new RegExp('id="dt-' + id + '"'), id);
+  for (const name of ['dt-mode', 'dt-speak', 'dt-rounds']) assert.match(html, new RegExp('name="' + name + '" value="auto"[^>]*checked'), name);
+  assert.match(html, /data-draft="passok-duet"/);
+  assert.doesNotMatch(html, /라운드/);
+});
+
+test('접힌 칸 옆 글은 지금 고른 값을 말한다', async () => {
+  const f = await workspace();
+  await f.click('new');
+  assert.match(f.html(), /id="dt-how-note">피클이 정함</);
+  assert.match(f.html(), /id="dt-role-note">피클이 정함</);
+  f.input('rounds', '2');
+  assert.equal(f.text('#dt-how-note'), '2바퀴');
+  f.input('speak', 'together');
+  assert.equal(f.text('#dt-how-note'), '한꺼번에 · 2바퀴');
+  f.input('role-dots', '숫자만 확인');
+  assert.equal(f.text('#dt-role-note'), '1명 직접 정함');
+  f.input('role-dots', ' ');
+  f.input('moderated', false);
+  assert.equal(f.text('#dt-role-note'), '기본 역할');
+  // 예시는 찬반 토론으로 채워지므로 처음부터 그렇게 적혀 있다.
+  const g = await workspace();
+  await g.click('sample');
+  assert.match(g.html(), /id="dt-how-note">찬반 토론</);
 });

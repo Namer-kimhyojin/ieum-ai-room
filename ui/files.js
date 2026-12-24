@@ -681,7 +681,7 @@ async function drivePage(room) {
   const one = room.service === 'onedrive';
   libraryScreen(room, driveOf(room).from, `<p>${one
       ? '원드라이브의 ‘앱 › ' + h(result.folder_name || '이음') + '’ 폴더에 있는 파일입니다. 하위 폴더는 보이지 않습니다. 파일당 최대 8 MiB입니다.'
-      : '현재 이음이 볼 수 있는 파일입니다. 문서·시트·슬라이드·드로잉은 각각 DOCX·XLSX·PPTX·PDF로 변환됩니다. 변환 후 최대 8 MiB입니다.'}</p>
+      : '현재 이음이 볼 수 있는 파일입니다. 문서·시트·슬라이드·드로잉은 각각 워드·엑셀·파워포인트·PDF로 변환됩니다. 변환 후 최대 8 MiB입니다.'}</p>
     ${one ? '<div class="library-actions">' + oneDriveAnchor(result.folder_url, '원드라이브에서 폴더 열기') + fileButton('다시 보기', 'drive-refresh', null, 'refresh') + '</div>' : ''}
     ${items || '<p class="library-empty">' + (one ? '폴더가 비어 있습니다. 가져올 파일을 폴더에 넣고 ‘다시 보기’를 누르세요.' : '가져올 수 있는 파일이 없습니다. 직접 파일을 올리거나 공유 주소를 추가하세요.') + '</p>'}
     ${room.nextPage ? fileButton('더 보기', 'drive-list') : ''}`);

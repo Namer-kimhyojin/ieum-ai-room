@@ -54,23 +54,27 @@ async function claudeWakeBox(env, row, input) {
 
 // Bind to one specific issued grant. Refresh preserves the binding, whereas
 // revoking it or issuing another key cannot silently reactivate an old task.
+// alive: 지금 쓸 수 있거나 스스로 갱신할 수 있는 연결인지
 const claudeWakeGrants = `
-  SELECT owner,'oauth:'||request_hash AS binding,issued
+  SELECT owner,'oauth:'||request_hash AS binding,issued,${grantAlive} AS alive
     FROM ieum_duet_oauth WHERE owner=? AND issued IS NOT NULL
-    AND (refresh_hash IS NOT NULL OR (access_hash IS NOT NULL AND access_until>?))
   UNION ALL
-  SELECT owner,'mcp:'||mcp_hash AS binding,NULL AS issued
-    FROM ieum_link WHERE owner=? AND role='duet' AND mcp_hash IS NOT NULL`;
-const claudeWakeBound = `EXISTS (SELECT 1 FROM (${claudeWakeGrants}) g
-  WHERE g.owner=s.owner AND g.binding=s.binding)`;
+  SELECT owner,'connect:'||request_hash,issued,${grantAlive}
+    FROM ieum_connect_grant WHERE owner=? AND role='duet' AND issued IS NOT NULL
+  UNION ALL
+  SELECT owner,'mcp:'||mcp_hash,NULL,used>?
+    FROM ${mcpKeys} WHERE owner=? AND role='duet'`;
+const claudeWakeArgs = (owner, t = stamp()) =>
+  [...grantAliveArgs(t), owner, ...grantAliveArgs(t), owner, t - linkIdle, owner];
+// 묶인 승인이 남아 있고 듀엣이 어느 길로든 이음에 들어올 수 있어야 한다.
+// 예: OAuth에 묶어 둔 뒤 키로 쓰는 사람은, OAuth가 쉬어서 끝나도 등록이 그대로다.
+const claudeWakeBound = `(SELECT max(g.binding=s.binding) AND max(g.alive) FROM (${claudeWakeGrants}) g)`;
 async function claudeWakeRow(db, owner) {
   const row = await first(
     db,
     `SELECT s.*, ${claudeWakeBound} AS valid
     FROM ieum_claude_wake s WHERE s.owner=?`,
-    owner,
-    stamp(),
-    owner,
+    ...claudeWakeArgs(owner),
     owner,
   );
   if (row && !row.valid) {
@@ -107,12 +111,10 @@ async function claudeWakeConfig(env, user, a) {
     ensure(claudeWakeCredential(a.token), 400, '해당 작업의 API 트리거 전용 토큰을 확인하세요.');
     const grant = await first(
       db,
-      claudeWakeGrants + ' ORDER BY issued DESC,binding LIMIT 1',
-      owner,
-      stamp(),
-      owner,
+      `SELECT binding FROM (${claudeWakeGrants}) WHERE alive ORDER BY issued DESC,binding LIMIT 1`,
+      ...claudeWakeArgs(owner),
     );
-    ensure(grant, 409, '듀엣의 이음 OAuth 또는 MCP 키 연결을 먼저 설정하세요.');
+    ensure(grant, 409, '듀엣의 이음 연결을 먼저 설정하세요. 예: Claude의 커넥터에서 이음을 듀엣으로 승인');
     const row = { owner, binding: grant.binding, created: stamp() };
     const box = await claudeWakeBox(env, row, { url: a.url, token: a.token });
     // Ignore existing inbox entries even if created during this same second.
@@ -120,15 +122,27 @@ async function claudeWakeConfig(env, user, a) {
       q(
         db,
         `INSERT INTO ieum_claude_wake(owner,binding,box,created)
-      SELECT owner,binding,?,? FROM (${claudeWakeGrants}) WHERE binding=?
+      SELECT owner,binding,?,? FROM (${claudeWakeGrants}) WHERE alive AND binding=?
       ON CONFLICT(owner) DO UPDATE SET binding=excluded.binding,box=excluded.box,created=excluded.created
       RETURNING created`,
         box,
         row.created,
-        owner,
-        stamp(),
-        owner,
+        ...claudeWakeArgs(owner),
         row.binding,
+      ),
+      // 401·403·404는 루틴이 시작되지 않은 분명한 거절이다. 그 차례만 새 토큰으로 한 번 더 부른다.
+      // 시간 초과·500처럼 접수됐을 수도 있는 건은 두 번 시작될 수 있어 그대로 둔다.
+      q(
+        db,
+        `UPDATE ieum_claude_delivery AS d SET binding=?,status='queued',attempts=0,due=NULL,updated=?
+        WHERE d.owner=? AND d.status IN ('failed','queued') AND d.outcome IN ('http_401','http_403','http_404')
+        AND EXISTS (SELECT 1 FROM ieum_claude_wake s WHERE s.owner=d.owner AND s.box=?)
+        AND EXISTS (SELECT 1 FROM ieum_attention a WHERE a.owner=d.owner AND a.role='duet'
+          AND a.event_id||':'||a.at=d.event_id AND a.done IS NULL AND a.seen IS NULL)`,
+        await hash(box),
+        row.created,
+        owner,
+        box,
       ),
       q(
         db,
@@ -244,7 +258,9 @@ async function claudeWakeClaim(db, row, keys, batch, binding) {
       SELECT a.owner,a.event_id||':'||a.at,?,?,b.ok,?,
         CASE WHEN b.ok THEN 'sending' ELSE 'queued' END,?
       FROM ieum_claude_wake s JOIN ieum_attention a ON a.owner=s.owner CROSS JOIN budget b
-      WHERE s.owner=? AND s.box=? AND ${claudeWakeBound} AND a.at BETWEEN s.created AND ?
+      WHERE s.owner=? AND s.box=? AND ${claudeWakeBound} AND a.at<=?
+        AND (a.at>=s.created OR EXISTS (SELECT 1 FROM ieum_claude_delivery d WHERE d.owner=a.owner
+          AND d.event_id=a.event_id||':'||a.at AND d.binding=? AND d.status IN ('queued','retry')))
         AND COALESCE((SELECT json_extract(settings,'$.enabled') FROM ieum_policy WHERE owner=s.owner),1)=1
         AND a.event_id||':'||a.at IN (SELECT value FROM json_each(?))
         AND ${claudeWakeEligible()}
@@ -265,10 +281,9 @@ async function claudeWakeClaim(db, row, keys, batch, binding) {
       now,
       owner,
       box,
-      owner,
+      ...claudeWakeArgs(owner, now),
       now,
-      owner,
-      now,
+      binding,
       JSON.stringify(keys),
       now,
       now,
@@ -302,7 +317,6 @@ async function deliverClaudeWake(env, owner, queue) {
         (e.scope !== 'guidance' || (e.kind==='refresh' && e.id===0 && e.ref===parseInt(roleSkills.duet.revision,16))) &&
         e.done == null &&
         e.seen == null &&
-        e.at >= row.created &&
         e.at <= stamp() &&
         typeof e.event_id === 'string',
     )

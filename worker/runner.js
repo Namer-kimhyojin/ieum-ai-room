@@ -4,6 +4,7 @@
 // - pc: ieum-connect가 조회·실행. 간격은 이 표의 값 하나를 협업실과 PC 창이 같이 쓴다.
 // 행이 없으면 아직 고르지 않은 것: 예전처럼 모든 방식을 허용하고 화면이 겹침을 알려 준다.
 // 예) 듀엣을 pc로 고름 → 서버는 루틴을 부르지 않고, PC만 정한 간격마다 확인한다.
+// pc로 골랐어도 그 비서의 살아 있는 PC 조회 키(pc_live)가 없으면 맡은 PC가 없는 것이라 앱과 서버가 쉬지 않는다.
 const runnerRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const runnerKinds = ['app', 'server', 'pc'];
 const runnerPcIntervals = [60, 180, 300, 600, 900, 1800, 3600, 10800];
@@ -12,11 +13,15 @@ const runnerServerIntervals = { duet: [0, 900, 1800, 3600], dots: [300, 600, 180
 const runnerWho = { app: '앱 예약이', server: '서버가', pc: 'PC 연결 도구가' };
 const runnerBy = { app: '앱 예약으로', server: '서버 자동 실행으로', pc: 'PC 연결 도구로' };
 const runnerPcDefault = (role) => (role === 'dots' ? 3600 : 300);
-const runnerRows = (db, owner) =>
-  all(db, 'SELECT role,runner,pc_interval,server_interval FROM ieum_role_runner WHERE owner=?', owner);
-const runnerRow = (db, owner, role) =>
-  first(db, 'SELECT role,runner,pc_interval,server_interval FROM ieum_role_runner WHERE owner=? AND role=?', owner, role);
-const runnerRests = (row, kind) => !!row?.runner && row.runner !== kind;
+// PC 목록이 아니라 키로 본다: 상태를 보고하지 않는 옛 PC도 조회하고 있을 수 있다. 앱 키를 PC에 직접 넣은 경우는 PC가 그 키로 보고하거나 조회한 적이 있으면 PC로 본다.
+const runnerColumns = () => {
+  const alive = `p.owner=r.owner AND p.role=r.role AND ${keyUsed}>${stamp() - linkIdle}`;
+  return `role,runner,pc_interval,server_interval,(EXISTS(SELECT 1 FROM ieum_rest_poll p WHERE ${alive})
+    OR EXISTS(SELECT 1 FROM ieum_role_key p WHERE ${alive} AND kind='rest' AND retired_at IS NULL AND ${pcMade('p')})) AS pc_live`;
+};
+const runnerRows = (db, owner) => all(db, `SELECT ${runnerColumns()} FROM ieum_role_runner r WHERE owner=?`, owner);
+const runnerRow = (db, owner, role) => first(db, `SELECT ${runnerColumns()} FROM ieum_role_runner r WHERE owner=? AND role=?`, owner, role);
+const runnerRests = (row, kind) => !!row?.runner && row.runner !== kind && (row.runner !== 'pc' || !!row.pc_live);
 // REST 조회를 보낸 쪽: PC 연결 도구는 User-Agent로 자신을 밝힌다. 그 밖은 앱 예약.
 const runnerOf = (req) => (/^ieum-connect\//.test(req.headers.get('user-agent') || '') ? 'pc' : 'app');
 async function runnerSave(db, owner, role, set) {
@@ -47,6 +52,8 @@ function runnerView(env, rows, routine, duetCheck) {
     const why = runnerServerWhy(env, role, routine);
     return [role, {
       runner: row?.runner ?? null,
+      // PC로 골랐을 때만: 맡은 PC가 있는가. 없으면 그동안 앱과 서버가 일을 받는다.
+      ...(row?.runner === 'pc' ? { pc_ready: !!row.pc_live } : {}),
       server: why ? { ok: false, why } : { ok: true },
       pc_interval: row?.pc_interval ?? runnerPcDefault(role),
       pc_intervals: runnerPcIntervals,
@@ -85,20 +92,19 @@ async function runnerSet(env, owner, data) {
   }
   if (Object.keys(set).length) await runnerSave(db, owner, role, set);
   if (role === 'duet' && Object.hasOwn(data, 'server_interval')) await runnerDuetCheck(db, owner, data.server_interval > 0);
-  if (role === 'dots' && set.runner) await runnerDotsCloud(db, owner, set.runner === 'server');
+  if (role === 'dots' && set.runner && set.runner !== 'pc') await runnerDotsCloud(db, owner, set.runner === 'server');
 }
 // 듀엣 정기 점검 켜기·끄기(ieum_autorun). 새 요청 때의 즉시 호출은 실행 방식만 따른다.
 const runnerDuetCheck = (db, owner, on) => run(db, `INSERT INTO ieum_autorun(owner,role,enabled,updated) VALUES(?,'duet',?,?)
   ON CONFLICT(owner,role) DO UPDATE SET enabled=excluded.enabled,updated=excluded.updated`, owner, Number(on), stamp());
-// 닷츠 클라우드 스위치는 실행 방식과 항상 같은 값
+// 닷츠 클라우드 스위치는 실행 방식을 따른다. PC로 바꿀 때는 끄지 않고 쉬게만 해, 맡은 PC가 없어지면 서버가 이어받는다.
 const runnerDotsCloud = (db, owner, on) => run(db, `INSERT INTO ieum_dots_cloud(owner,enabled,model,updated) VALUES(?,?,?,?)
   ON CONFLICT(owner) DO UPDATE SET enabled=excluded.enabled,updated=excluded.updated`, owner, Number(on), dotsCloudModels[0], stamp());
 // PC 창에서 간격을 바꿈: POST /api/v1/device/interval {role,seconds}, 그 역할의 조회 키로만. 실행 방식은 협업실에서만 바꾼다.
 async function runnerDeviceInterval(db, req) {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405, { Allow: 'POST' });
   const token = /^Bearer (irp_[a-f0-9]{40})$/.exec(req.headers.get('authorization') || '')?.[1];
-  const actor = token && (await first(db, `SELECT owner,role FROM ieum_rest_poll WHERE digest=?
-    AND max(issued_at,coalesce(last_poll,0),coalesce(last_test,0),coalesce(grace,0))>?`, await hash(token), stamp() - linkIdle));
+  const actor = token && (await first(db, `SELECT owner,role FROM ${restKeys} WHERE digest=? AND used>?`, await hash(token), stamp() - linkIdle));
   if (!actor) return json({ error: '이 비서의 REST 조회 키를 확인하세요. 협업실에서 다시 연결하세요.' }, 401, { 'WWW-Authenticate': 'Bearer realm="ieum-rest"' });
   ensure(Number(req.headers.get('content-length') || 0) <= 1024, 413);
   const input = await req.json().catch(() => null);

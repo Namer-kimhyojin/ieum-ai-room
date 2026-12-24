@@ -259,6 +259,9 @@ test('동시 발언 · 소유자에게 세 요청 문구를 구분해 보여 주
       avatar: () => '',
       time: () => '',
       icon: () => '',
+      // 제목 줄과 이음 줄은 ui/app.js에 있는 공통 틀이다
+      pageHead: (title, note, actions = '') => '<h1>' + title + '</h1>' + note + actions,
+      threadLine: (items) => items.map((x) => x.title).join(' · '),
       action: (title, _, s, c, attrs) => '<button ' + attrs + '>' + title + '</button>',
       state: {},
       window: {},
@@ -295,7 +298,7 @@ test('동시 발언 · 소유자에게 세 요청 문구를 구분해 보여 주
   assert.deepEqual(owner.events, [['debate', d.id]]);
   const participant = viewer('dots');
   assert.ok(participant.ui.page().includes('id="dt-editor"'));
-  assert.doesNotMatch(participant.ui.page(), /요청 문구 복사/);
+  assert.doesNotMatch(participant.ui.page(), /문구 복사|data-recipient=/);
   participant.ui.input({ dataset: { draft: 'text' }, value: '작성 도중' });
   await dots(speak(d, '다른 창에서 저장'));
   assert.equal(await participant.ui.sync(), false);

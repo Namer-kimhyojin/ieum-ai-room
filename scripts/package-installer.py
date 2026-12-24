@@ -24,7 +24,7 @@ FILES = (
     'shared/notice.js', 'shared/hangul.js', 'shared/mece.js', 'shared/presentation.js', 'shared/poster.js', 'shared/debate.js',
     'shared/auto-docs.js', 'shared/report-doc.js', 'shared/assignment.mjs', 'shared/pilot.mjs', 'shared/node-install.ps1', 'shared/connect-release.json',
     # worker modules (same order as scripts/build.mjs)
-    'worker/index.js', 'worker/projects.js', 'worker/steps.js', 'worker/workflow.js', 'worker/coordination.js',
+    'worker/index.js', 'worker/role-keys.js', 'worker/projects.js', 'worker/steps.js', 'worker/workflow.js', 'worker/coordination.js',
     'worker/files.js', 'worker/chatgpt.js', 'worker/extract.js', 'worker/drive.js', 'worker/social.js', 'worker/content.js', 'worker/recovery.js', 'worker/guidance.js',
     'worker/live.js', 'worker/thread.js', 'worker/mcp-events.js', 'worker/rest-poll.js', 'worker/automation.js',
     'worker/automation-queue.js', 'worker/debate.js', 'worker/debate-files.js', 'worker/debate-delivery.js',
@@ -37,12 +37,13 @@ FILES = (
     'ui/assignment-check.js', 'ui/connection-check.js', 'ui/auto-download.js', 'ui/automation.js', 'ui/qr.js', 'ui/easy.js', 'ui/easy.css',
     'ui/autonomy.js', 'ui/live.js', 'ui/pulse.js', 'ui/debate.js', 'ui/debate-files.js', 'ui/debate-handoff.js',
     'ui/debate-report.js', 'ui/security.js', 'ui/style.css', 'ui/compose.css', 'ui/debate.css', 'ui/debate-files.css',
-    'ui/debate-report.css', 'ui/debate-sources.css', 'ui/automation.css', 'ui/autonomy.css', 'ui/live.css', 'ui/security.css', 'ui/rich.js', 'ui/content.js', 'ui/content.css',
+    'ui/debate-report.css', 'ui/debate-sources.css', 'ui/automation.css', 'ui/autonomy.css', 'ui/live.css', 'ui/security.css', 'ui/rich.js', 'ui/content.js', 'ui/content.css', 'ui/shell.css', 'ui/jobs.css', 'ui/connect.css', 'ui/ops.css', 'ui/help.css', 'ui/help.js', 'ui/home.css',
     # usage and role skills
     'skills/ieum/SKILL.md', 'skills/ieum/agents/openai.yaml', 'skills/ieum/references/connect.md',
     'skills/ieum-pickle/SKILL.md', 'skills/ieum-duet/SKILL.md', 'skills/ieum-muse/SKILL.md', 'skills/ieum-dots/SKILL.md', 'skills/ieum-gemini/SKILL.md', 'skills/ieum-grok/SKILL.md',
     # tests run by the installer in the generated project
     'test/project-fixture.mjs',
+    'test/help-page.test.mjs',
     'test/access-auth.test.mjs', 'test/assignment-audit.test.mjs', 'test/assignment-check.test.mjs',
     'test/auto-docs.test.mjs', 'test/automation-integrated.test.mjs', 'test/automation-queue.test.mjs',
     'test/automation-recovery-ui.test.mjs', 'test/automation-recovery.test.mjs', 'test/automation-ui.test.mjs',
@@ -55,19 +56,20 @@ FILES = (
     'test/debate-report.test.mjs', 'test/debate-rules.test.mjs', 'test/debate-ui.test.mjs',
     'test/documents.test.mjs', 'test/dots-cloud.test.mjs', 'test/drive.test.mjs', 'test/onedrive.test.mjs', 'test/meta-fixture.mjs', 'test/social.test.mjs', 'test/content.test.mjs', 'test/content-ui.test.mjs', 'test/rich.test.mjs', 'test/duet-auto.test.mjs',
     'test/duet-oauth.test.mjs', 'test/extract.test.mjs', 'test/files-d1.test.mjs', 'test/files.test.mjs',
-    'test/guidance.test.mjs', 'test/hangul.test.mjs', 'test/ieum.test.mjs', 'test/installation.test.mjs',
+    'test/guidance.test.mjs', 'test/hangul.test.mjs', 'test/ieum.test.mjs', 'test/jobs-ui.test.mjs', 'test/installation.test.mjs',
     'test/live-ui.test.mjs', 'test/live.test.mjs', 'test/lockdown.test.mjs', 'test/mcp-events.test.mjs', 'test/metrics.test.mjs',
     'test/muse-trial.test.mjs', 'test/notice.test.mjs', 'test/pilot.test.mjs',
     'test/plan.test.mjs', 'test/poster.test.mjs', 'test/presentation.test.mjs', 'test/production-pilot.test.mjs',
     'test/project-continuity.test.mjs', 'test/project-list.test.mjs', 'test/projects.test.mjs',
-    'test/pulse.test.mjs', 'test/rehearsal.test.mjs', 'test/rest-native.test.mjs', 'test/rest-poll.test.mjs',
+    'test/pulse.test.mjs', 'test/rehearsal.test.mjs', 'test/rest-native.test.mjs', 'test/rest-poll.test.mjs', 'test/rest-v2.test.mjs', 'test/role-keys.test.mjs',
     'test/rest-ui.test.mjs', 'test/roundtrip.test.mjs', 'test/security.test.mjs', 'test/security-ui.test.mjs', 'test/setup-flow.test.mjs', 'test/steps.test.mjs', 'test/thread.test.mjs',
     'test/workflow.test.mjs', 'test/devices.test.mjs', 'test/autorun.test.mjs', 'test/runner.test.mjs', 'test/ui-server-contract.test.mjs',
     'test/deliverables.test.mjs', 'test/result-maker.test.mjs', 'test/capabilities.test.mjs', 'test/role-switch.test.mjs', 'test/pause.test.mjs', 'test/care.test.mjs', 'test/debate-pass.test.mjs', 'test/gemini.test.mjs', 'test/grok.test.mjs', 'test/guide-page.test.mjs',
+    'test/room-ui.test.mjs',
 )
 # Tests that only make sense in this repository or on Cloudflare: wrangler.toml, the installer skill itself,
 # or the passkey sign-in (IEUM_AUTH=passkey) against the neutral template origin. Sites signs the owner in.
-REPO_ONLY_TESTS = ('test/agent-entry.test.mjs', 'test/easy-connect.test.mjs', 'test/connect-sites.test.mjs', 'test/passkey-phone.test.mjs', 'test/connect-skill.test.mjs', 'test/d1-bucket.test.mjs', 'test/installer-host.test.mjs', 'test/installer-update.test.mjs', 'test/update-cloudflare.test.mjs', 'test/passkey.test.mjs', 'test/github-update.test.mjs', 'test/setup-code.test.mjs', 'test/install-cloudflare.test.mjs', 'test/install-guide.test.mjs', 'test/setup-window.test.mjs')
+REPO_ONLY_TESTS = ('test/agent-entry.test.mjs', 'test/home-ui.test.mjs', 'test/easy-connect.test.mjs', 'test/connect-sites.test.mjs', 'test/passkey-phone.test.mjs', 'test/connect-skill.test.mjs', 'test/d1-bucket.test.mjs', 'test/installer-host.test.mjs', 'test/installer-update.test.mjs', 'test/update-cloudflare.test.mjs', 'test/passkey.test.mjs', 'test/github-update.test.mjs', 'test/setup-code.test.mjs', 'test/install-cloudflare.test.mjs', 'test/install-guide.test.mjs', 'test/setup-window.test.mjs', 'test/pc-update.test.mjs', 'test/rollback.test.mjs')
 MIGRATION = re.compile(r'(\d{4})_[a-z0-9_]+\.sql')
 BREAKPOINT = '--> statement-breakpoint'
 SKILL_FILES = ('SKILL.md', 'agents/openai.yaml', 'scripts/install.py', 'scripts/provision.mjs',

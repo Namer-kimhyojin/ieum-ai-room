@@ -144,7 +144,7 @@ test('토론 보고서는 편집한 항목과 선택한 발언만 담아 새 DOC
     '정리한 내용',
     '장소 확정',
     '듀엣',
-    '1라운드',
+    '1바퀴',
     '질문 #1',
     '뮤즈',
     '답변 #2',
@@ -208,7 +208,7 @@ test('자료를 넘길 때 역할, 계정, 열려 있는 토론 화면을 다시
     report.open(room);
     const initial = context[key];
     context[key] = value;
-    assert.throws(() => report.open(room), /소유자/);
+    assert.throws(() => report.open(room), /토론을 확인하지 못했습니다/);
     click('download');
     context[key] = initial;
   }
@@ -289,7 +289,7 @@ test('피클의 개회·라운드 정리·폐회 중 선택한 진행 발언만 
     '피클',
     '개회 #1',
     '시작 발언',
-    '라운드 정리 #2',
+    '바퀴 정리 #2',
     '검토 부탁',
     '→  닷츠',
     '#1에 대한 답글',

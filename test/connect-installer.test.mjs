@@ -475,6 +475,17 @@ test('협업 운영 · ChatGPT Sites는 설명서 사이트에서 받는 명령�
   assert.doesNotMatch(html, /배포하지 않습니다|\/connect\.cmd|\/downloads\/ieum-connect\.exe/);
 });
 
+test('협업 운영 · 승인하면 다른 PC의 연결이 끊기는 비서는 체크 칸 옆에 미리 알린다', async () => {
+  const b = await room();
+  b.peek = { ...b.peek, replaces: [{ role: 'dots', host: 'OFFICE-<PC>' }, { role: 'owner', host: 'X' }] };
+  b.type('#ac-pair-code', 'paircode', 'ABCD-2345');
+  await b.click('pair-peek');
+  const html = b.html();
+  assert.match(html, /data-role="dots" checked>\s*닷츠[^]*?승인하면 OFFICE-&lt;PC&gt;의 닷츠 연결은 끊깁니다/);
+  assert.equal(html.match(/연결은 끊깁니다/g).length, 1);
+  assert.doesNotMatch(html, /PC가 쓰던 키 교체/, '같은 말을 두 번 하지 않는다');
+});
+
 test('협업 운영 · 코드 확인 → 요청 내용 표시 → MCP 선택 → 연결 승인', async () => {
   const b = await room();
   await b.click('pair-peek');
@@ -498,8 +509,8 @@ test('협업 운영 · 코드 확인 → 요청 내용 표시 → MCP 선택 →
   assert.match(html, /<input type="checkbox" id="ac-pair-role-pickle" data-ac="pairrole" data-role="pickle" >\s*피클 <small>전체 업무 열람·업무 등록 권한/);
   assert.match(html, /<input type="checkbox" id="ac-pair-role-dots" data-ac="pairrole" data-role="dots" checked>/);
   assert.match(html, /<input type="checkbox" id="ac-pair-mcp" data-ac="pairmcp" >/);
-  assert.match(html, /MCP 키도 함께 발급 \(해당 역할의 기존 MCP 키는 교체됨\)/);
-  assert.match(html, /기존 조회 키 교체: 닷츠/);
+  assert.match(html, /연결 키도 함께 주기 \(PC가 일을 읽고 올릴 때 씀\)/);
+  assert.match(html, /PC가 쓰던 키 교체: 닷츠[\s\S]*앱에 넣어 둔 키는 그대로입니다/);
   // 그대로 승인: 닷츠만, MCP 키 없이.
   await b.click('pair-approve');
   assert.deepEqual(b.calls.filter((c) => c.path === '/api/pairconnect'), [{ path: '/api/pairconnect', code: 'ABCD-2345', roles: ['dots'], mcp: false, run_on_pc: true }]);

@@ -294,6 +294,13 @@ test('transfer guard stops manual refresh and unrelated writes but lets the post
     clearTimeout() {},
     toast() {},
     action: () => '',
+    // 제목 줄과 이음 줄은 ui/app.js에 있는 공통 틀이다
+    pageHead: () => '',
+    threadLine: () => '',
+    workers: [],
+    names: {},
+    labels: [],
+    isOwner: () => true,
     h: String,
     $: () => ({ getAttribute: () => String(transferring) }),
     api: async (p, body) => {

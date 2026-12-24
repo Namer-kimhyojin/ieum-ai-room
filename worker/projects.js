@@ -11,9 +11,10 @@ function projectTool(dots = false) {
       },
       id: num,
       step_id: str,
-      version: num,
+      version: { ...num, description: '변경할 때 필요합니다. 방금 get이나 list로 받은 제작 요청의 version을 그대로 넣으세요.' },
       generation: num,
-      request_id: { type: 'string', pattern: '^[a-zA-Z0-9_-]{8,96}$' },
+      request_id: { type: 'string', pattern: '^[a-zA-Z0-9_-]{8,96}$',
+        description: '변경할 때마다 새로 만드는 번호입니다. 영문·숫자·_·- 8~96자. 같은 요청을 다시 보낼 때만 같은 값을 쓰세요.' },
       text: str,
       code: { type: 'string', enum: ['temporary', 'auth', 'quota'] },
     },
@@ -96,7 +97,10 @@ async function projectConnections(db, owner) {
     policyChange,
     owner,
   );
+  links.push(...(await all(db, "SELECT role,NULL AS session,digest AS mcp_hash FROM ieum_role_key WHERE owner=? AND kind='mcp' AND retired_at IS NULL", owner)));
   const bound = Object.fromEntries(roles.map((role) => [role, []]));
+  // 갱신 기한이 지난 승인은 연결로 세지 않는다. 묶음 값에는 남겨, 다른 연결로 진행 중인 배정이 무효가 되지 않게 한다.
+  const ended = new Set();
   for (const link of links)
     if (roles.includes(link.role)) bound[link.role].push(...[link.session, link.mcp_hash].filter(Boolean));
   for (const [role, table] of [
@@ -105,19 +109,27 @@ async function projectConnections(db, owner) {
   ]) {
     const grants = await all(
       db,
-      `SELECT request_hash FROM ${table} WHERE owner=? AND issued IS NOT NULL AND (access_until>? OR refresh_hash IS NOT NULL) ORDER BY request_hash`,
+      `SELECT request_hash,${grantAlive} AS alive FROM ${table} WHERE owner=? AND issued IS NOT NULL AND (access_until>? OR refresh_hash IS NOT NULL) ORDER BY request_hash`,
+      ...grantAliveArgs(),
       owner,
       stamp(),
     );
-    bound[role].push(...grants.map((g) => g.request_hash));
+    for (const g of grants) {
+      bound[role].push(g.request_hash);
+      if (!g.alive) ended.add(g.request_hash);
+    }
   }
   for (const g of await all(
     db,
-    'SELECT role,request_hash FROM ieum_connect_grant WHERE owner=? AND issued IS NOT NULL AND (access_until>? OR refresh_hash IS NOT NULL) ORDER BY request_hash',
+    `SELECT role,request_hash,${grantAlive} AS alive FROM ieum_connect_grant WHERE owner=? AND issued IS NOT NULL AND (access_until>? OR refresh_hash IS NOT NULL) ORDER BY request_hash`,
+    ...grantAliveArgs(),
     owner,
     stamp(),
   ))
-    if (roles.includes(g.role)) bound[g.role].push(g.request_hash);
+    if (roles.includes(g.role)) {
+      bound[g.role].push(g.request_hash);
+      if (!g.alive) ended.add(g.request_hash);
+    }
   if (
     await first(
       db,
@@ -129,7 +141,7 @@ async function projectConnections(db, owner) {
   const connected = {},
     connection_versions = {};
   for (const role of roles) {
-    connected[role] = !!bound[role].length;
+    connected[role] = bound[role].some((id) => !ended.has(id));
     connection_versions[role] = connected[role]
       ? await hash(JSON.stringify([owner, role, bound[role]]))
       : null;
@@ -149,7 +161,7 @@ function projectState(row, live) {
   return p;
 }
 async function projectLoad(db, owner, id, live) {
-  ensure(Number.isSafeInteger(id) && id > 0);
+  ensure(Number.isSafeInteger(id) && id > 0, 400, '제작 요청 번호(id)를 확인하세요. 예: 3');
   return projectState(
     await first(db, 'SELECT id,version,updated,body FROM ieum_project WHERE owner=? AND id=?', owner, id),
     live,
@@ -592,7 +604,7 @@ async function projectAction(env, user, path, a) {
   ensure(
     typeof a.request_id === 'string' && /^[a-zA-Z0-9_-]{8,96}$/.test(a.request_id),
     400,
-    '저장 요청 번호를 확인하세요.',
+    '저장 요청 번호(request_id)는 영문·숫자·_·- 8~96자로 보내세요.',
   );
   if (path === 'projectcopy') {
     const p = await projectLoad(db, owner, a.id, live);

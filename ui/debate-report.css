@@ -7,12 +7,11 @@ dialog:has(#debate-report) {
   font-size: 0.9rem;
 }
 #debate-report .dr-context {
-  background: #f0f5ff;
+  background: var(--soft);
   border-radius: 12px;
   padding: 14px;
   margin-bottom: 18px;
 }
-#debate-report .dr-context b,
 #debate-report #dr-count {
   color: var(--primary);
 }

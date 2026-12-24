@@ -1,4 +1,4 @@
-// 챙길 업무: 업무함 맨 위에서 저절로 끝나지 않을 업무만 모아 보여 준다(서버 worker/care.js가 고른다).
+// 챙길 업무: 업무함 맨 위 ‘지금 할 일’에서 저절로 끝나지 않을 업무만 모아 보여 준다(서버 worker/care.js가 고른다).
 // 예: '#4 안내문 · 듀엣 결과 없음 · 5일째 [다시 맡기기] [닫기]'
 // 단추는 data-care 속성만 쓰고 app.js의 data-action 처리와 섞지 않는다(ui/pause.js와 같은 방식).
 const careShown = 3;
@@ -24,26 +24,26 @@ const careButtons = {
 function careRow(c) {
   const known = careText[c.kind];
   if (!known) return '';
-  return `<li class="care-${c.kind}"><button type="button" class="care-title" data-care="open" data-id="${c.id}"><small>#${String(c.id).padStart(3, '0')}</small> <b>${h(c.title)}</b>
+  return `<li class="todo care-${c.kind}"><button type="button" class="todo-text" data-care="open" data-id="${c.id}"><small>#${String(c.id).padStart(3, '0')}</small> <b>${h(c.title)}</b>
       <span>${h(known(c))}</span></button>
-    <div class="care-actions">${careButtons[c.kind](c).map(([label, what, main]) =>
+    <div class="todo-actions">${careButtons[c.kind](c).map(([label, what, main]) =>
       `<button type="button" class="${main ? 'light' : 'flat'}" data-care="${what}" data-id="${c.id}" aria-label="#${c.id} ${label}">${label}</button>`).join('')}</div></li>`;
 }
+// ‘지금 할 일’(app.js todoBand)에 들어가는 줄들. 세 건이 넘으면 나머지는 접는다.
 function careBand() {
   const list = !DEMO && isOwner() && Array.isArray(state?.care) ? state.care : [];
   if (!list.length) return '';
   const more = list.slice(careShown);
-  return `<section class="care-band" aria-label="챙길 업무"><h2>챙길 업무 <small>${list.length}건</small></h2>
-    <ul>${list.slice(0, careShown).map(careRow).join('')}</ul>
-    ${more.length ? `<details><summary>${more.length}건 더 보기</summary><ul>${more.map(careRow).join('')}</ul></details>` : ''}</section>`;
+  return list.slice(0, careShown).map(careRow).join('') +
+    (more.length ? `<li class="todo-more"><details><summary>${more.length}건 더 보기</summary><ul>${more.map(careRow).join('')}</ul></details></li>` : '');
 }
 // 끝내지 않고 닫은 업무의 안내와 다시 열기, 진행 중인 업무의 닫기 단추(업무 상세).
 function careDetail(j) {
   if (DEMO || !isOwner() || j.final || j.delivery_test) return '';
   return careShut(j)
-    ? `<div class="review-status"><b>끝내지 않고 닫음${j.closed_at ? ' · ' + time(j.closed_at) : ''}</b>
-      <p>비서에게 더 맡기지 않습니다. 받은 결과는 그대로 있습니다.</p>
-      <div class="actions"><button type="button" class="light" data-care="reopen" data-id="${j.id}">다시 열기</button></div></div>`
+    ? `<section class="band jb-next" aria-label="지금"><div class="jb-next-text"><small>지금</small><h3>끝내지 않고 닫음${j.closed_at ? ' · ' + time(j.closed_at) : ''}</h3>
+      <p>비서에게 더 맡기지 않습니다. 받은 결과는 그대로 있습니다.</p></div>
+      <div class="actions"><button type="button" class="light" data-care="reopen" data-id="${j.id}">다시 열기</button></div></section>`
     : `<div class="care-close"><button type="button" class="flat" data-care="close" data-id="${j.id}">끝내지 않고 닫기</button></div>`;
 }
 async function careClick(what, id) {

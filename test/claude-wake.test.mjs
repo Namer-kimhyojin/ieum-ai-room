@@ -9,8 +9,11 @@ import { fixture, owner, other } from './project-fixture.mjs';
 const source = (name) => readFileSync('worker/' + name + '.js', 'utf8');
 const build = compileFunction(
   source('index').split('const cookie =')[0] +
+    // 듀엣 연결이 살아 있는지 가리는 잣대(linkIdle, grantAlive)
+    source('index').match(/const linkIdle = .*\n/)[0] +
+    source('oauth').match(/const accessLifetime[^]*?(?=const protectedPath)/)[0] +
     '\n' +
-    ['thread', 'drive', 'duet-debate', 'deliverables', 'live', 'mcp-events', 'runner', 'pause', 'claude-wake'].map(source).join('\n') +
+    ['thread', 'drive', 'duet-debate', 'deliverables', 'live', 'role-keys', 'mcp-events', 'runner', 'pause', 'claude-wake'].map(source).join('\n') +
     '\nreturn {claudeWakeConfig,deliverClaudeWake,liveSync};',
   ['fetch', 'oauthIssuer', 'Date'],
 );
@@ -50,7 +53,7 @@ function setup(t) {
   const status = (a = { action: 'status' }, user = admin) => api.claudeWakeConfig(env, user, a);
   const run = (query, ...p) => sql.prepare(query).run(...p);
   const link = (who = owner) =>
-    run("INSERT INTO ieum_link(owner,role,mcp_hash) VALUES(?,'duet',?)", who, serial());
+    run("INSERT INTO ieum_link(owner,role,mcp_hash,mcp_issued) VALUES(?,'duet',?,?)", who, serial(), dt.at);
   const oauth = () =>
     run(
       `INSERT INTO ieum_duet_oauth(request_hash,owner,client_id,resource,scope,challenge,
@@ -511,4 +514,111 @@ test('무거운 전달 통계는 30초 동안 재사용하고 이 격리의 쓰�
   assert.equal((await status()).last_outcome,'http_200_unverified');
   dt.at+=31;
   assert.equal((await status()).last_outcome,'http_200_seen');
+});
+
+test('거절된 토큰 · 401·403·404로 막힌 차례는 새 토큰을 저장하면 한 번만 더 부른다', async (t) => {
+  for (const code of [401, 403, 404]) {
+    const { dt, status, connect, queue, pump, job } = setup(t);
+    const fires = () => dt.requests.length;
+    await connect();
+    dt.at++;
+    job(1);
+    dt.status = code;
+    await pump(await queue());
+    assert.equal(fires(), 1, code);
+    dt.at += 1800;
+    await pump(await queue());
+    assert.equal(fires(), 1, '같은 토큰으로는 다시 부르지 않는다');
+    // 새 토큰을 넣었다가 잘못 넣은 것을 알고 곧바로 한 번 더 넣은 때
+    await status(input());
+    const again = input();
+    const saved = await status(again);
+    assert.equal(fires(), 1, '저장만으로는 부르지 않는다');
+    assert.deepEqual([saved.connected, saved.pending, saved.failed], [true, 1, 0]);
+    dt.status = 200;
+    dt.at += 60;
+    await pump(await queue());
+    assert.equal(fires(), 2, code + ' 뒤 새 토큰');
+    assert.equal(dt.requests[1].headers.Authorization, 'Bearer ' + again.token);
+    assert.equal((await status()).accepted, 1);
+    for (let i = 0; i < 5; i++) {
+      dt.at += 3600;
+      await pump(await queue());
+    }
+    assert.equal(fires(), 2, '받아들인 차례는 다시 부르지 않는다');
+    await status(input());
+    dt.at += 60;
+    await pump(await queue());
+    assert.equal(fires(), 2, '토큰을 또 바꿔도 다시 부르지 않는다');
+  }
+});
+
+test('거절된 토큰 · 새 토큰도 거절되면 멈추고, 그사이 끝난 차례와 받아들였을 수도 있는 차례는 다시 부르지 않는다', async (t) => {
+  const { dt, status, connect, queue, pump, job, run } = setup(t);
+  const fires = () => dt.requests.length;
+  await connect();
+  dt.at++;
+  job(1);
+  dt.status = 401;
+  await pump(await queue());
+  for (const n of [2, 3]) {
+    dt.at += 60;
+    await status(input());
+    for (let i = 0; i < 3; i++) {
+      dt.at += 60;
+      await pump(await queue());
+    }
+    assert.equal(fires(), n, '새 토큰마다 한 번');
+  }
+  // 새 토큰을 넣기 전에 듀엣이 결과를 낸 업무
+  run("UPDATE ieum_job SET duet='끝' WHERE id=1");
+  dt.at += 60;
+  await status(input());
+  dt.at += 60;
+  await pump(await queue());
+  assert.equal(fires(), 3);
+  // 시간 초과·500·알 수 없는 200은 루틴이 시작됐을 수 있다.
+  let id = 1;
+  for (const kind of ['timeout', 500, 'malformed']) {
+    dt.at += 60;
+    job(++id);
+    dt.status = kind;
+    await pump(await queue());
+    const before = fires();
+    dt.at += 1800;
+    await status(input());
+    dt.status = 200;
+    dt.at += 60;
+    await pump(await queue());
+    assert.equal(fires(), before, String(kind));
+    run("UPDATE ieum_job SET duet='끝' WHERE id=?", id);
+  }
+  // 다시 부른 차례가 이번에는 요청 제한(429)에 걸리면 지금처럼 기다렸다가 이어서 부른다.
+  dt.at += 60;
+  job(++id);
+  dt.status = 404;
+  await pump(await queue());
+  dt.at += 1800;
+  await status(input());
+  const before = fires();
+  for (const kind of [429, 200, 200]) {
+    dt.at += 91;
+    dt.status = kind;
+    await pump(await queue());
+  }
+  assert.equal(fires(), before + 2);
+});
+
+test('듀엣 자동 실행 · 묶어 둔 OAuth가 쉬어서 끝나도 듀엣이 키로 들어오면 등록이 그대로고, 모두 끝나면 풀린다', async (t) => {
+  const { dt, sql, run, status, link, oauth } = setup(t);
+  oauth();
+  await status(input());
+  assert.ok(sql.prepare('SELECT binding FROM ieum_claude_wake').get().binding.startsWith('oauth:'));
+  dt.at += 25 * 86400;
+  link();
+  dt.at += 10 * 86400;
+  assert.equal((await status()).connected, true);
+  dt.at += 51 * 86400;
+  assert.equal((await status()).connected, false, '60일 쉰 키는 끝난 연결이다');
+  assert.equal(sql.prepare('SELECT count(*) n FROM ieum_claude_wake').get().n, 0);
 });

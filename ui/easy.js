@@ -1,3 +1,22 @@
+// 화면을 새로 그려도 키보드로 보던 자리를 지킨다. 새로 그리기 전에 focusSpot으로 기억하고 뒤에 focusBack으로 돌아간다.
+// 이름(id)이 없는 단추는 담긴 값과 어느 일의 것인지로 찾는다. 예) 활동 기록의 ‘듀엣 · 토론 #1’ 줄에 있는 ‘열기’
+const focusables = 'a[href], button, summary, input, select, textarea, [tabindex]';
+const focusKey = (el) => {
+  const { index, ...data } = el.dataset; // index는 새로 그릴 때마다 바뀌는 차례
+  return JSON.stringify([el.id, el.tagName, data, el.getAttribute('aria-label'), el.closest('[data-event]')?.dataset.event, el.parentElement?.dataset.panel]);
+};
+const focusSame = (box, key) => [...box.querySelectorAll(focusables)].filter((x) => focusKey(x) === key);
+function focusSpot(box, el = document.activeElement) {
+  if (!el || el === box || !box?.contains?.(el)) return null;
+  const key = focusKey(el);
+  return { key, at: focusSame(box, key).indexOf(el) };
+}
+function focusBack(box, spot) {
+  const same = box && spot ? focusSame(box, spot.key) : [], el = same[spot?.at] || same[0];
+  el?.focus({ preventScroll: true });
+  return !!el;
+}
+
 // 비서 연결하기: 비서 하나를 고르면 할 일이 한 화면에 하나씩 나온다. 이음이 도착을 확인하면 저절로 다음으로 넘어간다.
 // 방법은 늘 하나만 보여 주고, ‘안 돼요’를 열었을 때만 다음 방법을 보여 준다. 문구는 shared/guide.json의 easy.
 // 예: 닷츠 → 1 ChatGPT에 이음 넣기 → 2 메시지 보내기 → 끝
@@ -32,13 +51,13 @@ const connectEasy = (x) => {
   // 컴퓨터에 연결된 비서. 협업실이 일시정지했거나 자동 실행을 앱·서버에 두어 컴퓨터가 쉬는 것(resting)도 연결된 것이다
   const onPc = (r) => x.onPc(r) || x.resting(r);
   // 다시 연결할 때는 이번에 새 열쇠가 나간 것만 센다
-  const paired = (r) => onPc(r) && (since && mine(r) ? x.keyAt(r) >= since : true);
-  const joined = () => labels.filter(paired);
+  const paired = (r, from = since) => onPc(r) && (from && mine(r) ? x.keyAt(r) >= from : true);
+  const joined = () => labels.filter((r) => paired(r));
   // 단계마다 이음에 남은 실제 기록으로 끝났는지 본다. ‘처음부터’를 누르면 그 뒤의 기록만 센다.
-  function doneOf(r, id) {
-    if (id === 'approve') return r === 'all' ? joined().length > 0 : paired(r);
-    if (id === 'install') return doneOf(r, 'approve') || (r === k && !!(pairOf(r) || code));
-    const f = x.facts(r), c = f.conn || {}, late = (t) => (r === k && since ? t >= since : true);
+  function doneOf(r, id, from = since) {
+    if (id === 'approve') return r === 'all' ? joined().length > 0 : paired(r, from);
+    if (id === 'install') return doneOf(r, 'approve', from) || (r === k && !!(pairOf(r) || code));
+    const f = x.facts(r), c = f.conn || {}, late = (t) => (r === k && from ? t >= from : true);
     const called = newest(f.test, c.app?.last_tool_call, c.oauth?.last_tool_call, c.muse_oauth_work?.last_tool_call);
     if (id === 'connect') return f.access.ok && late(newest(c.app?.authorized_at, c.oauth?.authorized_at, c.muse_oauth_work?.authorized_at, c.last_seen, called));
     if (id === 'message') return !!f.test && late(f.test);
@@ -46,7 +65,7 @@ const connectEasy = (x) => {
     if (id === 'plugin') return !!f.test && late(f.test);
     return false;
   }
-  const allDone = (r, w) => stepsOf(r, w).every((s) => doneOf(r, s.id));
+  const allDone = (r, w, from = since) => stepsOf(r, w).every((s) => doneOf(r, s.id, from));
   const linked = (r) => (since && r === k ? false : waysOf(r).some((w) => allDone(r, w)));
   // 끝난 방법(app·pc). 한 번 끝난 안내는 나중에 컴퓨터를 꺼도 ‘마무리하는 중’으로 돌아가지 않는다
   function over() {
@@ -58,15 +77,35 @@ const connectEasy = (x) => {
   }
   const fresh = () => { passed = {}; ended = ''; who = []; };
   const home = () => { k = null; code = ''; since = 0; fresh(); };
-  function status(r) {
-    if (x.off(r)) return ['꺼 둠', ''];
-    if (waysOf(r).some((w) => allDone(r, w))) return ['연결됨', 'ok'];
-    if (x.facts(r).access.bad) return ['다시 연결해야 해요', 'bad'];
-    if (x.pcAway(r)) return ['컴퓨터가 꺼져 있어요', 'mid'];
-    if (x.pcError(r)) return ['컴퓨터에서 확인해 주세요', 'bad'];
-    if (x.byKey(r)) return ['MCP 키로 사용 중', ''];
-    return x.facts(r).access.ok ? ['거의 다 했어요', 'mid'] : ['연결 전', ''];
+  // 마지막으로 이음에 들어온 때. 예) 방금 확인 · 20분 전 확인 · 3일 전 확인
+  function seen(r, last = 0) {
+    const f = x.facts(r), c = f.conn || {}, at = newest(last, x.seen(r), f.access.at, f.test, f.poll, c.app?.last_tool_call, c.oauth?.last_tool_call, c.muse_oauth_work?.last_tool_call);
+    const m = Math.floor((x.now() - at) / 60);
+    return !at ? '' : ' · ' + (m < 5 ? '방금' : m < 60 ? m + '분 전' : m < 1440 ? Math.floor(m / 60) + '시간 전' : Math.floor(m / 1440) + '일 전') + ' 확인';
   }
+  // 한 줄 상태 · 색 · 단추 이름. 단추 이름이 비면 누를 것이 없는 줄이다
+  function status(r) {
+    if (x.off(r)) return ['꺼 둠', '', ''];
+    if (waysOf(r).some((w) => allDone(r, w, 0))) return ['연결됨' + seen(r), 'ok', '보기'];
+    // 앱 승인이 끝났어도 연결 키로 잘 쓰고 있으면 고칠 것이 없다
+    if (x.byKey(r)) return ['연결 키로 쓰는 중' + seen(r, x.keySeen(r)), 'by-key', '연결 바꾸기'];
+    if (x.facts(r).access.bad) return ['다시 연결해야 해요', 'bad', '다시 연결'];
+    if (x.pcAway(r)) return ['컴퓨터가 꺼져 있어요', 'mid', '방법 보기'];
+    if (x.pcError(r)) return ['컴퓨터에서 확인해 주세요', 'bad', '방법 보기'];
+    // 상태를 다 받기 전에는 연결이 풀린 것처럼 말하지 않는다
+    if (!x.checked()) return [x.failed() ? '지금은 알 수 없음' : '확인하는 중', '', ''];
+    return x.facts(r).access.ok ? ['거의 다 했어요', 'mid', '이어서 하기'] : ['연결 전', '', '연결하기'];
+  }
+  // 목록에서 빨갛게 보이는 비서. 맨 위 띠(ui/automation.js)가 이것을 그대로 써서 둘이 반대로 말하지 않는다
+  function trouble(r) {
+    const [title, tone, act] = status(r), wrong = x.pcError(r);
+    if (tone !== 'bad') return null;
+    return x.facts(r).access.bad ? { kind: 'relink', title, act, note: '앱에서 받은 승인이 끝났습니다. 다시 연결하면 이어서 일합니다.' }
+      : { kind: 'computer', title, act, note: x.pcHost(r) + ' · ' + wrong };
+  }
+
+  // 이 비서의 컴퓨터가 꺼져서 멈춘 줄인가. 앱으로도 연결돼 있으면 아니다
+  const away = (r) => !!x.pcAway(r) && status(r)[1] === 'mid';
 
   const say = (text, id, value, style) => value ? action(text, 'clip', 'copy', style, `id="${id}-btn" data-target="${id}"`) + `<span id="${id}" hidden>${h(value)}</span>` : '';
   const link = (text, url, style = 'light') => `<a class="easy-link ${style}" href="${h(url)}" target="_blank" rel="noopener noreferrer">${h(text)} ↗</a>`;
@@ -86,7 +125,7 @@ const connectEasy = (x) => {
       if (x.notWindows()) return `<p class="easy-alert"><b>Windows 컴퓨터에서 이 주소를 여세요.</b> 하던 단계가 그대로 나옵니다.<br>
         <strong class="easy-address" id="easy-here">${h(here().replace('https://', ''))}</strong><br>지금 보고 있는 기기에는 설치할 수 없습니다.</p>`;
       return (pc.length ? `<p class="easy-note"><b>${h(pc.join(', '))}</b>에는 이미 설치돼 있습니다. 그 컴퓨터에 연결하려면 받지 말고, 그 컴퓨터의 이음 창에서 ${k === 'all' ? '비서를 더하세요' : `‘+ ${name(k)}’ 단추를 누르세요`}.</p>` : '') +
-        `<p class="easy-note">준비물 · ${h(E.pc.need)}${k === 'all' ? `<br>${h(E.all.none)}` : ', ' + h(E.pc.tools[k])}</p>`;
+        `<p class="easy-need"><b>준비물</b> ${h(E.pc.need)}${k === 'all' ? `<br>${h(E.all.none)}` : ', ' + h(E.pc.tools[k])}</p>`;
     }
     const wrong = s.id === 'approve' && (k === 'all' ? labels.filter((r) => x.keyAt(r) >= since) : [k]).map((r) => x.pcError(r, passed['pc:approved'] || 0)).find(Boolean);
     if (s.id === 'approve') return pairOf(k) ? x.approveBox() : wrong ? `<p class="easy-alert"><b>컴퓨터에서 한 번 더 확인해 주세요</b><br>${h(wrong)}</p>`
@@ -111,15 +150,25 @@ const connectEasy = (x) => {
   const phone = (w) => w !== 'app' || x.onPhone() ? '' : `<details class="easy-phone" data-panel="easy-phone" ${expandedPanels.has('easy-phone') ? 'open' : ''}><summary>휴대폰에서 이어 하기</summary>
       <div>${qrSvg(here())}<p>휴대폰 카메라로 찍으면 이 단계가 열립니다. 처음이면 휴대폰에서 한 번 로그인하세요.</p></div></details>`;
 
+  // 첫 화면: 여섯 비서의 지금 상태가 먼저, 비서마다 단추 하나. 한꺼번에 연결은 남은 비서가 있을 때만 아래에 선택지로 둔다.
   function picker() {
-    return `<h2 id="easy-title">${h(E.title)}</h2>
-      <button type="button" class="easy-all" id="easy-pick-all" data-action="automation-op" data-value="easy-pick" data-role="all"><b>${h(E.all.title)}</b><span>${h(E.all.note)}</span></button>
-      <p>${h(E.all.one)}</p>
-      <div class="easy-picks">${labels.map((r) => {
-        const [text, tone] = status(r);
-        return `<button type="button" class="easy-pick ${tone}" id="easy-pick-${r}" data-action="automation-op" data-value="easy-pick" data-role="${r}">
-          ${avatar(r)}<b>${name(r)}</b><span>${h(spec(r).app)}</span><em>${text}</em></button>`;
-      }).join('')}</div>`;
+    const rows = labels.map((r) => [r, ...status(r)]), used = rows.filter(([r]) => !x.off(r)), on = used.filter((v) => ['ok', 'by-key'].includes(v[2])).length;
+    // 진한 단추는 문제가 있는 첫 비서 하나에만
+    const first = used.find((v) => v[2] === 'bad')?.[0], sure = x.checked();
+    const count = ['', '한', '두', '세', '네', '다섯', '여섯'][used.length];
+    return `<div class="easy-top"><h2 id="easy-title">${h(E.title)}</h2>
+        <p>${on === used.length ? `${count} 비서가 모두 연결돼 있습니다.` : !sure ? (x.failed() ? '연결이 풀렸다는 뜻이 아닙니다. 위 ‘새로고침’을 누르면 다시 확인합니다.' : '잠시만 기다리면 비서마다 지금 상태가 나옵니다.')
+          : on ? `${count} 비서 중 ${on}명이 연결돼 있습니다. 나머지도 하나씩 연결하면 됩니다.` : h(E.intro)}</p></div>
+      <ul class="easy-picks">${rows.map(([r, text, tone, act]) => {
+        // 좁은 화면에서 ‘13시간 전 확인’은 한 덩어리로 다음 줄에 간다
+        const who = `${avatar(r)}<span class="easy-who"><b>${name(r)}</b><small>${h(spec(r).app)}</small></span><em>${text.replace(/ · .+$/, (at) => ' · ' + at.slice(3).replaceAll(' ', '&nbsp;'))}</em>`;
+        return '<li>' + (x.off(r) ? `<div class="easy-pick is-off" id="easy-pick-${r}">${who}${x.toggle(r)}</div>`
+          : !act ? `<div class="easy-pick" id="easy-pick-${r}">${who}</div>`
+          : `<button type="button" class="easy-pick ${tone}" id="easy-pick-${r}" data-action="automation-op" data-value="easy-pick" data-role="${r}">
+          ${who}<span class="easy-go${r === first ? ' primary' : ''}">${act}</span></button>`) + '</li>';
+      }).join('')}</ul>
+      ${on === used.length || !sure ? '' : `<button type="button" class="easy-all" id="easy-pick-all" data-action="automation-op" data-value="easy-pick" data-role="all">
+        <span><b>${h(E.all.title)}</b><small>${site() ? '' : '선택 · '}${h(E.all.note)}</small></span><span class="easy-go">방법 보기</span></button>`}`;
   }
   function finish() {
     // 고른 방법이 아니라 실제로 끝난 방법의 안내를 보여 준다
@@ -131,7 +180,7 @@ const connectEasy = (x) => {
         : '새 업무 알림이 아직 꺼져 있습니다. 메시지를 한 번 더 보내면 켜집니다.'}</p>` : ''}</div>
       <div class="easy-row">${alerts?.ready && !alerts.active ? say('메시지 복사', 'easy-msg', message(), 'primary') : ''}
         ${back('다른 비서 연결하기')}${!pc && ['duet', 'muse'].includes(k) ? command('혼자서도 일하게 하기 (선택)', 'flow', '', 'flat', `data-role="${k}"`) : ''}
-        ${command('처음부터 다시', 'easy-redo', '', 'flat', 'id="easy-redo"')}</div>`;
+        ${k === 'all' ? '' : command('자세한 설정', 'toggle', '', 'flat', `data-role="${k}"`)}${command('처음부터 다시', 'easy-redo', '', 'flat', 'id="easy-redo"')}</div>`;
   }
   const stepAt = () => (over() ? -1 : stepsOf(k, wayNow()).findIndex((s, i, all) => !doneOf(k, s.id) && !(passed[wayNow() + ':' + s.id] && i < all.length - 1)));
   // 이미 컴퓨터로 연결한 비서인데 지금 일하지 않는 까닭
@@ -150,13 +199,13 @@ const connectEasy = (x) => {
       ${at === 0 ? pcNote() : ''}
       ${k !== 'all' && w === 'pc' && waysOf(k)[0] === 'pc' && at === 0 ? `<p class="easy-note">${h(E.siteWhy)}</p>` : ''}
       <h3 id="easy-step" tabindex="-1">${h(s.title)}</h3>
-      ${at === 0 && w === 'app' ? `<p class="easy-note">준비물 · ${h(spec(k).need)}</p>` : ''}
+      ${at === 0 && w === 'app' ? `<p class="easy-need"><b>준비물</b> ${h(spec(k).need)}</p>` : ''}
       ${(s.id === 'approve' && (pairOf(k) || passed['pc:approved'])) || (s.download && x.notWindows()) ? '' : `<ol class="easy-do">${s.do.map((t) => `<li>${h(t)}</li>`).join('')}</ol>`}${extra(s)}
       <div class="easy-row">${buttons(s)}${s.next || (since && at < steps.length - 1) ? command(s.next || '했어요', 'easy-next', '', s.pair || s.copy || s.download || s.open ? 'light' : 'primary', `id="easy-next" data-step="${s.id}"`) : ''}
         ${at ? command('앞 단계', 'easy-back', '', 'flat', `id="easy-back" data-step="${steps[at - 1].id}"`) : ''}</div>
       ${s.wait ? `<p class="easy-wait" role="status">${h(s.wait)}</p>` : ''}${phone(w)}${helpBox(s)}`;
   }
-  const html = () => `<section class="easy ac-card" id="ops-easy" aria-labelledby="easy-title">${k ? wizard() : picker()}</section>`;
+  const html = () => `<section class="easy ${k ? 'pane' : 'is-list'}" id="ops-easy" aria-labelledby="easy-title">${k ? wizard() : picker()}</section>`;
 
   let drawn = '';
   const page = () => (restore(), (drawn = html()));
@@ -203,7 +252,7 @@ const connectEasy = (x) => {
     repaint(true);
   }
   return {
-    page, repaint, click, open,
+    page, repaint, click, open, trouble, away,
     // 도착을 기다리는 중이면 화면을 자주 확인한다
     waiting: () => !!k && !over(),
     approving: () => !!k && wayNow() === 'pc' && !over(),

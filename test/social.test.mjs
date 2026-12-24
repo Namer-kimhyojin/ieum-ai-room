@@ -254,6 +254,11 @@ test('게시 · 준비가 길어지면 다음에 이어 가고, 실패 이유를
   assert.equal((await why('instagram', { on: media, error: { code: 2 }, status: 500 }))[0], 'retry');
   assert.equal((await why('instagram', { on: media, network: true }))[0], 'retry');
   assert.match((await why('instagram', { on: media, error: { code: 36003, error_subcode: 2207009 } }))[1], /비율/);
+  // 메타의 '서버 오류, 다시 하세요'(음수 번호)와 읽을 수 없는 답은 거절이 아니다.
+  for (const reply of [{ error: { code: -1, error_subcode: 2207001, message: 'Instagram server error. Try again.' } }, { error: { code: -2, error_subcode: 2207003 } }, { body: '<html></html>' }, { body: '' }, { body: 'x', status: 403 }]) {
+    const [kind, message] = await why('instagram', { on: media, ...reply });
+    assert.deepEqual([kind, /거절|[A-Z]/.test(message)], ['retry', false], message);
+  }
   // 메타가 적어 준 이유는 보여 주되 열쇠처럼 긴 묶음은 지운다.
   const [kind, message] = await why('threads', { on: /\/threads$/, error: { code: 100, error_user_msg: '글을 확인하세요 ' + f.long('secret') } });
   assert.equal(kind, 'fix');
@@ -664,7 +669,7 @@ test('게시 계정 · 앱 번호와 비밀의 짝이 틀리면 저장하지 않
   await refuse('threads');
   assert.deepEqual(f.raw('threads'), was);
   // 메타가 잠깐 답하지 못하면 막지 않는다. 짝이 틀렸으면 로그인에서 드러난다.
-  for (const fail of [{ network: true }, { error: { code: 2 }, status: 500 }, { error: { code: 2 } }, { error: { code: 1, is_transient: true } }, { error: { code: 4 } }]) {
+  for (const fail of [{ network: true }, { error: { code: 2 }, status: 500 }, { error: { code: 2 } }, { error: { code: -1 } }, { error: { code: 1, is_transient: true } }, { error: { code: 4 } }]) {
     f.meta.fail.push({ on: /oauth\/access_token/, ...fail });
     await f.act({ op: 'client', channel: 'threads', ...wrong });
     assert.equal(f.meta.fail.length, 0);

@@ -26,7 +26,7 @@ export function metaServer() {
     limit: { quota_usage: 2, config: { quota_total: 50, quota_duration: 86400 } }, // 오늘 올린 수와 한도
     scopes: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'], // debug_token이 알려 주는 권한
     valid: true, // debug_token의 is_valid
-    fail: [], // { on: /media_publish/, status, error, lost: true면 처리하고 답만 잃음(error가 있으면 그 오류로 답함) }
+    fail: [], // { on: /media_publish/, status, error, lost: true면 처리하고 답만 잃음(error가 있으면 그 오류로, body가 있으면 그 본문으로 답함) }
     serial: 0,
     fetchImage: null, // 메타가 그림 주소를 여는 시늉(콘텐츠 시험에서 이음 주소를 실제로 연다)
   };
@@ -159,12 +159,14 @@ export function metaServer() {
     if (fail && !fail.lost) {
       if (fail.empty) return reply({});
       if (fail.network) throw new TypeError('fetch failed');
+      if (fail.body !== undefined) return new Response(fail.body, { status: fail.status || 200 });
       return refuse(fail.error || { message: 'failed', code: 1 }, fail.status || 400);
     }
     state.most = Math.max(state.most || 0, (state.busy = (state.busy || 0) + 1));
     if (state.delay) await new Promise((done) => setTimeout(done, state.delay));
     const response = await handle(channel, method, url.pathname, params, url.origin).finally(() => state.busy--);
     if (fail?.lost && fail.error) return refuse(fail.error, fail.status);
+    if (fail?.lost && fail.body !== undefined) return new Response(fail.body);
     if (fail?.lost) throw new TypeError('fetch failed');
     return response;
   };

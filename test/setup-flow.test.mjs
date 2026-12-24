@@ -160,6 +160,9 @@ test('설정 순서 · 뮤즈 조회 인증은 키 없음·키 발급·업무 OA
   assert.match(detail, /data-step="key"><details data-panel="flow-muse-key" open>[\s\S]*?data-value="rest-issue" data-role="muse"/);
   // 키 발급 → 완료 표시와 만료일, 키용 주소만 복사.
   f = await room({ agents: { muse: app }, rest: { muse: { revision: 'f'.repeat(40), issued_at: clock - 100, expires_at: clock + 86400 * 60 } } });
+  // PC 연결 도구가 받은 키만 있으면 앱에 넣을 키는 아직 없다.
+  assert.equal(states(f.flow('muse')).key, 'now');
+  f = await room({ agents: { muse: app }, rest: { muse: { app: { revision: 'f'.repeat(40), issued_at: clock - 100, expires_at: clock + 86400 * 60 } } } });
   m = f.flow('muse');
   assert.equal(states(m).key, 'done');
   assert.match(m.steps[1].label, /^키 발급 /);
@@ -189,7 +192,7 @@ test('설정 순서 · 닷츠는 키 없이 ChatGPT 예약(ieum_checkin_dots sch
   assert.match(m.steps.at(-1).label, /^최근 예약 조회 .+ 도착$/);
   // ② 자동 실행 배지도 같은 기록을 본다(키 미발급이라고 하지 않는다).
   const card = f.html().slice(f.html().indexOf('id="ac-agent-dots"')).split('</article>')[0];
-  assert.match(card, /<b>자동 실행<\/b><span class="ac-badge ac-good">예약 조회 확인</);
+  assert.match(card, /<b>자동 실행<\/b><span class="ac-badge ac-good">예약으로 확인 중</);
   assert.doesNotMatch(card, /키 미발급/);
   m = (await room({ agents: { dots: { ...conn, activity: activity([{ at: clock - 7200, kind: 'integrated', via: 'account', scheduled: true }], clock - 7200) } } })).flow('dots');
   assert.equal(states(m).confirm, 'bad');
@@ -199,7 +202,7 @@ test('설정 순서 · 닷츠는 키 없이 ChatGPT 예약(ieum_checkin_dots sch
     { at: clock - 400, kind: 'integrated', via: 'browser', scheduled: true }], clock - 60) } } });
   assert.deepEqual(states(g.flow('dots')), { connect: 'done', message: 'now', test: 'wait', schedule: 'wait', confirm: 'wait' });
   const cloudCard = g.html().slice(g.html().indexOf('id="ac-agent-dots"')).split('</article>')[0];
-  assert.doesNotMatch(cloudCard, /예약 조회 확인/);
+  assert.doesNotMatch(cloudCard, /예약으로 확인 중/);
 });
 
 test('설정 순서 · 듀엣은 루틴 연결 → 시험 호출 → 실제 처리로 판정하고 호출 서버가 없으면 알린다', async () => {
@@ -230,7 +233,7 @@ test('설정 순서 · 피클 키 대안은 키 경로 메시지를 따로 주�
   assert.match(prompts.pickle.recommendedKey, /Authorization: Bearer \[보안 설정에 저장한 키\]/);
   assert.match(prompts.dots.recommendedKey, /api\/v1\/dots\/poll/);
   for (const k of ['pickle', 'dots']) assert.doesNotMatch(prompts[k].recommendedKey, /irp_[a-f0-9]{8,}/);
-  const f = await room({ agents: { pickle: { connected: true } }, rest: { pickle: { revision: 'f'.repeat(40), issued_at: clock - 100, expires_at: clock + 86400 * 60 } } });
+  const f = await room({ agents: { pickle: { connected: true } }, rest: { pickle: { app: { revision: 'f'.repeat(40), issued_at: clock - 100, expires_at: clock + 86400 * 60 } } } });
   const detail = await f.open('pickle');
   assert.ok(detail.includes('data-target="ops-flow-pickle-keymsg"'));
   assert.match(detail, /키 경로 순서<\/b> ① 조회 키 발급 → ② 키 복사 → 피클 앱 ‘비밀 정보’/);
@@ -361,7 +364,7 @@ test('설정 순서 · 그록·제미나이는 앱 연결의 ieum_checkin 기록
   // ② 자동 실행 배지도 같은 기록을 본다.
   const f = await room({ agents: { grok: { ...grokApp, activity: log({ at: clock - 50 }) } } });
   const card = f.html().slice(f.html().indexOf('id="ac-agent-grok"')).split('</article>')[0];
-  assert.match(card, /<b>자동 실행<\/b><span class="ac-badge ac-good">앱 조회 확인</);
+  assert.match(card, /<b>자동 실행<\/b><span class="ac-badge ac-good">앱에서 확인함</);
 });
 
 test('설정 순서 · 메시지를 복사하면 도착 확인이 켜지고, 한 시간 넘게 오지 않으면 메시지 단계로 돌아온다', async () => {

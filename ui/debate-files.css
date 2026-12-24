@@ -1,15 +1,10 @@
+/* 토론의 ‘자료’ 접는 칸 안에 들어간다. 상자는 바깥 칸이 맡는다 */
 .dbf {
   min-width: 0;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 20px;
-  box-shadow: var(--shadow);
-  font-size: 0.9rem;
+  font-size: 0.9375rem;
   overflow-wrap: anywhere;
   container-type: inline-size;
 }
-.dbf h3,
 .dbf-scope,
 .dbf-actions,
 .dbf-check,
@@ -18,27 +13,17 @@
   align-items: center;
   gap: 8px;
 }
-.dbf h3 {
-  font-size: 1rem;
-}
-.dbf h3 svg,
-.dbf h3 span {
-  color: var(--primary);
-}
-.dbf h3 span {
-  margin-left: auto;
-  font-size: 14px;
-  font-weight: 650;
-}
-.dbf-scope {
-  color: #236650;
-  margin: 9px 0 14px;
-  font-size: 13px;
-  font-weight: 550;
+#discussion .dbf-scope {
+  display: flex;
+  align-items: flex-start;
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 .dbf-scope svg {
   width: 16px;
   height: 16px;
+  margin-top: 3px;
 }
 .dbf p,
 .dbf small {
@@ -50,10 +35,11 @@
 }
 .dbf .dbf-tools {
   display: grid;
-  gap: 7px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-bottom: 10px;
+  gap: 8px;
+  margin: 16px 0 8px;
 }
+.dbf .dbf-more > summary { padding: 4px 0; color: var(--text); font-size: 0.9375rem; font-weight: 500; }
+.dbf .dbf-more > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 4px; }
 .dbf .dbf-tools button,
 .dbf .dbf-actions button,
 .dbf .dbf-remove button {
@@ -86,7 +72,7 @@
   cursor: pointer;
   font-weight: 600;
   color: var(--primary);
-  padding: 7px 0;
+  padding: 9px 0;
 }
 .dbf #dbf-panel {
   background: #f6f7fc;
@@ -132,7 +118,7 @@
   border-color: var(--primary);
 }
 .dbf .dbf-picker:focus-within {
-  outline: 3px solid #9999fa;
+  outline: 3px solid var(--primary);
   outline-offset: 2px;
 }
 .dbf .dbf-picker input {
@@ -164,11 +150,7 @@
   flex: 1;
 }
 .dbf .dbf-empty {
-  background: var(--bg);
-  border-radius: 10px;
-  padding: 14px;
-  text-align: center;
-  margin: 14px 0 0;
+  margin: 0;
 }
 .dbf ul {
   display: grid;
@@ -197,7 +179,7 @@
   margin: 0;
 }
 .dbf .library-kind {
-  font-size: 12px;
+  font-size: 13px;
 }
 .dbf .file-warning {
   padding: 9px 10px;
@@ -246,14 +228,11 @@
   }
 }
 @container (max-width:220px) {
-  .dbf .dbf-tools {
+  .dbf .dbf-more > div {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 740px) {
-  .dbf {
-    padding: 15px;
-  }
   .dbf .dbf-fields :is(textarea, input:not([type='checkbox'])) {
     font-size: 16px;
   }
@@ -295,11 +274,11 @@
   min-width: 0;
 }
 .dbf .dbf-recipient small {
-  font-size: 12px;
+  font-size: 13px;
   margin: 2px 0 0;
 }
 .dbf .dbf-recipient button {
-  font-size: 12px;
+  font-size: 13px;
   min-height: 40px;
   padding: 6px;
 }
@@ -326,12 +305,13 @@
   border-radius: 8px;
 }
 .dbf .dbf-list {
-  gap: 7px;
-  margin-top: 6px;
+  gap: 0;
+  margin: 6px 0 0;
+  padding: 0;
   max-height: none;
   overflow: visible;
 }
-.dbf li.dbf-item { padding: 10px 12px; }
+.dbf li.dbf-item { padding: 12px 0; border: 0; border-radius: 0; border-top: 1px solid var(--line); background: none; }
 .dbf .dbf-item-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -339,7 +319,7 @@
   align-items: center;
 }
 .dbf-item-info h4 { margin: 0; }
-.dbf-item-info small { margin: 0 0 2px; }
+.dbf-item-info small { margin: 2px 0 0; }
 .dbf-item-primary button {
   min-height: 40px;
   padding: 6px 8px;

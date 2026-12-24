@@ -43,6 +43,7 @@ async function setup(t) {
         }),
       };
     },
+    batch: async (list) => list.map((st) => ({ results: st.all().results })),
   };
   function request(path, data, credentials) {
     const headers = { ...credentials };
@@ -369,6 +370,20 @@ test('Automatic suggestions, native Dots legacy arguments and browser Pickle coo
   assert.equal(done.final, 'final report');
   assert.equal(done.flow.active, null);
   await api('flow', { ...ref(done), action: 'return', reason: 'late', target: 'duet' }, lead, true);
+});
+
+test('접수 글은 실제로 처리하는 순서대로 담당을 적는다', async (t) => {
+  const { api, connect } = await setup(t);
+  const lead = await connect('pickle');
+  const job = (request_id, order) => ({ request_id, title: '순서', source: '원문', roles: ['duet', 'muse', 'dots'], workflow: 'sequential', ...(order ? { order } : {}) });
+  const made = await api('jobs', job('order-1', ['dots', 'duet', 'muse']), lead);
+  assert.equal(made.active, 'dots');
+  assert.match(made.receipt, /접수 · 순차 · 닷츠 → 듀엣 → 뮤즈 → 피클 취합$/);
+  assert.match((await api('jobs', job('order-2'), lead)).receipt, /순차 · 듀엣 → 뮤즈 → 닷츠 → 피클 취합$/);
+  // 나중에 업무를 열어도 같은 글이고, 담당에게는 자기 이름만 보인다.
+  const receipt = async (who) => (await api('state', undefined, who)).jobs.find((j) => j.id === made.id).receipt;
+  assert.equal(await receipt(lead), made.receipt);
+  assert.match(await receipt(await connect('dots')), /순차 · 닷츠$/);
 });
 
 test('Conflicting simultaneous submissions commit only one version and a matching retry is idempotent', async (t) => {

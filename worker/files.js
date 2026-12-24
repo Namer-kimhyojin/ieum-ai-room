@@ -76,7 +76,7 @@ function fileTool(role, accountDots = false) {
       previous_id: num,
       kind: { type: 'string', enum: ['source', 'result', 'final'] },
       roles: { type: 'array', items: { type: 'string', enum: roles }, maxItems: roles.length, uniqueItems: true },
-      upload_id: { ...str, maxLength: 64 },
+      upload_id: { ...str, maxLength: 64, description: 'chunk·finish에 필요합니다. begin이 돌려준 값을 그대로 넣으세요.' },
       index: { type: 'integer', minimum: 0 },
       data: { ...str, maxLength: 262144 },
       offset: { type: 'integer', minimum: 0 },
@@ -87,7 +87,7 @@ function fileTool(role, accountDots = false) {
       ...(owner
         ? { drive_url: { ...str, maxLength: 2048 } }
         : {
-            version: num,
+            version: { ...num, description: '순차 협업에서 submit할 때만 필요합니다. 최신 flow.version을 넣으세요.' },
             handoff: { ...str, maxLength: 4000 },
             deliverable_id: { ...num, description: '결과물 번호(brief.deliverables[].id). accept·submit·begin·write에 사용' },
             eta_minutes: { type: 'integer', minimum: 1, maximum: 43200, description: 'accept 전용. 예상 완료까지 분. 예: 60' },
@@ -173,13 +173,13 @@ function reportReadable(row, job, user) {
     (row.kind === 'result' || (row.kind === 'source' && JSON.parse(row.roles).some((r) => r !== 'pickle')));
 }
 async function libraryJob(db, user, id) {
-  ensure(Number.isSafeInteger(id) && id > 0);
+  ensure(Number.isSafeInteger(id) && id > 0, 400, jobNumber);
   const job = await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND id=?', user.owner, id);
   ensure(visibleJob(job, user.role), 404, '업무를 찾을 수 없습니다.');
   return job;
 }
 async function libraryRow(db, user, fileId) {
-  ensure(Number.isSafeInteger(fileId) && fileId > 0);
+  ensure(Number.isSafeInteger(fileId) && fileId > 0, 400, '파일 번호(file_id)를 확인하세요. 예: 12');
   const row = await first(db, 'SELECT * FROM ieum_file WHERE owner=? AND file_id=?', user.owner, fileId);
   ensure(row, 404, '열 수 있는 파일이 없습니다.');
   const job = await libraryJob(db, user, row.job_id);
@@ -202,7 +202,7 @@ async function filePlan(db, user, data, link = false) {
     if (!mayUpload(job, user)) throw permission();
   }
   const owner = user.role === 'owner';
-  const name = valid(data.name, 160).normalize('NFC');
+  const name = valid(data.name, 160, '파일 이름(name)').normalize('NFC');
   ensure(
     !/[\\/\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069:*?"<>|]/.test(name) && !/^[. ]+$/.test(name),
     400,
@@ -215,7 +215,7 @@ async function filePlan(db, user, data, link = false) {
     '지원하지 않는 파일 형식입니다.',
   );
   const kind = link ? 'source' : data.kind;
-  ensure(['source', 'result', 'final'].includes(kind));
+  ensure(['source', 'result', 'final'].includes(kind), 400, '파일 유형(kind)을 넣으세요. 담당의 결과는 result, 피클의 최종 파일은 final, 함께 볼 자료는 source입니다.');
   if (target) {
     ensure(kind === 'result', 400, '결과물 파일은 kind=result로 올리세요.');
     ensure((ext === 'jpeg' ? 'jpg' : ext) === target.format, 400, '이 결과물은 ' + target.format + ' 파일만 받습니다.');
@@ -230,7 +230,7 @@ async function filePlan(db, user, data, link = false) {
     '빈 파일은 제외하고 8MiB 이하로 올리세요.',
   );
   const digest = data.sha256 ?? null;
-  ensure(digest === null || (typeof digest === 'string' && /^[a-f0-9]{64}$/i.test(digest)));
+  ensure(digest === null || (typeof digest === 'string' && /^[a-f0-9]{64}$/i.test(digest)), 400, '파일 해시(sha256)는 0~9와 a~f 64자입니다. 모르면 빼고 보내세요.');
   let version = 1;
   const previous_id = data.previous_id ?? null;
   if (previous_id !== null) {
@@ -282,6 +282,8 @@ function libraryBase64(bytes) {
 function libraryDecode(data, length) {
   ensure(
     typeof data === 'string' && data.length === Math.ceil(length / 3) * 4 && !/[^A-Za-z0-9+/=]/.test(data),
+    400,
+    '이 조각(data)은 원본 ' + length.toLocaleString('en-US') + '바이트를 base64로 바꾼 글이어야 합니다.',
   );
   let decoded;
   try {
@@ -361,8 +363,8 @@ async function knownUpload(env, user, id) {
   return { file: libraryMeta(row) };
 }
 async function transferPiece(env, user, data) {
-  const id = valid(data.upload_id, 64);
-  ensure(/^[a-f0-9]{40}$/.test(id));
+  const id = valid(data.upload_id, 64, '올리기 번호(upload_id)');
+  ensure(/^[a-f0-9]{40}$/.test(id), 400, '올리기 번호(upload_id)는 begin이 돌려준 값을 그대로 넣으세요.');
   const finish = data.op === 'finish';
   if (finish) {
     const done = await knownUpload(env, user, id);
@@ -390,7 +392,7 @@ async function transferPiece(env, user, data) {
     );
   if (!finish) {
     const i = data.index;
-    ensure(Number.isSafeInteger(i) && i >= 0 && i < n);
+    ensure(Number.isSafeInteger(i) && i >= 0 && i < n, 400, '조각 순번(index)은 0부터 ' + (n - 1) + '까지입니다.');
     const bytes = libraryDecode(data.data, Math.min(fileChunkSize, plan.size - i * fileChunkSize));
     const key = libraryChunkKey(id, i);
     const previous = await bucket.get(key);
@@ -554,7 +556,7 @@ async function submitLibraryFile(db, user, job, row, data) {
   const text =
     data.text === undefined || data.text === ''
       ? (lead ? '최종 파일 #' : '결과 파일 #') + row.file_id
-      : valid(data.text);
+      : valid(data.text, 20000, '본문(text)');
   const args = { id: job.id, text, version: data.version, reviewed: data.reviewed, handoff: data.handoff };
   if (user.role === 'muse' && args.handoff)
     ensure(data.text, 400, '다음 담당자와 공유할 제출 문안의 본문을 포함하세요.');
@@ -566,12 +568,8 @@ async function libraryAction(env, user, data) {
   const db = env.DB;
   ensure(data && typeof data === 'object' && !Array.isArray(data));
   const def = fileTool(user.role).inputSchema;
-  ensure(
-    def.properties.op.enum.includes(data.op) &&
-      Object.keys(data).every((k) => Object.hasOwn(def.properties, k)),
-    400,
-    '파일 작업과 입력 항목을 확인하세요.',
-  );
+  if (!def.properties.op.enum.includes(data.op) || !Object.keys(data).every((k) => Object.hasOwn(def.properties, k)))
+    throw new Issue(400, inputProblem(def, data) || inputCheck);
   if (data.op === 'list') {
     const job = await libraryJob(db, user, data.id);
     const rows = await all(
@@ -589,13 +587,13 @@ async function libraryAction(env, user, data) {
   if (data.op === 'begin') return beginTransfer(env, user, data);
   if (data.op === 'chunk' || data.op === 'finish') return transferPiece(env, user, data);
   if (data.op === 'write') {
-    const name = valid(data.name, 160);
+    const name = valid(data.name, 160, '파일 이름(name)');
     ensure(
       /\.(?:txt|md|csv|tsv|log|json|xml|html|css|js|py|yaml|yml|sql)$/i.test(name),
       400,
       '텍스트 파일 확장자를 선택하세요.',
     );
-    valid(data.text, 60000);
+    valid(data.text, 60000, '본문(text)');
     const buf = new TextEncoder().encode(data.text);
     return commitFile(env, user, { ...data, size: buf.length }, buf);
   }
@@ -662,6 +660,8 @@ async function libraryAction(env, user, data) {
       Number.isSafeInteger(limit) &&
       limit > 0 &&
       limit <= fileChunkSize,
+    400,
+    '읽을 자리를 확인하세요. offset은 0부터 ' + (row.size - 1) + '까지, limit은 ' + fileChunkSize + '까지입니다.',
   );
   const bytes = await libraryBytes(bucket, row.object_key, offset, Math.min(limit, row.size - offset));
   // Inline images must be requested as images. Larger ones can only be

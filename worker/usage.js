@@ -45,7 +45,8 @@ function usageAdvice(r) {
     return { level: 'tip', text: '확인 ' + Math.round(perDay) + '회/일 중 대부분 할 일이 없습니다. 예약 간격을 1시간 이상으로 늘리고 휴대폰 알림을 켜면 사용량을 줄일 수 있습니다.',
       ask: '이음 업무를 확인하는 예약을 1시간에 한 번으로 바꿔 줘. 같은 예약이 여러 개면 하나만 남기고, 바꾼 뒤 다음 실행 시각을 알려 줘.' };
   if (r.idle <= 0.4 && r.checks >= 7)
-    return { level: 'tip', text: '확인할 때마다 할 일이 자주 있습니다. 간격을 줄이거나 휴대폰 알림으로 바로 처리하세요.' };
+    // 피클 앱 예약은 하루 한 번이 가장 짧아 간격을 줄일 수 없다.
+    return { level: 'tip', text: '확인할 때마다 할 일이 자주 있습니다. ' + (r.role === 'pickle' ? '급한 업무는 피클에게 ‘이음 확인’이라고 보내' : '간격을 줄이') + '거나 휴대폰 알림으로 바로 처리하세요.' };
   return { level: 'ok', text: '간격이 적당합니다.' };
 }
 async function usageReport(db, owner) {

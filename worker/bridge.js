@@ -7,24 +7,26 @@ async function manageKey(db, owner, path, data) {
   const { role } = data;
   ensure(roles.includes(role));
   if (path === 'keyoff') {
-    await run(
-      db,
-      'UPDATE ieum_link SET mcp_hash=NULL,mcp_issued=NULL,mcp_seen=NULL,mcp_grace=NULL WHERE owner=? AND role=?',
-      owner,
-      role,
-    );
+    // ‘해제’는 앱과 PC 연결 도구의 연결 키를 모두 끊는다.
+    const at = stamp();
+    await db.batch([
+      retireMcp(db, 'off', at, 'owner=? AND role=?', owner, role),
+      retireSlot(db, 'mcp', 'off', at, 'owner=? AND role=?', owner, role),
+      q(db, 'UPDATE ieum_link SET mcp_hash=NULL,mcp_issued=NULL,mcp_seen=NULL,mcp_grace=NULL WHERE owner=? AND role=?', owner, role),
+    ]);
     return json({ ok: true });
   }
   const key = 'ieum_' + random() + random();
   const issued = stamp();
-  await run(
-    db,
-    'INSERT INTO ieum_link(owner,role,mcp_hash,mcp_issued) VALUES(?,?,?,?) ON CONFLICT(owner,role) DO UPDATE SET mcp_hash=excluded.mcp_hash,mcp_issued=excluded.mcp_issued,mcp_seen=NULL,mcp_grace=NULL',
-    owner,
-    role,
-    await hash(key),
-    issued,
-  );
+  await db.batch([
+    // 앞 버전이 이 자리에 넣은 PC 연결 도구의 키는 PC 자리로 옮겨 계속 쓰게 한다.
+    q(db, `INSERT INTO ieum_role_key(digest,owner,role,kind,issued_at,seen,grace)
+      SELECT mcp_hash,owner,role,'mcp',mcp_issued,mcp_seen,mcp_grace FROM ieum_link l WHERE owner=? AND role=? AND mcp_hash IS NOT NULL AND ${pcMcpInLink}
+      AND NOT EXISTS(SELECT 1 FROM ieum_role_key a WHERE a.owner=l.owner AND a.role=l.role AND a.kind='mcp' AND a.retired_at IS NULL)`, owner, role),
+    retireMcp(db, 'issue', issued, 'owner=? AND role=?', owner, role),
+    q(db, 'INSERT INTO ieum_link(owner,role,mcp_hash,mcp_issued) VALUES(?,?,?,?) ON CONFLICT(owner,role) DO UPDATE SET mcp_hash=excluded.mcp_hash,mcp_issued=excluded.mcp_issued,mcp_seen=NULL,mcp_grace=NULL',
+      owner, role, await hash(key), issued),
+  ]);
   return json({ role, key, issued });
 }
 async function bridgeIdentity(db, req) {
@@ -41,11 +43,18 @@ async function bridgeIdentity(db, req) {
   // mcp_grace (0039) is the key's own migration grace: approving a browser (grace) never revives a key.
   const stored = await first(
     db,
-    'SELECT owner,role FROM ieum_link WHERE mcp_hash=? AND max(coalesce(mcp_seen,0),coalesce(mcp_issued,0),coalesce(mcp_grace,0))>?',
+    `SELECT owner,role FROM ${mcpKeys} WHERE mcp_hash=? AND used>?`,
     await hash(secret),
     stamp() - linkIdle,
   );
   return stored && roles.includes(stored.role) ? { ...stored, channel: 'MCP' } : null;
+}
+// /bridge·/mcp의 401. 키로 온 요청에는 그 키가 왜 안 되는지를, 앱에는 부른 주소의 승인 안내를 준다.
+// 앱은 안내에 적힌 주소가 부른 주소와 같을 때만 스스로 갱신하거나 다시 승인을 받는다.
+function mcpRefused(db, req) {
+  if (req.headers.has('x-ieum-key') || /^Bearer i(?:eum|rp)_/i.test(req.headers.get('authorization') || ''))
+    return keyRefused(db, req, 'mcp');
+  return new URL(req.url).pathname === '/mcp' ? connectChallenge(req) : bridgeChallenge(req);
 }
 async function touchBridge(db, req) {
   const key = req.headers.get('x-ieum-key') || req.headers.get('authorization').slice(7);
@@ -59,7 +68,11 @@ async function touchBridge(db, req) {
       await hash(key),
       stamp(),
     );
-  await run(db, 'UPDATE ieum_link SET mcp_seen=? WHERE mcp_hash=?', stamp(), await hash(key));
+  const digest = await hash(key), at = stamp();
+  await db.batch([
+    q(db, 'UPDATE ieum_link SET mcp_seen=? WHERE mcp_hash=?', at, digest),
+    q(db, "UPDATE ieum_role_key SET seen=? WHERE digest=? AND kind='mcp' AND retired_at IS NULL", at, digest),
+  ]);
 }
 const bridgeVersions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 function roleTools(role, workOAuth = false) {
@@ -102,7 +115,7 @@ function roleTools(role, workOAuth = false) {
     tool(
       'ieum_next',
       primary
-        ? '담당 결과가 모두 도착해 피클의 최종 보고가 필요한 자동 협업 또는 소유자가 취합 요청한 일반 업무 한 건을 조회합니다. job이 없으면 waiting에서 진행 상황을 확인하세요. 재시도 시각이 지난 피클 단계는 조회할 때 재개됩니다.'
+        ? '담당 결과가 모두 도착해 피클의 최종 보고가 필요한 자동 협업 또는 소유자가 보고를 요청한 일반 업무 한 건을 조회합니다. job이 없으면 waiting에서 진행 상황을 확인하세요. 재시도 시각이 지난 피클 단계는 조회할 때 재개됩니다.'
         : '지금 내 차례인 자동 협업 한 건을 조회합니다. 재시도 시각이 지난 내 단계는 조회할 때 재개됩니다. job이 없으면 업무 처리를 종료하세요. 승인된 통합 점검에서는 ieum_checkin의 지목 댓글, 토론과 자료 검토 요청도 확인하세요.',
       {},
       [],
@@ -208,7 +221,9 @@ async function nextFor(db, user, requestedId) {
   return result;
 }
 async function invokeRole(db, user, name, args, env) {
-  const out = await roleOperation(db, user, name, args, env);
+  const out = await roleOperation(db, user, name, args, env).catch((e) => {
+    throw explainInput(e, roleTools(user.role, user.oauth === true).find((t) => t.name === name), args);
+  });
   await usageNote(db, user.owner, user.role, name, args);
   if(liveMutation(name,args))env.liveOwner=user.owner;
   if (
@@ -232,8 +247,6 @@ async function roleOperation(db, user, name, args, env) {
       !Array.isArray(args) &&
       Object.keys(args).every((k) => Object.hasOwn(def.inputSchema.properties, k)) &&
       def.inputSchema.required.every((k) => Object.hasOwn(args, k)),
-    400,
-    '도구 입력 항목을 확인하세요.',
   );
   if (name === 'ieum_thread') return threadAction(db,user,args);
   if (name === 'ieum_debate_brief') return duetBrief(env, user, args);
@@ -309,8 +322,8 @@ async function callRoleTool(db, req, user, name, args, env) {
         ? await dotsAccountInvoke(db, req, user, name, args, env).then(async (o) => (await usageNote(db, user.owner, 'dots', name, args), o))
         : await invokeRole(db, user, name, args, env);
   } catch (e) {
-    // 일시정지 중의 호출도 사용한 것으로 남겨, 오래 멈춰도 연결이 만료되지 않게 한다.
-    if (e?.paused) await touchBridge(db, req).catch(() => {});
+    // 일시정지 중이거나 비서를 꺼 둔 동안의 호출도 사용한 것으로 남겨, 오래 멈춰도 연결이 만료되지 않게 한다.
+    if (e?.paused || e?.role_off) await touchBridge(db, req).catch(() => {});
     throw e;
   }
   try {
@@ -322,7 +335,7 @@ async function callRoleTool(db, req, user, name, args, env) {
 }
 async function roleMcp(db, req, msg, browserUser = null, env) {
   const user = browserUser || (await bridgeIdentity(db, req));
-  if (!user) return bridgeChallenge(req);
+  if (!user) return mcpRefused(db, req);
   const headers = browserUser ? rememberDevice(deviceCookie(req)) : {};
   const base = { jsonrpc: '2.0', id: msg.id ?? null };
   const respond = (result) => json({ ...base, result }, 200, headers);

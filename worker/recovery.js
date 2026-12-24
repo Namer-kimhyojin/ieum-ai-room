@@ -43,7 +43,7 @@ function recoveryPrompt(role) {
           ? '이음 앱 연결(/mcp)에서 ieum_checkin_dots'
           : role === 'duet'
             ? '승인한 Claude 이음 커넥터에서 ieum_checkin'
-            : '기존 이음 뮤즈 업무 연결(trial=false)에서 ieum_checkin') +
+            : '쓰던 이음 연결(앱 연결 /mcp 또는 이음 뮤즈 업무)에서 ieum_checkin') +
         '을 한 번 호출하세요. 실제로 예약이 실행될 때만 scheduled=true를 쓰세요. 수동 실행이나 이벤트에서는 생략하세요.';
   return (
     '이음 ' +

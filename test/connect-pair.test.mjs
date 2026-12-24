@@ -59,7 +59,7 @@ test('코드 연결 · 소유자가 코드를 입력하면 PC가 새 조회 키�
 
 test('마법사 연결 · 코드 하나로 여러 역할의 조회 키와 MCP 키를 한 번에 받는다', async (t) => {
   const f = fixture(t);
-  // 이전에 발급한 닷츠 MCP 키는 교체되고, 요청하지 않은 피클 키는 그대로다.
+  // 앱에서 쓰던 닷츠·피클 MCP 키는 PC를 연결해도 그대로다.
   const { key: oldDots } = await f.api('/api/key', { role: 'dots' });
   const { key: pickleKey } = await f.api('/api/key', { role: 'pickle' });
   assert.equal(await bridgeRole(f, oldDots), 'dots');
@@ -91,7 +91,7 @@ test('마법사 연결 · 코드 하나로 여러 역할의 조회 키와 MCP �
     assert.equal(await bridgeRole(f, k.mcp_key), k.role);
   }
   assert.equal([got.role, got.token].join(), [got.keys[0].role, got.keys[0].token].join());
-  assert.equal(await bridgeRole(f, oldDots), 401);
+  assert.equal(await bridgeRole(f, oldDots), 'dots', '앱에서 쓰던 키는 끊지 않는다');
   assert.equal(await bridgeRole(f, pickleKey), 'pickle');
   // 평문 키는 수령과 함께 사라지고, 재수령은 불가.
   assert.equal(rows(f), 0);
@@ -201,12 +201,12 @@ test('마법사 연결 · 키를 받아 가는 도중 실패하면 어느 역할
   assert.equal(await bridgeRole(f, pickleKey), 'pickle');
   assert.equal(await bridgeRole(f, duetKey), 'duet');
   assert.deepEqual({ ...f.sql.prepare('SELECT token,issued FROM ieum_connect_pair').get() }, { token: null, issued: null });
-  // 원인이 사라지면 PC가 다시 받아 가고, 네 역할이 한 번에 바뀐다.
+  // 원인이 사라지면 PC가 다시 받아 가고, 앱에서 쓰던 키는 그대로다.
   f.sql.exec('DROP TRIGGER pair_fail');
   const got = await pick(f, s.device);
   assert.equal(got.keys.length, 4);
   for (const k of got.keys) assert.equal(await bridgeRole(f, k.mcp_key), k.role);
-  assert.equal(await bridgeRole(f, pickleKey), 401);
+  assert.equal(await bridgeRole(f, pickleKey), 'pickle');
 });
 
 test('마법사 연결 · 같은 코드를 동시에 두 번 승인해도 키는 한 번만 교체된다', async (t) => {

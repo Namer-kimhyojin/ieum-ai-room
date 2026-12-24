@@ -35,17 +35,17 @@ function pauseDialogHtml(p, now = pauseNow()) {
   const choice = (key, title, when) => `<label class="od-choice"><input type="radio" name="pause-until" value="${key}"${key === picked ? ' checked' : ''}>
       <span><b>${title}</b><small>${when}</small></span></label>`;
   return `<div class="od" id="pause-panel">
-    <p class="od-lead">${p?.paused ? `<b>${pauseResumeText(p, now)}</b>${p.until ? '합니다' : ' 멈춥니다'}. 시각만 바꿀 수도 있습니다.` : '비서들이 새 일을 시작하지 않습니다. 이음 때문에 쓰는 토큰과 API가 멈춥니다.'}</p>
+    <p class="od-lead">${p?.paused ? `<b>${pauseResumeText(p, now)}</b>${p.until ? '합니다' : ' 멈춥니다'}. 시각만 바꿀 수도 있습니다.` : '비서들이 새 일을 시작하지 않습니다. 이음 때문에 쓰는 AI 사용량도 멈춥니다.'}</p>
     <fieldset class="od-choices"><legend>언제 다시 시작할까요?</legend>
       ${choice('manual', '직접 다시 시작', '누를 때까지')}
       ${choice('hour', '1시간 뒤', pauseWhen(pauseUntil.hour(now), now))}
       ${choice('morning', '아침 9시', pauseWhen(morning, now))}
     </fieldset>
     <dl class="od-facts">
-      <div><dt>멈춥니다</dt><dd>서버 자동 실행(닷츠 클라우드·듀엣 깨우기), 모든 비서의 업무·토론 처리, 휴대폰 알림</dd></div>
-      <div><dt>그대로</dt><dd>업무·토론·파일·연결. 이미 하던 일의 결과 제출은 받고, 멈춘 만큼 기한을 미룹니다.</dd></div>
+      <div><dt>멈춥니다</dt><dd>이음이 비서를 부르는 일(듀엣 부르기·닷츠 클라우드 실행), 모든 비서의 업무와 토론, 휴대폰 알림</dd></div>
+      <div><dt>그대로</dt><dd>업무·토론·파일·연결. 이미 하던 일의 결과(파일 올리기, 피클의 최종 보고 포함)는 받고, 멈춘 만큼 기한을 미룹니다.</dd></div>
     </dl>
-    <details class="od-more"><summary>앱에 만든 예약까지 멈추려면</summary>
+    <details class="fold od-more"><summary>앱에 만든 예약까지 멈추려면</summary>
       <p>앱의 예약은 이음이 끌 수 없습니다. 예약 시각이 되면 앱이 잠깐 켜져 ‘일시정지 중’이라는 답만 받고 끝나므로 사용량이 조금 듭니다. 이것까지 없애려면 앱에서 끄세요.</p>
       <ul><li><b>ChatGPT·Gemini·Grok</b> 앱의 예약 작업 목록에서 이음 작업 끄기</li>
         <li><b>Claude</b> <a class="inline-link" href="https://claude.ai/code/routines" target="_blank" rel="noopener noreferrer">루틴 목록 ↗</a>에서 시간 예약이 있는 이음 루틴 끄기</li>

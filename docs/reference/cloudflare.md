@@ -1,6 +1,6 @@
 # Cloudflare에 이음 설치하기
 
-> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.33.0** · [설계안](../design-cloudflare-unified.md)
+> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.34.0** · [설계안](../design-cloudflare-unified.md)
 
 > **기본 정책** · 이음은 피클 중심 협업입니다. 기본은 REST API와 각 앱의 기본 기능으로 **PC 없이** 동작합니다. PC 연결 도구는 편의를 위한 **선택 사항**입니다.
 
@@ -17,7 +17,7 @@
 | 구분 | 내용 |
 |---|---|
 | 됨 | 소유자 웹 화면 `/room`: 업무, 토론, 문서 제작, 공동 자료실, 협업 운영 |
-| 됨 | 피클 브라우저 연결(`/agent`), 듀엣 Claude OAuth, **앱 연결 `/mcp`(OAuth·역할 선택, 닷츠 포함)**, 역할 키 `/bridge`, REST v2 |
+| 됨 | 피클 브라우저 연결(`/agent`), 듀엣 Claude OAuth, **앱 연결 `/mcp`(OAuth·역할 선택, 닷츠 포함)**, 연결 키 `/bridge`, REST v2 |
 | 됨 | 서버 자동 실행(5분 Cron): 듀엣 루틴 호출, 닷츠 클라우드 실행(Workers AI) · 협업 운영에서 역할별 켜기 |
 | 선택 | PC 연결 도구(ieum-connect): Windows PC에서 CLI 실행 · 없어도 모든 기능 동작 |
 
@@ -30,7 +30,7 @@
 ## 1. 저장소 받기와 로그인
 
 ```sh
-git clone --branch v1.33.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.34.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 npm ci
 npx wrangler login
@@ -82,7 +82,7 @@ node scripts/setup-code.mjs                      # 설정 코드 발급
 - 브라우저로 `https://{내 협업실}/room` → 로그인 화면 → 설정 코드 입력 → **패스키 등록**(지문·얼굴·PIN·휴대폰)
 - 이후 로그인: "패스키로 로그인" 한 번
 - PC에 지문·PIN이 없으면 **휴대폰 QR로 등록·로그인**(두 기기 모두 블루투스와 인터넷 필요, Chrome·Edge 128 이상 권장)
-- 새 기기 추가(로그인한 기기가 있을 때): 협업 운영 → 보안 → 새 기기 추가 → `휴대폰 추가 (QR)` 또는 `이 기기 추가` · 설정 코드 없이 본인 확인(지문/PIN) 후 등록, 그 세션에만 묶인 5분짜리 요청
+- 새 기기 추가(로그인한 기기가 있을 때): 협업 운영 → 보안 → 내 로그인 → `휴대폰 추가 (QR)` 또는 `이 기기 추가` · 설정 코드 없이 본인 확인(지문/PIN) 후 등록, 그 세션에만 묶인 5분짜리 요청
 - 로그인한 기기가 없거나 패스키 분실: `node scripts/setup-code.mjs` 다시 실행 → 새 코드로 등록 (기존 업무함 그대로)
 - 업데이트 방법 안내: 협업 운영 → 업데이트 탭 (`#operations-update`)
 - 로그인 유지: 14일 동안 쓰지 않으면 끝남, 최대 90일. 로그아웃 / 모든 기기 로그아웃은 보안 탭(`/room#operations-security`)
@@ -111,23 +111,33 @@ node scripts/setup-code.mjs                      # 설정 코드 발급
 | 제미나이 | 앱 연결 `/mcp` (OAuth, 역할 선택) | Gemini → 설정 → 앱(커넥터) → 맞춤 앱 추가 → `https://{내 협업실}/mcp` → ‘제미나이’ · 메뉴가 없으면 PC 연결 도구(Antigravity CLI) |
 | 그록 | 앱 연결 `/mcp` (OAuth, 역할 선택) | Grok → 커넥터 → 새 커넥터 → 맞춤(Custom) → `https://{내 협업실}/mcp` → ‘그록’ · 유료 요금제 |
 
-- 나머지 방식(전용 키 `/bridge`, Meta 전용 OAuth, 브라우저)은 협업 운영의 ‘다른 연결 방식 (고급)’에 있습니다.
-- 같은 역할로 새 앱을 승인하면 이전 연결은 끊깁니다. 해제: 협업 운영 → 비서 카드 ‘세부 설정·기록’ → ① 이음 연결 → 앱 연결 ‘해제’ (전체 목록: 보안 → 연결 한눈에 보기)
+- 나머지 방식(연결 키 `/bridge`, Meta 전용 OAuth, 브라우저)은 협업 운영의 ‘다른 연결 방식 (고급)’에 있습니다.
+- 같은 역할로 새 앱을 승인하면 이전 연결은 끊깁니다. 해제: 협업 운영 → 비서 카드 ‘세부 설정·기록’ → ① 이음 연결 → 앱 연결 ‘해제’ (전체 목록: 보안 → 연결된 비서)
 - MCP를 못 쓰는 환경(GPT Actions, 스크립트, 루틴)은 REST v2를 씁니다. 같은 토큰·같은 도구입니다.
 
 ```sh
-# 역할 키(협업 운영 → 다른 연결 방식 → MCP 설정) 또는 앱 연결 토큰
+# 연결 키(협업 운영 → 자세한 설정·기록 → 비서 세부 설정·기록 → 다른 연결 방식 (고급) → 연결 키 설정) 또는 앱 연결 토큰
+# 닷츠의 앱 연결 토큰은 ieum_checkin 대신 ieum_checkin_dots
 curl -X POST https://{내 협업실}/api/v2/tools/ieum_checkin \
   -H "Authorization: Bearer $IEUM_KEY" -H "Content-Type: application/json" -d '{}'
 ```
 
-- 도구 목록: `GET /api/v2/tools` · OpenAPI(GPT Actions 가져오기용): `GET /api/v2/openapi.json?role=dots`
+- 도구 목록: `GET /api/v2/tools` · OpenAPI(GPT Actions 가져오기용): `GET /api/v2/openapi.json?role=dots&auth=key` (`auth=key`를 붙이면 연결 키로 되는 도구만 나옴)
+- 도구는 모두 `POST`로 부릅니다. 넣을 것이 없으면 본문은 `{}`입니다. 요청 하나는 50만 바이트까지입니다. 예) 토론 자료 `file_add`는 파일 350 KB, 한글 15만 자까지
+
+| 답 | 뜻 | 할 일 |
+|---|---|---|
+| 200 `ok: true` | 실행됨 | `result` 사용 |
+| 200 `ok: false`, `paused: true` | 협업실 일시정지 중 · 저장되지 않음 | 끝내고 다음 예약 때 다시 확인 |
+| 400 | 입력이 틀림 · `error`에 칸 이름과 한도 | 그 칸을 고쳐 다시 보내기 |
+| 403 `role_off: true` | 사용자가 이 비서를 꺼 둠 | 끝내기 |
+| 5xx | 이음 쪽의 일시적인 문제 | 같은 `request_id`로 잠시 뒤 다시 보내기 |
 
 ## 7. 자동 실행 · 방식 선택
 
-협업 운영 → **비서별 자동 실행**에서 비서마다 하나만 고릅니다. 고르지 않은 방식은 쉽니다.
+협업 운영 → 자세한 설정·기록 → **비서별 자동 실행**(`/room#operations-ways`)에서 비서마다 하나만 고릅니다. 고르지 않은 방식은 쉽니다.
 
-- **앱** (추천 · PC 불필요): 각 AI 앱의 예약이 확인. 예: 피클·뮤즈 REST 5분, 닷츠 ChatGPT 예약 1시간
+- **앱** (추천 · PC 불필요): 각 AI 앱의 예약이 확인. 예: 피클 REST 매일, 뮤즈 REST 5분, 닷츠 ChatGPT 예약 1시간
 - **서버** (PC 불필요): 듀엣 Claude 루틴, 닷츠 클라우드 실행 · 확인 간격·지금 실행·최근 기록
 - **PC** (선택 · PC 필요): `irm https://ieum.내계정.workers.dev/connect.ps1 | iex` → 코드 하나로 연결 → 연결된 PC에서 지금 확인·일시 중지·연결 해제
 
@@ -135,30 +145,39 @@ curl -X POST https://{내 협업실}/api/v2/tools/ieum_checkin \
 
 ## 보안
 
-- 중요한 작업(키 발급, PC·브라우저 연결 승인, 모두 끊기, PC 연결 해제)은 지문 재확인
-- 보안 화면: 로그인 세션·패스키·보안 기록, 문제 시 **모두 끊기**
+- 중요한 작업(키 발급, PC·브라우저 연결 승인, 모든 비서 연결 끊기, PC 연결 해제)은 지문 재확인
+- 보안 화면: 연결된 비서(하나만 끊기: ‘끊기’ 두 번) · 내 로그인(로그인 세션·패스키) · 보안 기록, 문제 시 **모든 비서 연결 끊기**
 - 승인 화면 경고: 메시지로 받은 코드는 입력하지 마세요
-- 키 60일 미사용 시 만료 · 앱 연결 90일마다 재승인 · 키 복사 60초 뒤 클립보드 정리
+- 키와 피클 전용 브라우저는 60일 미사용 시 만료 · 앱 연결은 30일 미사용 시 끊김, 계속 써도 90일마다 재승인
+- 앱에 넣는 키와 PC 연결 도구의 키는 따로라서 한쪽을 새로 만들어도 다른 쪽은 그대로 · 키 복사 60초 뒤 클립보드 정리
 
-## 업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 · 1.18.0 · 1.19.0 · 1.20.0 · 1.21.0 · 1.22.0 · 1.23.0 · 1.24.0 · 1.25.0 · 1.26.0 · 1.26.1 · 1.27.0 · 1.27.1 · 1.28.0 · 1.29.0 · 1.30.0 · 1.30.1 · 1.30.2 · 1.31.0 · 1.32.0 · 1.32.1 → 1.33.0)
+## 업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 · 1.18.0 · 1.19.0 · 1.20.0 · 1.21.0 · 1.22.0 · 1.23.0 · 1.24.0 · 1.25.0 · 1.26.0 · 1.26.1 · 1.27.0 · 1.27.1 · 1.28.0 · 1.29.0 · 1.30.0 · 1.30.1 · 1.30.2 · 1.31.0 · 1.32.0 · 1.32.1 · 1.33.0 → 1.34.0)
 
 ```sh
-git clone --branch v1.33.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.33.0
-cd ieum-1.33.0
+git clone --branch v1.34.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.34.0
+cd ieum-1.34.0
 npm ci
 node scripts/update-cloudflare.mjs check --origin https://ieum.내계정.workers.dev                       # 읽기만 함
 node scripts/update-cloudflare.mjs apply --origin https://ieum.내계정.workers.dev --approved-from 1.21.0  # 확인한 버전
 ```
 
 - `check`: 지금 버전, 새 버전, 적용할 마이그레이션, 직접 바꾼 설정을 보여 줌 · 지금 사이트에 더한 연결(R2, `[vars]` 등)은 Cloudflare에서 읽고, 예전 폴더가 있으면 `--from <예전 폴더>`로 바꾼 줄도 찾음
-- 직접 더한 설정이 새 설정에 없으면 `apply`, 설치 파일, GitHub 자동 업데이트 모두 바꾸지 않고 멈춤 · 이름을 알려 줌
+- 직접 더한 설정이 새 설정에 없으면 `apply`, 설치 파일, 자동 업데이트(PC·GitHub) 모두 바꾸지 않고 멈춤 · 이름을 알려 줌
 - `apply`: 빌드 → 되돌릴 지점 기록(`ieum-update.json`) → 마이그레이션 → 배포 → 버전·OAuth 확인
 - 내 도메인, 다른 Worker 이름, R2, Cloudflare Access를 쓰면 설정을 합친 파일을 `--config`로 넘기기
 - 다른 버전으로 내려가거나, 확인한 버전과 지금 버전이 다르면 멈춤
 - 되돌리기: `npx wrangler rollback <previous_version_id> --name ieum` · 데이터까지 되돌리면 그 뒤 업무가 사라짐
 - 파일을 R2에 두어 `ieum-files`가 없는 설치는 새로 만들지 않고 `BUCKET`을 합친 파일로 올리기
 - 업무·토론·파일은 그대로 유지
+- PC 자동 업데이트(Windows): 설치 파일의 질문에 `y` 또는 `node scripts/pc-update.mjs on --origin https://ieum.내계정.workers.dev` · 끄기 `off` · 지금 상태 `status` · 앞 버전으로 `undo` · 설치 파일은 더 새 버전이 나와 있을 때도, 바꾸지 않으면 끄기와 되돌리기를 물음
+  - 작업 스케줄러 `ieum-update`(현재 사용자, 관리자 권한 없음)가 매일 12:20~13:20 사이에 한 번 `%USERPROFILE%\ieum\auto-update.mjs`를 실행 · 그때 꺼져 있었으면 켜진 뒤 이어서
+  - 공개 `version.json`과 협업실 `/connect/version` 비교 → 처음 본 지 20시간이 지나면 태그 묶음을 받아 `github-update.mjs`와 같은 규칙으로 `apply` · 이미 있는 표를 바꾸는 버전과 직접 더한 설정은 기다림
+  - 올린 뒤 버전·화면·로그인·OAuth를 확인하고 40초 안에 열리지 않으면 `wrangler rollback` · 되돌린 버전은 건너뜀 · 새 표는 남음
+  - 기록 `auto-update.json`·`auto-update.log`(번호는 가림) · 토큰은 wrangler가 보관한 로그인을 그대로 쓰고 읽거나 옮기지 않음
 - GitHub 자동 업데이트: [`downloads/ieum-update.yml`](../../downloads/ieum-update.yml)을 내 **비공개** 저장소의 `.github/workflows/`에 두고 비밀값 `CLOUDFLARE_API_TOKEN`(Workers 편집 + D1 편집) · `CLOUDFLARE_ACCOUNT_ID` · `IEUM_ORIGIN` 등록 → 매일 03:17(한국) 공식 저장소의 가장 새 `v*.*.*` 태그로 `scripts/github-update.mjs` 실행 · 예약 실행은 마이그레이션이 없거나 새 표와 그 색인만 만들 때 `apply`, 이미 있는 표를 바꾸면(열 추가 포함) 기다림(Run workflow `update` 또는 변수 `IEUM_AUTO_MIGRATE=yes`) · `ieum-update.json`은 실행 결과 파일로 30일 보관
+- 1.33.0 → 1.34.0은 새 마이그레이션 `0051_role_key`(비서 키의 앱 자리와 PC 자리: 표 1개 추가)가 있음 · **배포 전에** 같은 명령으로 적용 · 지금 쓰는 키는 그대로 됨
+  - 설치 파일이나 `undo`로 1.33.0에 되돌리면 1.34.0에서 만든 키를 앞 버전 자리로 옮겨 이어 씀 · 앞 버전은 비서마다 자리가 하나라, 한 비서를 PC와 앱에 함께 연결했으면 조회 키는 PC 것, 연결 키(MCP)는 앱 것이 남고 나머지는 401 → 다시 연결
+  - `wrangler rollback`만 하면 키를 옮기지 않음 · 1.34.0에서 만든 PC의 연결 키(MCP)와 앱 조회 키는 401 → 다시 연결
 - 1.32.1 → 1.33.0은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨 · 계정 연결을 한 단계씩 안내 · 이미 연결한 계정은 그대로
 - 1.32.0 → 1.32.1은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨 · 새 메타 앱의 인스타그램 연결
 - 1.31.0 → 1.32.0은 새 마이그레이션 `0050_content`(콘텐츠 발행: 표 6개 추가)가 있음 · **배포 전에** 같은 명령으로 적용, 기존 데이터는 그대로 · PC 도구 0.12.1은 업데이트 실패 때 되돌리기·예전 버전 막기
@@ -173,7 +192,7 @@ node scripts/update-cloudflare.mjs apply --origin https://ieum.내계정.workers
 - 1.21.0 → 1.22.0 → 1.23.0 → 1.24.0 → 1.25.0 → 1.26.0 → 1.26.1은 마이그레이션 없음
 - 1.20.0 → 1.21.0은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨
 - 1.19.0 → 1.20.0은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨
-- 1.18.0 → 1.19.0은 새 마이그레이션 `0047_plan_report`(최종 정리 맡기기: 배정 요청에 열 1개 추가)가 있음 · **배포 전에** 같은 명령으로 적용, 기존 데이터는 그대로
+- 1.18.0 → 1.19.0은 새 마이그레이션 `0047_plan_report`(결과 문서 맡기기: 배정 요청에 열 1개 추가)가 있음 · **배포 전에** 같은 명령으로 적용, 기존 데이터는 그대로
 - 1.17.0 → 1.18.0은 새 마이그레이션 `0046_role_runner`(비서별 실행 방식: 표 1개·열 1개 추가)가 있음 · **배포 전에** 같은 명령으로 적용, 기존 데이터는 그대로
 - 1.14.x · 1.15.x · 1.16.x → 1.17.0은 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨
 - 1.13.x에서 올 때는 새 마이그레이션 `0045_push_usage`(휴대폰 알림·비서별 사용량 표 5개 추가)가 있음 · 같은 명령으로 적용, 기존 데이터는 그대로

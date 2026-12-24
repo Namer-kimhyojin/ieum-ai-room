@@ -13,10 +13,12 @@ const endpoint = compileFunction(
     source('oauth.js') +
     '\n' +
     ['workflow.js', 'extract.js', 'files.js', 'debate-files.js', 'drive.js'].map(source).join('\n') +
-    '\nreturn {driveEndpoint,Issue,oauthIssuer};',
+    '\nreturn {driveEndpoint,driveJson,Issue,oauthIssuer};',
   ['claudeDocument', 'fetch'],
 );
 const scope = 'https://www.googleapis.com/auth/drive.file';
+// 답을 읽다 끊긴 것처럼 만든다.
+const broken = () => new Response(new ReadableStream({ pull(c) { c.error(new DOMException('timed out', 'TimeoutError')); } }));
 const credentials = { client_id: 'test-client.apps.googleusercontent.com', client_secret: 'fixture-secret' };
 function fixture(t) {
   const db = new DatabaseSync(':memory:');
@@ -56,6 +58,9 @@ function fixture(t) {
     const target = new URL(url);
     state.requests.push(target);
     assert.equal(opts.redirect, 'manual');
+    // answer가 답을 주면 그 답으로 바꾼다(없으면 아래의 보통 답).
+    const answer = await state.answer?.(target, opts);
+    if (answer) return answer;
     if (target.href === 'https://oauth2.googleapis.com/revoke') {
       assert.equal(opts.body.get('token'), 'test-refresh');
       return new Response(null, { status: state.revoked ? 200 : 503 });
@@ -117,7 +122,7 @@ function fixture(t) {
       mimeType: id === 'doc' ? 'application/vnd.google-apps.document' : 'text/plain',
     });
   };
-  const { driveEndpoint, Issue, oauthIssuer } = endpoint(JSON.parse(source('claude-client.json')), api);
+  const { driveEndpoint, driveJson, Issue, oauthIssuer } = endpoint(JSON.parse(source('claude-client.json')), api);
   const post = async (path, data = {}, status = 200, who = 'a', origin = oauthIssuer, workspace) => {
     const url = new URL('/api/drive/' + path, oauthIssuer);
     const callback = path.startsWith('callback');
@@ -156,7 +161,7 @@ function fixture(t) {
     await post('configure', credentials);
     assert.equal(await post(await start(), {}, 303), 'connected');
   };
-  return { db, objects, env, state, post, start, connect, oauthIssuer };
+  return { db, objects, env, state, post, start, connect, oauthIssuer, driveJson };
 }
 
 test('Drive is owner-only, same origin, with no fallback to user-provided servers', async (t) => {
@@ -228,6 +233,64 @@ test('Drive imports only into own jobs, converts Google docs, bounds downloads a
   assert.match(state.upload, /안내.txt/);
   assert.match(state.upload, /\r\n\r\ntext\r\n/);
   assert.doesNotMatch(state.upload, /parents|permissions|anyone/);
+});
+test('구글 드라이브: 403은 까닭을 나눠 알리고, 구글의 답 원문은 내보내지 않는다', async (t) => {
+  const { post, connect, state } = fixture(t);
+  await connect();
+  const no = (error, status = 403) => () => Response.json({ error: { code: status, message: 'private response', ...error } }, { status });
+  const why = async (answer, status, path = 'list', data = {}) => {
+    state.answer = (url) => (url.origin === 'https://www.googleapis.com' ? answer(url) : null);
+    const { error } = await post(path, data, status);
+    state.answer = null;
+    return error;
+  };
+  const reason = (reason) => no({ errors: [{ domain: 'usageLimits', reason, message: 'private response' }] });
+  assert.match(await why(reason('accessNotConfigured'), 409), /Google Cloud에서 .*Google Drive API.*사용 설정/);
+  assert.match(await why(no({ status: 'PERMISSION_DENIED', details: [{ reason: 'SERVICE_DISABLED' }] }), 409), /Google Drive API/);
+  for (const code of ['userRateLimitExceeded', 'rateLimitExceeded', 'dailyLimitExceeded'])
+    assert.match(await why(reason(code), 429), /요청이 많아 .*잠시 뒤/, code);
+  assert.match(await why(no({}, 429), 429), /요청이 많아 .*잠시 뒤/);
+  assert.match(await why(reason('storageQuotaExceeded'), 409), /저장 공간이 부족/);
+  // 허용하지 않은 파일, 모르는 까닭, 읽을 수 없는 답은 전처럼 파일 허용을 보라고 한다.
+  for (const answer of [reason('insufficientFilePermissions'), no({ errors: 'x', details: [null] }), () => new Response('<html>private response', { status: 403 }), () => new Response(broken().body, { status: 403 }), () => new Response('x'.repeat(70000), { status: 403 })])
+    assert.equal(await why(answer, 403, 'import', { id: 1, drive_id: 'note' }), '이음에 접근을 허용한 Google Drive 파일인지 확인하세요.');
+});
+test('구글 드라이브: 답을 받다 끊기면 저장소가 아니라 연결이 끊겼다고 말한다', async (t) => {
+  const { post, connect, state, driveJson } = fixture(t);
+  await connect();
+  const cut = { error: '이음과 Google Drive 사이의 연결이 끊겼습니다. 잠시 뒤 다시 하세요.' };
+  const drop = () => { throw new TypeError('fetch failed'); };
+  for (const lose of [broken, drop]) {
+    state.answer = (url) => (url.pathname === '/token' ? lose() : null);
+    assert.deepEqual(await post('list', {}, 502), cut);
+    state.answer = (url) => (url.pathname === '/drive/v3/files' ? lose() : null);
+    assert.deepEqual(await post('list', {}, 502), cut);
+    state.answer = (url) => (url.searchParams.get('alt') === 'media' ? lose() : null);
+    assert.deepEqual(await post('import', { id: 1, drive_id: 'note' }, 502), cut);
+  }
+  // 이 도우미를 함께 쓰는 비서 깨우기는 이름으로 시간 초과를 가린다.
+  await assert.rejects(driveJson(broken(), 4096), { name: 'TimeoutError' });
+});
+test('구글 드라이브: 보낸 뒤 답을 잃으면 먼저 드라이브를 확인하라고 하고, 분명한 거절은 전처럼 말한다', async (t) => {
+  const { post, connect, state } = fixture(t);
+  await connect();
+  const { file } = await post('import', { id: 1, drive_id: 'note' });
+  let saved = 0;
+  const send = async (answer, status) => {
+    state.answer = (url) => (url.pathname.startsWith('/upload/') ? (saved++, answer()) : null);
+    return (await post('export', { file_id: file.file_id }, status)).error;
+  };
+  const lost = 'Google Drive에 이미 저장됐을 수도 있습니다. 먼저 Google Drive를 확인하고, 파일이 없을 때만 다시 보내세요.';
+  for (const answer of [() => { throw new DOMException('t', 'TimeoutError'); }, broken, () => new Response('x', { status: 503 }), () => new Response('<html>'), () => Response.json({})])
+    assert.equal(await send(answer, 502), lost);
+  assert.equal(saved, 5, '스스로 다시 보내지 않는다');
+  const full = () => Response.json({ error: { errors: [{ reason: 'storageQuotaExceeded' }] } }, { status: 403 });
+  assert.match(await send(full, 409), /저장 공간이 부족/);
+  for (const [status, code] of [[400, 502], [401, 409], [403, 403], [429, 429], [302, 502]])
+    assert.notEqual(await send(() => new Response(null, { status }), code), lost, String(status));
+  // 보내기 전에 끊긴 것은 저장되지 않았다.
+  state.answer = (url) => (url.pathname === '/token' ? broken() : null);
+  assert.match((await post('export', { file_id: file.file_id }, 502)).error, /연결이 끊겼습니다/);
 });
 test('Drive cancellation, expiry, excess scope and interrupted consent cannot connect', async (t) => {
   const { post, start, db, env, state } = fixture(t);

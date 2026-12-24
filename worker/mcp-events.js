@@ -28,7 +28,7 @@ const dotsEventSpec = {
 const dotsEventEncoder = new TextEncoder();
 const dotsEventObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const dotsEventActive = `(s.expires IS NULL OR s.expires>?) AND
-  (s.binding='account' OR EXISTS(SELECT 1 FROM ieum_link l
+  (s.binding='account' OR EXISTS(SELECT 1 FROM ${mcpKeys} l
    WHERE l.owner=s.owner AND l.role='dots' AND l.mcp_hash=s.binding))`;
 const dotsEventSecret = (key) => typeof key === 'string' && /^[a-f0-9]{64}$/i.test(key);
 const dotsEventRoot = (env) => [env.IEUM_EVENTS_KEY ?? env.GOOGLE_DRIVE_TOKEN_KEY, env.siteEventsKey].find(dotsEventSecret);
@@ -326,7 +326,7 @@ async function dotsEventOperation(env, user, r) {
       /^[0-9a-f]{64}$/.test(binding) &&
       !!(await first(
         db,
-        "SELECT 1 FROM ieum_link WHERE owner=? AND role='dots' AND mcp_hash=?",
+        `SELECT 1 FROM ${mcpKeys} WHERE owner=? AND role='dots' AND mcp_hash=?`,
         owner,
         binding,
       )));

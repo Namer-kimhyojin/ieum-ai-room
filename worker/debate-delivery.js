@@ -146,17 +146,18 @@ function collaborationReadTool(account = false) {
   );
 }
 async function collaborationRead(env, user, args) {
-  const schema = collaborationReadTool().inputSchema.properties;
-  ensure(
-    args &&
+  const { inputSchema } = collaborationReadTool(), schema = inputSchema.properties;
+  if (
+    !(
+      args &&
       typeof args === 'object' &&
       !Array.isArray(args) &&
       Object.keys(args).every((k) => Object.hasOwn(schema, k)) &&
       schema.action.enum.includes(args.action) &&
-      (args.scope === undefined || schema.scope.enum.includes(args.scope)),
-    400,
-    '조회할 작업을 확인하세요.',
-  );
+      (args.scope === undefined || schema.scope.enum.includes(args.scope))
+    )
+  )
+    throw new Issue(400, inputProblem(inputSchema, args) || inputCheck);
   const { scope = 'debate', ...a } = args;
   if (scope === 'debate') return debateAction(env, user, a);
   const { action, ...params } = a;

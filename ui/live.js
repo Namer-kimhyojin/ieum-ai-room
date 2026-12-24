@@ -16,11 +16,33 @@ const liveHub = (() => {
     vote: '투표 요청',
   };
   const tabs = { pending: '대기 중', urgent: '긴급', done: '처리됨', all: '전체' };
+  // 활동 기록은 요청을 사람 말로 쓴다. 예: turn → '듀엣이 토론에서 말할 차례예요' · 목록에서는 '토론에서 말하기'
+  const plainTabs = { all: '모두', pending: '기다리는 중', urgent: '긴급', done: '끝냄' };
+  const turns = {
+    job: ['업무를 할', '업무 하기'],
+    turn: ['토론에서 말할', '토론에서 말하기'],
+    report: ['보고서를 쓸', '보고서 쓰기'],
+    mention: ['댓글에 답할', '댓글에 답하기'],
+    file: ['자료를 볼', '자료 보기'],
+    vote: ['투표할', '투표하기'],
+  };
+  const nowRows = 5;
   const timed = (k) => ['focus', 'realtime', 'urgent'].includes(k);
   const seconds = (k) => (timed(k) ? 5 : k === 'eco' ? 60 : 20);
   const person = (k) => (k === 'owner' || labels.includes(k) ? names[k] : '참여자');
   const valid = (scope, id) => ['debate', 'job'].includes(scope) && Number.isSafeInteger(id) && id > 0;
   const ref = (x) => (x.scope === 'debate' ? '토론' : '업무') + ' #' + x.id;
+  // 받침에 맞춘 조사. 예: 듀엣이 · 뮤즈가 · (관리자) 내가
+  const subject = (k) => {
+    if (k === 'owner') return '내가';
+    const who = person(k);
+    return who + ((who.charCodeAt(who.length - 1) - 0xac00) % 28 > 0 ? '이' : '가');
+  };
+  const titleOf = (e) =>
+    (e.scope === 'job' && state?.jobs?.find?.((j) => j.id === e.id)?.title) ||
+    (typeof automationCenter !== 'undefined' && automationCenter.titleOf?.(e.scope, e.id)) ||
+    '';
+  const panelOpen = (id) => typeof expandedPanels !== 'undefined' && expandedPanels.has(id);
   const clock = (t) => (Number.isFinite(t) && t > 0 ? time(t) : '기록 없음');
   const validCount = (n) => Number.isSafeInteger(n) && n >= 0;
   const count = (n) => (validCount(n) ? n.toLocaleString('ko-KR') + '건' : '확인 불가');
@@ -61,7 +83,7 @@ const liveHub = (() => {
     clearTimeout(timerId);
     closeThread();
     snapshot = identity = draft = dotsStatus = null;
-    selected = 'pending';
+    selected = mode === 'operations' && isOwner() ? 'all' : 'pending';
     actor = 'all';
     limit = 15;
     issue = '';
@@ -75,6 +97,7 @@ const liveHub = (() => {
     if (!bound) {
       bound = true;
       document.addEventListener('click', handleClick);
+      document.addEventListener('keydown', handleKey);
       document.addEventListener('input', onInput);
       document.addEventListener('change', onInput);
       document.addEventListener('visibilitychange', () => {
@@ -115,7 +138,29 @@ const liveHub = (() => {
   // 운영 설정 대화상자 위쪽의 운영 모드. 적용하면 대화상자를 연 채로 이 상자만 다시 그린다.
   function modeControls() {
     if (!isOwner()) return '';
-    return `<div id="lh-mode-box">${snapshot ? modeBar('h3') : '<p role="status">운영 모드를 확인하고 있습니다. 활동·보고서를 연 뒤 다시 여세요.</p>'}</div>`;
+    return `<div id="lh-mode-box">${snapshot ? modeBar('h3') : '<p role="status">운영 모드를 확인하고 있습니다. 활동 기록을 연 뒤 다시 여세요.</p>'}</div>`;
+  }
+  // 비서 지침: 비서가 새 지침을 받아 갔는지 한 문장, 그 아래 어떤 연결로 언제 받았는지.
+  function takenOf(record, k) {
+    const delivered = !!record.sent_at && !!record.sent_revision;
+    const channels = record.channels || (delivered ? [{ via: record.via, sent_at: record.sent_at, revision: record.sent_revision }] : []);
+    const now = record.revision || state.skills?.[k]?.revision;
+    const rows = channels.map((c) => ({ ...c, fresh: c.revision === now }));
+    return { rows, state: !rows.length ? 'none' : rows.some((c) => c.fresh) ? 'fresh' : 'old' };
+  }
+  const recordOf = (k) => snapshot?.agents.find((a) => a.role === k)?.instructions;
+  const takenBy = { browser: '브라우저', account: '앱 연결', mcp: '연결 키', oauth: '앱에서 승인한 연결' };
+  function taken(record, k) {
+    const { rows, state: now } = takenOf(record, k);
+    const line = { fresh: '새 지침을 받아 갔습니다.', old: '아직 예전 지침을 쓰고 있습니다. 다음에 들어올 때 새 지침을 받습니다.', none: '아직 받아 간 기록이 없습니다. 비서가 이음에 들어올 때 받습니다.' }[now];
+    return `<div class="man-taken"><b>${line}</b>${rows.length ? `<ul>${rows.map((c) => `<li>${h(takenBy[c.via] || '이음')} · ${guidanceDate(c.sent_at)} · 버전 ${h(c.version || (c.fresh ? record.version : '확인 불가'))}${
+      c.fresh ? '' : ' · 다음에 새로 받음'}</li>`).join('')}</ul>` : ''}</div>`;
+  }
+  // 접힌 줄에 보이는 짧은 표시. 예: 받아 감 · 아직 예전 것 · 받은 적 없음
+  function guidanceMark(k) {
+    const record = isOwner() && recordOf(k);
+    const [tone, text] = record ? { fresh: ['is-ok', '받아 감'], old: ['is-wait', '아직 예전 것'], none: ['', '받은 적 없음'] }[takenOf(record, k).state] : ['', '확인 중'];
+    return `<span class="state ${tone}" id="ops-guidance-mark-${k}">${text}</span>`;
   }
   function guidance(record, roleKey) {
     if (!isOwner() || !record) return '';
@@ -127,14 +172,7 @@ const liveHub = (() => {
         ? chip('다음 접속 때 갱신', 'warn')
         : chip('전달 기록 없음');
     const via = { browser: '브라우저', account: '앱 연결(/mcp)', mcp: 'MCP', oauth: 'OAuth' };
-    if (mode === 'operations') {
-      const channels = record.channels || (delivered ? [{via:record.via, sent_at:record.sent_at, revision:record.sent_revision}] : []);
-      const currentRev = record.revision || state.skills?.[roleKey]?.revision;
-      return `<div class="ops-delivery"><b>경로별 최근 전달</b><small>지침 변경 시 기존 자동 실행 경로로 갱신을 요청합니다. 전달 시각은 지침을 담은 응답 기준이며 앱 내부 적용은 확인할 수 없습니다.</small>
-        ${channels.length ? channels.map(c => `<div><span>${h(via[c.via] || '이음')} · ${guidanceDate(c.sent_at)}</span>
-          ${chip(c.revision === currentRev ? 'v' + record.version + ' 전달' : (c.version ? 'v'+c.version : c.revision) + ' · 갱신 대기', c.revision === currentRev ? 'ok' : 'warn')}</div>`).join('')
-          : '<span>전달 기록 없음 · 다음 업무 연결에서 확인하세요.</span>'}</div>`;
-    }
+    if (mode === 'operations') return taken(record, roleKey);
     return `<div class="lh-skill">
       <div class="lh-between">${badge}<small>v${h(record.version)}</small></div>
       <small>현재 개정 ${h(record.revision)}</small>
@@ -211,7 +249,7 @@ const liveHub = (() => {
       if (a.operation === 'subscribe' && a.reason === 'callback_origin') {
         tip = a.policy !== 2 ? '검증 정책 변경 전 기록입니다. 활성 구독이 0건이면 닷츠에서 한 번만 새로 요청하세요.'
           : a.origin ? `차단된 출처 · ${a.origin} — 등록을 반복하지 말고 공식 수신 도메인인지 OpenAI 지원팀에 확인하세요.`
-          : '등록을 반복하지 마세요. 닷츠 설정·기록에서 상태 새로고침을 누르면 확인 가능한 출처만 표시됩니다.';
+          : '등록을 반복하지 마세요. 닷츠 세부 설정·기록에서 상태 새로고침을 누르면 확인 가능한 출처만 표시됩니다.';
       } else if (a.operation === 'subscribe' && a.code === -32015) {
         tip = 'MCP 연결과 예약을 유지하세요. 등록 시각과 오류 사유만 지원팀에 알려 주세요.';
       }
@@ -273,7 +311,7 @@ const liveHub = (() => {
         </div>
       </dl>
       ${d && Object.hasOwn(d, 'attempts') ? `<div class="lh-dots-attempts" aria-label="닷츠 구독 요청 진단">${dotsAttempts(d.attempts)}</div>` : ''}
-      ${d?.bridge_active > 0 ? `<p class="lh-dots-note">외부 MCP 활성 구독 ${count(d.bridge_active)}</p>` : ''}
+      ${d?.bridge_active > 0 ? `<p class="lh-dots-note">연결 키로 켠 구독 ${count(d.bridge_active)}</p>` : ''}
       <div class="lh-row lh-dots-actions">
         ${canCopy && (!inOperations || copyOnOperations) ? button('subscribe', inOperations ? '이벤트 설정 문구 복사' : '설정 문구 복사', 'copy', 'primary', 'id="lh-dots-copy"') : ''}
         <a class="inline-link" id="lh-dots-app" href="https://chatgpt.com/dots" target="_blank" rel="noopener noreferrer">닷츠 열기</a>
@@ -290,7 +328,7 @@ const liveHub = (() => {
     return `<div id="ops-dots-control">${dotsBox(true)}</div>`;
   }
   function guidanceControls(k) {
-    return `<div id="ops-guidance-${k}">${guidance(snapshot?.agents.find((a) => a.role === k)?.instructions, k) || (issue ? '전달 기록 확인 실패' : '전달 기록 확인 중')}</div>`;
+    return `<div id="ops-guidance-${k}">${guidance(recordOf(k), k) || (issue ? '받아 간 기록을 읽지 못했습니다.' : '받아 간 기록을 읽고 있습니다.')}</div>`;
   }
   function signals(k) {
     const own = snapshot?.events.filter(e=>e.role===k && !e.done);
@@ -304,7 +342,8 @@ const liveHub = (() => {
     const tag = e.done ? chip('처리됨', 'ok') : e.seen ? chip('조회', 'active') : chip('대기');
     const data = `data-index="${i}"`;
     const detail = ['file', 'mention'].includes(e.kind) && e.ref ? ' #' + e.ref : '';
-    return `<li class="lh-event">
+    if (plain()) return pastEntry(e, age, data);
+    return `<li class="lh-event" data-event="${h(e.event_id)}">
       <div class="lh-person">${avatar(e.role)}<b>${person(e.role)}</b></div>
       <div><div class="lh-row"><b>${h(ref(e))} · ${h(kinds[e.kind] + detail)}</b>
         ${e.urgent && !e.done ? chip('긴급', 'warn') : ''}${delayed ? chip('지연', 'warn') : ''}${tag}</div>
@@ -322,16 +361,73 @@ const liveHub = (() => {
         }
       </div></li>`;
   }
+  // 관리자의 활동 기록(협업 운영)에서만 쉬운 말과 새 배치를 쓴다. 비서가 보는 화면은 그대로 둔다.
+  const plain = () => mode === 'operations' && isOwner();
+  const about = (e) => (titleOf(e) ? `<span class="act-title">${h(titleOf(e))}</span>` : h(ref(e)));
+  const marks = (e, age) =>
+    (e.urgent && !e.done ? '<span class="state is-bad">긴급</span>' : '') +
+    (!e.done && age > 900 ? '<span class="state is-wait">오래 기다림</span>' : '');
+  function rowTools(e, data) {
+    const id = `act-more-${e.scope}-${e.id}-${e.role}-${e.kind}-${Number(e.ref) || 0}`;
+    return `<div class="act-tools">${button('view', '열기', '', 'light', data)}
+      <details class="act-more"><summary aria-label="${h(subject(e.role))} 맡은 일 더 보기">더 보기</summary><div id="${id}">
+        ${button('thread', '댓글', 'chat', 'flat', data)}
+        ${e.done ? '' : button('priority', e.urgent ? '긴급 해제' : '긴급으로 표시', 'time', 'flat', data) +
+          (e.role !== 'owner' ? button('copy', '요청 문구 복사', 'copy', 'flat', data) : '')}
+      </div></details></div>`;
+  }
+  const since = (n) => (n < 60 ? '방금 맡김' : n < 3600 ? Math.floor(n / 60) + '분째' : n < 86400 ? Math.floor(n / 3600) + '시간째' : Math.floor(n / 86400) + '일째');
+  // 예: '듀엣이 토론에서 말할 차례예요' / '강연을 온라인으로도 열까? · 3분째 · 아직 안 봤어요'
+  function nowEntry(e, i) {
+    const age = Math.max(0, snapshot.now - e.at);
+    const act = e.scope === 'debate' && e.kind === 'report' ? '토론 결론을 쓸' : turns[e.kind][0];
+    const seen = e.role === 'owner' ? '' : e.seen ? ' · 봤어요' : ' · 아직 안 봤어요';
+    return `<li data-event="${h(e.event_id)}">${avatar(e.role)}
+      <div class="act-text"><b>${h(subject(e.role))} ${act} 차례예요</b>${marks(e, age)}
+        <small>${about(e)} · ${since(age)}${seen}</small></div>
+      ${rowTools(e, `data-index="${i}"`)}</li>`;
+  }
+  function pastEntry(e, age, data) {
+    return `<li data-event="${h(e.event_id)}">${avatar(e.role)}
+      <div class="act-text"><b>${person(e.role)} · ${e.scope === 'debate' && e.kind === 'report' ? '토론 결론 쓰기' : turns[e.kind][1]}</b>${marks(e, age)}
+        ${e.done ? '<span class="state is-ok">끝냄</span>' : ''}
+        <small>${about(e)}</small>
+        <small>${clock(e.at)} 맡김${e.seen ? ' · ' + clock(e.seen) + ' 확인' : ''}${e.done ? ' · ' + clock(e.done) + ' 끝남' : ''} · ${elapsed(age)} ${e.done ? '걸림' : '지남'}</small>
+        ${!e.done && e.kind === 'file' ? '<small>아직 자료를 다 받지 않았습니다.</small>' : ''}</div>
+      ${rowTools(e, data)}</li>`;
+  }
+  // 활동 기록 맨 위: 지금 누가 무엇을 할 차례인지. 긴급한 것, 오래된 것부터.
+  function nowBox() {
+    const rows = snapshot.events.map((e, i) => [e, i]).filter(([e]) => !e.done);
+    const html = rows.map(([e, i]) => nowEntry(e, i));
+    return `<section class="act-now" aria-labelledby="act-now-title">
+      <div class="act-head"><h2 class="section-title" id="act-now-title">지금 진행 중</h2>${rows.length ? `<span class="act-count">${rows.length}건</span>` : ''}
+        <button type="button" class="flat" data-action="opsrefresh">${icon('refresh')}새로고침</button></div>
+      ${rows.length ? `<ul class="rows act-list">${html.slice(0, nowRows).join('')}</ul>`
+        : `<p class="band is-ok">${icon('check')}<span><b>지금 기다리는 일이 없어요.</b> 새 일을 맡기면 누구 차례인지 여기에 나옵니다.</span></p>`}
+      ${rows.length > nowRows ? `<details class="act-rest" data-panel="act-now-more" ${panelOpen('act-now-more') ? 'open' : ''}><summary>나머지 ${rows.length - nowRows}건</summary>
+        <ul class="rows act-list">${html.slice(nowRows).join('')}</ul></details>` : ''}
+      <p class="act-note">${clock(snapshot.now)} 기준 · <button type="button" class="flat lh-mode-chip" data-action="opssettings" data-part="mode" title="운영 설정 열기">${h(modeName())} 모드 · ${seconds(snapshot.mode)}초마다 새로 봅니다</button></p>
+    </section>`;
+  }
+  // 활동 기록 아래쪽 접기: 그동안 맡긴 요청 전부. 갈래와 담당으로 골라 본다.
+  function log() {
+    ensure();
+    if (!plain()) return '';
+    return `<div id="live-log">${snapshot ? `<details class="fold act-log" data-panel="act-log" ${panelOpen('act-log') ? 'open' : ''}>
+      <summary><h3>요청 기록</h3><small>누구에게 언제 맡겼고 언제 끝났는지</small></summary>${stream()}</details>` : ''}</div>`;
+  }
   function stream() {
     const events = snapshot.events;
     const matches = (e, k) =>
       k === 'all' || (k === 'done' ? !!e.done : !e.done && (k === 'pending' || e.urgent));
     const group = events.filter((e) => actor === 'all' || e.role === actor);
     const rows = group.filter((e) => matches(e, selected));
-    return `<section class="lh-panel lh-stream">
-      <div class="lh-between"><h2>최근 요청</h2>
+    const easy = plain();
+    return `<section class="${easy ? '' : 'lh-panel '}lh-stream">
+      <div class="lh-between">${easy ? '' : '<h2>최근 요청</h2>'}
         ${isOwner() ? `<select aria-label="담당 비서" id="lh-agent"><option value="all">전체 담당</option>${[...labels, 'owner'].map((r) => `<option value="${r}" ${r === actor ? 'selected' : ''}>${person(r)}</option>`).join('')}</select>` : ''}</div>
-      <div class="lh-row lh-tabs">${Object.entries(tabs)
+      <div class="lh-row lh-tabs">${Object.entries(easy ? plainTabs : tabs)
         .filter(([k]) => isOwner() || k === 'pending' || k === 'urgent')
         .map(([k, v]) =>
           button(
@@ -345,27 +441,29 @@ const liveHub = (() => {
         .join('')}</div>
       ${
         rows.length
-          ? `<ol>${rows
+          ? `<ol${easy ? ' class="rows act-list"' : ''}>${rows
               .slice(0, limit)
               .map((e) => entry(e, events.indexOf(e)))
               .join('')}</ol>`
           : `<p class="lh-empty">${events.length ? '선택한 조건에 맞는 요청이 없습니다.' : '이음에 새 요청이 등록되면 여기에 표시됩니다.'}</p>`
       }
       ${rows.length > limit ? button('more', '더 보기', 'plus') : ''}
-      <div class="lh-foot">조회는 통합 조회 기록입니다. 지연은 연결 오류를 뜻하지 않습니다. 처리하지 않은 채 15분이 지나면 지연으로 표시합니다. ${isOwner() ? '처리 건수와 평균 소요 시간은 최근 처리된 100건을 기준으로 하며 취소·철회된 요청도 포함합니다.' : '이 화면에는 내 대기 요청만 표시됩니다.'}</div>
+      <div class="lh-foot">${easy ? '‘확인’은 비서가 이음에 들어와 할 일을 본 시각입니다. 맡긴 지 15분이 지나면 ‘오래 기다림’으로 표시합니다. 연결이 고장 났다는 뜻은 아닙니다. 끝난 일은 최근 100건까지 보이고, 취소하거나 되돌린 요청도 들어 있습니다. <a class="inline-link" href="/guide/detail#automation">사용 안내</a>'
+        : '조회는 통합 조회 기록입니다. 지연은 연결 오류를 뜻하지 않습니다. 처리하지 않은 채 15분이 지나면 지연으로 표시합니다. '}${easy ? '' : isOwner() ? '처리 건수와 평균 소요 시간은 최근 처리된 100건을 기준으로 하며 취소·철회된 요청도 포함합니다.' : '이 화면에는 내 대기 요청만 표시됩니다.'}</div>
     </section>`;
   }
   function page() {
     ensure();
-    // 협업 운영 > 활동·보고서 머리줄: 기준 시각 · 현재 모드 칩(누르면 운영 설정) · 지금 점검 1개 · 새로고침.
-    // '지금 점검'은 서버 점검(취합·재시도·듀엣 호출)과 누락·전달 점검을 함께 한다. 운영 모드는 운영 설정 대화상자에서 바꾼다.
+    // 협업 운영 > 활동 기록: 지금 진행 중(여기) → 최근 한 일(automation.js) → 접어 둔 기록(log 등).
+    // '지금 점검'과 '비서별 사용량'은 제목 줄(operationHead)에 있다. 운영 모드는 운영 설정 대화상자에서 바꾼다.
+    if (plain()) return `<div id="live" class="ops-activity">
+      ${issue ? `<p role="alert" class="band is-warn">${h(issue)}</p>` : ''}
+      ${snapshot ? nowBox() : !issue ? '<p role="status" class="act-note">비서들이 지금 무엇을 하는지 보고 있습니다.</p>' : ''}
+    </div>`;
     if (mode === 'operations') return `<div id="live" class="lh-stack ops-activity">
-      <div class="lh-between"><div><h2>${isOwner() ? '활동·보고서' : '활동'}</h2>${snapshot ? `<small>한국 시간 ${clock(snapshot.now)} 기준</small>` : ''}${isOwner() ? ' <a class="inline-link" href="/guide/detail#automation">사용 안내</a>' : ''}</div>
-        <div class="lh-row">${isOwner() ? `${snapshot ? `<button type="button" class="flat lh-mode-chip" data-action="opssettings" title="운영 설정 열기">${h(modeName())} 모드 · ${seconds(snapshot.mode)}초</button>` : ''}
-          <button type="button" class="primary" data-action="autonomy" data-auto="run">${icon('check')}지금 점검</button>
-          <button type="button" class="light" data-action="opsrefresh">${icon('refresh')}새로고침</button>` : ''}</div></div>
+      <div><h2>활동</h2>${snapshot ? `<small>한국 시간 ${clock(snapshot.now)} 기준</small>` : ''}</div>
       ${issue ? `<p role="alert" class="lh-alert">${h(issue)}</p>` : ''}
-      ${snapshot ? (isOwner() ? '' : modeBar()) + stream() : !issue ? '<p role="status">최근 요청을 확인하고 있습니다.</p>' : ''}
+      ${snapshot ? modeBar() + stream() : !issue ? '<p role="status">최근 요청을 확인하고 있습니다.</p>' : ''}
     </div>`;
     return `<div id="live" class="lh-stack">
       <div class="lh-between"><div><h1>실시간 협업</h1><p>업무와 토론의 요청부터 처리까지 확인하세요.${snapshot ? ` <time>한국 시간 ${clock(snapshot.now)} 기준</time>` : ''}</p></div>
@@ -382,10 +480,14 @@ const liveHub = (() => {
     if (!root) return;
     const focus = document.activeElement;
     const dots = $('#ops-dots-control');
+    const past = plain() && $('#live-log');
     // 운영 설정 대화상자의 운영 모드 상자 안 포커스(적용 버튼 등)도 다시 그린 뒤 되돌린다.
     const box = mode === 'operations' && isOwner() && snapshot && $('#lh-mode-box');
-    const restore = (root.contains?.(focus) || dots?.contains?.(focus) || (box && box.contains?.(focus))) &&
+    const restore = (root.contains?.(focus) || (past && past.contains?.(focus)) || dots?.contains?.(focus) || (box && box.contains?.(focus))) &&
       (focus.id || (focus.dataset?.tab ? 'tab-' + focus.dataset.tab : ''));
+    // 줄마다 되풀이되는 단추(열기·댓글)는 어느 일의 것인지로 자리를 기억한다
+    const spotIn = (el) => (restore || typeof focusSpot !== 'function' ? null : focusSpot(el));
+    const spot = spotIn(root), pastSpot = past ? spotIn(past) : null;
     if (dots) dots.innerHTML = dotsBox(true);
     if (box) box.innerHTML = modeBar('h3');
     if (mode === 'operations' && typeof paintOperationPolicy === 'function') paintOperationPolicy();
@@ -395,6 +497,8 @@ const liveHub = (() => {
         if (sign) sign.outerHTML = signals(k);
         const node = $('#ops-guidance-' + k);
         if (node) node.outerHTML = guidanceControls(k);
+        const mark = $('#ops-guidance-mark-' + k);
+        if (mark) mark.outerHTML = guidanceMark(k);
       }
       const badge = $('#live-count');
       if (badge) {
@@ -405,11 +509,15 @@ const liveHub = (() => {
       }
     }
     root.outerHTML = page();
+    if (past) past.outerHTML = log();
     if (restore && /^lh-(mode|mode-apply|span|agent|dots-(copy|app|refresh|unsubscribe))$/.test(restore)) {
       const target = $('#' + restore) || $('#lh-dots-refresh');
       target?.focus({ preventScroll: true });
     }
-    else if (restore?.startsWith?.('tab-')) $('#live [aria-pressed="true"]')?.focus({ preventScroll: true });
+    else if (restore?.startsWith?.('tab-')) $((past ? '#live-log' : '#live') + ' [aria-pressed="true"]')?.focus({ preventScroll: true });
+    // 보던 일이 끝나 줄이 없어졌으면 가까운 ‘새로고침’으로 간다
+    else if ((spot && !focusBack($('#live'), spot)) || (pastSpot && !focusBack($('#live-log'), pastSpot)))
+      $('#live')?.querySelector?.('[data-action="opsrefresh"], [data-lh="refresh"]')?.focus({ preventScroll: true });
   }
   function poll() {
     clearTimeout(timerId);
@@ -417,7 +525,8 @@ const liveHub = (() => {
     timerId = setTimeout(
       async () => {
         if (!onPage()) return;
-        if (document.hidden || modal.open || writing || window.getSelection?.()?.toString())
+        // '더 보기'를 펼친 동안에는 다시 그리지 않는다(누르려던 단추가 사라지지 않게).
+        if (document.hidden || modal.open || writing || window.getSelection?.()?.toString() || document.querySelector?.('.act-more[open]'))
           return poll();
         await refresh(true);
       },
@@ -541,7 +650,7 @@ const liveHub = (() => {
     if (op === 'unsubscribe' && isOwner() && !readFailed && dotsStatus?.active) {
       dialog(
         '이음의 닷츠 이벤트 구독을 해제할까요?',
-        `<p>이 협업실에 등록된 앱 연결 구독과 외부 MCP 구독을 모두 해제합니다. 닷츠 앱의 이벤트 설정에서도 구독 상태를 확인하세요.</p><div class="lh-row">${action('취소', 'close')}${button('confirm-stop', '구독 해제 확인', '', 'primary')}</div>`,
+        `<p>이 협업실에 등록된 앱 구독과 연결 키 구독을 모두 해제합니다. 닷츠 앱의 이벤트 설정에서도 구독 상태를 확인하세요.</p><div class="lh-row">${action('취소', 'close')}${button('confirm-stop', '구독 해제 확인', '', 'sec-danger')}</div>`,
       );
       return;
     }
@@ -573,7 +682,18 @@ const liveHub = (() => {
     if (op === 'priority')
       return change({ action: 'priority', event_id: event.event_id, urgent: !event.urgent });
   }
+  // '더 보기'는 바깥을 누르거나 Esc를 누르면 닫힌다.
+  function closeMore(keep) {
+    for (const el of document.querySelectorAll?.('.act-more[open]') || []) if (!el.contains(keep)) el.open = false;
+  }
+  function handleKey(e) {
+    const more = e.key === 'Escape' && e.target?.closest?.('.act-more[open]');
+    if (!more) return;
+    more.open = false;
+    more.querySelector('summary')?.focus();
+  }
   async function handleClick(e) {
+    closeMore(e.target);
     const btn = e.target.closest?.('button[data-lh]');
     if (!btn || btn.disabled || !role || DEMO) return;
     btn.disabled = true;
@@ -805,5 +925,5 @@ const liveHub = (() => {
       if (inThread(t)) threadPoll(t);
     }
   }
-  return { page, render: page, enter, reset, refresh, open, dotsControls, guidanceControls, signals, dotsAttempts, modeControls, modeName };
+  return { page, log, redraw: draw, render: page, enter, reset, refresh, open, dotsControls, guidanceControls, guidanceMark, signals, dotsAttempts, modeControls, modeName };
 })();

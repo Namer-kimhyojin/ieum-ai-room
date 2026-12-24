@@ -10,7 +10,7 @@ const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const uuid = (c) => [8, 4, 4, 4, 12].map((n) => c.repeat(n)).join('-');
 const me = [{ id: 'acc-1', name: '내 계정' }];
 
-function pc({ login = true, accounts = me, dbs = [], worker = null, subdomain = true, state = null, answers = [], failAt = null, verify = false, api = true, passkey = true, old = true, bindings = [], prefer } = {}) {
+function pc({ login = true, accounts = me, dbs = [], worker = null, subdomain = true, state = null, answers = [], failAt = null, verify = false, api = true, passkey = true, old = true, bindings = [], prefer, auto = null } = {}) {
   const log = [], opened = [], asked = [], said = [], files = {};
   let signed = login, live = worker, token = api, registered = subdomain, kept = state, pending = old;
   const sh = async (cmd, env = {}) => {
@@ -54,7 +54,7 @@ function pc({ login = true, accounts = me, dbs = [], worker = null, subdomain = 
     ask,
     open: async (u) => { opened.push(u); if (u.includes('/onboarding')) registered = true; },
     write: (n, b) => { files[n] = b; }, readCode: () => 'ABCD-EFGH-JKLM-NPQR-STUV',
-    load: () => kept, save: (o) => { kept = o; }, wait: async () => {}, say: (n, t) => said.push(t), now: () => '2026-12-23T00:00:00Z' });
+    load: () => kept, save: (o) => { kept = o; }, auto, wait: async () => {}, say: (n, t) => said.push(t), now: () => '2026-12-23T00:00:00Z' });
   return { go, log, opened, asked, said, files, kept: () => kept, fix: () => { failAt = null; } };
 }
 
@@ -194,4 +194,116 @@ test('주소는 어떻게 붙여 넣어도 알아본다', () => {
   for (const x of [origin, origin + '/', 'ieum.hong.workers.dev', ' ' + origin + '/room#operations ', 'HTTP://ieum.hong.workers.dev/login?next=1'])
     assert.equal(cleanOrigin(x), origin, x);
   for (const x of ['', '이음', 'localhost', 'https://a@ieum.hong.workers.dev']) assert.equal(cleanOrigin(x), null, x);
+});
+
+// 자동 업데이트: 한 번만 묻고, 예라고 할 때만 켠다
+const helper = (over = {}) => {
+  const log = [];
+  return { log, on: async () => { log.push('켜기'); }, off: async () => { log.push('끄기'); }, undo: async () => { log.push('되돌리기'); return { from: version, to: '1.30.0' }; },
+    previous: () => null, skips: () => false, remember: (r) => log.push('앞 버전 ' + r.id + ' ' + r.from + '>' + r.to), ...over };
+};
+const used = { worker: version, dbs: ['ieum', 'ieum-files'], old: false };
+
+test('자동 업데이트 · 처음 설치하면 지문 등록 뒤에 한 번 묻고, y일 때만 켠다', async () => {
+  const yes = helper(), f = pc({ answers: ['', 'y'], auto: yes });
+  assert.equal((await f.go()).mode, 'installed');
+  assert.match(f.asked.at(-1), /새 버전이 나오면 저절로 바꿀까요\?/);
+  assert.deepEqual(yes.log, ['켜기']);
+  for (const answer of ['', 'n']) {
+    const no = helper(), g = pc({ answers: ['', answer], auto: no });
+    await g.go();
+    assert.deepEqual(no.log, []);
+    assert.equal(g.kept().auto, false, '아니라고 한 것을 기억한다');
+  }
+  // 예약을 못 만드는 PC에서도 설치는 끝난다
+  const blocked = pc({ answers: ['', 'y'], auto: helper({ on: async () => { throw Error('이 PC에서는 안 됩니다.'); } }) });
+  assert.equal((await blocked.go()).mode, 'installed');
+  assert.ok(blocked.said.some((t) => t.includes('이 PC에서는 안 됩니다.')));
+});
+
+test('자동 업데이트 · 이미 쓰던 협업실은 다시 열 때 한 번 묻고, 답한 뒤에는 고르는 줄로만 보여 준다', async () => {
+  const state = { account: 'acc-1', version, origin, done: true };
+  const first = helper(), f = pc({ ...used, state, answers: ['y', ''], auto: first });
+  assert.equal((await f.go()).mode, 'current');
+  assert.deepEqual([first.log, f.opened], [['켜기'], [origin + '/room']]);
+  const off = helper(), g = pc({ ...used, state: { ...state, auto: true }, answers: ['3'], auto: off });
+  assert.equal((await g.go()).mode, 'current');
+  assert.ok(!g.asked.some((q) => q.includes('저절로 바꿀까요')));
+  assert.ok(g.said.some((t) => /3.*자동 업데이트 끄기/.test(t)));
+  assert.deepEqual(off.log, ['켜기', '끄기']);
+  const on = helper(), h = pc({ ...used, state: { ...state, auto: false }, answers: ['3'], auto: on });
+  await h.go();
+  assert.ok(h.said.some((t) => /3.*자동 업데이트 켜기/.test(t)));
+  assert.deepEqual(on.log, ['켜기']);
+});
+
+test('자동 업데이트 · 버전을 바꿔 저장해도 켜 둔 것은 그대로 남고, 앞 버전 번호를 기억한다', async () => {
+  const h = helper(), f = pc({ worker: '1.30.0', dbs: ['ieum', 'ieum-files'], state: { account: 'acc-1', version: '1.30.0', origin, done: true, auto: true }, answers: ['y', ''], auto: h });
+  assert.equal((await f.go()).mode, 'updated');
+  assert.equal(f.kept().auto, true);
+  assert.deepEqual(h.log, ['앞 버전 v 1.30.0>' + version, '켜기']);
+});
+
+test('자동 업데이트 · 새 버전을 안 바꾸겠다고 하면 자동 업데이트도 끌지 묻는다', async () => {
+  const at = { worker: '1.30.0', dbs: ['ieum', 'ieum-files'], state: { account: 'acc-1', version: '1.30.0', origin, done: true, auto: true } };
+  const h = helper(), f = pc({ ...at, answers: ['', 'y'], auto: h });
+  assert.equal((await f.go()).mode, 'kept');
+  assert.match(f.asked.at(-1), /자동 업데이트도 끌까요/);
+  assert.deepEqual(h.log, ['끄기']);
+  const g = pc({ ...at, state: { ...at.state, auto: false }, answers: [''], auto: helper() });
+  await g.go();
+  assert.ok(!g.asked.some((q) => /끌까요/.test(q)));
+});
+
+test('앞 버전으로 되돌리기 · 되돌릴 버전이 있을 때만 보이고, 한 번 더 확인한다', async () => {
+  const state = { account: 'acc-1', version, origin, done: true, auto: true };
+  const none = pc({ ...used, state, answers: ['2'], auto: helper() });
+  assert.equal((await none.go()).mode, 'current');
+  assert.ok(!none.said.some((t) => /되돌리기/.test(t)));
+  // 그 뒤에 다른 버전으로 바뀐 협업실에는 되돌릴 버전이 없다
+  const stale = pc({ ...used, state, answers: ['2'], auto: helper({ previous: () => ({ from: '1.0.0', to: '1.1.0' }) }) });
+  assert.equal((await stale.go()).mode, 'current');
+  const h = helper({ previous: () => ({ from: '1.30.0', to: version }) });
+  const no = pc({ ...used, state, answers: ['2', ''], auto: h });
+  await no.go();
+  assert.deepEqual(h.log.splice(0), ['켜기']);
+  const yes = pc({ ...used, state, answers: ['2', 'y'], auto: h });
+  assert.deepEqual(await yes.go(), { mode: 'undone', from: version, to: '1.30.0', origin });
+  assert.ok(yes.said.some((t) => /2.*1\.30\.0/.test(t)));
+  assert.deepEqual(h.log, ['켜기', '되돌리기']);
+  // 새 표를 모르는 앞 버전으로 가면 연결 이야기도 한다
+  assert.match(yes.asked.at(-1), /업무와 파일은 그대로 둡니다\. 한 비서를 PC와 앱에 함께.*다시 연결/);
+});
+
+test('자동 업데이트 · 켜 둔 PC에서 다시 열면 없어진 예약과 실행 파일을 다시 만들고, 못 만들면 알리기만 한다', async () => {
+  // 예: 사용자 폴더를 새 PC로 옮겨 기록만 남은 경우
+  const state = { account: 'acc-1', version, origin, done: true, auto: true };
+  const h = helper(), f = pc({ ...used, state, answers: [''], auto: h });
+  assert.equal((await f.go()).mode, 'current');
+  assert.deepEqual(h.log, ['켜기']);
+  const g = pc({ ...used, state, answers: [''], auto: helper({ on: async () => { throw Error('막힌 PC'); } }) });
+  assert.equal((await g.go()).mode, 'current');
+  assert.ok(g.said.some((t) => t.includes('막힌 PC')));
+  assert.equal(g.kept().auto, true, '남아 있을 예약까지 멈추게 하지 않는다');
+  const off = helper();
+  await pc({ ...used, state: { ...state, auto: false }, answers: [''], auto: off }).go();
+  assert.deepEqual(off.log, []);
+});
+
+test('앞 버전으로 되돌리기 · 더 새 버전의 설치 파일을 열었어도, 바꾸지 않겠다고 하면 끄기 다음에 묻는다', async () => {
+  const at = { worker: '1.30.0', dbs: ['ieum', 'ieum-files'], state: { account: 'acc-1', version: '1.30.0', origin, done: true, auto: true } };
+  const previous = () => ({ from: '1.29.0', to: '1.30.0' });
+  const h = helper({ previous }), f = pc({ ...at, answers: ['', 'y', 'y'], auto: h });
+  assert.equal((await f.go()).mode, 'undone');
+  assert.match(f.asked.at(-2), /자동 업데이트도 끌까요\? 켜 두면 내일 저절로 바뀝니다/);
+  assert.match(f.asked.at(-1), /앞 버전\(1\.29\.0\)으로 되돌릴까요\?/);
+  assert.deepEqual(h.log, ['끄기', '되돌리기']);
+  const no = helper({ previous });
+  assert.equal((await pc({ ...at, answers: ['', '', ''], auto: no }).go()).mode, 'kept');
+  assert.deepEqual(no.log, []);
+  // 지금 버전이 되돌릴 기록과 다르면 묻지 않는다. 방금 되돌린 버전이면 내일 바뀐다고 하지 않는다
+  const back = pc({ ...at, answers: [''], auto: helper({ previous: () => ({ from: '1.28.0', to: '1.29.0' }), skips: (v) => v === version }) });
+  assert.equal((await back.go()).mode, 'kept');
+  assert.match(back.asked.at(-1), /끌까요\? 이 버전은 되돌린 것이라 저절로 바뀌지 않습니다/);
+  assert.ok(!back.asked.some((q) => q.includes('되돌릴까요')));
 });

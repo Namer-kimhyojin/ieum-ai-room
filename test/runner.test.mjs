@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { account, fixture, origin, owner, worker } from './project-fixture.mjs';
+import { account, fixture, origin, owner, sha, worker } from './project-fixture.mjs';
 
 const hex = (n) => randomBytes(n).toString('hex');
 const PC = { 'User-Agent': 'ieum-connect/0.7.0' };
@@ -16,7 +16,7 @@ function setup(t) {
   const issue = async (role) => (await f.api('/api/rest', { action: 'issue', role, revision: null })).token;
   const poll = async (role, key, headers) => (await send('/api/v1/' + role + '/poll', { key, headers })).json();
   const job = (roles) => f.api('/api/jobs', { request_id: crypto.randomUUID(), title: '가상 업무', source: '가상 자료', roles });
-  const polls = (role) => f.sql.prepare('SELECT polls FROM ieum_rest_poll WHERE owner=? AND role=?').get(owner, role).polls;
+  const polls = (role) => f.sql.prepare("SELECT polls FROM ieum_role_key WHERE kind='rest' AND retired_at IS NULL AND owner=? AND role=?").get(owner, role).polls;
   const report = async (key, roles, extra = {}) => {
     const r = await send('/api/v1/device/report', { key, body: { device: 'a'.repeat(32), host: 'PC', version: '0.7.0', roles, cli: {}, paused: false, runs: [], acked: [], ...extra } });
     assert.equal(r.status, 200);
@@ -29,6 +29,7 @@ test('실행 방식 · 고르기 전에는 모두 허용하고, 고른 뒤에는
   const f = setup(t);
   const key = await f.issue('muse');
   await f.job(['muse']);
+  await f.report(key, ['muse']);
   assert.equal((await f.poll('muse', key)).needs_attention, true);
   assert.equal((await f.poll('muse', key, PC)).needs_attention, true);
 
@@ -106,6 +107,7 @@ test('닷츠 · 서버를 고르면 클라우드가 켜지고, PC로 바꾸면 �
   const calls = [];
   f.env.AI = { async run() { calls.push(1); return { response: '처리할 것 없음' }; } };
   await f.api('/role-api/jobs', { request_id: crypto.randomUUID(), title: '가상 업무', source: '가상 자료', roles: ['dots'] }, await f.browser('pickle'));
+  await f.report(await f.issue('dots'), ['dots']);
   await f.api('/api/runnerset', { role: 'dots', runner: 'server' });
   assert.equal((await f.api('/api/dotscloud', { action: 'status' })).enabled, true);
   await f.api('/api/runnerset', { role: 'dots', runner: 'pc' });
@@ -130,6 +132,78 @@ test('PC 연결 승인 · 자동 실행도 PC가 맡기를 고르면 승인한 �
   await f.api('/api/pairconnect', { code: (await start(['duet', 'dots'])).code, roles: ['duet'], run_on_pc: true });
   const { runners } = await f.api('/api/autorun', {});
   assert.deepEqual([runners.duet.runner, runners.dots.runner, runners.muse.runner], ['pc', null, null]);
+});
+
+// PC 연결 도구의 코드 연결. 받아 가지 않으면 키가 생기지 않는다.
+async function connect(f, roles, { run_on_pc = true, pickup = true } = {}) {
+  const post = async (path, body) => (await worker.fetch(new Request(origin + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), f.env)).json();
+  const s = await post('/api/v1/pair/start', { roles, host: 'PC' });
+  await f.api('/api/pairconnect', { code: s.code, roles, run_on_pc });
+  return pickup ? Object.fromEntries((await post('/api/v1/pair/poll', { device: s.device })).keys.map((k) => [k.role, k.token])) : null;
+}
+test('PC가 맡기로 했어도 PC의 조회 키가 없으면 앱 조회가 쉬지 않고, PC가 연결되면 쉰다', async (t) => {
+  const f = setup(t);
+  const app = await f.issue('muse'), browser = await f.browser('pickle');
+  await f.job(['muse']);
+  await f.api('/api/pickleplan', { action: 'create', request_id: 'p-1', title: '새 업무', source: '내용', roles: ['duet'], roles_locked: false, workflow: null });
+  const pickle = async () => (await worker.fetch(new Request(origin + '/role-api/pickle/poll', { headers: browser }), f.env)).json();
+  const seen = async () => [await f.poll('muse', app), await pickle()].map((r) => [r.needs_attention, !!r.resting]);
+  // 승인했지만 PC가 키를 받아 가지 않음
+  await connect(f, ['muse', 'pickle'], { pickup: false });
+  assert.deepEqual(await seen(), [[true, false], [true, false]]);
+  assert.deepEqual([(await f.api('/api/autorun', {})).runners.muse.runner, (await f.api('/api/autorun', {})).runners.muse.pc_ready], ['pc', false]);
+  // PC가 키를 받아 가면(아직 보고 전이어도) 앱은 쉰다. 둘이 함께 처리하지 않게
+  const k = await connect(f, ['muse', 'pickle']);
+  assert.deepEqual(await seen(), [[false, true], [false, true]]);
+  assert.equal((await f.api('/api/autorun', {})).runners.muse.pc_ready, true);
+  // PC 창에서 뮤즈만 끊음
+  await f.report(k.muse, ['muse', 'pickle']);
+  assert.equal((await f.send('/api/v1/device/disconnect', { key: k.muse, body: { device: 'a'.repeat(32), role: 'muse' }, headers: PC })).status, 200);
+  assert.deepEqual(await seen(), [[true, false], [false, true]]);
+  // 60일 동안 꺼진 PC의 만료된 키도 없는 것과 같다
+  f.sql.prepare('UPDATE ieum_rest_poll SET issued_at=issued_at-61*86400,last_poll=NULL,last_test=NULL,grace=NULL').run();
+  assert.deepEqual(await seen(), [[true, false], [true, false]]);
+});
+
+test('PC가 맡은 상태에서 앞 버전의 키 · 목록에 없는 옛 PC의 키면 앱이 쉬고, 앱이 그 자리의 키로 직접 조회하면 쉬지 않는다', async (t) => {
+  const f = setup(t);
+  const token = 'irp_' + hex(20);
+  f.sql.prepare('INSERT INTO ieum_rest_poll(owner,role,digest,revision,issued_at) VALUES(?,?,?,?,?)')
+    .run(owner, 'pickle', sha(token), 'f' + hex(20).slice(1), Math.floor(Date.now() / 1000) - 60);
+  await f.api('/api/runnerset', { role: 'pickle', runner: 'pc' });
+  const browser = await f.browser('pickle');
+  const native = await (await worker.fetch(new Request(origin + '/role-api/pickle/poll', { headers: browser }), f.env)).json();
+  assert.equal(native.resting, true, '기기 목록에 없는 옛 PC가 쓰고 있을 수 있다');
+  assert.equal((await f.poll('pickle', token, PC)).resting, undefined);
+  assert.equal((await f.poll('pickle', token)).resting, undefined, '앱에 넣은 키다');
+});
+
+test('닷츠 · 서버로 쓰다 PC에 맡긴 뒤 PC를 끊으면 서버가 다시 이어받는다', async (t) => {
+  const f = setup(t);
+  const calls = [];
+  f.env.AI = { async run() { calls.push(1); return { response: '처리할 것 없음' }; } };
+  const tick = () => worker.scheduled({ cron: '*/5 * * * *' }, f.env, null);
+  const enabled = async () => [(await f.api('/api/dotscloud', { action: 'status' })).enabled, (await f.api('/api/autorun', {})).roles.dots.enabled,
+    (await f.api('/api/automation', { action: 'overview' })).dots_cloud.enabled];
+  await f.api('/role-api/jobs', { request_id: crypto.randomUUID(), title: '가상 업무', source: '가상 자료', roles: ['dots'] }, await f.browser('pickle'));
+  await f.api('/api/runnerset', { role: 'dots', runner: 'server' });
+  // 승인만 하고 PC가 키를 받아 가지 않은 동안에는 서버가 계속한다
+  await connect(f, ['dots'], { pickup: false });
+  assert.deepEqual(await enabled(), [true, true, true]);
+  const { dots } = await connect(f, ['dots']);
+  assert.deepEqual(await enabled(), [false, false, false]);
+  await tick();
+  assert.equal(calls.length, 0, 'PC가 맡는 동안 서버는 부르지 않는다');
+  await f.report(dots, ['dots']);
+  await f.send('/api/v1/device/disconnect', { key: dots, body: { device: 'a'.repeat(32), role: 'dots' }, headers: PC });
+  assert.deepEqual(await enabled(), [true, true, true]);
+  await tick();
+  assert.ok(calls.length > 0);
+  // 서버 실행을 켠 적이 없거나 앱으로 바꿨으면 켜지지 않는다
+  await f.api('/api/runnerset', { role: 'dots', runner: 'app' });
+  await connect(f, ['dots'], { pickup: false });
+  assert.deepEqual(await enabled(), [false, false, false]);
 });
 
 test('배치 파일 · 글자 깨짐 없는 ASCII이고 비서·CLI는 정해진 값만, 주소의 &는 명령으로 풀리지 않는다', async (t) => {

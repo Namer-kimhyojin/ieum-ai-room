@@ -58,6 +58,8 @@ function fixture(t, keys = { IEUM_EVENTS_KEY: randomBytes(32).toString('hex') })
       state.live.add(refresh_token);
       return Response.json({ token_type: 'Bearer', scope: state.scope, access_token: 'test-access', refresh_token });
     }
+    const answer = state.answer?.(target, opts);
+    if (answer) return answer;
     if (target.hostname === 'files.example') {
       assert.equal(opts.headers, undefined, 'the temporary address never receives the access token');
       return new Response(state.download ?? 'text');
@@ -172,6 +174,31 @@ test('원드라이브: 보내기는 폴더 안에 새 이름으로 만들고 기
   assert.equal(state.upload.text, 'text');
   state.graphStatus = 507;
   assert.match((await post('export', { file_id: saved.file_id }, 409)).error, /저장 공간/);
+});
+test('원드라이브: 답을 받다 끊기면 연결이 끊겼다고, 보낸 뒤 답을 잃으면 먼저 원드라이브를 확인하라고 말한다', async (t) => {
+  const { post, connect, state } = fixture(t);
+  await connect();
+  const { file: saved } = await post('import', { id: 1, drive_id: file });
+  const broken = () => new Response(new ReadableStream({ pull(c) { c.error(new DOMException('timed out', 'TimeoutError')); } }));
+  const drop = () => { throw new TypeError('fetch failed'); };
+  const cut = '이음과 원드라이브 사이의 연결이 끊겼습니다. 잠시 뒤 다시 하세요.';
+  for (const lose of [broken, drop]) {
+    state.answer = (url) => (url.pathname.endsWith('/children') ? lose() : null);
+    assert.equal((await post('list', {}, 502)).error, cut);
+    state.answer = (url) => (url.hostname === 'files.example' ? lose() : null);
+    assert.equal((await post('import', { id: 1, drive_id: file }, 502)).error, cut);
+  }
+  let puts = 0;
+  const send = async (answer, status) => {
+    state.answer = (_, opts) => (opts.method === 'PUT' ? (puts++, answer()) : null);
+    return (await post('export', { file_id: saved.file_id }, status)).error;
+  };
+  const lost = '원드라이브에 이미 저장됐을 수도 있습니다. 먼저 원드라이브를 확인하고, 파일이 없을 때만 다시 보내세요.';
+  for (const answer of [broken, drop, () => new Response('x', { status: 504 }), () => Response.json({})]) assert.equal(await send(answer, 502), lost);
+  assert.equal(puts, 4);
+  assert.match(await send(() => new Response(null, { status: 507 }), 409), /저장 공간이 부족/);
+  assert.match(await send(() => new Response(null, { status: 429 }), 429), /요청이 많아 .*잠시 뒤/);
+  assert.match(await send(() => new Response(null, { status: 403 }), 403), /‘이음’ 폴더/);
 });
 test('원드라이브: 토론 자료도 같은 확인을 거친다', async (t) => {
   const { post, connect, state } = fixture(t);
@@ -320,6 +347,14 @@ test('파일 보관함: 새 협업실에만 안내하고, 나중에를 누르면
   await ready.view.load();
   assert.doesNotMatch(ready.view.section(), /--key-only/);
   assert.equal((ready.view.section().match(/>연결하기</g) || []).length, 2);
+  // 화면 제목은 위에 이미 있으므로 안에 또 두지 않는다. 보관함마다 상태 하나, 단추 하나, 다른 점 한 줄.
+  assert.doesNotMatch(ready.view.section(), /<h2[^>]*>파일 보관함/);
+  for (const [k, differs] of [['onedrive', /같은 폴더로 보냅니다/], ['drive', /이음이 만든 파일만/]]) {
+    const card = ready.view.section().split('data-service="' + k + '"')[1].split('</section>')[0];
+    assert.equal((card.match(/class="state/g) || []).length, 1, k);
+    assert.equal((card.match(/<button/g) || []).length, 1, k);
+    assert.match(card, differs);
+  }
 });
 test('파일 보관함: 한쪽 상태를 못 읽어도 다른 쪽은 관리할 수 있다', async () => {
   const x = screen({ configured: true, connected: true }, { 'onedrive/status': () => { throw Error('저장소'); } });

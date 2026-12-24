@@ -37,6 +37,21 @@ const accessUntilSql = (lifetime) =>
   ')) ELSE min(access_until,coalesce(refreshed,issued)+' +
   Number(lifetime) +
   ') END';
+// 갱신할 때와 같은 잣대(refreshAlive)로 센다. 그래야 화면·배정·자동 실행이 끝난 연결을 살아 있다고 하지 않는다.
+const grantRenewable = `(refresh_hash IS NOT NULL AND ${refreshAlive})`;
+const grantAlive = `(${accessUntilSql(accessLifetime)}>? OR ${grantRenewable})`;
+const grantAliveArgs = (t = stamp()) => [t, ...refreshAliveArgs(t)];
+// 갱신 답을 놓쳤거나 두 곳이 함께 갱신한 앱은 같은 갱신 토큰을 곧바로 다시 보낸다. 이 시간 안에는 같은 새 토큰을 준다.
+const refreshRetry = 60;
+// 새 토큰은 이 설치본만 아는 값(ieum_security_salt)과 옛 토큰으로 만든다. 옛 토큰만으로는 만들 수 없고, DB에는 지금처럼 해시만 남는다.
+async function renewedSecrets(db, old) {
+  const key = await securityKey(db);
+  if (!key) return [random() + random(), random() + random()];
+  const parts = await Promise.all([0, 1, 2].map((n) =>
+    crypto.subtle.sign('HMAC', key, new TextEncoder().encode('refresh ' + n + ' ' + old))));
+  const hex = parts.flatMap((p) => [...new Uint8Array(p)]).map((b) => b.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 80), hex.slice(80, 160)];
+}
 const protectedPath = '/.well-known/oauth-protected-resource/bridge';
 const duetMetadata = {
   resource: duetResource,
@@ -185,7 +200,7 @@ async function beginDuetConsent(db, req, url) {
  <div class="oauth-identity"><b>Claude · 듀엣</b><span>돌아갈 곳 &nbsp; claude.ai</span>${email ? '<span>이음 계정 &nbsp; ' + oauthEscape(email) + '</span>' : ''}</div>
  <ul><li>배정된 업무의 제목, 원문, 진행 상태와 듀엣이 제출한 결과 조회</li><li>준비 사항과 검토 결과 제출</li><li>순차 협업에서 이후 담당자에게 검토 자료 전달, 문제 기록과 재시도 시각 이후 조회 시 재개</li><li>참여자로 지정된 토론의 자료와 발언, 최종 보고 조회 및 본인 발언·투표 등록</li></ul>
  <p>순차 협업은 듀엣 차례부터 보입니다. 업무함의 다른 담당자 제출 결과와 업무 최종 보고는 볼 수 없으며, 업무 등록과 연결 관리 권한도 없습니다.</p>
- <p>Claude는 연결을 갱신할 수 있습니다. 새로 승인하면 이전 듀엣 OAuth 연결은 끊깁니다. 이음의 ‘연결 관리’에서 언제든 해제할 수 있습니다. 반복 실행은 Claude에서 따로 설정하세요.</p>
+ <p>Claude는 연결을 갱신할 수 있습니다. 새로 승인하면 이전 듀엣 OAuth 연결은 끊깁니다. 이음의 ‘협업 운영 → 비서 연결’에서 언제든 해제할 수 있습니다. 반복 실행은 Claude에서 따로 설정하세요.</p>
  <form action="/oauth/consent" method="post" target="_top" autocomplete="off" data-consent>
  <input type="hidden" name="request" value="${nonce}">
  ${fresh ? '' : consentStepUpBlock()}
@@ -234,11 +249,11 @@ async function s256(verifier) {
     .replace(/\//g, '_')
     .replace(/=+$/, '');
 }
-async function makeDuetTokens(family = random() + random()) {
+async function makeDuetTokens(family = random() + random(), [accessPart, refreshPart] = [random() + random(), random() + random()]) {
   // Both components are secret. A rotated token still authenticates its family
   // so that an attempted replay invalidates that family, never another grant.
-  const access = 'ia_' + random() + random(),
-    refresh = 'ir_' + family + '.' + random() + random();
+  const access = 'ia_' + accessPart,
+    refresh = 'ir_' + family + '.' + refreshPart;
   const values = await Promise.all([hash(access), hash(family), hash(refresh)]);
   return { access, refresh, values };
 }
@@ -301,12 +316,12 @@ async function duetExchange(db, p) {
     const family = token?.match(/^ir_([a-f0-9]{80})\.[a-f0-9]{80}$/)?.[1];
     if (!family) return oauthReconnect();
     const old = await hash(token);
-    pair = await makeDuetTokens(family);
+    pair = await makeDuetTokens(family, await renewedSecrets(db, token));
     grant = await first(
       db,
       `UPDATE ieum_duet_oauth SET access_hash=?,family_hash=?,refresh_hash=?,access_until=?,refreshed=?
      WHERE refresh_hash=? AND family_hash=? AND client_id=? AND resource=? AND issued IS NOT NULL
-     AND (? IS NULL OR scope=?) AND ${refreshAlive} RETURNING scope`,
+     AND (? IS NULL OR scope=?) AND ${refreshAlive} RETURNING scope,access_until`,
       ...pair.values,
       t + accessLifetime,
       t,
@@ -317,6 +332,17 @@ async function duetExchange(db, p) {
       p.has('scope') ? scope : null,
       scope,
       ...refreshAliveArgs(t),
+    ) || await first(
+      db,
+      `SELECT scope,access_until FROM ieum_duet_oauth WHERE refresh_hash=? AND family_hash=? AND client_id=? AND resource=?
+     AND issued IS NOT NULL AND (? IS NULL OR scope=?) AND refreshed>=?`,
+      pair.values[2],
+      pair.values[1],
+      duetClient,
+      duetResource,
+      p.has('scope') ? scope : null,
+      scope,
+      t - refreshRetry,
     );
     if (!grant) {
       const reused = await first(
@@ -338,7 +364,7 @@ async function duetExchange(db, p) {
     {
       access_token: pair.access,
       token_type: 'Bearer',
-      expires_in: accessLifetime,
+      expires_in: grant.access_until ? grant.access_until - t : accessLifetime,
       refresh_token: pair.refresh,
       scope: grant.scope,
     },
@@ -415,8 +441,10 @@ async function duetOAuthIdentity(db, req, token) {
 async function duetOAuthSummary(db, owner) {
   const row = await first(
     db,
-    `SELECT count(*) OVER () AS connections,issued AS authorized_at,seen AS last_tool_call,refreshed AS last_refresh,${accessUntilSql(accessLifetime)} AS access_until,refresh_hash IS NOT NULL AS renewable FROM ieum_duet_oauth WHERE owner=? AND issued IS NOT NULL ORDER BY issued DESC,rowid DESC LIMIT 1`,
+    `SELECT count(*) OVER () AS connections,issued AS authorized_at,seen AS last_tool_call,refreshed AS last_refresh,${accessUntilSql(accessLifetime)} AS access_until,${grantRenewable} AS renewable FROM ieum_duet_oauth WHERE owner=? AND issued IS NOT NULL ORDER BY ${grantAlive} DESC,issued DESC,rowid DESC LIMIT 1`,
+    ...refreshAliveArgs(stamp()),
     owner,
+    ...grantAliveArgs(),
   );
   return oauthHealth(row);
 }

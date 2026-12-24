@@ -85,6 +85,10 @@ test('휴대폰 QR · 휴대폰에서 열면 QR 단추를 숨기고, PC에서는
   const html = await page('/login');
   assert.match(html, /id="phone-signin" hidden[\s\S]*휴대폰 QR로 로그인[\s\S]*블루투스/);
   assert.match(html, /id="phone-setup" hidden[\s\S]*휴대폰 QR로 등록/);
+  // 협업실에 있는 갈래와 단추 이름 그대로 알려 준다
+  assert.match(html, /다른 기기에 로그인돼 있으면[\s\S]*협업 운영 → 보안 → 내 로그인 → ‘휴대폰 추가 \(QR\)’/);
+  const ui = fs.readFileSync('ui/security.js', 'utf8');
+  for (const name of ['내 로그인', '휴대폰 추가 (QR)', '이 기기 추가']) assert.ok(ui.includes(name), name);
 });
 
 test('휴대폰 QR · 끝나지 않으면 블루투스를 확인하라고 알리고, 이미 등록한 기기는 한국말로 알린다', async () => {
@@ -92,7 +96,7 @@ test('휴대폰 QR · 끝나지 않으면 블루투스를 확인하라고 알리
   await b.click('signin-phone');
   assert.match(b.node('message').textContent, /블루투스/);
   // 휴대폰에 패스키가 없으면 로그인된 기기에서 먼저 추가하라고 알린다.
-  assert.match(b.node('message').textContent, /패스키가 없다고 나오면[^]*보안 → 새 기기 추가/);
+  assert.match(b.node('message').textContent, /패스키가 없다고 나오면[^]*보안 → 내 로그인 → ‘휴대폰 추가 \(QR\)’/);
   await b.click('signin-button');
   assert.doesNotMatch(b.node('message').textContent, /블루투스/);
   const c = await open('/login.js', { fail: 'InvalidStateError' });

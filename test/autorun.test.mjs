@@ -84,12 +84,13 @@ test('자동 실행 상태 · 피클·뮤즈는 앱 조회(마지막·다음·�
   assert.equal(roles.dots.mode, 'none');
   assert.equal(roles.dots.available, false);
 
-  // 피클: 최근 조회 → 다음 조회 = 마지막 + 5분, 지연 아님. 오래 전 조회 → 지연
-  const at = now() - 100;
+  // 피클 앱 예약은 매일이 가장 짧다: 다음 조회 = 마지막 + 하루, 두 시간 전 조회도 지연 아님
+  const at = now() - 7200;
   f.sql.prepare('INSERT INTO ieum_rest_poll(owner,role,digest,revision,issued_at,last_poll) VALUES(?,?,?,?,?,?)')
     .run(owner, 'pickle', hex(32), hex(20), at - 1000, at);
   let pickle = (await f.api('autorun', {})).roles.pickle;
-  assert.deepEqual([pickle.enabled, pickle.last_run, pickle.next_run, pickle.late], [true, at, at + 300, false]);
+  assert.deepEqual([pickle.enabled, pickle.last_run, pickle.next_run, pickle.late, pickle.interval_seconds], [true, at, at + 86400, false, 86400]);
+  assert.match(pickle.note, /피클 앱이 하루 한 번 직접 조회합니다/);
   f.sql.prepare("INSERT INTO ieum_rest_native(owner,role,last_poll) VALUES(?,'muse',?)").run(owner, now() - 3600);
   const muse = (await f.api('autorun', {})).roles.muse;
   assert.equal(muse.late, true);
@@ -106,6 +107,43 @@ test('자동 실행 상태 · 피클·뮤즈는 앱 조회(마지막·다음·�
   assert.equal((await f.call('autorunset', { role: 'owner', enabled: true })).status, 400);
   assert.equal((await f.call('autorunset', { role: 'dots', enabled: 'yes' })).status, 400);
   assert.equal((await f.call('autorun', { role: 'dots' })).status, 400);
+});
+
+test('정기 조회 지연 · 피클 앱은 26시간, PC가 맡으면 정한 간격을 기준으로 알린다', async (t) => {
+  const f = setup(t);
+  const polled = (role, ago, revision) => f.sql.prepare(`INSERT INTO ieum_rest_poll(owner,role,digest,revision,issued_at,last_poll) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(owner,role) DO UPDATE SET last_poll=excluded.last_poll`).run(owner, role, hex(32), revision, now() - 90000 * 2, now() - ago);
+  const seen = async (role) => { const r = (await f.api('autorun', {})).roles[role]; return [r.interval_seconds, r.late, r.note]; };
+  const pcKey = '00000000' + hex(16);
+  for (const role of ['pickle', 'muse', 'dots']) polled(role, 93500, pcKey);
+  assert.deepEqual((await seen('pickle')).slice(0, 2), [86400, false]);
+  polled('pickle', 93700, pcKey);
+  let [, late, note] = await seen('pickle');
+  assert.equal(late, true);
+  assert.match(note, /피클 앱의 예약 작업이 멈췄는지/);
+  // 방금 연결해 아직 조회하지 않은 PC: 앱에 예약을 만들라고 하지 않는다
+  const g = setup(t);
+  g.sql.prepare('INSERT INTO ieum_rest_poll(owner,role,digest,revision,issued_at) VALUES(?,?,?,?,?)').run(owner, 'pickle', hex(32), pcKey, now());
+  await g.api('runnerset', { role: 'pickle', runner: 'pc' });
+  assert.equal((await g.api('autorun', {})).roles.pickle.note, 'PC 연결 도구의 조회 기록이 아직 없습니다. PC 연결 도구가 켜져 있는지 확인하세요.');
+  // PC가 맡으면 PC의 간격. 따로 정하지 않았으면 5분(닷츠 1시간)
+  for (const role of ['pickle', 'muse', 'dots']) await f.api('runnerset', { role, runner: 'pc' });
+  for (const [role, every] of [['pickle', 300], ['muse', 300], ['dots', 3600]]) {
+    polled(role, every + 30, pcKey);
+    [, late, note] = await seen(role);
+    assert.deepEqual([role, (await seen(role))[0], late], [role, every, false]);
+    assert.match(note, /PC 연결 도구가 (5분|1시간)마다 조회합니다/);
+    polled(role, every + 90, pcKey);
+    [, late, note] = await seen(role);
+    assert.equal(late, true, role);
+    assert.match(note, /PC 연결 도구가 켜져 있는지 확인하세요/);
+  }
+  await f.api('runnerset', { role: 'pickle', pc_interval: 1800 });
+  assert.deepEqual((await seen('pickle')).slice(0, 2), [1800, false]);
+  // 맡은 PC의 키가 없으면 다시 앱 기준
+  f.sql.prepare("DELETE FROM ieum_rest_poll WHERE role='pickle'").run();
+  f.sql.prepare("INSERT INTO ieum_rest_native(owner,role,last_poll) VALUES(?,'pickle',?)").run(owner, now() - 7200);
+  assert.deepEqual((await seen('pickle')).slice(0, 2), [86400, false]);
 });
 
 test('닷츠 클라우드 · 켜기·끄기는 기존 클라우드 설정과 같고, 지금 실행은 기록에 남는다', async (t) => {

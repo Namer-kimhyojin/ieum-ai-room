@@ -1,4 +1,5 @@
 import { sqliteTable, integer, text, primaryKey, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
 export const jobs = sqliteTable(
   'ieum_job',
   {
@@ -490,6 +491,15 @@ export const restPoll = sqliteTable('ieum_rest_poll',{
   last:integer('last_poll'), previous:integer('previous_poll'),
   polls:integer('polls').notNull().default(0), ready:integer('last_ready'),
 },t=>[primaryKey({columns:[t.owner,t.role]}),uniqueIndex('ieum_rest_credential').on(t.digest)]);
+
+// 비서 키의 다른 자리(0051): 앱의 조회 키(rest)와 PC 연결 도구의 업무 키(mcp), 그리고 멈춘 키의 이유.
+export const roleKey = sqliteTable('ieum_role_key',{
+  digest:text('digest').primaryKey().notNull(), owner:text('owner').notNull(), role:text('role').notNull(),
+  kind:text('kind').notNull(), revision:text('revision'), issued:integer('issued_at').notNull(),
+  test:integer('last_test'), last:integer('last_poll'), previous:integer('previous_poll'),
+  polls:integer('polls').notNull().default(0), ready:integer('last_ready'), grace:integer('grace'), seen:integer('seen'),
+  retired:integer('retired_at'), retiredBy:text('retired_by'),
+},t=>[uniqueIndex('ieum_role_key_live').on(t.owner,t.role,t.kind).where(sql`retired_at IS NULL`),index('ieum_role_key_owner').on(t.owner,t.retired)]);
 
 // Previously approved transports keep their own timing evidence; no credential
 // is cloned into this table. Access is checked against the original grant.

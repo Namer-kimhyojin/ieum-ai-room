@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { fixture, owner, worker } from './project-fixture.mjs';
+import { fixture, owner, pickleMakes, worker } from './project-fixture.mjs';
 
 const now = () => Math.floor(Date.now() / 1000);
 const hex = (n) => randomBytes(n).toString('hex');
@@ -73,6 +73,62 @@ test('일시정지 · 모든 비서(피클 포함)는 짧은 안내만 받고, �
   await f.api('/role-api/state', undefined, pickle);
 });
 
+test('일시정지 · 하던 일의 결과 파일은 끝까지 올려 제출하고, 새 자료 공유와 접수는 받지 않는다', async (t) => {
+  const f = fixture(t);
+  pickleMakes(f.sql, owner);
+  const { key } = await f.api('/api/key', { role: 'gemini' });
+  const bearer = { Authorization: 'Bearer ' + key };
+  const files = async (args) => {
+    const r = await mcp(f, '/bridge', 'ieum_files', args, bearer);
+    assert.ok(!r.isError, args.op + ' ' + r.content[0].text);
+    return r.content[0].text.startsWith('{') ? JSON.parse(r.content[0].text) : { stopped: r.content[0].text };
+  };
+  const made = await f.api('/api/jobs', job({ roles: ['gemini'] }));
+  const other = await f.api('/api/jobs', job({ roles: ['gemini'], deliverables: [{ kind: 'doc', format: 'md', role: 'gemini' }] }));
+  const { deliverables: [d] } = (await f.api('/api/state')).jobs.find((j) => j.id === other.id);
+  const data = Buffer.from('# 결과\n본문');
+  const part = { index: 0, data: data.toString('base64') };
+  const begun = await files({ op: 'begin', id: made.id, name: '결과.md', size: data.length, kind: 'result' });
+  await pause(f);
+  // 멈추기 전에 시작한 올리기: 이어 올리기 → 끝내기 → 제출
+  await files({ op: 'chunk', upload_id: begun.upload_id, ...part });
+  const { file } = await files({ op: 'finish', upload_id: begun.upload_id });
+  await files({ op: 'submit', id: made.id, file_id: file.file_id, text: '결과를 냅니다' });
+  assert.equal(f.sql.prepare('SELECT gemini FROM ieum_job WHERE id=?').get(made.id).gemini, '결과를 냅니다');
+  // 다 만들어 놓고 아직 올리지 않은 맡은 결과물도 낼 수 있다.
+  const late = { id: other.id, name: '보고.md', kind: 'result', deliverable_id: d.id };
+  const opened = await files({ op: 'begin', size: data.length, ...late });
+  assert.match(opened.upload_id, /^[a-f0-9]{40}$/);
+  const written = await files({ op: 'write', text: '# 보고', ...late });
+  assert.ok(written.file.file_id);
+  // 새 일은 받지 않는다: 자료 나누기, 접수, 목록 보기
+  for (const args of [{ op: 'begin', id: made.id, name: '참고.md', size: 3, kind: 'source' }, { op: 'write', id: made.id, name: '참고.md', kind: 'source', text: '글' },
+    { op: 'begin', id: made.id, name: '참고.md', size: 3 }, { op: 'accept', id: other.id, deliverable_id: d.id }, { op: 'list', id: made.id }])
+    assert.match((await files(args)).stopped || '', /일시정지 중/, args.op);
+  // 맡지 않은 업무의 결과는 멈춘 동안에도 거절한다.
+  const alien = await f.api('/api/jobs', job({ roles: ['duet'] }));
+  assert.equal((await mcp(f, '/bridge', 'ieum_files', { op: 'begin', id: alien.id, name: 'a.md', size: 3, kind: 'result' }, bearer)).isError, true);
+});
+
+test('일시정지 · 피클 전용 브라우저에서 쓰던 최종 보고를 저장하고, 새 업무 등록과 조회는 받지 않는다', async (t) => {
+  const f = fixture(t);
+  pickleMakes(f.sql, owner);
+  const pickle = await f.browser('pickle');
+  const made = await f.api('/api/jobs', job({ roles: ['muse'] }));
+  await f.api('/api/result', { id: made.id, role: 'muse', text: '결과' });
+  await pause(f);
+  const rpc = (name, args) => f.request('/role-api/rpc', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, pickle);
+  for (const [name, args] of [['ieum_create', job({ dispatch: undefined, roles: ['muse'] })], ['ieum_next', {}], ['ieum_finalize_all', {}]])
+    assert.equal((await rpc(name, args)).status, 403, name);
+  // 도구 이름을 붙여도 실행이 아니면 멈춘다.
+  assert.equal((await f.request('/role-api/rpc', { jsonrpc: '2.0', id: 1, method: 'initialize', params: { name: 'ieum_finalize' } }, pickle)).status, 403);
+  const sent = await rpc('ieum_finalize', { id: made.id, text: '최종 보고' });
+  assert.equal(sent.status, 200);
+  assert.ok(!(await sent.json()).result.isError);
+  assert.equal(f.sql.prepare('SELECT final FROM ieum_job').get().final, '최종 보고');
+  assert.equal(f.sql.prepare('SELECT count(*) n FROM ieum_job').get().n, 1);
+});
+
 test('일시정지 · PC 도구·정기 조회에는 할 일 없음으로 답해 AI를 실행하지 않게 한다', async (t) => {
   const f = fixture(t);
   const { token } = await f.api('/api/rest', { action: 'issue', role: 'duet', revision: null });
@@ -83,7 +139,7 @@ test('일시정지 · PC 도구·정기 조회에는 할 일 없음으로 답해
   };
   assert.equal((await poll())[1].needs_attention, true);
   await pause(f);
-  f.sql.prepare('UPDATE ieum_rest_poll SET grace=NULL').run();
+  f.sql.prepare('UPDATE ieum_role_key SET grace=NULL').run();
   for (const kind of ['poll', 'check']) {
     const [status, body] = await poll(kind);
     assert.equal(status, 200);
@@ -91,7 +147,7 @@ test('일시정지 · PC 도구·정기 조회에는 할 일 없음으로 답해
     assert.match(body.note, /일시정지 중/);
   }
   // 멈춘 동안에도 키가 오래 안 쓴 것으로 만료되지 않는다.
-  assert.ok(f.sql.prepare('SELECT grace FROM ieum_rest_poll').get().grace >= now() - 5);
+  assert.ok(f.sql.prepare('SELECT grace FROM ieum_role_key').get().grace >= now() - 5);
   // 틀린 키는 멈춘 것도 알려 주지 않는다.
   assert.equal((await f.request('/api/v1/duet/poll', undefined, { Authorization: 'Bearer irp_' + '0'.repeat(40) })).status, 401);
   await resume(f);

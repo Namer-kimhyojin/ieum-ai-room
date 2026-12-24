@@ -58,7 +58,13 @@ test('챙길 업무 · 모인 결과의 취합 요청, 늦은 최종 보고, 확
   await f.api('/api/reportrequest', { id: collect.id, requested: true });
   assert.deepEqual(await care(f), []);
   age(f, collect.id, 3);
-  f.sql.prepare('UPDATE ieum_progress SET at=at-? WHERE item_id=?').run(3 * day, collect.id);
+  // 피클 앱 예약은 매일이다. 하루가 조금 넘은 것은 다음 예약을 기다리는 중일 수 있다(늦음은 26시간)
+  const sent = (hours) => f.sql.prepare("UPDATE ieum_progress SET at=? WHERE item_id=? AND stage='submitted'").run(now() - hours * 3600, collect.id);
+  sent(25);
+  assert.deepEqual(await care(f), []);
+  sent(27);
+  assert.equal((await care(f))[0].kind, 'report');
+  sent(72);
   const [slow] = await care(f);
   assert.deepEqual([slow.kind, slow.roles, slow.days], ['report', ['pickle'], 3]);
   await f.api('/api/final', { id: collect.id, text: '최종 보고' });
@@ -181,6 +187,143 @@ test('휴대폰 알림 · 멈춘 업무는 낮에 한 번만 알리고, 일시�
   assert.equal(sent.length, 1, '같은 업무는 한 번만');
 });
 
+// 알림 회사(가짜)와 시계. reply가 돌려주는 번호로 답하고, 0이면 연결이 끊긴다.
+async function pushRoom(t, roles = ['muse']) {
+  const f = fixture(t), real = Date.now, old = globalThis.fetch;
+  const s = { f, sent: [], reply: () => 201, ahead: 0 };
+  Date.now = () => real() + s.ahead * 1000;
+  globalThis.fetch = async (url, init) => {
+    s.sent.push({ url: String(url), init });
+    const status = await s.reply(String(url), init);
+    if (!status) throw new TypeError('fetch failed');
+    return new Response(null, { status });
+  };
+  t.after(() => { Date.now = real; globalThis.fetch = old; });
+  s.phone = (end) => 'https://fcm.googleapis.com/fcm/send/phone-' + end.padStart(12, '0');
+  s.on = (end, list = roles) => f.api('/api/push', { action: 'subscribe', endpoint: s.phone(end), roles: list });
+  s.ask = async (title, list = roles) => f.api('/api/dispatch', { id: (await f.api('/api/jobs', job({ title, roles: list }))).id, confirm: true });
+  // 다음 5분 점검
+  s.check = async (seconds = 300) => { s.ahead += seconds; await worker.scheduled({ cron: '*/5 * * * *' }, f.env, null); };
+  s.subs = async () => (await f.api('/api/push', { action: 'list' })).subs;
+  s.note = async () => (await f.api('/api/pushpeek', {})).title;
+  await s.on('a');
+  return s;
+}
+
+test('휴대폰 알림 · 알림 회사가 잠깐 흔들려도(429·5xx·끊김) 기기를 멈추지 않고, 거절이 이어질 때만 멈춘 것으로 알린다', async (t) => {
+  const s = await pushRoom(t);
+  for (const status of [503, 429, 500, 0, 502, 503]) {
+    s.reply = () => status;
+    await s.ask('요청 ' + status);
+    s.ahead += 3600;
+  }
+  let [sub] = await s.subs();
+  assert.deepEqual([sub.fails, sub.stopped], [0, false]);
+  s.reply = () => 201;
+  let before = s.sent.length;
+  await s.ask('살아난 뒤 요청');
+  assert.ok(s.sent.length > before);
+  // 알림 회사가 분명히 거절하면(예: 403) 지금처럼 다섯 번 뒤 멈춘다. 멈춘 것은 화면이 알 수 있다.
+  before = s.sent.length;
+  s.reply = () => 403;
+  for (let i = 0; i < 6; i++) await s.ask('거절 ' + i);
+  [sub] = await s.subs();
+  assert.deepEqual([sub.fails, sub.stopped, s.sent.length], [5, true, before + 5]);
+  // 시험 알림이 닿으면 다시 켜지고, 없어진 주소는 정리한다.
+  s.reply = () => 201;
+  assert.equal((await s.f.api('/api/push', { action: 'test', endpoint: s.phone('a') })).ok, true);
+  assert.equal((await s.subs())[0].stopped, false);
+  s.reply = () => 410;
+  await s.ask('지운 앱');
+  assert.deepEqual(await s.subs(), []);
+});
+
+test('휴대폰 알림 · 어느 기기에도 닿지 못한 요청은 다음 점검에서 다시 보내되 모두 세 번까지만 보낸다', async (t) => {
+  const s = await pushRoom(t);
+  s.reply = () => 503;
+  await s.ask('첫 요청');
+  assert.equal(s.sent.length, 1);
+  await s.check(10);
+  assert.equal(s.sent.length, 1, '바로 다시 두드리지 않는다');
+  s.reply = () => 201;
+  await s.check();
+  assert.equal(s.sent.length, 2);
+  assert.equal(await s.note(), '이음 · 새 요청 1건');
+  for (let i = 0; i < 5; i++) await s.check();
+  assert.equal(s.sent.length, 2, '닿았으면 다시 보내지 않는다');
+  // 계속 흔들리면 세 번에서 그친다.
+  s.reply = () => 0;
+  await s.ask('둘째 요청');
+  for (let i = 0; i < 8; i++) await s.check();
+  assert.equal(s.sent.length, 5);
+  // 놓친 요청은 새 요청과 함께 센다.
+  s.reply = () => 503;
+  await s.ask('셋째 요청');
+  s.reply = () => 201;
+  await s.ask('넷째 요청');
+  assert.equal(await s.note(), '이음 · 새 요청 2건');
+  assert.equal(s.f.sql.prepare("SELECT count(*) AS n FROM ieum_push_sent WHERE event_key LIKE '%>%'").get().n, 0, '다시 보낼 표시는 닿으면 지운다');
+});
+
+test('휴대폰 알림 · 알림 회사가 흔들리는 사이 요청이 잇달아 와도 먼저 온 요청을 잊지 않는다', async (t) => {
+  const s = await pushRoom(t, ['muse', 'grok']);
+  s.reply = () => 503;
+  await s.ask('그록 요청', ['grok']);
+  for (const title of ['둘째', '셋째', '넷째']) { s.ahead += 10; await s.ask(title, ['muse']); }
+  const { length } = s.sent;
+  s.reply = () => 201;
+  await s.check();
+  assert.equal(s.sent.length, length + 1);
+  assert.equal(await s.note(), '이음 · 새 요청 4건');
+});
+
+test('휴대폰 알림 · 한 기기라도 닿으면 다시 보내지 않고, 그 비서를 보는 기기에 모두 닿지 못한 요청만 다시 보낸다', async (t) => {
+  const s = await pushRoom(t);
+  await s.on('b');
+  await s.on('c', ['grok']);
+  const of = (end) => s.sent.filter((x) => x.url === s.phone(end)).length;
+  s.reply = (url) => (url === s.phone('a') ? 201 : 503);
+  await s.ask('뮤즈·그록 요청', ['muse', 'grok']);
+  assert.deepEqual([of('a'), of('b'), of('c')], [1, 1, 1]);
+  s.reply = () => 201;
+  await s.check();
+  assert.deepEqual([of('a'), of('b'), of('c')], [1, 1, 2], '그록만 보는 기기에만 다시 보낸다');
+  await s.check();
+  assert.equal(s.sent.length, 4);
+});
+
+test('휴대폰 알림 · 멈춘 업무 알림도 닿지 못하면 다음 점검에서 다시 보낸다', async (t) => {
+  const s = await pushRoom(t, ['pickle']);
+  const { id } = await s.f.api('/api/jobs', job({ title: '행사 안내' }));
+  age(s.f, id, 2);
+  // 한국 시간 오전 10시로 맞춘다.
+  s.ahead = Math.round((Math.floor((Date.now() + 9 * 3600e3) / 86400e3) * 86400e3 - 9 * 3600e3 + 86400e3 + 10 * 3600e3 - Date.now()) / 1000);
+  s.reply = () => 503;
+  await s.check();
+  assert.equal(s.sent.length, 1);
+  s.reply = () => 201;
+  await s.check();
+  await s.check();
+  assert.equal(s.sent.length, 2);
+  assert.equal(await s.note(), '이음 · 멈춘 업무 1건');
+});
+
+test('휴대폰 알림 · 알림 회사가 답하지 않으면 10초 안에 끊고 보내지 못했다고 답한다', async (t) => {
+  const s = await pushRoom(t), real = AbortSignal.timeout, waits = [];
+  AbortSignal.timeout = (ms) => { waits.push(ms); return real.call(AbortSignal, 5); };
+  t.after(() => { AbortSignal.timeout = real; });
+  // 진짜 fetch처럼, 부를 때 이미 끊긴 신호면 바로 끊는다. 기다리기만 하면 느린 컴퓨터에서 이 시험이 끝나지 않는다
+  s.reply = (url, { signal }) => new Promise((_, no) => {
+    const cut = () => no(signal.reason);
+    if (signal.aborted) cut();
+    else signal.addEventListener('abort', cut);
+  });
+  assert.equal((await s.f.api('/api/push', { action: 'test', endpoint: s.phone('a') })).ok, false);
+  assert.deepEqual(waits, [10000]);
+  assert.equal(s.sent[0].init.redirect, 'manual', '서명을 다른 주소로 넘기지 않는다');
+  assert.equal((await s.subs())[0].fails, 0);
+});
+
 // ── 화면(ui/care.js) ──
 function screen(care, { role = 'owner', replies = {} } = {}) {
   const calls = [], toasts = [];
@@ -202,7 +345,7 @@ const item = (id, kind, extra = {}) => ({ id, title: '업무 <' + id + '>', kind
 test('챙길 업무 화면 · 무엇이 며칠째 멈췄는지 쓰고, 세 건을 넘으면 접는다', () => {
   const s = screen([item(4, 'waiting', { asked: false }), item(7, 'waiting', { asked: true, days: 2 }), item(9, 'late', { days: 0 }), item(6, 'review', { roles: ['owner'], days: null })]);
   const html = s.careBand();
-  assert.match(html, /챙길 업무 <small>4건/);
+  assert.equal([...html.matchAll(/<li class="todo care-/g)].length, 4, '‘지금 할 일’이 세는 줄은 모두 네 건이다');
   assert.match(html, /#004<\/small> <b>업무 &lt;4><\/b>\s*<span>듀엣 결과 없음 · 5일째/);
   assert.match(html, /듀엣 단계가 늦어짐<\/span>/, '하루가 안 됐으면 날짜를 쓰지 않는다');
   assert.match(html, /aria-label="#4 자동으로 맡기기"/);

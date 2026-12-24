@@ -1,0 +1,180 @@
+// 공개 화면(첫 화면·로그인·비서 입장·체험판 띠·개인정보)에서 무엇이 먼저 보이고 무엇이 접히는지. 브라우저 대신 글자로 확인한다.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
+
+const { default: worker } = await import('../dist/server/index.js');
+const site = 'https://ieum.example.invalid';
+const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+// 접힌 것과 숨긴 복사 문구를 뺀, 바로 보이는 글
+const visible = (html) => text(html.replace(/<details[\s\S]*?<\/details>/g, ' ').replace(/<(\w+)[^>]* hidden[^>]*>[\s\S]*?<\/\1>/g, ' '));
+const size = (s) => s.replace(/\s/g, '').length;
+const links = (html) => [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
+const jargon = /REST|MCP|OAuth|API|폴링|트리거|웹훅|토큰|커넥터|엔드포인트|D1|Worker|전용 브라우저/;
+
+async function screen(route, { personal = false, fetch = async () => Response.json({ error: '로그인하세요.' }, { status: 401 }) } = {}) {
+  const js = (await (await worker.fetch(new Request(site + '/app.js'), {})).text())
+    .replace(/const PERSONAL_INSTALL = (?:true|false)/, 'const PERSONAL_INSTALL = ' + personal);
+  const nodes = new Map(), requests = [];
+  const node = (s) => {
+    if (!nodes.has(s)) nodes.set(s, { innerHTML: '', open: false, showModal() { this.open = true; }, close() { this.open = false; }, setAttribute() {}, removeAttribute() {}, addEventListener() {}, focus() {}, querySelector: node });
+    return nodes.get(s);
+  };
+  const ctx = {
+    document: { querySelector: node, querySelectorAll: () => [], addEventListener() {}, getElementById: () => null, body: { append() {} } },
+    location: new URL(route, site), URLSearchParams, setTimeout() {}, clearTimeout() {}, setInterval() {}, crypto,
+    window: { addEventListener() {}, scrollTo() {} }, history: { replaceState() {} }, navigator: {},
+    fetch: async (path, opts) => { requests.push(path); return fetch(path, opts); },
+  };
+  await runInNewContext(js, ctx);
+  await new Promise((r) => setTimeout(r, 5));
+  return { ctx, requests, html: (s = '#root') => node(s).innerHTML };
+}
+
+test('첫 화면 · 무엇을 하는 곳인지와 두 단추가 맨 앞에 있고, 어려운 말이 없다', async () => {
+  const { html, requests } = await screen('/');
+  const page = html(), main = page.slice(page.indexOf('<main'), page.indexOf('</main>'));
+  assert.equal([...page.matchAll(/<h1/g)].length, 1);
+  const first = text(main).slice(0, 170);
+  assert.match(first, /여러 AI에게[\s\S]*하나로[\s\S]*내 협업실 열기 예시로 체험하기/);
+  assert.deepEqual(links(main).slice(0, 2), ['/room', '/demo']);
+  assert.doesNotMatch(visible(main), jargon);
+  assert.ok(size(visible(main)) < 1300, '바로 보이는 글자 ' + size(visible(main)));
+  // 큰 단추(보라색)는 덩어리마다 하나
+  for (const part of main.split(/<section/).slice(1)) assert.ok([...part.matchAll(/class="cta/g)].length <= 1, text(part).slice(0, 60));
+  assert.doesNotMatch(main, / style=|<img|<script/);
+  const ids = [...page.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(requests, []);
+});
+
+test('첫 화면 · 이음 줄: 나 → 피클 → 듀엣·뮤즈·닷츠 → 피클, 끝에는 결과물과 최종 보고', async () => {
+  const main = (await screen('/')).html();
+  const story = main.slice(main.indexOf('class="home-story"'), main.indexOf('</figure>'));
+  const faces = [...story.matchAll(/class="avatar (\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(faces.slice(0, 6), ['owner', 'pickle', 'duet', 'muse', 'dots', 'pickle']);
+  assert.match(text(story), /토요일 강연 안내문 만들어 줘[\s\S]*피클 최종 보고 예시[\s\S]*오후 3시[\s\S]*오후 2시[\s\S]*정해 주세요/);
+});
+
+test('첫 화면 · 할 수 있는 일 네 가지와 여섯 비서, 자세한 안내로 가는 길', async () => {
+  const main = (await screen('/')).html();
+  const uses = main.slice(main.indexOf('id="uses"'), main.indexOf('id="team"'));
+  assert.equal([...uses.matchAll(/<h3/g)].length, 4);
+  for (const word of ['일 맡기기', '토론', '문서', '인스타그램', '쓰레드', '페이스북', '승인']) assert.ok(text(uses).includes(word), word);
+  const team = main.slice(main.indexOf('id="team"'), main.indexOf('id="install"'));
+  for (const [role, app] of [['pickle', 'Pickle'], ['duet', 'Claude'], ['muse', 'Meta AI'], ['dots', 'ChatGPT'], ['gemini', 'Gemini'], ['grok', 'Grok']]) {
+    assert.ok(team.includes('href="/guide/detail#' + role + '"'), role);
+    assert.ok(text(team).includes(app), app);
+  }
+  // 일을 시작하는 방법(REST 조회 등)은 접힌 곳에만 둔다
+  assert.match(text(team), /REST 조회 · 매일 예약/);
+  assert.doesNotMatch(visible(team), jargon);
+  const to = links(main);
+  for (const key of ['connect', 'workflow', 'debate', 'production', 'content', 'schedule', 'help', 'download', 'install']) assert.ok(to.includes('/guide/detail#' + key), key);
+  assert.ok(to.length < 34, '링크 수 ' + to.length);
+});
+
+test('첫 화면 · 내 협업실 만들기: Cloudflare와 ChatGPT Sites, 받을 파일과 그대로 보낼 문구', async () => {
+  const main = (await screen('/')).html();
+  const install = main.slice(main.indexOf('id="install"'), main.indexOf('id="ask"'));
+  assert.ok(install.includes('href="/ieum-install.zip" download') && install.includes('href="/skill.zip" download'));
+  assert.ok(install.includes('downloads/ieum-install.cmd'));
+  assert.match(install, /id="install-request"[^>]*>이음을 Cloudflare에 설치해 줘\.</);
+  assert.match(install, /data-target="install-request"[\s\S]*?설치 요청 문구 복사/);
+  assert.match(install, /id="install-request-sites"[^>]*>이음을 내 ChatGPT Sites에 설치해 줘</);
+  assert.match(install, /data-target="install-request-sites"/);
+  // 지어낸 약속이 없다: 무료 요금제와 카드, 다른 AI 연결 제한은 안내서와 같은 사실
+  assert.match(text(install), /무료 요금제[\s\S]*카드/);
+  assert.match(text(install), /다른 AI[\s\S]*막힐 수/);
+});
+
+test('첫 화면 · ChatGPT Sites 설치본은 설치 안내 대신 내 협업실로 이끈다', async () => {
+  const main = (await screen('/', { personal: true })).html();
+  const install = main.slice(main.indexOf('id="install"'), main.indexOf('id="ask"'));
+  assert.match(text(install), /내 협업실이 설치되어 있습니다/);
+  assert.ok(links(install).includes('/room') && links(install).includes('/guide/detail#connect') && install.includes('/skill.zip'));
+  // 이 설치본에는 ZIP이 없고, 지문 로그인도 Cloudflare도 쓰지 않는다
+  assert.ok(!main.includes('"/ieum-install.zip"') && !main.includes('install-request'));
+  assert.doesNotMatch(text(main), /Cloudflare|지문|패스키/);
+  assert.match(text(main), /ChatGPT 계정/);
+});
+
+test('공개 화면 · 위에는 세 가지만, 비서 입장은 아래 줄에', async () => {
+  for (const route of ['/', '/guide', '/guide/detail', '/privacy']) {
+    const page = (await screen(route)).html();
+    const top = page.slice(0, page.indexOf('</header>')), foot = page.slice(page.indexOf('<footer'));
+    assert.match(text(top), /사용 안내 체험하기 내 협업실$/, route);
+    assert.deepEqual(links(top), ['/', '/guide', '/demo', '/room'], route);
+    for (const to of ['/guide', '/guide/detail', '/privacy', '/agent']) assert.ok(links(foot).includes(to), route + ' → ' + to);
+  }
+  assert.match((await screen('/guide')).html(), /<header[\s\S]*href="\/guide" aria-current="page"[\s\S]*<\/header>/);
+});
+
+test('비서 입장 · 실수로 온 사람에게 돌아갈 곳을 먼저 보여 주고, 코드 칸은 접어 둔다', async () => {
+  const { html } = await screen('/agent');
+  const page = html();
+  assert.equal(links(page.slice(page.indexOf('<h1')))[0], '/room');
+  assert.doesNotMatch(visible(page), jargon);
+  // AI 비서가 읽을 한 줄은 접지 않는다
+  assert.match(visible(page), /AI 비서[\s\S]*연결 링크/);
+  assert.match(page, /<details[\s\S]*<form id="login">[\s\S]*type="password" name="code"[\s\S]*maxlength="256"[\s\S]*<\/details>/);
+  assert.match(page, /class="error" role="alert"/);
+});
+
+test('비서 입장 · 승인을 기다리는 동안 확인 번호와 할 일을 순서로 보여 준다', async () => {
+  const { ctx, html } = await screen('/agent');
+  ctx.waitForDecision({ role: 'dots', mark: '482913', until: 1766534400 });
+  const page = html();
+  assert.match(page, /class="match" dir="ltr">482913</);
+  assert.match(page, /class="thread"[\s\S]*aria-current="step"/);
+  assert.match(text(page), /닷츠[\s\S]*번호[\s\S]*승인/);
+  assert.match(page, /data-action="poll"/);
+  assert.doesNotMatch(text(page), jargon);
+});
+
+test('로그인 · 할 일은 단추 하나, 안 될 때는 접어 둔 안내', async () => {
+  const { html } = await screen('/room');
+  const page = html();
+  assert.equal([...page.matchAll(/class="cta/g)].length, 1);
+  assert.match(page, /class="cta" href="\/signin-with-chatgpt\?return_to=%2Froom" target="_top">로그인</);
+  assert.match(page, /<details class="fold">[\s\S]*새 기기 추가/);
+  assert.match(page, /class="error"/);
+  const mine = (await screen('/room', { personal: true })).html();
+  assert.match(text(mine), /ChatGPT 계정/);
+  assert.doesNotMatch(text(mine), /지문|패스키/);
+});
+
+test('본인 확인 창 · 큰 단추가 먼저, 휴대폰과 취소는 그다음', async () => {
+  const { ctx } = await screen('/');
+  const box = ctx.stepUpHtml('approve', false);
+  const order = [...box.matchAll(/data-step="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(order, ['go', 'phone', 'cancel']);
+  assert.match(box, /class="primary" data-step="go"/);
+  assert.match(text(box), /5분 동안 다시 묻지 않습니다/);
+});
+
+test('체험판 띠 · 예시라는 것과 역할 바꾸기만 짧게', async () => {
+  const page = (await screen('/demo')).html();
+  const band = page.slice(page.indexOf('<aside'), page.indexOf('</aside>'));
+  assert.match(band, /<select id="switch">/);
+  assert.match(band, /data-action="reset"/);
+  assert.match(text(band), /예시 화면[\s\S]*실제 AI/);
+  assert.ok(size(text(band).replace(/관리자[\s\S]*그록/, '')) < 60, text(band));
+});
+
+test('로그인 주소(/login) · 큰 단추 하나, 휴대폰 QR, 나머지는 접기. 줄 안 꾸밈·스크립트 없음', async () => {
+  const get = async (path) => (await worker.fetch(new Request(site + path), { IEUM_AUTH: 'passkey' })).text();
+  const page = await get('/login'), css = await get('/login.css');
+  assert.doesNotMatch(page, / style=|<style|<script(?! src="\/login\.js" defer>)|onclick=/);
+  assert.equal([...page.matchAll(/<h1/g)].length, 1);
+  const part = (id) => page.slice(page.indexOf('<section id="' + id + '"'), page.indexOf('</section>', page.indexOf('<section id="' + id + '"')));
+  for (const id of ['signin', 'setup']) {
+    const front = part(id).replace(/<details[\s\S]*?<\/details>/g, '');
+    assert.equal([...front.matchAll(/<button type="button" id=/g)].length, 1, id + ' 큰 단추');
+    assert.ok(part(id).includes('<details'), id + ' 접기');
+    assert.ok(size(text(front)) < 150, id + ' ' + size(text(front)));
+  }
+  // 새 화면 기준의 색과 글꼴
+  for (const token of ['#1b2332', '#5a6578', '#4a49c9', 'Malgun Gothic']) assert.ok(css.includes(token), token);
+  assert.match(css, /prefers-reduced-motion|:focus-visible/);
+});

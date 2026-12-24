@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
+import { createContext, runInContext } from 'node:vm';
 
 const source = readFileSync('ui/autonomy.js','utf8');
 const result = x=>JSON.parse(JSON.stringify(x));
@@ -43,7 +43,7 @@ function fixture(role='owner') {
     isOwner:()=>ctx.role==='owner',
     icon:()=>'',avatar:()=>'', time:String,
     $:node,h:v=>String(v).replaceAll('<','&lt;').replaceAll('>','&gt;'),
-    action:(label,op,sym,cls,extra)=>`<button data-action="${op}" ${extra}>${label}</button>`,
+    action:(label,op,sym,cls,extra)=>`<button class="${cls}" data-action="${op}" ${extra}>${label}</button>`,
     error:m=>diags.push(m),toast:m=>diags.push(m),
     dialog(title,html){modal.innerHTML=title+html;modal.open=true;},
     async api(path,body) {
@@ -63,7 +63,7 @@ function fixture(role='owner') {
     },
     async downloadAutonomy(...args){downloads.push(args);},
   };
-  const hub=runInNewContext(source+'\nautonomy',ctx);
+  const hub=runInContext(source+'\nautonomy',createContext(ctx));
   Object.assign(f,{hub,ctx,html:()=>node('#au-panel').outerHTML,
     click:(auto,extra={})=>hub.click({dataset:{auto,...extra}}),
     dialog:()=>[...nodes.entries()].filter(([k])=>k.startsWith('#au-view-')).at(-1)?.[1]?.innerHTML || modal.innerHTML,
@@ -96,21 +96,43 @@ test('소유자가 펼칠 때만 현황을 조회하고 서버 기록과 실제 
   assert.equal(f.calls.length,2);
 });
 
+test('듀엣 호출이 거절되면 까닭을 쉬운 말로 보이고, 해제하지 않고 토큰만 다시 넣을 수 있다',async()=>{
+  const f=fixture();
+  Object.assign(f.overview.claude,{connected:true,last_outcome:'http_401',pending:0,failed:1,accepted:3});
+  await f.click('toggle');
+  assert.match(f.html(),/토큰이나 주소가 거절됐습니다/);
+  assert.match(f.html(),/새 토큰을 넣으면 밀린 차례를 한 번 다시 부릅니다/);
+  assert.match(f.html(),/data-auto="connect"[^>]*>토큰 다시 넣기/);
+  assert.doesNotMatch(f.html(),/http_401/);
+  const card=f.hub.duetControls({ready:true,connected:true,last_outcome:'http_404'});
+  assert.match(card,/토큰이나 주소가 거절됐습니다/);
+  assert.match(card,/토큰 다시 넣기/);
+  await f.click('connect');
+  assert.match(f.dialog(),/API Token/);
+  const ok=fixture();
+  Object.assign(ok.overview.claude,{connected:true,last_outcome:'accepted'});
+  await ok.click('toggle');
+  assert.doesNotMatch(ok.html(),/토큰 다시 넣기/);
+});
+
 test('자동 보고는 직접 허용한 설정을 저장한 뒤에만 적용한다',async()=>{
   const f=fixture();
   await f.click('toggle');
   await f.click('settings');
-  assert.match(f.modal.innerHTML,/이음 자동 취합 보고 허용/);
+  assert.match(f.modal.innerHTML,/이음이 대신 보고[\s\S]{0,40}자동 취합 보고/);
+  // 스위치마다 '켜면 어떻게 되는지' 한 줄.
+  for(const k of ['enabled','compile','documents','escalate','auto_finalize'])
+    assert.match(f.modal.innerHTML,new RegExp('<small>켜면 [^<]+</small></span>\\s*<input type="checkbox" class="od-switch" role="switch" id="au-'+k+'"'),k);
   assert.match(f.modal.innerHTML,/<select id="au-job_maker"><option value="agent" selected>다른 비서 \(자동 추천\)/);
-  // 켜고 끄는 항목 → 담당 → 자동 보고 순서로 묶고, 긴 설명은 접어 둔다. 저장 단추는 아래에 붙어 있다.
-  assert.match(f.modal.innerHTML,/class="au-view od"[\s\S]*<h3>자율 협업 정책<\/h3>[\s\S]*<h3>결과물 담당<\/h3>[\s\S]*<h3>자동 취합 보고<\/h3>[\s\S]*class="au-actions au-foot od-foot"/);
-  assert.match(f.modal.innerHTML,/<details class="od-more">/);
+  // 자주 바꾸는 것부터: 켜고 끄는 항목 → 담당 → 늦을 때 보고 순서로 묶고, 긴 설명은 접어 둔다. 저장 단추는 아래에 붙어 있다.
+  assert.match(f.modal.innerHTML,/class="au-view od"[\s\S]*<h3>비서가 스스로 일하기<\/h3>[\s\S]*<h3>결과물 담당<\/h3>[\s\S]*<h3>보고가 늦을 때<\/h3>[\s\S]*class="au-actions au-foot od-foot"/);
+  assert.match(f.modal.innerHTML,/<details class="fold od-more">/);
   assert.match(f.modal.innerHTML,/<select id="au-debate_maker"><option value="pickle" selected>피클이 직접/);
   assert.doesNotMatch(f.modal.innerHTML,/id="au-auto_finalize" checked/);
   for(const k of ['enabled','documents','escalate','auto_finalize']) f.node('#au-'+k).checked=true;
   f.node('#au-delay').value='30';
   await f.click('save');
-  assert.match(f.diags.at(-1),/결과 취합/);
+  assert.match(f.diags.at(-1),/결과 모으기/);
   f.node('#au-compile').checked=true;
   f.node('#au-delay').value='5';
   await f.click('save');
@@ -143,7 +165,7 @@ test('명시적으로 점검을 시작한 경우만 한 번 실행하고 일부 
   f.release();
   await pending;
   assert.match(f.html(),/일부 처리 실패/);
-  assert.match(f.html(),/보고 대기 3 · 취합 2 · 자동 보고 1 · 실패 1/);
+  assert.match(f.html(),/보고 기다림 3 · 모은 결과 2 · 대신 올린 보고 1 · 실패 1/);
   assert.deepEqual(f.calls.map(x=>x.action),['overview','run','overview']);
 });
 
@@ -186,6 +208,7 @@ test('듀엣 호출은 연결 동의와 공식 호스트를 확인하고 민감�
   assert.deepEqual(f.calls.slice(-2).map(c => c.action), ['claude', 'overview']);
   f.modal.close();
   await f.click('disconnect');
+  assert.match(f.modal.innerHTML,/class="sec-danger"[^>]*data-auto="disable"|data-auto="disable"[^>]*class="sec-danger"/,'끊는 단추는 빨강');
   assert.equal(f.calls.at(-1).action,'overview');
   await f.click('disable');
   assert.deepEqual(f.calls.at(-2),{action:'claude',op:'disconnect',confirm:true});
@@ -239,7 +262,73 @@ test('비서·체험판에는 제어가 없고 이전 화면의 응답은 새 �
   assert.doesNotMatch(f.hub.panel(),/검토|접수 0/);
 });
 
-test('협업 운영 활동·보고서는 담당별 기록·서버 실행 기록을 접어 두고 보고서는 업무 행 버튼·보고 등록 필터로 찾는다',async()=>{
+test('서버 실행 기록 머리글 · 직접 점검만 있어도 ‘아직 없음’이라고 하지 않는다',async()=>{
+  const f=fixture();
+  f.ctx.mode='operations';
+  await f.hub.enter();
+  assert.match(f.html(),/이음이 살핀 때 · 마지막 3</);
+  assert.match(f.html(),/서버 점검 · 직접 점검/);
+  // 내가 ‘지금 점검’을 누른 기록도 섞이므로 ‘스스로’ 살폈다고 하지 않는다
+  assert.doesNotMatch(f.html(),/이음[^<]*스스로 살핀/);
+  f.overview.cycles=[];
+  await f.hub.enter();
+  assert.match(f.html(),/이음이 살핀 때 · 아직 없음</);
+  assert.match(f.html(),/아직 서버 실행 기록이 없습니다/);
+});
+
+// 단추 흉내. 화면을 새로 그리면 같은 모양의 다른 단추로 바뀐다
+const button=(dataset,more={})=>({id:'',tagName:'BUTTON',dataset,isConnected:true,hits:0,parentElement:{dataset:{}},
+  getAttribute:()=>null,closest:()=>null,focus(){this.hits++;},...more});
+test('운영 설정 창을 닫으면 · 창을 연 단추로 돌아가고, 그 단추가 새로 그려졌으면 같은 단추를 찾는다',async()=>{
+  const f=fixture();
+  f.ctx.mode='operations';
+  runInContext(readFileSync('ui/easy.js','utf8'),f.ctx);
+  const closers=[], other=button({action:'opsrefresh'}), head=button({action:'opssettings'}), chip=button({action:'opssettings',part:'mode'});
+  f.modal.addEventListener=(type,fn)=>closers.push(fn);
+  let shown=[other,head,chip];
+  const body={contains:x=>shown.includes(x),querySelectorAll:()=>shown};
+  f.ctx.document.body=body;
+  const close=()=>{f.modal.close();f.ctx.document.activeElement=body;closers.splice(0).forEach(fn=>fn());};
+  f.ctx.document.activeElement=head;
+  await f.hub.openSettings();
+  close();
+  assert.equal(head.hits,1);
+  // 창을 여는 사이 새로 그려진 단추
+  f.ctx.document.activeElement=chip;
+  const opening=f.hub.openSettings('mode');
+  const again=button({action:'opssettings',part:'mode'});
+  shown=[other,button({action:'opssettings'}),again];
+  chip.isConnected=false;
+  await opening;
+  close();
+  assert.deepEqual([chip.hits,again.hits,shown[1].hits,other.hits],[0,1,0,0]);
+  // 다른 창(지금 점검)도 같다. 이미 다른 곳으로 옮겨 간 초점은 건드리지 않는다
+  const run=button({action:'autonomy',auto:'run'}); shown.push(run);
+  await f.hub.click(run);
+  assert.match(f.modal.innerHTML,/지금 점검할까요/);
+  close();
+  assert.equal(run.hits,1);
+  await f.hub.click(run);
+  f.modal.close(); f.ctx.document.activeElement=other; closers.splice(0).forEach(fn=>fn());
+  assert.equal(run.hits,1);
+});
+
+test('서버 실행 기록을 저절로 새로 그려도 키보드로 보던 자리에 그대로 있다',async()=>{
+  const f=fixture();
+  f.ctx.mode='operations';
+  runInContext(readFileSync('ui/easy.js','utf8'),f.ctx);
+  await f.hub.enter();
+  const panel=f.node('#au-panel'), make=()=>({...button({}),tagName:'SUMMARY',parentElement:{dataset:{panel:'au-server-log'}}});
+  const before=make(); let now=before;
+  Object.assign(panel,{contains:x=>x===now,querySelectorAll:()=>[now]});
+  Object.defineProperty(panel,'outerHTML',{configurable:true,get:()=>'',set(){now=make();}});
+  f.ctx.document.activeElement=before;
+  f.hub.redraw();
+  assert.notEqual(now,before);
+  assert.equal(now.hits,1);
+});
+
+test('협업 운영 활동 기록은 담당별 기록·서버 실행 기록을 접어 두고 보고서는 업무 행 버튼·보고 등록 필터로 찾는다',async()=>{
   const f=fixture();
   f.ctx.mode='operations';
   f.ctx.location.hash='#operations-activity';
@@ -252,19 +341,25 @@ test('협업 운영 활동·보고서는 담당별 기록·서버 실행 기록�
   await f.hub.enter();
   assert.deepEqual(f.calls,[{action:'overview'}]);
   const html=f.html();
-  assert.match(html,/<details class="ac-card ac-padding au-fold" data-panel="au-metrics" id="au-metrics" >[\s\S]*담당별 기록/);
+  assert.match(html,/<details class="fold au-fold" data-panel="au-metrics" id="au-metrics" >[\s\S]*담당별 기록/);
   assert.match(html,/data-panel="au-server-log"[\s\S]*서버 실행 기록/);
   assert.doesNotMatch(html,/업무·토론별 보고서|data-auto="filter"|data-auto="settings"|data-auto="run"|자동 점검 사용/);
+  // 접힌 머리글의 마지막 시각은 펼친 목록의 맨 위 기록과 같다.
+  assert.match(html,/이음이 살핀 때 · 마지막 5</);
   // 서버 점검(cycle)과 서버 자동 실행(autorun_log)을 시간순 한 목록으로.
   assert.match(html,/듀엣 자동 실행<\/b>\s*<span class="au-warn">오류 · HTTP 401 &lt;x&gt;[\s\S]*서버 점검 · 서버 예약[\s\S]*실패 1[\s\S]*서버 점검 · 직접 점검/);
   assert.deepEqual(result(f.hub.reportOf('job',9)),{reported:true,compiled:true});
   assert.equal(f.hub.reportOf('debate',9),null);
   assert.match(f.hub.item('job',9),/진행·보고서/);
   assert.deepEqual(result(f.hub.policy()),f.overview.policy);
-  // 운영 설정 대화상자: 위 운영 모드, 아래 자율 협업 정책(주 스위치는 듀엣 스위치와 별개).
+  // 운영 설정 대화상자: 자율 협업(주 스위치는 듀엣 스위치와 별개)이 먼저, 화면 새로 고치는 빠르기(운영 모드)는 맨 아래에 접어 둔다.
   await f.hub.openSettings();
-  assert.match(f.modal.innerHTML,/^운영 설정[\s\S]*MODE[\s\S]*자율 협업 정책[\s\S]*자율 협업 사용[\s\S]*듀엣 5분 점검 = 자율 협업 \+ 서버 자동 실행 둘 다 켬/);
+  assert.match(f.modal.innerHTML,/^운영 설정[\s\S]*자율 협업 사용[\s\S]*자율 협업[^<]*서버 자동 실행[^<]*둘 다 켜[\s\S]*결과물 담당[\s\S]*보고가 늦을 때[\s\S]*<details class="fold od-mode" ?>[\s\S]*MODE/);
   assert.deepEqual(f.calls.map(c=>c.action),['overview','overview']);
+  f.modal.close();
+  // 활동 기록의 '일반 모드 · 20초마다' 글을 눌러 열면 그 부분을 펼쳐 준다.
+  await f.hub.openSettings('mode');
+  assert.match(f.modal.innerHTML,/<details class="fold od-mode" open>/);
   f.modal.close();
   // '지금 점검' 1개: 펼치기 없이 실행하고 최근 요청(누락·전달 점검 결과)도 다시 읽는다.
   await f.click('run');

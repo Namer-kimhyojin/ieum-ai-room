@@ -23,8 +23,7 @@ const discussion = (() => {
     return `<div class="dt-decision">
       <b>${h(c.title)}</b>
       <p>${h(c.goal)}</p>
-      ${setup ? '<ol>'+labels+'</ol>' : '<small>'+h(c.signal)+'</small>'}
-      ${setup ? '' : '<p class="dt-advice">'+h(c.caution)+'</p>'}
+      ${setup ? '<ol>'+labels+'</ol>' : '<p>'+h(c.signal)+'</p><p>'+h(c.caution)+'</p>'}
     </div>`;
   }
   const hints = {
@@ -62,23 +61,65 @@ const discussion = (() => {
   const canWrite = (d) => active(d) && (isOwner() || (eligible(d, role) && d.status === 'open'));
   const canAskDuetVote = (d) => isOwner() && active(d) && d.participants.includes('duet') &&
     d.options.length >= 2 && !d.votes.duet;
-  const status = (d) => `<span class="dt-status dt-${h(d.status)}">${h(statuses[d.status])}</span>`;
-  const hint = '각 AI가 앱을 실행하거나 예약을 통해 이음에 접속하면 현재 차례에 참여합니다.';
-  const caption = (d) => `${h(debateRules.modes[d.mode])} · ${h(d.round)}/${h(d.rounds)}라운드${d.parallel ? ' · 동시 발언' : ''}`;
+  // 화면에 쓰는 말. 회의록 파일과 비서에게 보내는 문구는 statuses·turn·label을 그대로 쓴다.
+  const states = { open: ['진행 중', 'is-now'], report: ['정리 중', 'is-now'], paused: ['잠시 멈춤', 'is-wait'], final: ['끝남', 'is-ok'], stopped: ['중단함', ''] };
+  const status = (d) => `<span class="state ${states[d.status][1]}">${states[d.status][0]}</span>`;
+  const hint = '비서는 자기 앱이 켜지거나 예약한 시간이 되면 이음에 들어와 차례에 맞게 의견을 냅니다.';
+  // 받침에 맞춘 조사 · 예) josa('듀엣', '이가') → 듀엣이, josa('뮤즈', '이가') → 뮤즈가
+  const josa = (word, pair) => word + pair[(word.charCodeAt(word.length - 1) - 0xac00) % 28 ? 0 : 1];
+  const crew = (d) => d.participants.filter((k) => k !== 'pickle');
+  const lap = (d) => `<span class="tk-lap"><span class="tk-laps" aria-hidden="true">${Array.from({ length: d.rounds }, (_, i) =>
+    `<i class="${i + 1 < d.round || ['report', 'final'].includes(d.status) ? 'done' : i + 1 === d.round ? 'now' : ''}"></i>`).join('')}</span>${
+    d.status === 'final' ? h(d.rounds) + '바퀴 마침' : h(d.rounds) + '바퀴 중 ' + h(d.round) + '바퀴째'}</span>`;
   const chairTurn = (d) => d.status === 'open' && d.chair_pending && d.turn === 'pickle' && !d.focus;
   const chairLabel = (d) =>
-    d.spoken == null ? '라운드 진행' : !d.spoken ? '토론 시작' : d.round === d.rounds ? '마지막 라운드 정리' : d.round + '라운드 정리';
-  const chairHint = (d) => {
-    if (!d.spoken) return d.parallel ? '피클이 자료와 핵심 쟁점을 소개하면 참여자가 순서에 상관없이 발언합니다.' : '피클이 자료와 핵심 쟁점을 소개한 뒤 첫 참여자가 발언합니다.';
-    if (d.round === d.rounds) return '피클이 마지막 쟁점과 이견을 정리한 뒤 별도 차례에 최종 보고를 작성합니다.';
-    return '피클이 의견 차이와 다음 질문을 정리한 뒤 ' + (d.round + 1) + '라운드를 시작합니다.';
-  };
+    d.spoken == null ? '토론 진행' : !d.spoken ? '토론 시작' : d.round === d.rounds ? '마지막 바퀴 정리' : d.round + '바퀴 정리';
   const turn = (d) =>
     d.focus
       ? who(d.focus) + ' 답변 차례'
       : d.status === 'report'
         ? '피클 최종 보고 차례'
         : chairTurn(d) ? '피클 진행 · ' + chairLabel(d) : floor(d).map(who).join(' · ') + ' 발언 차례';
+  // 지금 할 일 한 가지. 예) 지금은 듀엣 차례 / 의견을 냅니다
+  const nowTitle = (d) =>
+    ({ paused: '토론을 잠시 멈췄습니다', stopped: '중단한 토론입니다', final: '토론이 끝났습니다' })[d.status] ||
+    '지금은 ' + (eligible(d, role) ? '내' : floor(d).length > 2 ? who(floor(d)[0]) + ' 외 ' + (floor(d).length - 1) + '명' : floor(d).map(who).join(' · ')) + ' 차례';
+  const nowTask = (d) =>
+    d.focus ? '질문에 답합니다'
+      : d.status === 'report' ? '최종 보고를 씁니다'
+        : !chairTurn(d) ? (simultaneous(d) && floor(d).length > 1 ? '한꺼번에 의견을 냅니다' : '의견을 냅니다')
+          : d.spoken == null ? '의견을 정리하고 다음 바퀴로 넘깁니다'
+            : !d.spoken ? '주제와 자료를 소개하고 첫 질문을 던집니다'
+              : d.round === d.rounds ? '마지막 바퀴를 정리합니다. 그다음 최종 보고를 씁니다'
+                : d.round + '바퀴 의견을 정리하고 ' + (d.round + 1) + '바퀴를 시작합니다';
+  // 이음 줄: 이번 바퀴에 누가 말했고 지금 누구 차례인지. 목록에는 발언 내용이 없어 발언 수와 남은 차례로 셈한다.
+  function line(d) {
+    const people = crew(d), n = people.length, live = active(d), ended = d.status === 'final';
+    const at = d.spoken == null ? people.indexOf(d.turn) : d.spoken - (d.round - 1) * n;
+    const spoke = (k, i) =>
+      ended || d.status === 'report' || at >= n ? true
+        : d.messages ? d.messages.some((m) => m.round === d.round && m.role === k && ['speech', 'question'].includes(m.kind))
+          : d.parallel ? simultaneous(d) && !d.pending.includes(k) : i < at;
+    const item = (k, now, done, rest = '') => ({ role: k, title: who(k), state: now ? 'now' : done ? 'done' : '',
+      note: now ? (d.focus ? '질문에 답하기' : '지금 차례') : ended && d.messages && k !== 'pickle'
+        ? '의견 ' + d.messages.filter((m) => m.role === k && ['speech', 'question', 'answer'].includes(m.kind) && !m.pass).length + '개' : done && k !== 'pickle' ? '의견 냄' : rest });
+    const chair = live && floor(d).includes('pickle'), opening = chairTurn(d) && !d.spoken;
+    return `<div class="tk-line">${threadLine([
+      ...(opening ? [item('pickle', true)] : []),
+      ...people.map((k, i) => { const now = live && floor(d).includes(k); return item(k, now, spoke(k, i)); }),
+      item('pickle', chair && !opening, ended, ended ? '최종 보고' : '모아서 정리'),
+    ], '말하는 차례')}</div>`;
+  }
+  // 토론이 처음인 사람에게 보여 주는 순서 그림
+  const parts = { duet: '의견과 근거를 냅니다', muse: '다른 방법을 더합니다', dots: '맞는 말인지 확인합니다', gemini: '새 자료를 찾습니다', grok: '요즘 반응을 살핍니다' };
+  const flow = () => threadLine([
+    { role: 'owner', title: isOwner() ? '나' : who('owner'), note: '주제를 적습니다' },
+    ...workers.filter((k) => !(state?.role_off || []).includes(k)).slice(0, 3).map((k) => ({ role: k, title: who(k), note: parts[k] })),
+    { role: 'pickle', title: who('pickle'), note: '하나로 정리해 보고합니다' },
+  ], '토론이 이어지는 순서');
+  // 접는 칸. 자동 갱신은 이 칸을 펼쳐 두어도 계속되고, 펼친 상태를 이어 간다(draw의 opened).
+  const fold = (id, title, note, body) => `<details class="fold" id="dt-fold-${id}"><summary><span>${title}</span>${note ? `<small>${note}</small>` : ''}</summary><div class="tk-fold">${body}</div></details>`;
+  const reload = () => op('', 'refresh', 'refresh', 'icon', 'aria-label="새로고침" title="새로고침"');
   const field = (
     id,
     label,
@@ -86,59 +127,43 @@ const discussion = (() => {
     placeholder = '',
     value = '',
     rows = 0,
-  ) => `<label class="dt-field">${h(label)}
+    tip = '',
+  ) => `<label class="dt-field">${h(label)}${tip ? `<small>${h(tip)}</small>` : ''}
       ${
         rows
           ? `<textarea id="dt-${id}" data-draft="${id}" rows="${rows}" maxlength="${max}" placeholder="${h(placeholder)}">${h(value)}</textarea>`
           : `<input type="text" id="dt-${id}" data-draft="${id}" maxlength="${max}" placeholder="${h(placeholder)}" value="${h(value)}">`
       }
       </label>`;
-  const back = () => op('토론 목록', 'list', 'send', 'flat dt-back');
+  const back = () => `<div class="tk-back">${op('토론 목록', 'list', 'send', 'flat dt-back')}</div>`;
+  const example = '우리 동네 강연, 언제 열면 좋을까요?';
   function listPage() {
-    const intro = `<div class="dt-row dt-top"><div><h1>토론방</h1><p>여러 AI와 쟁점을 검토하고 피클의 최종 보고를 받아 보세요.</p></div>
-       ${canPost() ? op('새 토론', 'new', 'plus', 'primary') : ''}</div>`;
+    const head = pageHead('AI 토론방', '여러 비서가 번갈아 의견을 내고, 피클이 하나로 정리합니다', canPost() ? op('새 토론', 'new', 'plus', 'primary') : '');
     if (!listing)
-      return (
-        intro +
-        '<div class="dt-card dt-row" role="status">토론 목록을 불러오는 중입니다.' +
-        op('다시 불러오기', 'refresh', 'refresh') +
-        '</div>'
-      );
+      return head + `<div class="band" role="status">토론 목록을 불러오는 중입니다 ${op('다시 불러오기', 'refresh', 'refresh')}</div>`;
+    const how = `<h2>토론은 이렇게 이어집니다</h2>${flow()}<p>${hint}</p>`;
     if (!listing.rooms.length)
-      return (
-        intro +
-        `<section class="dt-card dt-empty">
-      <div class="dt-circle" aria-hidden="true">${labels.map(face).join('')}</div>
-      <h2>${canPost() ? '어떤 주제로 토론할까요?' : '참여할 토론이 아직 없습니다.'}</h2>
-      <p>${canPost() ? '주제와 참여자를 정하면 발언, 질문, 투표가 한곳에 기록됩니다.' : '관리자나 피클이 참여자로 지정하면 여기에 토론이 표시됩니다.'}<br>${hint}</p>
-      ${canPost() ? op('예시로 작성', 'sample', 'paper') : op('새로고침', 'refresh', 'refresh')}</section>`
-      );
-    return (
-      intro +
-      `<div class="dt-card dt-rooms">
-      <div class="dt-row dt-sub"><span>${hint}</span>${op('새로고침', 'refresh', 'refresh', 'flat')}</div>
-      ${listing.rooms
-        .map((d) =>
-          op(
-            `<span class="dt-main"><span class="dt-line">${status(d)}<small>토론 #${h(d.id)} · ${caption(d)}${d.moderated ? ' · 피클 진행' : ''}</small></span>
-      <strong>${h(d.title)}</strong>
-      <span class="dt-line"><span class="dt-faces" aria-hidden="true">${d.participants.map(face).join('')}</span>
-      <span class="dt-people">${d.participants.map(who).join(' · ')}</span></span></span>
-      <span class="dt-meta">${active(d) ? `<b>${eligible(d, role) ? '내 차례 · ' : ''}${turn(d)}</b>` : ''}<time>${time(d.updated)}</time></span>${icon('send')}`,
-            'open',
-            '',
-            'dt-room',
-            `data-id="${h(d.id)}"`,
-          ),
-        )
-        .join('')}
-      ${listing.next ? `<div class="dt-more">${op('이전 토론 더 보기', 'more', 'plus')}</div>` : ''}
-    </div>`
-    );
+      return head + `<section class="pane tk-how">
+      ${canPost() ? '' : '<h2>참여할 토론이 아직 없습니다</h2><p>관리자나 피클이 나를 참여자로 고르면 여기에 나옵니다.</p>'}
+      ${how}
+      ${canPost() ? `<div class="band"><p><small>예</small>${example}</p>${op('이 예시로 써 보기', 'sample', 'note')}</div>` : `<div>${op('새로고침', 'refresh', 'refresh')}</div>`}</section>`;
+    const open = (d, name = d.title) => op(h(name), 'open', '', 'dt-room', `data-id="${h(d.id)}"`);
+    const live = listing.rooms.filter((d) => active(d) || d.status === 'paused');
+    const past = listing.rooms.filter((d) => !live.includes(d));
+    const group = (title, rooms, body, first) => rooms.length ? `<section class="tk-group"><div class="tk-head"><h2>${title} <small>${rooms.length}개</small></h2>${first ? reload() : ''}</div>${body}</section>` : '';
+    return head + group('지금 하는 토론', live, `<ul class="tk-cards">${live.map((d) => `<li class="pane tk-card">
+        <div class="tk-info"><div class="tk-top">${status(d)}${lap(d)}</div>
+        <h3>${open(d)}</h3>
+        <p>${active(d) ? '<b>' + nowTitle(d) + '</b> ' + nowTask(d) : '멈춘 차례부터 다시 이어 갈 수 있습니다'}</p></div>
+        ${line(d)}</li>`).join('')}</ul>`, true) +
+      group('끝난 토론', past, `<ul class="rows tk-past">${past.map((d) => `<li>
+        ${status(d)}<h3>${open(d)}</h3><span class="tk-go">${d.status === 'final' ? '피클의 보고 보기' : '기록 보기'}</span><time>${time(d.updated)}</time></li>`).join('')}</ul>`, !live.length) +
+      (listing.next ? `<div class="tk-more">${op('이전 토론 더 보기', 'more', 'plus')}</div>` : '') +
+      (listing.rooms.length < 4 ? `<section class="tk-how is-quiet">${how}</section>` : '');
   }
   function initial(sample) {
     return {
-      title: sample ? '우리 동네 강연, 언제 열면 좋을까요?' : '',
+      title: sample ? example : '',
       goal: sample
         ? '직장인과 학생의 참여를 늘리려고 합니다. 평일 저녁과 토요일 오후의 접근성, 준비 부담, 예상 위험을 비교하고 한 가지를 추천해 주세요.'
         : '',
@@ -153,90 +178,93 @@ const discussion = (() => {
       ...Object.fromEntries(labels.map((k) => ['include-' + k, !(state?.role_off || []).includes(k)])),
     };
   }
+  const chips = (name, key, items, f) => `<div class="dt-group">${items.map(([value, title]) =>
+    `<label class="${value === 'auto' ? 'dt-auto-pick' : ''}"><input type="radio" name="${name}" value="${h(value)}" data-draft="${key}" ${String(f[key]) === value ? 'checked' : ''}><span>${h(title)}</span></label>`).join('')}</div>`;
+  const auto = ['auto', '피클이 정함'];
+  // 접힌 칸 옆에 지금 고른 값을 적는다. 예) 찬반 토론 · 2바퀴
+  const howNote = (f) => [debateRules.modes[f.mode], { turn: '차례대로', together: '한꺼번에' }[f.speak], f.rounds !== 'auto' && f.rounds + '바퀴']
+    .filter(Boolean).join(' · ') || (f.moderated ? '피클이 정함' : '기본값으로 시작');
+  const roleNote = (f) => {
+    const n = labels.filter((k) => f['role-' + k]?.trim()).length;
+    return n ? n + '명 직접 정함' : f.moderated ? '피클이 정함' : '기본 역할';
+  };
   function setup() {
-    const f = createDraft;
-    return `<div class="dt-top">${back()}<h1>새 토론</h1></div>
-    <div class="dt-grid"><section class="dt-card dt-stack">
-      <h2>무엇을 결정할까요?</h2>
-      ${field('title', '주제', 100, '한 문장으로 주제를 적어 주세요.', f.title)}
-      ${field('goal', '논의할 내용', 4000, '배경, 비교할 기준, 필요한 결론을 알려 주세요.', f.goal, 5)}
-      ${field('directive', '요청 사항 (선택 · 가장 우선)', 2000, '예) 닷츠는 예산 수치만 검증하고, 결론은 3줄로 정리해 주세요.', f.directive || '', 3)}
-      <div class="dt-auto">
-        <b>참여자·역할·진행 방식은 기본으로 피클이 정합니다.</b>
-        <p>요청 사항과 비서별 특성(듀엣 계획·절차, 뮤즈 표현·대안, 닷츠 사실·근거 검증)에 맞춰 정합니다. 아래에서 직접 고른 항목은 피클이 바꾸지 않고 그대로 따릅니다.</p>
-        <p class="dt-auto-off" id="dt-auto-off" ${f.moderated ? 'hidden' : ''}>피클 진행이 꺼져 있어 피클이 정할 수 없습니다. ‘피클이 정함’ 항목은 기본값(자유 토론 · 차례대로 · 3회 · 기본 역할)으로 시작합니다.</p>
-      </div>
-      <fieldset><legend>토론 방식</legend>
-      <div class="dt-group">${[['auto', '피클이 정함'], ...Object.entries(debateRules.modes)]
-        .map(
-          ([key, title]) =>
-            `<label class="${key === 'auto' ? 'dt-auto-pick' : ''}"><input type="radio" name="dt-mode" value="${h(key)}" data-draft="mode" ${f.mode === key ? 'checked' : ''}><span>${h(title)}</span></label>`,
-        )
-        .join('')}</div>
-      <p class="dt-tip" id="dt-mode-hint">${hints[f.mode]}</p>
-      <div id="dt-decision-preview" aria-live="polite">${f.mode === 'auto' ? '' : decisionPanel(f,true)}</div></fieldset>
-      <fieldset><legend>발언 방식</legend>
-        <div class="dt-group">${[['auto', '피클이 정함'], ['turn', '차례대로'], ['together', '같은 라운드 동시 발언']]
-          .map(([v, t]) => `<label class="${v === 'auto' ? 'dt-auto-pick' : ''}"><input type="radio" name="dt-speak" value="${v}" data-draft="speak" ${f.speak === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
-        <p class="dt-tip">차례대로는 참여자 목록 순서로 한 명씩 발언합니다. 동시 발언은 순서를 기다리지 않고 각자 한 번씩 발언한 뒤 다음 단계로 넘어갑니다. 지정 질문에는 지목된 비서가 먼저 답합니다.</p></fieldset>
-      <fieldset><legend>라운드</legend>
-        <div class="dt-group">${[['auto', '피클이 정함'], ...[1, 2, 3, 4, 5].map((n) => [String(n), n + '회'])].map(([v, t]) => `<label class="${v === 'auto' ? 'dt-auto-pick' : ''}"><input type="radio" name="dt-rounds" value="${v}" data-draft="rounds" ${String(f.rounds) === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
-        <p class="dt-tip" id="dt-round-hint">${roundHint(f)}</p></fieldset>
-      <div class="dt-info">
-        <label class="dt-consent"><input type="checkbox" id="dt-moderated" data-draft="moderated" ${f.moderated ? 'checked' : ''}><b>피클이 토론 진행</b></label>
-        <p class="dt-tip">피클이 쟁점을 소개하고 각 라운드가 끝날 때 의견을 정리합니다. 해제하면 참여자가 먼저 발언하고 피클은 마지막에 보고하며, 피클이 정하는 항목은 기본값으로 시작합니다.</p>
-      </div>
-      <details class="dt-extra" id="dt-agenda" ${f.options || f.mode === 'jury' ? 'open' : ''}><summary>투표 안건 <small>선택 사항</small></summary>
-        ${field('options', '선택지를 한 줄에 하나씩 입력하세요.', 605, '평일 저녁\n토요일 오후', f.options, 3)}
-        <p class="dt-tip">2~6개 · 각 100자 이내. 참여자는 한 가지를 고르고 1~5점과 이유를 남길 수 있습니다.</p>
-      </details>
-    </section>
-    <div class="dt-stack"><section class="dt-card dt-stack">
-      <h2>참여자</h2>
-      <p class="dt-tip">참여 후보를 고르세요. 피클은 항상 참여합니다.</p>
-      <div>${labels
-        .map((k) => {
-          const a = state?.agents?.find((x) => x.role === k);
-          return `<label class="dt-person">${face(k)}<b>${who(k)}</b>
-        <small ${k === 'pickle' ? 'id="dt-chair-role"' : ''}>${k === 'pickle' ? (f.moderated ? '진행·보고' : '최종 보고') : (state?.role_off || []).includes(k) ? '꺼짐 · 협업 운영에서 켜기' : a && !hasPath(a) ? '연결 확인 필요' : '토론'}</small>
-        <input type="checkbox" id="dt-include-${k}" data-draft="include-${k}" ${f['include-' + k] && !(state?.role_off || []).includes(k) ? 'checked' : ''} ${k === 'pickle' || (state?.role_off || []).includes(k) ? 'disabled' : ''}></label>`;
-        })
-        .join('')}</div>
-      <label class="dt-consent dt-pick"><input type="checkbox" id="dt-pick" data-draft="pick" ${f.pick ? 'checked' : ''}><span><b>피클이 후보 중에서 참여자 고르기</b><small>끄면 고른 후보가 모두 참여합니다. 역할을 직접 적은 비서는 항상 참여합니다.</small></span></label>
-      <fieldset><legend>답변 패스 허용 <small>선택</small></legend>
+    const f = createDraft, off = state?.role_off || [];
+    const person = (k) => {
+      const a = state?.agents?.find((x) => x.role === k);
+      return `<label class="dt-person">${face(k)}<span><b>${who(k)}</b>
+        <small ${k === 'pickle' ? 'id="dt-chair-role"' : ''}>${k === 'pickle' ? chairRole(f) : off.includes(k) ? '꺼짐 · 협업 운영에서 켜기' : a && !hasPath(a) ? '연결 확인 필요' : parts[k]}</small></span>
+        <input type="checkbox" id="dt-include-${k}" data-draft="include-${k}" ${f['include-' + k] && !off.includes(k) ? 'checked' : ''} ${k === 'pickle' || off.includes(k) ? 'disabled' : ''}></label>`;
+    };
+    return `${back()}${pageHead('새 토론', '주제와 정하고 싶은 것만 적으세요. 나머지는 피클이 알아서 정합니다')}
+    <div class="tk-new"><div class="tk-form">
+      ${field('title', '토론할 주제', 100, '예: 토요일 강연을 온라인으로도 열까?', f.title)}
+      ${field('goal', '무엇을 정하고 싶나요?', 4000, '예: 비용과 참여 인원을 비교해서 한 가지 안을 골라 주세요.', f.goal, 4)}
+      <fieldset><legend>누가 참여할까요?</legend><div class="tk-people">${labels.map(person).join('')}</div></fieldset>
+      <section class="tk-extra"><h2>더 정하고 싶다면 <small>그대로 두어도 됩니다</small></h2>
+      <details class="fold" id="dt-ask" ${f.directive ? 'open' : ''}><summary><span>피클에게 부탁할 말</span><small>적으면 가장 먼저 지킵니다</small></summary><div class="tk-fold">
+        ${field('directive', '부탁할 말', 2000, '예: 닷츠는 예산 숫자만 확인하고, 결론은 세 줄로 정리해 주세요.', f.directive || '', 3)}
+      </div></details>
+      <details class="fold" id="dt-agenda" ${f.options || f.mode === 'jury' ? 'open' : ''}><summary><span>투표할 선택지</span><small>비우면 투표하지 않습니다</small></summary><div class="tk-fold">
+        ${field('options', '한 줄에 하나씩 적으세요', 605, '평일 저녁\n토요일 오후', f.options, 3)}
+        <p class="dt-tip">2~6개, 하나에 100자까지 적습니다. 참여자는 하나를 고르고 1~5점과 이유를 남깁니다.</p>
+      </div></details>
+      <details class="fold" id="dt-how"><summary><span>토론 방식과 바퀴 수</span><small id="dt-how-note">${h(howNote(f))}</small></summary><div class="tk-fold">
+        <fieldset><legend>토론 방식</legend>${chips('dt-mode', 'mode', [auto, ...Object.entries(debateRules.modes)], f)}
+        <p class="dt-tip" id="dt-mode-hint">${hints[f.mode]}</p>
+        <div id="dt-decision-preview" aria-live="polite">${f.mode === 'auto' ? '' : decisionPanel(f,true)}</div></fieldset>
+        <fieldset><legend>말하는 방식</legend>${chips('dt-speak', 'speak', [auto, ['turn', '차례대로'], ['together', '한꺼번에']], f)}
+        <p class="dt-tip">‘차례대로’는 참여자 목록 순서로 한 명씩 말합니다. ‘한꺼번에’는 순서를 기다리지 않고 한 바퀴에 한 번씩 말합니다. 누군가를 콕 집어 물으면 그 비서가 먼저 답합니다.</p></fieldset>
+        <fieldset><legend>몇 바퀴 돌까요?</legend>${chips('dt-rounds', 'rounds', [auto, ...[1, 2, 3, 4, 5].map((n) => [String(n), n + '바퀴'])], f)}
+        <p class="dt-tip">모든 참여자가 한 번씩 말하면 한 바퀴입니다.</p></fieldset>
+        <label class="dt-consent"><input type="checkbox" id="dt-moderated" data-draft="moderated" ${f.moderated ? 'checked' : ''}><span><b>피클이 토론 이끌기</b><small>피클이 주제를 소개하고, 한 바퀴가 끝날 때마다 의견을 정리합니다. 끄면 참여자가 먼저 말하고 피클은 마지막에 보고만 합니다.</small></span></label>
+        <p class="band is-warn" id="dt-auto-off" ${f.moderated ? 'hidden' : ''}>피클이 이끌지 않으면 피클이 정할 수도 없습니다. ‘피클이 정함’으로 둔 것은 기본값(자유 토론 · 차례대로 · 3바퀴 · 기본 역할)으로 시작합니다.</p>
+      </div></details>
+      <details class="fold" id="dt-mandates"><summary><span>비서별 역할과 참여 규칙</span><small id="dt-role-note">${roleNote(f)}</small></summary><div class="tk-fold">
+        <p class="dt-tip">비워 둔 역할은 피클이 비서의 특기에 맞춰 정합니다. 직접 적은 역할은 바꾸지 않습니다.</p>
+        ${labels.map((k) => `<div id="dt-duty-${k}" ${f['include-' + k] ? '' : 'hidden'}>${field('role-' + k, who(k) + '의 역할', 200, '기본: ' + debateRules.defaults[k], f['role-' + k], 2)}</div>`).join('')}
+        <label class="dt-consent"><input type="checkbox" id="dt-pick" data-draft="pick" ${f.pick ? 'checked' : ''}><span><b>고른 비서 중에서 피클이 다시 뽑기</b><small>끄면 고른 비서가 모두 참여합니다. 역할을 직접 적은 비서는 늘 참여합니다.</small></span></label>
+        <fieldset><legend>차례를 스스로 넘겨도 되는 비서</legend>
         <div class="dt-group">${workers.map((k) => `<label><input type="checkbox" data-draft="passok-${k}" ${f['passok-' + k] ? 'checked' : ''}><span>${who(k)}</span></label>`).join('')}</div>
-        <p class="dt-tip">허용한 비서는 역할 밖이거나 보탤 내용이 없을 때 이유를 남기고 그 라운드 차례를 넘깁니다. 관리자는 허용과 상관없이 토론 중 언제든 현재 차례를 넘길 수 있습니다.</p></fieldset>
-      <details class="dt-extra" id="dt-mandates"><summary>역할 직접 정하기 <small>비우면 피클이 정함</small></summary>
-        ${labels.map((k) => `<div id="dt-duty-${k}" ${f['include-' + k] ? '' : 'hidden'}>${field('role-' + k, who(k), 200, '비우면 피클이 정함 · 기본: ' + debateRules.defaults[k], f['role-' + k], 2)}</div>`).join('')}
-      </details>
-      <div class="dt-info">${hint} 일정은 각 앱에서 설정해 주세요.</div>
-      <label class="dt-consent"><input type="checkbox" id="dt-consent" data-draft="consent" ${f.consent ? 'checked' : ''}>선택한 참여자에게 주제, 발언, 투표 내역과 공유 자료를 공개하는 데 동의합니다.</label>
+        <p class="dt-tip">고른 비서는 보탤 말이 없을 때 이유를 남기고 그 바퀴를 넘깁니다. 관리자는 고르지 않은 비서의 차례도 언제든 넘길 수 있습니다.</p></fieldset>
+      </div></details></section>
+    </div>
+    <section class="pane tk-start" aria-label="토론 시작">
+      <h2>시작하면 이렇게 이어집니다</h2>
+      ${flow()}
+      <p id="dt-round-hint" aria-live="polite">${roundHint(f)}</p>
+      <label class="dt-consent"><input type="checkbox" id="dt-consent" data-draft="consent" ${f.consent ? 'checked' : ''}><span>고른 비서에게 주제, 의견, 투표, 자료를 보여 주는 데 동의합니다.</span></label>
       ${op('토론 시작', 'create', 'send', 'primary dt-wide')}
-    </section></div></div>`;
+      <small>${hint} 시간은 각 앱에서 정하세요.</small>
+    </section></div>`;
   }
+  const chairRole = (f) => (f.moderated ? '이끌고 정리합니다' : '마지막에 보고합니다');
   // 피클이 정하는 항목과 사용자가 정한 항목을 한 줄로.
   function delegateNote(d) {
-    const label = { participants: '참여자', mode: '토론 방식', parallel: '발언 방식', rounds: '라운드 수' };
+    const label = { participants: '참여자', mode: '토론 방식', parallel: '말하는 방식', rounds: '바퀴 수' };
     const left = (d.delegated || ['mode']).map((k) => label[k]).filter(Boolean);
     const free = d.participants.slice(1).filter((r) => !(d.role_locks || []).includes(r));
     if (free.length) left.push('역할(' + free.map(who).join('·') + ')');
     const locked = (d.role_locks || []).filter((r) => r !== 'pickle');
-    return '피클이 정함: ' + (left.join(' · ') || '없음') + (locked.length ? ' · 사용자가 정한 역할: ' + locked.map(who).join('·') : '') + '. 사용자가 정한 항목은 그대로 따릅니다.';
+    return '피클이 정함: ' + (left.join(' · ') || '없음') + (locked.length ? ' · 직접 정한 역할: ' + locked.map(who).join('·') : '') + '. 직접 정한 것은 그대로 따릅니다.';
   }
   function roundHint(f) {
     const count = workers.filter((k) => f['include-' + k]).length;
-    if (!count) return '피클과 함께할 비서를 한 명 이상 선택하세요.';
-    const who = f.pick && f.moderated && count > 1 ? '후보 ' + count + '명 중 피클이 고른 참여자' : count + '명';
-    if (f.rounds === 'auto' && f.moderated) return `${who}가 참여합니다. 라운드 수(1~5회)는 피클이 정하고 마지막에 정리합니다.`;
+    if (!count) return '피클과 함께할 비서를 한 명 이상 고르세요.';
+    const people = f.pick && f.moderated && count > 1 ? '고른 비서 ' + count + '명 중 피클이 뽑은 비서가' : '비서 ' + count + '명이';
+    if (f.rounds === 'auto' && f.moderated) return `${people} 참여합니다. 몇 바퀴(1~5) 돌지는 피클이 정합니다.`;
     const rounds = f.rounds === 'auto' ? 3 : Number(f.rounds);
-    return `${f.speak === 'together' ? '라운드마다 동시 참여 · ' : ''}${who} · ${rounds}회 · ${['의견 제시', '반론', '보완', '추가 검토', '최종 검토'].slice(0, rounds).join(' → ')} 후 피클이 정리합니다.`;
+    return `${people} ${f.speak === 'together' ? '한꺼번에 ' : ''}${rounds}바퀴 의견을 냅니다. ${['의견 제시', '반론', '보완', '추가 검토', '최종 검토'].slice(0, rounds).join(' → ')} 다음에 피클이 정리합니다.`;
   }
 
-
+  // 화면의 짧은 꼬리표. 보통 의견에는 붙이지 않는다. 회의록 파일은 아래 label을 쓴다.
+  const tag = (m) =>
+    m.pass ? '차례 넘김' : m.kind === 'moderation' ? ({ opening: '여는 말', round: m.round + '바퀴 정리', closing: '마무리' })[m.stage] || '진행'
+      : ({ answer: '답변', question: '질문', vote: '투표', note: m.target ? '질문' : '' })[m.kind] || '';
   const label = (m) => {
     if (m.kind === 'answer') return '지목 답변 · 정규 발언 제외';
     if (m.kind === 'question') return '질문 · 정규 발언 포함';
-    if (m.kind === 'moderation') return ({ opening: '토론 시작', round: '라운드 정리', closing: '마무리 정리' })[m.stage] || kinds.moderation;
+    if (m.kind === 'moderation') return ({ opening: '토론 시작', round: '바퀴 정리', closing: '마무리 정리' })[m.stage] || kinds.moderation;
     return m.kind === 'note' && m.target ? '관리자 질문' : kinds[m.kind];
   };
   const voteName = (d, v) => d.options[v.choice] + ' · ' + v.score + '점';
@@ -247,40 +275,43 @@ const discussion = (() => {
     const m = d.messages.find((m) => m.id === id);
     return m
       ? op(
-          `<span>#${h(m.id)} ${who(m.role)} · ${h(m.text.slice(0, 120))}</span>`,
+          `<span>${speaker(m.role)} · ${h(m.text.slice(0, 160).replace(/\*\*|`|^\s*(?:#+|[-*])\s+/gm, '').replace(/\s+/g, ' '))}</span>`,
           'jump',
           '',
           'dt-quote',
-          `data-id="${h(m.id)}"`,
+          `data-id="${h(m.id)}" aria-label="${speaker(m.role)}의 ${h(m.id)}번 의견 보기"`,
         )
       : '';
   }
+  const speaker = (k) => (k === 'owner' && isOwner() ? '나' : who(k));
   function thread(d) {
     let round = 0;
+    const said = d.messages.filter((m) => ['speech', 'question', 'answer', 'note'].includes(m.kind) && !m.pass).length;
     const messages = d.messages
       .map((m) => {
-        const line = m.round !== round ? `<div class="dt-divider">${h(m.round)}라운드</div>` : '';
+        const start = m.round !== round && d.rounds > 1 ? `<h3 class="tk-round">${h(m.round)}바퀴째</h3>` : '';
         round = m.round;
         if (m.kind === 'system')
-          return line + `<div class="dt-system">${h(m.text)} <time>${time(m.at)}</time></div>`;
+          return start + `<p class="tk-system">${h(m.text)} <time>${time(m.at)}</time></p>`;
         return (
-          line +
-          `<article class="dt-post" id="dt-msg-${h(m.id)}" tabindex="-1">
+          start +
+          `<article class="tk-post${m.kind === 'moderation' ? ' is-chair' : m.kind === 'vote' || m.pass ? ' is-slim' : ''}" id="dt-msg-${h(m.id)}" tabindex="-1">
         ${face(m.role)}
-        <div class="dt-body">
-        <div class="dt-line"><b>${who(m.role)}</b><small>#${h(m.id)} · ${h(label(m))}</small>
-        ${m.target ? `<b class="dt-directed">→ ${who(m.target)}</b>` : ''}<time>${time(m.at)}</time>
+        <div class="tk-say">
+        <div class="tk-by"><b>${speaker(m.role)}</b>${m.target ? `<b class="tk-to">→ ${who(m.target)}</b>` : ''}${tag(m) ? `<span class="tk-tag">${h(tag(m))}</span>` : ''}
+        <small>#${h(m.id)} · <time>${time(m.at)}</time></small>
         ${hasEditor(d) && !answer(d) ? op('답글', 'reply', '', 'flat', `data-id="${h(m.id)}" aria-label="${h(m.id)}번에 답글"`) : ''}</div>
         ${m.reply_to ? quote(d, m.reply_to) : ''}
         ${m.kind === 'vote' ? `<strong>${h(voteName(d, m))}</strong>` : ''}
-        <div class="dt-prose rich">${say(m.text)}</div></div></article>`
+        <div class="tk-text rich">${say(m.text)}</div></div></article>`
         );
       })
       .join('');
-    return `<section class="dt-card dt-thread"><div class="dt-row"><h2>토론 기록 <small>${d.messages.length}건</small></h2>
-        ${d.messages.length > 2 ? op('최신 발언으로', 'latest', 'send', 'flat dt-down') : ''}</div>
-        ${messages || `<div class="dt-system">${active(d) ? floor(d).map(who).join(' · ') + '의 첫 발언을 기다리고 있습니다.' : '아직 발언이 없습니다.'}</div>`}
-        ${hasEditor(d) ? editor(d) : isOwner() && active(d) ? '<p>관리자 의견 10회를 모두 사용했습니다.</p>' : ''}
+    return `<section class="tk-talk"><div class="tk-head"><h2>주고받은 의견 <small>${said}개</small></h2>
+        ${d.messages.length > 2 && hasEditor(d) ? op('최신 의견으로', 'latest', 'send', 'flat dt-down') : ''}${reload()}</div>
+        ${d.status === 'final' ? line(d) : ''}
+        ${messages || `<p class="tk-system">${active(d) ? floor(d).map(who).join(' · ') + '의 첫 의견을 기다리고 있습니다' : '아직 의견이 없습니다'}</p>`}
+        ${hasEditor(d) ? editor(d) : isOwner() && active(d) ? '<p class="tk-system">내 의견 10번을 모두 썼습니다</p>' : ''}
       </section>`;
   }
   function editor(d) {
@@ -288,27 +319,27 @@ const discussion = (() => {
     const focused = answer(d),
       reply = focused ? d.question : f.reply;
     const chair = chairTurn(d) && role === 'pickle';
-    const title = focused ? '답변' : isOwner() ? '관리자 의견' : chair ? '진행 발언 · ' + chairLabel(d) : '내 발언';
+    const title = focused ? '답변' : isOwner() ? '내 의견 보태기' : chair ? '피클의 진행' : '내 의견';
     return `<div class="dt-editor" id="dt-editor">
-      <div class="dt-row"><h3>${title}</h3><small>${isOwner() ? 10 - noteCount(d) + '회 남음 · ' : ''}최대 3,000자</small></div>
-      ${!focused && !isOwner() && d.messages.some(m => m.kind !== 'system') ? '<p class="dt-tip">앞선 의견을 짚을 때는 해당 발언의 ‘답글’을 누르세요. 추가 답변이 필요하면 질문할 상대를 선택하세요.</p>' : ''}
+      <div class="tk-head"><h3>${title}</h3><small>${isOwner() ? 10 - noteCount(d) + '번 더 쓸 수 있습니다' : '3,000자까지'}</small></div>
+      ${!focused && !isOwner() && d.messages.some(m => m.kind !== 'system') ? '<p class="dt-tip">앞 의견에 답하려면 그 의견의 ‘답글’을 누르세요. 더 묻고 싶으면 물어볼 비서를 고르세요.</p>' : ''}
       ${reply ? `<div class="dt-reply">${quote(d, reply)}${focused ? '' : op('취소', 'unreply', 'close', 'flat')}</div>` : ''}
-      ${chair && d.delegate && !d.messages.some((m) => m.kind === 'moderation') ? `<fieldset class="dt-assign"><legend>역할 배분·토론 방식 (사용자가 맡김)</legend>
-        ${d.directive ? `<p class="dt-tip">사용자 요청 사항: ${h(d.directive)}</p>` : ''}
+      ${chair && d.delegate && !d.messages.some((m) => m.kind === 'moderation') ? `<fieldset class="dt-assign"><legend>피클이 정할 것</legend>
+        ${d.directive ? `<p class="dt-tip">부탁받은 말: ${h(d.directive)}</p>` : ''}
         ${d.participants.filter((k) => k !== 'pickle').map((k) => (d.role_locks || []).includes(k)
-          ? `<p>${who(k)} · ${h(d.roles[k])} <small>(사용자 지정)</small></p>`
+          ? `<p>${who(k)} · ${h(d.roles[k])} <small>(직접 정한 역할)</small></p>`
           : `<label class="dt-field">${who(k)} 역할<input type="text" data-draft="assign-${k}" maxlength="200" value="${h(f['assign-' + k] ?? d.roles[k])}"></label>`).join('')}
-        ${(d.delegated || []).includes('participants') ? `<fieldset class="dt-field"><legend>참여자 <small>후보 중에서 고르기</small></legend>${d.participants.slice(1).map((k) => `<label class="dt-consent"><input type="checkbox" data-draft="assign-in-${k}" ${(f['assign-in-' + k] ?? true) ? 'checked' : ''} ${(d.role_locks || []).includes(k) ? 'disabled' : ''}>${who(k)}</label>`).join('')}</fieldset>` : ''}
+        ${(d.delegated || []).includes('participants') ? `<fieldset class="dt-field"><legend>참여자 <small>후보 중에서 고르기</small></legend><div class="tk-checks">${d.participants.slice(1).map((k) => `<label class="dt-consent"><input type="checkbox" data-draft="assign-in-${k}" ${(f['assign-in-' + k] ?? true) ? 'checked' : ''} ${(d.role_locks || []).includes(k) ? 'disabled' : ''}>${who(k)}</label>`).join('')}</div></fieldset>` : ''}
         ${(d.delegated || ['mode']).includes('mode') ? `<label class="dt-field">토론 방식<select data-draft="assign-mode">${Object.entries(debateRules.modes).map(([key, t]) => `<option value="${h(key)}" ${(f['assign-mode'] ?? d.mode) === key ? 'selected' : ''}>${h(t)}</option>`).join('')}</select></label>` : ''}
-        ${(d.delegated || []).includes('parallel') ? `<label class="dt-field">발언 방식<select data-draft="assign-parallel"><option value="no" ${(f['assign-parallel'] ?? (d.parallel ? 'yes' : 'no')) === 'no' ? 'selected' : ''}>차례대로</option><option value="yes" ${(f['assign-parallel'] ?? (d.parallel ? 'yes' : 'no')) === 'yes' ? 'selected' : ''}>같은 라운드 동시 발언</option></select></label>` : ''}
-        ${(d.delegated || []).includes('rounds') ? `<label class="dt-field">라운드 수<select data-draft="assign-rounds">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${Number(f['assign-rounds'] ?? d.rounds) === n ? 'selected' : ''}>${n}회</option>`).join('')}</select></label>` : ''}
+        ${(d.delegated || []).includes('parallel') ? `<label class="dt-field">말하는 방식<select data-draft="assign-parallel"><option value="no" ${(f['assign-parallel'] ?? (d.parallel ? 'yes' : 'no')) === 'no' ? 'selected' : ''}>차례대로</option><option value="yes" ${(f['assign-parallel'] ?? (d.parallel ? 'yes' : 'no')) === 'yes' ? 'selected' : ''}>한꺼번에</option></select></label>` : ''}
+        ${(d.delegated || []).includes('rounds') ? `<label class="dt-field">바퀴 수<select data-draft="assign-rounds">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${Number(f['assign-rounds'] ?? d.rounds) === n ? 'selected' : ''}>${n}바퀴</option>`).join('')}</select></label>` : ''}
       </fieldset>` : ''}
-      <textarea id="dt-text" data-draft="text" aria-label="${title}" rows="4" maxlength="3000" placeholder="${focused ? '지정된 질문에 답해 주세요.' : '의견과 근거를 적거나, 답변을 받을 상대를 선택해 질문하세요.'}">${h(f.text)}</textarea>
-      <div class="dt-row">
+      <textarea id="dt-text" data-draft="text" aria-label="${title}" rows="4" maxlength="3000" placeholder="${focused ? '받은 질문에 답해 주세요.' : isOwner() ? '예: 비 오는 날의 계획도 함께 정해 주세요.' : '의견과 근거를 적으세요.'}">${h(f.text)}</textarea>
+      <div class="tk-send">
       ${
         d.focus
-          ? `<small>${who(d.focus)}의 답변 후 정규 순서로 돌아갑니다.</small>`
-          : `<select data-draft="target" id="dt-target" aria-label="질문할 상대"><option value="">질문할 상대 선택 (선택 사항)</option>
+          ? `<small>${josa(who(d.focus), '이가')} 답하면 원래 차례로 돌아갑니다.</small>`
+          : `<select data-draft="target" id="dt-target" aria-label="물어볼 비서"><option value="">모두에게 의견 남기기</option>
         ${d.participants
           .filter((k) => k !== role)
           .map(
@@ -316,24 +347,23 @@ const discussion = (() => {
           )
           .join('')}</select>`
       }
-      ${op(`<span id="dt-send-label">${sendLabel(d, f)}</span>`, isOwner() ? 'note' : chair ? 'moderate' : 'speak', 'send', 'primary')}</div></div>`;
+      ${op(`<span id="dt-send-label">${sendLabel(d, f)}</span>`, isOwner() ? 'note' : chair ? 'moderate' : 'speak', 'send', isOwner() ? 'light' : 'primary')}</div></div>`;
   }
   const sendLabel = (d, f) =>
-    role === 'pickle' && chairTurn(d) ? (f.target ? '질문과 함께 등록' : '진행 발언 등록') :
-    !d.focus && f.target ? '질문 보내기' : answer(d) ? '답변 등록' : isOwner() ? '의견 남기기' : '발언 등록';
+    role === 'pickle' && chairTurn(d) ? (f.target ? '질문과 함께 등록' : '진행 등록') :
+    !d.focus && f.target ? '질문 보내기' : answer(d) ? '답변 등록' : isOwner() ? '의견 남기기' : '의견 등록';
   function ballot(d) {
     if (!d.options.length) return '';
     const { items, voters, leaders, tie } = debateRules.tally(d);
     const own = d.votes[role],
       f = drafts.get(d.id) || {};
     const count = d.messages.filter((m) => m.kind === 'vote' && m.role === role).length;
-    return `<section class="dt-card dt-stack" id="dt-ballot" tabindex="-1">
-      ${canAskDuetVote(d) ? '<div class="dt-row"><span>듀엣은 자료를 확인한 후 발언 차례와 별개로 투표할 수 있습니다.</span>' + op('듀엣 투표 요청 복사','duet-vote','copy') + '</div>' : ''}
-      <div class="dt-row"><h2>투표</h2><small>${voters}/${d.participants.length}명 참여</small></div>
+    return fold('ballot', '투표', items.map((i) => h(i.label) + ' ' + i.count + '표').join(' · '), `<div id="dt-ballot" tabindex="-1">
+      <p>참여자 ${d.participants.length}명 중 ${voters}명이 투표했습니다.</p>
       ${items
         .map(
           (i) => `<div class="dt-result">
-        <div class="dt-row"><b>${h(i.label)}</b><span>${leaders.includes(i.choice) ? `<strong>${tie ? '공동 1위' : '최다 득표'}</strong> ` : ''}${i.count}표</span></div>
+        <div class="dt-row"><b>${h(i.label)}</b><span>${leaders.includes(i.choice) ? `<strong>${tie ? '공동 1위' : '가장 많음'}</strong> ` : ''}${i.count}표</span></div>
         <progress aria-label="${h(i.label)} 득표수" value="${i.count}" max="${voters || 1}"></progress>
         ${
           i.count
@@ -349,33 +379,33 @@ const discussion = (() => {
         active(d) && !isOwner() && count < 4
           ? `<details class="dt-extra" id="dt-vote"><summary>${own ? '투표 수정' : '투표하기'}</summary>
         <div class="dt-stack">
-        <fieldset><legend>한 가지를 선택하세요.</legend>${items.map((i) => `<label class="dt-option"><input type="radio" name="dt-choice" data-draft="choice" value="${i.choice}" ${String(f.choice ?? own?.choice) === String(i.choice) ? 'checked' : ''}>${h(i.label)}</label>`).join('')}</fieldset>
-        <fieldset><legend>선택한 안의 점수</legend><div class="dt-group">${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="dt-score" data-draft="score" value="${n}" ${String(f.score ?? own?.score) === String(n) ? 'checked' : ''}><span>${n}점</span></label>`).join('')}</div></fieldset>
+        <fieldset><legend>하나를 고르세요</legend>${items.map((i) => `<label class="dt-option"><input type="radio" name="dt-choice" data-draft="choice" value="${i.choice}" ${String(f.choice ?? own?.choice) === String(i.choice) ? 'checked' : ''}>${h(i.label)}</label>`).join('')}</fieldset>
+        <fieldset><legend>고른 안의 점수</legend><div class="dt-group">${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="dt-score" data-draft="score" value="${n}" ${String(f.score ?? own?.score) === String(n) ? 'checked' : ''}><span>${n}점</span></label>`).join('')}</div></fieldset>
         ${field('reason', '투표 이유', 1000, '판단 근거를 적어 주세요.', f.reason ?? own?.text, 3)}
-        <small>선택과 이유는 참여자에게 공개됩니다. ${4 - count}번 저장할 수 있고 마지막 투표만 집계됩니다.</small>
+        <small>고른 것과 이유는 참여자가 볼 수 있습니다. ${4 - count}번 더 저장할 수 있고 마지막 투표만 셉니다.</small>
         ${op('투표 저장', 'vote', 'check', 'primary')}</div></details>`
-          : '<small>참여자별 마지막 투표를 집계합니다. 득표수와 합의 여부는 다를 수 있습니다.</small>'
+          : '<small>비서마다 마지막 투표만 셉니다. 표가 많다고 모두가 동의한 것은 아닙니다.</small>'
       }
-    </section>`;
+      ${canAskDuetVote(d) ? '<p>듀엣은 자료를 확인한 뒤 말하는 차례와 상관없이 투표할 수 있습니다.</p>' + op('듀엣 투표 요청 복사','duet-vote','copy') : ''}
+    </div>`);
   }
   function report(d) {
-    if (d.report)
-      return `<section class="dt-card dt-stack dt-report" id="dt-report" tabindex="-1">
-      <h2>${face('pickle')} 피클의 최종 보고</h2>
-      ${decisionPanel(d)}
-      ${Object.entries(conclusion(d).labels)
-        .map(([k, title]) => `<div><h3>${title}</h3><div class="dt-prose rich">${say(d.report[k])}</div></div>`)
-        .join('')}
-      ${
-        isOwner()
-          ? `<div class="dt-line">${op('문서 제작으로', 'document', 'paper', 'primary')}
-        ${d.job_id ? `<b>연결 업무 #${h(d.job_id)}</b>` : op('업무로 만들기', 'job', 'box')}</div>`
-          : ''
-      }</section>`;
+    if (d.report) {
+      const c = conclusion(d);
+      const part = (k, cls = '') => `<div class="${cls}"><h3>${h(c.labels[k])}</h3><div class="tk-text rich">${say(d.report[k])}</div></div>`;
+      return `<section class="pane tk-report" id="dt-report" tabindex="-1">
+      <div class="tk-head"><h2>${face('pickle')}피클의 최종 보고</h2><div class="tk-top">${status(d)}${lap(d)}</div></div>
+      ${part('recommendation', 'tk-pick')}
+      ${['summary', 'agreement', 'dissent', 'pending'].map((k) => part(k)).join('')}
+      <small>${h(c.signal)} ${h(c.caution)}</small>
+      <div class="tk-act">${isOwner() ? op('문서 제작으로 가져가기', 'document', 'paper', 'primary') : ''}<div class="tk-quick">
+        ${isOwner() ? d.job_id ? `<b>연결 업무 #${h(d.job_id)}</b>` : op('업무로 만들기', 'job', 'box') : ''}${quick(d)}</div></div>
+      </section>`;
+    }
     if (d.status !== 'report' || role !== 'pickle') return '';
     const f = drafts.get(d.id) || {};
-    return `<section class="dt-card dt-stack" id="dt-report" tabindex="-1"><h2>최종 보고 작성</h2>
-      <p>발언과 투표 내역을 대조해 모든 항목을 작성하세요. 보고를 등록하면 토론이 종료됩니다.</p>
+    return `<section class="pane tk-write" id="dt-report" tabindex="-1"><h2>최종 보고 작성</h2>
+      <p>모든 의견과 투표를 살펴 다섯 칸을 채우세요. 등록하면 토론이 끝납니다.</p>
       ${Object.entries(conclusion(d).labels)
         .map(([k, title]) =>
           field(
@@ -390,71 +420,86 @@ const discussion = (() => {
         .join('')}
       ${op('최종 보고 등록', 'conclude', 'check', 'primary')}</section>`;
   }
-  function detail(d) {
-    const total = d.rounds * (d.participants.length - 1);
-    const spoken = d.spoken ?? d.messages.filter((m) => ['speech', 'question'].includes(m.kind)).length;
-    return `<div class="dt-row dt-top">${back()}<div class="dt-line">
-      ${isOwner() ? op('토론 보고서 만들기', 'docx', 'paper', 'primary') : ''}
-      ${op('회의록 저장', 'minutes', 'download')}${op('새로고침', 'refresh', 'refresh')}</div></div>
-      <section class="dt-card dt-summary">
-        <div class="dt-line">${status(d)}<small>토론 #${h(d.id)} · ${caption(d)}${d.moderated ? ' · 피클 진행' : ''}</small><time>${time(d.updated)} 갱신</time></div>
-        <h1>${h(d.title)}</h1><div class="dt-prose">${h(d.goal)}</div>
-        ${d.report ? '' : decisionPanel(d)}
-        <div class="dt-row dt-progress"><progress value="${h(spoken)}" max="${total}" aria-label="정규 발언 수"></progress><small>정규 발언 ${h(spoken)}/${total}회</small></div>
-        ${active(d) && d.messages.some(m=>m.kind==='answer' || m.target) ? '<p class="dt-sub">지목 질문은 질문자의 정규 발언으로 계산합니다. 답변은 별도라서 답변한 비서의 정규 발언 차례가 이어질 수 있습니다.</p>' : ''}
-        ${
-          active(d)
-            ? `<div class="dt-turn">
-          <span class="dt-faces" aria-hidden="true">${floor(d).map(face).join('')}</span><div class="dt-body"><strong>${turn(d)}</strong>
-          ${chairTurn(d) ? `<div>${h(chairHint(d))}</div>` : ''}
-          <div>${isOwner() ? hint : h(d.guide || debateRules.guide(d, role))}</div></div>
-          ${isOwner() && !simultaneous(d) ? op('요청 문구 복사', 'prompt', 'copy') : ''}
-        </div>${isOwner() && simultaneous(d) ? `<div class="dt-parallel">
-          <span>아직 발언하지 않은 비서에게 각 문구를 보내세요.</span>
-          <div class="dt-line">${floor(d).map((k) => op(who(k) + ' 요청 문구 복사', 'prompt', 'copy', 'light', `data-recipient="${h(k)}"`)).join('')}</div></div>` : ''}`
-            : d.status === 'paused'
-              ? '<p>관리자가 토론을 재개하면 같은 차례에서 이어집니다.</p>'
-              : ''
-        }
-        ${isOwner() && d.status === 'open' && eligible(d, 'duet') ? `<details id="dt-duet-help" class="dt-extra">
+  // 자주 쓰는 바로 가기. 자료·투표는 접힌 칸이 옆에 보이지 않는 좁은 화면에서만 나온다.
+  const quick = (d) => `
+    ${hasEditor(d) && isOwner() ? op('의견 쓰기', 'write', 'note') : ''}
+    ${op('자료 ' + (d.files || []).length + '개', 'files', 'folder', 'light tk-narrow')}
+    ${d.options.length ? op('투표', 'ballot', 'check', 'light tk-narrow') : ''}
+    ${typeof liveHub !== 'undefined' ? op('댓글', 'comments', 'chat') : ''}`;
+  // 지금 상태와 다음에 할 일 한 가지
+  function nowPanel(d) {
+    const to = who(d.focus || floor(d)[0]);
+    const many = isOwner() && simultaneous(d) && floor(d).length > 1;
+    const next = d.status === 'paused'
+      ? isOwner() ? ['멈춘 차례부터 다시 이어집니다.', op('토론 이어서 하기', 'resume', 'send', 'primary')] : ['관리자가 다시 시작하면 같은 차례에서 이어집니다.', '']
+      : d.status === 'stopped' ? ['기록은 그대로 볼 수 있습니다. 다시 시작할 수는 없습니다.', '']
+        : !isOwner() ? [eligible(d, role) ? nowTask(d) + '.' : who(floor(d)[0]) + ' 차례가 끝나면 이어집니다.',
+          (hasEditor(d) ? op(answer(d) ? '답변 쓰기' : chairTurn(d) ? '진행 발언 쓰기' : '의견 쓰기', 'write', 'note', 'primary') : '') +
+          (d.status === 'report' && role === 'pickle' ? op('최종 보고 쓰기', 'report', 'paper', 'primary') : '')]
+          : many ? ['아직 말하지 않은 비서에게 문구를 복사해 보내세요. 순서는 상관없습니다.',
+            `<div class="tk-each">${floor(d).map((k) => op(face(k) + who(k) + ' 문구 복사', 'prompt', '', 'light', `data-recipient="${h(k)}"`)).join('')}</div>`]
+            : [`${josa(to, '이가')} 이음에 들어오면 ${nowTask(d)}. 기다리지 않으려면 부탁하는 문구를 복사해 ${to}에게 보내세요.`,
+              op(to + '에게 보낼 문구 복사', 'prompt', 'copy', 'primary', simultaneous(d) ? `data-recipient="${h(floor(d)[0])}"` : '')];
+    return `<section class="pane tk-status">
+      <div class="tk-info"><div class="tk-top">${status(d)}${lap(d)}</div>
+        <h2>${nowTitle(d)}</h2><p>${next[0]}</p></div>
+      ${line(d)}
+      <div class="tk-act">${next[1]}<div class="tk-quick">${quick(d)}</div></div>
+      ${isOwner() || !active(d) ? '' : `<p class="tk-guide">${h(d.guide || debateRules.guide(d, role))}</p>`}
+      ${isOwner() && d.status === 'open' && eligible(d, 'duet') ? `<details id="dt-duet-help" class="tk-help">
           <summary>Claude에서 토론 도구가 사라졌나요?</summary>
-          <p class="dt-tip">Claude의 ＋ → 커넥터 → 도구 접근에서 ‘항상 사용 가능(Always available)’을 선택할 수 있습니다. 도구를 미리 불러오는 설정이며 실행 권한은 별도로 승인합니다.</p>
-          <p class="dt-tip">1. 같은 Claude 대화에 준비 문구를 보내세요. 한 번에 한 건만 조회된다면 남은 자료가 줄어드는 동안만 준비 문구로 이어 가세요.</p>
-          <div class="dt-line">${op('준비 문구 복사', 'duet-prepare', 'copy')}</div>
-          <p class="dt-tip">2. 자료 확인과 초안 작성이 끝나고 저장을 한 번도 시도하지 않았을 때만 같은 대화에 저장 문구를 한 번 보내세요. 권한이 거부되거나 저장 여부가 불분명하면 중단하세요.</p>
-          <div class="dt-line">${op('저장 문구 복사', 'duet-save', 'copy')}</div>
+          <p class="dt-tip">Claude의 ＋ → 커넥터 → 도구 접근에서 ‘항상 사용 가능(Always available)’을 고를 수 있습니다. 도구를 미리 불러오는 설정이며 실행 권한은 별도로 승인합니다.</p>
+          <p class="dt-tip">1. 같은 Claude 대화에 준비 문구를 보내세요. 한 번에 한 건만 확인된다면 남은 자료가 줄어드는 동안만 준비 문구로 이어 가세요.</p>
+          ${op('준비 문구 복사', 'duet-prepare', 'copy')}
+          <p class="dt-tip">2. 자료 확인과 초안 쓰기가 끝나고 저장을 한 번도 시도하지 않았을 때만 같은 대화에 저장 문구를 한 번 보내세요. 권한이 거부되거나 저장됐는지 확실하지 않으면 멈추세요.</p>
+          ${op('저장 문구 복사', 'duet-save', 'copy')}
         </details>` : ''}
-        <div class="dt-line dt-shortcuts">
-          ${hasEditor(d) ? op(isOwner() ? '의견·질문 쓰기' : answer(d) ? '답변 쓰기' : chairTurn(d) ? '진행 발언 쓰기' : '발언 쓰기', 'write', 'send', isOwner() ? 'light' : 'primary') : ''}
-          ${d.status === 'report' && role === 'pickle' ? op('최종 보고 쓰기', 'report', 'paper', 'primary') : ''}
-          ${d.options.length ? op('투표 보기', 'ballot', 'check') : ''}
-          ${op('공유 자료', 'files', 'folder')}
-          ${isOwner() && typeof autonomy !== 'undefined' ? autonomy.item('debate',d.id) : ''}
-          ${typeof liveHub !== 'undefined' ? op('댓글', 'comments', 'chat') : ''}
-          ${isOwner() && !d.moderated && d.status === 'open' ? op('피클 진행 켜기', 'enable_chair', 'pickle') : ''}</div>
-      </section>
-      <div class="dt-grid"><div class="dt-stack">${d.report ? report(d) : ''}${thread(d)}${d.report ? '' : report(d)}</div>
-      <div class="dt-stack">
-        ${d.directive ? `<section class="dt-card dt-stack"><h2>사용자 요청 사항 <small>가장 우선</small></h2><p>${h(d.directive)}</p>${d.delegate ? `<p class="dt-tip">${delegateNote(d)}</p>` : ''}</section>` : d.delegate ? `<section class="dt-card"><p class="dt-tip">${delegateNote(d)}</p></section>` : ''}
-        <section class="dt-card dt-stack"><h2>참여자 <small>${d.participants.length}명</small></h2>
-          ${d.participants.map((k) => {
-            const allowed = (d.pass_allowed || []).includes(k);
-            const canPass = isOwner() && k !== 'pickle' && d.status === 'open' && !d.chair_pending && !d.focus && eligible(d, k);
-            const controls = isOwner() && k !== 'pickle' && (active(d) || d.status === 'paused')
-              ? `<div class="dt-pass">${canPass ? op('이번 차례 패스', 'pass', '', 'flat', `data-target="${k}"`) : ''}${op(allowed ? '스스로 패스 · 허용됨' : '스스로 패스 · 허용 안 함', 'pass_set', '', allowed ? 'light dt-pass-on' : 'flat', `data-target="${k}" data-allowed="${allowed ? 'no' : 'yes'}" aria-pressed="${allowed}" title="${allowed ? '누르면 허용을 해제합니다' : '허용하면 이 비서가 역할 밖일 때 차례를 넘길 수 있습니다'}"`)}</div>`
-              : allowed && k !== 'pickle' ? '<small class="dt-tip">스스로 패스 허용</small>' : '';
-            return `<div class="dt-speaker">${face(k)}<div><b>${who(k)}</b> ${eligible(d, k) ? '<span>현재 차례</span>' : ''}<div>${h(d.roles[k])}</div>${controls}</div></div>`;
-          }).join('')}
-          ${
-            isOwner() && (active(d) || d.status === 'paused')
-              ? `<div class="dt-row dt-controls">
-          ${d.status === 'paused' ? op('토론 재개', 'resume', 'send') : op('일시정지', 'pause', 'time')}
-          ${op('토론 중단', 'stop', '', 'flat dt-danger')}</div>`
-              : ''
-          }
-        </section>
-        <div id="dt-files" tabindex="-1">${debateFiles.panel(d)}</div>
+    </section>`;
+  }
+  function people(d) {
+    return d.participants.map((k) => {
+      const allowed = (d.pass_allowed || []).includes(k);
+      const canPass = isOwner() && k !== 'pickle' && d.status === 'open' && !d.chair_pending && !d.focus && eligible(d, k);
+      const controls = isOwner() && k !== 'pickle' && (active(d) || d.status === 'paused')
+        ? `<div class="dt-pass">${canPass ? op('이번 차례 넘기기', 'pass', '', 'light', `data-target="${k}"`) : ''}${op(allowed ? '스스로 넘기기 켜짐' : '스스로 넘기기 꺼짐', 'pass_set', allowed ? 'check' : '', allowed ? 'light dt-pass-on' : 'light', `data-target="${k}" data-allowed="${allowed ? 'no' : 'yes'}" aria-pressed="${allowed}" title="${allowed ? '누르면 끕니다' : '켜면 이 비서가 보탤 말이 없을 때 차례를 넘길 수 있습니다'}"`)}</div>`
+        : allowed && k !== 'pickle' ? '<small>스스로 차례를 넘길 수 있음</small>' : '';
+      return `<div class="dt-speaker">${face(k)}<div><b>${who(k)}</b>${eligible(d, k) ? '<span class="tk-tag">지금 차례</span>' : ''}<p>${h(d.roles[k])}</p>${controls}</div></div>`;
+    }).join('');
+  }
+  function rules(d) {
+    const total = d.rounds * crew(d).length;
+    const spoken = d.spoken ?? d.messages.filter((m) => ['speech', 'question'].includes(m.kind)).length;
+    return `<dl class="tk-rules">
+      <div><dt>정하고 싶은 것</dt><dd>${h(d.goal)}</dd></div>
+      ${d.directive ? `<div><dt>부탁한 말 (가장 먼저 지킴)</dt><dd>${h(d.directive)}</dd></div>` : ''}
+      <div><dt>토론 방식</dt><dd>${h(debateRules.modes[d.mode])} · ${d.parallel ? '한꺼번에 말하기' : '차례대로 말하기'} · ${d.moderated ? '피클이 이끌기' : '피클은 마지막에 보고만'}</dd></div>
+      ${d.delegate ? `<div><dt>맡긴 것</dt><dd>${delegateNote(d)}</dd></div>` : ''}
+      <div><dt>나온 의견</dt><dd>${h(total)}번 중 ${h(spoken)}번 말했습니다. 콕 집어 묻는 질문은 물은 비서의 한 번으로 세고, 답변은 세지 않습니다. 그래서 답한 비서의 차례가 바로 이어질 수 있습니다.</dd></div>
+      <div><dt>마지막에 정리할 것</dt><dd>${decisionPanel(d)}</dd></div>
+      <div><dt>비서가 들어오는 때</dt><dd>${hint}</dd></div>
+      <div><dt>토론 번호</dt><dd>#${h(d.id)}</dd></div>
+    </dl>`;
+  }
+  const choice = (button, note) => `<li>${button}<small>${note}</small></li>`;
+  function detail(d) {
+    const files = (d.files || []).length, running = active(d) || d.status === 'paused';
+    const records = isOwner() && typeof autonomy !== 'undefined' ? autonomy.item('debate',d.id) : '';
+    return `${back()}${pageHead(h(d.title), '', '', `<p class="tk-goal">${h(d.goal.length > 160 ? d.goal.slice(0, 150).trim() + '…' : d.goal)}</p>`)}
+      ${d.report ? '' : nowPanel(d)}
+      <div class="tk-room"><div class="tk-main">${d.report ? report(d) : ''}${thread(d)}${d.report ? '' : report(d)}</div>
+      <div class="tk-side" aria-label="토론 자세히">
+        ${fold('people', '참여자와 역할', d.participants.length + '명', people(d))}
         ${ballot(d)}
+        ${fold('files', '자료', files + '개', `<div id="dt-files" tabindex="-1">${debateFiles.panel(d)}</div>`)}
+        ${fold('rules', '정할 것과 방식', '', rules(d))}
+        ${fold('records', '보고서와 회의록', '', `<ul class="tk-choices">
+          ${isOwner() ? choice(op('토론 보고서 만들기', 'docx', 'paper'), '넣을 내용을 골라 워드 파일로 받습니다') : ''}
+          ${choice(op('회의록 저장', 'minutes', 'download'), '모든 의견을 글 파일로 받습니다')}
+          ${records ? choice(records, '진행 기록을 보고, 만들어진 보고서를 받습니다') : ''}</ul>`)}
+        ${isOwner() && running ? fold('manage', '멈추기와 그만두기', '', `<ul class="tk-choices">
+          ${active(d) ? choice(op('잠시 멈추기', 'pause', 'time'), '나중에 같은 차례부터 이어 갈 수 있습니다') : ''}
+          ${!d.moderated && d.status === 'open' ? choice(op('피클 진행 켜기', 'enable_chair', 'pickle'), '이번 바퀴가 끝나면 피클이 의견을 정리합니다. 다시 끌 수 없습니다') : ''}
+          ${choice(op('토론 중단', 'stop', 'close', 'light dt-danger'), '기록은 남지만 다시 시작할 수 없습니다')}</ul>`) : ''}
       </div></div>`;
   }
 
@@ -462,7 +507,7 @@ const discussion = (() => {
     const lines = [
       '이음 토론 #' + d.id + ' · ' + d.title,
       '기록 시각은 한국 시간입니다. ' + time(d.created) + ' 시작 / ' + time(d.updated) + ' 기준',
-      debateRules.modes[d.mode] + ' · ' + statuses[d.status] + ' · ' + d.round + '/' + d.rounds + '라운드',
+      debateRules.modes[d.mode] + ' · ' + statuses[d.status] + ' · ' + d.rounds + '바퀴 중 ' + d.round + '바퀴째',
       '',
       '논의할 내용',
       d.goal,
@@ -481,7 +526,7 @@ const discussion = (() => {
           time(m.at) +
           ' / ' +
           m.round +
-          '라운드 / ' +
+          '바퀴 / ' +
           who(m.role) +
           ' · ' +
           label(m) +
@@ -631,7 +676,7 @@ const discussion = (() => {
     f[k] = el.type === 'checkbox' ? el.checked : el.value;
     if (creating) {
       if (k === 'moderated') {
-        $('#dt-chair-role').textContent = f.moderated ? '진행·보고' : '최종 보고';
+        $('#dt-chair-role').textContent = chairRole(f);
         $('#dt-auto-off').hidden = f.moderated;
       }
       if (k === 'mode') {
@@ -644,6 +689,8 @@ const discussion = (() => {
         $('#dt-consent').checked = f.consent = false;
       }
       $('#dt-round-hint').textContent = roundHint(f);
+      $('#dt-how-note').textContent = howNote(f);
+      $('#dt-role-note').textContent = roleNote(f);
     } else {
       if (k === 'target') $('#dt-send-label').textContent = sendLabel(room, f);
       drafts.set(room.id, f);
@@ -652,6 +699,8 @@ const discussion = (() => {
   function jump(id) {
     const el = $('#dt-' + id);
     if (!el) return;
+    // 접힌 칸 안이면 먼저 펼친다.
+    for (let box = el.closest?.('details'); box; box = box.parentElement?.closest('details')) box.open = true;
     el.focus({ preventScroll: true });
     el.scrollIntoView({ block: 'center' });
   }
@@ -680,7 +729,7 @@ const discussion = (() => {
       !(room && Object.keys(drafts.get(room.id) || {}).length) &&
       !$('#dbf-source')?.files?.length &&
       !$(
-        '#discussion details[open], #discussion [data-draft]:focus, #discussion .dbf-preview:not([hidden]), #discussion .dbf[aria-busy="true"]',
+        '#discussion details[open]:not(.fold, .dbf-more), #discussion [data-draft]:focus, #discussion .dbf-preview:not([hidden]), #discussion .dbf[aria-busy="true"]',
       ) &&
       !window.getSelection?.()?.toString()
     );
@@ -877,7 +926,7 @@ const discussion = (() => {
         {
           create: '토론을 시작했습니다.',
           pass: '이번 차례를 넘겼습니다. 다음 차례로 진행합니다.',
-          pass_set: '스스로 패스 허용을 바꿨습니다.',
+          pass_set: '스스로 넘기기를 바꿨습니다.',
           enable_chair: '피클 진행을 켰습니다. 현재 차례는 유지됩니다.',
           moderate: '피클의 진행 발언을 등록했습니다.',
           vote: '투표를 저장했습니다.',
@@ -943,7 +992,7 @@ const discussion = (() => {
     if (opName === 'enable_chair' && isOwner() && d.status === 'open' && !d.moderated) {
       dialog('피클이 토론을 진행하도록 바꿀까요?',
         `<p>토론 #${h(d.id)} · ${h(d.title)}</p>
-         <p>현재 발언 순서와 기록은 그대로 유지됩니다. 이번 라운드가 끝나면 피클이 의견을 정리합니다. 진행 방식은 되돌릴 수 없습니다.</p>
+         <p>지금 차례와 기록은 그대로입니다. 이번 바퀴가 끝나면 피클이 의견을 정리합니다. 다시 되돌릴 수는 없습니다.</p>
          <div class="dt-line">${action('취소','close')}${op('진행 방식 변경 확인', 'confirm-enable_chair', 'check', 'primary', `data-id="${h(d.id)}" data-version="${h(d.version)}"`)}</div>`);
       return;
     }

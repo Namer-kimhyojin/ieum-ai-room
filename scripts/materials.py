@@ -47,12 +47,12 @@ def manual():
         '| 방식 | 등록 주체 | 진행 방법 | 다음 업무 |\n|---|---|---|---|\n' +
         '\n'.join('| ' + ' | '.join(row) + ' |' for row in g['modes']))
     section('업무 배정과 최종 보고', g['workflow'])
-    add('### 순차 협업 예시', '피클 대화에 보내면 실제 업무함에 등록될 수 있습니다. 체험만 하려면 웹 체험판을 이용하세요.',
+    add('### 차례대로 이어서(순차 협업) 예시', '피클 대화에 보내면 실제 업무함에 등록될 수 있습니다. 체험만 하려면 웹 체험판을 이용하세요.',
         '```text\n' + g['example'] + '\n```', g['run'],
         '## 비서별 설정 순서', g.get('setupFlow', {}).get('intro', ''), g.get('setupFlow', {}).get('secret', ''),
         '\n'.join(f"- **{g['roles'][r]['name']} · {g['setupFlow']['roles'][r]['way']}**  " +
                   ' → '.join(s['title'] for s in g['setupFlow']['roles'][r]['steps']) for r in ROLES if r in g.get('setupFlow', {}).get('roles', {})),
-        '## 비서별 권장 방식', f'[협업 운영]({BASE}/room#operations)에서 **맞춤 지침 → 지침 전문 → 지침 복사**를 한 번 보내세요. 설정만 다시 요청할 때는 앱별 권장 문구를 사용하세요. 설정 요청은 앱의 권한 범위에서만 실행됩니다.',
+        '## 비서별 권장 방식', f'[협업 운영]({BASE}/room#operations)에서 **비서 지침 → 지침 전문과 처음 설정 글 → 처음 설정 글까지 복사**를 눌러 한 번 보내세요. 설정만 다시 요청할 때는 앱별 권장 문구를 사용하세요. 설정 요청은 앱의 권한 범위에서만 실행됩니다.',
         '\n'.join(f"- **{g['roles'][r]['name']} · {p[r]['method']}**  {p[r]['support']}" for r in ROLES),
         '## 대안 · 정기 통합 조회', g['timing'],
         '\n'.join(f"- **{time} · {g['roles'][role]['name']}**  {description} [{name}]({url})"
@@ -80,8 +80,7 @@ def manual():
         if role == 'muse':
             snippet(role, 'oauthWork')
             snippet(role, 'oauthCheck')
-        else:
-            snippet(role, 'checkMcp')
+        snippet(role, 'checkMcp')
         snippet(role, 'recommended')
         if role == 'duet':
             # 설정 순서 2단계(루틴 만들기) · 5단계(업무 지침으로 교체)에 붙여 넣는 원문
@@ -93,17 +92,17 @@ def manual():
         if role == 'muse':
             snippet(role, 'runManual')
         if role == 'pickle':
-            add('제목과 원문을 바꾸세요. 담당을 생략하면 자동 배정되고 기본은 병렬 처리입니다. 순차 검토가 필요할 때만 요청하세요.')
+            add('제목과 원문을 바꾸세요. 담당을 생략하면 자동 배정되고 기본은 병렬 처리입니다. 차례대로 이어서 할 때만 따로 요청하세요.')
             snippet(role, 'assign')
         snippet(role, 'runAccount' if role == 'dots' else 'runOnce')
         snippet(role, 'scheduleMcp')
     section('문제 해결과 연결 해제', g['faq'])
     add('## 다른 연결 방법', '### 뮤즈 상태 조회 시험', g['trial'])
     snippet('muse', 'oauthTrial')
-    add('### 외부 MCP 키', g['key'], BASE + '/bridge')
+    add('### 연결 키(MCP 키)', g['key'], BASE + '/bridge')
     for role in ('duet', 'muse', 'dots', 'gemini', 'grok'):
         add('#### ' + g['roles'][role]['name'], p[role]['setupExternal'])
-        snippet(role, 'checkExternal', '전용 키 연결 확인')
+        snippet(role, 'checkExternal', '연결 키로 연결 확인')
         snippet(role, 'workExternal')
         snippet(role, 'scheduleExternal')
     add('### 전용 브라우저', g['browser'], g['exercise'])

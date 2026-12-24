@@ -86,6 +86,9 @@ function graphGranted(scope) {
 }
 const driveMissing = (env) => env.kind.name + ' 연결을 확인하고 다시 승인하세요.';
 const driveFailure = (env) => env.kind.name + ' 요청을 완료하지 못했습니다. 연결과 파일 권한을 확인하세요.';
+// 받다가 끊긴 것. 이름은 그대로 둔다: 비서 깨우기가 이름으로 시간 초과를 가린다.
+const driveCut = (env, e) =>
+  Object.assign(new Issue(502, '이음과 ' + env.kind.name + ' 사이의 연결이 끊겼습니다. 잠시 뒤 다시 하세요.'), { name: e?.name });
 const driveSecret = (value) => (typeof value === 'string' && /^[\da-f]{64}$/i.test(value) ? value : null);
 // Either server secret is enough. setup-code.mjs registers IEUM_EVENTS_KEY on a new Cloudflare room.
 function driveHasKey(env) {
@@ -205,8 +208,8 @@ async function driveFetch(env, url, init) {
   );
   try {
     return await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(30000) });
-  } catch {
-    throw new Issue(502, driveFailure(env));
+  } catch (e) {
+    throw driveCut(env, e);
   }
 }
 async function driveBytes(message, max = driveLimit) {
@@ -237,8 +240,13 @@ async function driveBytes(message, max = driveLimit) {
   }
   return bytes;
 }
+// 상대 서비스의 답 본문. 받다가 끊기면 이음 저장소의 문제가 아니라 연결이 끊긴 것이다.
+const driveBody = (env, message, max) =>
+  driveBytes(message, max).catch((e) => {
+    throw e instanceof Issue ? e : driveCut(env, e);
+  });
 async function driveReply(env, message, max = 1024 * 1024, code = 502) {
-  const bytes = await driveBytes(message, max);
+  const bytes = await (code === 400 ? driveBytes(message, max) : driveBody(env, message, max));
   try {
     const data = JSON.parse(new TextDecoder().decode(bytes));
     if (data && typeof data === 'object' && !Array.isArray(data)) return data;
@@ -507,13 +515,40 @@ async function driveRequest(env, token, url, upload, redirect = false) {
     body: upload?.body,
   });
   if (!response.ok && !(redirect && response.status === 302)) {
-    await response.body?.cancel();
-    if (response.status === 401) throw new Issue(409, driveMissing(env));
-    if (response.status === 403 || response.status === 404) throw new Issue(403, env.kind.denied);
-    if (response.status === 507) throw new Issue(409, env.kind.name + '의 저장 공간이 부족합니다.');
-    throw new Issue(response.status === 429 ? 429 : 502, driveFailure(env));
+    const { status } = response, why = status === 403 ? await driveReason(response) : '';
+    await response.body?.cancel().catch(() => {});
+    // refused: 상대가 분명히 거절했다. 5xx는 처리하고도 줄 수 있다.
+    const no = (code, text) => Object.assign(new Issue(code, text), { refused: status < 500 || status === 507 });
+    if (status === 401) throw no(409, driveMissing(env));
+    if (['accessNotConfigured', 'SERVICE_DISABLED'].includes(why))
+      throw no(409, 'Google Cloud에서 이 앱의 Google Drive API를 ‘사용 설정’한 뒤 몇 분 있다가 다시 하세요.');
+    if (status === 507 || why === 'storageQuotaExceeded') throw no(409, env.kind.name + '의 저장 공간이 부족합니다.');
+    if (status === 429 || /LimitExceeded$/.test(why)) throw no(429, '요청이 많아 ' + env.kind.name + '에서 잠시 막았습니다. 잠시 뒤 다시 하세요.');
+    if (status === 403 || status === 404) throw no(403, env.kind.denied);
+    throw no(502, driveFailure(env));
   }
   return response;
+}
+// 구글이 403에 적는 까닭 낱말만 본다. 답 원문은 화면이나 기록에 내보내지 않는다.
+async function driveReason(response) {
+  try {
+    const { error } = JSON.parse(new TextDecoder().decode(await driveBytes(response, 65536)));
+    const known = /^(?:accessNotConfigured|SERVICE_DISABLED|storageQuotaExceeded|(?:userRate|rate|daily)LimitExceeded)$/;
+    return [error?.errors, error?.details].flat().map((x) => x?.reason).find((x) => known.test(x)) || '';
+  } catch {
+    return '';
+  }
+}
+// 보내기: 저장된 뒤 답만 잃었을 수 있다. 다시 보내면 같은 파일이 하나 더 생기므로 먼저 확인하게 한다.
+async function driveSaved(env, known, request) {
+  try {
+    const result = await driveReply(env, await request);
+    if (known(result.id)) return result;
+  } catch (e) {
+    if (e.refused) throw e;
+  }
+  const { name } = env.kind;
+  throw new Issue(502, name + '에 이미 저장됐을 수도 있습니다. 먼저 ' + name + '를 확인하고, 파일이 없을 때만 다시 보내세요.');
 }
 async function driveList(env, owner, data) {
   const params = new URLSearchParams({
@@ -571,7 +606,7 @@ async function driveRead(env, token, drive_id) {
     path = '/export?mimeType=' + encodeURIComponent(format);
     if (!name.toLowerCase().endsWith('.' + ext)) name += '.' + ext;
   } else ensure(meta.size == null || Number(meta.size) <= driveLimit, 413, driveTooBig);
-  return { name, bytes: await driveBytes(await driveRequest(env, token, item + path)) };
+  return { name, bytes: await driveBody(env, await driveRequest(env, token, item + path)) };
 }
 const driveName = (value) =>
   valid(value, 1024)
@@ -638,18 +673,19 @@ async function graphRead(env, token, id) {
     ensure(url?.protocol === 'https:' && !url.username && !url.password && !url.port, 502, driveFailure(env));
     try {
       response = await fetch(url.href, { redirect: 'manual', signal: AbortSignal.timeout(30000) });
-    } catch {
-      throw new Issue(502, driveFailure(env));
+    } catch (e) {
+      throw driveCut(env, e);
     }
     ensure(response.ok, 502, driveFailure(env));
   }
-  return { name, bytes: await driveBytes(response) };
+  return { name, bytes: await driveBody(env, response) };
 }
 async function graphWrite(env, token, file, bytes) {
   const name = file.name.replace(/["*:<>?/\\|]/g, '_').replace(/^[\s~]+|[\s.]+$/g, '') || '이음 파일';
-  const result = await driveReply(
+  const result = await driveSaved(
     env,
-    await driveRequest(
+    graphItem,
+    driveRequest(
       env,
       token,
       graphDrive +
@@ -659,7 +695,6 @@ async function graphWrite(env, token, file, bytes) {
       { type: file.mime, body: bytes, method: 'PUT' },
     ),
   );
-  ensure(graphItem(result.id), 502, driveFailure(env));
   return json({ id: result.id, name: result.name || name, url: graphLink(result.webUrl) });
 }
 async function driveImport(env, owner, data, debate = false) {
@@ -709,16 +744,16 @@ async function driveExport(env, owner, data, debate = false) {
     '\r\n--' + boundary + '--\r\n',
   ]);
   if (checkCurrent) await checkCurrent();
-  const result = await driveReply(
+  const result = await driveSaved(
     env,
-    await driveRequest(
+    driveId,
+    driveRequest(
       env,
       token,
       'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name',
       { type: 'multipart/related; boundary=' + boundary, body },
     ),
   );
-  ensure(driveId(result.id), 502, driveFailure(env));
   return json({
     id: result.id,
     name: result.name || file.name,

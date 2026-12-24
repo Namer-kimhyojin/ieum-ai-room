@@ -153,6 +153,10 @@ test('명령 전달 · ack 전에는 다시 보내고 ack 뒤에는 다시 보�
   const after = (await f.api('devices', {})).devices[0];
   assert.deepEqual(after.pending, []);
   assert.equal(f.count('ieum_security_log', "event='device_new'"), 1, '아는 기기는 다시 기록하지 않음');
+  // 비서는 여섯이다. 모두 적은 명령도 받는다
+  const all = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
+  const six = await f.api('devicecommand', { device, type: 'pause', roles: all });
+  assert.deepEqual((await f.reportOk(key, pc(device))).commands, [{ id: six.id, type: 'pause', roles: all }]);
   // 형식 오류
   assert.equal((await f.call('devicecommand', { device, type: 'shutdown' })).status, 400);
   assert.equal((await f.call('devicecommand', { device, type: 'pause', roles: ['owner'] })).status, 400);
@@ -203,7 +207,7 @@ test('연결 해제 · 본인 재확인 필요, PC가 ack 하면 그 역할 조�
   const pickle = await f.issue('pickle');
   await f.reportOk(pickle, pc(third, { roles: ['pickle'] }));
   const cut = await f.api('devicecommand', { device: third, type: 'disconnect' });
-  const { revision } = f.sql.prepare("SELECT revision FROM ieum_rest_poll WHERE owner=? AND role='pickle'").get(owner);
+  const { revision } = f.sql.prepare("SELECT revision FROM ieum_role_key WHERE kind='rest' AND retired_at IS NULL AND owner=? AND role='pickle'").get(owner);
   const fresh = (await f.api('rest', { role: 'pickle', action: 'issue', revision })).token;
   await f.reportOk(fresh, pc(third, { roles: ['pickle'], acked: [cut.id] }));
   assert.equal((await f.send('/api/v1/pickle/check', { headers: { Authorization: 'Bearer ' + fresh } })).status, 200);
@@ -253,7 +257,7 @@ test('연결 해제 · 같은 역할을 다른 PC에 다시 연결했으면 그 
   // PC A는 닷츠 키로 보고(roles는 시작할 때 정해진 dots·duet 그대로)
   await f.reportOk(dotsA, pc(pcA));
   // PC B에 닷츠를 다시 연결 → 닷츠 키 교체, A의 닷츠 키는 거부됨
-  const { revision } = f.sql.prepare("SELECT revision FROM ieum_rest_poll WHERE owner=? AND role='dots'").get(owner);
+  const { revision } = f.sql.prepare("SELECT revision FROM ieum_role_key WHERE kind='rest' AND retired_at IS NULL AND owner=? AND role='dots'").get(owner);
   const dotsB = (await f.api('rest', { role: 'dots', action: 'issue', revision })).token;
   const pcB = hex(16);
   await f.reportOk(dotsB, pc(pcB, { roles: ['dots'] }));

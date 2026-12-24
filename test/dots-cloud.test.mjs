@@ -100,8 +100,163 @@ test('닷츠 클라우드 실행 · 토론에서 닷츠 차례면 서버가 차�
   assert.match(ai.seen[0].last.content, /숫자 위주로 검토/);
   const after = await f.api('/api/debate', { action: 'get', id: room.id });
   assert.ok(after.messages.some((m) => m.role === 'dots' && /14시 개최/.test(m.text)));
-  assert.match((await f.api('/api/dotscloud', { action: 'status' })).last_result, /토론 #\d+ 1라운드 발언/);
+  assert.match((await f.api('/api/dotscloud', { action: 'status' })).last_result, /토론 #\d+ 1바퀴째 발언/);
   // 이미 발언했으면 다시 부르지 않는다.
   await tick(f);
   assert.equal(ai.seen.length, 1);
+});
+
+// 시계를 앞으로 돌리며 5분 점검을 여러 번 한다.
+function clock(t) {
+  const real = Date.now;
+  let ahead = 0;
+  Date.now = () => real() + ahead * 1000;
+  t.after(() => { Date.now = real; });
+  return async (f, times) => { for (let i = 0; i < times; i++) { ahead += 300; await tick(f); } };
+}
+const assigned = async (f, extra = {}) => {
+  const { id } = await f.api('/api/jobs', { ...job(), ...extra });
+  await f.api('/api/dispatch', { id, confirm: true });
+  return id;
+};
+const cloudLog = (f) => f.sql.prepare("SELECT outcome,detail FROM ieum_autorun_log WHERE role='dots' ORDER BY id").all();
+
+test('닷츠 클라우드 실행 · 파일 만들기만 남은 업무로는 AI를 부르지 않고, 까닭을 한 번만 남기며, 닷츠 앱에서는 그대로 만든다', async (t) => {
+  const f = fixture(t), later = clock(t);
+  const ai = fakeAI([{ text: '- 시간 14시: 일치' }, { text: '- 정원 40명: 일치' }]);
+  f.env.AI = ai;
+  const { key } = await f.api('/api/key', { role: 'dots' });
+  await f.api('/api/dotscloud', { action: 'set', enabled: true });
+  const id = await assigned(f, { deliverables: [{ kind: 'image', role: 'dots' }] });
+  await later(f, 24);
+  assert.equal(ai.seen.length, 1, '검증 글만 쓰고 그림 때문에 다시 부르지 않는다');
+  const notes = cloudLog(f).filter((r) => r.outcome === 'skipped');
+  assert.equal(notes.length, 1, '두 시간 동안 까닭은 한 번만 남긴다');
+  assert.match(notes[0].detail, new RegExp('업무 #' + id + '[\\s\\S]*닷츠 앱'));
+  const status = await f.api('/api/dotscloud', { action: 'status' });
+  assert.deepEqual([status.runs, status.last_ok, status.last_result], [1, null, notes[0].detail]);
+  const now = await f.api('/api/autorunnow', { role: 'dots' });
+  assert.deepEqual([now.run.outcome, now.run.detail, ai.seen.length], ['skipped', notes[0].detail, 1]);
+
+  // 닷츠 앱은 같은 일을 그대로 받고, 만든 파일도 낼 수 있다.
+  const bearer = { Authorization: 'Bearer ' + key };
+  const seen = await f.client('dots', '/bridge', 'ieum_checkin', bearer)({});
+  assert.match(JSON.stringify(seen), /"kind":"image"/);
+  const d = f.sql.prepare("SELECT id FROM ieum_deliverable WHERE role='dots' AND kind='image'").get();
+  const png = Buffer.alloc(120, 7);
+  Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(png);
+  png.writeUInt32BE(1080, 16);
+  png.writeUInt32BE(1080, 20);
+  const up = await worker.fetch(new Request('https://projects.example/api/v1/files/upload?' + new URLSearchParams({ deliverable: d.id, name: 'card.png' }), { method: 'POST', headers: bearer, body: png }), f.env);
+  assert.equal(up.status, 200, await up.clone().text());
+  await f.api('/api/review', { id, action: 'close' });
+  await later(f, 1);
+  assert.equal((await f.api('/api/dotscloud', { action: 'status' })).last_result, null, '파일 일이 남지 않으면 까닭을 거둔다');
+
+  // 새 검증 업무가 오면 다음 점검에서 바로 부른다.
+  await assigned(f, { title: '둘째 검증', source: '정원 40명' });
+  await later(f, 1);
+  assert.equal(ai.seen.length, 2);
+  assert.match(ai.seen[1].last.content, /정원 40명/);
+});
+
+test('닷츠 클라우드 실행 · 업무 자료 파일을 읽는 일도 앱의 몫이라 그것만 남으면 AI를 부르지 않는다', async (t) => {
+  const f = fixture(t), later = clock(t);
+  const ai = fakeAI([{ text: '- 시간 14시: 일치' }]);
+  f.env.AI = ai;
+  await f.api('/api/dotscloud', { action: 'set', enabled: true });
+  const { id } = await f.api('/api/jobs', job());
+  const bytes = Buffer.from('14시 시민회관');
+  const { upload_id } = await f.api('/api/files', { op: 'begin', id, name: '일정.txt', size: bytes.length, kind: 'source', roles: ['dots'] });
+  await f.api('/api/files', { op: 'chunk', upload_id, index: 0, data: bytes.toString('base64') });
+  await f.api('/api/files', { op: 'finish', upload_id });
+  await f.api('/api/dispatch', { id, confirm: true });
+  await later(f, 12);
+  assert.equal(ai.seen.length, 1);
+  assert.equal(cloudLog(f).filter((r) => r.outcome === 'skipped').length, 1);
+});
+
+test('닷츠 클라우드 실행 · AI 오류는 쉬운 한국어로 알리고 30분 뒤에 다시 부른다', async (t) => {
+  for (const [raw, says] of [
+    ['InferenceUpstreamError: 3040: Capacity temporarily exceeded, please try again.', /AI 서버가 붐빕니다/],
+    ['10000: Authentication error (token cf-secret-value-123)', /허락하지 않았습니다[\s\S]*Workers AI 연결/],
+    ['5007: No such model @cf/openai/gpt-oss-120b or task', /다른 모델/],
+    ['5006: Error: oneOf at \'/\' not met', /오류가 났습니다\(번호 5006\)/],
+  ]) {
+    const f = fixture(t), later = clock(t);
+    let calls = 0;
+    f.env.AI = { run: async () => { calls++; throw new Error(raw); } };
+    await f.api('/api/dotscloud', { action: 'set', enabled: true });
+    await assigned(f);
+    await later(f, 6);
+    assert.equal(calls, 1, raw + ' · 30분이 되기 전에는 다시 부르지 않는다');
+    const status = await f.api('/api/dotscloud', { action: 'status' });
+    assert.equal(status.last_ok, false);
+    assert.match(status.last_result, says);
+    assert.match(status.last_result, /30분 뒤 다시/);
+    assert.doesNotMatch(status.last_result, /secret|Error|exceeded|model @/i, '영어 오류와 비밀값은 보이지 않는다');
+    assert.ok(status.retry_at > Date.now() / 1000);
+    assert.equal(status.paused_until, null, '무료 사용량 표시와는 다른 값이다');
+    await later(f, 1);
+    assert.equal(calls, 2);
+    // 새 업무는 기다리게 하지 않고, ‘지금 실행’도 바로 부른다.
+    await later(f, 1);
+    assert.equal(calls, 2);
+    await assigned(f, { title: '새 업무' });
+    await later(f, 1);
+    assert.equal(calls, 3);
+    await f.api('/api/autorunnow', { role: 'dots' });
+    assert.equal(calls, 4);
+  }
+});
+
+test('닷츠 클라우드 실행 · AI가 답하지 않으면 90초에서 끊고, 늦게 온 답은 저장하지 않는다', async (t) => {
+  const f = fixture(t);
+  let answer;
+  f.env.AI = { run: () => new Promise((done) => { answer = done; }) };
+  await f.api('/api/dotscloud', { action: 'set', enabled: true });
+  await assigned(f);
+  const real = globalThis.setTimeout, waits = [];
+  globalThis.setTimeout = (work, ms, ...rest) => (ms >= 30000 ? (waits.push(ms), real(work, 1)) : real(work, ms, ...rest));
+  t.after(() => { globalThis.setTimeout = real; });
+  const { run } = await f.api('/api/autorunnow', { role: 'dots' });
+  assert.deepEqual([waits, run.outcome], [[90000], 'error']);
+  assert.match(run.detail, /90초 안에 답하지 않았습니다/);
+  answer({ response: '늦은 답' });
+  await new Promise((done) => real(done, 5));
+  assert.equal(f.sql.prepare('SELECT dots FROM ieum_job').get().dots, null);
+});
+
+test('닷츠 클라우드 실행 · 실패한 실행 도중에 온 새 요청도 다음 점검에서 바로 부른다', async (t) => {
+  const f = fixture(t), real = Date.now;
+  let ahead = 0, calls = 0;
+  Date.now = () => real() + ahead * 1000;
+  t.after(() => { Date.now = real; });
+  f.env.AI = { run: async () => {
+    if (++calls > 1) return { response: '- 일치' };
+    ahead += 40;
+    await assigned(f, { title: '도중에 온 업무' });
+    ahead += 40;
+    throw new Error('3040: Capacity temporarily exceeded');
+  } };
+  await f.api('/api/dotscloud', { action: 'set', enabled: true });
+  await assigned(f);
+  await tick(f);
+  ahead += 300;
+  await tick(f);
+  assert.equal(calls, 2);
+});
+
+test('닷츠 클라우드 실행 · 저장 없이 끝난 요청으로 5분마다 다시 부르지 않는다', async (t) => {
+  const f = fixture(t), later = clock(t);
+  const ai = fakeAI([]); // 아무 도구도 쓰지 않고 '끝'이라고만 답하는 모델
+  f.env.AI = ai;
+  await f.api('/api/dotscloud', { action: 'set', enabled: true });
+  const { id } = await f.api('/api/jobs', { ...job(), roles: ['duet', 'dots'] });
+  await f.api('/api/thread', { action: 'post', scope: 'job', id, request_id: crypto.randomUUID(), text: '날짜를 확인해 주세요', target: 'dots' });
+  // 첫 점검은 검증 글을 내고, 다음 점검은 댓글에 답하지 못한 채 끝난다.
+  await later(f, 7);
+  assert.equal(ai.seen.length, 2);
+  await later(f, 1);
+  assert.equal(ai.seen.length, 3, '30분 뒤에는 다시 해 본다');
 });

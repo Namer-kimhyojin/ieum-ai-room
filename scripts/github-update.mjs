@@ -74,7 +74,7 @@ export function summaryText(out) {
     `| 지금 버전 | ${out.from || '—'} |`, `| 새 버전 | ${out.to || '—'} |`, `| 데이터 구조 변경 | ${out.migrations ?? 0}개 |`, ''].join('\n');
 }
 
-function updateCloudflare(step, origin, approvedFrom) {
+export function updateCloudflare(step, origin, approvedFrom) {
   const args = ['scripts/update-cloudflare.mjs', step, '--origin', origin, ...(approvedFrom ? ['--approved-from', approvedFrom] : [])];
   return new Promise((done, fail) => {
     const p = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'inherit'] });

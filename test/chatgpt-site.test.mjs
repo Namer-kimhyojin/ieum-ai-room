@@ -171,6 +171,18 @@ test('파일 올리기: 소유자는 자료로, 닷츠는 결과로 저장하고
   assert.ok(sql.prepare('SELECT dots FROM ieum_job WHERE id=?').get(id).dots);
 });
 
+test('파일 올리기: 일시정지 중에도 닷츠가 만든 결과는 올려 제출하고, 새 자료는 받지 않는다', async (t) => {
+  const { ok, tool, answer, sql } = setup(t);
+  const { id } = await ok('ieum_create', job);
+  answer(() => new Response(png, { headers: { 'content-type': 'image/png' } }));
+  sql.prepare('INSERT INTO ieum_room_pause(owner,since) VALUES(?,?)').run('a', Math.floor(Date.now() / 1000));
+  const made = await ok('ieum_upload_dots', { id, file: image() });
+  await ok('ieum_files_dots', { op: 'submit', id, file_id: made.file.file_id });
+  assert.ok(sql.prepare('SELECT dots FROM ieum_job WHERE id=?').get(id).dots);
+  assert.match((await tool('ieum_upload', { id, file: image(undefined, { file_id: 'f5' }) })).content[0].text, /일시정지 중/);
+  assert.equal(sql.prepare('SELECT count(*) n FROM ieum_file').get().n, 1);
+});
+
 test('파일 올리기: 이름이 없으면 형식에 맞는 이름을 붙이고, 경로 문자는 바꾼다', async (t) => {
   const { ok, answer } = setup(t);
   const { id } = await ok('ieum_create', job);

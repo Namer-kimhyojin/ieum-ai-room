@@ -7,16 +7,17 @@ var autonomy = (() => {
     returned: '반려', closed: '종료', compiled: '취합', reviewed: '검토',
   };
   const channels = {
-    mcp: 'MCP', oauth: 'OAuth', account: '앱 연결(/mcp)', browser: '브라우저',
+    mcp: '연결 키', oauth: '앱에서 승인한 연결', account: '앱 연결', browser: '브라우저',
     owner: '관리자', system: '이음', auto: '자동 처리', manual: '직접 점검',
-    scheduled: '서버 예약', webhook: '이벤트 수신', event: '변경 후 점검', request: '요청 시 점검',
+    scheduled: '서버 예약', webhook: '바로 부르기', event: '변경 후 점검', request: '요청 시 점검',
   };
   const settings = {
-    enabled: ['자율 협업 사용', '끄면 아래 기능과 듀엣 호출이 함께 멈춥니다. 닷츠 구독과 앱의 예약은 그대로입니다.'],
-    compile: ['결과 취합', '비서들의 결과가 모두 모이면 원문 그대로 묶습니다.'],
-    documents: ['보고서 파일 제공', '보고서가 준비되면 원하는 형식의 파일로 내려받습니다.'],
-    escalate: ['지연 알림', '대기 시간이 지난 요청을 활동·보고서에 긴급으로 표시합니다.'],
-    auto_finalize: ['이음 자동 취합 보고 허용', '피클이 제때 보고하지 않으면 취합본을 내부 보고로 등록합니다.'],
+    // [이름, 켜면 어떻게 되는지]. 괄호 안은 사용 안내에서 쓰는 이름
+    enabled: ['자율 협업 사용', '켜면 듀엣 부르기와 아래 세 가지가 움직이고, 끄면 함께 멈춥니다. 닷츠의 새 일 알림과 앱의 예약은 그대로입니다.'],
+    compile: ['결과 모으기 (취합)', '켜면 비서들의 결과가 다 모였을 때 원문 그대로 하나로 묶습니다.'],
+    documents: ['보고서 파일 제공', '켜면 준비된 보고서를 원하는 형식의 파일로 내려받습니다.'],
+    escalate: ['지연 알림', '켜면 대기 시간이 지난 요청을 활동 기록에 긴급으로 표시합니다.'],
+    auto_finalize: ['이음이 대신 보고 (자동 취합 보고)', '켜면 피클이 제때 보고하지 않을 때 모은 결과를 내부 보고로 올립니다.'],
   };
   // 결과물(결과보고 문서)을 만드는 비서. 최종 보고는 두 곳 모두 피클이 한다.
   const makers = {
@@ -30,7 +31,7 @@ var autonomy = (() => {
   let identity, snapshot, expanded, notice, issue, pending, current;
   let sequence = 0, viewId = 0;
   const allowed = () => !DEMO && !!role && isOwner();
-  // 협업 운영에서는 탭과 상관없이 늘 불러온다(머리줄 정책 요약·운영 설정·활동·보고서가 함께 쓴다).
+  // 협업 운영에서는 탭과 상관없이 늘 불러온다(머리줄 정책 요약·운영 설정·활동 기록이 함께 쓴다).
   const wanted = () => expanded || mode === 'operations';
   const panelOpen = (id) => typeof expandedPanels !== 'undefined' && expandedPanels.has(id);
   const runOutcome = { ok: '처리', error: '오류', timeout: '시간 초과', skipped: '건너뜀', idle: '대기 없음' };
@@ -45,6 +46,9 @@ var autonomy = (() => {
   const btn = (text, op, symbol='', style='light', extra='') =>
     action(h(text),'autonomy',symbol,style,`data-auto="${op}" ${extra}`);
   const badge = (text, tone='') => `<span class="au-badge ${tone}">${h(text)}</span>`;
+  // 듀엣 호출이 거절됐나. 예: http_401 → 토큰이 바뀜, http_404 → 루틴이 없어짐
+  const refused = (c) => /^http_40[134]$/.test(c?.last_outcome || '');
+  const refusedText = '토큰이나 주소가 거절됐습니다. 새 토큰을 넣으면 밀린 차례를 한 번 다시 부릅니다.';
   const waitText = n => delays.includes(n) ? n+'분' : '미설정';
   const elapsed = n => !(Number.isFinite(n) && n >= 0) ? '—' :
     n < 60 ? Math.round(n)+'초' : n < 3600 ? Math.floor(n/60)+'분' : Math.floor(n/3600)+'시간 '+Math.floor(n/60)%60+'분';
@@ -73,22 +77,22 @@ var autonomy = (() => {
     if (!data) return '';
     const j = data.jobs || {}, r = data.recovery || {};
     const totals = [
-      ['자동 업무', count(j.automatic)], ['업무 보고 대기', count(j.ready)],
-      ['보고 등록', count(j.reported)], ['종료', count(j.closed)],
-      ['사용자 개입 업무', count(j.interventions)],
-      ['순차 업무 자동 재시도 후 제출', pair(r.recovered, r.attempted)],
+      ['자동 업무', count(j.automatic)], ['보고 기다리는 업무', count(j.ready)],
+      ['보고 올린 업무', count(j.reported)], ['끝난 업무', count(j.closed)],
+      ['내가 중간에 손댄 업무', count(j.interventions)],
+      ['다시 시도해 낸 결과', pair(r.recovered, r.attempted)],
     ];
     const d = data.debates;
-    if (d) totals.push(['전체 토론',count(d.total)],['진행 중',count(d.open)],['토론 보고 대기',count(d.ready)],
-      ['토론 보고 등록',count(d.reported)],['일시정지·중단',count(d.halted)]);
+    if (d) totals.push(['전체 토론',count(d.total)],['진행 중인 토론',count(d.open)],['결론 기다리는 토론',count(d.ready)],
+      ['결론 올린 토론',count(d.reported)],['멈춘 토론',count(d.halted)]);
     const ratios = [
-      ['최근 통합 조회', a=>date(a.integrated)],
+      ['마지막 확인', a=>date(a.integrated)],
+      ['업무 맡음 · 받음 · 냄', a=>[a.assigned,a.accepted,a.submitted].map(count).join(' · ')],
+      ['받아서 내기까지 평균', a=>elapsed(a.average_seconds)],
+      ['예약대로 확인 / 지난 구간', a=>pair(a.scheduled,a.expected)],
+      ['말한 토론 / 초대된 토론', a=>pair(a.spoken,a.debates)],
       ['투표한 토론', a=>count(a.voted)],
-      ['자동 업무 배정·접수·제출', a=>[a.assigned,a.accepted,a.submitted].map(count).join(' · ')],
-      ['접수 → 제출 평균', a=>elapsed(a.average_seconds)],
-      ['예약 표시 / 종료된 구간', a=>pair(a.scheduled,a.expected)],
-      ['발언한 토론 / 초대된 토론', a=>pair(a.spoken,a.debates)],
-      ['전달 / 공유 파일', a=>pair(a.received,a.files)],
+      ['받은 파일 / 나눈 파일', a=>pair(a.received,a.files)],
     ];
     return `<section class="au-section">
       ${heading ? '<h3>담당별 기록</h3>' : ''}
@@ -97,12 +101,12 @@ var autonomy = (() => {
         <b>${avatar(a.role)}${label(a.role)}</b>
         <dl>${ratios.map(([title,fn])=>`<div><dt>${title}</dt><dd>${fn(a)}</dd></div>`).join('')}</dl>
       </article>`).join('')}</div>
-      <small>피클의 제출은 보고 등록을 뜻합니다. 예약 표시는 최근 종료된 정기 통합 조회의 최대 3개 구간이 기준입니다. REST 조회와 이벤트 수신은 별도입니다. ‘—’는 판단할 기록이 부족한 항목입니다.</small>
-      <small>파일은 업무와 토론에서 현재 공유 중인 최신 버전만 집계합니다. 링크는 제외합니다. 전달 기록은 내용 검토를 보장하지 않습니다.</small>
+      <small>${heading ? '' : date(data.as_of)+' 기준 · '}‘—’는 기록이 부족해 알 수 없는 칸입니다. 피클의 ‘냄’은 보고를 올린 수입니다. ‘예약대로 확인’은 최근 끝난 확인 구간 최대 3개로 셉니다. 정해진 시간마다 할 일이 있는지만 묻는 가벼운 확인과 바로 부르기는 넣지 않습니다.</small>
+      <small>파일은 업무와 토론에서 지금 나누고 있는 최신 것만 셉니다. 링크는 빼고 셉니다. 파일을 받았다고 내용을 다 봤다는 뜻은 아닙니다.</small>
     </section>`;
   }
   function cycleCounts(c) {
-    return `보고 대기 ${count(c.ready)} · 취합 ${count(c.compiled)} · 자동 보고 ${count(c.finalized)}${Number.isInteger(c.recovered) ? ' · 재개 '+count(c.recovered) : ''} · 실패 ${count(c.failed)}`;
+    return `보고 기다림 ${count(c.ready)} · 모은 결과 ${count(c.compiled)} · 대신 올린 보고 ${count(c.finalized)}${Number.isInteger(c.recovered) ? ' · 다시 시작 '+count(c.recovered) : ''} · 실패 ${count(c.failed)}`;
   }
   function cycles(data) {
     const rows = list(data);
@@ -117,38 +121,40 @@ var autonomy = (() => {
       <small>서버 점검 시각과 각 앱의 실행 시각은 다를 수 있습니다. 무인 실행 여부는 각 앱의 실행 내역에서 확인하세요.</small>
     </section>`;
   }
-  // 활동·보고서 > 서버 실행 기록: 서버 점검(cycle)과 서버 자동 실행(autorun_log)을 시간순 한 목록으로.
+  // 활동 기록 > 서버 실행 기록: 서버 점검(cycle)과 서버 자동 실행(autorun_log)을 시간순 한 목록으로.
   // 예: '14:05 서버 점검 · 서버 예약 · … 실패 1' · '14:05 듀엣 자동 실행 · 오류 · HTTP 401'
-  function serverLog(data) {
+  function serverRows(data) {
     const runs = typeof automationCenter !== 'undefined' ? automationCenter.autorunLog?.() || [] : [];
-    const rows = [
+    return [
       ...list(data).filter(c=>Number.isFinite(c?.at)).map(c=>({at:c.at,warn:c.failed>0,title:'서버 점검 · '+source(c.via),text:cycleCounts(c)})),
       ...runs.filter(e=>Number.isFinite(e?.at)).map(e=>({at:e.at,warn:['error','timeout'].includes(e.outcome),
         title:label(e.role)+' 자동 실행',text:(runOutcome[e.outcome]||'기록')+(e.detail?' · '+e.detail:'')})),
     ].sort((a,b)=>b.at-a.at).slice(0,40);
+  }
+  function serverLog(rows) {
     return `<section class="au-section">
       ${rows.length ? `<ol class="au-ledger">${rows.map(r=>`<li>
         <time>${date(r.at)}</time><b>${h(r.title)}</b>
         <span class="${r.warn ? 'au-warn' : ''}">${h(r.text)}</span>
       </li>`).join('')}</ol>` : '<p>아직 서버 실행 기록이 없습니다.</p>'}
-      <small>서버 점검 시각과 각 앱의 실행 시각은 다를 수 있습니다. 무인 실행 여부는 각 앱의 실행 내역에서 확인하세요.</small>
+      <small>이음 서버가 살핀 시각입니다. 비서 앱이 실제로 움직인 시각은 다를 수 있으니 그 앱의 실행 기록에서 확인하세요.</small>
     </section>`;
   }
   function fold(id, title, caption, body) {
-    return `<details class="ac-card ac-padding au-fold" data-panel="${id}" id="${id}" ${panelOpen(id) ? 'open' : ''}>
-      <summary><h2>${title}</h2>${caption}</summary>${body}</details>`;
+    return `<details class="fold au-fold" data-panel="${id}" id="${id}" ${panelOpen(id) ? 'open' : ''}>
+      <summary><h3>${title}</h3>${caption}</summary>${body}</details>`;
   }
-  // 협업 운영 > 활동·보고서 아래쪽: 담당별 기록(접힘) → 서버 실행 기록(접힘). 운영 설정은 머리줄 '운영 설정' 대화상자로.
+  // 협업 운영 > 활동 기록 아래쪽: 담당별 기록(접힘) → 서버 실행 기록(접힘). 운영 설정은 머리줄 '운영 설정' 대화상자로.
   function opsBody() {
-    const cycles = list(snapshot?.cycles);
-    const latest = Math.max(0,...cycles.filter(c=>c.via==='scheduled').map(c=>c.at));
-    const failed = cycles.filter(c=>c.failed>0).length;
+    // 접힌 머리글의 ‘마지막’은 펼친 목록의 맨 위 줄과 같은 기록이다
+    const rows = serverRows(snapshot?.cycles), latest = rows[0]?.at;
+    const failed = list(snapshot?.cycles).filter(c=>c.failed>0).length;
     return `<div class="au-area" id="au-body">
       ${notice ? `<div class="au-info" role="status">${h(notice)}</div>` : ''}
       ${issue ? `<div class="au-alert" role="alert">${h(issue)}</div>` : ''}
-      ${!snapshot?.policy ? (!issue ? '<p role="status">자율 협업 기록을 불러오는 중입니다.</p>' : '') :
-        fold('au-metrics','담당별 기록',`<small>${date(snapshot.metrics?.as_of)} 기준 · 접수·제출·발언·파일 전달</small>`,metrics(snapshot.metrics,false)) +
-        fold('au-server-log','서버 실행 기록',`${badge(latest ? '최근 서버 예약 · '+date(latest) : '최근 서버 예약 기록 없음',latest ? 'ok' : '')}${failed ? badge('실패 포함 '+count(failed)+'건','warn') : ''}`,serverLog(snapshot.cycles))}
+      ${!snapshot?.policy ? '' :
+        fold('au-metrics','담당별 기록',`<small>비서마다 받은 일·낸 결과·걸린 시간</small>`,metrics(snapshot.metrics,false)) +
+        fold('au-server-log','서버 실행 기록',`<small>이음이 살핀 때 · ${latest ? '마지막 '+date(latest) : '아직 없음'}</small>${failed ? `<span class="state is-bad">실패 ${count(failed)}건</span>` : ''}`,serverLog(rows))}
     </div>`;
   }
   function routes(claude={},dots={}) {
@@ -163,15 +169,16 @@ var autonomy = (() => {
       <div class="au-line"><h3>외부 앱 호출</h3><a class="inline-link" href="/room#live">실시간 협업 열기</a></div>
       <div class="au-channels">
       <div id="au-duet" tabindex="-1"><div class="au-line"><b>${avatar('duet')}듀엣 · Claude Code</b>
-       ${badge(!ready ? '서버 설정 필요' : connected ? '호출 연결됨' : '호출 미연결', ready && connected ? 'ok' : '')}</div>
+       ${badge(!ready ? '서버 설정 필요' : !connected ? '호출 미연결' : refused(claude) ? '호출 거절됨' : '호출 연결됨', ready && connected && !refused(claude) ? 'ok' : '')}</div>
+       ${connected && refused(claude) ? `<p>${refusedText}</p>` : ''}
        <p>접수 ${count(claude.accepted)} · 세션 미확인 후 동일 요청 조회 ${count(claude.matched || 0)} · 대기 ${count(claude.pending)} · 실패 ${count(claude.failed)}</p>
        <small>최근 호출 시도 · ${date(claude.last_attempt)}</small>
-       ${connected ? btn('연결 확인 방법','review','check','light') + btn('듀엣 호출 해제','disconnect','','flat') : ready ? btn('듀엣 호출 연결','connect','link') : ''}
+       ${connected ? (refused(claude) ? btn('토큰 다시 넣기','connect','link','primary') : '') + btn('연결 확인 방법','review','check','light') + btn('듀엣 호출 해제','disconnect','','flat') : ready ? btn('듀엣 호출 연결','connect','link') : ''}
       </div>
       <div><div class="au-line"><b>${avatar('dots')}닷츠 · 이벤트</b>
        ${badge(dotsStatus,dots.ready && accountActive > 0 ? 'ok' : '')}</div>
        <p>실시간 협업에서 앱 연결 구독과 이음의 전달 기록을 확인하세요.</p>
-       <small>피클과 뮤즈는 5분 REST 조회에서 각 비서의 조회 기록을 확인하세요.</small>
+       <small>피클과 뮤즈가 언제 확인했는지는 비서 연결에서 비서마다 볼 수 있습니다.</small>
       </div></div>
       <small>도구 연결만으로 외부 앱이 자동 실행되지는 않습니다. 호출 접수 후 실제 제출은 아래 기록에서 확인하세요.</small>
     </section>`;
@@ -182,11 +189,11 @@ var autonomy = (() => {
       <h3>Claude Code 호출</h3>
       <dl class="ac-log"><div><dt>최근 호출 시도</dt><dd>${date(c.last_attempt)}</dd></div>
         <div><dt>접수 · 대기 · 실패</dt><dd>${count(c.accepted)} · ${count(c.pending)} · ${count(c.failed)}</dd></div></dl>
-      ${c.last_outcome ? '<p>최근 전달 결과 · '+h(c.last_outcome === 'http_200_seen' ? 'HTTP 200 · 동일 배정 조회 확인 '+date(c.last_matched_check) : c.last_outcome === 'http_200_unverified' ? 'HTTP 200 · 세션 응답 미확인' : c.last_outcome === 'accepted' ? '접수 완료' : c.last_outcome === 'failed' ? '이전 실패 · 사유 기록 없음' : c.last_outcome)+'</p>' : ''}
+      ${c.last_outcome ? '<p>최근 전달 결과 · '+h(c.last_outcome === 'http_200_seen' ? 'HTTP 200 · 동일 배정 조회 확인 '+date(c.last_matched_check) : c.last_outcome === 'http_200_unverified' ? 'HTTP 200 · 세션 응답 미확인' : c.last_outcome === 'accepted' ? '접수 완료' : c.last_outcome === 'failed' ? '이전 실패 · 사유 기록 없음' : refused(c) ? refusedText : c.last_outcome)+'</p>' : ''}
       ${c.last_outcome?.startsWith('http_200_') ? '<small>세션 번호 미확인 후 5분 안에 동일 요청 조회 '+count(c.matched || 0)+'건. 접수·실패 합계에서 제외합니다.</small>' : ''}
       ${typeof c.enabled === 'boolean' ? `<p class="au-line">자율 협업: ${c.enabled ? '켬' : '끔 · 듀엣 호출 멈춤'} ${action('운영 설정','opssettings','','flat')}</p>` : ''}
       <div class="au-actions">${c.ready ? c.connected
-        ? btn('호출 확인 방법', 'review', 'check') + btn('호출 해제', 'disconnect', '', 'flat')
+        ? (refused(c) ? btn('토큰 다시 넣기', 'connect', 'link', 'primary') : '') + btn('호출 확인 방법', 'review', 'check') + btn('호출 해제', 'disconnect', '', 'flat')
         : btn('호출 연결', 'connect', 'link', 'primary') : ''}</div>
     </div>`;
   }
@@ -197,7 +204,7 @@ var autonomy = (() => {
     const rows = all.filter(i=>reportFilter==='all'||i.scope===reportFilter||(reportFilter==='reported'&&i.reported));
     return `<section class="au-section"><div class="au-line"><h3>업무·토론별 보고서</h3>
        <div class="au-actions">${Object.entries(groups).map(([k,title])=>btn(title,'filter','',reportFilter===k?'primary':'light',`data-group="${k}" aria-pressed="${reportFilter===k}"`)).join('')}</div></div>
-       <small>보고 대기 우선 · 최근 최대 60건에 필터를 적용합니다. 일반 업무는 취합 요청이나 최종 보고가 있는 경우 포함됩니다.</small>
+       <small>보고 대기 우선 · 최근 최대 60건에 필터를 적용합니다. 일반 업무는 보고를 요청했거나 최종 보고가 있을 때만 나옵니다.</small>
       ${rows.length ? `<ul class="au-items">${rows.map(i=>`<li>
         <div><small>${ref(i.scope,i.id)} · ${h(i.status)}</small><b>${h(i.title)}</b>
         ${i.reason ? `<small>${h(i.reason)}</small>` : ''}</div>
@@ -236,8 +243,9 @@ var autonomy = (() => {
   }
   function draw() {
     if (!active()) return;
-    const container = $('#au-panel');
+    const container = $('#au-panel'), spot = typeof focusSpot === 'function' ? focusSpot(container) : null;
     if (container) container.outerHTML = panel();
+    if (spot) focusBack($('#au-panel'),spot);
     if (typeof paintOperationPolicy === 'function') paintOperationPolicy();
   }
   async function enter(forRoute = false) {
@@ -256,10 +264,24 @@ var autonomy = (() => {
     if (token === sequence) draw();
   }
 
+  // 창을 닫으면 그 창을 연 단추로 돌아간다. 누른 단추는 처리하는 동안 잠겨서 브라우저가 돌아갈 자리를 잊고,
+  // 창을 여는 사이 새로 그려지기도 한다. 그때는 같은 단추를 찾는다(ui/easy.js의 focusSpot).
+  let opener = null;
+  function openedBy(el) {
+    const spot = typeof focusSpot === 'function' ? focusSpot(document.body,el) : null;
+    opener = spot && {el,spot};
+  }
+  function goBack() {
+    const now = document.activeElement;
+    if (modal.open || !opener || (now && now !== document.body)) return;
+    if (opener.el.isConnected) opener.el.focus({preventScroll:true});
+    else focusBack(document.body,opener.spot);
+  }
   // A dialog is valid only in its original role, workspace and screen.
   function show(kind,title,html,extra={}) {
     sequence++;
     const view = current = { kind, source:mode, owner:identity, token:++viewId, ...extra };
+    modal.addEventListener?.('close',goBack,{once:true});
     dialog(title, `<section class="au-view${kind === 'settings' ? ' od' : ''}" id="au-view-${view.token}">${html}</section>`);
     return view;
   }
@@ -267,47 +289,47 @@ var autonomy = (() => {
     return !!view && allowed() && current === view && identity === key() && view.owner === identity &&
       modal.open && mode === view.source && !!$('#au-view-'+view.token);
   }
-  const foot = (op, text) => `<div class="au-actions au-foot">${action('취소','close') }${btn(text,op,'','primary')}</div>`;
-  function policyDialog(p) {
+  const foot = (op, text, style='primary') => `<div class="au-actions au-foot">${action('취소','close') }${btn(text,op,'',style)}</div>`;
+  function policyDialog(p, part) {
     const field = k => `<label class="au-setting od-row">
       <span><b>${settings[k][0]}</b><small>${settings[k][1]}</small></span>
       <input type="checkbox" class="od-switch" role="switch" id="au-${k}" ${p[k] ? 'checked' : ''}></label>`;
     const maker = k => `<label class="od-row"><span><b>${makers[k][0]}</b><small>${makers[k][2]}</small></span>
           <select id="au-${k}">${[...new Set([makers[k][1],'agent','pickle',...labels.filter(r=>r!=='pickle')])].map(v=>`<option value="${v}" ${v===makerOf(p,k)?'selected':''}>${h(makerText(v))}</option>`).join('')}</select>
         </label>`;
-    // 운영 설정 = 운영 모드(바로 적용) + 자율 협업 정책(설정 저장). 자율 협업 주 스위치는 듀엣 스위치와 따로 둔다.
+    // 운영 설정 = 자율 협업(설정 저장) → 결과물 담당 → 보고가 늦을 때 → 접어 둔 운영 모드(바로 적용). 자율 협업 주 스위치는 듀엣 스위치와 따로 둔다.
     const modeBox = mode === 'operations' && typeof liveHub !== 'undefined' && liveHub.modeControls ? liveHub.modeControls() : '';
     show('settings','운영 설정',`
-      ${modeBox ? `<section class="od-part au-settings-mode">${modeBox}</section>` : ''}
-      <section class="od-part"><h3>자율 협업 정책</h3>
+      <section class="od-part"><h3>비서가 스스로 일하기</h3>
         ${field('enabled')}
         <div class="od-sub">${['compile','documents','escalate'].map(field).join('')}</div>
-        <p class="od-tip">듀엣 5분 점검 = 자율 협업 + 서버 자동 실행 둘 다 켬. 하나라도 끄면 듀엣을 부르지 않습니다. <a class="inline-link" href="/guide/detail#automation">사용 안내</a></p>
+        <p class="od-tip">듀엣을 5분마다 부르려면 자율 협업과 서버 자동 실행을 둘 다 켜야 합니다. <a class="inline-link" href="/guide/detail#automation">사용 안내</a></p>
       </section>
       <section class="od-part"><h3>결과물 담당</h3>
         ${Object.keys(makers).map(maker).join('')}
-        <details class="od-more"><summary>담당은 어떻게 정해지나요?</summary><ul>
+        <details class="fold od-more"><summary>담당은 어떻게 정해지나요?</summary><ul>
           <li>여기서는 결과보고 <b>문서를 만들 비서</b>만 정합니다. 최종 보고는 언제나 피클이 합니다.</li>
-          <li>자동 추천은 그 업무에 배정되고 연결된 비서 중에서 고릅니다. 아무도 없으면 피클이 정리합니다.</li>
-          <li>업무마다 담당과 형식(docx·html·txt)을 바꿀 수 있습니다. 직접 고른 비서는 배정하지 않아도 맡습니다.</li>
+          <li>자동 추천은 그 업무를 맡고 연결된 비서 중에서 고릅니다. 아무도 없으면 피클이 정리합니다.</li>
+          <li>업무마다 담당과 파일 종류(워드·웹 문서·텍스트)를 바꿀 수 있습니다. 직접 고른 비서는 그 업무를 맡지 않았어도 문서를 만듭니다.</li>
           <li>문서 담당은 다른 비서의 결과도 봅니다. 결과가 모인 뒤 2시간 안에 문서가 없으면 피클이 문서 없이 보고할 수 있습니다.</li>
           <li>이미 등록한 업무는 바뀌지 않습니다.</li></ul></details>
       </section>
-      <section class="od-part"><h3>자동 취합 보고</h3>
+      <section class="od-part"><h3>보고가 늦을 때</h3>
         ${field('auto_finalize')}
-        <label class="od-row"><span><b>보고 전 대기 시간</b><small>지연 알림도 이 시간을 씁니다</small></span>
+        <label class="od-row"><span><b>보고 전 대기 시간</b><small>이 시간이 지나면 늦은 것으로 봅니다. 지연 알림도 이 시간을 씁니다.</small></span>
           <select id="au-delay">${delays.map(n=>`<option value="${n}" ${n===p.delay?'selected':''}>${n}분</option>`).join('')}</select>
         </label>
-        <details class="od-more"><summary>어떤 업무가 해당되나요?</summary><ul>
-          <li>파일과 미해결 지목 댓글이 없는 내부용 자동 병렬 업무만 해당됩니다. 후속 업무와 토론은 빠집니다.</li>
-          <li>‘이음 자동 취합’으로 표시해 피클의 직접 보고와 구분합니다. 업무 종료는 관리자가 결정합니다.</li></ul></details>
+        <details class="fold od-more"><summary>어떤 업무가 해당되나요?</summary><ul>
+          <li>비서들이 동시에 하는 내부용 자동 업무 가운데, 파일이 없고 답을 기다리는 지목 댓글도 없는 것만 해당됩니다. 이어서 만든 업무와 토론은 빠집니다.</li>
+          <li>‘이음 자동 취합’으로 표시해 피클이 직접 쓴 보고와 구분합니다. 업무를 끝낼지는 관리자가 정합니다.</li></ul></details>
       </section>
+      ${modeBox ? `<details class="fold od-mode" ${part === 'mode' ? 'open' : ''}><summary>화면을 새로 고치는 빠르기 <small>비서가 일하는 때와는 상관없습니다</small></summary>${modeBox}</details>` : ''}
       ${foot('save','설정 저장').replace('au-foot"','au-foot od-foot"')}`);
   }
   function runDialog(p) {
-    show('run','지금 점검할까요?',`<p>현재 운영 설정에 따라 대기 요청과 취합 상태를 점검합니다.</p>
-      ${p.enabled && p.auto_finalize ? `<div class="au-alert">대기 시간 ${waitText(p.delay)}이 지난 적격 업무는 이음 자동 취합 보고가 등록될 수 있습니다.</div>` : ''}
-      <small>연결한 외부 앱으로 요청이 전달되면 해당 앱의 사용량이 차감될 수 있습니다. 비서가 접수하거나 제출했는지 진행 기록에서 확인하세요.</small>
+    show('run','지금 점검할까요?',`<p>기다리는 요청을 다시 살피고, 다 모인 결과를 묶습니다. 지금 운영 설정을 따릅니다.</p>
+      ${p.enabled && p.auto_finalize ? `<div class="au-alert">대기 시간 ${waitText(p.delay)}이 지난 업무는 이음이 대신 보고할 수 있습니다(자동 취합 보고).</div>` : ''}
+      <small>비서 앱으로 요청이 가면 그 앱의 사용량이 들 수 있습니다. 비서가 일을 받았는지는 활동 기록에서 확인하세요.</small>
       ${foot('start','점검 실행')}`);
   }
   const routinesUrl = 'https://claude.ai/code/routines';
@@ -329,6 +351,7 @@ var autonomy = (() => {
             ${copySetupText('au-duet-test-prompt', prompt.routineCheck, '조회 시험 문구 복사')}
           </div>
           <details class="au-setup-help"><summary>이음 커넥터 주소</summary>
+            <p>주소 끝이 <code>/bridge</code>이든 <code>/mcp</code>이든, 듀엣으로 승인한 이음이면 됩니다.</p>
             <code id="au-duet-bridge">${h(connectorUrl)}</code>
             ${action('주소 복사','clip','copy','light','data-target="au-duet-bridge"')}
           </details>
@@ -382,7 +405,7 @@ var autonomy = (() => {
   }
   function confirmDisconnect() {
     show('disconnect','듀엣 호출을 해제할까요?',`<p>이음의 새 루틴 호출을 중단합니다. 기존 업무 연결과 앱 예약, 이미 접수된 실행은 유지됩니다.</p>
-      ${foot('disable','해제 확인')}`);
+      ${foot('disable','해제 확인','sec-danger')}`);
   }
   function detailBody(d) {
     const rows = list(d.log);
@@ -424,7 +447,7 @@ var autonomy = (() => {
       return;
     }
     if (policy.auto_finalize && !policy.compile) {
-      error('자동 취합 보고를 사용하려면 결과 취합도 선택하세요.');
+      error('‘이음이 대신 보고’를 켜려면 결과 모으기(취합)도 켜세요.');
       return;
     }
     return { action:'policy', policy, confirm:true };
@@ -472,7 +495,7 @@ var autonomy = (() => {
         if (mode === 'operations') toast(notice);
       }
       else if (body.action === 'policy') notice = '자율 협업 운영 설정을 저장했습니다.';
-      else notice = body.op==='connect' ? '듀엣 호출을 연결했습니다. 새 요청부터 적용됩니다.' : '듀엣 호출을 해제했습니다.';
+      else notice = body.op==='connect' ? '듀엣 호출을 연결했습니다. 새 요청과 밀린 차례는 다음 점검이나 ‘지금 실행’ 때 부릅니다.' : '듀엣 호출을 해제했습니다.';
       snapshot = null;
       current = null;
       modal.close();
@@ -496,6 +519,7 @@ var autonomy = (() => {
   async function click(button) {
     if (!allowed() || pending) return;
     ensure();
+    if (!modal.open) openedBy(button);
     const {auto:op,scope,id,format} = button.dataset;
     if (op==='detail') return detail(scope,Number(id));
     const view = current;
@@ -548,12 +572,13 @@ var autonomy = (() => {
     if (op==='settings') return policyDialog(snapshot.policy);
     if (op==='run' && typeof pauseState === 'function' && pauseState()) return error('협업실이 일시정지 중입니다. 다시 시작한 뒤 점검하세요.');
     if (op==='run') return runDialog(snapshot.policy);
-    if (op==='connect' && snapshot.claude?.ready && !snapshot.claude.connected) return connectionDialog();
+    if (op==='connect' && snapshot.claude?.ready && (!snapshot.claude.connected || refused(snapshot.claude))) return connectionDialog();
     if (op==='review' && snapshot.claude?.connected) return connectionReviewDialog();
     if (op==='disconnect' && snapshot.claude?.connected) return confirmDisconnect();
   }
   async function openDuet() {
     if (!active() || pending || modal.open) return;
+    openedBy(document.activeElement);
     if (!expanded) {
       expanded = true;
       draw();
@@ -566,15 +591,19 @@ var autonomy = (() => {
     node?.scrollIntoView({block:'center'});
   }
   // 머리줄 '운영 설정' 버튼·활동 탭 모드 칩·'조치 필요' 띠가 연다.
-  async function openSettings() {
+  // part: 'mode'면 화면 새로 고치는 빠르기를 펼쳐서 연다.
+  async function openSettings(part) {
     if (!active() || pending || modal.open) return;
+    openedBy(document.activeElement);
     await enter(true);
+    // 화면을 여는 중에 누르면 먼저 간 요청과 겹쳐 비어 있을 수 있다. 한 번 더 읽는다.
+    if (!snapshot?.policy && !issue && active() && !modal.open) await enter(true);
     if (!active() || modal.open) return;
     if (!snapshot?.policy) {
       error('운영 설정을 불러오지 못했습니다. 새로고침한 뒤 다시 여세요.');
       return;
     }
-    policyDialog(snapshot.policy);
+    policyDialog(snapshot.policy, part);
   }
   const policy = () => (allowed() && identity === key() ? snapshot?.policy || null : null);
   // 통합 업무 목록의 '보고 등록' 필터와 행 표시. 예: reportOf('job', 9) → { reported: true, compiled: true }

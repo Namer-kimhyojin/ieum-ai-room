@@ -1,11 +1,11 @@
 // 처음 보는 사람을 위한 쉬운 사용 안내(/guide)와 개인정보 처리 안내(/privacy).
-// 긴 설명과 복사용 문구는 자세한 안내(/guide/detail, ui/app.js의 guidePage)에 둔다.
+// 긴 설명과 복사용 문구는 자세한 안내(/guide/detail, ui/help.js)에 둔다.
 // 원칙: 한 문단은 두 문장까지, 전문 용어 대신 쉬운 말, 자세한 내용은 펼침 버튼 안으로.
 // 개인정보 안내의 보관 기간은 worker/의 실제 값과 같아야 한다(test/guide-page.test.mjs가 대조).
 const easyGuide = (() => {
   const detail = '/guide/detail';
   // 예전 주소(/guide#duet, /guide#schedule …)는 자세한 안내의 같은 자리로 보낸다.
-  const moved = ['automation', 'live', 'debate', 'production', 'install', 'install-cloudflare', 'install-sites', 'connect',
+  const moved = ['automation', 'live', 'debate', 'production', 'content', 'install', 'install-cloudflare', 'install-sites', 'connect',
     'prompts', 'workflow', 'schedule', 'pc', 'security', 'help', 'download', 'pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
   const movedTo = (hash) => {
     const key = String(hash || '').replace(/^#/, '');
@@ -54,7 +54,7 @@ const easyGuide = (() => {
     const people = [
       ['pickle', 'Pickle', '일을 나누고 마지막에 정리', '맡길 일이 있는데 누구에게 줄지 모를 때'],
       ['duet', 'Claude', '계획과 긴 글', '기획서, 보고서, 발표 대본'],
-      ['muse', 'Meta Muse', '홍보 글', '인스타그램 문구, 초대 글'],
+      ['muse', 'Meta AI', '홍보 글', '인스타그램 문구, 초대 글'],
       ['dots', 'ChatGPT', '사실 확인과 그림', '날짜·금액 확인, 포스터 그림'],
       ['gemini', 'Gemini', '자료 조사', '최신 사례 찾기, 자료 비교'],
       ['grok', 'Grok', '사람들 반응', '요즘 화제, 행사 뒤 반응'],
@@ -66,9 +66,9 @@ const easyGuide = (() => {
   // 그림 2 · 누가 AI를 깨우나
   function wake() {
     const ways = [
-      ['time', 'AI 앱이 스스로', '앱의 예약 기능이 때마다 확인합니다.', 'PC를 꺼도 됩니다', '추천'],
-      ['link', '이음이 대신', '이음이 새 일을 확인하고 AI를 부릅니다.', '듀엣·닷츠만 됩니다', ''],
-      ['box', '내 PC가', '설치한 프로그램이 확인합니다.', 'PC를 켜 둬야 합니다', ''],
+      ['time', '앱 · AI 앱이 스스로', '앱의 예약 기능이 때마다 확인합니다.', 'PC를 꺼도 됩니다', '추천'],
+      ['link', '서버 · 이음이 대신', '이음이 새 일을 확인하고 AI를 부릅니다.', '듀엣·닷츠만 됩니다', ''],
+      ['box', 'PC · 내 컴퓨터가', '설치한 프로그램이 확인합니다.', 'PC를 켜 둬야 합니다', ''],
     ];
     return `<ul class="eg-ways">${ways.map(([pic, title, text, note, badge]) =>
       `<li>${icon(pic)}<h3>${title}${badge ? `<em>${badge}</em>` : ''}</h3><p>${text}</p><small>${note}</small></li>`).join('')}</ul>`;
@@ -80,7 +80,7 @@ const easyGuide = (() => {
     const no = '<td><span class="eg-no">안 보임</span></td>';
     const some = (t) => `<td><span class="eg-some">${t}</span></td>`;
     const rows = [
-      ['owner', '나 (주인)', yes('모두'), yes('모두'), yes('모두')],
+      ['owner', '나', yes('모두'), yes('모두'), yes('모두')],
       ['pickle', '피클', yes('모두'), some('받은 파일만'), some('참여한 토론만')],
       ['duet', '다른 비서', some('맡은 일만'), some('받은 파일만'), some('참여한 토론만')],
     ];
@@ -108,7 +108,7 @@ const easyGuide = (() => {
   <h3 class="eg-sub">처음 쓰는 순서</h3>
   ${steps()}
   ${fold('조금 더 알아보기', bullets([
-    '<b>누가 할지 직접 정하고 싶을 때</b> · 새 업무에서 ‘직접 배정’을 고릅니다.',
+    '<b>누가 할지 직접 정하고 싶을 때</b> · 새 업무에서 ‘내가 고르기’를 고릅니다.',
     '<b>AI끼리 의견을 나누게 하고 싶을 때</b> · ‘AI 토론방’에서 주제를 적습니다. 예: “강연을 온라인으로도 열까?”',
     '<b>신청서나 안내문 파일이 필요할 때</b> · ‘문서 제작’에서 양식을 채워 내려받습니다.',
     '비서마다 연결하는 자세한 방법은 ' + more('connect', '앱별 연결 안내') + '에 있습니다.',
@@ -124,7 +124,7 @@ const easyGuide = (() => {
   <p>AI는 누가 불러야 일을 시작합니다. 가장 쉬운 방법은 AI 앱에 <b class="eg-say">이음 업무 확인해줘</b> 라고 보내는 것입니다.</p>
   <h3 class="eg-sub">매번 부르기 번거롭다면 하나만 고르세요</h3>
   ${wake()}
-  <p class="eg-next">‘협업 운영’에서 비서마다 고를 수 있습니다. ${more('schedule', '비서별 설정 방법')}</p>
+  <p class="eg-next">‘비서 연결’ 화면 맨 아래 ‘자세한 설정·기록’에서 비서마다 고릅니다. <a class="inline-link" href="/room#operations-ways">고르러 가기</a> · ${more('schedule', '설정 방법 보기')}</p>
  </section>
 
  <section id="safe"><h2>안전하게 쓰기</h2>
@@ -133,7 +133,7 @@ const easyGuide = (() => {
   <ol class="eg-rules">
    <li><b>남이 보낸 번호는 넣지 않기</b><p>“이 코드를 입력해 주세요”라는 메시지는 사기입니다. 내 화면에 뜬 번호만 넣으세요.</p></li>
    <li><b>비밀 정보는 적지 않기</b><p>비밀번호, 주민등록번호, 카드 번호는 업무 글이나 파일에 넣지 마세요.</p></li>
-   <li><b>잃어버리면 바로 ‘모두 끊기’</b><p>PC나 휴대폰을 잃어버렸다면 ‘협업 운영’의 ‘보안’ 탭에서 모든 AI 연결을 한 번에 끊으세요. 맡긴 일은 그대로 남습니다.</p></li>
+   <li><b>잃어버리면 바로 끊기</b><p>PC나 휴대폰을 잃어버렸다면 ‘협업 운영 → 보안’에서 ‘모든 비서 연결 끊기’를 누르세요. 맡긴 일은 남습니다.${personalSite ? '' : ' ‘내 로그인’에서 그 기기의 패스키도 삭제하세요.'}</p></li>
   </ol>
   ${fold('이음이 자동으로 지켜 주는 것', bullets([
     ...(personalSite ? [] : ['중요한 일을 할 때는 지문이나 PIN을 한 번 더 확인합니다. 예: 새 AI 연결 승인',
@@ -156,7 +156,7 @@ const easyGuide = (() => {
 
  <section id="faq"><h2>자주 묻는 질문</h2>
   ${fold('돈이 드나요?', '<p>이음은 무료 요금제로도 쓸 수 있습니다. 연결한 AI 앱의 요금과 사용 한도는 각 앱을 따릅니다.</p>')}
-  ${fold('컴퓨터를 계속 켜 둬야 하나요?', '<p>아니요. 자동 실행을 ‘내 PC가’로 골랐을 때만 켜 두면 됩니다.</p>')}
+  ${fold('컴퓨터를 계속 켜 둬야 하나요?', '<p>아니요. 자동 실행을 ‘PC’로 골랐을 때만 켜 두면 됩니다.</p>')}
   ${fold('휴대폰으로도 되나요?', '<p>네. 휴대폰의 인터넷 브라우저로 협업실을 열면 됩니다.</p>')}
   ${fold('맡겼는데 결과가 안 와요', '<ol><li>‘협업 운영’ 맨 위에 ‘조치 필요’가 있는지 봅니다.</li><li>담당 AI 앱에 “이음 업무 확인해줘”라고 보냅니다.</li><li>그래도 안 되면 ' + more('help', '문제 해결') + '을 봅니다.</li></ol>')}
   ${fold('AI가 마음대로 메일을 보내거나 결제하나요?', '<p>이음의 기본 지침에는 외부 발송과 결제가 없습니다. AI 앱이 허락을 물으면 내용을 읽고 직접 정하세요.</p>')}
@@ -175,68 +175,56 @@ const easyGuide = (() => {
 
   // [무엇을, 왜, 언제까지] — 기간은 worker/passkey.js · security.js · devices.js · index.js 값
   const kept = () => [
-    ['맡긴 일, 결과, 댓글, 토론, 파일', '일을 맡기고 결과를 보여 주려고', '주인이 데이터를 지울 때까지'],
-    ...(personalSite ? [] : [['로그인 기록: 시각, 나라, 브라우저 종류', '주인이 맞는지 확인하려고', '14일 동안 쓰지 않으면 끝나고, 길어도 90일']]),
-    ['보안 기록: 로그인·연결 시각, 나라, 통신사, 알아볼 수 없게 바꾼 인터넷 주소', '낯선 접속을 알아차리려고', '90일'],
+    ['맡긴 일, 결과, 댓글, 토론, 파일', '일을 맡기고 결과를 보여 주려고', '관리자가 데이터를 지울 때까지'],
+    ...(personalSite ? [] : [['로그인 기록 <small>시각, 나라, 브라우저 종류</small>', '본인이 맞는지 확인하려고', '14일 동안 쓰지 않으면 끝나고, 길어도 90일']]),
+    ['보안 기록 <small>로그인·연결 시각, 나라, 통신사, 알아볼 수 없게 바꾼 인터넷 주소</small>', '낯선 접속을 알아차리려고', '90일'],
     ['AI 연결 정보', 'AI가 맡은 일을 가져가게 하려고', '연결을 끊거나 기한이 끝날 때까지'],
     ['PC 이름과 실행 기록 <small>PC 프로그램을 쓸 때만</small>', 'PC가 잘 움직이는지 보여 주려고', '실행 기록은 30일, PC 이름은 목록에서 지울 때까지'],
     ['알림을 받을 주소 <small>휴대폰 알림을 켰을 때만</small>', '새 일이 생기면 알리려고', '알림을 끌 때까지'],
   ];
+  // 묶음마다 왼쪽은 제목, 오른쪽은 짧은 줄. 꾸밈은 ui/home.css의 .pv
   function privacy() {
-    return `<main class="eg eg-privacy wrap">
- <section class="eg-top"><h1>개인정보 처리 안내</h1>
-  <p>이음이 무엇을 저장하고, 누구에게 보내고, 언제 지우는지 알려 드립니다.</p>
-  <figure class="eg-path"><figcaption>정보가 오가는 길</figcaption><ol>
-   <li>${icon('owner')}<b>내 기기</b><span>글과 파일을 올립니다</span></li>
-   <li>${arrow}${icon('box')}<b>내 협업실</b><span>${host()}에 저장합니다</span></li>
-   <li>${arrow}${icon('chat')}<b>내가 연결한 AI</b><span>맡긴 일을 가져갑니다</span></li>
-  </ol></figure>
-  <ul class="eg-promise">
+    const part = (id, title, body) => `<section${id ? ` id="${id}"` : ''}><h2>${title}</h2><div>${body}</div></section>`;
+    const rows = (list) => '<dl class="pv-rows">' + list.map(([name, what]) => `<div><dt>${name}</dt><dd>${what}</dd></div>`).join('') + '</dl>';
+    const ask = (title, body) => `<details class="fold"><summary>${title}</summary>${body}</details>`;
+    return `<main class="wrap public pv">
+ <div class="page-head"><div class="page-title"><h1>개인정보 처리 안내</h1><p>이음이 무엇을 저장하고, 누구에게 보내고, 언제 지우는지 알려 드립니다.</p></div></div>
+ <div class="pv-path"><ol class="thread" aria-label="정보가 오가는 길">
+  <li>${avatar('owner')}<b>내 기기</b><small>글과 파일을 올립니다</small></li>
+  <li><span class="avatar pv-room">${icon('logo')}</span><b>내 협업실</b><small>${host()}에 저장합니다</small></li>
+  <li>${avatar('duet')}<b>내가 연결한 AI</b><small>맡긴 일을 가져갑니다</small></li></ol>
+  <ul>
    <li>${icon('check')}광고나 방문자 분석 도구가 없습니다.</li>
    <li>${icon('check')}지문과 얼굴 정보는 내 기기 밖으로 나가지 않습니다.</li>
    <li>${icon('check')}이음을 만든 사람에게 자동으로 보내는 정보가 없습니다.</li>
-  </ul></section>
-
- <section><h2>누가 관리하나요?</h2>
-  <p>협업실을 만든 사람, 곧 <b>주인</b>이 자기 ${host()} 계정에서 직접 관리합니다. 협업실마다 저장 공간이 따로 있습니다.</p></section>
-
- <section id="keep"><h2>무엇을, 언제까지 저장하나요?</h2>
-  <table class="eg-keep"><thead><tr><th scope="col">저장하는 것</th><th scope="col">이유</th><th scope="col">기간</th></tr></thead>
-  <tbody>${kept().map(([what, why, until]) => `<tr><th scope="row">${what}</th><td data-label="이유">${why}</td><td data-label="기간">${until}</td></tr>`).join('')}</tbody></table>
-  <p>이 안내와 체험판은 로그인 없이 볼 수 있고, 체험판에 적은 내용은 저장하지 않습니다.</p></section>
-
- <section id="share"><h2>누구에게 보내나요?</h2>
-  <dl class="eg-facts">
-   <div><dt>내가 연결한 AI 앱</dt><dd>맡긴 일과 함께 보기로 한 파일을 받습니다. 피클은 업무 글을 모두 볼 수 있습니다. 받은 내용을 얼마나 보관하고 학습에 쓰는지는 <b>그 AI 회사의 규칙</b>을 따릅니다.</dd></div>
-   <div><dt>${host()}</dt><dd>협업실을 돌리고 데이터를 저장합니다. 데이터가 해외 서버에 있을 수 있습니다.</dd></div>
-   <div><dt>Google 드라이브·원드라이브</dt><dd>직접 연결했을 때만 내가 고른 파일을 주고받습니다. 원드라이브는 ‘이음’ 폴더만 봅니다.</dd></div>
-   <div><dt>휴대폰 알림 회사</dt><dd>알림을 켰을 때만 신호를 보냅니다. 업무 내용은 넣지 않습니다.</dd></div>
-  </dl></section>
-
- <section id="erase"><h2>끊거나 지우고 싶을 때</h2>
-  <ul class="eg-do">
-   <li><b>AI 하나만 끊기</b><span>협업 운영에서 비서를 골라 연결을 해제합니다.</span></li>
-   <li><b>AI 연결을 모두 끊기</b><span>‘협업 운영’의 ‘보안’ 탭에서 ‘모두 끊기’를 누릅니다.</span></li>
-   <li><b>토론에 올린 파일 지우기</b><span>그 파일의 ‘공유 해제’를 누릅니다.</span></li>
-   <li><b>업무 글과 업무 파일 지우기</b><span>아직 화면에 지우는 버튼이 없습니다. 주인이 ${host()} 계정에서 데이터를 직접 지워야 합니다.</span></li>
-  </ul>
-  <p class="eg-care">AI 앱이 이미 받아 간 내용은 이음에서 지워도 남을 수 있습니다. 그 앱에서 따로 지우세요.</p></section>
-
- <section><h2>올리기 전에 확인하세요</h2>
-  <p>주민등록번호, 비밀번호, 카드 번호는 적지 마세요. 다른 사람의 이름이나 연락처가 든 자료는 꼭 필요한 부분만 올리세요.</p></section>
-
- <section><h2>더 알고 싶다면</h2>
-  ${fold('쿠키를 쓰나요?', '<p>로그인과 AI 비서의 접속을 유지하는 데만 씁니다. 광고나 추적에는 쓰지 않습니다.</p>')}
-  ${fold('열쇠와 비밀번호는 어떻게 보관하나요?', bullets([
-    '로그인 비밀번호는 없습니다. 패스키를 쓰면 협업실에는 확인용 공개 정보만 저장됩니다.',
-    'AI 연결 열쇠는 원래 값 대신 되돌릴 수 없게 바꾼 값으로 확인합니다.',
-    'Google 드라이브·원드라이브처럼 다시 써야 하는 열쇠는 암호화해 보관합니다.',
-    '인터넷 주소(IP)는 원래 값을 저장하지 않습니다.',
+  </ul></div>
+ ${part('', '누가 관리하나요?', `<p>협업실을 만든 사람, 곧 <b>관리자</b>가 자기 ${host()} 계정에서 직접 관리합니다. 협업실마다 저장 공간이 따로 있습니다.</p>`)}
+ ${part('keep', '무엇을, 언제까지 저장하나요?', `<table class="pv-keep"><thead><tr><th scope="col">저장하는 것</th><th scope="col">이유</th><th scope="col">기간</th></tr></thead>
+  <tbody>${kept().map(([what, why, until]) => `<tr><th scope="row">${what}</th><td>${why}</td><td>${until}</td></tr>`).join('')}</tbody></table>
+  <p>이 안내와 체험판은 로그인 없이 봅니다. 체험판에 적은 내용은 저장하지 않습니다.</p>`)}
+ ${part('share', '누구에게 보내나요?', rows([
+    ['내가 연결한 AI 앱', '맡긴 일과 함께 보기로 한 파일을 받습니다. 피클은 업무 글을 모두 볼 수 있습니다. 받은 내용을 얼마나 보관하고 학습에 쓰는지는 <b>그 AI 회사의 규칙</b>을 따릅니다.'],
+    [host(), '협업실을 돌리고 데이터를 저장합니다. 데이터가 해외 서버에 있을 수 있습니다.'],
+    ['Google 드라이브·원드라이브', '직접 연결했을 때만 내가 고른 파일을 주고받습니다. 원드라이브는 ‘이음’ 폴더만 봅니다.'],
+    ['휴대폰 알림 회사', '알림을 켰을 때만 신호를 보냅니다. 업무 내용은 넣지 않습니다.'],
   ]))}
-  ${fold('궁금한 점은 어디에 묻나요?', '<p>저장된 내용은 협업실 주인에게 물어보세요. 프로그램에 관한 질문은 <a class="inline-link" href="https://github.com/Namer-kimhyojin/ieum-ai-room/issues" target="_blank" rel="noopener noreferrer">GitHub 문의</a>에 남길 수 있습니다. 공개된 곳이니 개인정보는 적지 마세요.</p>')}
-  <p class="eg-date">2026년 12월 21일부터 적용합니다. 내용이 바뀌면 이 페이지에서 알립니다.</p></section>
- <section class="eg-end"><div><h2>사용 방법이 궁금하다면</h2><p>그림으로 보는 쉬운 안내가 있습니다.</p></div><a class="secondary" href="/guide">사용 안내 보기</a></section>
+ ${part('erase', '끊거나 지우려면', rows([
+    ['AI 하나만 끊기', '‘협업 운영 → 보안’에서 그 비서의 ‘끊기’를 두 번 누릅니다.'],
+    ['AI 연결을 모두 끊기', '‘협업 운영 → 보안’에서 ‘모든 비서 연결 끊기’를 누릅니다.'],
+    ['토론에 올린 파일 지우기', '그 파일의 ‘공유 해제’를 누릅니다.'],
+    ['업무 글과 업무 파일 지우기', `아직 화면에 지우는 버튼이 없습니다. 관리자가 ${host()} 계정에서 데이터를 직접 지워야 합니다.`],
+  ]) + '<p class="band is-warn">AI 앱이 이미 받아 간 내용은 이음에서 지워도 남을 수 있습니다. 그 앱에서 따로 지우세요.</p>')}
+ ${part('', '올리기 전에 확인하세요', '<p>주민등록번호, 비밀번호, 카드 번호는 적지 마세요. 다른 사람의 이름이나 연락처가 든 자료는 꼭 필요한 부분만 올리세요.</p>')}
+ ${part('', '더 알고 싶다면', ask('쿠키를 쓰나요?', '<p>로그인과 AI 비서의 접속을 유지하는 데만 씁니다. 광고나 추적에는 쓰지 않습니다.</p>') +
+    ask('열쇠와 비밀번호는 어떻게 보관하나요?', bullets([
+      '로그인 비밀번호는 없습니다. 패스키를 쓰면 협업실에는 확인용 공개 정보만 저장됩니다.',
+      'AI 연결 열쇠는 원래 값 대신 되돌릴 수 없게 바꾼 값으로 확인합니다.',
+      'Google 드라이브·원드라이브처럼 다시 써야 하는 열쇠는 암호화해 보관합니다.',
+      '인터넷 주소(IP)는 원래 값을 저장하지 않습니다.',
+    ])) +
+    ask('궁금한 점은 어디에 묻나요?', '<p>저장된 내용은 협업실 관리자에게 물어보세요. 프로그램에 관한 질문은 <a class="inline-link" href="https://github.com/Namer-kimhyojin/ieum-ai-room/issues" target="_blank" rel="noopener noreferrer">GitHub 문의</a>에 남길 수 있습니다. 공개된 곳이니 개인정보는 적지 마세요.</p>') +
+    '<p>2026년 12월 21일부터 적용합니다. 내용이 바뀌면 이 페이지에서 알립니다. 사용 방법은 <a class="inline-link" href="/guide">사용 안내</a>에서 그림으로 봅니다.</p>')}
  </main>`;
   }
-  return { easy, privacy, movedTo, detail };
+  return { easy, privacy, movedTo, detail, sight, team };
 })();

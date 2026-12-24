@@ -7,13 +7,65 @@ class Issue extends Error {
     this.code = code;
   }
 }
-function ensure(x, code = 400, msg = '입력 내용을 확인하세요.') {
+const inputCheck = '입력 내용을 확인하세요.';
+const jobNumber = '업무 번호(id)를 확인하세요. 예: 12';
+function ensure(x, code = 400, msg = inputCheck) {
   if (!x) throw new Issue(code, msg);
 }
-const valid = (s, n = 20000) => {
-  ensure(typeof s === 'string' && s.trim() && s.length <= n && !s.includes('\0'));
+// name을 주면 어느 칸인지 말한다. 예) valid(data.title, 160, '제목(title)')
+const valid = (s, n = 20000, name = '') => {
+  const why = fieldProblem(name + ' 칸', { type: 'string', minLength: 1, maxLength: n }, s);
+  ensure(!why, 400, name ? why : undefined);
   return s.trim();
 };
+// 거절한 입력에서 어느 칸이 왜 틀렸는지 찾는다(없으면 ''). 문구를 정할 때만 쓰고, 받은 값은 싣지 않는다.
+function fieldProblem(name, p, v) {
+  const n = (x) => x.toLocaleString('en-US');
+  if (v === undefined) return name + '이 빠졌습니다.';
+  if (p.enum) return p.enum.includes(v) ? '' : name + '은 ' + p.enum.join('·') + ' 중 하나여야 합니다.';
+  switch (p.type) {
+    case 'string':
+      if (typeof v !== 'string') return name + '은 글로 보내세요.';
+      if (p.minLength && !v.trim()) return name + '은 비워 둘 수 없습니다.';
+      if (v.length > p.maxLength) return name + '은 ' + n(p.maxLength) + '자 이하로 줄이세요. 지금 ' + n(v.length) + '자입니다.';
+      if (v.includes('\0')) return name + '에 쓸 수 없는 글자(NUL)가 있습니다.';
+      return p.pattern && !new RegExp(p.pattern).test(v) ? name + '의 형식이 다릅니다. ' + (p.description || '') : '';
+    case 'integer':
+      if (!Number.isSafeInteger(v)) return name + '은 정수로 보내세요. 예: 12';
+      if (v < p.minimum) return name + '은 ' + n(p.minimum) + ' 이상이어야 합니다.';
+      return v > p.maximum ? name + '은 ' + n(p.maximum) + ' 이하여야 합니다.' : '';
+    case 'boolean':
+      return typeof v === 'boolean' ? '' : name + '은 true나 false로 보내세요.';
+    case 'array':
+      if (!Array.isArray(v)) return name + '은 목록([ ])으로 보내세요.';
+      if (v.length < p.minItems) return name + '은 ' + p.minItems + '개 이상 넣으세요.';
+      if (v.length > p.maxItems) return name + '은 ' + p.maxItems + '개 이하로 줄이세요.';
+      if (p.uniqueItems && new Set(v).size < v.length) return name + '에 같은 값이 두 번 있습니다.';
+      return v.map((x, i) => fieldProblem(name + '의 ' + (i + 1) + '번째 값', p.items, x)).find(Boolean) || '';
+    case 'object':
+      return inputProblem(p, v, name + '의 ');
+  }
+  return '';
+}
+function inputProblem({ properties = {}, required = [], additionalProperties }, args, within = '') {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return (within || '입력의 ') + '모양은 JSON 객체({ })여야 합니다.';
+  const lost = required.find((k) => !Object.hasOwn(args, k));
+  if (lost) return within + lost + ' 칸이 빠졌습니다.';
+  const known = Object.keys(properties), extra = Object.keys(args).find((k) => !known.includes(k));
+  if (extra !== undefined && additionalProperties === false)
+    return within + (/^\w{1,40}$/.test(extra) ? extra + ' 칸은 ' : '') + '없는 칸입니다. ' +
+      (known.length ? '쓸 수 있는 칸: ' + known.join(', ') : '이 도구는 넣을 칸이 없으니 {}를 보내세요.');
+  return Object.entries(properties).map(([k, p]) => (args[k] === undefined ? '' : fieldProblem(within + k + ' 칸', p, args[k]))).find(Boolean) || '';
+}
+// 뭉뚱그린 문구로 거절된 도구 입력은 어느 칸 때문인지로 바꾼다. 모르는 동작을 골랐으면 그것부터 알린다.
+function explainInput(e, t, args) {
+  if (!(e instanceof Issue) || e.code !== 400 || !t) return e;
+  const why = inputProblem(t.inputSchema, args);
+  if (why && (e.message === inputCheck || /^(?:action|op|scope) /.test(why))) e.message = why;
+  return e;
+}
+// 요청 본문 한도(50만 바이트)를 넘었을 때. /api/v2와 MCP가 함께 쓴다.
+const bodyTooLarge = '요청이 너무 큽니다. 50만 바이트 이하로 보내세요.';
 const random = () =>
   [...crypto.getRandomValues(new Uint8Array(20))].map((b) => b.toString(16).padStart(2, '0')).join('');
 async function hash(str) {
@@ -94,7 +146,7 @@ const linkIdle = 60 * 86400;
 const activeSession =
   "session IS NOT NULL AND (expires IS NULL OR expires > ?) AND max(coalesce(seen,0),coalesce(grace,0)) > CAST(strftime('%s','now') AS INTEGER) - " +
   linkIdle;
-const pairError = '요청이 만료되었거나 이미 처리됐습니다. 연결 관리에서 다시 시작하세요.';
+const pairError = '요청이 만료되었거나 이미 처리됐습니다. ‘협업 운영 → 비서 연결’에서 다시 시작하세요.';
 const clearPair = 'pair_ticket=NULL,pair_until=NULL,pair_mark=NULL,pair_hash=NULL';
 
 // A ticket only routes a request. Only the requesting browser has the HttpOnly
@@ -235,7 +287,8 @@ async function connections(db, owner) {
     'SELECT last_read,had_job,last_submit,last_setup FROM ieum_dots_activity WHERE owner=?',
     owner,
   );
-  const [oauth, trial, museWork, checks, production, apps] = await Promise.all([
+  const [pcKeys, oauth, trial, museWork, checks, production, apps] = await Promise.all([
+    all(db, "SELECT role,issued_at,seen,grace FROM ieum_role_key WHERE owner=? AND kind='mcp' AND retired_at IS NULL", owner),
     duetOAuthSummary(db, owner),
     museTrialOAuth.summary(db, owner),
     museWorkOAuth.summary(db, owner),
@@ -246,6 +299,8 @@ async function connections(db, owner) {
   return roles.map((role) => {
     const p = peers.find((row) => row.role === role);
     const connected = !!p?.connected;
+    // PC 연결 도구의 연결 키는 앱에 넣는 키와 따로 있다(worker/role-keys.js).
+    const pcKey = pcKeys.find((row) => row.role === role);
     // The 6-digit confirmation number stays on the assistant's screen only: the owner reads it
     // there and types it in. waiting: an assistant browser has asked (a number exists).
     const pair =
@@ -265,11 +320,13 @@ async function connections(db, owner) {
       // When an unused credential stops working (60 days after its last use).
       browser_expires: connected ? Math.max(p.seen || 0, p.grace || 0) + linkIdle : null,
       pair,
-      mcp_issued: p?.mcp_issued ?? null,
-      mcp_seen: p?.mcp_seen ?? null,
-      mcp_expires: p?.mcp_key && p.mcp_issued
-        ? Math.max(p.mcp_seen || 0, p.mcp_issued, p.mcp_grace || 0) + linkIdle
+      mcp_issued: p?.mcp_issued ?? pcKey?.issued_at ?? null,
+      mcp_seen: Math.max(p?.mcp_seen || 0, pcKey?.seen || 0) || null,
+      mcp_expires: (p?.mcp_key && p.mcp_issued) || pcKey
+        ? Math.max(p?.mcp_seen || 0, p?.mcp_issued || 0, p?.mcp_grace || 0, pcKey?.seen || 0, pcKey?.issued_at || 0, pcKey?.grace || 0) + linkIdle
         : null,
+      mcp_app: !!p?.mcp_key,
+      mcp_pc: pcKey ? { issued: pcKey.issued_at, seen: pcKey.seen ?? null } : null,
       app: apps.find((row) => row.role === role) ?? null,
       ...(role === 'duet' ? { oauth } : {}),
       ...(role === 'muse' ? { muse_oauth_trial: trial, muse_oauth_work: museWork } : {}),
@@ -328,7 +385,7 @@ async function access(db, req, path, data) {
     digest,
     policyChange,
   );
-  ensure(user, 401, '이 브라우저의 연결을 확인할 수 없습니다. 연결 관리에서 다시 연결하세요.');
+  ensure(user, 401, '이 브라우저의 연결을 확인할 수 없습니다. ‘협업 운영 → 비서 연결’에서 다시 연결하세요.');
   return user;
 }
 function present(row, r) {
@@ -360,7 +417,7 @@ function present(row, r) {
   };
 }
 async function record(db, user, id) {
-  ensure(Number.isSafeInteger(id) && id > 0);
+  ensure(Number.isSafeInteger(id) && id > 0, 400, jobNumber);
   const item = await first(db, jobSelect + ' AND j.id=?', user.owner, id);
   ensure(visibleJob(item, user.role), 404, '업무를 찾을 수 없습니다.');
   const job = present(item, user.role);
@@ -406,7 +463,7 @@ async function state(db, user) {
           content_waiting: await contentWaiting(db, owner),
           // 첫 화면의 '파일 보관함 연결하기' 안내는 업무가 하나도 없을 때만 묻는다.
           ...(rows.length ? {} : { storage_linked: await driveLinked(db, owner) }),
-          // 새 업무 화면의 '최종 정리' 고르기: 운영 설정의 기본 담당과, 지금 연결된 비서.
+          // 새 업무 화면의 '결과 문서' 고르기: 운영 설정의 기본 담당과, 지금 연결된 비서.
           report_maker: (await autoSettings(db, owner)).policy.job_maker,
           report_ready: await memo(db, 'report-ready:' + owner, () => deliverableReach(db, owner)) }
       : { skill: roleSkills[role], next_id: await preferredJob(db, user, visible) }),
@@ -423,9 +480,9 @@ async function create(db, user, data, reportBy = null) {
   const delegated = data?.plan_id !== undefined ? await planMerge(db, user, data) : null;
   if (delegated) data = delegated.data;
   const { owner } = user,
-    req = valid(data.request_id, 128),
-    title = valid(data.title, 160),
-    source = valid(data.source),
+    req = valid(data.request_id, 128, '요청 번호(request_id)'),
+    title = valid(data.title, 160, '제목(title)'),
+    source = valid(data.source, 20000, '원문(source)'),
     infer = user.role === 'pickle' && data.roles === undefined && data.auto_assign === undefined,
     roleOff = await roleOffList(db, owner),
     // 추천 배정은 꺼진 비서를 빼고, 남는 담당이 없으면 켜진 첫 비서에게 맡긴다.
@@ -448,6 +505,8 @@ async function create(db, user, data, reportBy = null) {
       rs.length <= workers.length &&
       new Set(rs).size === rs.length &&
       rs.every((r) => workers.includes(r)),
+    400,
+    '담당(roles)은 ' + workers.join('·') + ' 가운데 겹치지 않게 한 명 이상 고르세요.',
   );
   await ensureRolesOn(db, owner, rs);
   const selected = workers.filter((r) => rs.includes(r)),
@@ -459,7 +518,7 @@ async function create(db, user, data, reportBy = null) {
   // Reserved owner-only template. Delivery tests must never enter the result queue.
   const test = req === 'ieum-delivery-test-v1';
   ensure(!test || !planned.length, 400);
-  // 정리 맡기기: 업무마다 고른 최종 정리 담당과 형식. 배정 요청에서 온 것은 요청할 때 이미 확인했다.
+  // 정리 맡기기: 업무마다 고른 결과 문서 담당과 형식. 배정 요청에서 온 것은 요청할 때 이미 확인했다.
   const ask = test ? null : delegated?.plan.report ? JSON.parse(delegated.plan.report) : await reportChoice(db, owner, data.report);
   // 콘텐츠 업무의 결과물은 발행안이라 결과보고 문서를 따로 만들지 않는다.
   const made = test || delegated?.content ? planned : await reportAdd(db, owner, planned, selected, reportBy, ask);
@@ -528,7 +587,7 @@ async function create(db, user, data, reportBy = null) {
   };
 }
 async function save(db, user, data, final = false, fileId = null) {
-  ensure(Number.isSafeInteger(data.id) && data.id > 0);
+  ensure(Number.isSafeInteger(data.id) && data.id > 0, 400, jobNumber);
   const row = await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND id=?', user.owner, data.id);
   ensure(visibleJob(row, user.role), 404, '업무를 찾을 수 없습니다.');
   ensure(!row.test_until, 403, '전달 시험에는 결과를 저장하지 않습니다.');
@@ -576,12 +635,12 @@ async function save(db, user, data, final = false, fileId = null) {
   } else if (!workers.includes(key) || (user.role !== 'owner' && data.role && data.role !== user.role))
     throw permission();
   const j = present(row, user.role),
-    txt = valid(data.text);
+    txt = valid(data.text, 20000, '본문(text)');
   if (user.role === 'muse') {
     ensure(
       canSubmitMuseDraft(user),
       403,
-      '기존 뮤즈 브라우저는 읽기 전용입니다. 소유자가 연결 관리에서 새로 연결해야 합니다.',
+      '기존 뮤즈 브라우저는 읽기 전용입니다. 소유자가 ‘협업 운영 → 비서 연결’에서 새로 연결해야 합니다.',
     );
   }
   if (final) {
@@ -627,7 +686,9 @@ async function route(db, req, agent, path, data, env) {
   if (user instanceof Response) return user;
   const { owner, role } = user;
   // 사용자가 끈 비서는 어떤 경로로 들어와도 '사용 중지'만 받는다(worker/role-switch.js).
-  if (agent) await ensureRoleOn(db, user, { name: path, args: data });
+  // 전용 브라우저의 도구 호출(rpc)은 안쪽 도구로 본다. 일시정지 전에 쓰던 최종 보고를 버리지 않는다.
+  const inner = path === 'rpc' && data.method === 'tools/call';
+  if (agent) await ensureRoleOn(db, user, inner ? { name: data.params?.name, args: data.params?.arguments } : { name: path, args: data });
   // A tab can outlive the signed-in account. This per-site comparison value
   // is never a credential. viewer() has already authenticated the request.
   const expected = req.headers.get('X-Ieum-Workspace');
@@ -740,10 +801,10 @@ async function route(db, req, agent, path, data, env) {
       duetOAuthSummary(db, owner),
       museWorkOAuth.summary(db, owner),
       first(db, `SELECT ${claudeWakeBound} AS valid FROM ieum_claude_wake s WHERE s.owner=?`,
-        owner, now, owner, owner),
+        ...claudeWakeArgs(owner, now), owner),
       autoSettings(db, owner),
       first(db, `SELECT max(last_poll) AS last FROM (
-        SELECT last_poll FROM ieum_rest_poll WHERE owner=? AND role='muse'
+        SELECT last_poll FROM ${restKeys} WHERE owner=? AND role='muse'
         UNION ALL SELECT last_poll FROM ieum_rest_native WHERE owner=? AND role='muse')`, owner, owner),
     ]);
     return json({
@@ -816,7 +877,11 @@ async function route(db, req, agent, path, data, env) {
   if (path === 'invite' || path === 'revoke') {
     ensure(roles.includes(data.role));
     if (path === 'revoke') {
-      await run(db, 'DELETE FROM ieum_link WHERE owner=? AND role=?', owner, data.role);
+      await db.batch([
+        retireMcp(db, 'off', stamp(), 'owner=? AND role=?', owner, data.role),
+        retireSlot(db, 'mcp', 'off', stamp(), 'owner=? AND role=?', owner, data.role),
+        q(db, 'DELETE FROM ieum_link WHERE owner=? AND role=?', owner, data.role),
+      ]);
       return json({ ok: true });
     }
     const code = random();
@@ -948,7 +1013,7 @@ const tools = [
       },
       report: {
         type: 'object',
-        description: '최종 정리(선택). 담당 결과가 모두 모이면 이 비서가 비교·정리해 문서로 내고 피클이 보고합니다. 배정하지 않은 비서도 됩니다. agent는 배정한 비서 중 자동 추천, pickle은 피클이 직접. 예) {"role":"duet","format":"html"}. 사용자가 말한 경우에만 넣고, 배정 요청에서 정한 값은 바꾸지 마세요.',
+        description: '결과 문서(선택). 담당 결과가 모두 모이면 이 비서가 비교·정리해 문서로 내고 피클이 보고합니다. 배정하지 않은 비서도 됩니다. agent는 배정한 비서 중 자동 추천, pickle은 피클이 직접. 예) {"role":"duet","format":"html"}. 사용자가 말한 경우에만 넣고, 배정 요청에서 정한 값은 바꾸지 마세요.',
         properties: {
           role: { type: 'string', enum: ['agent', ...roles] },
           format: { type: 'string', enum: Object.keys(reportFormats) },
@@ -1075,25 +1140,25 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.33.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.34.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.33.0',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.34.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
       ...(a.role && restRoles.includes(a.role) ? {rest: {
-        enabled: !!(await first(db,'SELECT 1 FROM ieum_rest_poll WHERE owner=? AND role=?',user.owner,a.role)),
+        enabled: !!(await first(db,`SELECT 1 FROM ${restKeys} WHERE owner=? AND role=?`,user.owner,a.role)),
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
-        scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 연결·자동 실행 → REST API 폴링에서 확인하세요.',
+        scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 비서 연결 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.33.0',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.34.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.33.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.34.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -1109,12 +1174,12 @@ async function invoke(db, req, name, a, env, as = null) {
             muse_oauth_work: await museWorkOAuth.summary(db, user.owner),
             muse_key_configured: !!(await first(
               db,
-              "SELECT 1 FROM ieum_link WHERE owner=? AND role='muse' AND mcp_hash IS NOT NULL",
+              `SELECT 1 FROM ${mcpKeys} WHERE owner=? AND role='muse'`,
               user.owner,
             )),
           }
         : {}),
-      info: '피클은 자료를 배정하고 최종 보고를 이음에 저장해 피클 대화에도 보여 줍니다. 듀엣은 Claude 맞춤 커넥터에서 OAuth를 승인하세요. 뮤즈는 ‘이음 뮤즈 업무’로 연결하고 이음에 바로 게시하세요. 일반 업무는 뮤즈에게 번호를 지정하고 배정 범위에서 직접 제출할 수 있습니다. 시험 연결은 상태 조회 전용입니다. 닷츠는 앱 커넥터에 /mcp를 넣고 이음 승인 화면에서 ‘닷츠’로 승인한 앱 연결에서 별도 키나 브라우저 없이 ieum_next_dots로 조회합니다. 브라우저로 연결할 때는 15분 안에 역할과 확인 번호를 대조한 뒤 승인하세요. 연결 관리 → 지침 전문 → 지침 복사를 한 번 사용하세요. 초기 설정 요청과 지침이 함께 들어갑니다. 지원되는 앱에서 피클·뮤즈는 5분 REST 조회, 듀엣은 Claude Code API 트리거, 닷츠는 MCP Events를 사용합니다. 앱의 승인과 첫 실행을 확인하세요.',
+      info: '피클은 자료를 배정하고 최종 보고를 이음에 저장해 피클 대화에도 보여 줍니다. 듀엣은 Claude 맞춤 커넥터에서 OAuth를 승인하세요. 뮤즈는 앱 연결(/mcp)을 승인하고 역할로 뮤즈를 고르세요(쓰던 ‘이음 뮤즈 업무’도 그대로 됩니다). 결과는 이음에 바로 게시하세요. 일반 업무는 뮤즈에게 번호를 지정하고 배정 범위에서 직접 제출할 수 있습니다. 시험 연결은 상태 조회 전용입니다. 닷츠는 앱 커넥터에 /mcp를 넣고 이음 승인 화면에서 ‘닷츠’로 승인한 앱 연결에서 별도 키나 브라우저 없이 ieum_next_dots로 조회합니다. 브라우저로 연결할 때는 15분 안에 역할과 확인 번호를 대조한 뒤 승인하세요. 협업 운영 → 비서 지침 → 지침 전문과 처음 설정 글에서 ‘처음 설정 글까지 복사’를 한 번 사용하세요. 초기 설정 요청과 지침이 함께 들어갑니다. 지원되는 앱에서 피클은 매일, 뮤즈는 5분 REST 조회, 듀엣은 Claude Code API 트리거, 닷츠는 MCP Events를 사용합니다. 앱의 승인과 첫 실행을 확인하세요.',
     };
   }
   if (name === 'ieum_list') {
@@ -1222,11 +1287,15 @@ function dotsAccountTools() {
 }
 const dotsAccountOnly = (name) => typeof name === 'string' && (name.endsWith('_dots') || name === 'ieum_setup');
 async function dotsAccountInvoke(db, req, user, name, args, env) {
+  // 아래에서 소유자 계정으로 실행하므로, 꺼 둔 닷츠인지는 여기서 닷츠 이름으로 먼저 본다.
+  await ensureRoleOn(db, user, { name, args });
   if (name === 'ieum_setup')
     ensure(args && args.role === 'dots' && Object.keys(args).length === 1, 403, '닷츠 연결에서는 role=dots만 확인할 수 있습니다.');
   ensure(tools.some((t) => t.name === name), 400, '등록되지 않은 도구입니다.');
   const actor = { role: 'owner', owner: user.owner, channel: 'ChatGPT' };
-  let out = await invoke(db, req, name, args, env, actor);
+  let out = await invoke(db, req, name, args, env, actor).catch((e) => {
+    throw explainInput(e, dotsAccountTools().find((t) => t.name === name), args);
+  });
   if (name === 'ieum_setup') out = dotsSetupView(out);
   if (liveMutation(name, args)) env.liveOwner = user.owner;
   if (name === 'ieum_checkin_dots') env.retryOwner = user.owner;
@@ -1311,8 +1380,8 @@ async function mcp(db, req, r, env) {
       result = {};
       break;
     case 'tools/call': {
+      const name=r.params?.name,args=r.params?.arguments??{};
       try {
-        const name=r.params?.name,args=r.params?.arguments??{};
         let out=await invoke(db, req, name, args, env);
         const current=viewer(req);
         await usageNote(db,current.owner,name?.endsWith('_dots')?'dots':current.role,name,args);
@@ -1323,6 +1392,7 @@ async function mcp(db, req, r, env) {
           ? { structuredContent: out, content: [{ type: 'text', text: chatgptBoardText(out) }] }
           : { content: mcpResultContent(out) };
       } catch (e) {
+        explainInput(e, tools.find((t) => t.name === name), args);
         result = {
           ...(e?.paused ? {} : { isError: true }),
           content: [{ type: 'text', text: e instanceof Issue ? e.message : '저장소에 연결할 수 없습니다.' }],
@@ -1396,7 +1466,7 @@ export default {
     // Every step is wrapped: one failing step never cuts the others short.
     const quiet=(f)=>env.DB?Promise.resolve().then(f).catch(()=>console.warn('Scheduled step skipped')):null;
     await quiet(()=>roomPauseTick(env));
-    const work=Promise.all([quiet(()=>dotsCloudTick(env)),quiet(()=>pairSweep(env.DB,stamp())),quiet(()=>deviceSweep(env.DB)),quiet(()=>autorunCron(env)),quiet(()=>carePush(env)),quiet(()=>contentCron(env))]);
+    const work=Promise.all([quiet(()=>dotsCloudTick(env)),quiet(()=>pairSweep(env.DB,stamp())),quiet(()=>deviceSweep(env.DB)),quiet(()=>keySweep(env.DB,stamp())),quiet(()=>autorunCron(env)),quiet(()=>pushTick(env)),quiet(()=>carePush(env)),quiet(()=>contentCron(env))]);
     if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
     else await work;
   },
@@ -1483,7 +1553,7 @@ async function ieumRequest(req,env) {
       if (path === '/api/v1/device/report') return await deviceReport(env.DB, req);
       if (path === '/api/v1/device/interval') return await runnerDeviceInterval(env.DB, req);
       if (path === '/api/v1/device/disconnect') return await deviceLeave(env.DB, req);
-      // 결과물 파일 직접 올리기(바이너리 본문). 역할 MCP 키 또는 같은 출처의 소유자 로그인(worker/deliverables.js).
+      // 결과물 파일 직접 올리기(바이너리 본문). 연결 키 또는 같은 출처의 소유자 로그인(worker/deliverables.js).
       if (path === CAPABILITIES.upload.direct_path) return await deliverableUpload(env, req, u);
       const pairing = path.match(/^\/api\/v1\/pair\/(start|poll)$/);
       if (pairing) return await pairDevice(env.DB, req, pairing[1]);
@@ -1500,7 +1570,7 @@ async function ieumRequest(req,env) {
         );
       const connected = path === '/mcp' && /^Bearer iga_/i.test(req.headers.get('authorization') || '');
       if (path === '/mcp' && authMode !== 'sites' && !connected && !req.headers.get('oai-authenticated-user-id'))
-        return req.method === 'POST' ? connectChallenge(req) : json({ error: 'POST only' }, 405, { Allow: 'POST' });
+        return req.method === 'POST' ? await mcpRefused(env.DB, req) : json({ error: 'POST only' }, 405, { Allow: 'POST' });
       const bridge = path === '/bridge' || connected;
       const isMcp = path === '/mcp' || bridge;
       if (bridge && (u.searchParams.has('access_token') || u.searchParams.has('refresh_token')))
@@ -1527,9 +1597,9 @@ async function ieumRequest(req,env) {
         if (!isMcp || req.headers.has('origin'))
           ensure(req.headers.get('origin') === u.origin, 403, '요청 출처를 확인하세요.');
         ensure(req.headers.get('content-type')?.includes('application/json'), 415);
-        ensure(Number(req.headers.get('content-length') || 0) < 500000, 413);
+        ensure(Number(req.headers.get('content-length') || 0) < 500000, 413, bodyTooLarge);
         const raw = await req.text();
-        ensure(raw.length < 500000, 413);
+        ensure(raw.length < 500000, 413, bodyTooLarge);
         try {
           data = JSON.parse(raw);
         } catch {
@@ -1550,6 +1620,9 @@ async function ieumRequest(req,env) {
       if (!(e instanceof Issue)) console.error('route', path, e?.stack || String(e));
       return e instanceof Issue
         ? json({ error: e.message }, e.code)
-        : json({ error: '저장소를 확인한 후 다시 시도하세요.' }, 503);
+        // 새 코드만 올라가고 표가 빠졌을 때(손으로 올린 경우). 화면이 열리지 않아 안내 띠를 띄울 수 없으므로 여기서 할 일을 말한다.
+        : json({ error: /no such (?:table|column)/i.test(e?.message)
+          ? '데이터베이스 업데이트가 필요합니다. ' + (authMode === 'sites' ? '이음을 설치한 ChatGPT에 “이음을 최신 버전으로 업데이트해 줘”라고 보내세요.' : '이음 설치 파일을 다시 열고 y를 누르세요.') + ' 업무와 파일은 그대로입니다.'
+          : '저장소를 확인한 후 다시 시도하세요.' }, 503);
     }
 }

@@ -124,10 +124,10 @@ const js =
   ';\nconst PROMPTS = ' +
   JSON.stringify(prompts) +
   ';\n' +
-  '\n;\n'+['debate-files','debate-handoff','debate-report','debate','qr','easy','automation','autonomy','auto-download','live','connection-check','security','push','usage','pause','care','storage','rich','content','guide','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
+  '\n;\n'+['debate-files','debate-handoff','debate-report','debate','qr','easy','automation','autonomy','auto-download','live','connection-check','security','push','usage','pause','care','storage','rich','content','guide','help','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
   (fs.existsSync('ui/files.js') ? '\n;\n' + read('ui/files.js') : '');
 const assets = {
-  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/easy.css')+'\n'+read('ui/guide.css')+'\n'+read('ui/autonomy.css')+'\n'+read('ui/live.css')+'\n'+read('ui/security.css')+'\n'+read('ui/content.css')],
+  '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/easy.css')+'\n'+read('ui/guide.css')+'\n'+read('ui/autonomy.css')+'\n'+read('ui/live.css')+'\n'+read('ui/security.css')+'\n'+read('ui/content.css')+'\n'+read('ui/shell.css')+'\n'+read('ui/jobs.css')+'\n'+read('ui/connect.css')+'\n'+read('ui/ops.css')+'\n'+read('ui/help.css')+'\n'+read('ui/home.css')],
   '/app.js': ['text/javascript', js],
   '/setup.md': ['text/markdown', read('skills/ieum/references/setup.md')],
   '/push-sw.js': ['text/javascript', read('ui/push-sw.js')],
@@ -212,7 +212,7 @@ let result =
   classifier +
   read('shared/auto-docs.js')+'\n'+read('shared/report-doc.js')+'\n'+read('worker/index.js') +
   '\n' +
-  read('worker/projects.js') + '\n' + read('worker/steps.js') + '\n' +
+  read('worker/role-keys.js') + '\n' + read('worker/projects.js') + '\n' + read('worker/steps.js') + '\n' +
   read('worker/workflow.js') +
   '\n' +
   read('worker/coordination.js') +

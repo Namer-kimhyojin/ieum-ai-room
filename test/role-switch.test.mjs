@@ -1,7 +1,7 @@
 // 비서 켜기·끄기: 끈 비서는 후보에서 빠지고(배정·토론 거절), 이음 접근이 막히며, 다시 켜면 바로 쓴다. 피클은 끌 수 없다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fixture } from './project-fixture.mjs';
+import { fixture, origin, worker } from './project-fixture.mjs';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
@@ -81,6 +81,26 @@ test('비서 끄기 · 진행 중 업무·토론에서 자동으로 빠지고 �
   assert.equal(room.round, 2);
   assert.equal(room.turn, 'duet');
   assert.match(room.messages.at(-1).text, /닷츠를 사용자가 꺼 두어 토론에서 뺐습니다/);
+});
+
+test('비서 끄기 · 꺼 둔 동안에도 계속 확인한 키는 60일이 지나도 살아 있고, 이미 만료된 키는 살리지 않는다', async (t) => {
+  const f = fixture(t);
+  let now = 2_000_000_000;
+  t.mock.method(Date, 'now', () => now * 1000);
+  const get = (path, key) => worker.fetch(new Request(origin + path, { headers: { Authorization: 'Bearer ' + key } }), f.env);
+  const tool = (key) => worker.fetch(new Request(origin + '/api/v2/tools/ieum_checkin', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: '{}' }), f.env);
+  const issue = async (role) => [(await f.api('/api/rest', { action: 'issue', role, revision: null })).token, (await f.api('/api/key', { role })).key];
+  const [poll, work] = await issue('gemini'), [idlePoll, idleWork] = await issue('grok');
+  for (const role of ['gemini', 'grok']) await f.api('/api/roleswitch', { action: 'set', role, enabled: false });
+  for (let day = 0; day < 61; day++) {
+    now += 86400;
+    const off = await get('/api/v1/gemini/poll', poll);
+    assert.deepEqual([off.status, (await off.json()).role_off, (await tool(work)).status], [403, true, 403]);
+  }
+  for (const role of ['gemini', 'grok']) await f.api('/api/roleswitch', { action: 'set', role, enabled: true });
+  assert.deepEqual([(await get('/api/v1/gemini/poll', poll)).status, (await tool(work)).status], [200, 200]);
+  assert.deepEqual([(await get('/api/v1/grok/poll', idlePoll)).status, (await tool(idleWork)).status], [401, 401], '쓰지 않은 키는 그대로 만료');
 });
 
 test('토론 규칙 · 빼기는 피클 정리 시점과 동시 발언 대기도 남은 인원으로 다시 센다', () => {

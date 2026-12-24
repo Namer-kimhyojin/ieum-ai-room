@@ -566,7 +566,7 @@ test('진행 단계가 표시된 피클 발언을 문서 초안으로 발췌한�
   });
   t.choose('mode', 'excerpt');
   assert.match(t.modal.html, /피클 · 개회 #1/);
-  assert.match(t.modal.html, /피클 · 라운드 정리 #2 → 뮤즈 · #1에 대한 답글/);
+  assert.match(t.modal.html, /피클 · 바퀴 정리 #2 → 뮤즈 · #1에 대한 답글/);
   assert.match(t.modal.html, /피클 · 폐회 #3/);
   assert.doesNotMatch(t.modal.html, /개회 #4/);
   t.choose('origin', 'm2');
@@ -574,7 +574,7 @@ test('진행 단계가 표시된 피클 발언을 문서 초안으로 발췌한�
   await t.hit('doc-insert');
   await t.hit('doc-save');
   const page = t.composer.page();
-  assert.match(page, /토론 #12 라운드 정리 #2/);
+  assert.match(page, /토론 #12 바퀴 정리 #2/);
   assert.match(page, /검토 부탁/);
   assert.doesNotMatch(page, /시작 발언|마치는 발언/);
 });

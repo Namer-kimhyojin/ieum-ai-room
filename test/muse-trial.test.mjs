@@ -248,7 +248,7 @@ test('A Muse code cannot be exchanged with the wrong verifier or resource, or us
 
 for (const method of methods) {
   test('Muse ' + method + ' authenticates, rotates both tokens and rejects refresh reuse', async (t) => {
-    const { client, rpc, summary } = setup(t);
+    const { project: { sql }, client, rpc, summary } = setup(t);
     const { code, exchange, issue, refresh } = await client(method);
     if (method !== 'none') await denied(await exchange(await code(), {}, random()));
     const pair = await issue();
@@ -262,7 +262,14 @@ for (const method of methods) {
     assert.ok((await summary()).last_refresh);
     assert.equal((await rpc(pair.access_token)).status, 401);
     assert.equal((await rpc(next.access_token)).status, 200);
+    // 답을 놓친 앱이 60초 안에 다시 보내면 같은 새 토큰을 받는다. 다른 앱은 받지 못하고, 그 시도로 연결이 끊기지도 않는다.
+    const again = await json(await refresh(pair.refresh_token));
+    assert.deepEqual({ ...again, expires_in: next.expires_in }, next);
+    await denied(await (await client(method)).refresh(pair.refresh_token));
+    assert.equal((await rpc(next.access_token)).status, 200);
+    sql.prepare('UPDATE ieum_muse_trial SET refreshed=refreshed-61').run();
     await denied(await refresh(pair.refresh_token));
+    assert.equal((await rpc(next.access_token)).status, 401);
   });
 }
 
@@ -451,7 +458,9 @@ test('Work OAuth requires its own approval, scope, issuer and PKCE verifier', as
   assert.equal(after.last_read, null);
   assert.deepEqual((await fixture.setupStatus()).muse_oauth_work, after);
   assert.equal((await fixture.setupStatus(other)).muse_oauth_work, null);
-  await json(await client.refresh(pair.refresh_token));
+  const next = await json(await client.refresh(pair.refresh_token));
+  assert.equal((await json(await client.refresh(pair.refresh_token))).refresh_token, next.refresh_token);
+  fixture.project.sql.prepare('UPDATE ieum_muse_work SET refreshed=refreshed-61').run();
   await denied(await client.refresh(pair.refresh_token));
 });
 
@@ -790,4 +799,23 @@ test('T30 · Muse work must reconnect after expiration and refresh rejection wit
   );
   assert.equal(unapproved.result.structuredContent.ok, true);
   assert.equal((await f.api('/api/state')).jobs[0].results.muse, '검토 전 초안');
+});
+
+test('끝난 연결 · 뮤즈를 두 번 승인했으면 나중 것이 쉬어서 끝나도 쓰고 있는 연결의 상태를 보인다', async (t) => {
+  const fixture = setup(t), { work: active, project: { sql } } = fixture;
+  const client = await active.client('none', true);
+  await client.issue();
+  await client.issue();
+  const day = 86400, now = Math.floor(Date.now() / 1000);
+  const [used, left] = sql.prepare('SELECT request_hash FROM ieum_muse_work ORDER BY rowid').all().map((r) => r.request_hash);
+  const age = (id, issued, refreshed) => sql.prepare('UPDATE ieum_muse_work SET issued=?,refreshed=?,access_until=?,refresh_floor=NULL WHERE request_hash=?')
+    .run(now - issued * day, now - refreshed * day, now - refreshed * day + 3600, id);
+  age(left, 40, 31);
+  age(used, 50, 0);
+  let seen = await active.summary();
+  assert.deepEqual([seen.connections, seen.access_expired, seen.refresh_available], [2, false, true]);
+  age(used, 50, 31);
+  seen = await active.summary();
+  assert.deepEqual([seen.access_expired, seen.refresh_available], [true, false]);
+  assert.equal(seen.authorized_at, now - 40 * day);
 });

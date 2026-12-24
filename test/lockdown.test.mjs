@@ -257,4 +257,15 @@ test('데이터베이스 업데이트 감지 · 적용 기록에 없는 마이�
   f2.sql.exec('CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TEXT)');
   for (const n of names.slice(0, -1)) f2.sql.prepare('INSERT INTO d1_migrations(name) VALUES(?)').run(n);
   assert.deepEqual((await state(f2)).db_pending, [names.at(-1)]);
+  // 화면을 여는 데 꼭 필요한 표가 빠졌으면 화면이 열리지 않는다. 그때는 오류 글로 할 일을 말한다. 예: 손으로 코드만 올린 협업실
+  f2.sql.exec('DROP TABLE ieum_role_key');
+  const r = await f2.send('/api/state', { signedIn: true });
+  assert.equal(r.status, 503, 'PC 연결 도구가 잠깐의 오류로 보고 스스로 이어 가게 503을 지킨다');
+  assert.match((await r.json()).error, /데이터베이스 업데이트가 필요합니다.*설치 파일을 다시 열고 y/);
+  // ChatGPT Sites에 만든 협업실은 설치 파일로 바꾸지 않는다
+  const sites = await worker.fetch(new Request(site + '/api/state', { headers: { 'oai-authenticated-user-id': 'me' } }), { DB: f2.env.DB });
+  assert.equal(sites.status, 503);
+  const said = (await sites.json()).error;
+  assert.match(said, /데이터베이스 업데이트가 필요합니다.*설치한 ChatGPT/);
+  assert.doesNotMatch(said, /설치 파일/);
 });

@@ -67,14 +67,14 @@ const debateFiles = (() => {
     return `<li class="library-item dbf-item">
       <div class="dbf-item-row">
         <div class="dbf-item-info">
-          <small>#${h(n)} · ${h(kind)} · ${h(meta)} · ${time(file.created_at)}${file.added_by ? ' · <b class="dbf-by">' + h(names[file.added_by] || file.added_by) + ' 등록</b>' : ''}</small>
           <h4>${h(file.name)}</h4>
+          <small>#${h(n)} · ${h(kind)}${link ? '' : ' · ' + h(meta)}${file.added_by ? ' · <b class="dbf-by">' + h(names[file.added_by] || file.added_by) + ' 등록</b>' : ''} · ${time(file.created_at)}</small>
         </div>
         <div class="dbf-item-primary">${primary}</div>
       </div>
       <div class="dbf-preview" hidden tabindex="0"></div>
       <details class="dbf-item-options" name="dbf-file-options-${h(d.id)}">
-        <summary aria-label="${h(file.name)} 파일 작업">파일 작업</summary>
+        <summary aria-label="${h(file.name)} 파일 작업">더 보기</summary>
         ${file.notice && !image ? `<p class="file-warning">${h(file.notice)}</p>` : ''}
         <div class="dbf-actions">
           ${preview ? button('다운로드', 'download', n, 'download') : ''}
@@ -101,7 +101,7 @@ const debateFiles = (() => {
     const page = Math.min(view.page, pages - 1);
     if (page !== view.page) listing.set(key(d.id), { ...view, page });
     if (!matches.length)
-      return `<p class="dbf-empty">${query && all.length ? '검색 조건과 일치하는 자료가 없습니다.' : '공유된 자료가 없습니다.'}</p>`;
+      return `<p class="dbf-empty">${query && all.length ? '찾는 자료가 없습니다.' : '아직 자료가 없습니다.'}</p>`;
     const offset = page * pageSize;
     return `<ul class="dbf-list">${matches.slice(offset, offset + pageSize).map((file) => item(file, d)).join('')}</ul>
       ${pages > 1 ? `<nav class="dbf-pagination" aria-label="토론 자료 페이지">
@@ -118,22 +118,13 @@ const debateFiles = (() => {
   function editor(d) {
     const draft = drafts.get(key(d.id)) || {};
     const mode = draft.mode;
-    return `<div class="dbf-tools">
-      ${Object.entries(forms)
-        .map(([op, label]) =>
-          button(
-            label,
-            op,
-            '',
-            op === 'upload' ? 'plus' : op === 'link' ? 'link' : '',
-            op === 'upload' ? 'primary' : 'light',
-            `aria-controls="dbf-panel" aria-expanded="${op === mode}"`,
-          ),
-        )
-        .join('')}
-      ${button('Google Drive', 'drive', '', 'folder')}${button('원드라이브', 'onedrive', '', 'folder')}
+    const tool = (op) => button(forms[op], op, '', op === 'upload' ? 'plus' : op === 'link' ? 'link' : 'note',
+      op === 'upload' ? 'primary' : 'light', `aria-controls="dbf-panel" aria-expanded="${op === mode}"`);
+    return `<div class="dbf-tools">${tool('upload')}
+      <details class="dbf-more" id="dbf-more"><summary>다른 방법으로 넣기</summary>
+        <div>${tool('write')}${tool('link')}${button('Google Drive', 'drive', '', 'folder')}${button('원드라이브', 'onedrive', '', 'folder')}</div></details>
     </div>
-    <small>파일당 8 MiB까지 · 파일과 링크 합계 20개까지</small>
+    <small>파일 하나에 8 MiB까지, 파일과 링크를 더해 20개까지 넣을 수 있습니다.</small>
     <details id="dbf-panel" ${mode ? 'open' : 'hidden'}>
       <summary id="dbf-title">${h(forms[mode])}</summary>
       <div class="dbf-fields">
@@ -153,7 +144,7 @@ const debateFiles = (() => {
           <small>링크만 등록합니다. Drive의 열람 권한은 해당 파일에서 따로 확인하세요.</small>
         </div>
         <label class="dbf-check"><input type="checkbox" id="dbf-consent" autocomplete="off">
-        <span>참여 비서 모두에게 공유합니다.<small>${readers(d)}</small></span></label>
+        <span>참여하는 비서 모두에게 보여 줍니다<small>${readers(d)}</small></span></label>
         <div class="dbf-actions">${button('공유하기', 'share', '', 'check', 'primary')}${button('닫기', 'close', '', '', 'flat')}</div>
       </div>
     </details>`;
@@ -162,13 +153,12 @@ const debateFiles = (() => {
     if (!isOwner() && !d.participants.includes(role)) return '';
     const files = d.files || [];
     return `<section class="dbf" data-room="${h(d.id)}" aria-label="토론 자료">
-      <h3>${icon('folder')} 토론 자료 <span>${files.length} / 20</span></h3>
-      <div class="dbf-scope">${icon('lock')}<span>관리자 · ${readers(d)}</span></div>
-      ${canAdd(d) ? editor(d) : isOwner() ? `<small>${active(d) ? '20개를 모두 사용했습니다. 새 자료를 추가하려면 먼저 공유를 해제하세요.' : '종료된 토론에는 새 자료를 추가할 수 없습니다.'}</small>${button('Google Drive', 'drive', '', 'folder')}${button('원드라이브', 'onedrive', '', 'folder')}` : ''}
-      <div class="dbf-status" role="status" aria-live="polite"></div>
-      ${files.length ? `<label class="dbf-search">자료 검색
+      <p class="dbf-scope">${icon('lock')}<span>관리자 · ${readers(d)}만 볼 수 있습니다</span></p>
+      ${files.length > pageSize || fileView(d).query ? `<label class="dbf-search">자료 찾기
         <input data-dbf="search" type="search" placeholder="파일 이름 또는 #번호" autocomplete="off" maxlength="160" value="${h(fileView(d).query)}"></label>` : ''}
       <div id="dbf-results" tabindex="-1">${results(d)}</div>
+      ${canAdd(d) ? editor(d) : isOwner() ? `<small>${active(d) ? '20개를 모두 썼습니다. 새 자료를 넣으려면 먼저 공유를 해제하세요.' : '끝난 토론에는 새 자료를 넣을 수 없습니다.'}</small><div class="dbf-actions">${button('Google Drive', 'drive', '', 'folder')}${button('원드라이브', 'onedrive', '', 'folder')}</div>` : ''}
+      <div class="dbf-status" role="status" aria-live="polite"></div>
     </section>`;
   }
   function input(el, d) {

@@ -169,7 +169,7 @@ async function automationOverview(env, user) {
     progress, cycle,
     recovery,
     rest,
-    dots_cloud: dotsCloudView(await dotsCloudRow(db, user.owner), env),
+    dots_cloud: dotsCloudView(await dotsCloudRow(db, user.owner), env, await runnerRow(db, user.owner, 'dots')),
     preferred: { duet: { ...duet, enabled: policy.policy.enabled }, dots },
     agents: agents.map(
       ({
@@ -353,18 +353,15 @@ async function routeProbe(env,user,{role,route,send=false}) {
   if(route==='access'){
     ensure(!send);
     const a=(await connections(db,owner)).find(x=>x.role===role);
-    // 제미나이·그록: 앱 연결(/mcp OAuth) 또는 PC 연결 도구의 MCP 키 호출이 접속 증거다.
-    if(appRoles.includes(role)){
-      const app=a.app, ok=!!app && (!app.access_expired||app.refresh_available);
-      return {now,ready:ok||!!a.mcp_issued,at:Math.max(app?.last_tool_call||0,a.mcp_seen||0)||null,
-        renew:!!app?.access_expired && !!app.refresh_available};
-    }
-    const auth=role==='duet'?a.oauth:a.muse_oauth_work;
-    const at=role==='pickle'?a.last_seen:role==='dots'?
-      Math.max(a.account_setup||0,a.account?.last_read||0,a.account?.last_submit||0):auth?.last_tool_call;
-    const ready=role==='pickle'?a.connected:role==='dots'?true:
-      !!auth?.authorized_at && (!auth.access_expired||auth.refresh_available);
-    return {now,ready:!!ready,at:at||null,renew:!!auth?.access_expired && !!auth.refresh_available};
+    if(role==='dots')
+      return {now,ready:true,at:Math.max(a.account_setup||0,a.account?.last_read||0,a.account?.last_submit||0)||null,renew:false};
+    // 접속 증거는 어느 길이든 같다: 앱 연결(/mcp), 연결 키(PC·앱), 피클 브라우저, 듀엣·뮤즈의 OAuth 연결.
+    const browser=role==='pickle' && a.connected;
+    const grants=[a.app,role==='duet'?a.oauth:role==='muse'?a.muse_oauth_work:null].filter(Boolean);
+    const open=browser || a.mcp_expires>now || grants.some(g=>!g.access_expired);
+    const renew=!open && grants.some(g=>g.refresh_available);
+    return {now,ready:open||renew,renew,
+      at:Math.max(browser?a.last_seen||0:0,a.mcp_seen||0,...grants.map(g=>g.last_tool_call||0))||null};
   }
   // 제미나이·그록에는 이음이 보낼 시험 신호가 없다: PC 연결 도구의 정기 조회나 앱 예약 작업의 조회를 기다린다.
   if(appRoles.includes(role)){

@@ -28,7 +28,7 @@
 
 /* 그림 1 · 일이 흘러가는 순서 */
 .eg-flow { margin-top: 32px !important; padding: 26px; border-radius: 20px; background: var(--eg-soft); }
-.eg-flow figcaption, .eg-path figcaption { margin-bottom: 18px; font-weight: 700; }
+.eg-flow figcaption { margin-bottom: 18px; font-weight: 700; }
 .eg-flow ol { display: grid; grid-template-columns: 1fr 1.05fr 1.75fr 1.05fr 1fr; gap: 30px; }
 .eg-node { position: relative; display: flex; }
 .eg-box {
@@ -200,53 +200,24 @@
 .eg-end .secondary, .eg-facts + .secondary { flex: none; }
 
 /* 개인정보 처리 안내 */
-.eg-path { margin-top: 30px !important; padding: 26px; border-radius: 20px; background: var(--eg-soft); }
-.eg-path ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 38px; }
-.eg-path li { position: relative; display: flex; flex-direction: column; align-items: center; padding: 20px 10px; border-radius: 14px; background: #fff; text-align: center; }
-.eg-path li > svg { width: 28px; height: 28px; margin-bottom: 6px; color: var(--primary); }
-.eg-path li > span:not(.eg-arrow) { color: #48566b; }
-.eg-path .eg-arrow { left: -31px; }
-.eg-promise { display: grid !important; gap: 9px; margin-top: 24px !important; }
-.eg-promise li { display: flex; align-items: flex-start; gap: 9px; }
-.eg-promise svg { flex: none; width: 20px; height: 20px; margin-top: 4px; color: #14603f; }
-.eg-keep { width: 100%; margin-bottom: 18px; border-collapse: collapse; }
-.eg-keep th, .eg-keep td { padding: 14px 18px 14px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-.eg-keep thead th { color: var(--muted); font-size: 0.94rem; font-weight: 600; }
-.eg-keep tbody th { width: 42%; font-weight: 650; }
-.eg-keep small { display: block; color: var(--muted); font-size: 0.93rem; font-weight: 500; }
-.eg-do li { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 20px; padding: 14px 0; border-top: 1px solid var(--line); }
-.eg-do li:last-child { border-bottom: 1px solid var(--line); }
-.eg .eg-care { margin-top: 18px; padding: 15px 18px; border-radius: 12px; background: #fff4dc; color: #5a4100; max-width: none; }
-.eg .eg-date { margin-top: 20px; color: var(--muted); font-size: 0.95rem; }
-.eg-footlinks { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 
 @media (max-width: 820px) {
   .eg { margin-top: 30px; }
   .eg > section { margin-top: 60px; }
-  .eg-flow, .eg-path { padding: 20px 16px; }
-  .eg-flow ol, .eg-path ol { grid-template-columns: 1fr; gap: 34px; }
-  .eg-node:not(.eg-team) .eg-box, .eg-path li { display: grid; grid-template-columns: 36px 1fr; gap: 0 13px; justify-items: start; padding: 14px 16px; text-align: left; }
-  .eg-node:not(.eg-team) .avatar, .eg-path li > svg { grid-row: span 2; align-self: center; margin: 0; }
-  .eg-arrow, .eg-path .eg-arrow { left: 50%; top: -29px; margin: 0 0 0 -12px; transform: rotate(90deg); }
+  .eg-flow { padding: 20px 16px; }
+  .eg-flow ol { grid-template-columns: 1fr; gap: 34px; }
+  .eg-node:not(.eg-team) .eg-box { display: grid; grid-template-columns: 36px 1fr; gap: 0 13px; justify-items: start; padding: 14px 16px; text-align: left; }
+  .eg-node:not(.eg-team) .avatar { grid-row: span 2; align-self: center; margin: 0; }
+  .eg-arrow { left: 50%; top: -29px; margin: 0 0 0 -12px; transform: rotate(90deg); }
   .eg-doors, .eg-steps, .eg-rules, .eg-people, .eg-ways { grid-template-columns: 1fr !important; }
   .eg-ways li + li { border-top: 1px solid var(--line); border-left: 0; }
   .eg-ways li { padding: 20px; }
 }
 @media (max-width: 600px) {
-  .eg-facts > div, .eg-do li { grid-template-columns: 1fr; gap: 2px; }
+  .eg-facts > div { grid-template-columns: 1fr; gap: 2px; }
   .eg-sight th, .eg-sight td { padding: 12px 10px; font-size: 0.94rem; }
   .eg-sight td { white-space: normal; }
   .eg-sight .avatar { display: none; }
   .eg-yes, .eg-some, .eg-no { white-space: normal; }
   .eg-end { flex-direction: column; align-items: flex-start; padding: 22px; }
-  .eg-keep thead { display: none; }
-  .eg-keep tr, .eg-keep tbody th, .eg-keep td { display: block; width: auto; }
-  .eg-keep tr { padding: 14px 0; border-bottom: 1px solid var(--line); }
-  .eg-keep tbody th, .eg-keep td { padding: 0; border: 0; }
-  .eg-keep td::before { content: attr(data-label) ' · '; color: var(--muted); }
 }
-
-/* 자세한 안내(/guide/detail) · 긴 업무 설명은 제목만 보이고 눌러서 펼친다 */
-.manual .flow-folds .guide-extra { margin: 0; padding: 0; background: none; border-radius: 0; border-top: 1px solid var(--line); }
-.manual .flow-folds .guide-extra summary { padding: 14px 0; color: var(--text); }
-.manual .flow-folds .guide-extra p { margin: 0 0 16px; }

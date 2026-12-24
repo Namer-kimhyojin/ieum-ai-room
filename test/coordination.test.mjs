@@ -43,6 +43,7 @@ function fixture(t) {
         };
       },
     }),
+    batch: async (list) => list.map((st) => st.all()),
   };
   async function api(path, data = {}, who = 'a', status = 200) {
     const headers = { 'Content-Type': 'application/json', Origin: origin };

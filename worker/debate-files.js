@@ -63,7 +63,7 @@ const debateChunkKey = (upload, index) => 'debate/pending/' + upload + '/' + ind
 const debateChunks = (row) =>
   Array.from({ length: Math.ceil(row.size / fileChunkSize) }, (_, i) => debateChunkKey(row.upload_id, i));
 function debateReferenceName(value, link = false) {
-  const name = valid(value, 160).normalize('NFC');
+  const name = valid(value, 160, '자료 이름(name)').normalize('NFC');
   ensure(
     !/[\\/\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069:*?"<>|]/.test(name) &&
       !/^[. ]+$/.test(name) &&
@@ -363,7 +363,8 @@ async function debateFileTransfer(env, owner, id, a) {
   await libraryCleanup(bucket, keys);
   return { file: debateFileInfo(saved) };
 }
-// 참여 비서의 토론 자료 등록: 본문(content, 예: 비용표.md) 또는 작은 파일(data=base64, 1 MiB 이하).
+// 참여 비서의 토론 자료 등록: 본문(content, 예: 비용표.md) 또는 작은 파일(data=base64).
+// 요청 하나는 50만 바이트까지라 실제로 들어오는 크기는 파일 350 KB, 한글 15만 자이다(debateTool의 안내와 같게).
 // 비서마다 토론당 5건, 전체 20건까지. 종료된 토론에는 넣을 수 없다.
 const debateAgentFileLimit = 5;
 async function debateFileAdd(env, user, d, a) {
@@ -373,11 +374,17 @@ async function debateFileAdd(env, user, d, a) {
   ensure((typeof a.content === 'string') !== (typeof a.data === 'string'), 400, '본문(content) 또는 파일(data, base64) 중 하나만 보내세요.');
   let bytes;
   if (typeof a.content === 'string') {
-    ensure(a.content.trim() && a.content.length <= 200000, 400, '본문은 1~200,000자로 보내세요.');
+    ensure(a.content.trim() && a.content.length <= 200000, 400, '본문(content)은 비우지 말고 15만 자 이하로 보내세요.');
     bytes = new TextEncoder().encode(a.content);
   } else {
-    ensure(/^[A-Za-z0-9+/]+={0,2}$/.test(a.data) && a.data.length <= Math.ceil(debateImageLimit / 3) * 4, 400, '파일은 1 MiB 이하 base64로 보내세요.');
-    bytes = Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0));
+    const how = '파일(data)은 350 KB 이하를 base64로 바꿔 보내세요.';
+    ensure(/^[A-Za-z0-9+/]+={0,2}$/.test(a.data) && a.data.length <= Math.ceil(debateImageLimit / 3) * 4, 400, how);
+    // 중간에 잘린 base64는 서버 고장이 아니라 틀린 입력으로 답한다.
+    try {
+      bytes = Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0));
+    } catch {
+      throw new Issue(400, how);
+    }
   }
   const mine = await first(env.DB, `SELECT count(*) AS n FROM ieum_debate_file WHERE owner=? AND debate_id=? AND added_by=? AND ${debatePublished}`, owner, d.id, role);
   ensure((mine?.n || 0) < debateAgentFileLimit, 409, '비서마다 토론당 자료는 ' + debateAgentFileLimit + '건까지 등록할 수 있습니다.');
@@ -385,6 +392,7 @@ async function debateFileAdd(env, user, d, a) {
   await run(env.DB, 'UPDATE ieum_debate_file SET added_by=? WHERE owner=? AND debate_id=? AND file_id=?', role, owner, d.id, out.file.file_id);
   return { file: { ...out.file, added_by: role }, saved: true };
 }
+const debatePastEnd = '이어 읽을 자리(offset)가 자료의 끝을 넘었습니다. next_offset이 null이면 다 읽은 것입니다.';
 async function debateFileAction(env, user, d, a) {
   const { owner } = user,
     id = d.id;
@@ -431,6 +439,8 @@ async function debateFileAction(env, user, d, a) {
       Number.isSafeInteger(limit) &&
       limit > 0 &&
       limit <= fileChunkSize,
+    400,
+    '자료 번호(file_id)와 읽을 자리(offset·limit)를 확인하세요. limit은 ' + fileChunkSize + '까지입니다.',
   );
   const row = await first(
     env.DB,
@@ -445,11 +455,11 @@ async function debateFileAction(env, user, d, a) {
   if (a.action === 'file_image') return debateReadImage(env, row, file);
   if (preview) {
     const chars = Array.from(row.extracted || '');
-    ensure(offset === 0 || offset < chars.length);
+    ensure(offset === 0 || offset < chars.length, 400, debatePastEnd);
     const end = offset + Math.min(limit, 12000);
     return { file, text: chars.slice(offset, end).join(''), next_offset: end < chars.length ? end : null };
   }
-  ensure(offset < file.size);
+  ensure(offset < file.size, 400, debatePastEnd);
   const length = Math.min(limit, file.size - offset);
   const data = libraryBase64(await libraryBytes(libraryStorage(env), row.object_key, offset, length));
   return { file, data, next_offset: offset + length < file.size ? offset + length : null };

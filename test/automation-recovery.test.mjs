@@ -157,7 +157,7 @@ test('the current execution prompt follows observed REST traffic without warning
   await settings(15, false, 'pickle');
   go(1800);
   await f.api('/api/rest', { action: 'issue', role: 'pickle', revision: null });
-  f.sql.prepare("UPDATE ieum_rest_poll SET last_poll=?, polls=1 WHERE owner=? AND role='pickle'").run(2000001800, owner);
+  f.sql.prepare("UPDATE ieum_role_key SET last_poll=?, polls=1 WHERE owner=? AND role='pickle' AND kind='rest'").run(2000001800, owner);
   const { agents } = await overview();
   const pickle = agents.find((entry) => entry.role === 'pickle');
   assert.equal(pickle.instruction.kind, 'rest');

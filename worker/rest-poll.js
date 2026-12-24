@@ -5,20 +5,26 @@ const restRoles = ['pickle', 'muse', 'dots'];
 const pollRoles = [...restRoles, 'duet', 'gemini', 'grok'];
 const restRoot = (role) => oauthIssuer + '/api/v1/' + role;
 async function restOverview(db, owner) {
-  const rows = await all(
-    db,
-    `SELECT role,revision,issued_at,last_test,last_poll,previous_poll,polls,last_ready,
-    max(issued_at,coalesce(last_poll,0),coalesce(last_test,0),coalesce(grace,0))+${linkIdle} AS expires_at
-    FROM ieum_rest_poll WHERE owner=?`,
-    owner,
-  );
+  const keys = 'p.role,p.revision,p.issued_at,p.last_test,p.last_poll,p.previous_poll,p.polls,p.last_ready';
+  const [polls, apps, stale] = await Promise.all([
+    all(db, `SELECT ${keys},${keyUsed}+${linkIdle} AS expires_at,${pcPoll('p')} AS pc FROM ieum_rest_poll p WHERE owner=?`, owner),
+    all(db, `SELECT ${keys},${keyUsed}+${linkIdle} AS expires_at FROM ieum_role_key p WHERE owner=? AND kind='rest' AND retired_at IS NULL`, owner),
+    staleKeys(db, owner),
+  ]);
   const native = await all(
     db,
     'SELECT role,last_test,last_poll,previous_poll,polls,last_ready FROM ieum_rest_native WHERE owner=?',
     owner,
   );
   return pollRoles.map((role) => {
-    const row = rows.find((r) => r.role === role);
+    const { pc, ...held } = polls.find((r) => r.role === role) ?? {};
+    // app: 앱에 넣는 키. 앞 버전이 만든 앱 키는 아직 PC 자리에 있을 수 있다.
+    const app = apps.find((r) => r.role === role) ?? (held.revision && !pc ? held : null);
+    const both = [held.revision ? held : null, apps.find((r) => r.role === role)].filter(Boolean);
+    const latest = [...both].sort((a, b) => (b.last_poll || 0) - (a.last_poll || 0))[0];
+    // 위쪽 값: PC 키가 있으면 그 키, 없으면 앱 키. 조회 기록은 둘을 합친다.
+    const row = both[0] && { ...both[0], polls: both.reduce((n, r) => n + r.polls, 0), last_poll: latest.last_poll, previous_poll: latest.previous_poll,
+      last_ready: latest.last_ready, last_test: Math.max(...both.map((r) => r.last_test || 0)) || null };
     return {
       role,
       url: restRoot(role) + '/poll',
@@ -30,6 +36,8 @@ async function restOverview(db, owner) {
         polls: 0,
         last_ready: null,
       },
+      app,
+      stale: stale.filter((s) => s.role === role).map(({ role: _, ...s }) => s),
       revision: row?.revision ?? null,
       issued_at: row?.issued_at ?? null,
       // An unused key stops 60 days after its last use (or issue).
@@ -55,57 +63,39 @@ async function restManage(db, owner, input) {
       (typeof revision === 'string' && /^[a-f0-9]{40}$/.test(revision)),
   );
   const conflict = '조회 키가 이미 변경되었습니다. 새로고침한 뒤 상태를 확인하세요.';
+  const at = stamp(), mine = 'owner=? AND role=? AND revision=?', key = [owner, role, revision];
   if (action === 'revoke') {
-    const gone = await first(
-      db,
-      'DELETE FROM ieum_rest_poll WHERE owner=? AND role=? AND revision=? RETURNING role',
-      owner,
-      role,
-      revision,
-    );
-    ensure(gone, 409, conflict);
+    const [, poll, app] = await db.batch([
+      retireRest(db, 'off', at, mine, ...key),
+      q(db, `DELETE FROM ieum_rest_poll WHERE ${mine} RETURNING role`, ...key),
+      retireSlot(db, 'rest', 'off', at, mine, ...key),
+    ]);
+    ensure(poll.results.length || app.results.length, 409, conflict);
     return { ok: true };
   }
-  const token = 'irp_' + random(),
-    fresh = random(),
-    digest = await hash(token),
-    at = stamp();
-  // First issuance and replacement have separate preconditions. A stale
-  // replacement must not recreate a credential after the owner revoked it.
-  const saved =
-    revision === null
-      ? await first(
-          db,
-          `INSERT INTO ieum_rest_poll(owner,role,digest,revision,issued_at) VALUES(?,?,?,?,?)
-       ON CONFLICT(owner,role) DO NOTHING RETURNING revision`,
-          owner,
-          role,
-          digest,
-          fresh,
-          at,
-        )
-      : await first(
-          db,
-          `UPDATE ieum_rest_poll SET digest=?,revision=?,issued_at=?,polls=0,
-       last_test=NULL,last_poll=NULL,previous_poll=NULL,last_ready=NULL
-       WHERE owner=? AND role=? AND revision=? RETURNING revision`,
-          digest,
-          fresh,
-          at,
-          owner,
-          role,
-          revision,
-        );
-  ensure(saved, 409, conflict);
+  // 앱 키만 만들거나 바꾼다. PC 연결 도구의 키는 건드리지 않는다.
+  // A stale replacement must not recreate a credential after the owner revoked it.
+  const token = 'irp_' + random(), fresh = random(), digest = await hash(token);
+  const appPoll = `owner=? AND role=? AND NOT ${pcPoll('p')}`;
+  const insert = (where, ...args) => q(db, `INSERT INTO ieum_role_key(digest,owner,role,kind,revision,issued_at) SELECT ?,?,?,'rest',?,? WHERE ${where}
+    AND NOT EXISTS(SELECT 1 FROM ieum_role_key WHERE owner=? AND role=? AND kind='rest' AND retired_at IS NULL)
+    AND NOT EXISTS(SELECT 1 FROM ieum_rest_poll p WHERE ${appPoll}) RETURNING revision`,
+  digest, owner, role, fresh, at, ...args, owner, role, owner, role);
+  const done = revision === null
+    ? await db.batch([insert('1')])
+    : await db.batch([
+        retireSlot(db, 'rest', 'issue', at, mine, ...key),
+        retireRest(db, 'issue', at, `${mine} AND NOT ${pcPoll('p')}`, ...key),
+        q(db, `DELETE FROM ieum_rest_poll WHERE ${mine} AND EXISTS(SELECT 1 FROM ieum_role_key k WHERE k.digest=ieum_rest_poll.digest AND k.retired_at IS NOT NULL)`, ...key),
+        insert("EXISTS(SELECT 1 FROM ieum_role_key WHERE owner=? AND role=? AND revision=? AND kind='rest' AND retired_by='issue' AND retired_at=?)", ...key, at),
+      ]);
+  ensure(done.at(-1).results.length, 409, conflict);
   return { ok: true, token, revision: fresh };
 }
 async function restRead(db, req, role, scheduled) {
   if (req.method !== 'GET') return json({ error: 'GET only' }, 405, { Allow: 'GET' });
   ensure(!new URL(req.url).search, 400, '조회 주소에는 매개변수를 넣지 마세요.');
-  const rejected = () =>
-    json({ error: '이 역할의 REST 조회 키를 확인하세요.' }, 401, {
-      'WWW-Authenticate': 'Bearer realm="ieum-rest"',
-    });
+  const rejected = () => keyRefused(db, req, 'rest', role);
   const auth = req.headers.get('authorization'),
     key = req.headers.get('x-ieum-key');
   if ((auth === null) === (key === null)) return rejected();
@@ -115,27 +105,43 @@ async function restRead(db, req, role, scheduled) {
   // A key unused for 60 days (linkIdle) stops working; '조회 키 교체' issues a fresh one.
   const actor = await first(
     db,
-    'SELECT owner FROM ieum_rest_poll WHERE digest=? AND role=? AND max(issued_at,coalesce(last_poll,0),coalesce(last_test,0),coalesce(grace,0))>?',
+    `SELECT owner,slot,revision,issued_at,${pcMade('p')} AS known,${pcPoll('p')} AS pc FROM ${restKeys} p WHERE digest=? AND role=? AND used>?`,
     digest,
     role,
     stamp() - linkIdle,
   );
   if (!actor) return rejected();
   const owner = actor.owner;
+  // 두 표의 칸 이름이 같아 기록 문장을 함께 쓴다. 멈춘 키에는 기록하지 않는다.
+  const table = actor.slot === 'app' ? 'ieum_role_key' : 'ieum_rest_poll', live = actor.slot === 'app' ? ' AND retired_at IS NULL' : '';
+  const keep = () => first(db, `UPDATE ${table} SET grace=? WHERE owner=? AND role=? AND digest=?${live} RETURNING role`, stamp(), owner, role, digest);
   // 일시정지: PC 도구·정기 조회가 AI를 실행하지 않게 '할 일 없음'으로 답하고, 키는 사용한 것으로 남긴다.
   // PC 도구에는 정해 둔 실행 방식·간격도 함께 준다. 빼면 PC가 '바뀜'으로 알고 1분마다 다시 확인한다.
   const via = runnerOf(req), lane = await runnerRow(db, owner, role);
+  // 앞 버전이 만든 앱 키는 아직 PC 자리에 있을 수 있다. 앱이 그 키로 조회하면 맡은 PC는 없는 것이다.
+  if (lane && via === 'app' && actor.slot === 'pc' && !actor.pc) lane.pc_live = 0;
+  // PC는 키 하나로만 보고한다. 보고에 쓰지 않은 키(직접 넣은 키·앞 버전의 키)도 PC가 조회하면 그 비서를 맡은 PC의 것으로 적어 둔다.
+  // 맡은 PC가 여럿이면 어느 PC인지 몰라 적지 않는다.
+  if (via === 'pc' && !actor.known) await run(db, `UPDATE ieum_connect_device SET keys=json_set(keys,?,?)
+    WHERE owner=? AND device=(SELECT CASE WHEN count(*)=1 THEN min(d.device) END FROM ieum_connect_device d, json_each(d.roles) r WHERE d.owner=? AND r.value=?)`,
+  '$.' + role, actor.revision, owner, owner, role);
+  // 업무가 없어 조회만 하는 PC도 첫 업무에서 막히지 않게, 함께 준 연결 키를 살려 둔다.
+  if (via === 'pc' && actor.slot === 'pc') {
+    const now = stamp();
+    const due = await all(db, `SELECT * FROM ${pcSlotKeys} WHERE owner=? AND role=? AND kind!='poll' AND ${pcKeysDue}`, owner, role, ...pcKeysDueArgs(now));
+    await keepPcKeys(db, owner, due.filter((k) => samePc(k, actor)), now);
+  }
   const extra = via === 'pc'
     ? { runner: lane?.runner ?? null, interval_set: !!lane?.pc_interval, ...(lane?.pc_interval ? { poll_after_seconds: lane.pc_interval } : {}) } : {};
   const pause = await roomPause(db, owner);
   if (pause) {
-    const kept = await first(db, 'UPDATE ieum_rest_poll SET grace=? WHERE owner=? AND role=? AND digest=? RETURNING role', stamp(), owner, role, digest);
+    const kept = await keep();
     return kept ? json({ ...restPaused(role, pause), ...extra, scheduled }) : rejected();
   }
-  if (await roleIsOff(db, owner, role)) return json({ error: roleOffMessage(role), role_off: true }, 403);
+  if (await roleIsOff(db, owner, role)) return (await keep()) ? restOff(role) : rejected();
   // 이 비서를 맡은 방식만 일을 받는다. 다른 방식의 정기 조회에는 '할 일 없음'으로 답하고 정기 조회로 세지 않는다.
   if (scheduled && runnerRests(lane, via)) {
-    const kept = await first(db, 'UPDATE ieum_rest_poll SET grace=? WHERE owner=? AND role=? AND digest=? RETURNING role', stamp(), owner, role, digest);
+    const kept = await keep();
     return kept ? json({ ...restResting(role, lane.runner), ...extra, scheduled }) : rejected();
   }
   const signal = { ...(await restSignals(db, owner, role, scheduled)), ...extra };
@@ -146,10 +152,10 @@ async function restRead(db, req, role, scheduled) {
   const recorded = scheduled
     ? await first(
         db,
-        `UPDATE ieum_rest_poll SET polls=polls+1,
+        `UPDATE ${table} SET polls=polls+1,
         previous_poll=CASE WHEN last_poll IS NULL OR last_poll<? THEN last_poll ELSE previous_poll END,
         last_ready=CASE WHEN last_poll IS NULL OR last_poll<=? THEN ? ELSE last_ready END,
-        last_poll=max(coalesce(last_poll,0),?) WHERE owner=? AND role=? AND digest=? RETURNING role`,
+        last_poll=max(coalesce(last_poll,0),?) WHERE owner=? AND role=? AND digest=?${live} RETURNING role`,
         now,
         now,
         ready,
@@ -160,7 +166,7 @@ async function restRead(db, req, role, scheduled) {
       )
     : await first(
         db,
-        'UPDATE ieum_rest_poll SET last_test=max(coalesce(last_test,0),?) WHERE owner=? AND role=? AND digest=? RETURNING role',
+        `UPDATE ${table} SET last_test=max(coalesce(last_test,0),?) WHERE owner=? AND role=? AND digest=?${live} RETURNING role`,
         now,
         owner,
         role,
@@ -175,12 +181,15 @@ const restResting = (role, runner) => ({
   truncated: false, next: null, revision: roleSkills[role].revision, resting: true, runner,
   note: '이음 설정에서 ' + runnerBy[runner] + ' 실행하도록 정했습니다. 지금은 처리하지 마세요.',
 });
+const restOff = (role) => json({ error: roleOffMessage(role), role_off: true }, 403);
 // 협업실이 일시정지 중일 때의 답(worker/pause.js).
 const restPaused = (role, pause) => ({ ...restResting(role, null), runner: undefined, ...roomPauseView(pause), note: roomPauseText(pause) });
-async function restSignals(db, owner, role, scheduled) {
+// cloud: 닷츠 클라우드 실행(worker/dots-cloud.js)이 묻는 것. 거기에는 파일 도구가 없어, 업무 파일을 만들거나 읽는 일은 빼고
+// 그런 일이 남은 업무 번호만 file_jobs로 준다.
+async function restSignals(db, owner, role, scheduled, cloud = false) {
   // Reconstruct today's requests without marking events as seen, performing
   // a full check-in, restarting work or triggering a downstream delivery.
-  const [events, urgent, previous] = await Promise.all([
+  const [found, urgent, previous] = await Promise.all([
     liveSources(db, owner, role),
     all(
       db,
@@ -194,6 +203,8 @@ async function restSignals(db, owner, role, scheduled) {
     ) AS revision WHERE coalesce((SELECT json_extract(settings,'$.enabled')
       FROM ieum_policy WHERE owner=?),1)=1`,owner,role,owner,role,owner) : null,
   ]);
+  const byFile = (e) => cloud && e.scope === 'job' && (e.kind === 'file' || (e.kind === 'job' && !!e.ref));
+  const events = found.filter((e) => !byFile(e));
   const refresh = !!previous?.revision && previous.revision !== roleSkills[role].revision;
   const priorities = new Set(urgent.map((row) => row.event_id));
   const isTask = (e) => ['job', 'report', 'turn'].includes(e.kind);
@@ -209,7 +220,7 @@ async function restSignals(db, owner, role, scheduled) {
     role,
     checked_at: now,
     poll_after_seconds: role === 'dots' ? 3600 : 300,
-    needs_attention: !!firstEvent || refresh || plans.length > 0 || made.length > 0,
+    needs_attention: !!firstEvent || refresh || plans.length > 0 || (!cloud && made.length > 0),
     ...(plans.length ? { plans: plans.length } : {}),
     ...(made.length ? { deliverables: made.length, deliverable_next: { id: made[0].id, job_id: made[0].job_id, status: made[0].status } } : {}),
     ...(refresh ? {guidance_update:true} : {}),
@@ -220,6 +231,7 @@ async function restSignals(db, owner, role, scheduled) {
     ...(plans.length ? { action: 'assign' } : report(firstEvent) ? {action:'finalize'} : {}),
     next: plans.length ? { scope: 'plan', id: plans[0].id } : firstEvent ? { scope: firstEvent.scope, id: firstEvent.id } : null,
     revision: roleSkills[role].revision,
+    ...(cloud ? { file_jobs: [...new Set([...found.filter(byFile), ...made].map((x) => x.job_id ?? x.id))], newest: Math.max(0, ...events.map((e) => e.at)) } : {}),
   };
 }
 
@@ -229,6 +241,7 @@ async function restSignals(db, owner, role, scheduled) {
 async function restNative(db, owner, role, scheduled, condition, bindings) {
   const pause = await roomPause(db, owner);
   if (pause) return json({ ...restPaused(role, pause), scheduled });
+  if (await roleIsOff(db, owner, role)) return restOff(role);
   const lane = scheduled ? await runnerRow(db, owner, role) : null;
   if (runnerRests(lane, 'app')) return json({ ...restResting(role, lane.runner), scheduled });
   const signal = await restSignals(db, owner, role, scheduled);
@@ -261,9 +274,12 @@ async function restPickle(db, req, scheduled) {
   ensure(req.method === 'GET', 405);
   ensure(!url.search, 400);
   ensure(!req.headers.has('origin') || req.headers.get('origin') === url.origin, 403);
-  ensure(!req.headers.has('sec-fetch-site') || req.headers.get('sec-fetch-site') === 'same-origin', 403);
+  ensure(!req.headers.has('sec-fetch-site') || req.headers.get('sec-fetch-site') === 'same-origin', 403,
+    `주소를 직접 열 수 없습니다. 피클 전용 브라우저의 /agent#automation 화면에서 ‘${scheduled ? '예약 조회' : '연결 시험'}’ 링크를 누르세요.`);
   const session = deviceCookie(req);
-  ensure(session && !req.headers.has('authorization') && !req.headers.has('x-ieum-key'), 401);
+  ensure(!req.headers.has('authorization') && !req.headers.has('x-ieum-key'), 401,
+    `이 주소는 피클 전용 브라우저로만 열립니다. 키로 조회하려면 /api/v1/pickle/${scheduled ? 'poll' : 'check'} 로 보내세요.`);
+  ensure(session, 401, '연결된 피클 전용 브라우저에서만 열립니다. 피클 브라우저로 /agent 를 열어 먼저 연결하세요.');
   const digest = await hash(session);
   const condition = `SELECT owner FROM ieum_link WHERE session=? AND role='pickle' AND ${activeSession}`;
   const actor = await first(db, condition, digest, policyChange);
@@ -348,7 +364,7 @@ async function pairDevice(db, req, step) {
   }
   ensure(Object.keys(input).length === 1 && typeof input.device === 'string' && /^[a-f0-9]{80}$/.test(input.device), 400, '요청 형식을 확인하세요.');
   const key = await hash(input.device);
-  const row = await first(db, 'SELECT owner,role,roles,mcp,approved FROM ieum_connect_pair WHERE device=? AND created>=?', key, now - pairTtl);
+  const row = await first(db, 'SELECT owner,role,roles,mcp,host,approved FROM ieum_connect_pair WHERE device=? AND created>=?', key, now - pairTtl);
   if (!row) return json({ status: 'expired' }, 404);
   if (!row.approved || !row.owner) return json({ status: 'pending' });
   // Pickup: create the keys now and store only their hashes. One D1 batch (a single transaction):
@@ -360,18 +376,25 @@ async function pairDevice(db, req, step) {
   writes.push(q(db, `UPDATE ieum_connect_pair SET token=? WHERE device=? AND owner=? AND approved IS NOT NULL
     AND token IS NULL AND created>=? RETURNING device`, claim, key, owner, now - pairTtl));
   for (const role of roles) {
-    const token = 'irp_' + random(), issued = { role, token };
+    const token = 'irp_' + random(), issued = { role, token }, revision = await pcRevision(row.host);
     if (withMcp) issued.mcp_key = 'ieum_' + random() + random();
     keys.push(issued);
-    // Replaces any existing key for this role, the same as '조회 키 교체'.
+    // PC 자리의 앞 키만 바꾼다. 앞 버전이 만든 앱 키가 이 자리에 있으면 앱 자리로 옮겨 계속 쓰게 한다.
+    const same = `owner=? AND role=? AND ${claimed}`, at = [owner, role, ...mine];
+    writes.push(keepAppRest(db, same, ...at), retireRest(db, 'pc', now, same, ...at));
+    if (withMcp) writes.push(retireMcp(db, 'pc', now, `${same} AND ${pcMcpInLink}`, ...at),
+      q(db, `UPDATE ieum_link SET mcp_hash=NULL,mcp_issued=NULL,mcp_seen=NULL,mcp_grace=NULL WHERE ${same}
+        AND EXISTS(SELECT 1 FROM ieum_role_key k WHERE k.digest=mcp_hash AND k.retired_at IS NOT NULL)`, ...at),
+      retireSlot(db, 'mcp', 'pc', now, same, ...at));
     writes.push(q(db, `INSERT INTO ieum_rest_poll(owner,role,digest,revision,issued_at) SELECT ?,?,?,?,? WHERE ${claimed}
       ON CONFLICT(owner,role) DO UPDATE SET digest=excluded.digest,revision=excluded.revision,issued_at=excluded.issued_at,
-      polls=0,last_test=NULL,last_poll=NULL,previous_poll=NULL,last_ready=NULL`, owner, role, await hash(token), random(), now, ...mine));
-    // Same as 'MCP 키 발급' (manageKey): the role's previous MCP key stops working.
-    if (withMcp) writes.push(q(db, `INSERT INTO ieum_link(owner,role,mcp_hash,mcp_issued) SELECT ?,?,?,? WHERE ${claimed}
-      ON CONFLICT(owner,role) DO UPDATE SET mcp_hash=excluded.mcp_hash,mcp_issued=excluded.mcp_issued,mcp_seen=NULL,mcp_grace=NULL`,
-    owner, role, await hash(issued.mcp_key), now, ...mine));
+      polls=0,last_test=NULL,last_poll=NULL,previous_poll=NULL,last_ready=NULL`, owner, role, await hash(token), revision, now, ...mine));
+    if (withMcp) writes.push(q(db, `INSERT INTO ieum_role_key(digest,owner,role,kind,revision,issued_at) SELECT ?,?,?,'mcp',?,? WHERE ${claimed}`,
+      await hash(issued.mcp_key), owner, role, revision, now, ...mine));
   }
+  // 이 PC는 이제 새 키를 쓴다. 전에 쓰던 키의 기록을 지워, 앱에도 넣어 둔 그 키를 PC의 것으로 보지 않게 한다.
+  writes.push(q(db, `UPDATE ieum_connect_device SET keys=json_remove(keys,${roles.map(() => '?').join()}) WHERE owner=? AND host=? AND ${claimed}`,
+    ...roles.map((r) => '$.' + r), owner, row.host, ...mine));
   writes.push(q(db, 'DELETE FROM ieum_connect_pair WHERE device=? AND token=?', key, claim));
   const [taken] = await db.batch(writes);
   // A second pickup (or a race with the first) finds nothing to claim.
@@ -397,10 +420,16 @@ async function pairPeek(db, owner, input, req) {
   ensure(Object.keys(input).length === 1, 400, '확인 코드를 입력하세요.');
   const row = await pairFind(db, input.code);
   const here = req ? (await reqMeta(req)).country : null;
+  // 앱 키일 수 있어 연결할 때 앱 자리로 옮기는 앞 버전의 키(keepAppRest)는 끊기지 않으므로 뺀다.
+  const held = await deviceKeys(db, owner, `kind='poll' AND used>? AND role IN (SELECT role FROM ieum_rest_poll p WHERE owner=? AND ${pcPoll('p')})`,
+    stamp() - linkIdle, owner);
   return {
     roles: row.roles,
     mcp: row.mcp,
     host: row.host || '',
+    // 승인하면 연결이 끊기는 다른 PC. 이름이 같으면 그 PC를 다시 연결하는 것으로 본다.
+    replaces: held.filter((k) => row.roles.includes(k.role) && k.pcs[0]?.host && k.pcs.every((d) => d.host !== row.host))
+      .map((k) => ({ role: k.role, host: k.pcs[0].host })).sort((a, b) => pairOrder.indexOf(a.role) - pairOrder.indexOf(b.role)),
     created: row.created,
     expires_in: Math.max(0, row.created + pairTtl - stamp()),
     from: { country: row.country ?? null, org: row.org ?? null, asn: row.asn ?? null, at: row.created },
@@ -430,11 +459,8 @@ async function pairApprove(db, owner, input) {
     WHERE device=? AND approved IS NULL AND created>=? RETURNING device`,
   owner, now, JSON.stringify(roles), roles[0], Number(withMcp), row.device, now - pairTtl);
   ensure(claimed, 409, '이미 처리됐거나 만료된 요청입니다. PC에서 다시 연결을 시작하세요.');
-  // 승인하면서 이 비서들의 자동 실행을 PC가 맡게 한다(서버·앱은 쉼).
-  if (input.run_on_pc) for (const role of roles) {
-    await runnerSave(db, owner, role, { runner: 'pc' });
-    if (role === 'dots') await runnerDotsCloud(db, owner, false);
-  }
+  // 승인하면서 이 비서들의 자동 실행을 PC가 맡게 한다(PC가 키를 받아 가면 서버·앱은 쉼).
+  if (input.run_on_pc) for (const role of roles) await runnerSave(db, owner, role, { runner: 'pc' });
   return { ok: true, role: roles[0], roles, mcp: withMcp, from: row.country ?? null };
 }
 

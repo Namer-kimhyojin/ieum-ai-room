@@ -35,8 +35,8 @@ function planTasks(v, selected) {
 }
 // 담당별 요청문 틀(피클이 tasks를 쓸 때 따름). 예시는 역량표의 요청문 한 줄입니다.
 const planRequestTemplate = '[결과물]·[목적·대상]·[형식·분량]·[파일 형식·파일명]·[품질 기준]·[전달 방법]·[못 할 때 대체]';
-// 예) 최종 정리는 사용자가 듀엣에게 맡겼습니다(html). …
-const planReportRule = (report) => '최종 정리는 사용자가 ' +
+// 예) 결과 문서 정리는 사용자가 듀엣에게 맡겼습니다(html). …
+const planReportRule = (report) => '결과 문서 정리는 사용자가 ' +
   (report.role === 'agent' ? '배정한 비서 중 자동 추천으로 정했습니다' : roleNames[report.role] + '에게 맡겼습니다') + '(' + report.format +
   '). 그대로 적용되니 바꾸지 말고, 정리만 맡은 비서는 roles에 넣지 마세요.';
 // connected: 연결된 역할(deliverableReach). 결과물마다 추천 담당·대체 여부·요청문을 함께 보냅니다.
@@ -64,6 +64,7 @@ function planView(r, connected = null, content = false) {
     delay_minutes: r.delay_minutes ?? null,
     order: r.flow_order ? JSON.parse(r.flow_order) : null,
     dispatch: !!r.dispatch,
+    ...(content ? { content: true } : {}),
     report: r.report ? JSON.parse(r.report) : null,
     created_at: r.created_at,
     job_id: r.job_id ?? null,
@@ -122,7 +123,7 @@ async function planAction(db, user, data) {
   }
   ensure(action === 'create', 400);
   if (role !== 'owner') throw permission();
-  const req = valid(data.request_id, 128), title = valid(data.title, 160), source = valid(data.source);
+  const req = valid(data.request_id, 128, '요청 번호(request_id)'), title = valid(data.title, 160, '제목(title)'), source = valid(data.source, 20000, '원문(source)');
   const roles = data.roles;
   ensure(Array.isArray(roles) && roles.length >= 1 && roles.length <= workers.length && new Set(roles).size === roles.length && roles.every((r) => workers.includes(r)), 400, '후보 담당을 선택하세요.');
   ensure(typeof data.roles_locked === 'boolean' || data.roles_locked === undefined, 400);
@@ -140,7 +141,7 @@ async function planAction(db, user, data) {
     new Set(order).size === order.length && order.every((r) => roles.includes(r))), 400, '처리 순서에 후보 담당을 한 번씩 넣어 주세요.');
   const fixedJson = deliverables.length ? JSON.stringify(deliverables) : null;
   const report = await reportChoice(db, owner, data.report);
-  ensure(!report || !deliverables.some((d) => d.kind === 'doc'), 400, '최종 정리와 보고서 결과물은 하나만 고르세요.');
+  ensure(!report || !deliverables.some((d) => d.kind === 'doc'), 400, '결과 문서와 보고서 결과물은 하나만 고르세요.');
   await run(db, `INSERT INTO ieum_plan_request(owner,request_id,title,source,directive,roles,roles_locked,workflow,delay_minutes,dispatch,created_at,flow_order,deliverables,report)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,request_id) DO NOTHING`,
     owner, req, title, source, directive, JSON.stringify(workers.filter((r) => roles.includes(r))), data.roles_locked ? 1 : 0,
@@ -199,11 +200,11 @@ async function planMerge(db, user, data) {
         ensure(roles.includes(f.role), 409, '사용자가 ' + CAPABILITIES.kinds[f.kind].label + ' 담당을 ' + roleNames[f.role] +
           '(으)로 정했습니다. roles에 ' + f.role + '를 넣으세요.');
   }
-  // 사용자가 정한 최종 정리 담당과 형식은 바꿀 수 없다.
+  // 사용자가 정한 결과 문서 담당과 형식은 바꿀 수 없다.
   const report = p.report ? JSON.parse(p.report) : null;
   if (report && data.report !== undefined)
     ensure((data.report?.role ?? report.role) === report.role && (data.report?.format ?? report.format) === report.format, 409,
-      '사용자가 정한 최종 정리 담당과 형식을 바꿀 수 없습니다.');
+      '사용자가 정한 결과 문서 담당과 형식을 바꿀 수 없습니다.');
   return {
     plan: p,
     content,

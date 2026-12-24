@@ -8,7 +8,7 @@ const debateReport = (() => {
     pending: '남은 쟁점',
     recommendation: '추천안과 다음 조치',
   };
-  const stages = { opening: '개회', round: '라운드 정리', closing: '폐회' };
+  const stages = { opening: '개회', round: '바퀴 정리', closing: '폐회' };
   const kinds = { speech: '발언', answer: '답변', question: '질문', note: '의견' };
   const button = (text, value, cls = 'light') =>
     action(
@@ -22,7 +22,7 @@ const debateReport = (() => {
     names[m.role] +
     '  ·  ' +
     m.round +
-    '라운드  ·  ' +
+    '바퀴  ·  ' +
     (m.kind === 'moderation' ? stages[m.stage] : m.target ? '질문' : kinds[m.kind]) +
     ' #' +
     m.id +
@@ -154,7 +154,7 @@ const debateReport = (() => {
       !Number.isSafeInteger(d.version) ||
       d.version < 1
     )
-      throw Error('토론방 소유자와 토론 번호를 확인하세요.');
+      throw Error('토론을 확인하지 못했습니다. 화면을 새로고침한 뒤 다시 여세요.');
     const draft = !(d.status === 'final' && d.report);
     // Older saved rooms have the same five report fields. Label those fields
     // for their mode without rewriting any original answer or vote.
@@ -222,7 +222,7 @@ const debateReport = (() => {
           : ''
       }
       <div class="dr-actions"><small id="dr-total" aria-live="polite"></small>
-        <div>${button('취소', 'cancel')}${button('DOCX 내려받기', 'download', 'primary')}</div></div>
+        <div>${button('취소', 'cancel')}${button('워드로 내려받기', 'download', 'primary')}</div></div>
     </section>`,
     );
     current = {
@@ -324,7 +324,7 @@ const debateReport = (() => {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
-    toast('DOCX 다운로드를 요청했습니다. 기기의 다운로드 목록을 확인하세요.');
+    toast('워드 파일을 내려받습니다. 기기의 다운로드 목록을 확인하세요.');
   }
   return { open, reset, click, input };
 })();

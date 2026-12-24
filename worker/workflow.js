@@ -223,8 +223,8 @@ async function changeStep(db, user, row, data, action, systemRetry = false, file
     clearFlowProblem(f);
     f.attempts++;
   } else if (action === 'issue' || action === 'return') {
-    ensure(lead || f.active === actor, 403);
-    const reason = valid(data.reason ?? data.text, 1000);
+    ensure(lead || f.active === actor, 403, '현재 담당자만 반려하거나 중단을 알릴 수 있습니다. 최신 업무를 다시 확인하세요.');
+    const reason = valid(data.reason ?? data.text, 1000, '사유(text)');
     event.reason = reason;
     if (action === 'issue') {
       ensure(!f.blocked, 409, '이미 중단된 단계입니다.');
@@ -260,7 +260,7 @@ async function changeStep(db, user, row, data, action, systemRetry = false, file
     }
   } else {
     ensure(!f.blocked, 409, '중단된 단계입니다. 연결과 문제를 확인한 뒤 재시도하세요.');
-    const value = valid(data.text);
+    const value = valid(data.text, 20000, '본문(text)');
     if (action === 'final') {
       ensure(
         lead && f.active === 'pickle' && f.sequence.slice(0, -1).every((k) => !!row[k]),
@@ -285,7 +285,7 @@ async function changeStep(db, user, row, data, action, systemRetry = false, file
       );
       const next = f.sequence[f.sequence.indexOf(key) + 1];
       if (next !== 'pickle') {
-        const packet = valid(data.handoff, 4000);
+        const packet = valid(data.handoff, 4000, '다음 담당(' + roleNames[next] + ')에게 넘길 내용(handoff)');
         if (key === 'muse')
           ensure(
             value.includes(packet),

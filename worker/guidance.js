@@ -201,7 +201,7 @@ async function guidanceOverview(db, owner) {
 // webhook, creates a schedule, or impersonates a user checking in.
 async function guidanceSignals(db,owner) {
   const routes = await all(db,`
-    SELECT 'duet' AS role, CASE WHEN binding LIKE 'oauth:%' THEN 'oauth' ELSE 'mcp' END AS via
+    SELECT 'duet' AS role, CASE WHEN binding LIKE 'mcp:%' THEN 'mcp' ELSE 'oauth' END AS via
     FROM ieum_claude_wake WHERE owner=?
     UNION ALL SELECT 'dots','account' WHERE EXISTS (
       SELECT 1 FROM ieum_dots_subscription s WHERE owner=? AND binding='account'

@@ -30,6 +30,7 @@ function setup(t) {
       const st = sql.prepare(s);
       return { bind: (...a) => ({ first: () => st.get(...a) ?? null, all: () => ({ results: st.all(...a) }), run: () => st.run(...a) }) };
     },
+    batch: async (list) => list.map((st) => st.all()),
   };
   const env = { DB, IEUM_AUTH: 'passkey' };
   // A signed-in owner who confirmed with a passkey just now (step-up).
@@ -214,7 +215,7 @@ test('MCP 키·REST 조회 키·비서 브라우저는 60일 동안 안 쓰면 �
   const { token } = await f.api('rest', { action: 'issue', role: 'dots', revision: null });
   const poll = () => f.send('/api/v1/dots/check', { headers: { Authorization: 'Bearer ' + token } });
   assert.equal((await poll()).status, 200);
-  f.sql.prepare("UPDATE ieum_rest_poll SET issued_at=?, last_test=NULL, last_poll=NULL, grace=NULL WHERE role='dots'").run(now() - 61 * day);
+  f.sql.prepare("UPDATE ieum_role_key SET issued_at=?, last_test=NULL, last_poll=NULL, grace=NULL WHERE role='dots'").run(now() - 61 * day);
   assert.equal((await poll()).status, 401);
 
   const { code } = await f.api('invite', { role: 'pickle' });
@@ -280,6 +281,7 @@ test('Cloudflare 빌드는 IEUM_AUTH가 비어 있으면 Sites 로그인으로 �
       const st = sql.prepare(s);
       return { bind: (...a) => ({ first: () => st.get(...a) ?? null, all: () => ({ results: st.all(...a) }), run: () => st.run(...a) }) };
     },
+    batch: async (list) => list.map((st) => st.all()),
   };
   const spoof = { 'oai-authenticated-user-id': 'attacker' };
   for (const IEUM_AUTH of [undefined, '', ' ']) {

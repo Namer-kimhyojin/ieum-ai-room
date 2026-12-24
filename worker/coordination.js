@@ -6,7 +6,9 @@ const jobSelect = `SELECT j.*, (SELECT c.id FROM ieum_job c
 // 피클 지시가 없을 때 담당별 기본 지시. 문구는 역량표(shared/capabilities.json roles.*.task)가 단일 출처입니다.
 const taskByRole = Object.fromEntries(workers.map((k) => [k, CAPABILITIES.roles[k].task]));
 function receiptFor(row, role) {
-  const keys = JSON.parse(row.roles).filter((k) => isLeadRole(role) || role === k);
+  // 순차는 실제로 처리하는 순서대로 적는다. 피클이 이 글로 담당과 순서를 사용자에게 알린다.
+  const keys = (row.flow ? JSON.parse(row.flow).sequence.filter((k) => k !== 'pickle') : JSON.parse(row.roles))
+    .filter((k) => isLeadRole(role) || role === k);
   // 예) 뮤즈·닷츠 → 듀엣 정리 → 피클 취합
   const writer = row.deliverables && JSON.parse(row.deliverables).find((d) => d.report && d.role !== 'pickle')?.role;
   const path = [keys.map((k) => roleNames[k]).join(row.flow ? ' → ' : '·'),
@@ -151,7 +153,7 @@ async function requestReport(db, user, data) {
   ensure(
     !job.automatic && !job.flow && !job.final && job.report,
     409,
-    '모든 담당이 제출한 일반 업무에서만 취합 요청을 변경할 수 있습니다.',
+    '모든 담당이 제출한 일반 업무에서만 보고 요청을 변경할 수 있습니다.',
   );
   const saved = await first(
     db,
@@ -176,7 +178,8 @@ async function reviewFinal(db, user, data) {
   ensure(job.final, 409, '최종 보고가 필요합니다.');
   const now = stamp();
   if (action === 'confirm') {
-    ensure(data.roles === undefined && data.feedback === undefined && data.workflow === undefined);
+    ensure(data.roles === undefined && data.feedback === undefined && data.workflow === undefined, 400,
+      '완료 확정(confirm)에는 id와 action만 보내세요.');
     const closed = await first(
       db,
       `UPDATE ieum_job SET closed_at=COALESCE(closed_at,?)
@@ -192,9 +195,9 @@ async function reviewFinal(db, user, data) {
     await trackProgress(db,owner,'job',id,'owner','closed','owner');
     return { ok: true, id, closed_at: closed.closed_at };
   }
-  const feedback = valid(data.feedback, 4000);
+  const feedback = valid(data.feedback, 4000, '수정 요청(feedback)');
   let selected = workers.filter((k) => Array.isArray(data.roles) && data.roles.includes(k));
-  ensure(selected.length && selected.length === data.roles.length);
+  ensure(selected.length && selected.length === data.roles.length, 400, '수정할 담당(roles)은 ' + workers.join('·') + ' 가운데 겹치지 않게 한 명 이상 고르세요.');
   ensure(data.workflow === undefined || ['parallel', 'sequential'].includes(data.workflow));
   // 콘텐츠 업무는 어디에서 수정을 요청해도 뮤즈가 마지막에 다시 올린다. 예) 닷츠에게만 요청 → 닷츠 → 뮤즈 → 피클
   const content = await contentOpen(db, owner, id);
@@ -249,7 +252,7 @@ function recurringPrompt(role, minutes, { instructionsOnly = false } = {}) {
       oauthIssuer +
       '/agent#automation 을 열고 피클 역할을 확인하세요. 실제 예약 실행일 때만 예약 실행으로 표시하세요. ‘통합 조회’를 한 번 눌러 최신 내장 지침과 긴급 요청·지목 댓글을 확인하세요. 통합 목록에서 토론 차례와 전원 제출한 미보고 업무를 함께 비교하세요. 긴급도와 대기 시간 순으로 한 건만 선택하세요.',
     duet: '이음 Claude 커넥터에서 ieum_checkin으로 duet과 최신 skill을 확인하세요. 승인된 Claude Code 루틴의 API 트리거로 시작해도 다음 예약을 기다리지 말고 즉시 한 번 확인하세요. 업무는 ieum_next, 토론은 ieum_read의 next로 확인하세요. ready=0이어도 duet_reviews의 brief_args로 ieum_debate_brief를 호출해 본문과 이미지를 실제로 확인하세요. 미확인 자료나 주소만 있는 항목이 남으면 투표를 보류하세요. 모두 확인하고 첫 투표가 필요하면 reviewed_file_ids와 선택·점수·사유를 차례 밖에서는 vote_args로, 내 발언과 함께라면 ballot으로 한 번만 제출하세요. 듀엣 차례에는 ieum_debate_brief의 speak_args와 본인 발언 text로 ieum_debate_speak를 한 번 사용하세요. 기존 ieum_debate만 있으면 get과 파일 조회 후 원래 speak_args에 action=speak와 text를 더하세요. 도구가 사라지면 초안을 보관하고 멈추세요. 이미 저장했거나 상태가 불분명하면 다시 제출하지 마세요.',
-    muse: '‘이음 뮤즈 업무’에서 ieum_status로 muse, trial=false, scope=ieum.muse.work를 확인하고 ieum_checkin의 최신 skill을 따르세요. 업무는 ieum_next, 토론은 ieum_debate의 next로 확인하세요. 업무 문안과 댓글은 공유 범위를 확인하고 직접 게시하세요.',
+    muse: '지금 연결된 이음에서 ieum_status로 역할이 muse인지 확인하세요(‘이음 뮤즈 업무’ OAuth로 붙었으면 trial=false, scope=ieum.muse.work도 확인). 이어서 ieum_checkin의 최신 skill을 따르세요. 업무는 ieum_next, 토론은 ieum_debate의 next로 확인하세요. 업무 문안과 댓글은 공유 범위를 확인하고 직접 게시하세요.',
     dots: '대기 업무가 있는지 판단하기 전에 이음 앱 연결(/mcp)에서 ieum_checkin_dots를 한 번 호출해 dots 역할과 최신 skill을 확인하세요. 실제 앱 예약이면 첫 호출에 {"scheduled":true}를 넣으세요. 앱 연결(/mcp)의 업무 이벤트는 ieum_next_dots({id:data.id})로 해당 번호만 여세요. live.events의 next_args를 사용할 수 있습니다. 도구가 id를 지원하지 않거나 job이 null이거나 번호가 다르면 인자 없는 조회로 대체하지 말고 종료하세요. 지정 이벤트가 없는 일반 조회에만 빈 인자를 쓰세요. 통합 조회에 보이는 다른 요청을 대신 처리하지 마세요. 업무는 ieum_next_dots, 토론은 ieum_read_dots로 확인하세요. 승인된 ieum.attention으로 시작한 실행에서는 scheduled를 생략하고 live.events와 원본의 scope·id를 대조하세요. 해당 요청만 처리하세요. 다른 번호로 대체하거나 구독을 새로 만들지 마세요.',
     gemini: '이음 앱 연결(/mcp)에서 ieum_checkin을 한 번 호출해 gemini 역할과 최신 skill을 확인하세요. 업무는 ieum_next, 토론은 ieum_debate의 next로 확인하세요. 지정 번호가 있으면 그 번호만 처리하고 다른 요청으로 대체하지 마세요.',
     grok: '이음 앱 연결(/mcp)에서 ieum_checkin을 한 번 호출해 grok 역할과 최신 skill을 확인하세요. 업무는 ieum_next, 토론은 ieum_debate의 next로 확인하세요. 지정 번호가 있으면 그 번호만 처리하고 다른 요청으로 대체하지 마세요.',
@@ -347,12 +350,13 @@ async function pendingPickleReports(db,owner) {
     ORDER BY a.at,j.id`,owner);
   if (!rows.length) return [];
   const {last_poll}=await first(db,`SELECT max(last_poll) AS last_poll FROM (
-    SELECT last_poll FROM ieum_rest_poll WHERE owner=? AND role='pickle'
+    SELECT last_poll FROM ${restKeys} WHERE owner=? AND role='pickle'
     UNION ALL SELECT last_poll FROM ieum_rest_native WHERE owner=? AND role='pickle')`,owner,owner);
+  const late_after=autorunPace('pickle',await runnerRow(db,owner,'pickle')).late;
   return rows.map(row=>{
     const stage=!row.requested_at?'preparing':row.accepted_at?'accepted':row.checked_at?'checked':
       !last_poll||last_poll<row.requested_at?'awaiting_poll':'awaiting_check';
     const since=row.accepted_at||row.checked_at||row.requested_at;
-    return {...row,last_poll,stage,late:!!since && stamp()-since>=360};
+    return {...row,last_poll,stage,late:!!since && stamp()-since>=late_after,late_after};
   });
 }

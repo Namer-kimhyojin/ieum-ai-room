@@ -24,7 +24,7 @@ function duetDebateTools() {
       '듀엣의 토론 발언·답변 한 건 등록. ieum_debate_brief 응답의 speak_args에 본인 발언 text를 추가하세요. 자료를 모두 확인했고 투표할 수 있으면 ballot과 reviewed_file_ids를 포함해 첫 투표도 함께 저장하세요. 이미 처리했거나 결과가 불확실하면 중복 등록하지 말고 최신 발언을 조회하세요.',
       {
         id: num,
-        version: num,
+        version: { ...num, description: 'speak_args의 version을 그대로 사용하세요.' },
         request_id: { ...str, maxLength: 128, description: 'speak_args의 request_id를 그대로 사용하세요.' },
         text: { ...str, minLength: 1, maxLength: 3000 },
         reply_to: num,

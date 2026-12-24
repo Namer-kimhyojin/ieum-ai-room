@@ -64,7 +64,7 @@
   background: #e5e9ff;
   font-weight: 600;
   line-height: 1.5;
-  font-size: 12px;
+  font-size: 13px;
   padding: 4px 9px;
 }
 .au-badge.ok { color: #126548; background: #def5eb; }
@@ -114,7 +114,7 @@
   justify-content: space-between;
   align-items: baseline;
   gap: 1px 6px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .au-roles dd { font-size: 13px; }
 .au-totals {
@@ -162,7 +162,7 @@
     flex-wrap: wrap;
   }
   .au-ledger span { flex-basis: 100%; }
-  .au-ledger time { font-size: 12px; }
+  .au-ledger time { font-size: 13px; }
   .au-actions button { min-height: 42px; }
 }
 @media (max-width: 480px) {

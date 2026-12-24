@@ -1,4 +1,4 @@
-// 보안 화면: 연결 한눈에 보기 · 모든 에이전트 연결 끊기 · 로그인 세션 · 패스키 · 보안 기록 · 새 연결 알림 배지.
+// 보안 화면: 연결된 비서 · 모든 비서 연결 끊기 · 로그인한 기기 · 패스키 · 보안 기록 · 새 연결 알림 배지.
 // 협업 운영 → 보안 탭(/room#operations-security, 옛 주소 /room#security)에 그립니다. 상단 알림 배지도 이 탭으로 옵니다. 서버 호출은 모두 app.js의 api()를 거치므로
 // 본인 확인(지문/PIN)이 필요한 작업(모두 끊기·세션 끊기·패스키 삭제)은 확인 창이 자동으로 뜹니다.
 // 버튼은 data-sec 속성만 쓰고 app.js의 data-action 처리와 섞지 않습니다(모든 기기 로그아웃만 app.js 처리 재사용).
@@ -6,39 +6,40 @@ const secRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const secRoleNames = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', grok: '그록' };
 const secKindNames = {
   browser: '비서 브라우저',
-  mcp: 'MCP 키',
-  rest: 'REST 조회 키(PC 연결 도구 포함)',
-  app: '앱 연결(OAuth)',
-  oauth: 'Claude 연결(OAuth)',
-  muse_work: '뮤즈 업무 연결(OAuth)',
-  muse_trial: '뮤즈 상태 연결(OAuth)',
-  trigger: '듀엣 루틴 트리거',
-  events: '닷츠 이벤트 구독',
+  mcp: '연결 키',
+  rest: '조회 키(앱에 넣은 키)',
+  rest_pc: '조회 키(PC 연결 도구)',
+  app: '앱 연결(앱에서 승인)',
+  oauth: 'Claude 연결(앱에서 승인)',
+  muse_work: '뮤즈 업무 연결(앱에서 승인)',
+  muse_trial: '뮤즈 상태 연결(앱에서 승인)',
+  trigger: '듀엣 바로 부르기',
+  events: '닷츠 새 일 알림',
   cloud: '닷츠 클라우드 실행',
-  pending: '대기 중인 연결 요청',
+  pending: '승인을 기다리는 연결',
 };
 const secEventNames = {
   login: '로그인',
   logout: '로그아웃',
-  logout_all: '모든 기기 로그아웃',
+  logout_all: '모든 기기에서 로그아웃',
   passkey_add: '패스키 추가',
   passkey_delete: '패스키 삭제',
   passkey_rename: '패스키 이름 변경',
   stepup: '본인 확인(지문/PIN)',
-  key_issue: 'MCP 키 발급',
+  key_issue: '연결 키 만들기',
   connection_off: '연결 하나 끊기',
-  rest_key_issue: 'REST 조회 키 발급',
+  rest_key_issue: '조회 키 만들기',
   pair_request: '연결 요청',
   pair_approve: 'PC 연결 승인',
-  oauth_consent: '앱 연결 동의',
-  invite_create: '브라우저 로그인 코드 발급',
+  oauth_consent: '앱 연결 승인',
+  invite_create: '브라우저 로그인 코드 만들기',
   browser_link: '비서 브라우저 연결',
-  lockdown: '모든 연결 끊기',
-  session_revoke: '로그인 세션 끊기',
-  device_new: '새 PC 보고',
-  device_command: 'PC 원격 명령',
+  lockdown: '모든 비서 연결 끊기',
+  session_revoke: '로그인한 기기 끊기',
+  device_new: '새 PC가 연결됨',
+  device_command: 'PC에 보낸 명령',
   device_delete: 'PC 목록에서 삭제',
-  device_revoke: 'PC 연결 해제로 키 폐기',
+  device_revoke: 'PC 연결을 풀어 키를 없앰',
   role_on: '비서 켜기',
   role_off: '비서 끄기',
   room_pause: '협업실 일시정지',
@@ -48,17 +49,17 @@ const secEventNames = {
   content_auto_on: '승인 없이 올리기 켜기',
   content_auto_off: '승인 없이 올리기 끄기',
 };
-// PC 원격 명령(device_command)의 type. 예: 'PC 원격 명령 · 연결 해제 · 듀엣·닷츠 · DESKTOP-1 (PC가 밝힌 이름)'
+// PC 원격 명령(device_command)의 type. 예: 'PC에 보낸 명령 · 연결 해제 · 듀엣·닷츠 · DESKTOP-1 (PC가 밝힌 이름)'
 const secCommandNames = { pause: '일시 중지', resume: '다시 시작', check_now: '지금 확인', disconnect: '연결 해제' };
 // 배지 문구: 최근 7일 새 연결(서버 securityalerts의 connections)
 const secAlertNames = {
-  pair_approve: '새 PC 승인됨',
-  oauth_consent: '새 앱 연결 동의',
-  key_issue: 'MCP 키 발급됨',
-  rest_key_issue: 'REST 키 발급됨',
-  browser_link: '새 비서 브라우저 연결',
-  passkey_add: '새 패스키 추가됨',
-  invite_create: '브라우저 코드 발급됨',
+  pair_approve: '새 PC를 연결했어요',
+  oauth_consent: '새 앱을 연결했어요',
+  key_issue: '새 연결 키를 만들었어요',
+  rest_key_issue: '새 조회 키를 만들었어요',
+  browser_link: '비서 브라우저를 연결했어요',
+  passkey_add: '새 패스키를 추가했어요',
+  invite_create: '브라우저 로그인 코드를 만들었어요',
 };
 const secOAuthDays = 90;
 const secEsc = (v) =>
@@ -79,10 +80,11 @@ function secTime(t) {
   if (!t) return '—';
   return secFormat(t, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
-// 배지용: 오늘이면 03:12, 아니면 12. 17. 03:12
+// 배지용: 오늘이면 '오후 9:52', 아니면 '12월 17일 오후 9:52'
 function secClock(t, nowSec) {
-  const day = (x) => secFormat(x, { year: 'numeric', month: 'numeric', day: 'numeric' });
-  return day(t) === day(nowSec) ? secFormat(t, { hour: '2-digit', minute: '2-digit' }) : secTime(t);
+  const day = (x) => secFormat(x, { month: 'long', day: 'numeric' });
+  const at = secFormat(t, { hourCycle: 'h12', hour: 'numeric', minute: '2-digit' });
+  return day(t) === day(nowSec) ? at : day(t) + ' ' + at;
 }
 
 // 역할별 연결 목록: /api/connections(agents) + 자동 실행 개요(REST 키·듀엣 트리거·닷츠 구독·클라우드)
@@ -108,8 +110,11 @@ function secConnectionRows(agents, overview) {
     if (a.muse_oauth_trial) oauth(a.role, 'muse_trial', a.muse_oauth_trial, 'museoauthoff');
   }
   for (const r of Array.isArray(overview?.rest) ? overview.rest : []) {
-    if (secRoles.includes(r?.role) && r.issued_at)
-      push(r.role, 'rest', Math.max(r.last_poll || 0, r.last_test || 0) || null, r.expires_at);
+    if (!secRoles.includes(r?.role)) continue;
+    const used = (x) => Math.max(x.last_poll || 0, x.last_test || 0) || null;
+    if (r.app) push(r.role, 'rest', used(r.app), r.app.expires_at);
+    // 위쪽 값의 만료는 PC 키의 것이고, 조회 기록은 두 키를 합친 것이다.
+    if (r.revision && r.revision !== r.app?.revision) push(r.role, 'rest_pc', used(r), r.expires_at);
   }
   if (overview?.preferred?.duet?.connected) push('duet', 'trigger', overview.preferred.duet.last_attempt, null);
   const events = overview?.preferred?.dots?.active || 0;
@@ -125,7 +130,7 @@ function secLockdownMessage(out) {
   if (out?.devices > 0) parts.push('연결된 PC ' + out.devices + '대');
   return parts.length ? parts.join('·') + ' 연결을 끊었습니다.' : '끊을 연결이 없었습니다.';
 }
-// 배지: '확인함' 이후의 새 연결·새 국가 로그인만. 예: "새 PC 승인됨 · 03:12 · 미국"
+// 배지: '확인함' 이후의 새 연결·새 국가 로그인만. 예: "새 PC를 연결했어요 · 오전 3:12 · 미국"
 function secBadge(alerts, ack, nowSec) {
   const seen = { at: Number(ack?.at) || 0, countries: Array.isArray(ack?.countries) ? ack.countries : [] };
   const items = (Array.isArray(alerts?.connections) ? alerts.connections : []).filter((c) => c && c.at > seen.at);
@@ -134,10 +139,10 @@ function secBadge(alerts, ack, nowSec) {
   if (!total) return null;
   const top = items.sort((a, b) => b.at - a.at)[0];
   const text = top
-    ? [secAlertNames[top.event] || '새 연결', secClock(top.at, nowSec), secCountry(top.country)].filter(Boolean).join(' · ')
-    : '새 국가 로그인 · ' + secCountry(countries[0]);
+    ? [secAlertNames[top.event] || '새로 연결했어요', secClock(top.at, nowSec), secCountry(top.country)].filter(Boolean).join(' · ')
+    : '새 나라에서 로그인했어요 · ' + secCountry(countries[0]);
   return {
-    text: text + (total > 1 ? ' 외 ' + (total - 1) + '건' : ''),
+    text: text + (total > 1 ? ' · 그 밖에 ' + (total - 1) + '건' : ''),
     count: total,
     latest: Math.max(seen.at, ...items.map((c) => c.at)),
     countries: [...new Set([...seen.countries, ...countries])],
@@ -160,7 +165,7 @@ function secLogDetail(d) {
   if (d.reset === true) out.push('다른 패스키 ' + (Number(d.removed) || 0) + '개 지움');
   if (typeof d.total === 'number') out.push(d.total + '개 끊음');
   if (typeof d.count === 'number') out.push(d.count + '곳');
-  if (d.mcp === true) out.push('MCP 키 포함');
+  if (d.mcp === true) out.push('연결 키 포함');
   if (d.all === true) out.push('이 기기 포함');
   if ('until' in d) out.push(d.until ? secTime(d.until) + '에 다시 시작' : '직접 다시 시작할 때까지');
   if (typeof d.minutes === 'number') out.push((d.auto ? '정한 시각에 자동 · ' : '') + (d.minutes < 60 ? d.minutes + '분' : Math.round(d.minutes / 6) / 10 + '시간') + ' 멈춤');
@@ -187,7 +192,7 @@ function secUntil(t, nowSec) {
   if (s < 7 * 86400) return { text: Math.floor(s / 86400) + '일 남음', soon: true };
   return { text: secFormat(t, { month: 'long', day: 'numeric' }), soon: false };
 }
-// 'REST 조회 키(PC 연결 도구 포함)' → ['REST 조회 키', 'PC 연결 도구 포함']
+// '조회 키(PC 연결 도구)' → ['조회 키', 'PC 연결 도구']
 function secKindParts(kind) {
   const name = secKindNames[kind] || String(kind ?? ''), m = name.match(/^(.*?)\((.*)\)$/);
   return m ? [m[1], m[2]] : [name, ''];
@@ -228,7 +233,7 @@ function secConnectionHtml(r, nowSec) {
     (small ? '<small>' + secEsc(small) + '</small>' : '') +
     (r.since && nowSec - r.since < 86400 ? '<span class="sec-tag">새 연결</span>' : '') +
     (sub ? '<span class="sec-sub">' + secEsc(sub) + '</span>' : '') + '</div>' +
-    secUsedCell(r.last, nowSec, r.idle ? '첫 호출 대기' : '기록 없음') +
+    secUsedCell(r.last, nowSec, r.idle ? '아직 쓴 적 없음' : '기록 없음') +
     secUntilCell(r.expires, nowSec) +
     (r.off && secOffPaths.includes(r.off)
       ? '<button type="button" class="sec-off" data-sec="conn-off" data-path="' + secEsc(r.off) + '" data-role="' + secEsc(r.role) +
@@ -238,29 +243,37 @@ function secConnectionHtml(r, nowSec) {
   );
 }
 function secConnectionsHtml(rows, nowSec = Math.floor(Date.now() / 1000)) {
-  return secRoles
-    .map((role) => {
-      const mine = rows.filter((r) => r.role === role);
-      return (
-        '<div class="sec-role' + (mine.length ? '' : ' none') + '"><h4>' + secAvatar(role) + '<span>' + secEsc(secRoleNames[role]) + ' <small>' + mine.length + '개</small></span></h4>' +
-        (mine.length ? '<ul class="sec-list">' + mine.map((r) => secConnectionHtml(r, nowSec)).join('') + '</ul>' : '<p class="sec-empty">연결 없음</p>') +
-        '</div>'
-      );
-    })
+  const of = (role) => rows.filter((r) => r.role === role);
+  const on = secRoles.filter((role) => of(role).length), off = secRoles.filter((role) => !of(role).length);
+  const soon = rows.filter((r) => r.expires && secUntil(r.expires, nowSec).soon).length;
+  const list = on
+    .map(
+      (role) =>
+        '<section class="sec-role"><h3>' + secAvatar(role) + '<span>' + secEsc(secRoleNames[role]) + ' <small>' + of(role).length + '개</small></span></h3>' +
+        '<ul class="sec-list">' + of(role).map((r) => secConnectionHtml(r, nowSec)).join('') + '</ul></section>',
+    )
     .join('');
+  return (
+    '<p class="sec-lead">' + (on.length ? '비서 ' + on.length + '명이 연결 ' + rows.length + '개를 쓰고 있습니다' + (soon ? ' · <b class="soon">곧 끝나는 연결 ' + soon + '개</b>' : '') : '아직 연결된 비서가 없습니다') + '</p>' +
+    (on.length ? '<p class="sec-note">모르는 연결이 있으면 ‘끊기’를 두 번 누르세요. 그 연결만 끊깁니다.</p>' + secHead('연결', '만료') + '<div class="sec-roles">' + list + '</div>' : '') +
+    (off.length ? '<p class="sec-none"><b>연결이 없는 비서</b>' + off.map((role) => '<span>' + secAvatar(role) + secEsc(secRoleNames[role]) + '</span>').join('') + '</p>' : '') +
+    (rows.some((r) => !secOffPaths.includes(r.off)) ? '<p class="sec-note">‘끊기’가 없는 연결은 맨 아래 ‘모든 비서 연결 끊기’로 함께 끊습니다.</p>' : '')
+  );
 }
 function secSessionsHtml(view, nowSec = Math.floor(Date.now() / 1000)) {
   if (view.auth !== 'passkey')
-    return '<p class="sec-empty">패스키 로그인(IEUM_AUTH=passkey)에서만 표시합니다. 지금 로그인 방식에서는 해당 서비스에서 로그아웃하세요.</p>';
+    return '<p class="sec-empty">' + (typeof personalSite !== 'undefined' && personalSite
+      ? '이 협업실은 ChatGPT 계정으로 로그인합니다. 로그아웃은 ChatGPT에서 하세요.'
+      : '이 협업실은 다른 서비스의 계정으로 로그인합니다. 로그아웃은 로그인한 서비스에서 하세요.') + '</p>';
   const list = view.sessions || [];
-  if (!list.length) return '<p class="sec-empty">로그인 세션이 없습니다.</p>';
+  if (!list.length) return '<p class="sec-empty">로그인한 기기가 없습니다.</p>';
   return (
     secHead('기기', '만료') + '<ul class="sec-list sec-flat">' +
     list
       .map(
         (s) =>
           '<li>' + secGlyph(secDevice(s.browser)) + '<div class="sec-name"><b>' + secEsc(s.browser) + '</b>' +
-          (s.current ? '<span class="sec-tag">현재 기기</span>' : '') +
+          (s.current ? '<span class="sec-tag">이 기기</span>' : '') +
           '<span class="sec-sub">' + secEsc([secCountry(s.country), secTime(s.created) + ' 로그인'].filter(Boolean).join(' · ')) + '</span></div>' +
           secUsedCell(s.last_used, nowSec) + secUntilCell(s.expires, nowSec) +
           (s.current
@@ -285,7 +298,7 @@ function secPasskeyAddHtml(onPhone) {
   );
 }
 function secPasskeysHtml(view, nowSec = Math.floor(Date.now() / 1000), onPhone = secOnPhone()) {
-  if (view.auth !== 'passkey') return '<p class="sec-empty">패스키 로그인에서만 표시합니다.</p>';
+  if (view.auth !== 'passkey') return '<p class="sec-empty">이 협업실은 패스키를 쓰지 않습니다.</p>';
   const list = view.passkeys || [];
   const last = list.length <= 1;
   return (
@@ -304,7 +317,7 @@ function secPasskeysHtml(view, nowSec = Math.floor(Date.now() / 1000), onPhone =
       .join('') +
     '</ul>' +
     '<p class="sec-note">' + (last ? '마지막 패스키 1개는 지울 수 없습니다. 예: 휴대폰을 먼저 추가한 뒤 PC 패스키 삭제<br>' : '') +
-    '삭제하면 그 패스키로 로그인한 기기도 끊깁니다. 예전 로그인은 위 로그인 세션에서 직접 끊으세요.</p>' +
+    '삭제하면 그 패스키로 로그인한 기기도 끊깁니다. 예전에 로그인한 기기는 위 목록에서 직접 끊으세요.</p>' +
     secPasskeyAddHtml(onPhone)
   );
 }
@@ -327,7 +340,7 @@ function secPasskeyDeletedMessage(out) {
   const n = Number(out?.sessions) || 0;
   return n > 0
     ? '패스키를 삭제하고 그 패스키로 로그인한 기기 ' + n + '곳을 끊었습니다.'
-    : '패스키를 삭제했습니다. 모르는 기기라면 로그인 세션도 확인해 끊으세요.';
+    : '패스키를 삭제했습니다. 모르는 기기라면 로그인한 기기도 확인해 끊으세요.';
 }
 // 날짜별로 묶는다. 늘 있는 일(로그인·본인 확인)은 흐리게, 연결이 바뀐 일은 진하게.
 const secRoutine = ['login', 'logout', 'stepup'];
@@ -342,14 +355,14 @@ function secLogHtml(items) {
   return days
     .map(
       (d) =>
-        '<div class="sec-day"><h4>' + secEsc(d.day) + '</h4><ol class="sec-log">' +
+        '<div class="sec-day"><h2>' + secEsc(d.day) + '</h2><ol class="sec-log">' +
         d.items
           .map((i) => {
             const detail = secLogDetail(i.detail);
             return (
               '<li' + (secRoutine.includes(i.event) ? ' class="routine"' : '') + '><time>' + secEsc(secFormat(i.at, { hour: '2-digit', minute: '2-digit' })) + '</time>' +
               '<div class="sec-name"><b>' + secEsc(secEventNames[i.event] || i.event) + '</b>' + (detail ? '<span class="sec-sub">' + secEsc(detail) + '</span>' : '') + '</div>' +
-              '<span class="sec-where">' + secEsc([secCountry(i.country), i.device].filter(Boolean).join(' · ') || '—') + '</span></li>'
+              '<span class="sec-where">' + secEsc([secCountry(i.country), i.device].filter(Boolean).join(' · ')) + '</span></li>'
             );
           })
           .join('') +
@@ -357,7 +370,7 @@ function secLogHtml(items) {
     )
     .join('');
 }
-const secTabs = { links: 'AI 연결', login: '내 로그인', log: '보안 기록' };
+const secTabs = { links: '연결된 비서', login: '내 로그인', log: '보안 기록' };
 // view: { rows, auth, sessions, passkeys, log, failed: [] } · tab: 열어 둘 탭
 function secPanelHtml(view, tab = 'links') {
   const rows = view.rows || [], open = secTabs[tab] ? tab : 'links';
@@ -365,7 +378,7 @@ function secPanelHtml(view, tab = 'links') {
   const pane = (key, html) =>
     '<div class="sec-pane" role="tabpanel" id="sec-pane-' + key + '" aria-labelledby="sec-tab-' + key + '"' + (key === open ? '' : ' hidden') + '>' + html + '</div>';
   return (
-    '<div id="sec-panel" class="sec-panel sec-main"><div class="sec-tabs" role="tablist" aria-label="보안 항목">' +
+    '<div id="sec-panel" class="sec-panel sec-main"><div class="sec-tabs" role="tablist" aria-label="보안에서 볼 것">' +
     Object.entries(secTabs)
       .map(
         ([key, name]) =>
@@ -374,27 +387,23 @@ function secPanelHtml(view, tab = 'links') {
       )
       .join('') +
     '</div><div class="sec-body">' +
-    (view.failed?.length ? '<p class="sec-warn">일부 정보를 불러오지 못했습니다: ' + secEsc(view.failed.join(', ')) + '</p>' : '') +
-    pane(
-      'links',
-      '<section><h3>연결 한눈에 보기</h3><p class="sec-note">모르는 연결은 ‘끊기’를 두 번 눌러 그 연결만 끊으세요. ‘끊기’가 없는 연결은 맨 아래 버튼으로 함께 끊습니다.</p>' +
-        secHead('연결', '만료') + '<div class="sec-roles">' + secConnectionsHtml(rows) + '</div></section>',
-    ) +
+    (view.failed?.length ? '<p class="band is-warn sec-warn">일부 정보를 불러오지 못했습니다: ' + secEsc(view.failed.join(', ')) + '</p>' : '') +
+    pane('links', '<section>' + secConnectionsHtml(rows) + '</section>') +
     pane(
       'login',
-      '<section><div class="sec-title"><h3>로그인 세션</h3>' +
+      '<section><div class="sec-title"><h2 class="section-title">로그인한 기기</h2>' +
         (view.auth === 'passkey' ? '<button type="button" class="light" data-action="owner-logoutall">모든 기기에서 로그아웃</button>' : '') +
-        '</div>' + secSessionsHtml(view) + '</section><section><h3>패스키</h3>' + secPasskeysHtml(view) + '</section>',
+        '</div>' + secSessionsHtml(view) + '</section><section><h2 class="section-title">패스키</h2><p class="sec-note">비밀번호 대신 지문이나 PIN으로 로그인하는 열쇠입니다.</p>' + secPasskeysHtml(view) + '</section>',
     ) +
-    pane('log', '<section><h3>보안 기록 (최근 ' + (view.log?.length || 0) + '건 · 90일 보관)</h3>' + secLogHtml(view.log) + '</section>') +
-    '</div><section class="sec-danger-zone"><p><b>키가 유출된 것 같거나 PC를 잃어버렸나요?</b><span>업무·토론·파일·지침은 그대로 남습니다.</span></p>' +
-    '<button type="button" class="sec-danger" data-sec="lockdown">' + secIcon('lock') + '모든 에이전트 연결 끊기</button></section>' +
+    pane('log', '<section><p class="sec-note">최근 ' + (view.log?.length || 0) + '건입니다. 기록은 90일 동안 보관합니다.</p>' + secLogHtml(view.log) + '</section>') +
+    '</div><section class="sec-danger-zone"><p><b>키가 새어 나간 것 같거나 PC를 잃어버렸나요?</b><span>모든 연결을 한 번에 끊습니다. 업무·토론·파일·지침은 그대로 남습니다.</span></p>' +
+    '<button type="button" class="sec-danger" data-sec="lockdown">' + secIcon('lock') + '모든 비서 연결 끊기</button></section>' +
     '</div>'
   );
 }
 // 불러오는 동안 같은 뼈대를 보여 주어 화면이 튀지 않게 한다.
 const secLoadingHtml = () =>
-  '<div id="sec-panel" class="sec-panel sec-main" aria-busy="true"><div class="sec-tabs"></div><div class="sec-body"><p class="sec-note" role="status">보안 상태를 불러오는 중…</p><div class="sec-skeleton" aria-hidden="true">' +
+  '<div id="sec-panel" class="sec-panel sec-main" aria-busy="true"><div class="sec-tabs"></div><div class="sec-body"><p class="sec-note" role="status">연결과 로그인 기록을 읽고 있습니다</p><div class="sec-skeleton" aria-hidden="true">' +
   '<i></i>'.repeat(6) + '</div></div></div>';
 function secLockdownConfirmHtml(view) {
   const rows = view.rows || [];
@@ -407,10 +416,10 @@ function secLockdownConfirmHtml(view) {
     .join('');
   return (
     '<div class="sec-panel"><p class="sec-lead">아래 연결을 한 번에 끊습니다. 되돌릴 수 없고, 다시 쓰려면 새로 연결해야 합니다.</p>' +
-    '<ul class="sec-sum">' + lines + '<li>' + secPlainAvatar('link') + '<b>PC 연결 도구</b> 조회 키·승인 대기 코드·연결된 PC 목록·대기 명령 → PC는 다음 확인 때 401로 멈춤 (실행 기록은 남음)</li></ul>' +
+    '<ul class="sec-sum">' + lines + '<li>' + secPlainAvatar('link') + '<b>PC 연결 도구</b> 조회 키·승인을 기다리는 코드·연결된 PC 목록·기다리던 명령 → PC는 다음 확인 때 멈춤 (실행 기록은 남음)</li></ul>' +
     '<p class="sec-keep">' + secIcon('check') + '업무·토론·파일·지침은 그대로입니다.</p>' +
     (view.auth === 'passkey'
-      ? '<label class="sec-check"><input type="checkbox" id="sec-sessions"> 다른 기기 로그인도 끊기 <small>(이 기기는 유지)</small></label>'
+      ? '<label class="sec-check"><input type="checkbox" id="sec-sessions" checked><span>다른 기기 로그인도 끊기 <small>지금 쓰는 이 기기는 끊기지 않습니다</small></span></label>'
       : '') +
     '<div class="actions"><span class="sec-note">누르면 지문/PIN 확인 창이 뜹니다.</span><button type="button" class="light" data-sec="open">취소</button>' +
     '<button type="button" class="sec-danger" data-sec="lockdown-run">모두 끊기</button></div></div>'
@@ -427,12 +436,14 @@ function secLockdownResultHtml(out) {
     '<div class="sec-panel"><p class="sec-lead"><b>' + secEsc(secLockdownMessage(out)) + '</b></p><ul class="sec-sum">' +
     secRoles.map((r) => '<li' + (kinds(r) ? '' : ' class="none"') + '>' + secAvatar(r) + '<b>' + secRoleNames[r] + '</b> ' + secEsc(kinds(r) || '없음') + '</li>').join('') +
     (out.sessions != null ? plain('lock', '다른 기기 로그인', out.sessions + '곳 종료') : '') +
-    (out.devices ? plain('link', '연결된 PC 목록', out.devices + '대 비움' + (out.device_commands ? ' · 대기 명령 ' + out.device_commands + '건 취소' : '')) : '') +
+    (out.devices ? plain('link', '연결된 PC 목록', out.devices + '대 비움' + (out.device_commands ? ' · 기다리던 명령 ' + out.device_commands + '건 취소' : '')) : '') +
     '</ul><p class="sec-keep">' + secIcon('check') + secEsc(out.kept || '업무·토론·파일·지침은 그대로입니다.') + '</p>' +
-    '<section><h3>다시 연결하기</h3>' +
-    '<p class="sec-note">PC 연결 도구에서 ‘다시 연결’을 누르세요(쓰던 경우만, 선택 사항). 조회 키가 폐기되어 PC는 다음 확인 때 401로 멈춥니다. 연결된 PC 목록·대기 명령도 지웠습니다(실행 기록은 남음).</p>' +
+    // 로그인을 끊어도 패스키는 남는다. 기기를 주운 사람이 잠금을 풀면 다시 들어올 수 있다
+    (out.sessions != null ? '<p class="sec-note">기기를 잃어버렸다면 ‘내 로그인’ 탭에서 그 기기의 패스키도 삭제하세요.</p>' : '') +
+    '<section><h3>다시 연결하려면</h3>' +
+    '<p class="sec-note">PC 연결 도구에서 ‘다시 연결’을 누르세요(쓰던 경우만, 선택 사항). 조회 키를 없앴으므로 PC는 다음 확인 때 멈춥니다. 연결된 PC 목록과 기다리던 명령도 지웠습니다(실행 기록은 남음).</p>' +
     (out.pc_command ? '<p class="sec-note">예: PowerShell에서 아래 한 줄 실행 → 마법사에서 다시 연결</p><div class="token">' + secEsc(out.pc_command) + '</div>' : '') +
-    '<p class="sec-note">다른 비서도 협업 운영 &gt; 연결·자동 실행에서 다시 연결하세요. 예: 피클 브라우저 연결 시작, MCP 키 새로 발급</p></section>' +
+    '<p class="sec-note">다른 비서도 협업 운영 &gt; 비서 연결에서 다시 연결하세요. 예: 피클 브라우저 연결 시작, 연결 키 새로 만들기</p></section>' +
     '<div class="actions"><button type="button" class="light" data-sec="open">보안 화면으로</button>' +
     '<button type="button" class="primary" data-action="close">닫기</button></div></div>'
   );
@@ -501,7 +512,7 @@ async function secLoad() {
   if (typeof isOwner === 'function' && !isOwner()) return;
   // 하나 끊은 뒤에도 보던 탭을 그대로 두고 내용만 바꾼다.
   document.getElementById('sec-panel')?.setAttribute('aria-busy', 'true');
-  const parts = ['연결', '자동 실행', '로그인 세션', '패스키', '보안 기록'];
+  const parts = ['연결', '자동 실행', '로그인한 기기', '패스키', '보안 기록'];
   const got = await Promise.allSettled([
     api('connections', {}),
     api('automation', { action: 'overview' }),
@@ -568,7 +579,7 @@ async function secClick(b) {
   }
   if (what === 'lockdown') {
     if (!secView) await secLoad();
-    return dialog('모든 에이전트 연결 끊기', secLockdownConfirmHtml(secView || { rows: [] }));
+    return dialog('모든 비서 연결 끊기', secLockdownConfirmHtml(secView || { rows: [] }));
   }
   if (what === 'lockdown-run') {
     const sessions = !!document.getElementById('sec-sessions')?.checked;
@@ -592,7 +603,7 @@ async function secClick(b) {
   }
   if (what === 'session-revoke') {
     await api('sessionrevoke', { id: b.dataset.id });
-    toast('로그인 세션을 끊었습니다.');
+    toast('그 기기의 로그인을 끊었습니다.');
     return secOpen();
   }
   if (what === 'passkey-add') {

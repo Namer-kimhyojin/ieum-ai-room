@@ -518,6 +518,8 @@ async function contentSchedule(db, owner, post, at, by) {
 const contentFixed = `EXISTS (SELECT 1 FROM ieum_post WHERE id=? AND version=? AND status='scheduled' AND NOT EXISTS (${contentBusy}))`;
 
 // ── 게시: 한 번에 한 곳씩, 같은 글은 한 번만 ─────────────────────
+// attempts 한 칸에 둘을 함께 센다: 한도로 기다린 횟수 × 100 + 오류 횟수. 오래 기다린 글이 첫 오류에 바로 실패하지 않게 한다.
+const contentWaited = 100;
 const contentImageUrl = (key, mime) => oauthIssuer + '/api/v1/post-image/' + key + (mime === 'image/png' ? '.png' : '.jpg');
 async function contentPublic(db, images) {
   const until = stamp() + 7200;
@@ -570,15 +572,15 @@ async function contentPublish(env, owner) {
   } catch (e) {
     const why = e instanceof SocialIssue ? e.why : 'retry', text = e instanceof Issue ? e.message : '게시하지 못했습니다. 다시 시도합니다.';
     if (!(e instanceof Issue)) console.error('content publish', channel, e?.stack || String(e));
-    const tries = target.attempts;
+    const tries = target.attempts % contentWaited, waits = Math.floor(target.attempts / contentWaited) + Number(why === 'limit');
     if (why === 'auth') await socialBroken(db, owner, channel, text);
-    const last = ['auth', 'fix'].includes(why) || tries >= (why === 'limit' ? 12 : 4), reason = text.replace(/ (?:한 시간 뒤 |)다시 (?:시도|확인)합니다\.$/, '');
+    const last = ['auth', 'fix'].includes(why) || (why === 'limit' ? waits >= 12 : tries >= 4), reason = text.replace(/ (?:한 시간 뒤 |)다시 (?:시도|확인)합니다\.$/, '');
     // 게시 요청을 보낸 뒤 결과를 모르는 채 끝나면 '올리지 못함'이 아니다. 다시 올리면 같은 글이 두 번 올라갈 수 있어 사람에게 묻는다.
     // 보내는 사이에 계정이 바뀌었으면 새 계정으로는 확인할 수 없으니 바로 묻는다.
     const linked = socialSent(container) ? await socialRow(db, owner, channel) : null, moved = !!account && linked?.account_id !== account.id;
     if (why === 'unsure' || (socialSent(container) && (last || moved))) await stop('check', reason + ' ' + socialAsk(channel, account?.name ?? linked?.account_name));
     else if (last) await stop('failed', reason);
-    else await again(why === 'limit' ? 3600 : why === 'wait' ? 60 : [60, 300, 900][tries - 1] ?? 900, { error: text, ...(why === 'again' || (why === 'limit' && !socialSent(container)) ? { container: null } : {}) });
+    else await again(why === 'limit' ? 3600 : why === 'wait' ? 60 : [60, 300, 900][tries - 1] ?? 900, { error: text, ...(why === 'limit' ? { attempts: waits * contentWaited + tries - 1 } : {}), ...(why === 'again' || (why === 'limit' && !socialSent(container)) ? { container: null } : {}) });
     await contentFinish(db, owner, { id });
   }
   return true;
@@ -656,20 +658,22 @@ async function contentTick(env, owner, force = false) {
     else await quiet(() => contentReact(env, owner));
   }, null);
 }
-// 휴대폰 알림: 승인할 글, 올리지 못한 글, 올린 글. 한국 시간 오전 9시~오후 9시에 한 번씩만.
+// 휴대폰 알림: 끊긴 연결, 승인할 글, 올리지 못한 글, 올린 글. 한국 시간 오전 9시~오후 9시에 한 번씩만.
 async function contentPush(env, owner) {
   const db = env.DB, now = stamp(), hour = Math.floor(((now + 32400) % contentDay) / 3600);
   if (hour < 9 || hour >= 21 || !(await first(db, 'SELECT 1 AS y FROM ieum_push_sub WHERE owner=? AND fails<5', owner))) return;
-  const rows = await all(db, `SELECT 'content:'||p.id||':review:'||coalesce(c.job_id,0) AS k,'승인할 글이 있습니다' AS title,coalesce(c.title,'직접 쓴 글') AS name FROM ieum_post p JOIN ieum_content c ON c.id=p.content_id
+  // 연결은 끊길 때마다 한 번: 다시 연결하면 connected_at이 바뀐다.
+  const rows = await all(db, `SELECT 'content:link:'||channel||':'||account_id||':'||coalesce(connected_at,0) AS k,'게시 계정 연결이 끊겼습니다' AS title,channel AS name FROM ieum_social
+      WHERE owner=? AND problem IS NOT NULL
+    UNION ALL SELECT 'content:'||p.id||':review:'||coalesce(c.job_id,0),'승인할 글이 있습니다',coalesce(c.title,'직접 쓴 글') FROM ieum_post p JOIN ieum_content c ON c.id=p.content_id
       WHERE p.owner=? AND p.status='review'
     UNION ALL SELECT 'content:'||t.post_id||':'||t.channel||':'||t.status||':'||t.next_at,CASE t.status WHEN 'done' THEN '글을 올렸습니다' ELSE '올리지 못한 글이 있습니다' END,t.channel
-      FROM ieum_post_target t WHERE t.owner=? AND (t.status IN ('failed','check') OR (t.status='done' AND t.done_at>?))`, owner, owner, now - contentDay);
-  if (!rows.length) return;
-  const sent = new Set((await all(db, 'SELECT event_key FROM ieum_push_sent WHERE owner=? AND event_key IN (SELECT value FROM json_each(?))', owner, JSON.stringify(rows.map((r) => r.k)))).map((r) => r.event_key));
-  const news = rows.filter((r) => !sent.has(r.k));
-  if (!news.length) return;
-  await db.batch(news.map((r) => q(db, 'INSERT OR IGNORE INTO ieum_push_sent(owner,event_key,at) VALUES(?,?,?)', owner, r.k, now)));
-  await ownerPush(db, owner, '이음 · ' + news[0].title, news.slice(0, 3).map((r) => (socialKinds[r.name]?.name ?? r.name)).join(', ') + (news.length > 3 ? ' 외 ' + (news.length - 3) + '건' : '') + '. 콘텐츠에서 확인하세요.');
+      FROM ieum_post_target t WHERE t.owner=? AND (t.status IN ('failed','check') OR (t.status='done' AND t.done_at>?))`, owner, owner, owner, now - contentDay);
+  await pushOnce(db, owner, rows, (r) => r.k, async (news) => {
+    // 이름은 제목과 같은 일만 적는다. 다른 알림의 계정까지 끊긴 것처럼 보이면 안 된다.
+    const same = news.filter((r) => r.title === news[0].title), rest = news.length - Math.min(same.length, 3);
+    return (await ownerPush(db, owner, '이음 · ' + news[0].title, same.slice(0, 3).map((r) => socialKinds[r.name]?.name ?? r.name).join(', ') + (rest ? ' 외 ' + rest + '건' : '') + '. 콘텐츠에서 확인하세요.')) ? [] : news;
+  });
 }
 async function contentCron(env) {
   const db = env.DB;

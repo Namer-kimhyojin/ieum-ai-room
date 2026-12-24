@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 KIND = 'ieum-personal/v1'
-VERSION = '1.33.0'
+VERSION = '1.34.0'
 ROLES = ('pickle', 'duet', 'muse', 'dots', 'gemini', 'grok')
 SOURCE_SHA256 = '__SOURCE_SHA256__'
 HOME = Path(__file__).resolve().parents[1]
@@ -34,7 +34,7 @@ SLUG = re.compile(r'ieum(?:-personal-[a-f0-9]{12}|-[a-z]{2,10}[0-9]{3})?|[a-z]{2
 ID = re.compile(r'appgprj_[a-zA-Z0-9_-]{12,100}')
 SAFE_NAME = re.compile(r'^[a-zA-Z0-9_./-]+$')
 MIGRATION = re.compile(r'drizzle/\d{4}_[a-z0-9_]+\.sql')
-LATEST_MIGRATION = 'drizzle/0050_content.sql'
+LATEST_MIGRATION = 'drizzle/0051_role_key.sql'
 
 
 def check(value, message):
@@ -146,10 +146,10 @@ def personalize(project, origin):
         body = body.replace(UPSTREAM, origin).replace('이음 · AI 협업실', TITLE)
         if path == 'shared/guide.json':
             guide = json.loads(body)
-            guide['privacy'] = ('이 계정에 설치한 독립 협업실입니다. 기본 공개 범위는 소유자 전용입니다. '
-                                '비공개 사이트에서는 외부 브라우저와 OAuth 연결이 제한될 수 있습니다. '
-                                '피클은 승인 후 업무 원문과 담당별 결과를 봅니다. '
-                                '파일은 소유자·작성자와 지정한 수신자만 볼 수 있습니다.')
+            guide['privacy'] = ('내 ChatGPT 계정에 만든 나만의 협업실입니다. 처음에는 나만 볼 수 있습니다. '
+                                '나만 보는 상태에서는 다른 브라우저나 다른 AI 앱이 연결되지 않을 수 있습니다. '
+                                '피클은 내가 승인하면 부탁한 글과 비서들의 결과를 봅니다. '
+                                '파일은 나와 올린 비서, 내가 고른 비서만 볼 수 있습니다.')
             guide['install'][1] = ('이 사이트의 소유자 계정으로 ‘이음 · 내 AI 협업실’ 플러그인을 확인하세요. '
                                    '도구를 사용할 때는 연결된 서버 주소가 ' + origin + '/mcp 인지 확인하세요.')
             # ChatGPT 로그인으로 바로 이어지는 연결. 주소를 직접 넣는 방법은 비공개 사이트에서 막힌다.

@@ -22,6 +22,7 @@ function setup(t) {
       const st = sql.prepare(s);
       return { bind: (...a) => ({ first: () => st.get(...a) ?? null, all: () => ({ results: st.all(...a) }), run: () => st.run(...a) }) };
     },
+    batch: async (list) => list.map((st) => st.all()),
   };
   const env = { DB, IEUM_AUTH: 'passkey' };
   // An owner session, as the passkey login would leave it.
@@ -120,6 +121,7 @@ test('앱 연결 · ChatGPT처럼 등록한 앱을 닷츠로 승인하면 /mcp�
   assert.match(out.html, /돌아갈 곳 &nbsp; <b>chatgpt\.com<\/b>/);
   assert.match(out.html, /value="dots"/);
   assert.doesNotMatch(out.html, /value="owner"/);
+  assert.match(out.html, /끊으려면 협업 운영 → 보안 → 연결된 비서/, '보안 화면에 있는 이름 그대로');
   assert.match(out.body.access_token, /^iga_[a-f0-9]{80}$/);
   assert.match(out.body.refresh_token, /^igr_/);
   const init = await rpc('/mcp', out.body.access_token, 'initialize', { protocolVersion: '2025-06-18' });
@@ -197,19 +199,20 @@ test('앱 연결 · 승인은 한 번만, 역할은 반드시 고르고, 소유�
 });
 
 test('앱 연결 · 토큰 교환은 클라이언트 인증·검증 코드·한 번 사용을 지킨다', async (t) => {
-  const { register, connect, send } = setup(t);
+  const { register, connect, send, sql } = setup(t);
   const reg = (await register({ client_name: 'App', redirect_uris: [chatgpt] })).body; // default: client_secret_basic
   // Wrong secret.
   await assert.rejects(connect({ client_id: reg.client_id, redirect_uri: chatgpt, secret: 'f'.repeat(80), role: 'muse', auth: 'basic' }).then((r) => assert.equal(r.status, 200)));
   const ok = await connect({ client_id: reg.client_id, redirect_uri: chatgpt, secret: reg.client_secret, role: 'muse', auth: 'basic' });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
-  // Refresh rotates; replaying the old refresh token ends the connection.
+  // Refresh rotates; replaying the old refresh token more than 60 seconds later ends the connection.
   const form = { grant_type: 'refresh_token', refresh_token: ok.body.refresh_token };
   const basic = { Authorization: 'Basic ' + btoa(reg.client_id + ':' + reg.client_secret) };
   const next = await send('/connect/token', { form, headers: basic });
   assert.equal(next.status, 200);
   const rotated = await next.json();
   assert.notEqual(rotated.refresh_token, ok.body.refresh_token);
+  sql.prepare('UPDATE ieum_connect_grant SET refreshed=refreshed-61').run();
   const replay = await send('/connect/token', { form, headers: basic });
   assert.equal(replay.status, 400);
   assert.equal((await replay.json()).reauthorization_required, true);
@@ -264,7 +267,24 @@ test('REST v2 · 앱 연결 토큰과 역할 키로 MCP와 같은 도구를 REST
   const mcp = await rpc('/mcp', dots, 'tools/call', { name: 'ieum_next_dots', arguments: {} });
   assert.deepEqual(Object.keys(JSON.parse(mcp.body.result.content[0].text)).sort(), Object.keys(body.result).sort());
   assert.equal((await send('/api/v2/tools/ieum_create', { data: {}, headers: bearer })).status, 404);
+  // 안내에 적힌 이름(ieum_checkin·ieum_files)도 /mcp처럼 REST에서 된다.
+  assert.equal((await send('/api/v2/tools/ieum_checkin', { data: {}, headers: bearer })).status, 200);
+  const made = await (await send('/api/jobs', { data: { request_id: 'guide-1', title: '포스터', source: '원문', roles: ['dots'], dispatch: true, deliverables: [{ kind: 'image', role: 'dots' }] }, headers: { Origin: site }, owner: true })).json();
+  const guide = (await (await send('/api/v2/tools/ieum_next_dots', { data: { id: made.id }, headers: bearer })).json()).result.job.brief.deliverable_guide;
+  assert.match(guide.rest, /\/api\/v2\/tools\/ieum_files/);
+  const accept = await send('/api/v2/tools/ieum_files', { data: JSON.parse(guide.accept.slice(guide.accept.indexOf('{'))), headers: bearer });
+  assert.equal(accept.status, 200, await accept.text());
   assert.equal((await send('/api/v2/tools/ieum_setup', { data: { role: 'duet' }, headers: bearer })).status, 403);
+  // 꺼 두면 앱 연결 전용 이름으로 불러도 역할 도구와 똑같이 꺼 둔 것으로 답한다.
+  const turn = (enabled) => send('/api/roleswitch', { data: { action: 'set', role: 'dots', enabled }, headers: { Origin: site }, owner: true });
+  assert.equal((await turn(false)).status, 200);
+  for (const [name, data] of [['ieum_checkin', {}], ['ieum_checkin_dots', {}], ['ieum_next_dots', {}], ['ieum_setup', { role: 'dots' }]]) {
+    const off = await send('/api/v2/tools/' + name, { data, headers: bearer });
+    assert.deepEqual([off.status, (await off.json()).role_off], [403, true], name);
+  }
+  assert.match((await rpc('/mcp', dots, 'tools/call', { name: 'ieum_next_dots', arguments: {} })).body.result.content[0].text, /닷츠는 사용자가 꺼 두었습니다/);
+  await turn(true);
+  assert.equal((await send('/api/v2/tools/ieum_next_dots', { data: {}, headers: bearer })).status, 200);
   assert.equal((await send('/api/v2/tools/ieum_next_dots?token=x', { data: {}, headers: bearer })).status, 400);
   assert.equal((await send('/api/v2/tools/ieum_next_dots', { data: [], headers: bearer })).status, 400);
   // A role key from ‘MCP 설정’ works too. Issuing one needs a fresh passkey check (step-up).
@@ -503,4 +523,275 @@ test('듀엣·뮤즈 OAuth · 승인에도 재확인이 필요하고, 듀엣을 
   assert.equal((await f.rpc('/bridge', tokens[1], 'tools/list')).status, 200);
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ieum_duet_oauth WHERE issued IS NOT NULL').get().n, 1);
   assert.equal(f.sql.prepare("SELECT count(*) AS n FROM ieum_security_log WHERE event='oauth_consent'").get().n, 3);
+});
+
+// --- 연결이 오래 이어지는지: 만료 안내, 다시 승인, 갱신 답을 놓쳤을 때, 끝난 연결, 연결 시험 ---
+const DAY = 86400;
+// 시계를 앞으로 돌린다. 소유자는 그동안에도 로그인해 있고 방금 본인 확인을 한 것으로 둔다.
+function clock(t, f) {
+  let at = Math.floor(Date.now() / 1000);
+  t.mock.method(Date, 'now', () => at * 1000);
+  const go = (sec) => {
+    at += sec;
+    f.sql.prepare('UPDATE ieum_owner_session SET stepup_at=?,seen=?').run(at, at);
+  };
+  go(0);
+  return go;
+}
+const own = async (f, path, data = {}, status = 200) => {
+  const r = await f.send('/api/' + path, { data, headers: { Origin: site }, owner: true });
+  const body = await r.json();
+  assert.equal(r.status, status, path + ' ' + JSON.stringify(body));
+  return body;
+};
+const app = async (f, name = 'App', back = chatgpt) =>
+  (await f.register({ client_name: name, redirect_uris: [back], token_endpoint_auth_method: 'none' })).body.client_id;
+const link = async (f, client_id, role, redirect_uri = chatgpt) => {
+  const r = await f.connect({ client_id, redirect_uri, role });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  return r.body;
+};
+const renew = async (f, client_id, refresh_token) => {
+  const r = await f.send('/connect/token', { form: { grant_type: 'refresh_token', client_id, refresh_token } });
+  return { status: r.status, body: await r.json() };
+};
+const ask401 = async (f, path, headers) => {
+  const r = await f.send(path, { data: { jsonrpc: '2.0', id: 1, method: 'tools/list' }, headers });
+  assert.equal(r.status, 401);
+  return { www: r.headers.get('www-authenticate'), body: await r.json() };
+};
+const bearer = (token) => ({ Authorization: 'Bearer ' + token });
+
+test('앱 연결 · 만료되거나 끊긴 앱 토큰의 401도 /mcp의 승인 안내를 가리켜 앱이 스스로 갱신할 수 있다', async (t) => {
+  const f = setup(t), go = clock(t, f), id = await app(f);
+  const mine = `Bearer resource_metadata="${site}/.well-known/oauth-protected-resource/mcp", scope="ieum.role", error="invalid_token"`;
+  const pair = await link(f, id, 'pickle');
+  go(3601);
+  assert.equal((await ask401(f, '/mcp', bearer(pair.access_token))).www, mine);
+  const next = await renew(f, id, pair.refresh_token);
+  assert.equal(next.status, 200);
+  assert.equal((await f.rpc('/mcp', next.body.access_token, 'tools/list')).status, 200);
+  await own(f, 'connectoff', { role: 'pickle' });
+  assert.equal((await ask401(f, '/mcp', bearer(next.body.access_token))).www, mine);
+  // /bridge는 지금처럼 듀엣 승인을 가리킨다. 앱 토큰을 잘못 넣은 때도 같다.
+  const duet = `Bearer resource_metadata="${site}/.well-known/oauth-protected-resource/bridge", scope="ieum.duet"`;
+  assert.equal((await ask401(f, '/bridge', {})).www, duet);
+  for (const token of ['ia_' + '0'.repeat(80), next.body.access_token])
+    assert.equal((await ask401(f, '/bridge', bearer(token))).www, duet + ', error="invalid_token"');
+});
+
+test('앱 연결 · 등록한 지 오래된 앱도 끊긴 뒤 같은 등록으로 다시 승인하면 바로 붙는다', async (t) => {
+  const f = setup(t), go = clock(t, f);
+  const id = await app(f);
+  await link(f, id, 'dots');
+  // 소유자가 끊은 뒤
+  go(2 * DAY);
+  await own(f, 'connectoff', { role: 'dots' });
+  await link(f, id, 'dots');
+  // 다른 앱이 같은 역할을 가져가고, 그 사이 또 다른 앱이 등록·승인해 정리가 돌아도
+  await link(f, await app(f, 'Other', 'https://claude.ai/api/mcp/auth_callback'), 'dots', 'https://claude.ai/api/mcp/auth_callback');
+  go(2 * DAY);
+  await link(f, await app(f, 'Third', 'https://grok.com/cb'), 'grok', 'https://grok.com/cb');
+  await link(f, id, 'dots');
+  // 연결의 끝(90일)이 지나 다시 승인할 때
+  go(91 * DAY);
+  await link(f, id, 'dots');
+  // 이 규칙이 생기기 전에 연결한 앱도 한 번 갱신하면 같다.
+  const pair = await link(f, id, 'dots');
+  f.sql.prepare('UPDATE ieum_connect_client SET created=1 WHERE client_id=?').run(id);
+  assert.equal((await renew(f, id, pair.refresh_token)).status, 200);
+  await own(f, 'connectoff', { role: 'dots' });
+  await app(f, 'Again');
+  await link(f, id, 'dots');
+  // 연결한 적 없이 하루가 지난 등록은, 승인 화면을 열면 살아남고 그냥 두면 정리된다.
+  const late = await app(f, 'Late'), never = await app(f, 'Never');
+  go(2 * DAY);
+  await link(f, late, 'muse');
+  assert.equal(f.sql.prepare('SELECT count(*) n FROM ieum_connect_client WHERE client_id=?').get(never).n, 0);
+});
+
+test('앱 연결 · 같은 갱신 토큰을 60초 안에 다시 보내면 같은 새 토큰을 주고, 지나서 쓰면 연결을 끊는다', async (t) => {
+  const f = setup(t), go = clock(t, f), id = await app(f);
+  const first = await link(f, id, 'grok');
+  go(3601);
+  // 도구 두 개가 나란히 갱신한 때
+  const [a, b] = await Promise.all([renew(f, id, first.refresh_token), renew(f, id, first.refresh_token)]);
+  assert.deepEqual([a.status, b.status], [200, 200]);
+  assert.deepEqual(a.body, b.body);
+  assert.match(a.body.access_token, /^iga_[a-f0-9]{80}$/);
+  assert.match(a.body.refresh_token, /^igr_[a-f0-9]{80}\.[a-f0-9]{80}$/);
+  // 답을 놓치고 조금 뒤 다시 보낸 때: 남은 시간만큼만 알려 준다.
+  go(59);
+  const again = await renew(f, id, first.refresh_token);
+  assert.deepEqual(again.body, { ...a.body, expires_in: 3541 });
+  assert.equal((await f.rpc('/mcp', again.body.access_token, 'tools/list')).status, 200);
+  // 이어서 갱신해도 되고, 두 번 전의 토큰은 새 토큰을 받지 못한다.
+  const next = await renew(f, id, again.body.refresh_token);
+  assert.equal(next.status, 200);
+  assert.notEqual(next.body.refresh_token, again.body.refresh_token);
+  go(61);
+  const late = await renew(f, id, again.body.refresh_token);
+  assert.deepEqual([late.status, late.body.error, late.body.access_token], [400, 'invalid_grant', undefined]);
+  assert.equal((await f.rpc('/mcp', next.body.access_token, 'tools/list')).status, 401);
+  assert.equal((await renew(f, id, next.body.refresh_token)).status, 400);
+});
+
+test('앱 연결 · 60초 안이라도 다른 앱이나 끊은 연결에는 새 토큰을 주지 않고, 새 토큰은 서버만 아는 값 없이는 만들 수 없다', async (t) => {
+  const f = setup(t), go = clock(t, f), id = await app(f), other = await app(f, 'Other');
+  const first = await link(f, id, 'grok');
+  await link(f, other, 'gemini');
+  go(3601);
+  // 같은 옛 토큰이라도 다른 설치본에서는 다른 토큰이 나온다(ieum_security_salt가 다르다).
+  const g = setup(t);
+  for (const table of ['ieum_connect_client', 'ieum_connect_grant'])
+    for (const row of f.sql.prepare('SELECT * FROM ' + table).all())
+      g.sql.prepare(`INSERT INTO ${table}(${Object.keys(row)}) VALUES(${Object.keys(row).map(() => '?')})`).run(...Object.values(row));
+  const elsewhere = await renew(g, id, first.refresh_token);
+  assert.equal(elsewhere.status, 200);
+  const next = (await renew(f, id, first.refresh_token)).body;
+  assert.notEqual(next.access_token, elsewhere.body.access_token);
+  assert.notEqual(next.refresh_token, elsewhere.body.refresh_token);
+  // DB에는 해시만 남고, 옛 토큰이나 DB의 해시로 셈해서 나오는 값도 아니다.
+  const row = f.sql.prepare("SELECT * FROM ieum_connect_grant WHERE role='grok'").get();
+  for (const secret of [next.access_token, next.refresh_token, first.refresh_token]) assert.ok(!JSON.stringify(row).includes(secret));
+  const guesses = [first.refresh_token, row.request_hash, row.request_hash + first.refresh_token].flatMap((s) =>
+    ['sha256', 'sha512'].map((h) => createHash(h).update(s).digest('hex')));
+  for (const g of guesses) assert.ok(!next.access_token.includes(g.slice(0, 40)) && !next.refresh_token.includes(g.slice(0, 40)));
+  const stolen = await renew(f, other, first.refresh_token);
+  assert.deepEqual([stolen.status, stolen.body.access_token], [400, undefined]);
+  // 소유자가 끊은 직후의 재시도도 살아나지 않는다.
+  const again = await link(f, id, 'grok');
+  assert.equal((await renew(f, id, again.refresh_token)).status, 200);
+  await own(f, 'connectoff', { role: 'grok' });
+  assert.equal((await renew(f, id, again.refresh_token)).status, 400);
+});
+
+test('앱 연결 · state를 보내지 않는 앱도 PKCE가 맞으면 승인되고, 돌려줄 때 state를 붙이지 않는다', async (t) => {
+  const f = setup(t), id = await app(f), verifier = 'v'.repeat(43);
+  const query = { response_type: 'code', client_id: id, redirect_uri: chatgpt, code_challenge_method: 'S256',
+    code_challenge: b64(createHash('sha256').update(verifier).digest()) };
+  const open = (over = {}) => f.send('/connect/authorize?' + new URLSearchParams({ ...query, ...over }), { owner: true });
+  const { code_challenge, ...plain } = query;
+  assert.equal((await f.send('/connect/authorize?' + new URLSearchParams(plain), { owner: true })).status, 400, 'PKCE는 꼭 있어야 한다');
+  assert.equal((await open({ state: 'x'.repeat(2049) })).status, 400);
+  const request = async () => (await (await open()).text()).match(/name="request" value="([a-f0-9]{80})"/)[1];
+  const no = new URL((await consent(f, { request: await request(), decision: 'deny' })).headers.get('location'));
+  assert.deepEqual([no.searchParams.get('error'), no.searchParams.has('state')], ['access_denied', false]);
+  const back = new URL((await consent(f, { request: await request(), decision: 'approve', role: 'grok' })).headers.get('location'));
+  assert.equal(back.searchParams.has('state'), false);
+  const form = { grant_type: 'authorization_code', client_id: id, code: back.searchParams.get('code'), redirect_uri: chatgpt };
+  assert.equal((await f.send('/connect/token', { form: { ...form, code_verifier: 'w'.repeat(43) } })).status, 400);
+  assert.equal((await f.send('/connect/token', { form: { ...form, code_verifier: verifier } })).status, 200);
+});
+
+test('끝난 연결 · 30일 쉬었거나 90일이 지난 앱 연결은 재승인으로 보이고, 새 일은 살아 있는 비서에게 간다', async (t) => {
+  const f = setup(t), go = clock(t, f), id = await app(f);
+  const agent = async (role) => (await own(f, 'connections')).agents.find((a) => a.role === role);
+  const doc = async () => (await own(f, 'jobs', { request_id: randomBytes(8).toString('hex'), title: '자료 만들기', source: '시험 원문',
+    roles: ['muse', 'duet'], deliverables: [{ kind: 'doc' }] })).deliverables.find((d) => d.kind === 'doc').role;
+  const probe = (role) => own(f, 'automation', { action: 'route_probe', role, route: 'access' });
+  const duet = await link(f, id, 'duet');
+  go(2 * 3600);
+  assert.deepEqual([!!(await agent('duet')).app.access_expired, !!(await agent('duet')).app.refresh_available], [true, true]);
+  assert.equal((await probe('duet')).ready, true, '한 시간이 지난 것은 앱이 갱신한다');
+  assert.equal(await doc(), 'duet');
+  go(31 * DAY);
+  assert.equal((await renew(f, id, duet.refresh_token)).status, 400);
+  assert.deepEqual([!!(await agent('duet')).app.access_expired, !!(await agent('duet')).app.refresh_available], [true, false]);
+  assert.equal((await probe('duet')).ready, false);
+  await link(f, id, 'muse');
+  assert.equal(await doc(), 'muse');
+  // 갱신을 계속해도 승인한 지 90일이 지나면 끝난다.
+  let muse = await link(f, id, 'muse');
+  for (let i = 0; i < 4; i++) {
+    go(20 * DAY);
+    muse = (await renew(f, id, muse.refresh_token)).body;
+  }
+  assert.equal(!!(await agent('muse')).app.refresh_available, true);
+  go(11 * DAY);
+  assert.equal((await renew(f, id, muse.refresh_token)).status, 400);
+  assert.equal(!!(await agent('muse')).app.refresh_available, false);
+});
+
+test('연결 시험 · 피클·듀엣·뮤즈도 앱 연결(/mcp)이나 연결 키로 부른 것을 접속으로 본다', async (t) => {
+  const f = setup(t), go = clock(t, f), id = await app(f);
+  const probe = (role) => own(f, 'automation', { action: 'route_probe', role, route: 'access' });
+  const status = { name: 'ieum_status', arguments: {} };
+  for (const role of ['pickle', 'duet', 'muse', 'gemini']) {
+    assert.deepEqual([(await probe(role)).ready, (await probe(role)).at], [false, null], role);
+    const { access_token } = await link(f, id, role);
+    assert.deepEqual([(await probe(role)).ready, (await probe(role)).at], [true, null], role + ' 승인만 한 때');
+    go(5);
+    await f.rpc('/mcp', access_token, 'tools/call', status);
+    const now = Math.floor(Date.now() / 1000);
+    assert.deepEqual(await probe(role), { now, ready: true, at: now, renew: false }, role);
+    go(3601);
+    assert.deepEqual([(await probe(role)).ready, (await probe(role)).renew], [true, true], role + ' 갱신 전');
+    await own(f, 'connectoff', { role });
+    assert.equal((await probe(role)).ready, false, role + ' 끊은 뒤');
+    const { key } = await own(f, 'key', { role });
+    go(5);
+    await f.rpc('/bridge', key, 'tools/call', status);
+    assert.deepEqual([(await probe(role)).ready, (await probe(role)).at], [true, Math.floor(Date.now() / 1000)], role + ' 연결 키');
+    go(61 * DAY);
+    assert.equal((await probe(role)).ready, false, role + ' 60일 쉰 키');
+  }
+});
+
+test('듀엣 자동 실행 · 앱 연결(/mcp)로 붙인 듀엣도 루틴을 등록하고, 연결이 끝나면 등록을 세지 않는다', async (t) => {
+  const f = setup(t), go = clock(t, f), id = await app(f);
+  f.env.IEUM_EVENTS_KEY = 'ab'.repeat(32);
+  const wake = (status = 200) => own(f, 'autonomy', { action: 'claude', op: 'connect', confirm: true,
+    url: 'https://api.anthropic.com/v1/claude_code/routines/trig_abcdefgh12345678/fire',
+    token: ['sk', 'ant', 'oat01', 'fixture0fixture0fixture0'].join('-') }, status);
+  const valid = async () => (await own(f, 'connectioncheck')).duet.trigger.valid;
+  assert.match((await wake(409)).error, /듀엣/);
+  await link(f, id, 'gemini');
+  await wake(409); // 다른 비서의 앱 연결로는 등록하지 못한다.
+  let pair = await link(f, id, 'duet');
+  assert.equal((await wake()).connected, true);
+  go(3601);
+  pair = (await renew(f, id, pair.refresh_token)).body;
+  assert.equal(await valid(), true, '토큰을 갱신해도 등록은 그대로');
+  await own(f, 'connectoff', { role: 'duet' });
+  assert.equal(await valid(), false);
+  await wake(409);
+  // 30일 동안 쉬어 끝난 연결도 세지 않는다.
+  await link(f, id, 'duet');
+  await wake();
+  go(31 * DAY);
+  assert.equal(await valid(), false);
+  await wake(409);
+});
+
+test('401 · 연결 키로 온 /bridge·/mcp에는 앱 승인 안내 대신 왜 안 되는지와 할 일을 말한다', async (t) => {
+  const f = setup(t);
+  const { key: old } = await own(f, 'key', { role: 'pickle' });
+  const { key } = await own(f, 'key', { role: 'pickle' });
+  const realm = 'Bearer realm="ieum"';
+  for (const path of ['/bridge', '/mcp'])
+    for (const headers of [bearer(old), { 'X-Ieum-Key': old }]) {
+      const { www, body } = await ask401(f, path, headers);
+      assert.equal(www, realm + (headers.Authorization ? ', error="invalid_token"' : ''));
+      assert.equal(body.code, 'key_replaced');
+      assert.match(body.error, /협업실에서 새 키를 만들 때/);
+      assert.match(body.next, /앱에 저장된 피클 키/);
+      // /mcp에 넣은 사람은 키만 바꾸면 또 막힌다. 주소도 함께 고치라고 한다.
+      assert.equal(/\/mcp에서 \/bridge로/.test(body.next), path === '/mcp');
+      assert.equal(JSON.stringify(body).includes(old), false);
+    }
+  assert.equal((await f.rpc('/bridge', key, 'tools/list')).status, 200);
+  // 살아 있는 키를 주소만 잘못 넣은 때
+  const wrong = (await ask401(f, '/mcp', bearer(key))).body;
+  assert.equal(wrong.code, 'key_address');
+  assert.match(wrong.next, /키는 그대로.*\/mcp에서 \/bridge로/);
+  const read = (await ask401(f, '/mcp', bearer('irp_' + '0'.repeat(40)))).body;
+  assert.equal(read.code, 'key_kind');
+  assert.match(read.error, /연결 키\(ieum_…\)가 필요/);
+  assert.match(read.next, /\/mcp에서 \/bridge로/);
+  assert.equal((await ask401(f, '/bridge', bearer('irp_' + '0'.repeat(40)))).body.code, 'key_kind');
+  assert.equal((await ask401(f, '/bridge', { ...bearer(key), 'X-Ieum-Key': key })).body.code, 'key_twice');
+  // 키 없이 온 요청에는 지금처럼 앱 승인 안내를 준다.
+  assert.match((await ask401(f, '/bridge', {})).www, /oauth-protected-resource\/bridge", scope="ieum\.duet"$/);
+  assert.match((await ask401(f, '/mcp', {})).www, /oauth-protected-resource\/mcp", scope="ieum\.role"$/);
 });

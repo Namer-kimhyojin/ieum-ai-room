@@ -203,3 +203,35 @@ test('REST · 뮤즈 토큰의 리소스, 조회 표시, 범위, 만료와 OAuth
   assert.equal(revoke.status, 200);
   await deny(get(f, muse, marked(token, 'poll')));
 });
+
+test('REST · 꺼 둔 뮤즈가 앱 로그인으로 조회해도 키로 조회할 때와 같이 꺼졌다고 알린다', async (t) => {
+  const f = setup(t);
+  await f.api('/api/jobs', { ...job(), roles: ['muse', 'dots'] });
+  const token = grant(f), key = await issue(f, 'muse');
+  await f.api('/api/roleswitch', { action: 'set', role: 'muse', enabled: false });
+  for (const action of ['check', 'poll']) {
+    const off = await get(f, muse, marked(token, action)), same = await get(f, '/api/v1/muse/' + action, auth(key.token));
+    assert.deepEqual([off.status, await off.json()], [same.status, await same.json()]);
+    assert.equal(off.status, 403);
+  }
+  assert.equal((await status(f, 'muse')).native.last_poll, null, '꺼진 동안은 조회로 세지 않는다');
+  await f.api('/api/roleswitch', { action: 'set', role: 'muse', enabled: true });
+  await ok(await get(f, muse, marked(token, 'poll')), 'muse', true);
+});
+
+test('REST · 피클 조회 주소를 직접 열면 막은 채로 어느 링크를 누를지 알려 준다', async (t) => {
+  const f = setup(t);
+  const cookie = await f.browser('pickle');
+  for (const [step, link] of [['check', '연결 시험'], ['poll', '예약 조회']]) {
+    for (const site of ['none', 'cross-site']) {
+      const r = await get(f, pickle + step, { ...cookie, 'Sec-Fetch-Site': site });
+      assert.equal(r.status, 403);
+      const { error } = await r.json();
+      assert.match(error, /주소를 직접 열 수 없습니다/);
+      assert.ok(error.includes('/agent#automation') && error.includes('‘' + link + '’'), error);
+      // 안내에 적은 이름은 화면의 링크 이름과 같다
+      assert.ok(readFileSync('ui/automation.js', 'utf8').includes(`href="${pickle}${step}">${link}</a>`));
+    }
+    assert.equal((await get(f, pickle + step, { ...cookie, 'Sec-Fetch-Site': 'same-origin' })).status, 200);
+  }
+});

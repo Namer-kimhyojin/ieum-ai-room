@@ -42,6 +42,7 @@ function fixture(t) {
         }),
       };
     },
+    batch: async (list) => list.map((st) => ({ results: st.all().results })),
   };
   const objects = new Map();
   const BUCKET = {

@@ -10,7 +10,7 @@ const source = (file) => readFileSync('worker/' + file + '.js', 'utf8');
 const create = compileFunction(
   source('index').split('const cookie =')[0] +
     '\n' +
-    ['workflow', 'drive', 'pause', 'mcp-events'].map(source).join('\n') +
+    ['workflow', 'drive', 'pause', 'role-keys', 'mcp-events'].map(source).join('\n') +
     '\nreturn {mcpEventsRpc,deliverDotsEvents,dotsSubscriptionSummary,revokeDotsSubscriptions};',
   ['fetch', 'oauthIssuer', 'pendingDotsEvents', 'Date'],
 );

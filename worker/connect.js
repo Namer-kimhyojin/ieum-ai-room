@@ -535,8 +535,8 @@ async function connectAuthorize(db, req, url, env) {
     (p.has('response_mode') && p.get('response_mode') !== 'query') ||
     p.get('code_challenge_method') !== 'S256' ||
     !/^[\w-]{43}$/.test(p.get('code_challenge') || '') ||
-    !p.get('state') ||
-    p.get('state').length > 2048 ||
+    // state는 권장이지 필수가 아니다. 끼어들기는 위의 PKCE가 막는다.
+    p.get('state')?.length > 2048 ||
     ['request', 'request_uri', 'access_token', 'client_secret', 'code_verifier'].some((k) => p.has(k))
   )
     return connectProblem();
@@ -558,7 +558,6 @@ async function connectAuthorize(db, req, url, env) {
   const owner = viewer(req).owner;
   const nonce = random() + random(),
     t = stamp();
-  await connectClean(db, t);
   await run(
     db,
     `INSERT INTO ieum_connect_grant(request_hash,owner,client_id,redirect_uri,scope,state,challenge,pending_until)
@@ -572,6 +571,8 @@ async function connectAuthorize(db, req, url, env) {
     p.get('code_challenge'),
     t + 600,
   );
+  // 요청을 넣은 뒤에 정리한다. 먼저 하면 지금 연결하려는 앱의 등록까지 지워진다.
+  await connectClean(db, t);
   const target = new URL(p.get('redirect_uri'));
   const current = await all(
     db,
@@ -612,7 +613,7 @@ ${guide}${warning}
  <input type="hidden" name="request" value="${nonce}">
  <fieldset class="oauth-roles"><legend>역할 · 할 수 있는 일</legend>${options}</fieldset>
  <p class="oauth-note">어느 역할도 연결 관리·키 발급은 할 수 없습니다. 피클 외 역할은 다른 담당자 결과·최종 보고를 볼 수 없습니다.</p>
- <div class="oauth-after"><b>승인하면</b> ${oauthEscape(client.name || target.host)} 화면으로 돌아갑니다. 앱에서 이렇게 보내 연결을 확인하세요.<ul>${connectFirstLines.map((x) => `<li>“${x}”</li>`).join('')}</ul><small>협업실 ‘협업 운영’에서 ① 이음 연결이 ‘호출 확인’으로 바뀌면 끝입니다. 끊으려면 보안 → 연결 한눈에 보기.</small></div>
+ <div class="oauth-after"><b>승인하면</b> ${oauthEscape(client.name || target.host)} 화면으로 돌아갑니다. 앱에서 이렇게 보내 연결을 확인하세요.<ul>${connectFirstLines.map((x) => `<li>“${x}”</li>`).join('')}</ul><small>협업실 ‘협업 운영’에서 ① 이음 연결이 ‘호출 확인’으로 바뀌면 끝입니다. 끊으려면 협업 운영 → 보안 → 연결된 비서에서 ‘끊기’를 두 번 누르세요.</small></div>
  ${fresh ? '' : consentStepUpBlock()}
  <div class="actions"><button name="decision" value="deny" class="light" formnovalidate>거절</button><button name="decision" value="approve" class="primary">연결 승인</button></div></form>`,
     200,
@@ -682,7 +683,7 @@ async function connectConsent(db, req, p) {
     });
     target.searchParams.set('code', code);
   } else target.searchParams.set('error', 'access_denied');
-  target.searchParams.set('state', grant.state);
+  if (grant.state !== null) target.searchParams.set('state', grant.state);
   target.searchParams.set('iss', connectIssuer);
   return new Response(null, { status: 303, headers: { ...head, Location: target.href } });
 }
@@ -709,9 +710,9 @@ async function connectAuthClient(db, req, p) {
   if (!secret || !/^[a-f0-9]{80}$/.test(secret) || (await hash(secret)) !== client.secret_hash) return null;
   return client;
 }
-async function connectTokens(family = random() + random()) {
-  const access = 'iga_' + random() + random(),
-    refresh = 'igr_' + family + '.' + random() + random();
+async function connectTokens(family = random() + random(), [accessPart, refreshPart] = [random() + random(), random() + random()]) {
+  const access = 'iga_' + accessPart,
+    refresh = 'igr_' + family + '.' + refreshPart;
   return { access, refresh, values: await Promise.all([hash(access), hash(family), hash(refresh)]) };
 }
 async function connectExchange(db, client, p) {
@@ -761,11 +762,11 @@ async function connectExchange(db, client, p) {
     const family = token?.match(/^igr_([a-f0-9]{80})\.[a-f0-9]{80}$/)?.[1];
     if (!family) return oauthReconnect();
     const old = await hash(token);
-    pair = await connectTokens(family);
+    pair = await connectTokens(family, await renewedSecrets(db, token));
     grant = await first(
       db,
       `UPDATE ieum_connect_grant SET access_hash=?,family_hash=?,refresh_hash=?,access_until=?,refreshed=?
-       WHERE refresh_hash=? AND family_hash=? AND client_id=? AND issued IS NOT NULL AND ${refreshAlive} RETURNING scope`,
+       WHERE refresh_hash=? AND family_hash=? AND client_id=? AND issued IS NOT NULL AND ${refreshAlive} RETURNING scope,access_until`,
       ...pair.values,
       t + connectAccessLifetime,
       t,
@@ -773,6 +774,14 @@ async function connectExchange(db, client, p) {
       pair.values[1],
       client.client_id,
       ...refreshAliveArgs(t),
+    ) || await first(
+      db,
+      `SELECT scope,access_until FROM ieum_connect_grant
+       WHERE refresh_hash=? AND family_hash=? AND client_id=? AND issued IS NOT NULL AND refreshed>=?`,
+      pair.values[2],
+      pair.values[1],
+      client.client_id,
+      t - refreshRetry,
     );
     if (!grant) {
       // A replayed refresh token ends its whole family.
@@ -780,11 +789,15 @@ async function connectExchange(db, client, p) {
       return oauthReconnect();
     }
   }
+  // 앱은 끊긴 뒤에도 같은 등록으로 다시 승인을 받는다. 정리(connectClean)가 쓰는 앱의 등록을 지우지 않게 하루에 한 번 뒤로 미룬다.
+  if (client.client_id.startsWith('icc_'))
+    await run(db, 'UPDATE ieum_connect_client SET created=? WHERE client_id=? AND created<?',
+      t + refreshMaxAge, client.client_id, t + refreshMaxAge - 86400);
   return json(
     {
       access_token: pair.access,
       token_type: 'Bearer',
-      expires_in: connectAccessLifetime,
+      expires_in: grant.access_until ? grant.access_until - t : connectAccessLifetime,
       refresh_token: pair.refresh,
       scope: grant.scope,
     },
@@ -867,14 +880,14 @@ async function connectSummary(db, owner) {
     db,
     `SELECT g.role, coalesce(c.name, CASE WHEN g.client_id=? THEN 'Claude' END) AS app, g.issued AS authorized_at,
      g.seen AS last_tool_call, g.refreshed AS last_refresh, ${accessUntilSql(connectAccessLifetime)}<=? AS access_expired,
-     g.refresh_hash IS NOT NULL AS refresh_available, g.redirect_uri, g.client_id,
+     ${grantRenewable} AS refresh_available, g.redirect_uri, g.client_id,
      (SELECT s.country FROM ieum_security_log s WHERE s.owner=g.owner AND s.event='oauth_consent'
        AND json_extract(s.detail,'$.via')='connect' AND json_extract(s.detail,'$.role')=g.role AND s.at<=g.issued
        ORDER BY s.at DESC, s.id DESC LIMIT 1) AS approved_country
      FROM ieum_connect_grant g LEFT JOIN ieum_connect_client c ON c.client_id=g.client_id
      WHERE g.owner=? AND g.issued IS NOT NULL ORDER BY g.role`,
     claudeDocument.client_id,
-    stamp(),
+    ...grantAliveArgs(),
     owner,
   );
   return rows.map(({ redirect_uri, client_id, ...row }) => {

@@ -31,12 +31,12 @@ test('쉬운 안내 · 바로 보이는 글은 짧고, 전문 용어가 없다',
 
 test('쉬운 안내 · 예전 주소는 자세한 안내의 같은 자리로, 새 주소는 그대로', () => {
   const g = pages();
-  for (const k of ['duet', 'muse', 'dots', 'connect', 'schedule', 'security', 'install', 'automation', 'guide-flow-pickle'])
+  for (const k of ['duet', 'muse', 'dots', 'connect', 'schedule', 'security', 'install', 'automation', 'content', 'guide-flow-pickle'])
     assert.equal(g.movedTo('#' + k), '/guide/detail#' + k);
   for (const k of ['', '#start', '#safe', '#personal', '#faq', '#javascript:alert(1)']) assert.equal(g.movedTo(k), null);
   // 쉬운 안내가 가리키는 자세한 안내의 자리가 실제로 있다.
-  const app = read('ui/app.js');
-  for (const m of (g.easy() + g.privacy()).matchAll(/\/guide\/detail#([a-z]+)/g)) assert.ok(app.includes(`id="${m[1]}"`), m[1]);
+  const spots = runInNewContext('const labels=["pickle","duet","muse","dots","gemini","grok"];' + read('ui/help.js') + ';({ spot: helpSpot })', {});
+  for (const m of (g.easy() + g.privacy()).matchAll(/\/guide\/detail#([a-z]+)/g)) assert.ok(spots.spot('#' + m[1]).known, m[1]);
 });
 
 test('공개 페이지 · 로그인 없이 열리고 외부 자료와 줄 안 스타일이 없다', async () => {
@@ -71,4 +71,18 @@ test('개인정보 안내 · 설치한 곳에 맞는 이름을 쓴다', () => {
   const sites = pages(true);
   assert.match(sites.privacy(), /ChatGPT Sites/);
   assert.doesNotMatch(sites.privacy() + sites.easy(), /Cloudflare|지문으로 로그인/);
+});
+
+test('쉬운 안내 · 화면에 있는 이름 그대로 부르고, 끊는 길이 실제 화면과 같다', () => {
+  const g = pages(), easy = text(g.easy()), mine = text(g.privacy());
+  assert.ok(easy.includes('Meta AI') && !easy.includes('Meta Muse'));
+  assert.doesNotMatch(easy + mine, /주인|소유자|‘모두 끊기’/);
+  assert.ok(easy.includes('‘모든 비서 연결 끊기’') && easy.includes('패스키도 삭제'));
+  assert.match(mine, /AI 하나만 끊기 ‘협업 운영 → 보안’에서 그 비서의 ‘끊기’를 두 번/);
+  assert.match(mine, /AI 연결을 모두 끊기 ‘협업 운영 → 보안’에서 ‘모든 비서 연결 끊기’/);
+  // 앱·서버·PC를 고르는 곳으로 바로 간다.
+  assert.ok(g.easy().includes('href="/room#operations-ways"') && easy.includes('‘자세한 설정·기록’'));
+  for (const t of ['앱 · AI 앱이 스스로', '서버 · 이음이 대신', 'PC · 내 컴퓨터가']) assert.ok(easy.includes(t), t);
+  // ChatGPT에 만든 협업실에는 패스키와 로그인 기록이 없다.
+  assert.doesNotMatch(text(pages(true).easy()).slice(text(pages(true).easy()).indexOf('이 세 가지만')), /패스키도 삭제/);
 });

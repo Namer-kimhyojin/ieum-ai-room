@@ -2,7 +2,7 @@
 // 상태: requested(요청됨) → accepted(접수됨, eta) → submitted(제출됨: file_id 또는 fallback_text)
 //       → confirmed(확인됨) | revision(수정 요청, note=사유) → accepted …
 // 권한: 담당 역할만 접수·제출, 소유자만 확인·수정 요청·대신 올리기. 파일은 자료실(ieum_file)에 남습니다.
-// 직접 업로드 주소(POST /api/v1/files/upload)는 역할 MCP 키(Bearer) 또는 같은 출처의 소유자 로그인만 받습니다.
+// 직접 업로드 주소(POST /api/v1/files/upload)는 연결 키(Bearer) 또는 같은 출처의 소유자 로그인만 받습니다.
 const deliverableOpen = ['requested', 'accepted', 'revision'];
 const deliverableLabels = { requested: '요청됨', accepted: '접수됨', submitted: '제출됨', confirmed: '확인됨', revision: '수정 요청' };
 const deliverableEtaMinutes = 30 * 1440;
@@ -25,7 +25,7 @@ function deliverableSpec(list) {
 // 이음이 붙인 결과보고 문서(report)는 설정·연결 상태에 따라 달라지므로 비교하지 않고, 사용자가 직접 고른 담당(want)과 형식만 비교합니다.
 const deliverableKey = (list) => JSON.stringify((list || []).filter((d) => !d.report || d.want).map((d) => [d.kind, d.format, d.want || d.options]));
 
-// 연결된 역할: 브라우저·MCP 키·앱 연결·OAuth·REST 조회 키·ChatGPT 계정(닷츠) 중 하나라도 살아 있으면 연결로 봅니다.
+// 연결된 역할: 브라우저·연결 키·앱 연결·OAuth·REST 조회 키·ChatGPT 계정(닷츠) 중 하나라도 살아 있으면 연결로 봅니다.
 // 앱 연결·OAuth는 토큰이 유효하거나 갱신할 수 있을 때만(projectConnections와 같은 기준) 연결로 봅니다.
 // 닷츠 계정 활동은 최근 60일(linkIdle)의 실제 조회·제출만 셉니다. 소유자의 설정 점검(last_setup)과
 // '모두 끊기'(보안 기록 lockdown) 이전 활동은 빼므로, 끊은 뒤에는 다시 써야 연결로 봅니다.
@@ -33,13 +33,13 @@ async function deliverableReach(db, owner) {
   const t = stamp();
   // D1은 UNION으로 묶을 수 있는 SELECT 수가 작다(too many terms in compound SELECT). 조회를 나눠 보낸다.
   const parts = await Promise.all([
-    all(db, `SELECT role FROM ieum_link WHERE owner=? AND ((${activeSession}) OR (mcp_hash IS NOT NULL AND
-       max(coalesce(mcp_seen,0),coalesce(mcp_issued,0),coalesce(mcp_grace,0))>?))`, owner, policyChange, t - linkIdle),
+    all(db, `SELECT role FROM ieum_link WHERE owner=? AND (${activeSession})`, owner, policyChange),
+    all(db, `SELECT role FROM ${mcpKeys} WHERE owner=? AND used>?`, owner, t - linkIdle),
     all(db, `SELECT role FROM ieum_connect_grant WHERE owner=? AND issued IS NOT NULL AND role IS NOT NULL
-       AND (access_until>? OR refresh_hash IS NOT NULL)`, owner, t),
-    all(db, `SELECT 'duet' AS role FROM ieum_duet_oauth WHERE owner=? AND issued IS NOT NULL AND (access_until>? OR refresh_hash IS NOT NULL)`, owner, t),
-    all(db, `SELECT 'muse' AS role FROM ieum_muse_work WHERE owner=? AND issued IS NOT NULL AND (access_until>? OR refresh_hash IS NOT NULL)`, owner, t),
-    all(db, `SELECT role FROM ieum_rest_poll WHERE owner=? AND max(issued_at,coalesce(last_poll,0),coalesce(last_test,0),coalesce(grace,0))>?`, owner, t - linkIdle),
+       AND ${grantAlive}`, owner, ...grantAliveArgs(t)),
+    all(db, `SELECT 'duet' AS role FROM ieum_duet_oauth WHERE owner=? AND issued IS NOT NULL AND ${grantAlive}`, owner, ...grantAliveArgs(t)),
+    all(db, `SELECT 'muse' AS role FROM ieum_muse_work WHERE owner=? AND issued IS NOT NULL AND ${grantAlive}`, owner, ...grantAliveArgs(t)),
+    all(db, `SELECT role FROM ${restKeys} WHERE owner=? AND used>?`, owner, t - linkIdle),
     all(db, `SELECT 'dots' AS role FROM ieum_dots_activity a WHERE a.owner=?
        AND max(coalesce(a.last_read,0),coalesce(a.last_submit,0))>?
        AND NOT EXISTS(SELECT 1 FROM ieum_security_log s WHERE s.owner=a.owner AND s.event='lockdown'
@@ -105,18 +105,18 @@ async function reportMaker(db, owner, maker, candidates) {
 }
 const reportSpec = (pick, fixed, format = 'docx') => ({ kind: 'doc', format, options: { detail: reportAsk }, role: pick.role,
   fixed, fallback: pick.fallback, reason: pick.reason, report: true });
-// ── 정리 맡기기 ── 업무마다 고르는 최종 정리. 예) {"role":"duet","format":"html"} · role: agent(자동 추천)·pickle·비서
+// ── 정리 맡기기 ── 업무마다 고르는 결과 문서. 예) {"role":"duet","format":"html"} · role: agent(자동 추천)·pickle·비서
 // 직접 고른 비서가 꺼졌거나 연결되지 않았으면 다른 비서로 바꾸지 않고 거절해 알린다.
 async function reportChoice(db, owner, value) {
   if (value === undefined || value === null) return null;
-  ensure(typeof value === 'object' && !Array.isArray(value), 400, '최종 정리(report)를 확인하세요. 예: {"role":"duet","format":"html"}');
+  ensure(typeof value === 'object' && !Array.isArray(value), 400, '결과 문서(report)를 확인하세요. 예: {"role":"duet","format":"html"}');
   const { role = 'agent', format = 'docx', ...rest } = value;
   ensure(!Object.keys(rest).length && ['agent', ...roles].includes(role) && Object.hasOwn(reportFormats, format), 400,
-    '최종 정리(report)는 담당(agent·' + roles.join('·') + ')과 형식(' + Object.keys(reportFormats).join('·') + ')으로 정하세요.');
+    '결과 문서(report)는 담당(agent·' + roles.join('·') + ')과 형식(' + Object.keys(reportFormats).join('·') + ')으로 정하세요.');
   if (workers.includes(role)) {
     await ensureRolesOn(db, owner, [role]);
     ensure((await deliverableReach(db, owner)).includes(role), 409,
-      roleNames[role] + '의 연결을 확인할 수 없어 최종 정리를 맡길 수 없습니다. 협업 운영에서 연결하거나 다른 담당을 고르세요.');
+      roleNames[role] + '의 연결을 확인할 수 없어 결과 문서를 맡길 수 없습니다. 협업 운영에서 연결하거나 다른 담당을 고르세요.');
   }
   return { role, format };
 }
@@ -179,8 +179,8 @@ async function reportHandBack(db, owner, role) {
 // ask: 업무별로 고른 정리 담당과 형식(reportChoice). 고른 비서는 배정하지 않았어도 맡고, 자동 추천할 비서가 없으면 피클이 정리한다.
 async function reportAdd(db, owner, made, jobRoles, forced, ask = null) {
   if (ask) {
-    ensure(!made.some((d) => d.kind === 'doc'), 400, '최종 정리와 보고서 결과물은 하나만 고르세요.');
-    ensure(made.length < capabilityMax, 400, '최종 정리를 맡기려면 결과물은 ' + (capabilityMax - 1) + '개까지 고르세요.');
+    ensure(!made.some((d) => d.kind === 'doc'), 400, '결과 문서와 보고서 결과물은 하나만 고르세요.');
+    ensure(made.length < capabilityMax, 400, '결과 문서를 맡기려면 결과물은 ' + (capabilityMax - 1) + '개까지 고르세요.');
     // 배정 요청을 맡긴 뒤 그 비서를 껐으면 피클이 정리한다.
     const gone = (await roleOffList(db, owner)).includes(ask.role);
     const pick = (ask.role === 'agent' && (await reportMaker(db, owner, 'agent', jobRoles))) ||
@@ -324,8 +324,8 @@ function deliverableBrief(items, role, jobId) {
   const textOnly = example.format === 'html';
   const guide = {
     accept: '접수: ieum_files {"op":"accept","id":' + jobId + ',"deliverable_id":' + did + ',"eta_minutes":60}',
-    // 직접 업로드 주소는 역할 MCP 키(ieum_…)만 받습니다. 앱·OAuth 연결 토큰은 401이므로 upload_mcp를 쓰게 안내합니다.
-    ...(textOnly ? {} : { upload: '역할 MCP 키(ieum_…)가 있을 때 파일 올리기(올리면 바로 제출): curl -H "Authorization: Bearer <역할 MCP 키>" --data-binary @' + file +
+    // 직접 업로드 주소는 연결 키(ieum_…)만 받습니다. 앱·OAuth 연결 토큰은 401이므로 upload_mcp를 쓰게 안내합니다.
+    ...(textOnly ? {} : { upload: '연결 키(ieum_…)가 있을 때 파일 올리기(올리면 바로 제출): curl -H "Authorization: Bearer <연결 키>" --data-binary @' + file +
       ' "' + oauthIssuer + CAPABILITIES.upload.direct_path + '?deliverable=' + did + '&name=' + file + '"',
     upload_mcp: '앱·OAuth로 연결했거나 키가 없으면: ieum_files begin(id, name, size, kind="result", deliverable_id) → chunk → finish → submit',
     submit: '파일 제출: ieum_files {"op":"submit","id":' + jobId + ',"deliverable_id":' + did + ',"file_id":<파일 번호>}' }),
@@ -439,7 +439,7 @@ function deliverableSignature(format, bytes) {
   }
 }
 function deliverableName(value, format) {
-  const name = valid(value ?? '', 160).normalize('NFC');
+  const name = valid(value ?? '', 160, '파일 이름(name)').normalize('NFC');
   ensure(!/[\\/\u0000-\u001f\u007f‪-‮⁦-⁩:*?"<>|]/.test(name) && !/^[. ]+$/.test(name) && name.lastIndexOf('.') > 0,
     400, '파일 이름(name)을 확인하세요. 예: podcast.mp3');
   ensure(deliverableExt(name) === format, 400, '이 결과물은 ' + format + ' 파일만 받습니다. 예: result.' + format);
@@ -487,7 +487,7 @@ function deliverableWrite(user, d) {
   ensure(user.browser_write !== 0 && !user.trial, 403, '읽기 전용 연결입니다. 결과물 접수·제출은 MCP·REST 연결이나 새로 연결한 브라우저에서 하세요.');
   ensure(user.role === d.role, 403, '이 결과물의 담당만 접수·제출할 수 있습니다.');
   if (user.role === 'muse')
-    ensure(canSubmitMuseDraft(user), 403, '기존 뮤즈 브라우저는 읽기 전용입니다. 소유자가 연결 관리에서 새로 연결해야 합니다.');
+    ensure(canSubmitMuseDraft(user), 403, '기존 뮤즈 브라우저는 읽기 전용입니다. 소유자가 ‘협업 운영 → 비서 연결’에서 새로 연결해야 합니다.');
 }
 const deliverableInputs = {
   list: ['id', 'status'],
@@ -531,7 +531,7 @@ async function deliverableAction(env, user, data) {
       ensure(deliverableFromRow(job, d).report && !hasFile && !hasText && data.reason === undefined, 400,
         '본문(text)은 결과보고 문서에만, 다른 항목 없이 보내세요.');
       ensure(deliverableOpen.includes(d.status), 409, '이미 제출한 결과물입니다. 수정 요청을 기다리세요.');
-      const text = valid(data.text, 60000);
+      const text = valid(data.text, 60000, '본문(text)');
       ensure(!/^\s*(?:<!doctype|<html|<\?xml)/i.test(text), 400,
         '본문(text)은 HTML 코드가 아니라 글로 보내세요. 제목 #, 목록 -, 표 |, 굵게 **만 쓰면 이음이 문서로 만듭니다.');
       const made = await reportFile(env, user, job, d, text);
@@ -545,7 +545,7 @@ async function deliverableAction(env, user, data) {
     ensure(hasFile !== hasText, 400, '파일 번호(file_id)나 대체 결과(fallback_text) 중 하나만 보내세요.');
     // 담당 사유는 note에 그대로 남습니다. 소유자 표기('사용자가 대신 올림')를 흉내 내지 못하게 막습니다.
     const reasonOf = (value) => {
-      const reason = valid(value, 500);
+      const reason = valid(value, 500, '이유(reason)');
       ensure(!/대신\s*올림/.test(reason.normalize('NFKC')), 400, "이유(reason)에 '대신 올림'은 쓸 수 없습니다. 예: 이미지 생성 기능 없음");
       return reason;
     };
@@ -554,7 +554,7 @@ async function deliverableAction(env, user, data) {
       const row = await deliverableFile(env, user, d, data.file_id);
       return view(await deliverableMark(db, user.owner, d, { file_id: row.file_id, note, by: user.role }));
     }
-    const text = valid(data.fallback_text, deliverableTextMax);
+    const text = valid(data.fallback_text, deliverableTextMax, '대체 결과(fallback_text)');
     ensure(typeof data.reason === 'string' && data.reason.trim(), 400, '대체 결과에는 이유(reason)를 적어 주세요. 예: 이미지 생성 기능 없음');
     return view(await deliverableMark(db, user.owner, d, { text, note: reasonOf(data.reason), by: user.role }));
   }
@@ -566,7 +566,7 @@ async function deliverableAction(env, user, data) {
     return view(saved);
   }
   if (action === 'revise') {
-    const reason = valid(data.reason ?? '', 1000);
+    const reason = valid(data.reason ?? '', 1000, '수정할 내용(reason)');
     const saved = await first(db, `UPDATE ieum_deliverable SET status='revision',note=?,eta=?,revision=revision+1,updated_at=?
       WHERE owner=? AND id=? AND status IN ('submitted','confirmed') RETURNING *`, reason,
     deliverableFromRow(job, d).report ? t + reportWindow : null, t, user.owner, d.id);
@@ -635,7 +635,7 @@ async function deliverableBody(req, max) {
   return out;
 }
 // POST /api/v1/files/upload?deliverable=<번호>&name=<파일 이름>[&id=<업무 번호>]
-// 본문은 파일 그대로(바이너리). 인증은 Authorization: Bearer <역할 MCP 키> 또는 같은 출처의 소유자 로그인.
+// 본문은 파일 그대로(바이너리). 인증은 Authorization: Bearer <연결 키> 또는 같은 출처의 소유자 로그인.
 // 예) curl -H "Authorization: Bearer ieum_…" --data-binary @podcast.mp3 "<협업실>/api/v1/files/upload?deliverable=3&name=podcast.mp3"
 async function deliverableUpload(env, req, u) {
   const db = env.DB;
@@ -647,7 +647,7 @@ async function deliverableUpload(env, req, u) {
   let user;
   if (keyed) {
     user = await bridgeIdentity(db, req);
-    if (!user) return json({ error: '역할 MCP 키를 확인하세요. 예: Authorization: Bearer ieum_…' }, 401, { 'WWW-Authenticate': 'Bearer realm="ieum"' });
+    if (!user) return keyRefused(db, req, 'mcp');
   } else {
     ensure(req.headers.get('origin') === u.origin, 403, '요청 출처를 확인하세요.');
     user = viewer(req);

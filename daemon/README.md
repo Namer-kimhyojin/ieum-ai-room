@@ -46,7 +46,7 @@ irm https://내협업실.workers.dev/connect.ps1 | iex
 | ② CLI 확인 | PATH에서 claude · codex · gemini 찾기, 버전 표시 | `codex 있음 0.172.0` |
 | ③ 역할·CLI | 사용할 역할, 역할별 CLI 선택 · 기본 CLI가 없으면 **설치 제안** · 로그인 확인 | `Codex CLI가 없습니다. 지금 설치할까요? (npm install -g @openai/codex) [Y/n]` |
 | ④ 설정 저장 | `config.toml` 병합 (주석·사용자 값 유지, 바뀌면 `.bak` 백업) | `뮤즈 → codex (기존 명령 유지)` |
-| ⑤ 코드 연결 | 확인 코드 1개로 선택한 역할 전체 + MCP 키 발급 | `TEST-2345` 입력 → 승인 |
+| ⑤ 코드 연결 | 확인 코드 1개로 선택한 역할 전체 + 연결 키(MCP 키) 발급 | `TEST-2345` 입력 → 승인 |
 | ⑥ MCP 등록 | 역할별 이음 MCP 서버를 CLI에 등록 (키 대신 환경 변수 참조) | `codex ieum_dots: 등록함` |
 | ⑦ 연결 확인 | 역할별 `/check` | `dots 정상 · codex · 대기 업무 없음` |
 | ⑧ 자동 실행 | 로그온 시 트레이 시작 등록 + 지금 시작 | 작업 스케줄러, 거부되면 HKCU Run |
@@ -125,7 +125,7 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
 | grok | `ieum-<역할>` | `~\.grok\config.toml`의 `[mcp_servers.ieum-<역할>]` 병합 (백업 `.bak`, 실행 때마다 확인) | `${…}` 참조만 |
 | muse | `ieum-<역할>` | `~\.config\muse\settings.json`의 `mcp_servers` 병합 (백업 `.bak`, 실행 때마다 확인) | `${…}` 참조만 |
 
-- MCP 키(`ieum_…`): Windows 자격 증명에 저장 → 연결 도구가 **그 역할 에이전트 실행 때만** `IEUM_<역할>_MCP_KEY`로 전달
+- 연결 키(MCP 키, `ieum_…`): Windows 자격 증명에 저장 → 연결 도구가 **그 역할 에이전트 실행 때만** `IEUM_<역할>_MCP_KEY`로 전달
   - 예: 닷츠 실행 → 자식 환경에 `IEUM_DOTS_MCP_KEY`만, 다른 역할 키는 지움
   - 설정 파일·명령줄·로그에는 키 없음
 - 이미 OAuth(`<주소>/mcp`)로 등록된 역할은 그대로 사용, MCP 키 필요 없음
@@ -134,7 +134,7 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
   - claude: `--strict-mcp-config --mcp-config claude-mcp-<역할>.json` (그 역할 서버 하나만 로드, 헤더는 `${IEUM_<역할>_MCP_KEY}` 참조) + `--allowedTools mcp__ieum-<역할>`
     - 예외: OAuth·직접 넣은 키로 등록된 역할, `--strict-mcp-config` 없는 옛 버전 → `--allowedTools`로만 제한
   - gemini: `--allowed-mcp-server-names ieum-<역할>` + 정책 파일(`gemini-policy-<역할>.toml`: 셸·파일 쓰기·웹 요청 거부)
-- 주의: 코드 연결에서 MCP 키를 받으면 그 역할의 **이전 MCP 키는 새 키로 바뀜**
+- 코드 연결에서 연결 키(MCP 키)를 받으면 그 역할의 **PC에서 쓰던 연결 키만 새 키로 바뀜** · 앱에 직접 넣은 키는 그대로
   - MCP 키가 꼭 필요한 역할만 MCP 키를 함께 요청, 조회 키만 필요한 역할(OAuth·직접 넣은 키·이미 키 있음)은 따로 연결
     - 예: 닷츠 MCP 키 필요 + 듀엣 조회 키만 만료 → 확인 코드 2번 (`[dots] MCP 포함` → `[duet] 조회 키만`), 듀엣 MCP 키는 그대로
 - 터미널에서 직접 `claude`/`gemini`를 열면 `ieum-*` 서버가 "연결 실패"로 보일 수 있음 → 정상 (키는 연결 도구 실행 때만 전달)
@@ -449,7 +449,7 @@ ieum-connect uninstall   # 해제 (작업 스케줄러·HKCU Run 모두)
 - REST 조회 키(`irp_…`): OS 자격 증명 저장소에만 저장
   - 설정·로그·state.json·명령줄 인자·에이전트 환경 변수에 넣지 않음
   - 조회 요청의 `Authorization: Bearer` 헤더에만 사용
-- MCP 키(`ieum_…`): OS 자격 증명 저장소에만 저장
+- 연결 키(MCP 키, `ieum_…`): OS 자격 증명 저장소에만 저장
   - 그 역할 에이전트 자식 프로세스 환경 변수 `IEUM_<역할>_MCP_KEY`로만 전달 (다른 역할 자식에는 없음)
   - CLI 설정에는 변수 참조만 (`${IEUM_DUET_MCP_KEY}`, `bearer_token_env_var`)
   - gemini 실행 후 설정 파일에 키가 풀려 저장됐으면 참조로 되돌림

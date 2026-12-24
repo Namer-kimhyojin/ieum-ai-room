@@ -25,13 +25,14 @@ function pushDevicesHtml(subs, mine) {
   const phone = subs.some((s) => /Android|iPhone|iPad|iOS/i.test(s.label || ''));
   return `<section class="od-part"><h3>알림 받는 기기 ${subs.length}대</h3>
     ${subs.length ? `<ul class="od-list">${subs.map((s) => `<li><div><b>${pushEsc(pushDeviceName(s))}</b>${s === mine ? ' <span class="sec-tag">이 기기</span>' : ''}
-      <small>${s.roles.map((r) => pushRoleNames[r]).join('·')} · ${s.last_ok ? '최근 알림 ' + pushTime(s.last_ok) : '받은 알림 없음'}</small></div>
+      <small>${s.roles.map((r) => pushRoleNames[r]).join('·')} · ${s.last_ok ? '최근 알림 ' + pushTime(s.last_ok) : '받은 알림 없음'}</small>${
+        s.stopped ? `<small class="od-stop">알림 멈춤 · ${s === mine ? '시험 알림을 눌러 다시 켜세요' : '그 기기에서 시험 알림을 누르면 다시 켜집니다'}</small>` : ''}</div>
       ${s === mine ? '' : `<button type="button" class="light" data-push="remove" data-id="${pushEsc(s.id)}" aria-label="${pushEsc(pushDeviceName(s))} 알림 끄기">끄기</button>`}</li>`).join('')}</ul>` : ''}
     ${phone ? '' : '<p class="od-tip"><b>휴대폰은 아직 등록되지 않았습니다.</b> 휴대폰에서 협업실에 로그인 → 협업 운영 → 휴대폰 알림 → ‘알림 켜기’를 누르세요.</p>'}
   </section>`;
 }
 async function pushOpen() {
-  dialog('휴대폰 알림', '<div id="push-panel" class="od" aria-busy="true"><p class="od-lead">알림 설정을 불러오는 중…</p></div>');
+  dialog('휴대폰 알림', '<div id="push-panel" class="od" aria-busy="true"><p class="od-lead">알림 설정을 읽고 있습니다.</p></div>');
   const [list, sub] = await Promise.all([api('push', { action: 'list' }), pushCurrent().catch(() => null)]);
   const panel = document.getElementById('push-panel');
   if (!panel || !list) return;
@@ -48,9 +49,9 @@ async function pushOpen() {
       ${mine ? '<div class="od-state-actions"><button type="button" class="light" data-push="test">시험 알림</button><button type="button" class="light" data-push="off">끄기</button></div>' : ''}</div>
     <fieldset class="od-picks"><legend>알림 받을 비서</legend>${roles}</fieldset>
     ${pushDevicesHtml(list.subs, mine)}
-    <details class="od-more"><summary>어떤 비서를 고르면 좋나요?</summary>
+    <details class="fold od-more"><summary>어떤 비서를 고르면 좋나요?</summary>
       <p>이음이 직접 깨우지 못하는 비서를 고르세요. 보통 <b>피클·뮤즈·제미나이·그록</b>입니다. 듀엣과 닷츠는 이음이 직접 깨우도록 연결했다면 꺼 두어도 됩니다.</p>
-      <p>알림은 자동 실행으로 보낸 업무, 토론 차례, 지목 댓글이 생길 때 옵니다. 알림을 켜면 앱의 예약 간격을 1시간 이상으로 늘려도 급한 요청을 놓치지 않습니다.</p></details>
+      <p>알림은 비서가 저절로 받아 가게 맡긴 업무, 토론 차례, 지목 댓글이 생길 때 옵니다. 알림을 켜면 앱의 예약 간격을 1시간 이상으로 늘려도 급한 요청을 놓치지 않습니다.</p></details>
     <div class="od-foot"><button type="button" class="light" data-action="close">닫기</button>${mine
       ? '<button type="button" class="primary" data-push="save">저장</button>'
       : `<button type="button" class="primary" data-push="on" ${pushSupported() ? '' : 'disabled'}>알림 켜기</button>`}</div>

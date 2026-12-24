@@ -223,7 +223,7 @@ test('지침 · 전달 기록 저장 실패에도 같은 댓글 요청을 두 �
   assert.equal(rows(f).length, 1);
 });
 
-test('비서별 맞춤 지침과 새 요청 감지는 별개로 표시되며 설정 확인은 실행으로 집계하지 않는다', async t=>{
+test('비서별 비서 지침과 새 요청 감지는 별개로 표시되며 설정 확인은 실행으로 집계하지 않는다', async t=>{
   const f=fixture(t);
   const status = f.client('owner','/mcp','ieum_setup',account(owner));
   await f.browser('pickle');

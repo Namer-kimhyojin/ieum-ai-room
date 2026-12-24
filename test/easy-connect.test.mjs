@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
+import { createContext, runInContext, runInNewContext } from 'node:vm';
 
 const read = (p) => readFileSync(p, 'utf8');
 const guide = JSON.parse(read('shared/guide.json')), prompts = JSON.parse(read('ui/prompts.json'));
@@ -15,7 +15,7 @@ const src = (site) => [
 ].join('\n;\n');
 const clock = 100_000;
 
-async function room({ saved = null, site = false, hash = '#operations', peek = null, ua = 'Windows NT 10.0', devices = [], runners = null, down = false } = {}) {
+async function room({ saved = null, site = false, hash = '#operations', peek = null, ua = 'Windows NT 10.0', devices = [], runners = null, down = false, late = null, setup = null } = {}) {
   const agents = roles.map((role) => ({ role, connected: false,
     monitor: { interval_minutes: 0, external_confirmed: false, next_check: null, overdue: false, last_check: null, configured_at: null, prompt: '' },
     activity: { last_integrated: null, last_job: null, last_debate: null, cadence: { total: 0, matched: 0, started_at: clock }, history: [] } }));
@@ -23,6 +23,7 @@ async function room({ saved = null, site = false, hash = '#operations', peek = n
   const rest = roles.map((role) => ({ role, url: 'https://example.test/api/v1/' + role + '/poll', prompt: '', polls: 0, revision: null, issued_at: null, expires_at: null,
     last_test: null, last_poll: null, previous_poll: null, last_ready: null, native: { last_poll: null, previous_poll: null, last_test: null, polls: 0, last_ready: null },
     connect_ready: !site, connect_guide: guideCommand }));
+  setup?.(agents, rest);
   const f = { agents, rest, down, runners, calls: [], devices, events: { ready: true, active: 0 }, now: clock, nodes: new Map(), listeners: {}, timers: [] };
   const node = (id) => {
     if (!f.nodes.has(id)) f.nodes.set(id, { innerHTML: '', outerHTML: '', dataset: {}, open: false, hidden: true, value: '', textContent: '',
@@ -40,10 +41,11 @@ async function room({ saved = null, site = false, hash = '#operations', peek = n
       if (url === '/api/state') return Response.json({ role: 'owner', jobs: [], agents, compose_workspace: 'a' });
       const body = JSON.parse(options.body);
       f.calls.push({ path: url, ...body });
+      if (late === url) await new Promise(() => {});
       if (url === '/api/automation' && f.down) return Response.json({ error: '잠시 뒤' }, { status: 503 });
       if (url === '/api/automation') return Response.json({ agents, now: f.now, items: [], rest, preferred: { duet: {} } });
       if (url === '/api/autorun') return Response.json({ roles: { dots: { mode: 'none', events: f.events } }, runners: f.runners });
-      if (url === '/api/devices') return Response.json({ devices: f.devices });
+      if (url === '/api/devices') return f.devices ? Response.json({ devices: f.devices }) : Response.json({ error: '잠시 뒤' }, { status: 503 });
       if (url === '/api/connections') return Response.json({ agents });
       if (url === '/api/pairpeek') return Response.json(peek);
       if (url === '/api/pairconnect') return Response.json({ ok: true, roles: body.roles, mcp: body.mcp });
@@ -55,13 +57,15 @@ async function room({ saved = null, site = false, hash = '#operations', peek = n
   f.ctx = ctx;
   f.saved = () => JSON.parse(kept.get('ieum-easy'));
   ctx.history = { replaceState: (a, b, to) => { f.url = to; ctx.location = new URL(to, 'https://example.test'); } };
-  await runInNewContext(src(site), ctx);
+  const ready = runInContext(src(site), createContext(ctx));
+  if (!late) await ready; // late: 끝내 오지 않는 답은 기다리지 않는다
   await new Promise((r) => setTimeout(r, 15));
   f.click = async (value, data = {}) => { await ctx.automationCenter.click({ dataset: { value, ...data }, setAttribute() {} }); await new Promise((r) => setTimeout(r, 2)); };
   f.refresh = async () => { for (const fn of f.timers) await fn(); await new Promise((r) => setTimeout(r, 5)); await ctx.automationCenter.refresh(); };
   // 8초마다 저절로 하는 확인
   f.quiet = async () => { await ctx.automationCenter.refresh(true); await settle(); };
   f.link = async (to) => { ctx.location = new URL('/room' + to, 'https://example.test'); await ctx.automationCenter.enter(); await settle(); };
+  f.off = (list) => runInContext('state.role_off = ' + JSON.stringify(list), ctx);
   f.page = () => ctx.automationCenter.page();
   f.easy = () => /<section class="easy[\s\S]*?<\/section>/.exec(f.page())[0];
   f.step = () => /<h3[^>]*>([^<]*)/.exec(f.easy())?.[1];
@@ -75,6 +79,73 @@ test('첫 화면 · 비서 여섯을 고르는 단추만 먼저 보이고, 자�
   for (const k of roles) assert.match(f.easy(), new RegExp(`id="easy-pick-${k}"[\\s\\S]*?${guide.easy.roles[k].app.replace(/[()]/g, '\\$&')}[\\s\\S]*?연결 전`));
   assert.match(html, /<details class="ops-more" data-panel="ops-more" >/);
   assert.ok(html.indexOf('ops-easy') < html.indexOf('ops-more'));
+});
+
+const row = (f, k) => new RegExp(`id="easy-pick-${k}"[\\s\\S]*?</(?:button|div)></li>`).exec(f.easy())?.[0].replaceAll('&nbsp;', ' ') || '';
+test('첫 화면 · 여섯 비서의 지금 상태와 할 일 단추 하나가 먼저, 한꺼번에 연결은 그 아래 선택 사항', async () => {
+  const f = await room();
+  for (const k of roles) assert.match(row(f, k), /연결 전[\s\S]*class="easy-go[^"]*">연결하기</, k);
+  // 가장 중요한 것처럼 보이던 띠는 목록 뒤로. 아직 연결하지 않은 비서가 있을 때만 보인다
+  assert.ok(f.easy().indexOf('id="easy-pick-grok"') < f.easy().indexOf('id="easy-pick-all"'));
+  assert.match(f.easy().slice(f.easy().indexOf('id="easy-pick-all"')), /선택/);
+  f.devices = [{ ...device('pickle'), roles, cli: {}, status: Object.fromEntries(roles.map((k) => [k, { state: 'ok', text: '' }])) }];
+  await f.refresh();
+  assert.doesNotMatch(f.easy(), /easy-pick-all/);
+  assert.match(f.easy(), /여섯 비서가 모두 연결돼 있습니다/);
+});
+
+test('첫 화면 · 연결된 비서는 언제 확인했는지, 문제가 있으면 무엇을 할지 쉬운 말로 적는다', async () => {
+  const f = await room({ devices: [device('grok')] });
+  f.agents[1].oauth = { authorized_at: clock - 9000, last_tool_call: clock - 8000, access_expired: true, refresh_available: false };
+  f.agents[3].app = { app: 'ChatGPT', authorized_at: clock - 9000, last_tool_call: clock - 7300 };
+  f.agents[3].activity.history = [{ kind: 'integrated', via: 'account', at: clock - 7300 }];
+  await f.refresh();
+  assert.match(row(f, 'grok'), /연결됨 · 방금 확인[\s\S]*>보기</);
+  assert.match(row(f, 'dots'), /연결됨 · 2시간 전 확인/);
+  assert.match(row(f, 'duet'), /다시 연결해야 해요[\s\S]*easy-go primary">다시 연결</);
+  // 진한 단추는 문제가 있는 비서 하나에만
+  assert.equal(f.easy().split('easy-go primary').length, 2);
+  assert.match(f.easy(), /여섯 비서 중 2명이 연결돼 있습니다/);
+});
+
+test('첫 화면 · 꺼 둔 비서는 켜는 스위치만 보이고 연결 안 된 비서로 세지 않는다', async () => {
+  const f = await room();
+  f.off(['muse']);
+  assert.match(row(f, 'muse'), /꺼 둠[\s\S]*data-roleswitch="muse"/);
+  assert.doesNotMatch(row(f, 'muse'), /easy-go|data-value="easy-pick"/);
+});
+
+test('비서 하나의 자세한 설정 · 그 비서 것만 먼저 보이고, 지금 상태 → 이음에 연결 → 스스로 일하게 하기 → 기록과 고급 순서다', async () => {
+  const f = await room({ hash: '#operations-duet' });
+  await settle();
+  const html = f.page(), at = (t) => { const i = html.indexOf(t); assert.ok(i >= 0, t); return i; };
+  assert.match(html, /<div class="ops-first" hidden><section class="easy/, '여섯 비서 고르기는 숨긴다');
+  assert.match(html, /<details class="ops-more is-one" data-panel="ops-more" open>/);
+  assert.match(html, /data-value="toggle"[^>]*data-role="duet"[^>]*>[\s\S]{0,200}비서 모두 보기/);
+  const detail = at('id="ac-detail-duet"'), part = html.slice(detail, html.indexOf('id="ac-detail-muse"'));
+  ['지금 상태', 'id="ops-connection-duet"', '이음에 연결', 'id="ops-tracking-duet"', '스스로 일하게 하기', 'id="ops-flow-duet"', 'class="ops-choices"', '기록과 고급', 'id="ops-need-duet"', '정기 통합 조회']
+    .reduce((from, t) => { const i = part.indexOf(t, from); assert.ok(i >= from, t); return i; }, 0);
+  // 기록과 고급은 접혀 있다
+  assert.match(part, /<details class="fold" data-panel="ops-needs-duet" >/);
+  assert.match(part, /<details class="fold ops-fallback" data-panel="ops-fallback-duet" >/);
+  // 닫으면 여섯 비서로 돌아가고 자세한 설정은 다시 접힌다
+  await f.click('toggle', { role: 'duet' });
+  assert.match(f.page(), /<div class="ops-first" ><section class="easy/);
+  assert.match(f.page(), /<details class="ops-more" data-panel="ops-more" >/);
+});
+
+test('비서 하나의 자세한 설정 · 연결 순서를 하는 중이면 안내를 숨기지 않고, 실행 방식·PC 관리로 가면 모두 보기로 돌아간다', async () => {
+  const f = await room();
+  await f.click('easy-pick', { role: 'grok' });
+  await f.click('tracking', { role: 'duet' });
+  assert.match(f.page(), /<div class="ops-first" ><section class="easy/);
+  await f.click('easy-home');
+  assert.doesNotMatch(f.page(), /ops-more is-one/, '고르는 화면으로 가면 열어 둔 비서를 닫는다');
+  await f.click('toggle', { role: 'duet' });
+  assert.match(f.page(), /ops-more is-one/);
+  await f.click('pc-open', { role: 'duet' });
+  assert.doesNotMatch(f.page(), /ops-more is-one/);
+  assert.match(f.page(), /id="ops-way-pc" open>/);
 });
 
 test('안내 자료 · 비서마다 단계는 둘, 할 일은 셋까지이고 막혔을 때의 답이 있다', () => {
@@ -222,7 +293,7 @@ test('한꺼번에 연결 · 파일 하나와 승인 한 번으로 이 컴퓨터
   // 다른 컴퓨터에서 이미 일하는 비서는 이번에 연결한 것으로 세지 않는다
   f.devices = [device('grok')]; keyed(f, 'grok', clock - 900);
   await f.refresh();
-  assert.ok(f.easy().indexOf('easy-pick-all') < f.easy().indexOf('easy-pick-pickle'));
+  assert.ok(f.easy().includes('id="easy-pick-all"'));
   await f.click('easy-pick', { role: 'all' });
   assert.equal(f.step(), '설치 파일 두 번 클릭하기');
   assert.match(f.easy(), /href="\/connect\.cmd\?for=all"/);
@@ -272,6 +343,18 @@ test('이어 하는 주소 · 고른 방법(PC)도 함께 담아 같은 단계�
   assert.equal(pc.url, '/room#operations');
   assert.match(pc.easy(), /닷츠 연결하기[\s\S]*connect\.cmd\?for=dots/);
   assert.match(read('ui/app.js'), /connect-\(\?:pickle\|duet\|muse\|dots\|gemini\|grok\|all\)\(\?:-\(\?:app\|pc\)\)\?/, '로그인한 뒤에도 같은 주소로 돌아온다');
+});
+
+test('승인 화면 · 다른 컴퓨터의 연결이 끊기면 승인 단추 위에서 미리 알린다', async () => {
+  const f = await room({ hash: '#operations-pc-ABCD2345', peek: asking(['pickle', 'dots'], { replaces: [{ role: 'pickle', host: 'OFFICE-PC' }, { role: 'dots', host: 'OFFICE-PC' }] }) });
+  await settle();
+  const html = f.easy(), button = html.indexOf('id="easy-approve"');
+  const dots = html.indexOf('승인하면 OFFICE-PC의 닷츠 연결은 끊깁니다'), pickle = html.indexOf('승인하면 OFFICE-PC의 피클 연결은 끊깁니다');
+  assert.ok(dots > 0 && dots < button, '미리 체크된 비서');
+  assert.ok(pickle > html.indexOf('id="ac-pair-role-pickle"') && pickle < button, '피클은 체크 칸 옆');
+  const same = await room({ hash: '#operations-pc-ABCD2345', peek: asking(['dots'], { replaces: [] }) });
+  await settle();
+  assert.doesNotMatch(same.easy(), /연결은 끊깁니다/);
 });
 
 test('승인 화면 · 피클은 미리 체크하지 않고 무엇을 열어 주는지 단추 위에 보여 준다', async () => {
@@ -436,11 +519,12 @@ test('ChatGPT Sites · 꺼진 PC를 목록에서 지워도 PC의 조회 기록�
   assert.doesNotMatch(f.easy(), /easy-pick ok" id="easy-pick-dots"/);
 });
 
-test('PC 없이 MCP 키로 직접 연결해 쓰는 비서 · ‘연결 전’이라고 하지 않는다', async () => {
+test('PC 없이 연결 키로 직접 연결해 쓰는 비서 · ‘연결 전’이라고 하지 않고 쉬운 말로 적는다', async () => {
   const f = await room();
   Object.assign(f.agents[2], { mcp_issued: clock - 9000, mcp_seen: clock - 60 });
   await f.refresh();
-  assert.match(f.easy(), /id="easy-pick-muse"(?:(?!<\/button>)[\s\S])*MCP 키로 사용 중/);
+  assert.match(row(f, 'muse'), /연결 키로 쓰는 중 · \S+( 전)? 확인/);
+  assert.doesNotMatch(f.easy(), /MCP/);
 });
 
 test('앱 승인이 만료됐어도 컴퓨터로 일하고 있으면 · 연결됨으로 보인다', async () => {
@@ -459,6 +543,165 @@ test('승인하는 사이에 온 컴퓨터의 지난 오류 · 승인이 실패�
   await f.click('pair-approve');
   await settle();
   assert.match(f.easy(), /승인했습니다\. 컴퓨터가 마무리하는 중입니다/);
+});
+
+// 맨 위 띠와 여섯 비서 목록이 서로 반대로 말하지 않는다. 예) 초록 ‘이상 없음’ + 빨강 ‘컴퓨터에서 확인해 주세요’
+const strip = (f) => /<(section|details) class="ops-issues[\s\S]*?<\/\1>/.exec(f.page())?.[0] || '';
+const wrong = (role) => ({ ...device(role, 'error'), status: { [role]: { state: 'error', text: '로그인이 풀렸습니다' } } });
+test('컴퓨터가 오류를 알려 온 비서 · 실행 방식과 상관없이 맨 위 띠도 같은 말로 알리고, 누르면 그 비서의 방법이 열린다', async () => {
+  for (const runner of [null, 'app', 'pc']) {
+    const f = await room({ devices: [wrong('duet'), device('grok')], runners: { duet: { runner } } });
+    pcKeys(f, 'duet', clock - 500); pcKeys(f, 'grok', clock - 60);
+    await f.refresh();
+    assert.match(row(f, 'duet'), /컴퓨터에서 확인해 주세요/, runner);
+    assert.doesNotMatch(strip(f), /이상 없음/, runner);
+    assert.match(strip(f), /조치 필요 1건/, runner + ' 한 비서를 두 번 세지 않는다');
+    // 일시정지 중에도 컴퓨터 로그인은 사람이 할 일로 남는다
+    f.ctx.pauseState = () => ({ paused: true });
+    assert.match(strip(f), /듀엣 · 컴퓨터에서 확인해 주세요/, runner);
+  }
+  const f = await room({ devices: [wrong('duet')] });
+  assert.match(strip(f), /듀엣 · 컴퓨터에서 확인해 주세요[\s\S]*HOME-PC · 로그인이 풀렸습니다[\s\S]*data-value="easy-pick"[^>]*data-role="duet"[^>]*>방법 보기</);
+  await f.click('easy-pick', { role: 'duet' });
+  assert.match(f.easy(), /HOME-PC에서 확인해 주세요[\s\S]*로그인이 풀렸습니다/);
+  // 다시 연결하는 중에도 컴퓨터 오류는 그대로 알린다
+  await f.click('easy-redo');
+  assert.match(strip(f), /듀엣 · 컴퓨터에서 확인해 주세요/);
+});
+test('컴퓨터 오류가 일을 막지 않으면 · 꺼 둔 비서와 앱으로 잘 쓰는 비서는 조치 필요로 세지 않는다', async () => {
+  const off = await room({ devices: [wrong('duet'), device('grok')] });
+  off.off(['duet']);
+  assert.match(strip(off), /이상 없음/);
+  const app = await room({ devices: [wrong('duet')], runners: { duet: { runner: 'app' } }, setup: (agents, rest) => {
+    agents[1].oauth = { authorized_at: clock - 9000, last_tool_call: clock - 60 };
+  } });
+  assert.match(row(app, 'duet'), /연결됨/);
+  assert.match(strip(app), /이상 없음/);
+  // 잘 쓰는 비서를 ‘처음부터 다시’ 하는 동안에도 마찬가지다
+  await app.click('easy-pick', { role: 'duet' });
+  await app.click('easy-redo');
+  assert.match(strip(app), /이상 없음/);
+});
+test('앱 승인은 끝났지만 연결 키로 잘 쓰는 비서 · 띠는 이상 없음인데 목록만 ‘다시 연결’이라고 하지 않는다', async () => {
+  const f = await room({ setup: (agents) => {
+    Object.assign(agents[1], { mcp_issued: clock - 9000, mcp_seen: clock - 60, oauth: { authorized_at: clock - 90000, last_tool_call: clock - 80000, access_expired: true, refresh_available: false } });
+  } });
+  assert.match(strip(f), /이상 없음/);
+  assert.match(row(f, 'duet'), /연결 키로 쓰는 중/);
+  assert.doesNotMatch(row(f, 'duet'), /다시 연결/);
+});
+
+test('상태를 아직 못 받았거나 받지 못했을 때 · ‘연결 전’이라고 하지 않고, 연결하기 대신 새로고침을 준다', async () => {
+  const wait = await room({ late: '/api/automation' });
+  for (const k of roles) {
+    assert.match(row(wait, k), /확인하는 중/, k);
+    assert.doesNotMatch(row(wait, k), /연결 전|easy-go|easy-pick"[^>]*data-role/, k);
+  }
+  assert.doesNotMatch(wait.easy(), /easy-pick-all|하나만 고르세요/);
+  assert.doesNotMatch(strip(wait), /새로고침/);
+
+  const f = await room({ down: true });
+  for (const k of roles) {
+    assert.match(row(f, k), /지금은 알 수 없음/, k);
+    assert.doesNotMatch(row(f, k), /연결 전|easy-go/, k);
+  }
+  assert.doesNotMatch(f.easy(), /easy-pick-all/);
+  assert.match(f.easy(), /연결이 풀렸다는 뜻이 아닙니다/);
+  assert.match(strip(f), /확인하지 못했습니다[\s\S]*data-value="refresh"[^>]*>새로고침</);
+  // 새로고침을 누르면 다시 확인하고, 받으면 여느 때처럼 고를 수 있다
+  f.down = false;
+  await f.click('refresh');
+  await settle();
+  assert.match(row(f, 'duet'), /연결 전[\s\S]*>연결하기</);
+  assert.match(f.easy(), /easy-pick-all/);
+});
+test('연결된 컴퓨터 목록만 받지 못했을 때 · 컴퓨터로 연결한 비서를 ‘연결 전’이라고 하지 않고 이상 없음이라고도 하지 않는다', async () => {
+  const f = await room({ devices: [device('grok')] });
+  f.agents[1].oauth = { authorized_at: clock - 9000, last_tool_call: clock - 60 };
+  f.devices = null;
+  await f.refresh();
+  assert.match(row(f, 'grok'), /지금은 알 수 없음/);
+  assert.match(row(f, 'duet'), /연결됨/);
+  assert.doesNotMatch(strip(f), /이상 없음/);
+  assert.match(strip(f), /data-value="refresh"/);
+});
+
+test('확인하지 못했는데 조치 필요한 비서도 있을 때 · ‘위 새로고침’이라고 했으면 새로고침 단추가 정말 있다', async () => {
+  const ended = (agents) => { agents[5].app = { app: 'Grok', authorized_at: clock - 90000, last_tool_call: clock - 80000, access_expired: true, refresh_available: false }; };
+  const f = await room({ down: true, setup: ended });
+  // 띠를 접어 두었어도 이때는 펴서 단추를 보여 준다
+  runInContext("collapsedPanels.add('ops-issues')", f.ctx);
+  assert.match(f.easy(), /위 ‘새로고침’을 누르면/);
+  assert.match(strip(f), /조치 필요 1건[\s\S]*그록 · 재승인 필요[\s\S]*실행 기록을 확인하지 못했습니다[\s\S]*id="ops-issues-retry"[^>]*>새로고침</);
+  assert.match(strip(f), /^<details[^>]* open>/);
+  // 빨간 줄의 ‘다시 연결’은 기록을 못 받았어도 눌린다
+  await f.click('easy-pick', { role: 'grok' });
+  assert.match(f.easy(), /그록 연결하기/);
+  await f.click('easy-home');
+  assert.match(row(f, 'grok'), /다시 연결해야 해요/);
+  // 받으면 단추는 사라지고 접어 둔 대로 돌아간다
+  f.down = false;
+  await f.click('refresh');
+  await settle();
+  assert.match(strip(f), /조치 필요 1건/);
+  assert.doesNotMatch(strip(f), /ops-issues-retry|확인하지 못했습니다/);
+  assert.doesNotMatch(strip(f), /^<details[^>]* open>/);
+});
+test('컴퓨터로만 연결한 비서의 컴퓨터가 꺼졌을 때 · 실행 방식이 앱이어도 맨 위 띠가 이상 없음이라고 하지 않는다', async () => {
+  const away = { ...device('duet'), last_seen: clock - 5000 };
+  for (const runner of [null, 'app', 'pc']) {
+    const f = await room({ devices: [away], runners: { duet: { runner } } });
+    pcKeys(f, 'duet', clock - 5000);
+    await f.refresh();
+    assert.match(row(f, 'duet'), /컴퓨터가 꺼져 있어요/, runner);
+    assert.doesNotMatch(strip(f), /이상 없음/, runner);
+    assert.equal(strip(f).split('HOME-PC · 연락 없음 15분+</b>').length, 2, runner + ' 그 컴퓨터를 한 번 알린다');
+  }
+  // 앱으로 잘 쓰고 있으면 꺼 둔 컴퓨터는 문제가 아니다
+  const app = await room({ devices: [away], runners: { duet: { runner: 'app' } }, setup: (agents) => { agents[1].oauth = { authorized_at: clock - 9000, last_tool_call: clock - 60 }; } });
+  assert.match(row(app, 'duet'), /연결됨/);
+  assert.match(strip(app), /이상 없음/);
+});
+test('휴대폰 목록 · 긴 상태는 줄을 바꿔 옆 단추를 덮지 않는다', () => {
+  const css = readFileSync('ui/connect.css', 'utf8'), phone = css.slice(css.indexOf('.easy-pick { grid-template-columns: 40px'));
+  assert.match(phone, /\.easy-pick em \{[^}]*white-space: normal/);
+});
+
+test('새로고침을 눌러 그 단추가 없어지면 · 키보드 자리는 비서 목록의 첫 단추로 간다', async () => {
+  const f = await room(), root = f.ctx.document.querySelector('#automation');
+  const retry = { id: 'ops-issues-retry', tagName: 'BUTTON', dataset: { value: 'refresh' }, getAttribute: () => null, closest: () => null };
+  let hits = 0;
+  Object.assign(root, { contains: (x) => x === retry, querySelectorAll: () => [] });
+  f.nodes.set('#ops-easy button', { focus: () => { hits++; } });
+  // 누른 단추는 처리하는 동안 잠겨서 브라우저가 초점을 문서 전체로 옮긴다
+  f.ctx.document.body = {};
+  f.ctx.document.activeElement = f.ctx.document.body;
+  await f.ctx.automationCenter.click(retry);
+  assert.equal(hits, 1);
+  // 기다리는 사이 다른 곳으로 갔으면 데려오지 않는다
+  f.ctx.document.activeElement = {};
+  await f.ctx.automationCenter.click(retry);
+  assert.equal(hits, 1);
+  // 보던 단추가 저절로 새로 그린 화면에 없을 때도 같다
+  f.ctx.document.activeElement = retry;
+  await f.refresh();
+  assert.equal(hits, 2);
+});
+test('비서 연결 화면을 저절로 새로 그려도 키보드로 보던 단추에 그대로 있다', async () => {
+  const f = await room(), root = f.ctx.document.querySelector('#automation');
+  const make = () => ({ id: 'easy-pick-duet', tagName: 'BUTTON', dataset: { value: 'easy-pick', role: 'duet' }, hits: 0, getAttribute: () => null, closest: () => null, focus() { this.hits++; f.ctx.document.activeElement = this; } });
+  let now = make();
+  const before = now;
+  Object.assign(root, { contains: (x) => x === now, querySelectorAll: () => [now] });
+  Object.defineProperty(root, 'outerHTML', { configurable: true, get: () => '', set() { now = make(); } });
+  f.ctx.document.activeElement = before;
+  await f.refresh();
+  assert.notEqual(now, before);
+  assert.equal(now.hits, 1);
+  // 다른 곳을 보고 있었으면 데려오지 않는다
+  f.ctx.document.activeElement = {};
+  await f.refresh();
+  assert.equal(now.hits, 0);
 });
 
 test('자동 실행은 앱이 맡고 컴퓨터는 연결만 할 때 · 안내가 끝난다', async () => {

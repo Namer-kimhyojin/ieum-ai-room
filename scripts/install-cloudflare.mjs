@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { pathToFileURL } from 'node:url';
 import { toVersion } from './github-update.mjs';
+import { backNote, onThisPc, turnOff, turnOn, undo } from './pc-update.mjs';
 import { update } from './update-cloudflare.mjs';
 
 const WORKER = 'ieum';
@@ -37,9 +38,10 @@ export const cleanOrigin = (raw) => {
   } catch { return null; }
 };
 
+// auto: 이 PC의 자동 업데이트(scripts/pc-update.mjs) { on, off, undo, previous, skips, remember }. Windows가 아니면 없다
 // api(방법, 주소, 내용) → { ok, code, result } · Cloudflare에 주소 이름을 묻고 등록한다
 // sh(명령, 환경) → { code, out, err } · talk: 화면을 그대로 넘겨 실행 · ask(질문) → 답 · open(주소): 브라우저로 열기
-export async function install({ version, template, sh, talk, api, ask, open, get, write, readCode, load, save, wait, say, now, names = shortNames, prefer }) {
+export async function install({ version, template, sh, talk, api, ask, open, get, write, readCode, load, save: put, wait, say, now, names = shortNames, prefer, auto = null }) {
   const run = async (cmd, fail, env) => {
     const r = await sh(cmd, env);
     if (r.code !== 0 && /verif(y|ied)[^\n]*e-?mail|e-?mail[^\n]*verif/i.test(r.out + r.err))
@@ -85,6 +87,25 @@ export async function install({ version, template, sh, talk, api, ask, open, get
   const env = { CLOUDFLARE_ACCOUNT_ID: account.id };
   const call = (cmd, fail, more) => run(cmd, fail, { ...env, ...more });
   const mine = kept?.account === account.id ? kept : null;
+  // 자동 업데이트를 켰는지는 버전을 바꿔 저장해도 그대로 둔다
+  const save = (o) => put({ ...o, ...(typeof mine?.auto === 'boolean' ? { auto: mine.auto } : {}) });
+  const isYes = (x) => /^(y|yes|예|네|ㅛ)$/i.test((x || '').trim());
+  const setAuto = async (on) => {
+    try {
+      await (on ? auto.on() : auto.off());
+      say('', on ? '켰습니다. 이 PC가 켜져 있는 날 하루 한 번 확인하고, 새 버전이 나온 다음 날 바꿉니다. 끄려면 이 파일을 다시 여세요.' : '자동 업데이트를 껐습니다.');
+    } catch (e) { say('', '자동 업데이트를 바꾸지 못했습니다. ' + e.message); }
+  };
+  // 한 번만 묻는다. 물어볼 수 없으면(--yes) 켜지도 기억하지도 않는다
+  const offerAuto = async () => {
+    if (!auto || typeof load()?.auto === 'boolean') return;
+    const answer = await ask('새 버전이 나오면 저절로 바꿀까요? 업무와 파일은 그대로 둡니다. 그렇게 하려면 y를 누르고 Enter: ');
+    if (answer === null) return;
+    if (isYes(answer)) await setAuto(true);
+    else put({ ...load(), auto: false });
+  };
+
+  const goBack = async (from) => isYes(await ask(`앞 버전(${from})으로 되돌릴까요? 업무와 파일은 그대로 둡니다.${backNote(from)} 되돌리려면 y를 누르고 Enter: `));
 
   // 지문·PIN 등록 화면을 연다. 코드는 주소의 # 뒤에만 넣어 서버와 화면 기록에 남기지 않는다
   const register = async (origin) => {
@@ -102,6 +123,7 @@ export async function install({ version, template, sh, talk, api, ask, open, get
       if (i) await wait(3000);
       registered = (await passkey(origin)) === true;
     }
+    await offerAuto();
     return { mode: 'installed', origin, registered };
   };
 
@@ -112,7 +134,9 @@ export async function install({ version, template, sh, talk, api, ask, open, get
     say('', '이 계정에 이음 협업실이 이미 있습니다. 새로 만들지 않고 버전만 확인합니다.');
     let origin = mine?.origin || cleanOrigin((await ask('협업실 주소를 붙여 넣고 Enter (예: https://ieum.내계정.workers.dev): ')) || '');
     stop(origin, '협업실 주소를 알아보지 못했습니다. 협업실을 연 브라우저의 주소를 복사해 다시 해 보세요.');
-    const step = (name, approvedFrom) => update({ step: name, origin, version, template, get, write, wait, now, approvedFrom,
+    let made = null;
+    const step = (name, approvedFrom) => update({ step: name, origin, version, template, get, wait, now, approvedFrom,
+      write: (file, body) => { if (file === 'ieum-update.json') made = JSON.parse(body); write(file, body); },
       sh: (cmd, more) => sh(cmd, { ...env, ...more }) });
     // 기본 설정에 없는 연결(R2, 직접 넣은 값)이 있으면 이 파일로 올릴 때 빠진다
     const asIs = (own) => `이 협업실은 Cloudflare 설정을 직접 바꿔 쓰고 있어(${own.join(', ')}) 이 파일로 바꾸면 그 설정이 빠집니다. 그대로 두었습니다. 설치할 때 쓴 AI에게 “이음을 최신 버전으로 업데이트해 줘”라고 맡기세요.`;
@@ -121,9 +145,21 @@ export async function install({ version, template, sh, talk, api, ask, open, get
     // 지문 등록 전에 멈췄으면 거기서 이어 간다. 등록한 사람에게는 협업실을 열어 준다
     const enter = async (done) => {
       if ((await passkey(origin)) === false) { say('', '지문 등록만 남았습니다.'); return enroll(origin); }
-      if ((await ask('협업실을 열려면 Enter, 로그인할 기기가 하나도 없으면 1을 누르고 Enter: '))?.trim() !== '1') { await open(origin + '/room'); return { ...done, origin }; }
-      await register(origin);
-      return { mode: 'device', origin };
+      const known = typeof load()?.auto === 'boolean';
+      await offerAuto();
+      // 켜 두었는데 예약이나 실행 파일이 없어진 PC(새 PC로 폴더를 옮김, Node.js 위치가 바뀜)를 위해 다시 만든다. 여러 번 해도 하나만 남는다
+      if (auto && known && load()?.auto === true) await auto.on().catch((e) => say('', '자동 업데이트 예약을 확인하지 못했습니다. ' + e.message));
+      const was = auto?.previous(), back = was?.to === version ? was : null, on = load()?.auto === true;
+      say('', '');
+      say('', '  1  로그인할 기기가 하나도 없어요');
+      if (back) say('', `  2  앞 버전(${back.from})으로 되돌리기`);
+      if (auto && known) say('', `  3  자동 업데이트 ${on ? '끄기' : '켜기'}`);
+      const pick = (await ask('협업실을 열려면 그냥 Enter, 다른 일은 번호를 누르고 Enter: '))?.trim();
+      if (pick === '1') { await register(origin); return { mode: 'device', origin }; }
+      if (pick === '2' && back && await goBack(back.from)) return { mode: 'undone', ...await auto.undo(), origin };
+      if (pick === '3' && auto && known) await setAuto(!on);
+      await open(origin + '/room');
+      return { ...done, origin };
     };
     if (found.mode === 'current') {
       keep();
@@ -132,10 +168,17 @@ export async function install({ version, template, sh, talk, api, ask, open, get
     }
     stop(!found.custom.length, asIs(found.custom));
     say('', `지금 ${found.from} → 새 버전 ${found.to} · 업무, 파일, 연결은 그대로 둡니다.`);
-    if (!/^(y|yes|예|네|ㅛ)$/i.test(((await ask('새 버전으로 바꿀까요? 바꾸려면 y를 누르고 Enter: ')) || '').trim())) return { mode: 'kept', origin };
+    if (!isYes(await ask('새 버전으로 바꿀까요? 바꾸려면 y를 누르고 Enter: '))) {
+      if (auto && load()?.auto === true && isYes(await ask(`자동 업데이트도 끌까요? ${auto.skips(found.to) ? '이 버전은 되돌린 것이라 저절로 바뀌지 않습니다.' : '켜 두면 내일 저절로 바뀝니다.'} 끄려면 y를 누르고 Enter: `))) await setAuto(false);
+      // 끄기를 먼저 묻는다. 켜 둔 채 되돌리면 다음 날 더 새 버전으로 바뀌기 때문이다
+      const was = auto?.previous();
+      if (was?.to === found.from && await goBack(was.from)) return { mode: 'undone', ...await auto.undo(), origin };
+      return { mode: 'kept', origin };
+    }
     say('', '새 버전으로 바꾸는 중입니다. 2~3분 걸립니다.');
     await step('apply', found.from);
     keep();
+    if (auto && made?.previous_version_id) auto.remember({ id: made.previous_version_id, from: made.from, to: made.to });
     say('', `${toVersion(found.to)} 바꿨습니다. 업무와 연결은 그대로입니다.`);
     return enter({ mode: 'updated', to: found.to });
   }
@@ -267,8 +310,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   process.chdir(resolve(import.meta.dirname, '..'));
   const yes = process.argv.includes('--yes');
   const terminal = createInterface({ input: process.stdin, output: process.stdout });
-  // 이 폴더(…\ieum\1.33.0)의 바로 위에 둔다. 다음 버전의 설치 파일도 같은 협업실을 알아본다.
-  const note = resolve('..', 'ieum-room.json');
+  // 이 폴더(…\ieum\1.34.0)의 바로 위에 둔다. 다음 버전의 설치 파일도 같은 협업실을 알아본다.
+  const note = resolve('..', 'ieum-room.json'), here = onThisPc(resolve('..'), resolve('scripts/pc-update.mjs'));
   try {
     const keep = 'wrangler.release.toml';
     if (!existsSync(keep)) writeFileSync(keep, readFileSync('wrangler.toml'));
@@ -282,6 +325,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
       readCode: () => /^[A-Z0-9]{4}(-[A-Z0-9]{4}){4}$/m.exec(readFileSync('ieum-setup-code.txt', 'utf8'))[0],
       load: () => { try { return JSON.parse(readFileSync(note, 'utf8')); } catch { return null; } },
       save: (o) => writeFileSync(note, JSON.stringify(o, null, 2) + '\n', { mode: 0o600 }),
+      auto: process.platform !== 'win32' ? null : {
+        on: () => turnOn(here), off: () => turnOff(here), undo: () => undo(here), previous: () => here.state().previous || null,
+        remember: (previous) => here.keep({ ...here.state(), previous }), skips: (v) => !!here.state().skip?.includes(v),
+      },
     });
     console.log('\n' + {
       installed: `협업실이 생겼습니다: ${r.origin}/room` + (r.registered ? '' : `\n지문 등록이 아직입니다. 위 주소를 열고 등록하세요. 코드를 물으면 이 파일에 있습니다: ${join(process.cwd(), 'ieum-setup-code.txt')}`),
@@ -289,6 +336,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
       current: '협업실을 열었습니다.',
       device: '열린 화면에서 ‘패스키 등록’을 누르세요. 잃어버린 기기를 막으려면 ‘기존 패스키·로그인 모두 끊기’도 켜세요. 업무와 파일은 그대로입니다.',
       kept: '바꾸지 않았습니다. 언제든 이 파일을 다시 열면 됩니다.',
+      undone: `${toVersion(r.to || '')} 되돌렸습니다. 되돌린 버전은 저절로 올리지 않습니다.${backNote(r.to || version)}\n${r.origin}/room`,
     }[r.mode] + '\n');
     // 설치 파일(install.txt)이 이어서 이 PC의 AI를 연결하도록 알린다
     if (r.registered && process.env.IEUM_INSTALLER) process.exitCode = 10;

@@ -1,7 +1,7 @@
 // 깃허브 주소만 받은 AI가 저장소 첫 화면에서 설치·업데이트 안내까지 끊기지 않고 가는지 본다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { posix } from 'node:path';
 
 const read = (path) => readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
@@ -63,4 +63,40 @@ test('the skill works when it is read from the repository and by any AI that can
   assert.match(skill, /\| 말하지 않았고 내 컴퓨터에서 명령을 실행할 수 있음[^|]*\| 내 Cloudflare \|/);
   // 실행할 수 없으면 멈추고 설치 파일을 알려 준다
   assert.ok(skill.includes('downloads/ieum-install.cmd'));
+});
+
+// 설명서와 비서 지침이 협업실 화면에 없는 이름이나 길을 가리키지 않는지 본다.
+const all = (dir, end) => readdirSync(dir).filter((name) => name.endsWith(end)).map((name) => dir + '/' + name);
+const docs = ['README.md', ...all('docs', '.md'), ...all('docs/reference', '.md'), ...all('website/pages', '.html'),
+  ...all('skills/ieum-install/references', '.md'), ...['pickle', 'muse'].map((role) => 'skills/ieum-' + role + '/SKILL.md'), 'ui/prompts.json'];
+const screen = all('ui', '.js').map(read).join('\n');
+
+// [옛 이름이나 빠진 길, 지금 화면에 있는 이름]
+const names = [
+  [/새 기기 추가(?:\*\*|<\/b>)?(?: →|를 누르)/, '휴대폰 추가 (QR)'],
+  [/모두 끊기/, '모든 비서 연결 끊기'],
+  [/보안 → 연결 한눈에 보기/, '연결된 비서'],
+  [/협업 운영(?:(?!자세한 설정·기록).)*→ \**비서별 자동 실행/, '자세한 설정·기록'],
+  [/→ MCP 설정|의 ‘MCP 설정’/, '연결 키 설정'],
+  [/뮤즈 요청 복사/, '뮤즈에게 보낼 글 복사'],
+  [/역할 배분해 등록/, '비서 정해 등록'],
+  [/문안 작성과 자동 게시/, null],
+];
+for (const [old, now] of names)
+  test('설명서 이름 · ' + (now || '뮤즈가 마음대로 올리는 것처럼 읽히는 말이 없다'), () => {
+    if (now) assert.ok(screen.includes(now), '화면에 없는 이름: ' + now);
+    const found = docs.flatMap((path) => read(path).split('\n').flatMap((line, i) => (old.test(line) ? [path + ':' + (i + 1)] : [])));
+    assert.deepEqual(found, []);
+  });
+
+test('새 업무 그림의 설명이 지금 새 업무 화면의 이름과 같다', () => {
+  const page = screen.slice(screen.indexOf('function jobPage()'), screen.indexOf('function reportReviewDialog('));
+  const labels = ['무엇을 부탁할까요', '비서가 알아야 할 내용', '요청 사항', '피클에게 맡기기'];
+  const readme = read('README.md').match(/!\[([^\]]+)\]\(website\/img\/new\.webp\)/)[1];
+  const guide = read('website/pages/user-guide.html'), alt = guide.match(/\{\{shot:new\|([^|]+)\|/)[1];
+  for (const name of labels) for (const text of [page, readme, alt]) assert.ok(text.includes(name), name + ' · ' + text.slice(0, 80));
+  // 그림의 번호 ①②③과 아래 설명의 번호가 같은 칸을 가리킨다
+  const legend = [...guide.match(/<ol class="legend">(.*?)<\/ol>/s)[1].matchAll(/<b>(.*?)<\/b>/g)].map((m) => m[1]);
+  assert.deepEqual(legend, labels.slice(0, 3));
+  assert.doesNotMatch(guide, /예전 화면/);
 });

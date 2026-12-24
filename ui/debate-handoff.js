@@ -114,16 +114,16 @@ const debateHandoff = (() => {
       .join('');
     view(
       ctx,
-      '후속 업무 만들기',
+      '업무로 만들기',
       '아래 제목과 원문을 피클과 선택한 담당에게 공유합니다. 발언 기록과 첨부 파일은 복사하지 않습니다. 공유할 내용만 남겨 주세요.',
       jobFields,
       { title: d.title, source },
-      `<fieldset><legend>담당 비서 선택</legend><div class="cp-actions">${recipients}</div></fieldset>
-       <label class="cp-field">진행 방식<select id="dh-workflow">
-         <option value="sequential" selected>순차 협업 · 선택한 담당 순서대로</option>
-         <option value="parallel">병렬 협업 · 각자 검토</option>
+      `<fieldset><legend>누가 할까요</legend><div class="cp-actions">${recipients}</div></fieldset>
+       <label class="cp-field">어떻게 할까요<select id="dh-workflow">
+         <option value="sequential" selected>차례대로 이어서 · 고른 순서대로</option>
+         <option value="parallel">동시에 따로 · 각자 검토</option>
        </select></label>
-       <small>순차 협업에서는 다음 담당에게 앞 단계의 공유 결과가 전달됩니다. 앱의 실행 일정은 바뀌지 않습니다.</small>`,
+       <small>‘차례대로 이어서’를 고르면 앞 비서가 공유한 결과를 다음 비서가 받습니다. 앱의 예약은 바뀌지 않습니다.</small>`,
       '공유에 동의하고 업무 등록',
     );
   }
@@ -150,7 +150,7 @@ const debateHandoff = (() => {
       if (profile[key])
         items.push({ key, ref, label: '판단 참고 · ' + ref, target: 'preparation', text: profile[key] });
     }
-    const stages = { opening: '개회', round: '라운드 정리', closing: '폐회' };
+    const stages = { opening: '개회', round: '바퀴 정리', closing: '폐회' };
     const kinds = { speech: '발언', question: '질문', answer: '답변', note: '의견' };
     for (const m of d.messages || []) {
       if (
@@ -322,7 +322,7 @@ const debateHandoff = (() => {
     ctx.edits = new Map();
     view(
       ctx,
-      '문서 제작으로 가져오기',
+      '문서 제작으로 가져가기',
       '이 탭의 초안만 바뀝니다. 저장과 비서 배정은 문서 제작에서 따로 진행하세요.',
       ctx.fields,
       { title: d.title, purpose: summary, preparation: questions, request: recommendation },

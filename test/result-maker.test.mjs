@@ -187,7 +187,7 @@ test('토론방 · 기본은 피클이 결론을 보고하고, 다른 비서를 
   assert.equal(count(), 1);
 });
 
-// ── 정리 맡기기 ── 업무마다 최종 정리 담당과 문서 형식(txt·docx·html)을 고른다.
+// ── 정리 맡기기 ── 업무마다 결과 문서 담당과 문서 형식(txt·docx·html)을 고른다.
 const markdown = [
   '# 강연 정리', '', '요약 **핵심** 문장 <script>alert(1)</script>', '', '- 장소: 시민회관', '- 정원: 40명', '',
   '| 항목 | 금액 |', '|---|---|', '| 강사료 | 60만 원 |', '', '## 남은 결정', '1. 접수 방법',
@@ -328,9 +328,9 @@ test('정리 맡기기 · 피클 배정에서도 사용자가 정한 정리 담�
   const { plan } = await f.api('/api/pickleplan', { action: 'create', request_id: crypto.randomUUID(), title: '강연', source: '원문',
     roles: ['muse', 'dots'], report: { role: 'duet', format: 'html' } });
   assert.deepEqual(plan.report, { role: 'duet', format: 'html' });
-  assert.match(plan.rules.join('\n'), /최종 정리.*듀엣/);
+  assert.match(plan.rules.join('\n'), /결과 문서.*듀엣/);
   const args = { plan_id: plan.id, request_id: plan.request_id, title: plan.title, source: plan.source, roles: ['muse'] };
-  assert.match(await refused('pickle', 'ieum_create', { ...args, report: { role: 'pickle' } }), /정리/);
+  assert.match(await refused('pickle', 'ieum_create', { ...args, report: { role: 'pickle' } }), /결과 문서 담당/);
   const { id } = await tool('pickle', 'ieum_create', args);
   assert.deepEqual((await docs(id)).map((d) => [d.role, d.format, d.report]), [['duet', 'html', true]]);
 });

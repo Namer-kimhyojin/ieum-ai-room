@@ -1088,7 +1088,7 @@ test('entering a role board selects its next assignment once and refresh preserv
   const manual = await fixture.call('/api/jobs', { ...job, title: '일반 업무 선택', request_id: 'later' }, 'a');
   const role = await viewModel('/agent', await fixture.connect('duet'), fixture);
   assert.match(role.html('#detail'), /지금 처리할 건/);
-  assert.match(role.html('#detail'), /class="job-brief"/);
+  assert.match(role.html('#detail'), /<details class="fold job-brief" data-panel="job-\d+-brief" open>/);
   await role.click('select', undefined, String(manual.id));
   await role.click('refresh');
   assert.match(role.html('#detail'), /일반 업무 선택/);
@@ -1118,7 +1118,7 @@ test('Pickle registration defaults to classification, owner handoff passes all c
   const [saved] = (await fixture.call('/api/state', null, 'a')).jobs;
   assert.equal(saved.automatic, true);
   assert.deepEqual(Object.keys(saved.results), ['duet', 'dots']);
-  assert.match(pickle.html('#detail'), /class="job-brief"/);
+  assert.match(pickle.html('#detail'), /<details class="fold job-brief" data-panel="job-\d+-brief" open>/);
 });
 
 test('an owner can request or cancel a Pickle summary for a ready ordinary job', async () => {
@@ -1128,12 +1128,12 @@ test('an owner can request or cancel a Pickle summary for a ready ordinary job',
   assert.doesNotMatch(owner.html('#detail'), /data-action="reportrequest"/);
   await fixture.call('/api/result', { id, role: 'dots', text: '대조 결과' }, 'a');
   await owner.click('refresh');
-  assert.match(owner.html('#detail'), /피클에 취합 요청/);
+  assert.match(owner.html('#detail'), /data-action="reportrequest"[^>]*data-value="yes"[\s\S]*?피클에게 보고 요청/);
   const pickle = await fixture.connect('pickle');
   const next = async () => (await fixture.web(pickle, 'ieum_next')).job;
   assert.equal(await next(), null);
   await owner.click('reportrequest', 'yes', String(id));
-  assert.match(owner.html('#detail'), /취합 요청 취소/);
+  assert.match(owner.html('#detail'), /data-value="no"[\s\S]*?보고 요청 취소/);
   const ready = await next();
   assert.equal(ready.id, id);
   assert.equal(ready.automatic, false);
@@ -1261,14 +1261,88 @@ test('account activity refreshes independently of browser sessions, pending cred
   assert.match(ui.html(), /브라우저만 해제/);
   assert.match(ui.html(), /브라우저와 키 함께 해제/);
   await ui.click('askbrowseroff', 'dots');
-  assert.match(ui.html('#modal'), /MCP 키와 앱 연결\(\/mcp\)/);
+  assert.match(ui.html('#modal'), /연결 키와 앱에서 승인한 연결/);
   assert.doesNotMatch((await viewModel('/room#agents', 'b', fixture)).html(), /계정 조회 성공/);
+});
+test('연결 키 화면은 한 이름(연결 키)만 쓰고, PC 연결 도구의 키를 앱에 넣은 키로 말하지 않는다', async () => {
+  const f = setup();
+  // 듀엣은 PC 연결 도구만 키를 쓴다. 앱에 넣은 키는 아직 없다.
+  f.sql.exec("INSERT INTO ieum_role_key(digest,owner,role,kind,revision,issued_at) VALUES('" + 'a'.repeat(64) + "','a','duet','mcp','r1',1700000000)");
+  const ui = await viewModel('/room#agents', 'a', f);
+  assert.doesNotMatch(ui.html(), /MCP 키|외부 MCP|MCP 해제|업무 키/);
+  await ui.click('mcpconfig', 'duet');
+  let box = ui.html('#modal');
+  assert.match(box, />키 만들기</, '앱에 넣은 키가 없으면 교체가 아니라 만들기');
+  assert.match(box, /PC 연결 도구는 자기 키를 따로 씁니다/);
+  assert.match(box, /openapi\.json\?role=duet&amp;auth=key/);
+  assert.doesNotMatch(box, /MCP 키|외부 MCP|업무 키/);
+  await ui.click('issuekey', 'duet');
+  box = ui.html('#modal');
+  assert.match(box, /PC 연결 도구가 쓰는 키는 그대로/);
+  await ui.click('newkey', 'duet');
+  await ui.click('mcpconfig', 'duet');
+  box = ui.html('#modal');
+  assert.match(box, />키 바꾸기</);
+  assert.match(box, />연결 키 끊기</);
+  await ui.click('askoff', 'duet');
+  assert.match(ui.html('#modal'), /앱에 넣은 키와 PC 연결 도구의 키를 모두 끊습니다/);
+});
+test('비서 입장 · 이미 다른 비서가 쓰는 브라우저면 그 자리에서 연결을 끊고 새 연결로 이어 간다', async () => {
+  const f = setup(), cookie = await f.connect('pickle');
+  const invite = await f.call('/api/start', { role: 'muse' }, 'a');
+  const ui = await viewModel('/agent?join=' + invite.ticket, cookie, f);
+  assert.match(ui.html(), /이 브라우저는 피클 비서가 쓰고 있습니다/);
+  assert.match(ui.html(), /data-action="unjoin"[^>]*>[^<]*이 브라우저 연결 끊기/);
+  await ui.click('unjoin', 'pickle');
+  assert.match(ui.html('#modal'), /피클 연결이 끊깁니다/);
+  assert.ok(!ui.requests.includes('/role-api/logout'), '물어보기 전에는 끊지 않는다');
+  await ui.click('unjoinnow');
+  assert.ok(ui.requests.includes('/role-api/logout'));
+  assert.match(ui.html(), /뮤즈 연결<\/h1>/);
+});
+test('비서 입장 · 일시정지나 꺼 둔 비서면 로그인 화면 대신 까닭과 다시 확인 단추를 보인다', async () => {
+  const f = setup(), cookie = await f.connect('pickle'), muse = await f.connect('muse');
+  await f.call('/api/roompause', { action: 'pause', until: 'manual' }, 'a');
+  const paused = (await viewModel('/agent', cookie, f)).html();
+  assert.match(paused, /지금은 쉬는 중입니다/);
+  assert.match(paused, /일시정지 중입니다/);
+  assert.match(paused, /href="\/agent"[^>]*>다시 확인</);
+  assert.doesNotMatch(paused, /연결 코드|서버에 연결하지 못했습니다/);
+  await f.call('/api/roompause', { action: 'resume' }, 'a');
+  await f.call('/api/roleswitch', { action: 'set', role: 'muse', enabled: false }, 'a');
+  const off = (await viewModel('/agent', muse, f)).html();
+  assert.match(off, /지금은 쉬는 중입니다/);
+  assert.doesNotMatch(off, /연결 코드|서버에 연결하지 못했습니다/);
+  assert.doesNotMatch((await viewModel('/agent', cookie, f)).html(), /쉬는 중/);
+});
+test('피클 배정 화면 · 콘텐츠 업무에서 웹 조사를 맡길 비서를 고르면 조사 결과물이 함께 등록된다', async () => {
+  const f = setup(), cookie = await f.connect('pickle');
+  const image = { kind: 'image', format: 'jpg', options: { ratio: '4:5' } };
+  f.sql.exec("INSERT INTO ieum_content(owner,request_id,title,body,created_at) VALUES('a','c1','빵집 새 메뉴','{}',1700000000)");
+  const plan = (request_id, title, more) => f.call('/api/pickleplan', { action: 'create', request_id, title, source: '소금빵', roles: ['dots', 'muse'], ...more }, 'a');
+  await plan('c1', '빵집 새 메뉴', { workflow: 'sequential', deliverables: [image] });
+  await plan('p2', '포스터 업무', { workflow: 'parallel', deliverables: [image] });
+  const ui = await viewModel('/agent', cookie, f);
+  const open = async (title) => {
+    const id = f.sql.prepare('SELECT id FROM ieum_plan_request WHERE title=?').get(title).id;
+    await ui.ctx.click({ dataset: { action: 'plan-assign', plan: String(id) } });
+    return id;
+  };
+  await open('포스터 업무');
+  assert.doesNotMatch(ui.html(), /웹 조사 맡기기/, '결과물이 정해진 보통 업무에는 서버가 조사 결과물을 더 받지 않는다');
+  const id = await open('빵집 새 메뉴');
+  assert.match(ui.html(), /웹 조사 맡기기/);
+  assert.match(ui.html(), /name="research"/);
+  await ui.submit('new', { plan: String(id), req: 'c1', handoff: 'no' }, [['roles', 'dots'], ['roles', 'muse'], ['research', 'dots'], ['task_dots', '웹에서 찾아 출처를 적기']]);
+  const kinds = f.sql.prepare('SELECT kind,role FROM ieum_deliverable ORDER BY position').all().map((x) => x.kind + ':' + x.role);
+  assert.deepEqual(kinds.filter((x) => x.startsWith('research')), ['research:dots']);
+  assert.equal(kinds.length, 2);
 });
 test('job filters, actionable status and title or number search reflect the selected role', async () => {
   const { html, ctx, handlers, click } = await viewModel('/demo');
   assert.match(html('#tabs'), /확인 필요/);
   assert.equal([...html('#tabs').matchAll(/data-value=/g)].length, 4);
-  assert.match(html('#list'), /닷츠 결과 대기/);
+  assert.match(html('#list'), /닷츠 결과를 기다리는 중/);
   await click('filter', '확인 필요');
   assert.match(html('#list'), /시민 강연/);
   assert.doesNotMatch(html('#list'), /교류회|워크숍/);
@@ -1276,14 +1350,15 @@ test('job filters, actionable status and title or number search reflect the sele
   const complete = html('#detail');
   assert.ok(
     complete.indexOf('피클의 최종 보고') > 0 &&
-      complete.indexOf('피클의 최종 보고') < complete.indexOf('공유 자료'),
+      complete.indexOf('피클의 최종 보고') < complete.indexOf('비서별 결과') &&
+      complete.indexOf('비서별 결과') < complete.indexOf('부탁한 내용'),
   );
   await click('filter', '전체');
   handlers.input({ target: { id: 'search', value: '#002' } });
   assert.match(html('#list'), /교류회/);
   assert.doesNotMatch(html('#list'), /워크숍|시민 강연/);
   await ctx.switchTo('dots');
-  assert.doesNotMatch(html('#tabs'), /취합 대기/);
+  assert.doesNotMatch(html('#list'), /보고 차례/);
   assert.doesNotMatch(html(), /피클에 맡기기/);
 });
 test('피클에 맡기기는 업무를 직접 등록하지 않고 선택한 후보·요청 사항으로 배정 요청만 저장한다', async () => {
@@ -1304,7 +1379,7 @@ test('public guide deep links choose the correct workflow with independent copy 
   const guide = await viewModel('/guide/detail#dots');
   const p = guide.html('#prompts');
   assert.ok(p.indexOf('ieum_next_dots') >= 0 && p.indexOf('ieum_next_dots') < p.indexOf('ieum_status'));
-  assert.match(p, /한 건 검토 및 제출/);
+  assert.match(p, /일 한 건 시키기/);
   for (const role of ['duet', 'muse', 'pickle', 'dots']) {
     await guide.click('prompts', role);
     const html = guide.html('#prompts');
@@ -1320,7 +1395,7 @@ test('public guide deep links choose the correct workflow with independent copy 
 test('Duet setup provides the hosted OAuth link and a status-only test without obtaining an API key', async () => {
   const fixture = setup();
   const ui = await viewModel('/room#agents', 'a', fixture);
-  assert.match(ui.html(), /OAuth 연결 안내/);
+  assert.match(ui.html(), /연결 방법<\/button>/);
   await ui.click('oauthsetup');
   assert.match(ui.html('#modal'), /https:\/\/claude.ai\/customize\/connectors/);
   assert.match(ui.html('#modal'), /CIMD/);
@@ -1412,12 +1487,14 @@ test('Sequential board shows the active role, scoped corrections, delayed steps 
   const { id } = await fixture.call('/api/jobs', { ...job, workflow: 'sequential', delay_minutes: 90 }, 'a');
   const board = async () => viewModel('/room', 'a', fixture);
   const start = await board();
-  assert.match(start.html('#detail'), /순차 협업/);
+  // 차례대로 하는 업무: 이음 줄이 정한 순서 그대로이고 모두 선으로 이어진다. 등록 기록에도 순차라고 남는다.
+  assert.match(start.html('#detail'), /data-crew="0"><ol class="thread"[\s\S]*avatar duet[\s\S]*avatar muse[\s\S]*avatar dots[\s\S]*avatar pickle/);
+  assert.match(start.html('#detail'), /접수<\/dt><dd>[^<]*순차/);
   assert.match(start.html('#detail'), /듀엣 차례/);
   assert.match(start.html('#detail'), /업무 연결을 아직 확인하지 못했습니다/);
-  assert.doesNotMatch(start.html('#detail'), /이전 단계로 반려/);
+  assert.doesNotMatch(start.html('#detail'), /앞 비서에게 돌려보내기/);
   await start.click('handoff');
-  // 새 업무는 기본이 '피클이 배정'. 담당 추천은 직접 배정에서만 보인다.
+  // 새 업무는 기본이 ‘피클에게 맡기기’. 담당 추천은 ‘내가 고르기’에서만 보인다.
   assert.match(start.html(), /<h1>새 업무<\/h1>/);
   assert.match(start.html(), /name="assign_mode" value="pickle" checked/);
   assert.match(start.html(), /name="assign_mode" value="owner"/);
@@ -1431,7 +1508,7 @@ test('Sequential board shows the active role, scoped corrections, delayed steps 
   );
   const review = await board();
   assert.match(review.html('#detail'), /뮤즈 차례/);
-  assert.match(review.html('#detail'), /이전 단계로 반려/);
+  assert.match(review.html('#detail'), /data-action="return"[\s\S]*?앞 비서에게 돌려보내기/);
   await review.click('return');
   assert.match(review.html('#modal'), /<option value="duet"/);
   assert.doesNotMatch(review.html('#modal'), /<option value="dots"/);
@@ -1453,8 +1530,9 @@ test('Sequential board shows the active role, scoped corrections, delayed steps 
 });
 test('An expired access token with a refresh credential is distinguished from a disconnected agent', async () => {
   const fixture = setup();
+  const now = Math.floor(Date.now() / 1000);
   fixture.sql.exec(
-    "INSERT INTO ieum_duet_oauth(request_hash,owner,client_id,resource,scope,challenge,pending_until,issued,access_until,refresh_hash,seen) VALUES('x','a','x','local','scope','abc',0,100,150,'never-expose-token',120)",
+    `INSERT INTO ieum_duet_oauth(request_hash,owner,client_id,resource,scope,challenge,pending_until,issued,access_until,refresh_hash,seen) VALUES('x','a','x','local','scope','abc',0,${now - 7200},${now - 3600},'never-expose-token',${now - 7000})`,
   );
   const ui = await viewModel('/room#agents', 'a', fixture);
   assert.doesNotMatch(ui.html(), /접근 토큰 만료/); // refreshable: no owner action needed
@@ -1463,9 +1541,13 @@ test('An expired access token with a refresh credential is distinguished from a 
   const token = summary.agents.find((a) => a.role === 'duet').oauth;
   assert.equal(token.access_expired, true);
   assert.equal(token.refresh_available, true);
-  fixture.sql.exec('UPDATE ieum_duet_oauth SET access_until=4102444800');
+  fixture.sql.exec(`UPDATE ieum_duet_oauth SET issued=${now},access_until=4102444800`);
   await ui.loadConnectionSummary();
   assert.doesNotMatch(ui.html(), /접근 토큰 만료/);
+  // 30일 동안 쉬면 갱신이 거절된다. 그때는 다시 승인하라고 말한다.
+  fixture.sql.exec(`UPDATE ieum_duet_oauth SET issued=${now - 31 * 86400},access_until=${now - 30 * 86400}`);
+  await ui.loadConnectionSummary();
+  assert.match(ui.html(), /접근 토큰 만료 · 앱에서 다시 승인하세요/);
 });
 test('Scheduling guide separates background support from live connector verification', async () => {
   const ui = await viewModel('/guide/detail#workflow');
@@ -1534,15 +1616,19 @@ test('Public navigation, role copy targets and the downloaded manual stay in syn
     assert.equal((p.entry.match(/\[요청 링크\]/g) || []).length, 1);
     assert.ok(!doc.includes('[요청 링크]'));
   }
+  // 여러 줄 답은 줄마다 나눠 그리므로 태그를 뺀 글과 견준다.
+  const shown = ui.html().replace(/<[^>]+>/g, '');
   for (const row of guide.faq)
-    for (const line of row) assert.ok(ui.html().includes(esc(line)) && doc.includes(line));
+    for (const line of row) assert.ok(shown.includes(esc(line)) && doc.includes(line), line.slice(0, 60));
   assert.deepEqual(ui.requests, []);
 });
 test('Primary guidance and alternative keys remain separate across the owner connection panel and MCP setup', async () => {
   const fixture = setup();
   const room = await viewModel('/room', 'a', fixture);
-  assert.match(room.html(), /배정 방식 비교/);
-  assert.match(room.html(), /새 업무는 기본으로 <b>피클이 배정<\/b>/);
+  assert.match(room.html(), /href="\/guide\/detail#workflow">맡기는 방법 더 보기/);
+  await room.click('handoff');
+  assert.match(room.html(), /name="assign_mode" value="pickle" checked><span><b>피클에게 맡기기 <em>추천/);
+  assert.match(room.html(), /name="assign_mode" value="owner"><span><b>내가 고르기/);
   const managed = await viewModel('/room#agents', 'a', fixture);
   const prompts = JSON.parse(fs.readFileSync('ui/prompts.json', 'utf8'));
   for (const role of ['pickle', 'duet', 'muse', 'dots']) {
@@ -1665,20 +1751,20 @@ test('협업 운영 · 접근과 자동 실행을 따로 열고 각 메뉴를 �
   // 카드마다 단계별 설정 버튼이 있다(다음 할 일·요약 버튼은 추가).
   assert.equal((first.match(/aria-label="[^"]+ 이음 연결 설정"/g)||[]).length >= 4, true);
   assert.equal((first.match(/aria-label="[^"]+ 자동 실행 설정"/g)||[]).length >= 4, true);
-  assert.match(first, /연결 준비 \d \/ 6/);
+  assert.match(first, /스스로 일할 준비 \d \/ 6/);
   assert.match(first, /다음 할 일 · 1단계 이음 연결/);
   for (const method of ['전용 브라우저','REST API 폴링','Claude Code API 트리거','앱 연결(/mcp)','OAuth 2.1'])
     assert.ok(first.includes(method),method);
   for (const op of ['access','tracking']) {
     await ui.ctx.click({dataset:{action:'automation-op',value:op,role:'duet'}});
-    assert.ok((await settle()).includes('id="ac-detail-duet" class="ac-card ac-padding ops-detail" '));
+    assert.match(await settle(), /id="ac-detail-duet" class="ops-detail" (?!hidden)/);
   }
-  // 협업 운영 3탭: 연결·자동 실행 → 활동·보고서 → 맞춤 지침. 오류 점검·운영 설정·보고서 탭은 없다.
+  // 협업 운영 3탭: 비서 연결 → 활동 기록 → 비서 지침. 오류 점검·운영 설정·보고서 탭은 없다.
   assert.match(first, /조치 필요 \d+건|이상 없음/);
   assert.doesNotMatch(first, /오류 점검|운영 설정·보고서|OAuth 연결 점검/);
   for (const [key, expected] of Object.entries({
-    skills:['지침만 복사','경로별 최근 전달','지침 개정','자동 업무와 참여 토론'],
-    activity:['실제 처리 기록','통합 업무 목록','활동·보고서','지금 점검','담당별 기록','투표한 토론','서버 실행 기록'],
+    skills:['고친 날','지침 복사','지침 전문','스킬 받기','지침은 언제 바뀌나요?','자동 업무와 참여 토론'],
+    activity:['지금 진행 중','최근 한 일','통합 업무 목록','활동 기록','지금 점검','담당별 기록','투표한 토론','서버 실행 기록','요청 기록'],
   })) {
     ui.ctx.location.hash = '#operations-'+key;
     await ui.ctx.switchBoard(ui.ctx.boardForUrl());
@@ -1686,6 +1772,19 @@ test('협업 운영 · 접근과 자동 실행을 따로 열고 각 메뉴를 �
     assert.ok(view.includes('data-section="'+key+'"'),key);
     assert.ok(view.includes('href="#operations-'+key+'" aria-current="page"'),key);
     for (const token of expected) assert.ok(view.includes(token),key+' '+token);
+    if (key !== 'skills') continue;
+    // 비서 한 줄씩(이름 · 맡은 일 · 고친 날), 누르면 펼친다. 버전과 개정 번호는 펼친 곳에 남긴다.
+    const rows = view.match(/<details class="fold ops-manual" data-panel="ops-manual-\w+" id="ops-manual-\w+" ?>/g) || [];
+    assert.equal(rows.length, 6);
+    const pickle = view.slice(view.indexOf('id="ops-manual-pickle"'), view.indexOf('id="ops-manual-duet"'));
+    const line = pickle.slice(0, pickle.indexOf('</summary>'));
+    assert.match(line, /<b>피클<\/b><small>[^<]+<\/small>[\s\S]*?고친 날 \d+월 \d+일/);
+    assert.doesNotMatch(line, /<button|<a /);
+    assert.match(pickle, /data-target="manual-text-pickle"[\s\S]*?id="manual-text-pickle"/);
+    assert.match(pickle, /버전 \d+\.\d+/);
+    assert.match(pickle, /받아 간 기록이 없|새 지침을 받아 갔|다음에 들어올 때/);
+    const plainText = view.slice(view.indexOf('class="ops-manuals"')).replace(/id="(?:instructions|manual-text)-\w+"[^>]*>[\s\S]*?<\/div>/g, '');
+    assert.doesNotMatch(plainText, /개정|경로별|전달 시각/);
   }
   // 옛 주소는 새 탭으로 넘어간다.
   for (const [old, section] of [['errors','connect'],['report','activity']]) {
@@ -1699,13 +1798,15 @@ test('협업 운영 · 접근과 자동 실행을 따로 열고 각 메뉴를 �
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ieum_checkin').get().n,0);
 });
 
-test('새 업무는 창이 아니라 새 토론과 같은 구성의 페이지로 열리고, 목록·메뉴로 돌아올 수 있다', async () => {
-  const ui = await viewModel('/room', 'a');
+test('새 업무는 창이 아니라 페이지로 열리고, 목록·메뉴로 돌아올 수 있다', async () => {
+  const fixture = setup();
+  await fixture.call('/api/jobs', job, 'a');
+  const ui = await viewModel('/room', 'a', fixture);
   await ui.click('handoff');
   const page = ui.html();
   assert.equal(ui.ctx.document.querySelector('#modal').open, false);
-  // 새 토론 화면과 같은 뼈대: 되돌아가기 + 두 칸 카드 + 사람 목록 + 넓은 시작 버튼
-  for (const mark of ['class="dt-top"', 'dt-back', 'class="dt-grid"', 'class="dt-card dt-stack"', 'class="dt-person"', 'class="primary dt-wide"'])
+  // 뼈대: 되돌아가기 + 부탁할 말 + 접어 둔 고르기(비서·순서·결과 문서) + 넓은 맡기기 단추
+  for (const mark of ['flat back', 'class="jb-field"', 'class="jb-who"', 'data-panel="new-people"', 'data-panel="new-flow"', 'id="report-setup"', 'class="primary jb-send"'])
     assert.ok(page.includes(mark), mark);
   assert.match(page, /data-action="job-list"/);
   assert.doesNotMatch(page, /id="list"|id="detail"/);
@@ -1758,7 +1859,7 @@ test('적던 새 업무는 목록에 다녀와도 남고, 배정 방식을 바�
   assert.equal(blank.elements[0].value, '');
 });
 
-test('새 업무 · 최종 정리 담당과 형식을 고르고, 연결되지 않은 비서는 고를 수 없다', async () => {
+test('새 업무 · 결과 문서를 만들 비서와 형식을 고르고, 연결되지 않은 비서는 고를 수 없다', async () => {
   const fixture = setup();
   await fixture.call('/api/key', { role: 'duet' }, 'a');
   const ui = await viewModel('/room', 'a', fixture);
@@ -1770,14 +1871,14 @@ test('새 업무 · 최종 정리 담당과 형식을 고르고, 연결되지 �
   for (const format of ['docx', 'html', 'txt']) assert.match(ui.html(), new RegExp('name="report_format" value="' + format + '"'));
   const line = { textContent: '' };
   ui.ctx.reportLine({ querySelector: () => line, elements: { report_role: { value: 'duet' }, report_format: { value: 'html' } } });
-  assert.equal(line.textContent, '담당 결과 → 듀엣 정리 → 피클 최종 보고 · 웹 문서 (html · A4)');
+  assert.equal(line.textContent, '듀엣이 정리 · 웹 문서 (html · A4)');
 });
-test('업무 상세 · 최종 정리 담당과 상태를 보여 주고, 문서 없이 보고하면 그렇게 적는다', async () => {
+test('업무 상세 · 결과 문서를 만들 비서와 상태를 보여 주고, 문서 없이 보고하면 그렇게 적는다', async () => {
   const fixture = setup();
   await fixture.call('/api/key', { role: 'duet' }, 'a');
   const { id } = await fixture.call('/api/jobs', { ...job, roles: ['muse'], report: { role: 'duet', format: 'html' } }, 'a');
   const detail = async () => (await viewModel('/room', 'a', fixture)).html('#detail');
-  assert.match(await detail(), /최종 정리<\/b> 듀엣 · 웹 문서 \(html · A4\) · 담당 결과가 모이면 요청/);
+  assert.match(await detail(), /결과 문서<\/dt><dd>듀엣 · 웹 문서 \(html · A4\) · 결과가 모이면 만듦/);
   await fixture.call('/api/result', { id, role: 'muse', text: '문안' }, 'a');
   assert.match(await detail(), /듀엣의 정리 문서를 기다리고 있습니다/);
   await fixture.call('/api/final', { id, text: '바로 보고' }, 'a');

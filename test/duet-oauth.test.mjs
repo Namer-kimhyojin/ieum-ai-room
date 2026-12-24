@@ -172,7 +172,7 @@ test('Duet authorization rejects excess scope, incorrect resource, PKCE downgrad
 });
 
 test('OAuth refresh replaces both credentials and rejects replay of the previous refresh token', async (t) => {
-  const { issued, refresh, tool } = setup(t);
+  const { sql, issued, refresh, tool } = setup(t);
   const old = await issued();
   const response = await refresh(old.refresh_token);
   assert.equal(response.status, 200);
@@ -180,7 +180,13 @@ test('OAuth refresh replaces both credentials and rejects replay of the previous
   assert.ok(Boolean(current.refresh_token && current.refresh_token !== old.refresh_token));
   assert.ok(Boolean(current.access_token && current.access_token !== old.access_token));
   assert.equal((await tool(current.access_token, 'ieum_status')).role, 'duet');
+  // 답을 놓친 앱이 60초 안에 다시 보내면 같은 새 토큰을 받는다. 지나서 다시 쓰면 연결을 끊는다.
+  const { expires_in, ...retried } = await json(await refresh(old.refresh_token));
+  assert.deepEqual({ ...retried, expires_in: current.expires_in }, current);
+  assert.ok(expires_in > 3500 && expires_in <= 3600);
+  sql.prepare('UPDATE ieum_duet_oauth SET refreshed=refreshed-61').run();
   await invalidGrant(await refresh(old.refresh_token));
+  await invalidGrant(await refresh(current.refresh_token));
 });
 
 test('OAuth Duet sees assigned work only and submits once through the local bridge', async (t) => {
@@ -309,6 +315,7 @@ test('Consent is short-lived and single-use, access expiry leaves refresh availa
   const latest = await json(await refresh(old.refresh_token));
   assert.equal(await probe(latest), 200);
   assert.equal((await tool(latest.access_token, 'ieum_status')).authentication, 'OAuth 2.1');
+  sql.prepare('UPDATE ieum_duet_oauth SET refreshed=refreshed-61').run();
   await invalidGrant(await refresh(old.refresh_token));
   assert.equal(await probe(latest), 401);
   await invalidGrant(await refresh(latest.refresh_token));
@@ -400,6 +407,7 @@ test('T30 · Duet expiry, lost refresh reply and reconnection never switch to a 
   now += current.expires_in * 1000;
   await checkBlocked(current);
   const rotated = await json(await refresh(current.refresh_token));
+  now += 61000;
   const failed = await refresh(current.refresh_token);
   assert.equal(failed.status, 400);
   const error = await json(failed);
@@ -471,4 +479,20 @@ test('T30 · upgrading a legacy Duet grant retains its authorization and records
   assert.equal(restored.authorized_at, before.authorized_at);
   assert.equal(await summary(other), null);
   assert.equal((await migrated.tool(rotated.access_token, 'ieum_status')).role, 'duet');
+});
+
+test('끝난 연결 · 30일 쉰 듀엣 승인으로는 제작을 맡지 못하고, 키로도 붙어 있으면 맡긴 허락이 그대로다', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  for (const withKey of [false, true]) {
+    const { project: f, issued } = setup(t);
+    if (withKey) await f.role('duet');
+    await issued();
+    const p = await f.authorize(await f.save(), 'duet');
+    const allowed = async () => (await f.get(p)).capabilities.duet.allowed;
+    now += 2 * 3600 * 1000;
+    assert.equal(await allowed(), true, '한 시간이 지난 것은 앱이 갱신한다');
+    now += 31 * 86400 * 1000;
+    assert.equal(await allowed(), withKey);
+  }
 });

@@ -110,7 +110,7 @@ async function chatgptBoard(db, req, env, args) {
 function chatgptBoardText(out) {
   const c = out.counts;
   return [
-    `이음 업무 현황 · 진행 ${c.working} · 취합 대기 ${c.ready} · 확인 대기 ${c.review} · 문제 ${c.trouble}`,
+    `이음 업무 현황 · 진행 ${c.working} · 보고 차례 ${c.ready} · 확인 대기 ${c.review} · 문제 ${c.trouble}`,
     ...out.jobs.map((j) => `#${j.id} ${j.title} · ${j.status}${j.waiting.length ? ' · 기다리는 담당 ' + j.waiting.join(', ') : ''}`),
     ...(out.more ? [`그 밖에 ${out.more}건`] : []),
     '협업실 ' + out.room,

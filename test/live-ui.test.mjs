@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync('ui/live.js', 'utf8');
+// 보던 자리를 지키는 focusSpot·focusBack은 ui/easy.js에 있다
+const source = readFileSync('ui/easy.js', 'utf8') + '\n;\n' + readFileSync('ui/live.js', 'utf8');
 const roles = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', owner: '관리자' };
 const now = 5_000;
 const value = (x) => JSON.parse(JSON.stringify(x));
@@ -211,7 +212,8 @@ test('실시간 협업은 대기 상태와 처리 시간을 구별하고 정기 
   assert.equal(w.calls.length, 1);
   await w.click('unsubscribe');
   assert.equal(w.calls.length, 1);
-  assert.match(w.node('modal').innerHTML, /앱 연결 구독과 외부 MCP 구독을 모두 해제합니다/);
+  assert.match(w.node('modal').innerHTML, /앱 구독과 연결 키 구독을 모두 해제합니다/);
+  assert.match(w.node('modal').innerHTML, /class="sec-danger"[^>]*data-lh="confirm-stop"|data-lh="confirm-stop"[^>]*class="sec-danger"/, '끊는 단추는 빨강');
   await w.click('confirm-stop');
   assert.deepEqual(w.calls.at(-2), { path: 'live', action: 'unsubscribe', confirm: true });
   await w.click('priority', { index: '0' });
@@ -229,7 +231,7 @@ test('닷츠 구독은 계정별 등록, 전달 접수, 첫 실행을 구분하�
   w.snapshot.dots.account = { active: 0, inactive: 1, accepted: 0, pending: 0, failed: 1, last_failure: 4900 };
   await w.click('subscription-status');
   assert.match(w.html(), /설정 대기/);
-  assert.match(w.html(), /외부 MCP 활성 구독 1건/);
+  assert.match(w.html(), /연결 키로 켠 구독 1건/);
   assert.match(w.html(), /종료된 구독 1건/);
   assert.match(w.html(), /최근 실패 · 시각 4900/);
   assert.match(w.html(), /설정 문구 복사/);
@@ -280,17 +282,36 @@ test('역할 화면에는 본인 차례만 보이며 구독 설정과 전체 제
   assert.equal(w.calls.length, 1);
   assert.deepEqual(w.sent, []);
 });
-test('협업 운영 활동·보고서 머리줄은 지금 점검 1개와 모드 칩만 두고 운영 모드는 운영 설정 대화상자에서 바꾼다', async () => {
+test('활동 기록 맨 위 · 지금 기다리는 일을 사람 말로 보여 주고 운영 모드는 운영 설정 대화상자에서 바꾼다', async () => {
   const w = await workspace();
   w.ctx.mode = 'operations';
+  w.ctx.state.jobs = [];
+  w.ctx.automationCenter = { titleOf: (scope, id) => (scope === 'debate' && id === 1 ? '강연 <온라인>' : '') };
   await w.hub.refresh();
   const html = w.html();
-  assert.match(html, /<h2>활동·보고서<\/h2>/);
-  assert.equal((html.match(/지금 점검/g) || []).length, 1);
-  assert.match(html, /data-action="autonomy" data-auto="run"/);
-  assert.match(html, /data-action="opssettings"[^>]*>일반 모드 · 20초/);
+  // 화면 제목(활동 기록)은 위에 이미 있으므로 되풀이하지 않는다. '지금 점검'도 제목 줄에 있다.
+  assert.match(html, /<h2[^>]*>지금 진행 중<\/h2>/);
+  assert.doesNotMatch(html, />활동 기록<|지금 점검/);
+  // 누가 · 무엇을 할 차례인지 한 문장으로. 제목을 알면 제목을, 모르면 번호를 적는다.
+  assert.match(html, /듀엣이 투표할 차례예요[\s\S]*?강연 &lt;온라인&gt;/);
+  assert.match(html, /닷츠가 댓글에 답할 차례예요[\s\S]*?토론 #2/);
+  assert.match(html, /15분째 · 아직 안 봤어요/);
+  assert.match(html, /is-bad">긴급/);
+  assert.match(html, /is-wait">오래 기다림/);
+  assert.doesNotMatch(html, /토론 #3|untrusted|발언 차례|투표 요청|통합 조회/);
+  // 열기 하나만 보이고 댓글·긴급·문구 복사는 '더 보기' 안에 있다.
+  const row = html.slice(html.indexOf('<li'), html.indexOf('</li>'));
+  assert.match(row, /data-lh="view" class="light"[\s\S]*?<details[\s\S]*?data-lh="thread"[\s\S]*?data-lh="priority"[\s\S]*?data-lh="copy"/);
+  assert.match(html, /data-action="opssettings" data-part="mode"[^>]*>일반 모드 · 20초/);
+  assert.match(html, /data-action="opsrefresh"/);
   assert.doesNotMatch(html, /누락·전달 점검|누락 점검|data-lh="recover"|id="lh-mode"/);
-  assert.match(html, /최근 요청/);
+  // 지난 요청은 접어 둔다. 갈래·담당 고르기·처리 시간 기준 설명은 그 안에 그대로 있다.
+  const log = w.hub.log();
+  assert.match(log, /id="live-log"[\s\S]*?<details class="fold[^"]*" data-panel="act-log" ?>[\s\S]*?요청 기록/);
+  assert.match(log, /id="lh-agent"[\s\S]*?data-tab="done"[\s\S]*?15분이 지나면/);
+  await w.click('filter', { tab: 'done' });
+  assert.match(w.node('live-log').outerHTML, /끝냄[\s\S]*?토론 #3/);
+  assert.doesNotMatch(w.node('live-log').outerHTML, /토론 #2/);
   // 운영 설정 대화상자 안의 운영 모드: 적용하면 상자만 다시 그린다.
   const box = w.hub.modeControls();
   assert.match(box, /id="lh-mode-box"[\s\S]*id="lh-mode"[\s\S]*data-lh="apply"/);
@@ -301,11 +322,27 @@ test('협업 운영 활동·보고서 머리줄은 지금 점검 1개와 모드 
   assert.match(w.node('lh-mode-box').innerHTML, /value="urgent" selected/);
   assert.equal(w.hub.modeName(), '긴급 업무');
 });
+test('기다리는 일이 없으면 그렇게 한 줄로 말하고, 많으면 먼저 온 5건만 펼친다', async () => {
+  const w = await workspace();
+  w.ctx.mode = 'operations';
+  const [first] = w.snapshot.events;
+  w.snapshot.events = Array.from({ length: 8 }, (_, i) => ({ ...first, scope: 'job', kind: 'job', id: i + 1 }));
+  await w.hub.refresh();
+  const html = w.html();
+  assert.match(html, /지금 진행 중<\/h2>[\s\S]*?8건/);
+  const more = html.indexOf('data-panel="act-now-more"');
+  assert.equal((html.slice(0, more).match(/<li/g) || []).length, 5);
+  assert.match(html.slice(more), /나머지 3건/);
+  w.snapshot.events = [];
+  await w.hub.refresh();
+  assert.match(w.html(), /지금 기다리는 일이 없어요/);
+  assert.doesNotMatch(w.html(), /<li/);
+});
 test('운영 설정 대화상자 · 운영 모드는 h3, 적용 뒤 포커스는 적용 버튼에 남고 사용 안내 링크가 있다', async () => {
   const w = await workspace();
   w.ctx.mode = 'operations';
   await w.hub.refresh();
-  assert.match(w.html(), /<h2>활동·보고서<\/h2>[\s\S]*?href="\/guide\/detail#automation">사용 안내/);
+  assert.match(w.hub.log(), /href="\/guide\/detail#automation">사용 안내/);
   const box = w.hub.modeControls();
   assert.match(box, /<h3>운영 모드<\/h3>/);
   assert.match(box, /id="lh-mode-apply"/);
@@ -321,12 +358,42 @@ test('운영 설정 대화상자 · 운영 모드는 h3, 적용 뒤 포커스는
   assert.match(w.node('lh-mode-box').innerHTML, /<h3>운영 모드<\/h3>/);
   assert.ok(focused > 0);
 });
-test('비서 화면의 협업 운영 제목은 활동·보고서가 아니라 활동', async () => {
+test('활동 기록 · 저절로 새로 그려도 보던 일의 같은 단추에 그대로 있고, 그 일이 끝났으면 새로고침 단추로 간다', async () => {
+  const w = await workspace();
+  w.ctx.mode = 'operations';
+  const [first] = w.snapshot.events;
+  w.snapshot.events = [1, 2].map((id) => ({ ...first, scope: 'job', kind: 'job', id, event_id: 'e' + id }));
+  await w.hub.refresh();
+  assert.match(w.html(), /<li data-event="e1">[\s\S]*data-lh="view"[\s\S]*<li data-event="e2">/);
+  // 화면 흉내: 줄마다 열기·댓글 단추, 그 위에 새로고침
+  const make = (dataset, event) => ({ id: '', tagName: 'BUTTON', dataset, hits: 0, parentElement: { dataset: {} }, getAttribute: () => null,
+    closest: () => (event ? { dataset: { event } } : null), focus() { this.hits++; } });
+  const paint = (events) => {
+    const all = [make({ action: 'opsrefresh' }), ...events.flatMap((event, i) => ['view', 'thread'].map((lh) => make({ lh, index: String(i) }, event)))];
+    Object.assign(w.node('live'), { contains: (x) => all.includes(x), querySelectorAll: () => all, querySelector: (q) => (q.includes('[data-action="opsrefresh"]') ? all[0] : null) });
+    return all;
+  };
+  let before = paint(['e1', 'e2']), after;
+  Object.defineProperty(w.node('live'), 'outerHTML', { configurable: true, set() { after = paint(this.next); }, get: () => '' });
+  w.ctx.document.activeElement = before[3]; // e2 · 열기
+  w.node('live').next = ['e0', 'e1', 'e2'];
+  await w.hub.refresh(true);
+  assert.deepEqual(after.map((x) => x.hits), [0, 0, 0, 0, 0, 1, 0]);
+  w.ctx.document.activeElement = after[5];
+  w.node('live').next = ['e0', 'e1'];
+  await w.hub.refresh(true);
+  assert.deepEqual(after.map((x) => x.hits), [1, 0, 0, 0, 0]);
+  // 이 화면 밖에 있던 초점은 건드리지 않는다
+  w.ctx.document.activeElement = {};
+  await w.hub.refresh(true);
+  assert.deepEqual(after.map((x) => x.hits), [0, 0, 0, 0, 0]);
+});
+test('비서 화면의 협업 운영 제목은 활동 기록이 아니라 활동', async () => {
   const w = await workspace('pickle');
   w.ctx.mode = 'operations';
   await w.hub.refresh();
   assert.match(w.html(), /<h2>활동<\/h2>/);
-  assert.doesNotMatch(w.html(), /활동·보고서|guide#automation/);
+  assert.doesNotMatch(w.html(), /활동 기록|guide#automation/);
 });
 test('집중 모드는 화면이 보일 때만 5초 간격으로 확인하고 입력 중인 설정을 유지한다', async () => {
   const w = await workspace();
@@ -460,7 +527,8 @@ test('소유자와 담당 앱의 #live 주소가 각각 인증된 API로 연결�
     await runInNewContext(scripts, ctx);
     assert.match(node('root').innerHTML, /class="nav active" data-action="operations"/);
     assert.match(node('root').innerHTML, /id="live-count"/);
-    assert.match(node('live').outerHTML, /투표 요청/);
+    // 관리자는 쉬운 말로, 담당 앱은 요청 이름 그대로 본다.
+    assert.match(node('live').outerHTML, owner ? /듀엣이 투표할 차례예요/ : /투표 요청/);
     assert.deepEqual(log, [[owner ? '/api/live' : '/role-api/live', { action: 'overview' }, state.compose_workspace]]);
   }
 });

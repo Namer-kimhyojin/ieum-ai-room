@@ -256,7 +256,7 @@ function createMuseOAuth(work) {
       `${permissions}
  <div class="oauth-identity"><b>돌아갈 도메인</b><span dir="ltr">${oauthEscape(destination.hostname)}</span>${email ? '<span>이음 계정 &nbsp; ' + oauthEscape(email) + '</span>' : ''}</div>
  <p>돌아갈 도메인과 이음 계정을 확인한 뒤 승인하세요. 기존 뮤즈 전용 키와 듀엣 연결은 유지됩니다.</p>
- <p>${registered.can_refresh ? '뮤즈가 연결을 갱신할 수 있습니다.' : '접근 권한은 한 시간 후 종료됩니다.'} 이음의 ‘연결 관리’에서 시험 연결과 업무 연결을 따로 해제할 수 있습니다.</p>
+ <p>${registered.can_refresh ? '뮤즈가 연결을 갱신할 수 있습니다.' : '접근 권한은 한 시간 후 종료됩니다.'} 이음의 ‘협업 운영 → 비서 연결’에서 시험 연결과 업무 연결을 따로 해제할 수 있습니다.</p>
  <form action="${basePath}/consent" method="post" target="_top" autocomplete="off" data-consent>
  <input type="hidden" name="request" value="${nonce}">
  ${(await consentFresh(db, req)) ? '' : consentStepUpBlock()}
@@ -343,8 +343,7 @@ function createMuseOAuth(work) {
       return oauthInvalid('invalid_target');
     const scope = p.has('scope') ? requestedScope(p.get('scope')) : null;
     if (p.has('scope') && !scope) return oauthInvalid('invalid_scope');
-    const access = prefix + 'a_' + random() + random(),
-      digest = await hash(access);
+    let access = prefix + 'a_' + random() + random();
     let grant, refresh;
     if (kind === 'authorization_code') {
       const code = p.get('code'),
@@ -368,7 +367,7 @@ function createMuseOAuth(work) {
         `UPDATE ${grantTable} SET access_hash=?,access_until=?,family_hash=?,refresh_hash=?,issued=?,state=NULL` +
           where +
           ' AND issued IS NULL RETURNING scope',
-        digest,
+        await hash(access),
         t + accessLifetime,
         family ? await hash(family) : null,
         refresh ? await hash(refresh) : null,
@@ -383,20 +382,32 @@ function createMuseOAuth(work) {
       const old = p.get('refresh_token'),
         family = old?.match(refreshPattern)?.[1];
       if (!family || !client.can_refresh) return oauthReconnect();
-      refresh = prefix + 'r_' + family + '.' + random() + random();
-      const match = [id, await hash(family), await hash(old)];
+      const [accessPart, refreshPart] = await renewedSecrets(db, old);
+      access = prefix + 'a_' + accessPart;
+      refresh = prefix + 'r_' + family + '.' + refreshPart;
+      const match = [id, await hash(family), await hash(old)], next = await hash(refresh);
       grant = await first(
         db,
         `UPDATE ${grantTable} SET access_hash=?,access_until=?,refresh_hash=?,refreshed=?
-   WHERE client_id=? AND family_hash=? AND refresh_hash=? AND issued IS NOT NULL AND (? IS NULL OR scope=?) AND ${refreshAlive} RETURNING scope`,
-        digest,
+   WHERE client_id=? AND family_hash=? AND refresh_hash=? AND issued IS NOT NULL AND (? IS NULL OR scope=?) AND ${refreshAlive} RETURNING scope,access_until`,
+        await hash(access),
         t + accessLifetime,
-        await hash(refresh),
+        next,
         t,
         ...match,
         scope,
         scope,
         ...refreshAliveArgs(t),
+      ) || await first(
+        db,
+        `SELECT scope,access_until FROM ${grantTable}
+   WHERE client_id=? AND family_hash=? AND refresh_hash=? AND issued IS NOT NULL AND (? IS NULL OR scope=?) AND refreshed>=?`,
+        id,
+        match[1],
+        next,
+        scope,
+        scope,
+        t - refreshRetry,
       );
       if (!grant) {
         // A used refresh token only invalidates its own client and grant family.
@@ -412,7 +423,7 @@ function createMuseOAuth(work) {
       {
         access_token: access,
         token_type: 'Bearer',
-        expires_in: accessLifetime,
+        expires_in: grant.access_until ? grant.access_until - t : accessLifetime,
         ...(refresh ? { refresh_token: refresh } : {}),
         scope: grant.scope,
       },
@@ -424,10 +435,12 @@ function createMuseOAuth(work) {
     // Never attribute a previous connector's status call to a newly approved connection.
     const row = await first(
       db,
-      `SELECT count(*) OVER () AS connections,issued AS authorized_at,seen AS last_tool_call,${accessUntilSql(accessLifetime)} AS access_until,refresh_hash IS NOT NULL AS renewable,refreshed AS last_refresh${work ? ',last_status,last_read,last_submit' : ''}
- FROM ${grantTable} WHERE owner=? AND issued IS NOT NULL AND (refresh_hash IS NOT NULL OR access_until>?) ORDER BY issued DESC,rowid DESC LIMIT 1`,
+      `SELECT count(*) OVER () AS connections,issued AS authorized_at,seen AS last_tool_call,${accessUntilSql(accessLifetime)} AS access_until,${grantRenewable} AS renewable,refreshed AS last_refresh${work ? ',last_status,last_read,last_submit' : ''}
+ FROM ${grantTable} WHERE owner=? AND issued IS NOT NULL AND (refresh_hash IS NOT NULL OR access_until>?) ORDER BY ${grantAlive} DESC,issued DESC,rowid DESC LIMIT 1`,
+      ...refreshAliveArgs(stamp()),
       owner,
       stamp(),
+      ...grantAliveArgs(),
     );
     return oauthHealth(row);
   }
@@ -516,7 +529,6 @@ function createMuseOAuth(work) {
               trial: false,
               scope: museScope,
               permissions: workToolNames,
-              requires_draft_approval: true,
             };
           // Keep only operation times. Failure to record a timestamp must not
           // tell a client to repeat an already committed submission.

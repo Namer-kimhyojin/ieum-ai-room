@@ -20,6 +20,8 @@ async function board(role = 'owner', prompts) {
     last_poll: i ? moment - 361 : null,
     previous_poll: i ? moment - 662 : null,
     last_ready: i ? 1 : null,
+    app: i ? { revision: 'v1', issued_at: 1000 } : null,
+    stale: [],
   }));
   const modal = {
     open: false,
@@ -68,7 +70,7 @@ async function board(role = 'owner', prompts) {
     time: String,
     $: node,
     modal,
-    action: (title, op, icon, cls, extra = '') => '<button ' + extra + '>' + title + '</button>',
+    action: (title, op, icon, cls, extra = '') => '<button class="' + cls + '" ' + extra + '>' + title + '</button>',
     h: (s) => String(s).replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
     toast() {},
     clearTimeout() {},
@@ -95,10 +97,11 @@ async function board(role = 'owner', prompts) {
         });
       const row = rest.find((r) => r.role === body.role);
       if (body.action === 'revoke') {
-        row.revision = null;
+        row.revision = row.app = null;
         return { ok: true };
       }
       row.revision = 'v2';
+      row.app = { revision: 'v2', issued_at: moment };
       return { ok: true, token: 'private mock key' };
     },
   };
@@ -114,7 +117,7 @@ async function board(role = 'owner', prompts) {
 
 test('REST 설정은 두 역할만 표시하고 정기 조회의 시각과 지연을 시험 및 통합 조회와 구분한다', async () => {
   const f = await board();
-  assert.match(f.html(), /5분 REST 조회/);
+  assert.match(f.html(), /<h2>할 일 확인<\/h2>/);
   assert.match(f.html(), /피클 · 키 미발급/);
   assert.match(f.html(), /뮤즈 · 조회 지연/);
   assert.match(f.html(), /5분 1초/);
@@ -153,12 +156,27 @@ test('REST 키 발급은 역할·확인·버전을 검사하고 마스킹된 일
   await f.click('rest-confirm', 'muse');
   f.modal.close();
   await f.click('rest-revoke', 'muse');
-  assert.match(f.modal.html, /해제 확인/);
+  assert.match(f.modal.html, /class="sec-danger"[^>]*>[^<]*해제 확인/, '끊는 단추는 빨강');
   await f.click('rest-confirm', 'muse');
   assert.deepEqual(f.writes().slice(1), [
     { path: 'rest', action: 'issue', role: 'muse', revision: 'v1' },
     { path: 'rest', action: 'revoke', role: 'muse', revision: 'v2' },
   ]);
+});
+test('PC 연결 도구의 키만 있으면 앱 키는 새로 발급하고 PC 키는 건드리지 않는다', async () => {
+  const f = await board();
+  // 뮤즈: PC가 쓰는 키(pc1)만 있고 앱에 넣은 키는 없다
+  Object.assign(f.rest[1], { revision: 'pc1', app: null });
+  await f.click('refresh');
+  const card = f.html().slice(f.html().indexOf('id="ac-rest-card-muse"')).split('</article>')[0];
+  assert.match(card, /조회 키 발급/);
+  assert.doesNotMatch(card, /조회 키 교체|키 해제/);
+  await f.click('rest-revoke', 'muse');
+  assert.equal(f.modal.open, false);
+  await f.click('rest-issue', 'muse');
+  assert.match(f.modal.html, /PC 연결 도구가 쓰는 키는 그대로입니다/);
+  await f.click('rest-confirm', 'muse');
+  assert.deepEqual(f.writes(), [{ path: 'rest', action: 'issue', role: 'muse', revision: null }]);
 });
 test('REST 설정은 비서에게 노출되지 않으며 오류나 계정 변경 후 키를 표시하거나 재요청하지 않는다', async () => {
   const a = await board('pickle');
@@ -198,7 +216,7 @@ test('비서별 권장 방식은 네 문구와 해당 설정으로 연결하며 
   const f = await board('owner', prompts);
   const html = f.html();
   assert.match(html, /비서별 권장 방식/);
-  assert.match(html, /연결 관리 → 지침 복사/);
+  assert.match(html, /비서 지침 → 처음 설정 글까지 복사/);
   assert.match(html, /설정만 따로 요청할 때/);
   assert.match(html, /정기 통합 조회 지연/);
   assert.match(html, /비서별 정기 점검 · 선택 사항/);

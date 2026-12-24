@@ -100,6 +100,13 @@ test('비서별 사용량 · 5분 안 연속 확인은 한 번, 할 일 유무�
   assert.match(busy.advice.text, /1시간 이상/);
   assert.equal(u.find((r) => r.role === 'muse').done, 2);
   assert.match(busy.advice.ask, /1시간에 한 번/);
+  // 피클 앱 예약은 매일이 가장 짧아 간격을 줄이라고 하지 않는다.
+  const often = f.sql.prepare("INSERT INTO ieum_role_usage(owner,role,day,checks,ready,done,last_check) VALUES(?,?,?,7,7,0,1)");
+  for (const role of ['pickle', 'gemini']) often.run(owner, role, day);
+  const advice = Object.fromEntries((await f.api('/api/usage', {})).roles.map((r) => [r.role, r.advice.text]));
+  assert.match(advice.gemini, /간격을 줄이거나/);
+  assert.doesNotMatch(advice.pickle, /간격/);
+  assert.match(advice.pickle, /‘이음 확인’/);
   // PC 도구와 서버는 할 일이 있을 때만 AI를 부르므로 빈 확인이 많아도 줄이라고 하지 않는다.
   await f.api('/api/runnerset', { role: 'grok', runner: 'pc' });
   const byPc = (await f.api('/api/usage', {})).roles.find((r) => r.role === 'grok');

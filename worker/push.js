@@ -34,24 +34,56 @@ async function pushAuth(key, endpoint) {
   const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, priv, new TextEncoder().encode(body));
   return 'vapid t=' + body + '.' + pushB64(sig) + ', k=' + key.public_key;
 }
+// 'sent' 보냄 · 'later' 잠깐의 오류(429·5xx·끊김) · 'no' 거절. 잠깐의 오류까지 세면 알림 회사가 흔들린 날 뒤로 알림이 영영 꺼진다.
 async function pushSend(db, key, sub) {
+  let r;
   try {
-    const r = await fetch(sub.endpoint, {
+    r = await fetch(sub.endpoint, {
       method: 'POST',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(10000),
       headers: { TTL: '3600', Urgency: 'high', Authorization: await pushAuth(key, sub.endpoint), 'Content-Length': '0' },
     });
-    if (r.status === 404 || r.status === 410)
-      await run(db, 'DELETE FROM ieum_push_sub WHERE owner=? AND endpoint_hash=?', sub.owner, sub.endpoint_hash);
-    else if (r.ok) await run(db, 'UPDATE ieum_push_sub SET last_ok=?,fails=0 WHERE owner=? AND endpoint_hash=?', stamp(), sub.owner, sub.endpoint_hash);
-    else await run(db, 'UPDATE ieum_push_sub SET fails=fails+1 WHERE owner=? AND endpoint_hash=?', sub.owner, sub.endpoint_hash);
-    return r.ok;
   } catch {
-    await run(db, 'UPDATE ieum_push_sub SET fails=fails+1 WHERE owner=? AND endpoint_hash=?', sub.owner, sub.endpoint_hash);
-    return false;
+    return 'later';
   }
+  if (r.status === 429 || r.status >= 500) return 'later';
+  if (r.status === 404 || r.status === 410)
+    await run(db, 'DELETE FROM ieum_push_sub WHERE owner=? AND endpoint_hash=?', sub.owner, sub.endpoint_hash);
+  else if (r.ok) await run(db, 'UPDATE ieum_push_sub SET last_ok=?,fails=0 WHERE owner=? AND endpoint_hash=?', stamp(), sub.owner, sub.endpoint_hash);
+  else await run(db, 'UPDATE ieum_push_sub SET fails=fails+1 WHERE owner=? AND endpoint_hash=?', sub.owner, sub.endpoint_hash);
+  return r.ok ? 'sent' : 'no';
+}
+const pushMissed = (results) => results.includes('later') && !results.includes('sent');
+// 알린 것은 ieum_push_sent에 적어 한 번만 알린다. 어느 기기에도 닿지 못한 것은 '1>'·'2>'를 붙여 바꿔 적어 두고
+// 4분 넘게 지난 다음 점검에서 다시 보낸다(모두 세 번까지). send는 닿지 못한 것만 돌려준다.
+async function pushOnce(db, owner, items, keyOf, send) {
+  if (!items.length) return;
+  const now = stamp(), marks = (list) => list.flatMap((x) => ['1>' + keyOf(x), '2>' + keyOf(x)]);
+  const kept = new Map((await all(db, 'SELECT event_key,at FROM ieum_push_sent WHERE owner=? AND event_key IN (SELECT value FROM json_each(?))',
+    owner, JSON.stringify([...items.map(keyOf), ...marks(items)]))).map((r) => [r.event_key, r.at]));
+  const tried = (x) => [2, 1].find((n) => kept.has(n + '>' + keyOf(x))) || 0;
+  const recent = (x) => tried(x) > 0 && kept.get(tried(x) + '>' + keyOf(x)) > now - 240;
+  // 새 요청과 묶여 곧바로 다시 나간 것은 횟수에 넣지 않는다. 잇달아 온 요청에 세 번을 몇 초 만에 다 쓰지 않게 한다.
+  const count = (x) => tried(x) + Number(!recent(x));
+  // 아직 남아 있는 일은 30일이 지나 기록을 지울 때도 남겨, 같은 것을 다시 알리지 않는다.
+  const old = items.map(keyOf).filter((k) => kept.get(k) < now - 15 * 86400);
+  if (old.length) await run(db, 'UPDATE ieum_push_sent SET at=? WHERE owner=? AND event_key IN (SELECT value FROM json_each(?))', now, owner, JSON.stringify(old));
+  const open = items.filter((x) => !kept.has(keyOf(x)));
+  if (open.every(recent)) return;
+  // 두 점검이 겹쳐도 먼저 적은 쪽만 보낸다.
+  const mine = new Set((await all(db, 'INSERT OR IGNORE INTO ieum_push_sent(owner,event_key,at) SELECT ?,value,? FROM json_each(?) RETURNING event_key',
+    owner, now, JSON.stringify(open.map(keyOf)))).map((r) => r.event_key));
+  const news = open.filter((x) => mine.has(keyOf(x)));
+  if (!news.length) return;
+  await run(db, 'DELETE FROM ieum_push_sent WHERE owner=? AND (at<? OR event_key IN (SELECT value FROM json_each(?)))', owner, now - 30 * 86400, JSON.stringify(marks(news)));
+  const missed = (await send(news)).filter((x) => count(x) < 3);
+  if (!missed.length) return;
+  await run(db, 'INSERT OR IGNORE INTO ieum_push_sent(owner,event_key,at) SELECT ?,value,? FROM json_each(?)', owner, stamp(), JSON.stringify(missed.map((x) => count(x) + '>' + keyOf(x))));
+  await run(db, 'DELETE FROM ieum_push_sent WHERE owner=? AND event_key IN (SELECT value FROM json_each(?))', owner, JSON.stringify(missed.map(keyOf)));
 }
 // 새 요청(liveSync 대기열)에서 구독한 비서 몫만 골라, 아직 알리지 않은 것을 묶어 한 번 보낸다.
-// 구독 이전에 생긴 요청은 알리지 않는다. 알린 요청은 다시 알리지 않는다(30일 보관).
+// 구독 이전에 생긴 요청은 알리지 않는다.
 async function deliverPush(env, owner, queue) {
   const db = env.DB;
   // 일시정지 중에는 비서를 부르라고 알리지 않는다. 알린 것으로 적지 않으므로 다시 시작하면 한 번에 묶어 알린다.
@@ -61,31 +93,35 @@ async function deliverPush(env, owner, queue) {
   const wanted = new Set(subs.flatMap((s) => JSON.parse(s.roles || '[]')));
   const since = Math.min(...subs.map((s) => s.created));
   const fresh = queue.filter((e) => wanted.has(e.role) && typeof e.event_id === 'string' && Number.isSafeInteger(e.at) && e.at >= since);
-  if (!fresh.length) return;
-  const sent = new Set((await all(db, 'SELECT event_key FROM ieum_push_sent WHERE owner=? AND event_key IN (SELECT value FROM json_each(?))',
-    owner, JSON.stringify(fresh.map((e) => e.event_id)))).map((r) => r.event_key));
-  const news = fresh.filter((e) => !sent.has(e.event_id));
-  if (!news.length) return;
-  const t = stamp();
-  for (const e of news) await run(db, 'INSERT OR IGNORE INTO ieum_push_sent(owner,event_key,at) VALUES(?,?,?)', owner, e.event_id, t);
-  await run(db, 'DELETE FROM ieum_push_sent WHERE owner=? AND at<?', owner, t - 30 * 86400);
-  const by = {};
-  for (const e of news) by[e.role] = (by[e.role] || 0) + 1;
-  const body = Object.entries(by).map(([r, n]) => roleNames[r] + ' ' + n + '건').join(', ');
-  await run(db, `INSERT INTO ieum_push_note(owner,title,body,at) VALUES(?,?,?,?)
-    ON CONFLICT(owner) DO UPDATE SET title=excluded.title,body=excluded.body,at=excluded.at`,
-    owner, '이음 · 새 요청 ' + news.length + '건', body + ' · 해당 앱에서 “이음 업무 확인해줘”라고 보내세요.', t);
-  const key = await pushKey(db);
-  if (!key) return;
-  await Promise.allSettled(subs.filter((s) => JSON.parse(s.roles || '[]').some((r) => by[r])).map((s) => pushSend(db, key, s)));
+  await pushOnce(db, owner, fresh, (e) => e.event_id, async (news) => {
+    const by = {};
+    for (const e of news) by[e.role] = (by[e.role] || 0) + 1;
+    const body = Object.entries(by).map(([r, n]) => roleNames[r] + ' ' + n + '건').join(', ');
+    await run(db, `INSERT INTO ieum_push_note(owner,title,body,at) VALUES(?,?,?,?)
+      ON CONFLICT(owner) DO UPDATE SET title=excluded.title,body=excluded.body,at=excluded.at`,
+      owner, '이음 · 새 요청 ' + news.length + '건', body + ' · 해당 앱에서 “이음 업무 확인해줘”라고 보내세요.', stamp());
+    const key = await pushKey(db);
+    if (!key) return [];
+    const got = await Promise.all(subs.map((s) => ({ sub: s, roles: JSON.parse(s.roles || '[]') })).filter((x) => x.roles.some((r) => by[r]))
+      .map(async (x) => ({ ...x, result: await pushSend(db, key, x.sub).catch(() => 'no') })));
+    return news.filter((e) => pushMissed(got.filter((x) => x.roles.includes(e.role)).map((x) => x.result)));
+  });
+}
+// 5분 점검: 새 요청 알림은 요청이 생길 때 보내므로, 조금 전에 닿지 못한 것이 있는 협업실만 여기서 다시 본다.
+async function pushTick(env) {
+  for (const { owner } of await all(env.DB, `SELECT DISTINCT s.owner FROM ieum_push_sub s WHERE s.fails<5 AND EXISTS (SELECT 1 FROM ieum_push_sent
+      WHERE owner=s.owner AND at>? AND (event_key BETWEEN '1>' AND '1?' OR event_key BETWEEN '2>' AND '2?'))`, stamp() - 3600))
+    await deliverPush(env, owner, await all(env.DB, "SELECT event_id,role,at FROM ieum_attention WHERE owner=? AND done IS NULL AND scope<>'guidance'", owner));
 }
 // 소유자 화면: key(발신 키) · subscribe · unsubscribe · remove(다른 기기 알림 끄기) · list · test
 async function pushAction(db, owner, data, ua = '') {
   const action = data?.action;
   if (action === 'key') return { public_key: (await pushKey(db, true)).public_key, default_roles: pushDefaultRoles };
   if (action === 'list') {
+    // stopped: 다섯 번 거절당해 더 보내지 않는 기기. 시험 알림이 닿거나 다시 저장하면 풀린다.
     const rows = await all(db, 'SELECT endpoint,roles,label,created,last_ok,fails FROM ieum_push_sub WHERE owner=? ORDER BY created', owner);
-    return { subs: rows.map((r) => ({ id: r.endpoint.slice(-12), host: new URL(r.endpoint).hostname, roles: JSON.parse(r.roles), label: r.label, created: r.created, last_ok: r.last_ok, fails: r.fails })),
+    return { subs: rows.map((r) => ({ id: r.endpoint.slice(-12), host: new URL(r.endpoint).hostname, roles: JSON.parse(r.roles), label: r.label, created: r.created, last_ok: r.last_ok, fails: r.fails,
+      stopped: r.fails >= 5 })),
       default_roles: pushDefaultRoles };
   }
   if (action === 'remove') {
@@ -119,7 +155,7 @@ async function pushAction(db, owner, data, ua = '') {
     if (!sub) throw new Issue(404, '이 기기의 알림이 꺼져 있습니다.');
     await run(db, `INSERT INTO ieum_push_note(owner,title,body,at) VALUES(?,?,?,?)
       ON CONFLICT(owner) DO UPDATE SET title=excluded.title,body=excluded.body,at=excluded.at`, owner, '이음 · 알림 시험', '이 기기로 알림이 옵니다.', stamp());
-    return { ok: await pushSend(db, await pushKey(db), sub) };
+    return { ok: (await pushSend(db, await pushKey(db), sub)) === 'sent' };
   }
   throw new Issue(400, '알 수 없는 알림 요청입니다.');
 }

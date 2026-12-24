@@ -8,7 +8,7 @@ function threadTool(account = false) {
       action: { type: 'string', enum: ['list', 'post', 'resolve'] },
       scope: { type: 'string', enum: ['job', 'debate'] },
       id: num,
-      request_id: { ...str, maxLength: 128 },
+      request_id: { ...str, maxLength: 128, description: 'post에 필요합니다. 댓글마다 새로 만드는 번호이며, 같은 댓글을 다시 보낼 때만 같은 값을 쓰세요.' },
       text: { ...str, maxLength: 1000 },
       target: { type: 'string', enum: ['owner', ...roles] },
       reply_to: num,
@@ -117,7 +117,7 @@ async function threadAction(db, user, a) {
   const fields = ['scope', 'id', 'action'];
   if (action === 'post') fields.push('request_id', 'text', 'target', 'reply_to', 'reviewed');
   if (action === 'resolve') fields.push('comment_id');
-  ensure(Object.keys(a).every((k) => fields.includes(k)));
+  ensure(Object.keys(a).every((k) => fields.includes(k)), 400, action + '에는 ' + fields.join('·') + '만 보내세요.');
   const { role, owner } = user;
   const { audience, writable, revision, guard } = await threadAccess(db, user, scope, id);
   const targets = audience.filter((r) => r !== role);
@@ -126,7 +126,7 @@ async function threadAction(db, user, a) {
   const receipt = {};
   const canResolve = (c) => !!c.target && (role === 'owner' || role === c.author || role === c.target);
   const readOne = async (n) => {
-    ensure(positive(n));
+    ensure(positive(n), 400, '댓글 번호(' + (action === 'resolve' ? 'comment_id' : 'reply_to') + ')를 확인하세요.');
     const c = await first(
       db,
       `SELECT author,audience,target,resolved_at FROM ieum_comment WHERE ${scopeWhere} AND comment_id=?`,
@@ -138,9 +138,9 @@ async function threadAction(db, user, a) {
   };
   const stale = '이 업무나 토론의 상태가 바뀌었습니다. 최신 상태를 확인하세요.';
   if (action === 'post') {
-    const text = valid(a.text, 1000);
-    const request = await hash(JSON.stringify([role, valid(a.request_id, 128)]));
-    if (a.reviewed !== undefined) ensure(role === 'muse' && typeof a.reviewed === 'boolean');
+    const text = valid(a.text, 1000, '댓글(text)');
+    const request = await hash(JSON.stringify([role, valid(a.request_id, 128, '요청 번호(request_id)')]));
+    if (a.reviewed !== undefined) ensure(role === 'muse' && typeof a.reviewed === 'boolean', 400, 'reviewed 칸은 빼고 보내세요.');
     const target = a.target ?? null;
     ensure(
       a.target === undefined || targets.includes(target),

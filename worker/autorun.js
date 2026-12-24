@@ -8,8 +8,14 @@
 const autorunRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const autorunPaths = ['autorun', 'autorunset', 'autorunnow'];
 const autorunNames = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠' };
-// Expected app poll interval (restSignals poll_after_seconds).
-const autorunPoll = { pickle: 300, duet: 300, muse: 300, dots: 3600 };
+// 앱 예약의 실제 주기. 피클 앱 예약은 매일이 가장 짧다.
+const autorunPoll = { pickle: 86400, duet: 300, muse: 300, dots: 3600 };
+// 조회 주기(every)와 늦었다고 볼 시간(late). 화면(ui/automation.js pollLimit)과 같은 기준: 피클 앱 26시간 · PC가 맡으면 정한 간격 + 1분
+function autorunPace(role, lane) {
+  const pc = lane?.runner === 'pc' && !!lane.pc_live;
+  const every = pc ? lane.pc_interval || runnerPcDefault(role) : autorunPoll[role];
+  return { pc, every, late: pc ? every + 60 : role === 'pickle' ? 93600 : 2 * every };
+}
 const autorunTick = 300;
 const autorunDuetGap = 900;
 const autorunLogKeep = 20;
@@ -96,7 +102,7 @@ async function autorunDuet(env, owner, manual) {
 async function autorunStatus(env, owner) {
   const db = env.DB, now = stamp();
   const [polls, natives, settings, logs, routine, policy, cloud, account, events, duetLast, runners] = await Promise.all([
-    all(db, 'SELECT role,last_poll FROM ieum_rest_poll WHERE owner=?', owner),
+    all(db, `SELECT role,max(last_poll) AS last_poll FROM ${restKeys} WHERE owner=? GROUP BY role`, owner),
     all(db, 'SELECT role,last_poll FROM ieum_rest_native WHERE owner=?', owner),
     all(db, 'SELECT role,enabled FROM ieum_autorun WHERE owner=?', owner),
     all(db, 'SELECT role,at,outcome,detail FROM ieum_autorun_log WHERE owner=? ORDER BY at DESC,id DESC', owner)
@@ -115,19 +121,21 @@ async function autorunStatus(env, owner) {
   const lastPoll = (role) =>
     Math.max(polls.find((r) => r.role === role)?.last_poll || 0, natives.find((r) => r.role === role)?.last_poll || 0) || null;
   const log = (role) => logs.filter((r) => r.role === role).slice(0, autorunLogKeep).map(({ role: _, ...r }) => r);
-  // An app that polls by itself: the server only shows when it last asked and when it should ask next.
-  const appPoll = (role, extra = {}) => {
-    const last = lastPoll(role), every = autorunPoll[role], name = autorunNames[role];
+  // An app (or the PC tool) that polls by itself: the server only shows when it last asked and when it should ask next.
+  const appPoll = (role, extra = {}, last = lastPoll(role)) => {
+    const { pc, every, late: limit } = autorunPace(role, lane(role)), name = autorunNames[role];
     const next = last ? last + every : null;
-    const late = !!next && now > next + every;
-    const minutes = every >= 3600 ? every / 3600 + '시간' : every / 60 + '분';
+    const late = !!last && now > last + limit;
+    const pace = every >= 86400 ? '하루 한 번' : every >= 3600 ? every / 3600 + '시간마다' : every / 60 + '분마다';
     return {
       mode: 'app_poll', available: false, enabled: !!last, last_run: last, next_run: next, late, interval_seconds: every,
-      note: !last
-        ? `${name} 앱의 조회 기록이 아직 없습니다. 예: ${name} 앱 예약 작업에 "${minutes}마다 이음 조회" 등록`
+      note: !last && pc
+        ? 'PC 연결 도구의 조회 기록이 아직 없습니다. PC 연결 도구가 켜져 있는지 확인하세요.'
+        : !last
+        ? `${name} 앱의 조회 기록이 아직 없습니다. 예: ${name} 앱 예약 작업에 "${pace} 이음 조회" 등록`
         : late
-          ? `예상 조회 시각이 지났습니다. ${name} 앱의 예약 작업이 멈췄는지 확인하세요.`
-          : `${name} 앱이 ${minutes}마다 직접 조회합니다. 서버가 앱을 깨울 수는 없습니다.`,
+          ? `예상 조회 시각이 지났습니다. ${pc ? 'PC 연결 도구가 켜져 있는지' : name + ' 앱의 예약 작업이 멈췄는지'} 확인하세요.`
+          : pc ? `PC 연결 도구가 ${pace} 조회합니다.` : `${name} 앱이 ${pace} 직접 조회합니다. 서버가 앱을 깨울 수는 없습니다.`,
       log: log(role),
       ...extra,
     };
@@ -163,18 +171,18 @@ async function autorunStatus(env, owner) {
   const ai = !!env.AI, active = events?.n || 0;
   const eventsInfo = { ready: dotsEventsReady(env), active };
   const eventsNote = active ? ` · MCP 이벤트 구독 ${active}건 사용 중` : '';
-  const dotsBase = { available: ai, enabled: !!cloud?.enabled, model: cloud?.model || dotsCloudModels[0], events: eventsInfo, log: log('dots') };
+  const cloudOn = dotsCloudView(cloud, env, lane('dots')).enabled;
+  const dotsBase = { available: ai, enabled: cloudOn, model: cloud?.model || dotsCloudModels[0], events: eventsInfo, log: log('dots') };
   const dotsPoll = Math.max(lastPoll('dots') || 0, account?.last_read || 0) || null;
-  const dots = ai && cloud?.enabled
+  const dotsApp = appPoll('dots', {}, dotsPoll);
+  const dots = ai && cloudOn
     ? { ...dotsBase, mode: 'cloud', last_run: cloud.last_run ?? null, next_run: Math.max(autorunNextTick(now), Math.ceil(((cloud.last_check || 0) + (lane('dots')?.server_interval || 300) - 60) / autorunTick) * autorunTick), late: false,
         note: (lane('dots')?.server_interval || 300) / 60 + '분마다 닷츠 대기 건을 확인해 Workers AI로 처리합니다.' + eventsNote }
     : active
       ? { ...dotsBase, mode: 'events', last_run: dotsPoll, next_run: null, late: false,
           note: `MCP 이벤트 구독 ${active}건으로 새 요청을 바로 알립니다.` + (ai ? ' 클라우드 실행을 켜면 서버가 직접 처리합니다.' : '') }
       : dotsPoll
-        ? { ...appPoll('dots'), ...dotsBase, last_run: dotsPoll, next_run: dotsPoll + autorunPoll.dots,
-            late: now > dotsPoll + 2 * autorunPoll.dots,
-            note: '닷츠 앱이 1시간마다 직접 조회합니다.' + (ai ? ' 클라우드 실행을 켜면 PC 없이 서버가 처리합니다.' : ''), mode: 'app_poll' }
+        ? { ...dotsApp, ...dotsBase, note: dotsApp.note + (ai ? ' 클라우드 실행을 켜면 PC 없이 서버가 처리합니다.' : '') }
         : { ...dotsBase, mode: 'none', last_run: null, next_run: null, late: false,
             note: ai ? '클라우드 실행을 켜면 PC 없이 서버가 닷츠 요청을 처리합니다.'
               : '닷츠 앱의 조회 기록이 아직 없습니다. 예: 닷츠 앱 예약 작업에 "1시간마다 이음 조회" 등록' };

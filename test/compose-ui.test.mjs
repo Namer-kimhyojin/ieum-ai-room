@@ -720,3 +720,114 @@ test('accepted work is shown before rendering, checked against actual output and
   await direct.click('confirm');
   assert.doesNotMatch(direct.html(), /과거 보고 문안/);
 });
+
+// 화면 짜임새: 무엇부터 하면 되는지 먼저 보이고, 가끔 쓰는 것은 접혀 있어야 한다.
+const between = (s, from, to) => s.slice(s.indexOf(from), s.indexOf(to, s.indexOf(from)));
+const factKeys = ['title', 'date', 'time', 'place', 'capacity', 'budget', 'registration'];
+
+test('제목 줄에는 가장 중요한 단추 하나와 ‘불러오기’ 묶음만 둔다', async () => {
+  const { html, click } = await workspace();
+  const page = html();
+  assert.equal(page.match(/<h1>/g).length, 1);
+  assert.match(page, /<div class="page-head"><div class="page-title"><h1>문서 제작<\/h1>/);
+  const head = between(page, 'class="page-actions"', 'class="cp-steps');
+  assert.equal(head.match(/class="primary"/g).length, 1);
+  assert.match(head, /class="primary" data-action="compose-op" data-value="save"/);
+  const menu = between(head, '<details class="cp-load"', '</details>');
+  assert.match(menu, /<summary[^>]*>[^<]*(?:<svg.*?<\/svg>)?불러오기<\/summary>/);
+  for (const [op, name] of [['sample', '예시 채우기'], ['from-debate', '토론에서 가져오기'], ['list', '저장한 제작'], ['new', '새로 작성']]) {
+    assert.match(menu, new RegExp(`data-action="compose-op" data-value="${op}"[^>]*><b>${name}</b>`));
+    assert.equal(head.replace(menu, '').includes(`data-value="${op}"`), false, op + ' 단추는 묶음 안에만');
+  }
+  await click('sample');
+  await click('save');
+  assert.doesNotMatch(html(), /data-value="sample"/);
+});
+
+test('단계 줄은 지금 어디인지 보이고, 휴대폰에서는 1/5로 줄어도 다섯 단계로 갈 수 있다', async () => {
+  const { html, click } = await workspace();
+  const names = ['자료 입력', '담당 협업', '문안과 파일 승인', '검수·확정', '버전 기록'];
+  const steps = () => between(html(), '<nav class="cp-steps', '</nav>');
+  assert.match(steps(), /<summary><b>1\/5<\/b>\s*자료 입력/);
+  const short = between(steps(), '<details', '</details>');
+  for (const [i, key] of ['edit', 'assign', 'proof', 'finish', 'history'].entries()) {
+    assert.match(short, new RegExp(`data-value="page" data-id="${key}"`));
+    assert.equal(steps().match(new RegExp(`data-id="${key}"[^>]*>.*?${names[i]}`, 'g')).length, 2);
+  }
+  assert.equal(short.match(/aria-current="step"/g).length, 1);
+  await click('sample');
+  await click('save');
+  assert.match(steps(), /<b>3\/5<\/b>\s*문안과 파일 승인/);
+  assert.match(steps(), /<li class="done"><button[^>]*data-id="edit"/);
+});
+
+test('만들 문서 여섯 가지를 작은 그림으로 먼저 보여 준 뒤 입력 칸이 나온다', async () => {
+  const { html } = await workspace();
+  const page = html();
+  const gallery = between(page, 'class="cp-docs"', 'class="cp-layout"');
+  assert.equal(gallery.match(/<label class="cp-doc">/g).length, 6);
+  assert.equal(gallery.match(/<svg/g).length, 6);
+  for (const name of ['운영계획서', '세부 예산표', '참가 안내문', '결재용 계획서', '보고용 발표자료', '안내 포스터'])
+    assert.match(gallery, new RegExp(name));
+  assert.deepEqual(checkedFormats(gallery), six.slice(0, 3));
+  assert.ok(page.indexOf('class="cp-docs"') < page.indexOf('공통 정보'));
+  assert.match(page, /<h2>미리보기와 내려받기<\/h2>/);
+  assert.ok(page.indexOf('미리보기와 내려받기') < page.indexOf('id="cp-local"'));
+});
+
+test('공통 정보 칸은 이름·입력·확정만 보이고 출처 일곱 개는 접힌 한곳에 모인다', async () => {
+  const { html, input, click, calls } = await workspace();
+  const facts = between(html(), 'class="cp-facts"', '<details');
+  const sources = between(html(), 'data-fold="sources"', '</details>');
+  for (const key of factKeys) {
+    assert.match(facts, new RegExp(`data-cp="d\\.${key}"`));
+    assert.match(facts, new RegExp(`type="checkbox" data-cp="confirmed\\.${key}"`));
+    assert.match(sources, new RegExp(`data-cp="sources\\.${key}"[^>]*value="직접 입력"`));
+  }
+  assert.doesNotMatch(facts, /data-cp="sources\./);
+  assert.doesNotMatch(between(html(), 'data-fold="sources"', '<summary'), / open/);
+  assert.match(html(), /0 \/ 7 확정/);
+  await click('sample');
+  assert.match(html(), /7 \/ 7 확정/);
+  input('d.place', '가온홀 2층');
+  assert.match(html('#cp-sure'), /6 \/ 7 확정/);
+  input('sources.place', '3월 회의 자료');
+  input('confirmed.place', true);
+  assert.match(html('#cp-sure'), /7 \/ 7 확정/);
+  assert.match(html('#cp-origin'), /2가지/);
+  await click('save');
+  const sent = calls.at(-1).input;
+  assert.deepEqual(Object.keys(sent.sources).sort(), [...factKeys].sort());
+  assert.equal(sent.sources.place, '3월 회의 자료');
+  assert.equal(sent.confirmed.place, true);
+});
+
+test('가끔 쓰는 비서 맡기기와 제작 환경 점검은 접혀 있고 내용은 그대로 있다', async () => {
+  const { html } = await workspace();
+  for (const key of ['helpers', 'check']) assert.match(html(), new RegExp(`<details class="fold" data-fold="${key}"><summary>`));
+  const helpers = between(html(), 'data-fold="helpers"', 'data-fold="check"');
+  for (const cp of ['d.request', 'requestedRoles.muse', 'excludedRoles.dots']) assert.ok(helpers.includes(`data-cp="${cp}"`), cp);
+  assert.match(helpers, /id="cp-plan"[^]*<ol class="thread"/);
+});
+
+test('담당 협업은 이음 줄로 순서를 보이고, 버전 기록은 직전 자료를 접어 둔다', async () => {
+  const { html, click } = await workspace();
+  await click('sample');
+  await click('save');
+  await click('page', 'assign');
+  assert.match(html(), /<ol class="thread" aria-label="맡길 순서">/);
+  assert.match(html(), /<span class="avatar owner">/);
+  await click('page', 'edit');
+  await click('save');
+  await click('page', 'history');
+  assert.match(html(), /<ol class="cp-log">|아직 기록이 없습니다/);
+});
+
+test('꾸밈은 본문 폭(@container)으로 갈리고 새 기준에서 금지한 장식을 쓰지 않는다', () => {
+  const css = read('ui/compose.css');
+  assert.match(css, /@container room \(max-width: 860px\)/);
+  assert.doesNotMatch(css, /gradient|border-left: 3px|box-shadow: 0 3px 14px/);
+  // 창 폭으로 갈리는 규칙은 본문 밖에 뜨는 대화상자에만 남는다.
+  for (const [, body] of css.matchAll(/@media \(max-width[^{]*\{([^]*?)\n\}/g))
+    for (const [, sel] of body.matchAll(/\n  ([^\s}@][^{]*)\{/g)) assert.match(sel, /dialog|#debate-handoff|\.cp-confirm|\.cp-preview/, sel);
+});

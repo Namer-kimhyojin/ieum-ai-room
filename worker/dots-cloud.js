@@ -13,27 +13,55 @@ const dotsCloudSaves = (name, a) => name === 'ieum_submit'
 const dotsCloudQuotaMark = '오늘 무료 사용량';
 const dotsCloudQuotaHit = (m) => /\b4006\b|daily free allocation|neurons/i.test(String(m || ''));
 const dotsCloudReset = (t) => (Math.floor(t / 86400) + 1) * 86400;
+// 실패했거나 아무것도 저장하지 못했으면 같은 요청으로 5분마다 다시 부르지 않는다. 새 요청이 오면 바로 부른다.
+const dotsCloudRest = 1800;
+const dotsCloudLimit = 90;
 // 저장된 영어 오류도 화면에는 한국어로 보여 준다. 예: "4006: you have used up your daily free allocation…"
+// 원문에는 열쇠가 섞일 수 있어 번호만 남긴다.
 function dotsCloudReason(m) {
   const s = String(m || '');
   if (dotsCloudQuotaHit(s) || s.includes(dotsCloudQuotaMark))
     return '실패 · 오늘 무료 사용량(하루 1만 뉴런)을 다 썼습니다 · 한국 시간 오전 9시에 다시 시도합니다';
-  return s;
+  const raw = /^실패 · ([^가-힣]+)$/.exec(s)?.[1];
+  if (!raw) return s;
+  const code = /^(?:\w+: )?(\d{3,5}):/.exec(raw)?.[1];
+  return '실패 · ' + (/\b3040\b|capacity|overloaded/i.test(raw) ? 'AI 서버가 붐빕니다'
+    : /\b10000\b|authenticat|unauthori[sz]ed|forbidden/i.test(raw) ? 'Cloudflare가 AI 사용을 허락하지 않았습니다. Cloudflare에서 Workers AI 연결을 확인하세요'
+      : /\b5007\b|no such model|deprecated/i.test(raw) ? '고른 모델을 쓸 수 없습니다. 다른 모델로 바꾸고 ‘지금 실행’을 누르세요'
+        : /time(?:d )?-?out/i.test(raw) ? 'AI가 제때 답하지 않았습니다'
+          : '닷츠 요청을 처리하다 오류가 났습니다' + (code ? '(번호 ' + code + ')' : ''));
+}
+// 90초가 지나면 끊는다. 늦게 온 답은 쓰지 않는다.
+async function dotsCloudAsk(env, model, input) {
+  let timer;
+  const late = new Promise((_, no) => {
+    timer = setTimeout(() => no(new Issue(504, 'AI가 ' + dotsCloudLimit + '초 안에 답하지 않았습니다.')), dotsCloudLimit * 1000);
+  });
+  try {
+    return await Promise.race([env.AI.run(model, input), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 async function dotsCloudRow(db, owner) {
   return await first(db, 'SELECT * FROM ieum_dots_cloud WHERE owner=?', owner);
 }
-function dotsCloudView(row, env) {
+// lane: 닷츠의 실행 방식(worker/runner.js). PC가 맡아 서버가 쉬는 동안에는 꺼진 것으로 보인다.
+function dotsCloudView(row, env, lane = null) {
+  const paused = row?.last_ok === 0 && dotsCloudQuotaHit(row?.last_result) || String(row?.last_result || '').includes(dotsCloudQuotaMark);
+  const rests = !paused && !!row?.last_run && (row.last_ok === 0 || /^저장 없음/.test(row.last_result || ''));
   return {
     available: !!env.AI,
-    enabled: !!row?.enabled,
+    enabled: !!row?.enabled && !runnerRests(lane, 'server'),
     model: row?.model || dotsCloudModels[0],
     models: dotsCloudModels,
     interval_seconds: 300,
     last_check: row?.last_check ?? null,
     last_run: row?.last_run ?? null,
     last_result: row?.last_result == null ? null : dotsCloudReason(row.last_result),
-    paused_until: row?.last_ok === 0 && dotsCloudQuotaHit(row?.last_result) || String(row?.last_result || '').includes(dotsCloudQuotaMark) ? dotsCloudReset(row.last_run || 0) : null,
+    paused_until: paused ? dotsCloudReset(row.last_run || 0) : null,
+    // 같은 요청으로 AI를 다시 부르는 시각
+    retry_at: rests && row.last_run + dotsCloudRest > stamp() ? row.last_run + dotsCloudRest : null,
     last_ok: row?.last_ok == null ? null : !!row.last_ok,
     runs: row?.runs ?? 0,
   };
@@ -54,7 +82,7 @@ async function dotsCloudManage(env, owner, data) {
     if (data.enabled) await runnerSave(db, owner, 'dots', { runner: 'server' });
     else if ((await runnerRow(db, owner, 'dots'))?.runner === 'server') await runnerSave(db, owner, 'dots', { runner: 'app' });
   }
-  return dotsCloudView(await dotsCloudRow(db, owner), env);
+  return dotsCloudView(await dotsCloudRow(db, owner), env, await runnerRow(db, owner, 'dots'));
 }
 
 function dotsCloudPrompt(signal) {
@@ -114,7 +142,7 @@ async function dotsCloudJob(env, owner, model, signal) {
     request: brief.request || null, task: brief.task || null,
     previous_steps: job.flow?.inputs || [], feedback: job.feedback || job.flow?.feedback || null,
   };
-  const out = await env.AI.run(model, { messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(input).slice(0, 24000) }], max_tokens: 3000 });
+  const out = await dotsCloudAsk(env, model, { messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(input).slice(0, 24000) }], max_tokens: 3000 });
   const raw = dotsCloudParse(out).text.trim();
   if (!raw) throw new Issue(502, '모델이 검증 내용을 만들지 못했습니다.');
   const [body, pass] = raw.split(/\n?#{1,3}\s*인계\s*\n?/);
@@ -142,11 +170,11 @@ async function dotsCloudDebate(env, owner, model) {
     title: room.title, goal: room.goal, mode: room.mode, round: room.round, rounds: room.rounds, directive: room.directive || null,
     messages: (room.messages || []).slice(-16).map((m) => ({ role: m.role, kind: m.kind, text: String(m.text || '').slice(0, 1500) })),
   };
-  const out = await env.AI.run(model, { messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(input).slice(0, 24000) }], max_tokens: 1500 });
+  const out = await dotsCloudAsk(env, model, { messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(input).slice(0, 24000) }], max_tokens: 1500 });
   const text = dotsCloudParse(out).text.trim().slice(0, 3000);
   if (!text) throw new Issue(502, '모델이 발언을 만들지 못했습니다.');
   await invokeRole(db, user, 'ieum_debate', { action: 'speak', id: room.id, version: room.version, request_id: 'cloud-' + room.id + '-' + room.version, text }, env);
-  return { saved: 1, calls: 2, text: '토론 #' + room.id + ' ' + room.round + '라운드 발언' };
+  return { saved: 1, calls: 2, text: '토론 #' + room.id + ' ' + room.round + '바퀴째 발언' };
 }
 async function dotsCloudAgent(env, owner, model, signal) {
   if (signal.next?.scope === 'job' || (!signal.next && signal.ready)) {
@@ -163,7 +191,7 @@ async function dotsCloudAgent(env, owner, model, signal) {
   let saved = 0, calls = 0, text = '';
   for (let step = 0; step < dotsCloudSteps; step++) {
     if (step && (await roomPause(db, owner))) break; // 실행 중에 일시정지하면 AI를 더 부르지 않는다.
-    const out = await env.AI.run(model, { messages, tools: saved ? tools.filter((t) => !['ieum_submit', 'ieum_debate', 'ieum_thread'].includes(t.function.name)) : tools, max_tokens: 4000 });
+    const out = await dotsCloudAsk(env, model, { messages, tools: saved ? tools.filter((t) => !['ieum_submit', 'ieum_debate', 'ieum_thread'].includes(t.function.name)) : tools, max_tokens: 4000 });
     const parsed = dotsCloudParse(out);
     text = parsed.text || text;
     if (!parsed.calls.length) break;
@@ -188,13 +216,23 @@ async function dotsCloudAgent(env, owner, model, signal) {
   return { saved, calls, text: String(text || '').replace(/\s+/g, ' ').trim().slice(0, 300) };
 }
 // One owner's run. Cron (force=false) records only real runs; '지금 실행' (force) also records "nothing to do".
-// Each run goes to the autorun log (worker/autorun.js).
-async function dotsCloudRun(env, owner, model, force = false) {
+// Each run goes to the autorun log (worker/autorun.js). since: 쉬는 중이면 지난 실행 시각. 그 뒤에 온 요청이 있을 때만 부른다.
+async function dotsCloudRun(env, owner, model, force = false, since = 0) {
   const db = env.DB, now = stamp();
   try {
-    const signal = await restSignals(db, owner, 'dots', true);
+    const signal = await restSignals(db, owner, 'dots', true, true);
     await run(db, 'UPDATE ieum_dots_cloud SET last_check=? WHERE owner=?', now, owner);
+    if (!signal.needs_attention && signal.file_jobs.length) {
+      const left = signal.file_jobs, detail = '건너뜀 · 업무 ' + left.slice(0, 3).map((id) => '#' + id).join(', ') + (left.length > 3 ? ' 외 ' + (left.length - 3) + '건' : '')
+        + '에는 파일을 만들거나 읽는 일만 남았습니다 · 닷츠 앱에서 “이음 업무 확인해줘”라고 보내면 이어서 합니다';
+      const news = await first(db, 'UPDATE ieum_dots_cloud SET last_result=?,last_ok=NULL WHERE owner=? AND last_result IS NOT ? RETURNING owner', detail, owner, detail);
+      if (news || force) await autorunLog(db, owner, 'dots', 'skipped', detail);
+      return { outcome: 'skipped', detail };
+    }
+    if (signal.needs_attention && since && signal.newest <= since) return { outcome: 'skipped', detail: '잠시 뒤 다시 시도합니다.' };
     if (!signal.needs_attention) {
+      // 남은 파일 일이 끝났으면 그 까닭을 화면에서 거둔다.
+      await run(db, "UPDATE ieum_dots_cloud SET last_result=NULL WHERE owner=? AND last_result LIKE '건너뜀 · %'", owner);
       const idle = { outcome: 'skipped', detail: '처리할 닷츠 요청이 없습니다.' };
       if (force) await autorunLog(db, owner, 'dots', idle.outcome, idle.detail);
       return idle;
@@ -208,7 +246,8 @@ async function dotsCloudRun(env, owner, model, force = false) {
     return { outcome: 'ok', detail: summary };
   } catch (e) {
     const raw = e instanceof Issue ? e.message : String(e?.message || e).slice(0, 200);
-    const detail = dotsCloudReason('실패 · ' + raw);
+    const why = dotsCloudReason('실패 · ' + raw);
+    const detail = why.includes(dotsCloudQuotaMark) ? why : why.replace(/\.$/, '') + ' · ' + dotsCloudRest / 60 + '분 뒤 다시 시도합니다';
     await run(db, 'UPDATE ieum_dots_cloud SET last_run=?, last_result=?, last_ok=0, runs=runs+1 WHERE owner=?', now, detail, owner);
     await autorunLog(db, owner, 'dots', 'error', detail);
     return { outcome: 'error', detail };
@@ -220,12 +259,13 @@ async function dotsCloudTick(env) {
   const now = stamp();
   for (const row of rows) {
     // 무료 한도를 다 쓴 날은 다음 충전(한국 시간 오전 9시)까지 5분마다 다시 부르지 않는다. '지금 실행'은 그대로 된다.
-    if (row.last_ok === 0 && dotsCloudView(row, {}).paused_until > now) continue;
+    const { paused_until, retry_at } = dotsCloudView(row, {});
+    if (row.last_ok === 0 && paused_until > now) continue;
     if ((await roomPause(db, row.owner)) || (await roleIsOff(db, row.owner, 'dots'))) continue;
     const lane = await runnerRow(db, row.owner, 'dots');
     if (runnerRests(lane, 'server')) continue;
     // 정한 간격(기본 5분). 점검 시각의 흔들림 1분은 봐준다.
     if (lane?.server_interval > 300 && now - (row.last_check || 0) < lane.server_interval - 60) continue;
-    await dotsCloudRun(env, row.owner, row.model);
+    await dotsCloudRun(env, row.owner, row.model, false, retry_at - 60 > now ? row.last_run : 0);
   }
 }
