@@ -2,7 +2,7 @@
 
 **AI 여섯이 나눠 하고, 보고는 한 장으로.** 피클에게 업무를 한 번 맡기면 Claude, ChatGPT 같은 AI가 나눠서 하고 피클이 모아 보고합니다.
 
-**[그림으로 보는 설명서](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.32.1** · [설치 스킬 받기](downloads/ieum-install.zip)
+**[그림으로 보는 설명서](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.33.0** · [설치 스킬 받기](downloads/ieum-install.zip)
 
 ```mermaid
 flowchart LR
@@ -44,7 +44,7 @@ ChatGPT 사용자는 [설치 스킬 ZIP](downloads/ieum-install.zip)으로 [Chat
 |---|---|---|
 | 설치 | [설치하기](https://namer-kimhyojin.github.io/ieum-ai-room/cloudflare.html) | [Cloudflare](docs/cloudflare.md) · [ChatGPT](docs/installation.md) |
 | AI 연결 | [비서 연결하기](https://namer-kimhyojin.github.io/ieum-ai-room/connections.html) | [비서 연결 자세히](docs/connections.md) |
-| 업무·토론·문서 | [사용하기](https://namer-kimhyojin.github.io/ieum-ai-room/user-guide.html) | [사용법 자세히](docs/user-guide.md) |
+| 업무·토론·문서·SNS 올리기 | [사용하기](https://namer-kimhyojin.github.io/ieum-ai-room/user-guide.html) | [사용법 자세히](docs/user-guide.md) |
 | 안 될 때 | [문제 해결](https://namer-kimhyojin.github.io/ieum-ai-room/troubleshooting.html) | [문제 해결 자세히](docs/troubleshooting.md) |
 | 코드 고치기 | | [구조](docs/architecture.md) · [개발과 운영](docs/development.md) · [모든 조건을 적은 기술 문서](docs/reference) |
 
@@ -62,17 +62,12 @@ ChatGPT 사용자는 [설치 스킬 ZIP](downloads/ieum-install.zip)으로 [Chat
 - 여섯을 모두 연결하지 않아도 됩니다. PC를 켜 두지 않아도 됩니다
 - 업무와 파일은 내 계정에 저장됩니다. 업무를 맡은 AI 앱은 그 내용을 읽으니 개인정보는 넣지 마세요
 
-## 1.32.1에서 바뀐 점
+## 1.33.0에서 바뀐 점
 
-- **인스타그램이 새 메타 앱으로도 연결됩니다**: 메타가 로그인 방식을 바꿔 연결되지 않던 문제를 고쳤습니다
-- **올릴 계정을 고릅니다**: 계정이 여러 개면 화면에서 하나를 고르고, 예약한 글이 있으면 다른 계정으로 바뀌지 않게 막고, 어느 계정에 올라가는지 보여 줍니다
-
-## 1.32.0에서 바뀐 점
-
-- **인스타그램·쓰레드·페이스북에 올리기**: 주제를 적으면 피클이 나눠 맡기고, 뮤즈가 글을 완성하고, 내가 승인한 글을 이음이 정한 시각에 올립니다
-- **요일마다 저절로**: 예: 월·목 오전 9시. 하루 전에 만들어 두고 승인을 기다립니다. 실제 계정으로는 아직 시험하지 않았습니다
-- **읽기 쉬운 화면**: 비서가 쓴 표와 목록이 모양대로 보이고, 휴대폰에서 잘리거나 겹치던 단추를 고쳤습니다
-- **PC 도구 업데이트가 실패해도 안전합니다**: 파일을 바꾸다 막히면 쓰던 버전으로 되돌리고, 예전 설치 파일을 열어도 새 버전을 그대로 둡니다
-- **협업실을 옮기는 중에도 일합니다**: 확인 코드를 두 번 받을 때, 먼저 승인한 비서는 두 번째 승인을 기다리지 않습니다
+- **계정 연결을 하나씩 따라 합니다**: 인스타그램·쓰레드·페이스북을 연결할 때 할 일이 그림과 함께 한 번에 하나씩 나오고, 멈춘 곳부터 이어집니다
+- **처음 연결할 때 ‘이 계정이 맞나요?’를 묻습니다**: 맞다고 누르기 전에는 글이 올라가지 않습니다. 예: 내 계정 대신 회사 계정이 와도 글이 올라가기 전에 알 수 있습니다
+- **쓰던 계정을 말없이 바꾸지 않습니다**: 다른 계정으로 로그인해도 지금 연결을 그대로 두고 알려 줍니다. 바꾸려면 먼저 연결을 해제합니다
+- **올릴 준비 확인**: 글을 올리지 않고 연결과 글쓰기 권한을 봅니다. 실제 계정으로는 연결까지 확인했고, 글 올리기는 아직 시험하지 않았습니다
+- **막혔을 때 볼 도움말**: ‘눌러도 창이 안 떠요’ 같은 답이 단계마다 있고, 비서에게 물어볼 말을 복사할 수 있습니다
 
 이전 버전 기록은 [CHANGELOG.md](CHANGELOG.md)에 있습니다.

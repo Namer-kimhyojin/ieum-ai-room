@@ -23,6 +23,9 @@ export function metaServer() {
     status: 'FINISHED', // 새 준비 상자의 상태
     pages: [{ id: accounts.facebook, name: '동네 빵집', access_token: long('page'), tasks: ['CREATE_CONTENT'] }],
     dead: new Set(), // 만료된 열쇠
+    limit: { quota_usage: 2, config: { quota_total: 50, quota_duration: 86400 } }, // 오늘 올린 수와 한도
+    scopes: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'], // debug_token이 알려 주는 권한
+    valid: true, // debug_token의 is_valid
     fail: [], // { on: /media_publish/, status, error, lost: true면 처리하고 답만 잃음(error가 있으면 그 오류로 답함) }
     serial: 0,
     fetchImage: null, // 메타가 그림 주소를 여는 시늉(콘텐츠 시험에서 이음 주소를 실제로 연다)
@@ -37,6 +40,12 @@ export function metaServer() {
     // 열쇠는 발급한 서버에서만 통한다.
     if (token && /^suat/.test(token) !== unified && channel !== 'threads') return refuse({ code: 190, type: 'OAuthException', message: 'Invalid OAuth access token - Cannot parse access token' });
     if (channel === 'facebook' && /^(long|pasted)/.test(token || '')) return refuse({ code: 190, type: 'OAuthException', message: 'Invalid OAuth access token - Cannot parse access token' });
+    // 앱 번호와 비밀의 짝 확인. 틀리면 메타가 이유에 비밀을 되돌려 적는다고 보고, 그것이 새지 않는지 본다.
+    if (p.grant_type === 'client_credentials') {
+      assert.deepEqual([method, path, channel], ['GET', channel === 'threads' ? '/oauth/access_token' : '/v27.0/oauth/access_token', channel === 'threads' ? 'threads' : 'facebook']);
+      if (p.client_id !== app.client_id || p.client_secret !== app.client_secret) return refuse({ code: 1, type: 'OAuthException', message: 'Error validating client secret. ' + p.client_id + '|' + p.client_secret });
+      return reply({ access_token: p.client_id + '|' + long('app'), token_type: 'bearer' });
+    }
     if (channel !== 'facebook' && path === '/oauth/access_token') {
       assert.deepEqual([method, p.client_id, p.client_secret, p.grant_type], ['POST', app.client_id, app.client_secret, 'authorization_code']);
       assert.match(p.redirect_uri, new RegExp('/api/social/' + channel + '/callback$'));
@@ -67,6 +76,15 @@ export function metaServer() {
     }
     assert.ok(token, '열쇠 없이 부르지 않는다: ' + path);
     if (state.dead.has(token)) return refuse({ code: 190, type: 'OAuthException', message: 'Session has expired ' + token });
+    if (channel === 'facebook' && rest === 'debug_token') {
+      assert.equal(method, 'GET');
+      if (token !== app.client_id + '|' + app.client_secret) return refuse({ code: 190, type: 'OAuthException', message: 'Invalid OAuth access token ' + token });
+      return reply({ data: { is_valid: state.valid && !state.dead.has(p.input_token), scopes: state.scopes } });
+    }
+    if (rest === me + (channel === 'threads' ? '/threads_publishing_limit' : '/content_publishing_limit') && channel !== 'facebook') {
+      assert.deepEqual([method, p.fields], ['GET', 'quota_usage,config']);
+      return reply({ data: state.limit ? [state.limit] : [] });
+    }
     if (rest === 'me/accounts') return reply({ data: state.pages });
     if (rest === 'me/assigned_instagram_accounts') {
       if (!unified) return refuse({ code: 100, message: '(#100) Tried accessing nonexisting field (assigned_instagram_accounts) on node type (User)' });

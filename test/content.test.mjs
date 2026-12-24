@@ -41,7 +41,10 @@ async function setup(t, { roles = ['duet', 'dots', 'muse', 'pickle'], channels =
     const p = new URL(url).searchParams;
     const r = await worker.fetch(new Request(p.get('redirect_uri') + '?state=' + p.get('state') + '&code=good-code', { headers: account(owner) }), f.env);
     assert.equal(r.status, 303);
-    assert.match(r.headers.get('location'), /social=connected/);
+    // 처음 연결은 계정이 하나뿐이어도 확인을 받는다.
+    assert.match(r.headers.get('location'), /social=choose/);
+    const { pages: [page] } = await content({ action: 'account', op: 'pages', channel });
+    await content({ action: 'account', op: 'page', channel, page: page.id });
   };
   if (key) for (const c of channels) await connect(c);
   if (rule) await content({ action: 'rule', ...about, channels, ...rule });
@@ -656,6 +659,7 @@ test('콘텐츠 · 계정 연결과 승인 없이 올리기는 본인 확인(패
   const need = (data) => !!when('content', data);
   for (const op of ['paste', 'client', 'start']) assert.ok(need({ action: 'account', op }), op);
   assert.ok(need({ action: 'rule', mode: 'auto' }));
+  for (const op of ['off', 'pages', 'page', 'app', 'check']) assert.equal(need({ action: 'account', op }), false, op);
   assert.deepEqual([{ action: 'overview' }, { action: 'account', op: 'off' }, { action: 'rule', mode: 'review' }, { action: 'approve' }].map(need), [false, false, false, false]);
 });
 
@@ -768,6 +772,17 @@ test('콘텐츠 · 승인 여부는 저장한 설정만 따르고, 계정을 연
   assert.equal(JSON.parse(s.f.sql.prepare('SELECT body FROM ieum_content').get().body).mode, 'review');
   const logs = () => s.f.sql.prepare("SELECT event,detail FROM ieum_security_log WHERE event LIKE 'social%'").all();
   assert.deepEqual(logs().map((x) => [x.event, JSON.parse(x.detail).channel]), [['social_on', 'threads'], ['social_on', 'facebook']]);
+  // 확인 전에는 아직 올릴 수 없으니 적지 않고, 계정을 확인하면 적는다. 보기만 하는 일은 적지 않는다.
+  const use = (data) => s.content({ action: 'account', channel: 'threads', ...data });
+  await use({ op: 'check' });
+  await use({ op: 'app' });
+  await use({ op: 'off' });
+  await use({ op: 'paste', token: s.long('pasted') });
+  const { pages: [page] } = await use({ op: 'pages' });
+  assert.deepEqual(logs().slice(2).map((x) => x.event), ['social_off']);
+  await use({ op: 'page', page: page.id });
+  await use({ op: 'paste', token: s.long('pasted') });
+  assert.deepEqual(logs().slice(2).map((x) => x.event), ['social_off', 'social_on', 'social_on'], '같은 계정은 묻지 않고 바로 적는다');
 });
 
 const latest = (s) => s.f.sql.prepare('SELECT max(file_id) AS id FROM ieum_file').get().id;
@@ -1413,6 +1428,7 @@ test('콘텐츠 · 예약한 글이 있으면 다시 연결할 때도 다른 계
   await s.content(use({ op: 'off' }));
   await s.content(use({ op: 'client', ...app, config_id: '1190000000000000' }));
   await s.content(paste);
+  await s.content(use({ op: 'page', page: first.id }));
   const post = await ready();
   await s.content({ action: 'approve', id: post.id, version: post.version, publish_at: later() });
   // ① 새 토큰에 다른 계정만 있다.
@@ -1439,9 +1455,14 @@ test('콘텐츠 · 예약한 글이 있으면 다시 연결할 때도 다른 계
   due(post.id);
   await s.tick();
   assert.deepEqual(s.meta.posts.map((x) => x.account), [first.id]);
-  // ⑤ 예약이 없으면 다른 계정으로 바꿔 연결할 수 있다.
+  // ⑤ 예약이 없어도 정상 연결은 그대로 둔다. 연결을 해제하면 다른 계정으로 바꿀 수 있다.
   s.meta.shared.splice(0, 9, company);
-  assert.equal(await login(), 'connected');
+  assert.equal(await login(), 'other');
+  assert.match(await s.refuse(paste), /지금은 @bakery에 연결돼 있습니다/);
+  assert.deepEqual([(await insta()).connected, (await insta()).account, (await insta()).pending], [true, 'bakery', false]);
+  await s.content(use({ op: 'off' }));
+  assert.equal(await login(), 'choose');
+  await s.content(use({ op: 'page', page: company.id }));
   assert.equal((await insta()).account, 'event');
 });
 
@@ -1472,6 +1493,8 @@ test('콘텐츠 · 올라갔는지 모르는 글이 있으면 다른 계정으�
   assert.equal((await insta()).account, 'bakery');
   await s.content({ action: 'resolve', id: post.id, channel: 'instagram', posted: true });
   await s.content(paste);
+  assert.equal((await insta()).choose, true, '끊긴 뒤에 온 다른 계정은 확인을 받는다');
+  await s.content(use({ op: 'page', page: company.id }));
   assert.equal((await insta()).account, 'event');
   // ② 답을 잃은 채 연결을 해제하면, 새 계정으로 확인하거나 올리지 않고 보낸 계정의 이름으로 묻는다.
   const clear = () => {
@@ -1491,11 +1514,13 @@ test('콘텐츠 · 올라갔는지 모르는 글이 있으면 다른 계정으�
     s.meta.shared.splice(0, 9, company);
     await s.content(use({ op: 'off' }));
     await s.content(paste);
+    await s.content(use({ op: 'page', page: company.id }));
     await lose();
     s.f.sql.prepare('UPDATE ieum_post_target SET status=?').run(state);
     await s.content(use({ op: 'off' }));
     s.meta.shared.splice(0, 9, first);
     await s.content(paste);
+    await s.content(use({ op: 'page', page: first.id }));
     s.f.sql.exec('UPDATE ieum_post_target SET lock_until=NULL');
     await again();
     await asks(state);
@@ -1505,6 +1530,7 @@ test('콘텐츠 · 올라갔는지 모르는 글이 있으면 다른 계정으�
   s.meta.shared.splice(0, 9, company);
   await s.content(use({ op: 'off' }));
   await s.content(paste);
+  await s.content(use({ op: 'page', page: company.id }));
   s.between(/^UPDATE ieum_post_target SET container=/, () => s.f.sql.prepare('UPDATE ieum_social SET account_id=?,account_name=?').run(first.id, first.username));
   await lose();
   await again();

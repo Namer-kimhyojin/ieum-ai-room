@@ -755,7 +755,8 @@ async function contentAction(env, req, owner, data) {
   if (action === 'overview') return contentOverview(env, owner);
   if (action === 'account') {
     const out = await socialAction(env, owner, data);
-    if (['paste', 'page', 'off'].includes(data.op)) await securityLog(db, owner, data.op === 'off' ? 'social_off' : 'social_on', req, { channel: data.channel });
+    // 연결은 올릴 계정이 정해졌을 때만 적는다. 확인 전에는 아직 올릴 수 없다.
+    if (data.op === 'off' || (['paste', 'page'].includes(data.op) && out.channels.find((c) => c.channel === data.channel)?.connected)) await securityLog(db, owner, data.op === 'off' ? 'social_off' : 'social_on', req, { channel: data.channel });
     return out;
   }
   if (action === 'rule') { await contentRuleSave(env, owner, data, req); return { ok: true }; }

@@ -83,8 +83,8 @@ function socialError(kind, status, data) {
     return new SocialIssue('limit', '요청이 많아 메타가 잠시 막았습니다. 한 시간 뒤 다시 시도합니다.', 429);
   if (e.is_transient === true || [1, 2].includes(e.code) || status >= 500)
     return new SocialIssue('retry', kind.name + '에서 잠시 오류가 났습니다. 다시 시도합니다.');
-  // 메타가 준 이유를 짧게 보여 준다. 긴 영문·숫자 묶음(열쇠일 수 있는 것)은 지운다.
-  const detail = String(e.error_user_msg || e.message || '').replace(/[\w-]{40,}/g, '…').replace(/\s+/g, ' ').trim().slice(0, 200);
+  // 메타가 준 이유를 짧게 보여 준다. 긴 영문·숫자 묶음(열쇠나 32자리 앱 비밀일 수 있는 것)은 지운다.
+  const detail = String(e.error_user_msg || e.message || '').replace(/[\w|.-]{32,}/g, '…').replace(/\s+/g, ' ').trim().slice(0, 200);
   return new SocialIssue('fix', kind.name + '이(가) 거절했습니다' + (detail ? ': ' + detail : '. 연결과 글을 확인하세요.'));
 }
 // 메타의 계정 번호는 자바스크립트 숫자로 읽으면 끝자리가 바뀐다. 읽기 전에 글자로 바꾼다.
@@ -114,7 +114,9 @@ async function socialCall(kind, method, path, params) {
     throw Object.assign(new SocialIssue('retry', kind.name + '에 연결하지 못했습니다. 다시 시도합니다.'), { lost: true });
   }
   if (!response.ok || !data || data.error) {
-    const issue = socialError(kind, response.status, data);
+    const issue = socialError(kind, response.status, data), e = data?.error;
+    // 메타가 알아듣고 분명히 거절한 답. 잠깐의 오류나 한도는 아니다.
+    issue.refused = !!data && response.status >= 400 && response.status < 500 && issue.why !== 'limit' && e?.code !== 2 && e?.is_transient !== true;
     // 5xx이거나 답을 읽지 못했으면 메타가 처리했는지 알 수 없다.
     if (response.status >= 500 || (response.ok && !data)) issue.lost = true;
     throw issue;
@@ -139,8 +141,8 @@ function socialView(channel, row) {
     connected: !!row?.token_box && !!row?.account_id,
     account: row?.account_name ?? null,
     choose: !!row?.token_box && !row?.account_id,
-    // 올릴 곳을 바꿀 수 있는 연결(페이스북 페이지, 새 방식의 인스타그램). 예전 인스타그램 열쇠에는 만료일이 있다.
-    pick: !!row?.token_box && channel !== 'threads' && !row.expires_at,
+    // 확인 전이면 늘 고르고, 그 뒤에는 올릴 곳을 바꿀 수 있는 연결(페이스북 페이지, 새 방식의 인스타그램)만. 예전 인스타그램 열쇠에는 만료일이 있다.
+    pick: !!row?.token_box && (!row.account_id || (channel !== 'threads' && !row.expires_at)),
     client: !!row?.client_box,
     redirect_uri: socialReturn(channel),
     paste: !!socialKinds[channel].refresh,
@@ -162,12 +164,12 @@ async function socialMe(kind, token) {
   ensure(id, 502, kind.name + ' 계정을 확인하지 못했습니다. 다시 연결하세요.');
   return { id, name: typeof me.username === 'string' ? me.username.slice(0, 80) : id };
 }
-// 새 방식의 열쇠로 올릴 수 있는 인스타그램 계정들. 하나뿐이면 바로 정한다.
+// 새 방식의 열쇠로 올릴 수 있는 인스타그램 계정들. 어느 것인지는 사람이 정한다.
 async function socialShared(token) {
   const list = await socialCall(socialUnified, 'GET', socialPath(socialUnified, 'me/assigned_instagram_accounts'), { fields: 'id,username', limit: '100', access_token: token });
   const pages = (Array.isArray(list.data) ? list.data : []).filter((x) => socialId(x?.id)).slice(0, 25)
     .map((x) => ({ id: socialId(x.id), name: String(x.username || x.id).slice(0, 80) }));
-  return { box: { token, pages }, account: pages.length === 1 ? pages[0] : null, refreshed: null, expires: null };
+  return { box: { token, pages }, account: null, refreshed: null, expires: null };
 }
 // 붙여 넣은 인스타그램 토큰이 새 앱 것인지 예전 앱 것인지는 메타에 물어 가른다. 다른 서버의 토큰이면 메타가 '읽을 수 없는 토큰'이라고 답한다.
 async function socialPasted(kind, channel, token) {
@@ -196,8 +198,14 @@ const socialBooked = socialLeft("t.status IN ('wait','working') AND p.status='sc
 // 새 계정의 번호와 이름을 받는다. 인스타그램은 연결 방식에 따라 번호가 다를 수 있어 이름도 본다(페이스북 페이지 이름은 겹칠 수 있다).
 const socialMayMove = `(ieum_social.account_id IS NULL OR ieum_social.account_id=? OR (ieum_social.channel<>'facebook' AND ieum_social.account_name=?) OR ${socialBooked}+${socialAsked}=0)`;
 const socialSame = (row, channel, x) => !!row?.account_id && (x.id === row.account_id || (channel !== 'facebook' && x.name === row.account_name));
-// 쓰던 계정이 새 목록에도 있으면 다시 고르지 않고 이어서 쓴다.
-const socialKeep = (row, channel, got) => ({ ...got, account: got.account ?? got.box.pages?.find((x) => socialSame(row, channel, x)) ?? null });
+// 새 열쇠를 넣어도 되는 때: 확인 전, 같은 계정, 끊겼고 남은 예약이 없음. 정상 연결은 다른 계정으로 덮지 않는다. 받는 값은 socialMayMove와 같다.
+const socialMayLink = `(ieum_social.account_id IS NULL OR ieum_social.account_id=? OR (ieum_social.channel<>'facebook' AND ieum_social.account_name=?) OR (ieum_social.problem IS NOT NULL AND ${socialBooked}+${socialAsked}=0))`;
+// 확인받기 전에는 계정을 정하지 않는다. 쓰던 계정이 새 목록에 있을 때만 이어서 쓴다. other: 정상 연결에 다른 계정이 왔다.
+const socialKeep = (row, channel, got) => {
+  const list = got.box.pages ?? [got.account], account = list.find((x) => socialSame(row, channel, x)) ?? null;
+  return { ...got, account, box: got.box.pages ? got.box : { ...got.box, me: got.account },
+    other: !account && list.length > 0 && !!row?.token_box && !!row.account_id && !row.problem };
+};
 async function socialStays(db, owner, channel) {
   const now = await first(db, `SELECT account_name AS name,${socialBooked} AS booked,${socialAsked} AS asked FROM ieum_social WHERE owner=? AND channel=?`, owner, channel);
   return [
@@ -211,16 +219,33 @@ async function socialPaste(env, owner, channel, data) {
   ensure(kind.refresh, 400, '페이스북은 로그인으로 연결하세요.');
   const senv = socialEnv(env, channel);
   ensure(driveHasKey(senv), 503, socialNoKey);
-  const got = socialKeep(await socialRow(env.DB, owner, channel), channel, await socialPasted(kind, channel, socialToken(data.token)));
+  const row = await socialRow(env.DB, owner, channel), got = socialKeep(row, channel, await socialPasted(kind, channel, socialToken(data.token)));
+  if (got.other)
+    throw new Issue(409, (await socialStays(env.DB, owner, channel)) ?? `지금은 @${row.account_name}에 연결돼 있습니다. 방금 넣은 토큰은 다른 계정 것이라 바꾸지 않았습니다. 바꾸려면 ‘연결 해제’를 먼저 누르세요.`);
+  // 메타에 묻는 사이 연결을 해제했으면 묻지 않고 되살리지 않는다.
   const linked = await first(
     env.DB,
     `INSERT INTO ieum_social(owner,channel,token_box,account_id,account_name,connected_at,refreshed_at,expires_at) VALUES(?,?,?,?,?,?,?,?)
      ON CONFLICT(owner,channel) DO UPDATE SET token_box=excluded.token_box,account_id=excluded.account_id,account_name=excluded.account_name,
-     connected_at=excluded.connected_at,refreshed_at=excluded.refreshed_at,expires_at=excluded.expires_at,problem=NULL,state_hash=NULL,state_until=NULL WHERE ${socialMayMove} RETURNING owner`,
+     connected_at=excluded.connected_at,refreshed_at=excluded.refreshed_at,expires_at=excluded.expires_at,problem=NULL,state_hash=NULL,state_until=NULL
+     WHERE (excluded.account_id IS NULL OR ieum_social.account_id IS NOT NULL) AND ${socialMayLink} RETURNING owner`,
     owner, channel, await driveBox(senv, owner, 'token', JSON.stringify(got.box)), got.account?.id ?? null, got.account?.name ?? null, stamp(), got.refreshed, got.expires,
     got.account?.id ?? null, got.account?.name ?? null,
   );
   ensure(linked, 409, (await socialStays(env.DB, owner, channel)) ?? socialMoved);
+}
+// 앱 번호와 비밀이 짝인지 메타에 묻는다. 메타가 분명히 거절할 때만 막는다.
+async function socialPaired(channel, id, secret, config) {
+  const kind = socialWay(channel, config);
+  if (kind === socialKinds.instagram) return; // 예전 인스타그램 앱은 확인하는 방법이 문서에 없다
+  try {
+    await socialCall(kind, 'GET', channel === 'threads' ? '/oauth/access_token' : socialPath(kind, 'oauth/access_token'), { client_id: id, client_secret: secret, grant_type: 'client_credentials' });
+  } catch (e) {
+    if (e?.refused)
+      throw new Issue(400, channel === 'threads'
+        ? 'Threads 앱 ID와 시크릿 코드가 서로 맞지 않습니다. 이름에 ‘Threads’가 붙은 두 값을 다시 복사하세요.'
+        : '앱 ID와 앱 시크릿 코드가 서로 맞지 않습니다. 앱 기본 설정 맨 위에 있는 값을 다시 복사하세요.');
+  }
 }
 // 로그인에 쓸 내 메타 앱: 번호·비밀·로그인 구성 번호(새 인스타그램은 꼭, 페이스북은 선택)
 async function socialClient(env, owner, channel, data) {
@@ -231,11 +256,13 @@ async function socialClient(env, owner, channel, data) {
   ensure(/^\d{5,32}$/.test(id), 400, '앱 ID는 숫자입니다. 예: 1234567890123456');
   ensure(/^[\da-f]{32}$/i.test(secret), 400, '앱 시크릿 코드 32자리를 확인하세요.');
   ensure(!config || (channel !== 'threads' && /^\d{5,32}$/.test(config)), 400, '구성 ID는 숫자입니다. ' + (channel === 'instagram' ? '통합 로그인 화면에서 만든 구성의 번호를 넣으세요. 예전 방식 앱이면 비워 두세요.' : '없으면 비워 두세요.'));
+  await socialPaired(channel, id, secret, config);
+  // 정상 연결에 저장한 앱은 바꾸지 않는다. 저장한 앱이 없거나, 확인 전이거나, 끊겼으면 로그인할 수 있게 받는다.
   const saved = await first(
     env.DB,
     `INSERT INTO ieum_social(owner,channel,client_box) VALUES(?,?,?)
      ON CONFLICT(owner,channel) DO UPDATE SET client_box=excluded.client_box,state_hash=NULL,state_until=NULL
-     WHERE token_box IS NULL AND NOT (coalesce(state_hash,'') LIKE 'processing:%' AND coalesce(state_until,0)>?) RETURNING owner`,
+     WHERE (token_box IS NULL OR account_id IS NULL OR problem IS NOT NULL OR ieum_social.client_box IS NULL) AND NOT (coalesce(state_hash,'') LIKE 'processing:%' AND coalesce(state_until,0)>?) RETURNING owner`,
     owner, channel, await driveBox(senv, owner, 'client', JSON.stringify([id, secret, config || null])), stamp(),
   );
   ensure(saved, 409, '이미 연결되어 있습니다. 앱을 바꾸려면 먼저 연결을 해제하세요.');
@@ -247,6 +274,16 @@ async function socialClientOf(senv, owner, row) {
   ensure(row?.client_box, 409, senv.kind.name + ' 앱 ID와 앱 시크릿 코드를 먼저 저장하세요.');
   const [id, secret, config] = JSON.parse(await driveBox(senv, owner, 'client', row.client_box, true));
   return { id, secret, config };
+}
+// 메타 화면 바로가기에 쓸 앱 번호만. 비밀은 보내지 않는다. 쓰레드와 예전 인스타그램의 번호는 다른 번호라 쓰지 않는다.
+async function socialApp(env, owner) {
+  for (const channel of ['facebook', 'instagram']) {
+    const row = await socialRow(env.DB, owner, channel);
+    if (!row?.client_box) continue;
+    const app = await socialClientOf(socialEnv(env, channel), owner, row).catch(() => null);
+    if (app && (channel === 'facebook' || app.config)) return app.id;
+  }
+  return null;
 }
 async function socialStart(env, owner, channel) {
   const senv = socialEnv(env, channel), row = await socialRow(env.DB, owner, channel);
@@ -267,6 +304,8 @@ async function socialStart(env, owner, channel) {
     state,
     // 구성으로 로그인할 때는 메타 화면이 만들어 주는 주소와 똑같이 보낸다.
     ...(client.config ? { config_id: client.config, override_default_response_type: 'true' } : { scope: kind.scope }),
+    // 이미 로그인된 회사 계정으로 넘어가지 않게 계정을 늘 묻는다. 통합 로그인에만 있는 값이다.
+    ...(kind === socialUnified ? { prompt: 'login' } : {}),
   });
   return { url: url.href };
 }
@@ -292,7 +331,7 @@ async function socialExchange(channel, client, code) {
     .filter((x) => socialId(x?.id) && typeof x.access_token === 'string' && (!Array.isArray(x.tasks) || x.tasks.includes('CREATE_CONTENT')))
     .slice(0, 25)
     .map((x) => ({ id: socialId(x.id), name: String(x.name || x.id).slice(0, 80), token: x.access_token }));
-  return { box: { pages }, account: pages.length === 1 ? pages[0] : null, refreshed: null, expires: null };
+  return { box: { pages }, account: null, refreshed: null, expires: null };
 }
 async function socialCallback(env, owner, channel, url, req) {
   const finish = (status) =>
@@ -306,7 +345,8 @@ async function socialCallback(env, owner, channel, url, req) {
     'UPDATE ieum_social SET state_hash=?,state_until=? WHERE owner=? AND channel=? AND state_hash=? AND state_until>? RETURNING *',
     processing, stamp() + 90, owner, channel, digest, stamp(),
   );
-  if (!row) return finish('failed');
+  // 내가 누른 로그인인데 시간만 지났으면 늦었다고 알린다. 다시 쓴 것과 모르는 것은 실패다.
+  if (!row) return finish((await first(db, 'SELECT 1 AS y FROM ieum_social WHERE owner=? AND channel=? AND state_hash=?', owner, channel, digest)) ? 'late' : 'failed');
   try {
     if (p.has('error')) return finish(p.get('error') === 'access_denied' ? 'cancelled' : 'failed');
     const code = (p.get('code') || '').replace(/#_$/, '');
@@ -314,15 +354,17 @@ async function socialCallback(env, owner, channel, url, req) {
     const senv = socialEnv(env, channel);
     const got = socialKeep(row, channel, await socialExchange(channel, await socialClientOf(senv, owner, row), code));
     if (got.box.pages?.length === 0) return finish('nopage');
+    if (got.other) return finish((await socialStays(db, owner, channel)) ? 'kept' : 'other');
     const linked = await first(
       db,
       `UPDATE ieum_social SET token_box=?,account_id=?,account_name=?,connected_at=?,refreshed_at=?,expires_at=?,problem=NULL,
-       state_hash=NULL,state_until=NULL WHERE owner=? AND channel=? AND state_hash=? AND client_box=? AND ${socialMayMove} RETURNING owner`,
+       state_hash=NULL,state_until=NULL WHERE owner=? AND channel=? AND state_hash=? AND client_box=? AND ${socialMayLink} RETURNING owner`,
       await driveBox(senv, owner, 'token', JSON.stringify(got.box)), got.account?.id ?? null, got.account?.name ?? null, stamp(),
       got.refreshed, got.expires, owner, channel, processing, row.client_box, got.account?.id ?? null, got.account?.name ?? null,
     );
     if (!linked && row.account_id && !(got.account && socialSame(row, channel, got.account)) && (await socialStays(db, owner, channel))) return finish('kept');
-    if (linked) await securityLog(db, owner, 'social_on', req, { channel });
+    // 확인 전이면 계정을 고를 때 적는다.
+    if (linked && got.account) await securityLog(db, owner, 'social_on', req, { channel });
     return finish(!linked ? 'failed' : got.account ? 'connected' : 'choose');
   } catch {
     return finish('failed');
@@ -339,12 +381,13 @@ async function socialEndpoint(req, env, url) {
   ensure(req.method === 'GET', 405);
   return socialCallback(env, owner, channel, url, req);
 }
-// 페이스북 페이지나 인스타그램 계정이 여러 개면 올릴 곳을 하나 고른다.
+// 올릴 곳을 확인하거나 고른다. 처음 연결은 계정이 하나뿐이어도 여기를 거쳐야 글이 올라간다.
 async function socialPages(env, owner, channel, pick) {
   const senv = socialEnv(env, channel);
   const row = await socialRow(env.DB, owner, channel);
-  ensure(row?.token_box, 409, (channel === 'facebook' ? '페이스북을' : '인스타그램을') + ' 먼저 연결하세요.');
-  const { pages } = await socialOpen(senv, owner, row);
+  ensure(row?.token_box, 409, { instagram: '인스타그램을', threads: '쓰레드를', facebook: '페이스북을' }[channel] + ' 먼저 연결하세요.');
+  // 계정이 하나인 열쇠(쓰레드, 예전 인스타그램)는 확인 전에만 목록이 있다. 같은 답을 두 번 눌러도 괜찮다.
+  const box = await socialOpen(senv, owner, row), pages = box.pages ?? (box.me && (!row.account_id || String(pick) === row.account_id) ? [box.me] : null);
   ensure(pages, 409, '이 연결에는 계정이 하나뿐입니다. 다른 계정을 쓰려면 연결을 해제하고 다시 연결하세요.');
   if (pick !== undefined) {
     const page = pages.find((x) => x.id === String(pick));
@@ -371,8 +414,10 @@ async function socialAction(env, owner, data) {
   else if (op === 'off') await socialOff(env.DB, owner, channel, data.forget === true);
   else if (op === 'client') await socialClient(env, owner, channel, data);
   else if (op === 'start') return socialStart(env, owner, channel);
+  else if (op === 'app') return { ok: true, app: await socialApp(env, owner) };
+  else if (op === 'check') return { ok: true, ...(await socialCheck(env, owner, channel)), channels: await socialList(env.DB, owner) };
   else {
-    ensure(channel !== 'threads' && ['pages', 'page'].includes(op), 400);
+    ensure(['pages', 'page'].includes(op), 400);
     const pages = await socialPages(env, owner, channel, op === 'page' ? String(data.page ?? '') : undefined);
     return { ok: true, pages, channels: await socialList(env.DB, owner) };
   }
@@ -380,7 +425,7 @@ async function socialAction(env, owner, data) {
 }
 // 올라갔는지 모를 때 묻는 말. 지금 연결된 계정이 아니라 보낸 계정을 열어 봐야 한다.
 const socialAsk = (channel, name) => (!name ? socialKinds[channel].name : channel === 'facebook' ? `페이스북 ‘${name}’ 페이지` : `${socialKinds[channel].name} @${name}`) + '에 올라갔는지 열어 보고 알려 주세요.';
-const socialPickText = (channel) => (channel === 'facebook' ? '페이스북에 올릴 페이지를' : '인스타그램에 올릴 계정을') + ' 먼저 고르세요. 콘텐츠 → 계정 연결에 있습니다.';
+const socialPickText = (channel) => ({ instagram: '인스타그램에 올릴 계정을', threads: '쓰레드에 올릴 계정을', facebook: '페이스북에 올릴 페이지를' })[channel] + ' 먼저 고르세요. 콘텐츠 → 계정 연결에 있습니다.';
 // 게시에 쓸 계정과 열쇠. kind는 그 열쇠가 통하는 서버다(인스타그램은 새 방식과 예전 방식이 다르다).
 async function socialAccount(env, owner, channel) {
   const row = await socialRow(env.DB, owner, channel), kind = socialKinds[channel];
@@ -395,6 +440,32 @@ async function socialAccount(env, owner, channel) {
 async function socialBroken(db, owner, channel, message) {
   await run(db, 'UPDATE ieum_social SET problem=? WHERE owner=? AND channel=? AND token_box IS NOT NULL AND account_id IS NOT NULL', message, owner, channel);
 }
+// 올릴 준비가 됐는지 글을 올리지 않고 본다. why: null 괜찮음 · link 끊김 · write 권한 없음 · full 오늘 다 씀 · busy 지금은 모름
+async function socialCheck(env, owner, channel) {
+  const row = await socialRow(env.DB, owner, channel), me = await socialAccount(env, owner, channel);
+  // 보는 사이 열쇠나 페이지가 바뀌었으면 새 연결에 끊김을 적지 않는다.
+  const broken = async () => {
+    await run(env.DB, 'UPDATE ieum_social SET problem=? WHERE owner=? AND channel=? AND token_box=? AND account_id=?', socialAuthText(socialKinds[channel]), owner, channel, row.token_box, me.id);
+    return { why: 'link', left: null };
+  };
+  try {
+    if (channel === 'facebook') {
+      const app = await socialClientOf(socialEnv(env, channel), owner, row);
+      const { data } = await socialCall(me.kind, 'GET', socialPath(me.kind, 'debug_token'), { input_token: me.token, access_token: app.id + '|' + app.secret });
+      if (data?.is_valid === false) return await broken();
+      return { why: !Array.isArray(data?.scopes) ? 'busy' : data.scopes.includes('pages_manage_posts') ? null : 'write', left: null };
+    }
+    const { data } = await socialCall(me.kind, 'GET', socialPath(me.kind, me.id + (channel === 'threads' ? '/threads_publishing_limit' : '/content_publishing_limit')), { fields: 'quota_usage,config', access_token: me.token });
+    const q = Array.isArray(data) ? data[0] : null, total = Number(q?.config?.quota_total), used = Number(q?.quota_usage);
+    if (!q) return { why: 'busy', left: null };
+    const left = total > 0 && used >= 0 ? Math.max(0, total - used) : null;
+    return { why: left === 0 ? 'full' : null, left };
+  } catch (e) {
+    if (!(e instanceof Issue)) throw e;
+    if (e.why === 'auth' && channel !== 'facebook') return broken(); // 페이스북은 앱 비밀이 바뀐 것일 수 있다
+    return { why: e.code === 403 ? 'write' : 'busy', left: null };
+  }
+}
 // 60일 열쇠를 매주 늘린다. 실패하면 다음 날 다시 해 보고, 만료되면 다시 연결하라고 알린다.
 async function socialRefresh(env, row) {
   const { owner, channel } = row, kind = socialKinds[channel], senv = socialEnv(env, channel), now = stamp();
@@ -403,11 +474,11 @@ async function socialRefresh(env, row) {
     now - 6 * 86400, owner, channel, row.token_box, row.refreshed_at);
   if (!mine) return;
   try {
-    const { token } = await socialOpen(senv, owner, row);
+    const box = await socialOpen(senv, owner, row), { token } = box;
     const next = await socialCall(kind, 'GET', '/refresh_access_token', { grant_type: kind.refresh, access_token: token });
     const fresh = socialToken(next.access_token);
     await run(env.DB, 'UPDATE ieum_social SET token_box=?,refreshed_at=?,expires_at=?,problem=NULL WHERE owner=? AND channel=? AND token_box=?',
-      await driveBox(senv, owner, 'token', JSON.stringify({ token: fresh })), now, now + socialMonths(next.expires_in), owner, channel, row.token_box);
+      await driveBox(senv, owner, 'token', JSON.stringify({ ...box, token: fresh })), now, now + socialMonths(next.expires_in), owner, channel, row.token_box);
   } catch (e) {
     if (e?.why === 'auth' || row.expires_at <= now) await socialBroken(env.DB, owner, channel, socialAuthText(kind));
   }

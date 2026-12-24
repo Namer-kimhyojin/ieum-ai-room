@@ -17,8 +17,13 @@ const target = (channel, status, extra = {}) => ({ channel, status, url: null, e
 const rule = { about: '동네 빵집', audience: '', tone: '', avoid: '', topics: '', channels: ['instagram', 'threads'], mode: 'review', repeat: null, next_at: null, problem: null };
 const view = (extra = {}) => ({ now, accounts: ['instagram', 'threads', 'facebook'].map((c) => account(c)), key_ready: true, limits, rule, missing: [], contents: [], posts: [], ...extra });
 
-function screen(v, { hash = '#content', replies = {}, state = {}, owner = true } = {}) {
-  const calls = [], toasts = [], went = [];
+const box = (first = {}, broken = false) => {
+  const data = { ...first }, no = () => { throw Error('저장소를 쓸 수 없음'); };
+  return { data, getItem: broken ? no : (k) => data[k] ?? null, setItem: broken ? no : (k, x) => { data[k] = String(x); } };
+};
+function screen(v, { hash = '#content', replies = {}, state = {}, owner = true, memo = null, blocked = false } = {}) {
+  const calls = [], toasts = [], went = [], errors = [], copied = [], on = {};
+  const localStorage = box(memo ? { 'ieum-connect': JSON.stringify({ t: now, ...memo }) } : {}, blocked);
   const ctx = {
     DEMO: false, mode: 'content', state, names, console, Intl, Date, Math, Number, URLSearchParams, TextEncoder, crypto: { randomUUID: () => 'req-1' },
     location: { hash, pathname: '/room', search: '', assign: (u) => went.push(u) }, history: { replaceState() {} },
@@ -30,14 +35,20 @@ function screen(v, { hash = '#content', replies = {}, state = {}, owner = true }
       if (typeof reply === 'function') return reply(body);
       return body.action === 'overview' ? v : reply ?? { ok: true, version: 4 };
     },
-    toast: (s) => toasts.push(s), error() {}, setTimeout: () => 0, clearTimeout() {}, fetch: async () => ({ ok: true, json: async () => ({ ok: true }) }),
-    document: { hidden: false, activeElement: null, getElementById: () => null, querySelector: () => null },
+    toast: (s) => toasts.push(s), error: (s) => errors.push(s), localStorage, navigator: { clipboard: { writeText: async (x) => { copied.push(x); } } }, setTimeout: () => 0, clearTimeout() {}, fetch: async () => ({ ok: true, json: async () => ({ ok: true }) }),
+    document: { hidden: false, activeElement: null, addEventListener: (k, f) => { (on[k] ??= []).push(f); }, getElementById: () => null, querySelector: () => null },
   };
-  runInNewContext(readFileSync('ui/rich.js', 'utf8') + readFileSync('ui/content.js', 'utf8') + `\nthis.ui={contentPage,contentPaint,contentHint,contentGuide,contentClick,contentApprove,contentDraft,contentLength,contentLoad,contentStamp,contentLocal,contentWait,contentInput,contentFiles,contentSubmit,contentPost,contentSay,contentUploaded,contentUnsaved,contentEnter};
+  runInNewContext(readFileSync('ui/rich.js', 'utf8') + readFileSync('ui/content.js', 'utf8') + `\nthis.ui={contentPage,contentPaint,contentHint,contentGuide,contentClick,contentApprove,contentDraft,contentLength,contentLoad,contentStamp,contentLocal,contentWait,contentInput,contentFiles,contentSubmit,contentPost,contentSay,contentUploaded,contentUnsaved,contentEnter,contentPath,contentSteps,contentKind,contentWrong,contentMe,contentMemo};
     contentJpeg = async (blob) => blob;
-    this.set=(v)=>{contentView=v};`, ctx);
+    this.set=(v)=>{contentView=v};this.at=()=>contentWalk;`, ctx);
   ctx.set(v);
-  return { ctx, calls, toasts, went, page: () => ctx.ui.contentPage(), ...ctx.ui };
+  const press = (what, data = {}) => ctx.ui.contentClick(button(what, data));
+  const send = (fields, dataset = { ctForm: 'walk' }) => {
+    ctx.FormData = class { get(k) { return fields[k] ?? null; } };
+    return ctx.ui.contentSubmit({ dataset, reset() {} });
+  };
+  const memory = () => JSON.parse(localStorage.data['ieum-connect'] ?? '{}');
+  return { ctx, calls, toasts, went, errors, copied, on, press, send, memory, page: () => ctx.ui.contentPage(), ...ctx.ui };
 }
 const button = (what, data = {}, id = 5) => ({ dataset: { ct: what, ...data }, textContent: what, closest: (s) => (s === '[data-post]' ? { dataset: { post: String(id) } } : null) });
 
@@ -109,7 +120,7 @@ test('콘텐츠 화면 · 되돌릴 수 없는 단추는 두 번 눌러야 하�
   for (const [what, data, sent] of [
     ['remove', { sure: '정말 버리기' }, { action: 'remove', id: 5 }],
     ['skip', { sure: '정말 올리지 않기', channel: 'threads' }, { action: 'skip', id: 5, channel: 'threads' }],
-    ['off', { sure: '정말 해제', channel: 'threads' }, { action: 'account', channel: 'threads', op: 'off' }],
+    ['off', { sure: '한 번 더 누르면 해제', channel: 'threads' }, { action: 'account', channel: 'threads', op: 'off' }],
     ['retry', { channel: 'threads' }, { action: 'retry', id: 5, channel: 'threads' }],
     ['posted', { channel: 'threads' }, { action: 'resolve', id: 5, channel: 'threads', posted: true }],
     ['missing', { channel: 'threads' }, { action: 'resolve', id: 5, channel: 'threads', posted: false }],
@@ -138,9 +149,9 @@ test('콘텐츠 화면 · 쓰레드 글자 수는 서버와 똑같이 센다', a
 
 test('콘텐츠 화면 · 계정마다 준비와 돌아올 주소를 보여 주고, 안내 주소가 실제로 있다', () => {
   const html = screen(view({ accounts: [account('instagram', { connected: false, client: false }), account('threads', { connected: false, client: false }), account('facebook', { connected: false, choose: true })] }), { hash: '#content-accounts' }).page();
-  assert.match(html, /프로페셔널 계정[\s\S]*토큰 생성[\s\S]*name="token" type="password"/);
-  assert.match(html, /Threads 앱 ID[\s\S]*https:\/\/room\.example\/api\/social\/threads\/callback/);
-  assert.match(html, /페이지에만 올릴 수 있습니다[\s\S]*올릴 페이지 고르기/);
+  assert.match(html, /프로페셔널 계정만 됩니다[\s\S]*연결 시작하기[\s\S]*직접 넣기[\s\S]*name="token" type="password"/);
+  assert.match(html, /공개 계정만 됩니다[\s\S]*Threads 앱 ID[\s\S]*https:\/\/room\.example\/api\/social\/threads\/callback/);
+  assert.match(html, /페이지 확인하기/);
   assert.match(html, /href="\/guide\/detail#content"/);
   const app = readFileSync('ui/app.js', 'utf8');
   assert.match(app, /<section class="start-guide" id="content">/);
@@ -290,7 +301,7 @@ test('콘텐츠 화면 · 승인 없이 올리기를 켜 두면 승인한다고 
 
 test('콘텐츠 화면 · 끊긴 연결은 다시 로그인하고, 저장하지 않은 자동 설정은 다른 탭에 다녀와도 남는다', async () => {
   const accounts = [account('threads', { problem: '연결이 끊겼습니다.' }), account('facebook', { problem: '연결이 끊겼습니다.' })];
-  assert.equal(screen(view({ accounts }), { hash: '#content-accounts' }).page().match(/data-ct="login"/g).length, 2);
+  assert.equal(screen(view({ accounts }), { hash: '#content-accounts' }).page().match(/다시 연결하기<\/button>/g).length, 2);
   const s = screen(view(), { hash: '#content-rule' });
   const values = { about: '새로 쓴 소개', audience: '', tone: '', avoid: '', topics: '', mode: 'auto', repeat: 'on', time: '18:30', lead: '6' };
   s.ctx.FormData = class { get(k) { return values[k] ?? null; } getAll(k) { return k === 'days' ? ['2'] : ['facebook']; } };
@@ -504,68 +515,49 @@ test('피클 전용 화면 · 단추를 눌러도 빈 알림이 뜨지 않는다
   assert.match(readFileSync('ui/content.js', 'utf8'), /if \(mode === 'content'\) error\(''\);/);
 });
 
-test('콘텐츠 화면 · 인스타그램은 새 메타 앱 순서로 안내하고 구성 ID를 받는다', async () => {
+test('콘텐츠 화면 · ‘직접 넣기’는 지금까지의 칸을 그대로 받고, 구성 ID는 적었을 때만 보낸다', async () => {
   const off = { connected: false, client: false }, s = screen(view({ accounts: ['instagram', 'threads', 'facebook'].map((c) => account(c, off)) }), { hash: '#content-accounts', replies: { start: { url: 'https://www.facebook.com/x' } } });
   const [insta, threads, facebook] = s.page().split('data-account="').slice(1);
-  // 메타 화면에 실제로 적힌 이름을 쓴다.
-  assert.match(insta, /이용 사례[\s\S]*API setup with Unified login[\s\S]*새로운 구성 만들기[\s\S]*템플릿으로 만들기[\s\S]*구성 ID[\s\S]*Instagram 테스터[\s\S]*토큰 생성[\s\S]*name="token"[\s\S]*name="config_id"/);
-  // 로그인 창에는 함께 관리하는 회사 계정이 먼저 골라져 있을 수 있다.
-  assert.match(insta, /다른 계정이 먼저 골라져 있을 수 있으니[\s\S]*구성 ID/);
-  assert.doesNotMatch(insta, /Instagram 로그인을 통한 API 설정/);
+  assert.match(insta, /<details class="ct-direct" ><summary>직접 넣기 \(익숙한 분만\)[\s\S]*name="token"[\s\S]*다른 계정이 먼저 골라져 있을 수 있으니[\s\S]*name="config_id"/);
   assert.match(facebook, /name="config_id"/);
   assert.doesNotMatch(threads, /config_id/);
-  // 적은 구성 ID만 보낸다.
+  assert.match(threads, /name="client_id"[\s\S]*name="token"/);
   for (const [config, sent] of [['777777', { config_id: '777777' }], ['', {}]]) {
     s.calls.length = 0;
-    s.ctx.FormData = class { get(k) { return { client_id: '123456', client_secret: 'f'.repeat(32), config_id: config }[k]; } };
-    await s.contentSubmit({ dataset: { ctForm: 'client', channel: 'instagram' } });
+    await s.send({ client_id: '123456', client_secret: 'f'.repeat(32), config_id: config }, { ctForm: 'client', channel: 'instagram' });
     assert.deepEqual(s.calls[0], { action: 'account', op: 'client', channel: 'instagram', client_id: '123456', client_secret: 'f'.repeat(32), ...sent });
   }
   assert.equal(s.went.at(-1), 'https://www.facebook.com/x');
 });
 
-test('콘텐츠 화면 · 인스타그램 계정이 여러 개면 그 카드에서 고르고, 페이스북 카드와 섞이지 않는다', async () => {
-  const two = [account('instagram', { connected: false, choose: true, pick: true }), account('threads', { pick: false }), account('facebook', { pick: true })];
-  const seen = [], boxes = {}, s = screen(view({ accounts: two }), { hash: '#content-accounts', replies: { pages: { pages: [{ id: '11', name: 'bakery' }, { id: '22', name: '<b>둘' }] } } });
+test('콘텐츠 화면 · 연결된 곳은 그 카드에서 다른 계정으로 바꾸고, 토큰을 넣은 뒤 확인 전이면 묻는다', async () => {
+  const list = [account('instagram', { pick: true }), account('threads', { pick: false }), account('facebook', { pick: true })];
+  const boxes = {}, two = [{ id: '11', name: 'bakery' }, { id: '22', name: '<b>둘' }];
+  const s = screen(view({ accounts: list }), { hash: '#content-accounts', replies: { pages: { pages: two } } });
   const [insta, threads, facebook] = s.page().split('data-account="').slice(1);
-  assert.match(insta, /계정 고르기[\s\S]*id="ct-pages-instagram"[\s\S]*올릴 계정 고르기/);
-  assert.match(facebook, /id="ct-pages-facebook"[\s\S]*다른 페이지로 바꾸기/);
+  assert.match(insta, /다른 계정으로 바꾸기[\s\S]*id="ct-pages-instagram"/);
+  assert.match(facebook, /다른 페이지로 바꾸기[\s\S]*id="ct-pages-facebook"/);
   assert.doesNotMatch(threads, /ct-pages/);
-  s.ctx.document.getElementById = (id) => (id.startsWith('ct-pages-') ? (boxes[id] ??= { innerHTML: '', scrollIntoView: () => seen.push(id) }) : null);
-  await s.contentClick(button('pages', { channel: 'instagram' }));
+  s.ctx.document.getElementById = (id) => (id.startsWith('ct-pages-') ? (boxes[id] ??= { innerHTML: '' }) : null);
+  await s.press('pages', { channel: 'instagram' });
   assert.deepEqual(s.calls[0], { action: 'account', channel: 'instagram', op: 'pages' });
   assert.match(boxes['ct-pages-instagram'].innerHTML, /data-channel="instagram"[^>]*data-page="11"[\s\S]*&lt;b&gt;둘/);
+  assert.doesNotMatch(boxes['ct-pages-instagram'].innerHTML, /business_tools/);
+  await s.press('pages', { channel: 'facebook' });
+  assert.match(boxes['ct-pages-facebook'].innerHTML, /허용하지 않으려던 페이지가 보이면[\s\S]*‘비즈니스 통합’[\s\S]*facebook\.com\/settings\/\?tab=business_tools[\s\S]*다시 로그인/);
   s.calls.length = 0;
-  await s.contentClick(button('page', { channel: 'instagram', page: '22' }));
+  await s.press('page', { channel: 'instagram', page: '22' });
   assert.deepEqual(s.calls[0], { action: 'account', channel: 'instagram', op: 'page', page: '22' });
   assert.match(s.toasts.at(-1), /올릴 계정을 정했습니다/);
-  // 토큰을 넣었는데 계정이 여러 개면 연결됐다고 하지 않는다.
-  s.ctx.FormData = class { get() { return 'secret'; } };
-  s.ctx.api = async (path, body) => (body.op === 'paste' ? { ok: true, channels: two } : view({ accounts: two }));
-  await s.contentSubmit({ dataset: { ctForm: 'paste', channel: 'instagram' }, reset() {} });
-  assert.match(s.toasts.at(-1), /올릴 계정을 고르세요/);
-  assert.deepEqual(seen, ['ct-pages-instagram'], '고르기 단추가 화면 밖에 있으면 그리로 옮긴다');
-  assert.match(screen(view({ accounts: [account('instagram', { pick: true })] }), { hash: '#content-accounts' }).page(), /다른 계정으로 바꾸기/);
+  // 토큰을 넣었는데 확인 전이면 연결됐다고 하지 않고 바로 묻는다.
+  const wait = [account('instagram', { connected: false, choose: true, pick: true }), ...list.slice(1)];
+  const p = screen(view({ accounts: wait }), { hash: '#content-accounts', replies: { paste: { ok: true, channels: wait }, pages: { pages: two } } });
+  await p.send({ token: 'secret' }, { ctForm: 'paste', channel: 'instagram' });
+  assert.deepEqual(p.calls.map((x) => x.op ?? x.action), ['paste', 'pages']);
+  assert.match(p.page(), /올릴 계정을 하나 고르세요/);
+  assert.deepEqual(p.toasts, []);
   // 예전 앱으로 연결한 계정에는 바꾸기 단추가 없다.
   assert.doesNotMatch(screen(view({ accounts: [account('instagram', { pick: false })] }), { hash: '#content-accounts' }).page(), /ct-pages/);
-});
-
-test('콘텐츠 화면 · 로그인하고 돌아왔을 때 인스타그램과 페이스북에 맞는 말을 한다', async () => {
-  const said = async (channel, social) => {
-    const out = [], s = screen(view(), { hash: '#content-accounts' });
-    s.ctx.location.search = '?social=' + social + '&channel=' + channel;
-    s.ctx.toast = (x) => out.push(x);
-    s.ctx.error = (x) => out.push(x);
-    await s.contentEnter();
-    return out[0];
-  };
-  assert.match(await said('instagram', 'nopage'), /공유한 인스타그램 계정이 없습니다/);
-  assert.match(await said('instagram', 'choose'), /올릴 계정/);
-  assert.match(await said('instagram', 'failed'), /구성 ID/);
-  assert.doesNotMatch(await said('threads', 'failed'), /구성/);
-  assert.match(await said('instagram', 'kept'), /예약한 글이나 확인할 글이 남아 있어 다른 계정으로 바꾸지 않았습니다/);
-  assert.match(await said('facebook', 'nopage'), /페이스북 페이지가 없습니다/);
-  assert.match(await said('facebook', 'choose'), /올릴 페이지/);
 });
 
 test('콘텐츠 화면 · 예약한 글이 어느 계정에 올라가는지 예약 목록과 계정 화면에 보여 준다', () => {
@@ -588,14 +580,26 @@ test('콘텐츠 화면 · 예약한 글이 어느 계정에 올라가는지 예�
   assert.doesNotMatch(off, /undefined|null/);
 });
 
-test('콘텐츠 화면 · 예전 순서로 앱만 저장해 둔 인스타그램에는 새 연결 순서를 펼쳐 보여 준다', () => {
+test('콘텐츠 화면 · 앱만 저장해 둔 인스타그램도 처음부터 안내하고, 다시 로그인은 ‘직접 넣기’에 둔다', () => {
   const card = (extra) => screen(view({ accounts: [account('instagram', { account: null, connected: false, ...extra })] }), { hash: '#content-accounts' }).page();
   const saved = card({ client: true });
-  assert.match(saved, /<details class="ct-how" open>/);
-  // 구성 ID까지 저장한 사람은 ‘다시 로그인’만으로 된다. 누구에게나 맞는 말로 한다.
-  assert.match(saved, /구성 ID 없이 저장한 새 메타 앱은 ‘다시 로그인’만으로 연결되지 않습니다/);
-  assert.doesNotMatch(card({ client: true, choose: true, pick: true }), /구성 ID 없이 저장한|class="ct-how" open/);
-  assert.doesNotMatch(card({ client: false }), /구성 ID 없이 저장한/);
+  assert.match(saved, /연결 시작하기[\s\S]*<details class="ct-direct" >[\s\S]*data-ct="login"[\s\S]*구성 ID 없이 저장한 새 메타 앱은 ‘다시 로그인’만으로 연결되지 않습니다[\s\S]*저장한 앱 지우기/);
+  assert.doesNotMatch(card({ client: true, choose: true, pick: true }), /구성 ID 없이 저장한|ct-direct|저장한 앱 지우기/);
+  assert.doesNotMatch(card({ client: false }), /구성 ID 없이 저장한|저장한 앱 지우기/);
+});
+
+test('콘텐츠 화면 · 끊긴 예전 인스타그램은 다시 로그인과 토큰 칸을 보여 준다', () => {
+  const card = (extra) => screen(view({ accounts: [account('instagram', { problem: '연결이 끊겼습니다.', expires_at: now + 9, ...extra })] }), { hash: '#content-accounts' }).page();
+  const old = card({ client: true });
+  assert.match(old, /다시 연결 필요[\s\S]*class="primary" data-ct="login"[^>]*>다시 로그인[\s\S]*<details class="ct-direct" open>[\s\S]*name="token"/);
+  assert.doesNotMatch(old, /walk-open/, '예전 앱에는 통합 로그인 화면이 없다');
+  assert.equal(filled(old), 1);
+  const bare = card({ client: false });
+  assert.doesNotMatch(bare, /data-ct="login"/);
+  assert.match(bare, /name="token"[\s\S]*<button class="primary">연결하기/);
+  assert.equal(filled(bare), 1);
+  // 새 방식(만료일 없음)은 안내로 보낸다.
+  assert.match(card({ expires_at: null }), /data-ct="walk-open"[^>]*>다시 연결하기/);
 });
 
 test('콘텐츠 화면 · 올라갔는지 모르는 글은 다시 올리면 어느 계정에 올라가는지 보여 주고, 계정 화면에도 알린다', () => {
@@ -628,8 +632,557 @@ test('콘텐츠 화면 · 연결 상태가 바뀌면 펼친 안내를 새로 정
   const s = screen(view(), { hash: '#content-accounts' });
   s.ctx.document.getElementById = (id) => (id === 'ct-body' ? el : { textContent: '' });
   const show = (extra) => { s.ctx.set(view({ accounts: [account('instagram', extra)] })); s.contentPaint(); return el.cards[0].list.map((x) => x.open); };
-  assert.deepEqual(show({ problem: '연결이 끊겼습니다.' }), [false, false]);
-  assert.deepEqual(show({ connected: false, account: null }), [true, false], '연결을 해제하면 토큰 칸이 보인다');
+  assert.deepEqual(show({ problem: '연결이 끊겼습니다.', expires_at: now }), [true, false], '예전 방식이 끊기면 다시 로그인할 칸이 보인다');
+  assert.deepEqual(show({ connected: false, account: null }), [false, false], '연결을 해제하면 새 안내로 시작한다');
   el.cards[0].list[1].open = true;
-  assert.deepEqual(show({ connected: false, account: null, pending: true }), [true, true], '로그인을 기다리는 동안 펼친 칸이 접히지 않는다');
+  assert.deepEqual(show({ connected: false, account: null, pending: true }), [false, true], '로그인을 기다리는 동안 펼친 칸이 접히지 않는다');
+});
+
+// ── 계정 연결 따라 하기 ───────────────────────────────────────
+const filled = (html) => (html.match(/class="(?:easy-link )?primary"/g) ?? []).length;
+const APP = '123456789012345', SECRET = 'ab'.repeat(16), TOKEN = 'EAA' + 'x'.repeat(60);
+const fresh = (channel, extra = {}) => ['instagram', 'threads', 'facebook'].map((c) => account(c, c === channel ? { connected: false, account: null, client: false, ...extra } : {}));
+const walk = (channel, { extra = {}, at, app = APP, me = {}, ...more } = {}) => screen(view({ accounts: fresh(channel, extra) }), { hash: '#content-accounts', memo: { app, me, at: at ? { [channel]: at } : {} }, ...more });
+const heading = (html) => /<h3[^>]*>([^<]*)</.exec(html)?.[1];
+
+test('계정 연결 · 단계 문구는 짧고 갈 곳이 있다', () => {
+  const { contentPath, contentSteps } = screen(view()), all = Object.keys(contentSteps);
+  assert.equal(all.length, 18);
+  for (const [name, s] of Object.entries(contentSteps)) {
+    assert.ok(s.title.length <= 20 && s.do.length <= 3 && s.next && s.ok && s.mock.length, name);
+    for (const t of [...s.do, s.note, s.stop, s.ok, ...s.help.map((x) => x[1])].filter(Boolean)) assert.ok(t.length <= 75, name + ' · ' + t);
+    assert.ok(s.help.length >= 1 && s.help.length <= 3, name);
+    for (const to of [...s.help.map((x) => x[2]), s.skip?.[1]].filter(Boolean)) assert.ok(/^(https:\/\/|\{app\}\/)/.test(to) || all.includes(to), name + ' → ' + to);
+  }
+  for (const list of Object.values(contentPath)) for (const x of list) assert.ok(all.includes(x), x);
+});
+
+test('계정 연결 · 처음 시작하면 앱 만들기부터 하나씩 나오고, 색칠한 단추는 하나다', async () => {
+  const s = walk('instagram', { app: '', replies: { app: { ok: true, app: null } } });
+  assert.match(s.page(), /한 번에 하나씩 따라 하면 됩니다[\s\S]*토큰과 앱 시크릿은 이음에 잠가서/);
+  await s.press('walk-open', { channel: 'instagram' });
+  let html = s.page();
+  assert.equal(heading(html), '메타 앱 만들기');
+  assert.match(html, /aria-label="8단계 중 1단계"/);
+  assert.doesNotMatch(html, /data-account=/, '안내 하나만 보인다');
+  assert.match(html, /<a class="easy-link primary" href="https:\/\/developers\.facebook\.com\/apps\/creation\/" target="_blank" rel="noopener noreferrer"/);
+  await s.send({});
+  assert.equal(heading(s.page()), '앱 주소 붙여 넣기');
+  await s.send({ app: `https://developers.facebook.com/apps/${APP}/dashboard/?business_id=1` });
+  html = s.page();
+  assert.equal(heading(html), '글쓰기 권한 더하기');
+  assert.match(html, new RegExp(`href="https://developers\\.facebook\\.com/apps/${APP}/use_cases/customize/permissions/`));
+  assert.deepEqual(s.memory(), { app: APP, me: {}, at: { instagram: 'ig-perm' }, open: 'instagram', t: now });
+  // 모든 단계에서 색칠한 단추는 하나, 여는 링크는 data-ct 없이 새 탭으로 연다.
+  for (const [channel, path] of Object.entries(s.contentPath)) for (const step of path) {
+    const one = walk(channel, { at: step, extra: { client: true }, app: ['app', 'address'].includes(step) ? '' : APP });
+    await one.press('walk-open', { channel });
+    const page = one.page();
+    assert.match(page, new RegExp(`data-walk="${step}"`));
+    assert.equal(filled(page), 1, step);
+    assert.doesNotMatch(page, /\{app\}|\{me\}|undefined|<a [^>]*data-ct/);
+    for (const a of page.match(/<a class="easy-link[^>]*>/g) ?? []) assert.match(a, /target="_blank" rel="noopener noreferrer"/);
+  }
+});
+
+test('계정 연결 · 토큰 단계는 메타를 열기 전에 두 단추와 검토 화면을 보여 준다', async () => {
+  const s = walk('instagram', { at: 'ig-token', me: { instagram: 'my_shop' } });
+  await s.press('walk-open', { channel: 'instagram' });
+  const html = s.page(), link = html.indexOf('토큰 화면 열기');
+  for (const t of ['Instagram으로 계속하기', '누르지 않기', '공유할 항목 검토하기', '@my_shop 하나만 있음', '멈춤:']) assert.ok(html.indexOf(t) > 0 && html.indexOf(t) < link, t);
+  assert.match(html, /메타 탭은 닫지 마세요/);
+  assert.match(html, /role="img" aria-label="그림\. 1\. 토큰 화면: 1\. 앱 구성 · 마지막에 만든 것이 선택됨 \(확인\), 2\. 액세스 토큰 생성 · 더 보기 \(누르기\), @my_shop · 토큰 생성 \(누르기\)/);
+});
+
+test('계정 연결 · 그림은 적을 칸과 비울 칸, 복사할 글자를 ‘누르기’와 구분한다', async () => {
+  const { contentSteps } = screen(view());
+  const picture = async (channel, step) => {
+    const s = walk(channel, { at: step, extra: { client: true }, app: ['app', 'address'].includes(step) ? '' : APP, me: { [channel]: 'my_shop' } });
+    await s.press('walk-open', { channel });
+    return /role="img" aria-label="(그림[^"]*)"/.exec(s.page())[1];
+  };
+  assert.match(await picture('instagram', 'app'), /앱 이름 \(넣기\), 다음 \(누르기\)/);
+  assert.match(await picture('instagram', 'address'), /apps\/1234… \(복사하기\)/);
+  assert.match(await picture('instagram', 'ig-invite'), /테스터 \(누르지 않기\), Instagram 테스터 \(누르기\), @my_shop \(넣기\)/);
+  assert.match(await picture('instagram', 'ig-config'), /ieum \(넣기\)/);
+  assert.match(await picture('threads', 'th-return'), /리디렉션 콜백 URL \(넣기\), 제거 콜백 URL \(비워 두기\)/);
+  assert.match(await picture('threads', 'th-keys'), /Threads 앱 ID \(복사하기\)/);
+  // 글자를 적는 칸에는 늘 무엇을 할지 붙는다.
+  for (const [name, x] of Object.entries(contentSteps)) for (const [, rows] of x.mock) for (const [kind, text, mark] of rows) if (kind === 'field') assert.ok(mark, name + ': ' + text);
+});
+
+test('계정 연결 · 그림이 없는 사용 안내와 물어볼 말에는 그림 내용과 조심할 것이 글로 들어간다', async () => {
+  const guide = screen(view()).contentGuide();
+  const ask = async (step) => {
+    const s = walk('instagram', { at: step, app: step === 'app' ? '' : APP, me: { instagram: 'my_shop' } });
+    await s.press('walk-open', { channel: 'instagram' });
+    await s.press('walk-copy', { copy: 'ask' });
+    return s.copied[0];
+  };
+  for (const [step, words] of [['app', ['Threads API 액세스', '회사 비즈니스 (누르지 않기)']], ['ig-config', ['시스템 사용자 액세스 토큰', '만료 60일 (누르지 않기)', '만료 안 함 (누르기)']]])
+    for (const x of words) { assert.ok((await ask(step)).includes(x), x); assert.ok(guide.includes(x), x); }
+  const token = await ask('ig-token');
+  assert.match(token, /조심할 것: 다른 계정이 보이면 저장하지 말고/);
+  assert.doesNotMatch(token, /my_shop|\{me\}|undefined/, '내 아이디는 넣지 않는다');
+});
+
+test('계정 연결 · 권한이 빠져 다시 왔으면 구성을 새로 만들고 새 것을 고르라고 한다', async () => {
+  const s = screen(view({ accounts: [account('instagram')] }), { hash: '#content-accounts', memo: { app: APP }, replies: { check: { ok: true, why: 'write', left: null } } });
+  await s.press('walk-check', { channel: 'instagram' });
+  await s.press('walk-to', { step: 'ig-perm' });
+  await s.send({});
+  assert.equal(heading(s.page()), '로그인 구성 만들기');
+  assert.match(s.page(), /전에 만든 구성에는 이 권한이 없습니다\. 새로 만드세요/);
+  assert.doesNotMatch(s.page(), /전에 만들었습니다/, '옛 구성으로 건너뛰지 않는다');
+  await s.send({});
+  assert.equal(heading(s.page()), '토큰 만들기');
+  assert.match(s.page(), /1번 칸에서 방금 만든 구성을 고르세요/);
+  // 처음 하는 사람에게는 보이지 않는다.
+  const first = walk('instagram', { at: 'ig-config' });
+  await first.press('walk-open', { channel: 'instagram' });
+  assert.match(first.page(), /전에 만들었습니다/);
+  assert.doesNotMatch(first.page(), /새로 만드세요/);
+});
+
+test('계정 연결 · 도움말 단추는 어디로 가는지 보이고, 빠진 이용 사례의 이름을 말한다', async () => {
+  for (const [channel, step, name] of [['instagram', 'ig-perm', 'Instagram에서 메시지 및 콘텐츠 관리'], ['threads', 'th-perm', 'Threads API 액세스'], ['facebook', 'fb-perm', '페이지의 모든 부분 관리']]) {
+    const s = walk(channel, { at: step });
+    await s.press('walk-open', { channel });
+    assert.ok(s.page().includes(`‘${name}’`), step);
+  }
+  const s = walk('threads', { at: 'th-invite' });
+  await s.press('walk-open', { channel: 'threads' });
+  assert.match(s.page(), /‘대기 중’이 보이면 수락이 남았습니다[\s\S]*data-ct="walk-to" data-step="th-return"[^>]*>‘돌아올 주소 넣기’로 가기</);
+  assert.match(s.page(), /메타 탭은 닫지 마세요/, '수락한 뒤 새로 고칠 화면을 닫으라고 하지 않는다');
+});
+
+test('계정 연결 · 끝 화면은 다른 메뉴에 다녀오면 닫히고, 보는 동안에는 남는다', async () => {
+  const s = screen(view({ accounts: [account('threads', { account: 'my_shop' })] }), { hash: '#content-accounts', replies: { check: { ok: true, why: null, left: 97 } } });
+  await s.press('walk-check', { channel: 'threads' });
+  await s.contentEnter();
+  assert.match(s.page(), /@my_shop 연결 끝!/, '보고 있는 화면은 그대로 둔다');
+  s.ctx.location.hash = '#content';
+  await s.contentEnter();
+  s.ctx.location.hash = '#content-accounts';
+  await s.contentEnter();
+  assert.doesNotMatch(s.page(), /연결 끝!/);
+  assert.match(s.page(), /data-account="threads"/);
+});
+
+test('계정 연결 · 예전 인스타그램 앱에서 ‘아니요’를 누르면 그 앱에 없는 토큰 화면으로 보내지 않는다', async () => {
+  const off = [account('instagram', { connected: false, account: null, client: true })];
+  const s = walk('instagram', { extra: { choose: true, client: true, expires_at: now + 9 }, replies: { pages: { pages: [{ id: '1', name: 'company' }] }, off: { ok: true, channels: off } } });
+  await s.press('walk-open', { channel: 'instagram' });
+  await s.press('walk-no');
+  assert.match(s.page(), /data-account="instagram"/);
+  assert.match(s.errors.at(-1), /인스타그램에서 내 계정으로 바꾼 뒤 ‘직접 넣기’에서 다시 연결하세요/);
+  assert.deepEqual([s.memory().open, s.memory().at], [null, {}]);
+});
+
+test('계정 연결 · 채워진 칸은 골라 두어, 붙여 넣으면 옛 값이 바뀐다', async () => {
+  const s = walk('instagram', { at: 'ig-config' }), did = [];
+  const input = { focus: () => did.push('focus'), select: () => did.push('select') };
+  s.ctx.document.querySelector = (k) => (k === '.ct-walk' ? { querySelector: (q) => (q === 'form input' ? input : null) } : null);
+  await s.press('walk-to', { step: 'address' });
+  await s.press('walk-open', { channel: 'instagram' });
+  assert.deepEqual(did.slice(0, 2), ['focus', 'select']);
+});
+
+test('계정 연결 · 로그인 답이 오기 전에 나가면 메타로 넘어가지 않는다', async () => {
+  let free;
+  const s = walk('threads', { at: 'th-login', extra: { client: true }, replies: { start: () => new Promise((r) => { free = r; }) } });
+  await s.press('walk-open', { channel: 'threads' });
+  const going = s.send({});
+  await s.press('walk-exit');
+  free({ url: 'https://threads.com/oauth' });
+  await going;
+  assert.deepEqual(s.went, []);
+});
+
+test('계정 연결 · 점검 중에 나가도 끊긴 것을 알면 카드에 바로 보인다', async () => {
+  let free;
+  const el = { innerHTML: '', contains: () => false, querySelector: () => null, querySelectorAll: () => [] };
+  const s = screen(view({ accounts: [account('threads')] }), { hash: '#content-accounts', replies: { check: () => new Promise((r) => { free = r; }) } });
+  s.ctx.document.getElementById = (id) => (id === 'ct-body' ? el : { textContent: '' });
+  const going = s.press('walk-check', { channel: 'threads' });
+  await s.press('walk-exit');
+  assert.match(el.innerHTML, /연결됨/);
+  free({ ok: true, why: 'link', left: null, channels: [account('threads', { problem: '연결이 끊겼습니다.' })] });
+  await going;
+  assert.match(el.innerHTML, /다시 연결 필요/);
+});
+
+test('계정 연결 · 페이스북 설정은 첫 화면으로 열리므로 누를 메뉴까지 알려 준다', () => {
+  const { contentSteps } = screen(view()), help = contentSteps['fb-login'].help.find((x) => String(x[2]).includes('business_tools'));
+  assert.match(help[1], /‘비즈니스 통합’/);
+});
+
+test('계정 연결 · 앱 번호를 모르면 한 번 묻고, 그래도 없으면 주소를 받은 뒤 하던 단계로 간다', async () => {
+  const s = walk('instagram', { at: 'ig-token', app: '', replies: { app: { ok: true, app: null } } });
+  await s.press('walk-open', { channel: 'instagram' });
+  assert.deepEqual(s.calls.map((x) => x.op), ['app']);
+  assert.equal(heading(s.page()), '앱 주소 붙여 넣기');
+  assert.equal(s.memory().at.instagram, 'ig-token', '다시 열어도 하던 단계를 기억한다');
+  await s.send({ app: APP });
+  assert.equal(heading(s.page()), '토큰 만들기');
+  const known = walk('instagram', { app: '', replies: { app: { ok: true, app: APP } } });
+  await known.press('walk-open', { channel: 'instagram' });
+  assert.equal(heading(known.page()), '글쓰기 권한 더하기', '저장된 앱이 있으면 앱 만들기를 건너뛴다');
+  // 옛 서버처럼 답이 없거나 틀려도 멈추지 않는다.
+  for (const app of [() => { throw Error('요청을 처리할 수 없습니다.'); }, { ok: true }, { ok: true, app: 'x"><b>' }]) {
+    const odd = walk('threads', { app: '', at: 'th-perm', replies: { app } });
+    await odd.press('walk-open', { channel: 'threads' });
+    assert.equal(heading(odd.page()), '앱 주소 붙여 넣기');
+  }
+});
+
+test('계정 연결 · 잘못 넣은 값은 보내지 않고 무엇이 틀렸는지 알린다', async () => {
+  const cases = {
+    address: [[{ app: 'https://developers.facebook.com/apps/' }, /앱을 누르기 전 주소/], [{ app: SECRET }, /이건 비밀 값입니다/], [{ app: TOKEN }, /이건 비밀 값입니다/], [{ app: '' }, /주소를 붙여 넣으세요/]],
+    'ig-invite': [[{ me: '내 가게' }, /아이디를 다시 보세요\. 예: my_shop/], [{ me: '' }, /아이디를 다시 보세요/]],
+    'th-keys': [[{ 'th-id': APP, secret: SECRET }, /이건 그냥 ‘앱 ID’입니다/], [{ 'th-id': 'abc', secret: SECRET }, /Threads 앱 ID는 숫자입니다/], [{ 'th-id': '998877665544', secret: '••••••••' }, /점만 복사됐습니다/],
+      [{ 'th-id': '998877665544', secret: '1234567890' }, /이건 번호입니다/], [{ 'th-id': '998877665544', secret: 'ab12' }, /32글자입니다\. 지금은 4글자/], [{ 'th-id': '998877665544', secret: 'z'.repeat(32) }, /숫자와 a~f/], [{ 'th-id': '998877665544', secret: '' }, /시크릿 코드를 붙여 넣으세요/]],
+    'fb-secret': [[{ secret: '●●●●●●●●' }, /점만 복사됐습니다/], [{ secret: APP }, /이건 번호입니다/]],
+    'ig-paste': [[{ token: APP }, /이건 번호입니다\. ‘토큰 생성됨’/], [{ token: SECRET }, /이건 시크릿 코드입니다/], [{ token: '안녕' }, /토큰이 아닙니다/], [{ token: 'https://developers.facebook.com/apps/' + APP }, /토큰이 아닙니다/], [{ token: '' }, /토큰을 붙여 넣으세요/]],
+  };
+  for (const [step, list] of Object.entries(cases)) for (const [fields, why] of list) {
+    const channel = { t: 'threads', f: 'facebook' }[step[0]] ?? 'instagram', s = walk(channel, { at: step, app: step === 'address' ? '' : APP });
+    await s.press('walk-open', { channel });
+    s.calls.length = 0;
+    await assert.rejects(s.send(fields), why, step);
+    assert.deepEqual(s.calls, [], step + ' · 보내지 않는다');
+    assert.match(s.page(), new RegExp(`data-walk="${step}"`));
+  }
+  const s = screen(view());
+  for (const [raw, me] of [['@My_Shop', 'my_shop'], [' https://www.instagram.com/my_shop/?hl=ko ', 'my_shop'], ['threads.com/@my.shop', 'my.shop'], ['my shop', 'myshop'], ['한글', '']]) assert.equal(s.contentMe(raw), me);
+});
+
+test('계정 연결 · 앱 저장과 로그인은 단계마다 맞는 값만 보낸다', async () => {
+  const s = walk('threads', { at: 'th-keys', replies: { start: { url: 'https://threads.net/x' } } });
+  await s.press('walk-open', { channel: 'threads' });
+  assert.match(s.page(), /지문이나 PIN을 물으면 확인하세요/);
+  await s.send({ 'th-id': '998877665544', secret: SECRET });
+  assert.deepEqual(s.calls, [{ action: 'account', op: 'client', channel: 'threads', client_id: '998877665544', client_secret: SECRET }]);
+  assert.equal(heading(s.page()), '쓰레드로 로그인하기');
+  await s.send({});
+  await s.send({}); // 두 번 눌러도 로그인은 하나만 시작한다
+  assert.deepEqual(s.calls.slice(1), [{ action: 'account', op: 'start', channel: 'threads' }]);
+  assert.deepEqual(s.went, ['https://threads.net/x']);
+  assert.equal(s.memory().at.threads, 'th-login');
+  const f = walk('facebook', { at: 'fb-secret' });
+  await f.press('walk-open', { channel: 'facebook' });
+  await f.send({ secret: SECRET });
+  assert.deepEqual(f.calls, [{ action: 'account', op: 'client', channel: 'facebook', client_id: APP, client_secret: SECRET }]);
+  assert.equal(heading(f.page()), '내 페이지만 고르기');
+  // 저장한 앱을 지웠으면 로그인 단계로 바로 가지 않는다.
+  const gone = walk('threads', { at: 'th-login' });
+  assert.match(gone.page(), /하는 중 7\/8/);
+  await gone.press('walk-open', { channel: 'threads' });
+  assert.equal(heading(gone.page()), 'Threads 번호 두 개 넣기');
+  assert.doesNotMatch(gone.page(), /전에 넣었습니다/);
+  // 저장해 둔 앱이 있으면 다시 넣지 않아도 된다.
+  const had = walk('facebook', { at: 'fb-secret', extra: { client: true } });
+  await had.press('walk-open', { channel: 'facebook' });
+  assert.match(had.page(), /전에 넣었습니다/);
+  await had.press('walk-next');
+  assert.equal(heading(had.page()), '내 페이지만 고르기');
+});
+
+test('계정 연결 · 처음 넣은 토큰은 어느 계정인지 묻고, 적은 아이디와 다르면 멈춘다', async () => {
+  const asked = async (me, pages, channel = 'instagram', extra = {}) => {
+    const s = walk(channel, { extra: { choose: true, pick: true, client: true, ...extra }, me: me ? { [channel]: me } : {}, replies: { pages: { ok: true, pages }, off: { ok: true, channels: fresh(channel, { client: true }) }, page: { ok: true, channels: [account(channel, { account: pages[0]?.name })] }, check: { ok: true, why: null, left: 98 } } });
+    await s.press('walk-open', { channel });
+    return s;
+  };
+  const A = { id: '11', name: 'my_shop' }, B = { id: '22', name: 'bakery' };
+  let s = await asked('my_shop', [A]);
+  assert.deepEqual(s.calls, [{ action: 'account', channel: 'instagram', op: 'pages' }], '들어올 때 한 번만 읽는다');
+  assert.match(s.page(), /이 계정이 맞나요\?[\s\S]*@my_shop[\s\S]*적어 둔 아이디와 같습니다[\s\S]*class="primary" data-ct="walk-yes"[^>]*data-page="11"[^>]*>네, 맞습니다[\s\S]*아니요/);
+  assert.match(s.page(), /href="https:\/\/www\.instagram\.com\/my_shop\/"/);
+  await s.press('walk-yes', { page: '11' });
+  assert.deepEqual(s.calls.slice(1), [{ action: 'account', channel: 'instagram', op: 'page', page: '11' }, { action: 'account', channel: 'instagram', op: 'check' }]);
+  assert.match(s.page(), /@my_shop 연결 끝!/);
+  assert.deepEqual([s.memory().at, s.memory().open], [{}, null]);
+  s = await asked('', [B]);
+  assert.doesNotMatch(s.page(), /적어 둔/);
+  await s.press('walk-yes', { page: '22' });
+  assert.equal(s.memory().me.instagram, 'bakery', '확인한 이름을 다음에 쓴다');
+  s = await asked('my_shop', [B]);
+  assert.match(s.page(), /잠깐, 다른 계정입니다[\s\S]*온 계정[\s\S]*@bakery[\s\S]*적어 둔 계정[\s\S]*@my_shop[\s\S]*회사 계정이 골라졌을 수 있습니다/);
+  assert.match(s.page(), /class="primary" data-ct="walk-no"[^>]*>내 계정으로 다시 하기[\s\S]*class="light" data-ct="walk-yes"[^>]*>@bakery에 올리는 것이 맞습니다/);
+  assert.equal(filled(s.page()), 1);
+  s.calls.length = 0;
+  await s.press('walk-no');
+  assert.deepEqual(s.calls, [{ action: 'account', channel: 'instagram', op: 'off' }], '저장한 앱은 지우지 않는다');
+  assert.equal(heading(s.page()), '토큰 만들기');
+  assert.match(s.page(), /이번에는 새 창에서 ‘Instagram으로 계속하기’를 누르세요/);
+  s = await asked('my_shop', [B, A]);
+  assert.match(s.page(), /올릴 계정을 하나 고르세요[\s\S]*@my_shop[\s\S]*적어 둔 아이디[\s\S]*@bakery/);
+  assert.equal(filled(s.page()), 1);
+  s = await asked('', [{ id: '7', name: '우리 <빵집>' }], 'facebook');
+  assert.match(s.page(), /이 페이지가 맞나요\?[\s\S]*우리 &lt;빵집&gt;[\s\S]*허용하지 않으려던 페이지/);
+  assert.doesNotMatch(s.page(), /@우리|프로필 열어 보기/);
+  await s.press('walk-no');
+  assert.match(s.page(), /이번에는 내 페이지에만 체크하세요[\s\S]*내 페이지만 고르기/);
+  s = await asked('', [{ id: '5', name: '123456' }], 'threads');
+  assert.doesNotMatch(s.page(), /프로필 열어 보기/);
+  await s.press('walk-no');
+  assert.match(s.page(), /쓰레드에서 내 계정으로 바꾼 뒤[\s\S]*쓰레드로 로그인하기/);
+  // 목록이 오지 않으면 다시 확인할 수 있다.
+  s = await asked('', []);
+  assert.match(s.page(), /data-ct="walk-open"[^>]*>다시 확인/);
+});
+
+test('계정 연결 · 확인 전 연결 해제는 저장한 앱을 지우지 않는다', async () => {
+  for (const [extra, sent] of [[{ connected: false, choose: true }, {}], [{ connected: false }, { forget: true }], [{}, {}]]) {
+    const s = screen(view({ accounts: [account('threads', extra)] }), { hash: '#content-accounts' }), b = button('off', { channel: 'threads' }, 0);
+    await s.contentClick(b);
+    assert.deepEqual(s.calls[0], { action: 'account', channel: 'threads', op: 'off', ...sent });
+  }
+});
+
+test('계정 연결 · 기기에 토큰·시크릿을 남기지 않고, 물어볼 말에 번호·아이디·주소가 없다', async () => {
+  const s = walk('threads', { at: 'th-invite', replies: { start: { url: 'x' } } });
+  await s.press('walk-open', { channel: 'threads' });
+  await s.send({ me: '@My_Shop' });
+  assert.equal(s.memory().me.threads, 'my_shop');
+  for (const step of ['th-accept', 'th-return']) { assert.match(s.page(), new RegExp(step)); await s.send({}); }
+  await s.send({ 'th-id': '998877665544', secret: SECRET });
+  await s.send({});
+  const i = walk('instagram', { at: 'ig-paste', replies: { paste: { ok: true, channels: fresh('instagram', { choose: true }) }, pages: { pages: [] } } });
+  await i.press('walk-open', { channel: 'instagram' });
+  await i.send({ token: TOKEN });
+  assert.equal(i.calls[0].token, TOKEN);
+  const kept = JSON.stringify([s.ctx.localStorage.data, i.ctx.localStorage.data]);
+  for (const x of [TOKEN, SECRET, '998877665544']) assert.ok(!kept.includes(x));
+  // 비밀 값이 보이는 단계에는 물어볼 말이 없다.
+  for (const [channel, path] of Object.entries(s.contentPath)) for (const step of path) {
+    const one = walk(channel, { at: step, extra: { client: true }, me: { instagram: 'my_shop', threads: 'my_shop' }, app: ['app', 'address'].includes(step) ? '' : APP });
+    await one.press('walk-open', { channel });
+    assert.equal(/data-copy="ask"/.test(one.page()), !one.contentSteps[step].secret, step);
+    if (one.contentSteps[step].secret) { assert.doesNotMatch(one.page().replace(/type="password"/g, ''), /name="(?:token|secret)"[^>]* value=/); continue; }
+    await one.press('walk-copy', { copy: 'ask' });
+    assert.match(one.copied[0], /단계야\.\n내가 할 일: [\s\S]*대신 누르거나 로그인하지 마/);
+    assert.doesNotMatch(one.copied[0], new RegExp(`${APP}|my_shop|room\\.example|\\{`), step);
+  }
+});
+
+test('계정 연결 · 복사가 막히면 직접 고르라고 하고, 아이디는 정리해서 복사한다', async () => {
+  const s = walk('instagram', { at: 'ig-invite' }), typed = { value: ' https://instagram.com/My_Shop/ ' };
+  await s.press('walk-open', { channel: 'instagram' });
+  s.ctx.document.querySelector = (k) => (k.includes('[name="me"]') ? typed : null);
+  await s.press('walk-copy', { copy: 'me' });
+  assert.deepEqual([s.copied, typed.value, s.memory().me.instagram], [['my_shop'], 'my_shop', 'my_shop']);
+  assert.match(s.toasts[0], /복사했습니다/);
+  s.ctx.navigator = {};
+  await assert.rejects(s.press('walk-copy', { copy: 'me' }), /복사하지 못했습니다\. 글자를 직접 선택해/);
+  const r = walk('threads', { at: 'th-return' });
+  await r.press('walk-open', { channel: 'threads' });
+  assert.match(r.page(), /<code>https:\/\/room\.example\/api\/social\/threads\/callback<\/code>/);
+  await r.press('walk-copy', { copy: 'back' });
+  assert.deepEqual(r.copied, ['https://room.example/api/social/threads/callback']);
+  const p = walk('instagram', { at: 'ig-perm' });
+  await p.press('walk-open', { channel: 'instagram' });
+  await p.press('walk-copy', { copy: '1' });
+  assert.deepEqual(p.copied, ['instagram_content_publish']);
+});
+
+test('계정 연결 · 카드는 상태마다 맞는 말과 단추를 보여 준다', () => {
+  const card = (channel, extra, more = {}) => walk(channel, { extra, ...more }).page().split(`data-account="${channel}"`)[1].split('</section>')[0].split('<details class="ct-direct"')[0];
+  const none = card('instagram');
+  assert.match(none, /연결 전[\s\S]*프로페셔널 계정만 됩니다[\s\S]*class="primary" data-ct="walk-open"[^>]*>연결 시작하기/);
+  assert.match(card('threads'), /공개 계정만 됩니다/);
+  assert.match(card('facebook'), /개인 프로필은 안 됩니다/);
+  assert.match(card('instagram', {}, { at: 'ig-invite' }), /하는 중 4\/8[\s\S]*하던 곳부터 이어서 할 수 있습니다[\s\S]*이어서 하기[\s\S]*data-ct="walk-restart"[^>]*>처음부터/);
+  assert.match(card('threads', { choose: true, client: true }), /확인 필요[\s\S]*아직 글이 올라가지 않습니다[\s\S]*계정 확인하기[\s\S]*연결 해제/);
+  assert.match(card('facebook', { choose: true }), /페이지 확인하기/);
+  assert.match(card('threads', { client: true, pending: true }), /로그인 기다리는 중[\s\S]*로그인 창을 닫았으면 다시 누르세요[\s\S]*data-ct="walk-login"[^>]*>다시 로그인/);
+  const on = card('instagram', { connected: true, account: 'my_shop', pick: true });
+  assert.match(on, /data-sure="한 번 더 누르면 해제"/);
+  assert.match(on, /연결됨[\s\S]*@my_shop[\s\S]*data-ct="walk-check"[^>]*>올릴 준비 확인[\s\S]*다른 계정으로 바꾸기[\s\S]*연결 해제/);
+  assert.doesNotMatch(on, /primary/);
+  assert.match(card('threads', { connected: true, account: 'my_shop', problem: '연결이 끊겼습니다.', client: true }), /다시 연결 필요[\s\S]*연결이 끊겼습니다\.[\s\S]*data-ct="walk-open"[^>]*>다시 연결하기[\s\S]*연결 해제/);
+  // 세 곳이 모두 남아 있어도 색칠한 단추는 먼저 할 곳 하나다.
+  const all = screen(view({ accounts: ['instagram', 'threads', 'facebook'].map((c) => account(c, { connected: false, client: false, choose: c === 'facebook' })) }), { hash: '#content-accounts' }).page();
+  assert.equal(filled(all), 1);
+  assert.match(all, /class="primary" data-ct="walk-open" data-channel="facebook"/);
+});
+
+test('계정 연결 · 처음부터는 하던 자리만 지우고, 앞 단계와 도움말은 하던 곳으로 돌아온다', async () => {
+  const s = walk('instagram', { at: 'ig-config', me: { instagram: 'my_shop' } });
+  await s.press('walk-restart', { channel: 'instagram' });
+  assert.equal(heading(s.page()), '글쓰기 권한 더하기');
+  assert.deepEqual([s.memory().app, s.memory().me.instagram], [APP, 'my_shop']);
+  await s.press('walk-back');
+  assert.match(s.page(), new RegExp(`name="app" value="${APP}"`), '앱 번호를 고칠 수 있다');
+  await s.press('walk-exit');
+  assert.match(s.page(), /하는 중 2\/8/);
+  assert.equal(s.memory().open, null);
+  const t = walk('instagram', { at: 'ig-token' });
+  await t.press('walk-open', { channel: 'instagram' });
+  await t.press('walk-to', { step: 'ig-accept' });
+  assert.equal(heading(t.page()), '인스타그램에서 수락하기');
+  await t.send({});
+  assert.equal(heading(t.page()), '토큰 만들기', '끝낸 단계를 다시 하지 않는다');
+  await t.send({});
+  assert.equal(heading(t.page()), '토큰 붙여 넣기');
+  assert.deepEqual(t.calls, []);
+});
+
+test('계정 연결 · 점검 결과마다 맞는 말과 단추를 보여 준다', async () => {
+  const done = async (channel, check, { photos = null, extra = {}, others = {}, ...more } = {}) => {
+    const accounts = ['instagram', 'threads', 'facebook'].map((c) => account(c, c === channel ? { account: 'my_shop', ...extra } : others));
+    const s = screen(view({ accounts }), { hash: '#content-accounts', memo: { app: APP }, replies: { check }, ...more });
+    if (photos === false) { s.ctx.fetch = async () => ({ ok: false }); await s.contentEnter(); }
+    await s.press('walk-check', { channel });
+    return s;
+  };
+  let html = (await done('instagram', { ok: true, why: null, left: 97 }, { others: { connected: false, account: null } })).page();
+  assert.match(html, /@my_shop 연결 끝![\s\S]*확인한 것은 모두 괜찮습니다\. 글은 올리지 않았습니다[\s\S]*지금부터 97건을 더 올릴 수 있습니다[\s\S]*class="primary" data-ct="walk-exit"[^>]*>끝내기[\s\S]*data-ct="walk-open" data-channel="threads"[^>]*>쓰레드 연결하기[\s\S]*로그아웃한 창에서도/);
+  assert.equal(filled(html), 1);
+  assert.doesNotMatch((await done('threads', { ok: true, why: null })).page(), /건을 더|undefined|null/);
+  assert.match((await done('instagram', { ok: true, why: null }, { photos: false })).page(), /연결됐지만 사진을 보낼 수 없습니다[\s\S]*인스타그램은 사진이 꼭 필요합니다/);
+  assert.match((await done('threads', { ok: true, why: null }, { photos: false })).page(), /@my_shop 연결 끝![\s\S]*글만은 올릴 수 있습니다/);
+  assert.doesNotMatch((await done('facebook', { ok: true, why: null }, { photos: false })).page(), /글만은 올릴 수/, '페이스북은 사진을 직접 보낸다');
+  const broken = [account('threads', { account: 'my_shop', problem: '연결이 끊겼습니다.' })];
+  let s = await done('threads', { ok: true, why: 'link', left: null, channels: broken });
+  assert.match(s.page(), /연결이 끊겼습니다[\s\S]*앞에서 한 준비는 그대로입니다[\s\S]*class="primary"[^>]*>다시 연결하기/);
+  await s.press('walk-to', { step: 'th-login' });
+  assert.equal(heading(s.page()), '쓰레드로 로그인하기');
+  s = await done('instagram', { ok: true, why: 'write', left: null });
+  assert.match(s.page(), /글쓰기 권한이 빠져 있습니다[\s\S]*class="primary" data-ct="walk-to" data-step="ig-perm"[^>]*>권한 더하러 가기/);
+  await s.press('walk-to', { step: 'ig-perm' });
+  await s.send({});
+  assert.equal(heading(s.page()), '로그인 구성 만들기');
+  assert.match((await done('threads', { ok: true, why: 'full', left: 0 })).page(), /오늘 올릴 수 있는 수를 다 썼습니다[\s\S]*하루 뒤에[\s\S]*끝내기/);
+  for (const reply of [{ ok: true, why: 'busy', left: null }, { ok: true }, () => { throw TypeError('Failed to fetch'); }])
+    assert.match((await done('threads', reply)).page(), /지금은 확인하지 못했습니다[\s\S]*class="primary" data-ct="walk-check"[^>]*>다시 확인/);
+  html = (await done('facebook', { ok: true, why: null, left: null })).page();
+  assert.match(html, new RegExp(`>my_shop 연결 끝![\\s\\S]*나에게만 보일 수 있습니다[\\s\\S]*href="https://developers\\.facebook\\.com/apps/${APP}/go_live/"`));
+  // 기다리는 동안에도 확인 중이라고 말한다.
+  let free;
+  const w = screen(view({ accounts: [account('threads')] }), { hash: '#content-accounts', replies: { check: () => new Promise((r) => { free = r; }) } });
+  const going = w.press('walk-check', { channel: 'threads' });
+  assert.match(w.page(), /role="status"[^>]*>글을 올리지 않고 확인하고 있습니다/);
+  await w.press('walk-exit');
+  free({ ok: true, why: null });
+  await going;
+  assert.doesNotMatch(w.page(), /연결 끝/, '나간 뒤에 온 답은 화면을 바꾸지 않는다');
+});
+
+test('계정 연결 · 로그인하고 돌아오면 그 자리에서 이어 간다', async () => {
+  const back = async (channel, social, extra = {}) => {
+    const s = walk(channel, { extra: { client: true, ...extra }, replies: { pages: { pages: [{ id: '1', name: 'my_shop' }] }, check: { ok: true, why: null } } });
+    s.ctx.location.search = '?social=' + social + '&channel=' + channel;
+    await s.contentEnter();
+    return s;
+  };
+  assert.match((await back('threads', 'connected', { connected: true, account: 'my_shop' })).page(), /@my_shop 연결 끝!/);
+  assert.match((await back('facebook', 'choose', { choose: true })).page(), /이 페이지가 맞나요/);
+  assert.match((await back('instagram', 'choose', { choose: true })).page(), /이 계정이 맞나요/);
+  for (const [social, said] of [['cancelled', /로그인을 멈췄습니다\. 다시 하려면/], ['late', /로그인 시간이 지났습니다/], ['failed', /돌아올 주소와 시크릿 코드를 다시 넣으세요/]]) {
+    const s = await back('threads', social);
+    assert.equal(heading(s.page()), '쓰레드로 로그인하기');
+    assert.match(s.page(), said);
+  }
+  assert.match((await back('facebook', 'nopage')).page(), /올릴 수 있는 페이지가 오지 않았습니다[\s\S]*내 페이지만 고르기/);
+  for (const [channel, social, said] of [['threads', 'other', /다른 계정으로 로그인했습니다\. 쓰던 연결은 그대로/], ['threads', 'kept', /예약한 글이나 확인할 글이 남아 있어/], ['instagram', 'nopage', /공유한 인스타그램 계정이 없습니다/], ['instagram', 'failed', /구성 ID/], ['instagram', 'late', /로그인 시간이 지났습니다/]]) {
+    const s = await back(channel, social, { connected: true });
+    assert.match(s.errors.at(-1), said);
+    assert.match(s.page(), /data-account=/);
+  }
+  const odd = await back('threads', '<b>');
+  assert.deepEqual(odd.errors, []);
+  assert.match(odd.page(), /data-account=/);
+});
+
+test('계정 연결 · 새로 고쳐도 하던 안내가 열리고, 저장소를 못 쓰거나 값이 깨져도 따라 할 수 있다', async () => {
+  const s = screen(view({ accounts: fresh('instagram') }), { hash: '#content-accounts', memo: { app: APP, at: { instagram: 'ig-accept' }, open: 'instagram' } });
+  await s.contentEnter();
+  assert.equal(heading(s.page()), '인스타그램에서 수락하기');
+  const done = screen(view(), { hash: '#content-accounts', memo: { app: APP, open: 'instagram' } });
+  await done.contentEnter();
+  assert.match(done.page(), /data-account=/, '이미 연결됐으면 안내를 열지 않는다');
+  const b = walk('instagram', { blocked: true });
+  await b.press('walk-open', { channel: 'instagram' });
+  await b.send({});
+  await b.send({ app: APP });
+  assert.match(b.page(), new RegExp(`apps/${APP}/use_cases`), '저장소가 막혀도 이번 화면에서는 기억한다');
+  for (const memo of [{ app: '"><script>', at: { instagram: 'th-login', threads: 'nope' }, me: { instagram: '<b>' }, open: '__proto__' }, { app: APP, at: { instagram: 'ig-token' }, t: now - 31 * 86400 }, { at: null, me: 3 }]) {
+    const x = screen(view({ accounts: fresh('instagram') }), { hash: '#content-accounts', memo });
+    assert.deepEqual(JSON.parse(JSON.stringify(x.contentMemo())), { app: '', me: {}, at: {}, open: null });
+    assert.match(x.page(), /연결 시작하기/);
+  }
+  // 연결된 다른 곳의 이름을 미리 채운다.
+  const pre = walk('threads', { at: 'th-invite' });
+  await pre.press('walk-open', { channel: 'threads' });
+  assert.match(pre.page(), /name="me" value="bakery"/);
+});
+
+test('계정 연결 · 다른 계정이라 거절되면 그 단계에 남고, 저장한 뒤 답이 짧아도 이어 간다', async () => {
+  const s = walk('instagram', { at: 'ig-paste', replies: { paste: () => { throw Error('지금은 @my_shop에 연결돼 있습니다.'); } } });
+  await s.press('walk-open', { channel: 'instagram' });
+  await assert.rejects(s.send({ token: TOKEN }), /지금은 @my_shop/);
+  assert.equal(heading(s.page()), '토큰 붙여 넣기');
+  const v = view({ accounts: fresh('instagram', { choose: true }) }), t = screen(v, { hash: '#content-accounts', memo: { app: APP, at: { instagram: 'ig-paste' } }, replies: { paste: { ok: true }, pages: { ok: true, pages: [{ id: '1', name: 'my_shop' }] } } });
+  v.accounts[0].choose = false;
+  await t.press('walk-open', { channel: 'instagram' });
+  t.ctx.set({ ...v });
+  t.ctx.api = ((real) => async (path, body) => (body.action === 'overview' ? view({ accounts: fresh('instagram', { choose: true }) }) : real(path, body)))(t.ctx.api);
+  await t.send({ token: TOKEN });
+  assert.match(t.page(), /이 계정이 맞나요/);
+});
+
+test('계정 연결 · 오류는 안내 안에 적고, 두 번 누른 것은 다음 단계까지 넘기지 않는다', async () => {
+  const slot = { textContent: '' }, s = walk('threads', { at: 'th-perm' }), at = () => s.ctx.at()?.step;
+  let clock = 1000;
+  s.ctx.Date = class extends Date { static now() { return clock; } };
+  s.ctx.document.querySelector = (k) => (k === '.ct-walk-error' ? slot : null);
+  const click = async (what, data = {}) => {
+    const b = { disabled: false, dataset: { ct: what, ...data }, closest: (q) => (q === '[data-ct]' || q === '#ct-body' || (q === '.ct-walk' && s.ctx.at()) ? b : null) };
+    for (const f of s.on.click) f({ target: b, preventDefault() {} });
+    await new Promise((r) => setImmediate(r));
+  };
+  await click('walk-open', { channel: 'threads' });
+  await click('walk-next');
+  assert.equal(at(), 'th-perm', '방금 바뀐 화면은 잠깐 누르지 않은 것으로 본다');
+  clock += 1000;
+  await click('walk-next');
+  assert.equal(at(), 'th-invite');
+  clock += 1000;
+  s.ctx.navigator = {};
+  await click('walk-copy', { copy: 'ask' });
+  assert.match(slot.textContent, /복사하지 못했습니다/);
+  assert.deepEqual(s.errors.filter(Boolean), [], '화면 맨 위에는 적지 않는다');
+});
+
+test('계정 연결 · 다시 그려도 적던 값·펼친 도움말·오류·초점이 남고, 다음 단계에는 옮기지 않는다', async () => {
+  const s = walk('threads', { at: 'th-keys', extra: { client: true } });
+  // 칸과 접는 칸만 흉내 내는 작은 화면
+  const el = { list: [], walk: null, focus() {}, contains: (x) => el.list.includes(x), querySelectorAll: (q) => (q.includes('.ct-walk input') ? el.list : []),
+    querySelector: (q) => (q === '.ct-walk' ? el.walk : el.list.find((x) => q === x.key) ?? null), set innerHTML(html) {
+      const form = { hasAttribute: (k) => ['data-ct-form', 'data-channel'].includes(k), getAttribute: (k) => (k === 'data-channel' ? 'threads' : 'walk') };
+      this.list = [...html.matchAll(/<input name="([\w-]+)"/g)].map(([, name]) => ({ tagName: 'INPUT', key: `[data-ct-form="walk"][data-channel="threads"] [name="${name}"]`, value: '', hasAttribute: (k) => k === 'name', getAttribute: () => name, closest: () => form, focus() { s.ctx.document.activeElement = this; } }));
+      const parts = { '.easy-help': { open: false }, '.ct-walk-error': { textContent: '' } };
+      this.walk = { dataset: { walk: /data-walk="([\w-]+)"/.exec(html)?.[1] }, parts, querySelector: (q) => parts[q] ?? null };
+    } };
+  s.ctx.CSS = { escape: String };
+  s.ctx.document.getElementById = (id) => (id === 'ct-body' ? el : { textContent: '' });
+  await s.press('walk-open', { channel: 'threads' });
+  assert.deepEqual(el.list.map((x) => x.key.match(/name="([\w-]+)"\]$/)[1]), ['th-id', 'secret']);
+  el.list[1].value = SECRET;
+  el.walk.parts['.easy-help'].open = true;
+  el.walk.parts['.ct-walk-error'].textContent = '서로 맞지 않습니다.';
+  s.ctx.document.activeElement = el.list[0];
+  s.contentPaint();
+  assert.deepEqual([el.list[1].value, el.walk.parts['.easy-help'].open, el.walk.parts['.ct-walk-error'].textContent], [SECRET, true, '서로 맞지 않습니다.']);
+  assert.equal(s.ctx.document.activeElement, el.list[0]);
+  await s.press('walk-next');
+  assert.equal(el.walk.dataset.walk, 'th-login');
+  assert.deepEqual([el.list.length, el.walk.parts['.easy-help'].open, el.walk.parts['.ct-walk-error'].textContent], [0, false, '']);
+  assert.ok(!JSON.stringify(s.ctx.localStorage.data).includes(SECRET));
+  const src = readFileSync('ui/content.js', 'utf8');
+  for (const k of ['data-step', 'data-page', 'data-copy']) assert.match(src.match(/function contentKey[^]*?\n}/)[0], new RegExp(`'${k}'`));
+  // 기기에 남기는 곳은 한 군데이고 정해 둔 것만 담는다.
+  assert.equal(src.match(/localStorage\.setItem/g).length, 1);
 });

@@ -127,15 +127,84 @@
 .ct-who { color: var(--text); }
 .ct-account details { margin-top: 12px; }
 .ct-account summary { min-height: 32px; cursor: pointer; font-size: 0.9375rem; font-weight: 600; color: var(--primary); }
-.ct-how > ol { margin: 8px 0 16px; padding-left: 22px; font-size: 0.9375rem; line-height: 1.75; }
 .ct-copy { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 0.875rem; }
 .ct-copy code { flex: 1; min-width: 200px; padding: 8px 12px; border-radius: 8px; background: #f3f5fa; font-size: 0.8125rem; word-break: break-all; }
 .ct-pages { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+/* 계정 연결 따라 하기: 한 화면에 한 단계. 큰 글씨와 단추는 ui/easy.css를 함께 쓴다. */
+.ct-account > .actions { margin-top: 14px; }
+.ct-account > .actions button { min-height: 44px; }
+.ct-direct { padding-top: 12px; border-top: 1px solid var(--line); }
+.ct-account .ct-direct > summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); font-size: 0.875rem; }
+.ct-direct > summary::before { content: '▸'; margin-right: 6px; }
+.ct-direct[open] > summary::before { content: '▾'; }
+.ct-direct > form { margin-top: 8px; }
+.ct-pages:empty { display: none; }
+.ct-drop { flex-basis: 100%; }
+.ct-phone { display: none; }
+.ct .ct-lead + .ct-lead { margin-top: -8px; }
+.ct .ct-lead small { font-size: 0.875rem; }
+.ct-walk { scroll-margin-top: 12px; }
+.ct-walk h2 { margin: 0; font-size: 1.0625rem; }
+.ct-walk > small { margin-top: -8px; }
+.ct-walk small { font-size: 0.875rem; }
+.ct-walk > .easy-alert { width: 100%; color: var(--text); }
+.ct-walk > .is-stop { border-left: 4px solid #a83232; }
+.ct-walk > form { display: grid; gap: 14px; width: 100%; }
+.ct-walk form > p { margin: 0; }
+.ct-walk .easy-row { gap: 8px; }
+.ct-walk .easy-row > button, .ct-walk .easy-row > .easy-link, .ct-walk .easy-head > button { min-height: 48px; }
+.ct-walk .easy-row > button { padding: 0 18px; font-size: 1rem; }
+.ct-walk .easy-link.light { border: 1px solid #dce1eb; background: #fff; }
+.ct-walk .easy-link:focus-visible, .ct-pages .easy-link:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.ct .ct-walk .ct-field { flex: 1 1 260px; margin: 0; }
+.ct .ct-walk input:not([type='checkbox']) { width: 100%; min-height: 48px; font-size: 1rem; }
+.ct .ct-walk input[aria-invalid] { border-color: #a83232; }
+.ct .ct-walk-error { margin: 0; }
+.ct-fill { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.ct-fill > button { min-height: 48px; padding: 0 18px; }
+.ct-walk .ct-copy { width: 100%; }
+.ct-walk .ct-copy button { min-height: 44px; padding: 0 16px; }
+.ct-app button { min-height: 44px; }
+.ct-walk .easy-help dd + dd { margin-top: 6px; }
+.ct-walk .easy-help dd > * { min-height: 44px; padding: 0 16px; font-size: 0.9375rem; }
+.ct-walk .easy-help > button { min-height: 44px; }
+.ct-big { color: var(--text) !important; font-size: 1.5rem; font-weight: 700; overflow-wrap: anywhere; }
+.ct-walk .inline-link { display: inline-flex; align-items: center; min-height: 44px; }
+.ct-who2 { display: grid; gap: 8px; width: 100%; }
+.ct-who2 div { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.ct-who2 dt { min-width: 92px; color: var(--muted); }
+.ct-who2 dd { font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
+.ct-choose { display: grid; gap: 8px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.ct-choose li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.ct-choose button { min-height: 48px; padding: 0 18px; font-size: 1rem; }
+.ct-choose b { color: #17724a; font-size: 0.875rem; }
+/* 메타 화면을 간단히 그린 그림 */
+.ct-mock { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; width: 100%; }
+.m-panel { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.m-title { font-size: 0.9rem; }
+.m-item { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-height: 38px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 0.92rem; overflow-wrap: anywhere; }
+.m-item em { flex: none; font-style: normal; font-weight: 700; font-size: 0.8rem; }
+.m-item.is-hit { border: 2px solid var(--primary); }
+.m-item.is-hit em { color: var(--primary); }
+.m-item.is-no { border-style: dashed; color: var(--muted); }
+.m-item.is-no em { color: #a83232; }
+.m-item.is-look { border: 2px solid #17724a; }
+.m-item.is-look em { color: #17724a; }
+.m-check span::before { content: '☑ '; }
+.m-check.is-no span::before { content: '☐ '; }
+.m-radio span::before { content: '◉ '; }
+.m-radio.is-no span::before { content: '○ '; }
+.m-button { font-weight: 600; }
+.m-text { border: 0; background: none; }
 .ct-hint > svg { color: var(--primary); }
 .ct-open { padding: 8px 14px; border-radius: 9px; background: var(--primary); color: #fff; font-size: 0.9rem; font-weight: 600; text-decoration: none; }
 @media (max-width: 640px) {
   .ct-card { padding: 16px; }
   .ct-nav a { flex: 1; padding-inline: 4px; text-align: center; }
+  .ct-phone { display: inline; }
+  .ct-mock { grid-template-columns: minmax(0, 1fr); }
+  .ct-walk .easy-row { width: 100%; }
+  .ct-walk .easy-row > *, .ct-choose li > button, .ct-fill > button { flex: 1 1 100%; justify-content: center; }
   .ct .ct-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
   .ct-week .ct-pick span { width: 100%; min-height: 44px; justify-content: center; padding: 0; }
   /* 단계는 옆으로 밀지 않고 위에서 아래로 */

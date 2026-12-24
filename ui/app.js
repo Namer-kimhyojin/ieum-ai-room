@@ -3679,7 +3679,7 @@ function guidePage() {
  <section class="start-guide" id="content"><h2>인스타그램·쓰레드·페이스북에 올리기</h2>
  <p>‘콘텐츠’에 주제를 적으면 피클이 조사와 기획을 비서들에게 나누고 뮤즈가 글을 완성합니다. 내가 승인한 글만 정한 시각에 올라갑니다(기본값). 처음 한 번 메타 개발자 사이트에서 무료 앱을 만들어 연결해야 합니다.</p>
  ${contentGuide()}
- <p>토큰과 시크릿 코드는 이음 화면에만 넣고 비서와의 대화에는 넣지 마세요. 실제 계정으로는 아직 시험하지 않았으니 첫 글은 로그아웃한 브라우저에서 잘 보이는지 확인하세요.</p>${typeof contentLate === 'function' ? contentLate() : ''}
+ <p>토큰과 시크릿 코드는 이음 화면에만 넣고 비서와의 대화에는 넣지 마세요. 세 곳 모두 실제 계정으로 연결까지 확인했습니다. 글 올리기는 아직 확인하지 못했으니, 첫 글은 로그아웃한 브라우저에서 잘 보이는지 보세요.</p>${typeof contentLate === 'function' ? contentLate() : ''}
  <div class="skill-actions"><a href="/room#content" class="cta">콘텐츠 열기</a><a href="/room#content-accounts" class="inline-link">계정 연결하기</a></div></section>
  <section class="start-guide"><h2>앱으로 협업 시작하기</h2>${guideList(g.start)}<p>${h(g.intro)}</p></section>
  <section class="guide-block" id="install"><h2>설치 두 가지</h2>
