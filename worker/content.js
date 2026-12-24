@@ -496,7 +496,8 @@ async function contentReady(db, owner, post, images, auto = false) {
   const accounts = await socialList(db, owner), texts = JSON.parse(post.texts), out = [];
   for (const c of JSON.parse(post.channels)) {
     const a = accounts.find((x) => x.channel === c), check = contentCheck(c, contentTextOf(texts, c), images);
-    if (!a.connected || a.problem) out.push(a.name + ' 계정을 먼저 연결하세요.');
+    if (a.choose) out.push(socialPickText(c));
+    else if (!a.connected || a.problem) out.push(a.name + ' 계정을 먼저 연결하세요.');
     out.push(...check.problems.map((p) => a.name + ': ' + p));
     if (check.convert) out.push(a.name + ': 사진을 올릴 수 있는 형식으로 바꿔야 합니다.' + (auto ? ' 이음에서 승인하면 저절로 바뀝니다.' : ''));
   }
@@ -541,8 +542,7 @@ async function contentPublish(env, owner) {
   };
   const again = (seconds, extra = {}) => mark({ status: 'wait', lock_until: null, next_at: stamp() + seconds, ...extra });
   const stop = (status, error) => mark({ status, lock_until: null, error, ...(status === 'failed' ? { container: null } : {}) });
-  let container = target.container;
-  const kind = socialKinds[channel];
+  let container = target.container, account;
   try {
     const post = await first(db, 'SELECT * FROM ieum_post WHERE id=?', id), images = await contentImages(db, id);
     if (post.publish_at < now - contentDay && !socialSent(container)) {
@@ -551,11 +551,11 @@ async function contentPublish(env, owner) {
       await contentFinish(db, owner, post);
       return true;
     }
-    const account = await socialAccount(env, owner, channel);
+    account = await socialAccount(env, owner, channel);
     if (channel !== 'facebook' && images.length) await contentPublic(db, images);
     const bucket = images.length ? libraryStorage(env) : null;
     const done = await socialSenders[channel](
-      kind, account, { text: contentTextOf(JSON.parse(post.texts), channel), ai: !!post.ai_label },
+      account.kind, account, { text: contentTextOf(JSON.parse(post.texts), channel), ai: !!post.ai_label },
       images.map((x) => ({ url: x.public_key && contentImageUrl(x.public_key, x.mime), mime: x.mime, alt: x.alt, bytes: () => libraryBytes(bucket, x.object_key) })),
       target,
       async (next) => {
@@ -573,9 +573,10 @@ async function contentPublish(env, owner) {
     const tries = target.attempts;
     if (why === 'auth') await socialBroken(db, owner, channel, text);
     const last = ['auth', 'fix'].includes(why) || tries >= (why === 'limit' ? 12 : 4), reason = text.replace(/ (?:한 시간 뒤 |)다시 (?:시도|확인)합니다\.$/, '');
-    if (why === 'unsure') await stop('check', text);
     // 게시 요청을 보낸 뒤 결과를 모르는 채 끝나면 '올리지 못함'이 아니다. 다시 올리면 같은 글이 두 번 올라갈 수 있어 사람에게 묻는다.
-    else if (last && socialSent(container)) await stop('check', reason + ' ' + kind.name + '에 올라갔는지 열어 보고 알려 주세요.');
+    // 보내는 사이에 계정이 바뀌었으면 새 계정으로는 확인할 수 없으니 바로 묻는다.
+    const linked = socialSent(container) ? await socialRow(db, owner, channel) : null, moved = !!account && linked?.account_id !== account.id;
+    if (why === 'unsure' || (socialSent(container) && (last || moved))) await stop('check', reason + ' ' + socialAsk(channel, account?.name ?? linked?.account_name));
     else if (last) await stop('failed', reason);
     else await again(why === 'limit' ? 3600 : why === 'wait' ? 60 : [60, 300, 900][tries - 1] ?? 900, { error: text, ...(why === 'again' || (why === 'limit' && !socialSent(container)) ? { container: null } : {}) });
     await contentFinish(db, owner, { id });
@@ -698,7 +699,7 @@ async function contentOverview(env, owner) {
     LEFT JOIN ieum_post p ON p.content_id=c.id WHERE c.owner=? AND c.cancelled_at IS NULL ORDER BY c.id DESC LIMIT 20`, owner);
   const posts = await all(db, `SELECT p.*,c.title,c.body,c.job_id,substr(j.final,1,601) AS checked FROM ieum_post p LEFT JOIN ieum_content c ON c.id=p.content_id
     LEFT JOIN ieum_job j ON j.owner=p.owner AND j.id=c.job_id WHERE p.owner=? AND p.status<>'cancelled'
-    ORDER BY CASE p.status WHEN 'done' THEN 1 ELSE 0 END,p.id DESC LIMIT 30`, owner);
+    ORDER BY CASE WHEN EXISTS (SELECT 1 FROM ieum_post_target WHERE post_id=p.id AND status='check') THEN 0 WHEN p.status='done' THEN 2 ELSE 1 END,p.id DESC LIMIT 30`, owner);
   const ids = JSON.stringify(posts.map((p) => p.id));
   const images = await all(db, 'SELECT id,post_id,mime,size,width,height,alt FROM ieum_post_image WHERE post_id IN (SELECT value FROM json_each(?)) ORDER BY position,id', ids);
   const targets = await all(db, 'SELECT post_id,channel,status,url,error,done_at,next_at,reaction FROM ieum_post_target WHERE post_id IN (SELECT value FROM json_each(?))', ids);

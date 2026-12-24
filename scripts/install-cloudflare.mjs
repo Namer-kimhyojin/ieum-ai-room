@@ -267,7 +267,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   process.chdir(resolve(import.meta.dirname, '..'));
   const yes = process.argv.includes('--yes');
   const terminal = createInterface({ input: process.stdin, output: process.stdout });
-  // 이 폴더(…\ieum\1.32.0)의 바로 위에 둔다. 다음 버전의 설치 파일도 같은 협업실을 알아본다.
+  // 이 폴더(…\ieum\1.32.1)의 바로 위에 둔다. 다음 버전의 설치 파일도 같은 협업실을 알아본다.
   const note = resolve('..', 'ieum-room.json');
   try {
     const keep = 'wrangler.release.toml';

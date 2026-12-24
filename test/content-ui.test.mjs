@@ -8,7 +8,7 @@ const now = 1766534400;
 const limits = { instagram: { text: 2200, hint: '사진 1~10장' }, threads: { text: 500, hint: '글 500자 이하' }, facebook: { text: 5000, hint: '글 5,000자 이하' } };
 const names = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', owner: '관리자' };
 const account = (channel, extra = {}) => ({ channel, name: { instagram: '인스타그램', threads: '쓰레드', facebook: '페이스북 페이지' }[channel], account: 'bakery', connected: true, problem: null,
-  choose: false, pending: false, client: true, paste: channel !== 'facebook', token: true, redirect_uri: 'https://room.example/api/social/' + channel + '/callback', ...extra });
+  choose: false, pick: channel === 'facebook', pending: false, client: true, paste: channel !== 'facebook', token: true, redirect_uri: 'https://room.example/api/social/' + channel + '/callback', ...extra });
 const good = { problems: [], convert: false };
 const post = (extra = {}) => ({ id: 5, content_id: 2, job_id: 9, title: '콘텐츠 · 소금빵', status: 'review', author: 'muse', version: 3, texts: { all: '오늘 구운 소금빵' }, channels: ['instagram', 'threads'],
   images: [{ id: 71, mime: 'image/jpeg', size: 1000, width: 1080, height: 1350, alt: null }], ai_label: true, note: null, checked: '확인했습니다.',
@@ -33,7 +33,7 @@ function screen(v, { hash = '#content', replies = {}, state = {}, owner = true }
     toast: (s) => toasts.push(s), error() {}, setTimeout: () => 0, clearTimeout() {}, fetch: async () => ({ ok: true, json: async () => ({ ok: true }) }),
     document: { hidden: false, activeElement: null, getElementById: () => null, querySelector: () => null },
   };
-  runInNewContext(readFileSync('ui/rich.js', 'utf8') + readFileSync('ui/content.js', 'utf8') + `\nthis.ui={contentPage,contentHint,contentGuide,contentClick,contentApprove,contentDraft,contentLength,contentLoad,contentStamp,contentLocal,contentWait,contentInput,contentFiles,contentSubmit,contentPost,contentSay,contentUploaded,contentUnsaved};
+  runInNewContext(readFileSync('ui/rich.js', 'utf8') + readFileSync('ui/content.js', 'utf8') + `\nthis.ui={contentPage,contentPaint,contentHint,contentGuide,contentClick,contentApprove,contentDraft,contentLength,contentLoad,contentStamp,contentLocal,contentWait,contentInput,contentFiles,contentSubmit,contentPost,contentSay,contentUploaded,contentUnsaved,contentEnter};
     contentJpeg = async (blob) => blob;
     this.set=(v)=>{contentView=v};`, ctx);
   ctx.set(v);
@@ -502,4 +502,134 @@ test('콘텐츠 화면 · 저절로 읽던 답이 저장보다 늦게 와도 저
 
 test('피클 전용 화면 · 단추를 눌러도 빈 알림이 뜨지 않는다', () => {
   assert.match(readFileSync('ui/content.js', 'utf8'), /if \(mode === 'content'\) error\(''\);/);
+});
+
+test('콘텐츠 화면 · 인스타그램은 새 메타 앱 순서로 안내하고 구성 ID를 받는다', async () => {
+  const off = { connected: false, client: false }, s = screen(view({ accounts: ['instagram', 'threads', 'facebook'].map((c) => account(c, off)) }), { hash: '#content-accounts', replies: { start: { url: 'https://www.facebook.com/x' } } });
+  const [insta, threads, facebook] = s.page().split('data-account="').slice(1);
+  // 메타 화면에 실제로 적힌 이름을 쓴다.
+  assert.match(insta, /이용 사례[\s\S]*API setup with Unified login[\s\S]*새로운 구성 만들기[\s\S]*템플릿으로 만들기[\s\S]*구성 ID[\s\S]*Instagram 테스터[\s\S]*토큰 생성[\s\S]*name="token"[\s\S]*name="config_id"/);
+  // 로그인 창에는 함께 관리하는 회사 계정이 먼저 골라져 있을 수 있다.
+  assert.match(insta, /다른 계정이 먼저 골라져 있을 수 있으니[\s\S]*구성 ID/);
+  assert.doesNotMatch(insta, /Instagram 로그인을 통한 API 설정/);
+  assert.match(facebook, /name="config_id"/);
+  assert.doesNotMatch(threads, /config_id/);
+  // 적은 구성 ID만 보낸다.
+  for (const [config, sent] of [['777777', { config_id: '777777' }], ['', {}]]) {
+    s.calls.length = 0;
+    s.ctx.FormData = class { get(k) { return { client_id: '123456', client_secret: 'f'.repeat(32), config_id: config }[k]; } };
+    await s.contentSubmit({ dataset: { ctForm: 'client', channel: 'instagram' } });
+    assert.deepEqual(s.calls[0], { action: 'account', op: 'client', channel: 'instagram', client_id: '123456', client_secret: 'f'.repeat(32), ...sent });
+  }
+  assert.equal(s.went.at(-1), 'https://www.facebook.com/x');
+});
+
+test('콘텐츠 화면 · 인스타그램 계정이 여러 개면 그 카드에서 고르고, 페이스북 카드와 섞이지 않는다', async () => {
+  const two = [account('instagram', { connected: false, choose: true, pick: true }), account('threads', { pick: false }), account('facebook', { pick: true })];
+  const seen = [], boxes = {}, s = screen(view({ accounts: two }), { hash: '#content-accounts', replies: { pages: { pages: [{ id: '11', name: 'bakery' }, { id: '22', name: '<b>둘' }] } } });
+  const [insta, threads, facebook] = s.page().split('data-account="').slice(1);
+  assert.match(insta, /계정 고르기[\s\S]*id="ct-pages-instagram"[\s\S]*올릴 계정 고르기/);
+  assert.match(facebook, /id="ct-pages-facebook"[\s\S]*다른 페이지로 바꾸기/);
+  assert.doesNotMatch(threads, /ct-pages/);
+  s.ctx.document.getElementById = (id) => (id.startsWith('ct-pages-') ? (boxes[id] ??= { innerHTML: '', scrollIntoView: () => seen.push(id) }) : null);
+  await s.contentClick(button('pages', { channel: 'instagram' }));
+  assert.deepEqual(s.calls[0], { action: 'account', channel: 'instagram', op: 'pages' });
+  assert.match(boxes['ct-pages-instagram'].innerHTML, /data-channel="instagram"[^>]*data-page="11"[\s\S]*&lt;b&gt;둘/);
+  s.calls.length = 0;
+  await s.contentClick(button('page', { channel: 'instagram', page: '22' }));
+  assert.deepEqual(s.calls[0], { action: 'account', channel: 'instagram', op: 'page', page: '22' });
+  assert.match(s.toasts.at(-1), /올릴 계정을 정했습니다/);
+  // 토큰을 넣었는데 계정이 여러 개면 연결됐다고 하지 않는다.
+  s.ctx.FormData = class { get() { return 'secret'; } };
+  s.ctx.api = async (path, body) => (body.op === 'paste' ? { ok: true, channels: two } : view({ accounts: two }));
+  await s.contentSubmit({ dataset: { ctForm: 'paste', channel: 'instagram' }, reset() {} });
+  assert.match(s.toasts.at(-1), /올릴 계정을 고르세요/);
+  assert.deepEqual(seen, ['ct-pages-instagram'], '고르기 단추가 화면 밖에 있으면 그리로 옮긴다');
+  assert.match(screen(view({ accounts: [account('instagram', { pick: true })] }), { hash: '#content-accounts' }).page(), /다른 계정으로 바꾸기/);
+  // 예전 앱으로 연결한 계정에는 바꾸기 단추가 없다.
+  assert.doesNotMatch(screen(view({ accounts: [account('instagram', { pick: false })] }), { hash: '#content-accounts' }).page(), /ct-pages/);
+});
+
+test('콘텐츠 화면 · 로그인하고 돌아왔을 때 인스타그램과 페이스북에 맞는 말을 한다', async () => {
+  const said = async (channel, social) => {
+    const out = [], s = screen(view(), { hash: '#content-accounts' });
+    s.ctx.location.search = '?social=' + social + '&channel=' + channel;
+    s.ctx.toast = (x) => out.push(x);
+    s.ctx.error = (x) => out.push(x);
+    await s.contentEnter();
+    return out[0];
+  };
+  assert.match(await said('instagram', 'nopage'), /공유한 인스타그램 계정이 없습니다/);
+  assert.match(await said('instagram', 'choose'), /올릴 계정/);
+  assert.match(await said('instagram', 'failed'), /구성 ID/);
+  assert.doesNotMatch(await said('threads', 'failed'), /구성/);
+  assert.match(await said('instagram', 'kept'), /예약한 글이나 확인할 글이 남아 있어 다른 계정으로 바꾸지 않았습니다/);
+  assert.match(await said('facebook', 'nopage'), /페이스북 페이지가 없습니다/);
+  assert.match(await said('facebook', 'choose'), /올릴 페이지/);
+});
+
+test('콘텐츠 화면 · 예약한 글이 어느 계정에 올라가는지 예약 목록과 계정 화면에 보여 준다', () => {
+  const booked = post({ status: 'scheduled', publish_at: now + 3600, targets: [target('instagram', 'wait', { next_at: now + 3600 }), target('facebook', 'wait', { next_at: now + 3600 })] });
+  const accounts = [account('instagram', { account: 'company' }), account('threads'), account('facebook', { account: '우리 <빵집>' })];
+  const list = screen(view({ posts: [booked], accounts })).page();
+  assert.match(list, /인스타그램<\/b><small>@company<\/small>/);
+  assert.match(list, /페이스북<\/b><small>우리 &lt;빵집&gt;<\/small>/);
+  const cards = (v) => Object.fromEntries(screen(view(v), { hash: '#content-accounts' }).page().split('data-account="').slice(1).map((x) => [x.split('"')[0], x]));
+  const one = cards({ posts: [booked], accounts });
+  assert.match(one.instagram, /예약한 글 1건이 이 계정에 올라갑니다/);
+  assert.match(one.facebook, /예약한 글 1건이 이 페이지에 올라갑니다/);
+  assert.doesNotMatch(one.threads, /예약한 글/);
+  const pick = cards({ posts: [booked], accounts: [account('instagram', { connected: false, account: null, choose: true, pick: true }), account('threads'), account('facebook')] });
+  assert.match(pick.instagram, /예약한 글 1건이 지금 고르는 계정에 올라갑니다/);
+  // 끝난 글과 연결하지 않은 곳에는 계정 이름을 붙이지 않는다.
+  assert.doesNotMatch(screen(view({ posts: [post({ status: 'done', targets: [target('instagram', 'done')] })], accounts })).page(), /@company/);
+  const off = cards({ posts: [booked], accounts: [account('instagram', { connected: false, account: null })] }).instagram;
+  assert.match(off, /예약한 글 1건은 새로 연결하는 계정에 올라갑니다/);
+  assert.doesNotMatch(off, /undefined|null/);
+});
+
+test('콘텐츠 화면 · 예전 순서로 앱만 저장해 둔 인스타그램에는 새 연결 순서를 펼쳐 보여 준다', () => {
+  const card = (extra) => screen(view({ accounts: [account('instagram', { account: null, connected: false, ...extra })] }), { hash: '#content-accounts' }).page();
+  const saved = card({ client: true });
+  assert.match(saved, /<details class="ct-how" open>/);
+  // 구성 ID까지 저장한 사람은 ‘다시 로그인’만으로 된다. 누구에게나 맞는 말로 한다.
+  assert.match(saved, /구성 ID 없이 저장한 새 메타 앱은 ‘다시 로그인’만으로 연결되지 않습니다/);
+  assert.doesNotMatch(card({ client: true, choose: true, pick: true }), /구성 ID 없이 저장한|class="ct-how" open/);
+  assert.doesNotMatch(card({ client: false }), /구성 ID 없이 저장한/);
+});
+
+test('콘텐츠 화면 · 올라갔는지 모르는 글은 다시 올리면 어느 계정에 올라가는지 보여 주고, 계정 화면에도 알린다', () => {
+  const asked = post({ status: 'done', targets: [target('threads', 'done'), target('instagram', 'check', { error: '인스타그램 @bakery에 올라갔는지 열어 보고 알려 주세요.' })] });
+  const accounts = [account('instagram', { account: 'event' }), account('threads'), account('facebook')];
+  const list = screen(view({ posts: [asked], accounts })).page();
+  assert.match(list, /@bakery에 올라갔는지[\s\S]*다시 올리면 @event에 올라갑니다/);
+  const cards = screen(view({ posts: [asked], accounts }), { hash: '#content-accounts' }).page().split('data-account="');
+  assert.match(cards[1], /올라갔는지 확인할 글이 1건 있습니다[\s\S]*href="#content"/);
+  assert.doesNotMatch(cards[1], /예약한 글/);
+  assert.doesNotMatch(cards[2], /확인할 글/);
+  assert.doesNotMatch(screen(view({ posts: [asked], accounts: [account('instagram', { connected: false, account: null })] })).page(), /다시 올리면|undefined|null에/);
+});
+
+test('콘텐츠 화면 · 계정을 고르기 전이면 승인할 글에도 연결이 아니라 고르라고 말한다', () => {
+  const checks = (channel) => screen(view({ posts: [post({ channels: [channel] })],
+    accounts: ['instagram', 'threads', 'facebook'].map((c) => account(c, c === channel ? { connected: false, account: null, choose: true } : {})) })).page().match(/<ul class="ct-checks">[^]*?<\/ul>/)[0];
+  assert.match(checks('instagram'), /올릴 계정을 먼저 고르세요/);
+  assert.match(checks('facebook'), /올릴 페이지를 먼저 고르세요/);
+  assert.doesNotMatch(checks('instagram') + checks('facebook'), /연결하세요/);
+});
+
+test('콘텐츠 화면 · 연결 상태가 바뀌면 펼친 안내를 새로 정하고, 그대로면 손댄 대로 둔다', () => {
+  // details의 open만 흉내 내는 작은 화면
+  const el = { html: '', cards: [], contains: () => false, set innerHTML(v) {
+    this.html = v;
+    this.cards = v.split('<section class="ct-card ct-account"').slice(1).map((x) => ({ dataset: { account: /data-account="(\w+)"/.exec(x)[1], state: /data-state="(\w+)"/.exec(x)?.[1] },
+      list: [...x.matchAll(/<details([^>]*)>/g)].map((m) => ({ open: / open/.test(m[1]) })), querySelectorAll() { return this.list; } }));
+  }, get innerHTML() { return this.html; }, querySelectorAll(q) { return q === '.ct-account' ? this.cards : []; }, querySelector(q) { return this.cards.find((c) => q === `[data-account="${c.dataset.account}"]`) ?? null; } };
+  const s = screen(view(), { hash: '#content-accounts' });
+  s.ctx.document.getElementById = (id) => (id === 'ct-body' ? el : { textContent: '' });
+  const show = (extra) => { s.ctx.set(view({ accounts: [account('instagram', extra)] })); s.contentPaint(); return el.cards[0].list.map((x) => x.open); };
+  assert.deepEqual(show({ problem: '연결이 끊겼습니다.' }), [false, false]);
+  assert.deepEqual(show({ connected: false, account: null }), [true, false], '연결을 해제하면 토큰 칸이 보인다');
+  el.cards[0].list[1].open = true;
+  assert.deepEqual(show({ connected: false, account: null, pending: true }), [true, true], '로그인을 기다리는 동안 펼친 칸이 접히지 않는다');
 });

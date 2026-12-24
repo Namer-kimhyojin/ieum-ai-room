@@ -5,6 +5,8 @@ const long = (name) => name + '_' + 'x'.repeat(48);
 export const app = { client_id: '1234567890123456', client_secret: 'abcdef0123456789abcdef0123456789' };
 // 자바스크립트 숫자로 읽으면 끝자리가 바뀌는 번호
 export const accounts = { instagram: '17841400000000019', threads: '24000000000000017', facebook: '100000000000001' };
+// 새 메타 앱(통합 로그인)의 구성 번호. 이 방식의 인스타그램 열쇠는 'suat'로 시작하고 graph.facebook.com에서만 통한다.
+export const config_id = '9876543210987654';
 const hosts = {
   'https://api.instagram.com': 'instagram', 'https://graph.instagram.com': 'instagram',
   'https://graph.threads.com': 'threads', 'https://graph.facebook.com': 'facebook',
@@ -13,7 +15,8 @@ export function metaServer() {
   let serial = 18000000000000100n;
   const id = () => String(++serial);
   const state = {
-    requests: [], // { channel, method, path, params }
+    requests: [], // { host, channel, method, path, params }
+    shared: [{ id: accounts.instagram, username: 'bakery' }], // 새 방식에서 앱에 공유한 인스타그램 계정
     boxes: new Map(), // 준비 상자
     posts: [], // 실제로 올라간 글 { channel, id, text, images, ai }
     photos: new Map(),
@@ -28,8 +31,12 @@ export function metaServer() {
   const reply = (data, status = 200) =>
     new Response(JSON.stringify(data).replace(/"(\d{16,})"/g, '$1'), { status, headers: { 'Content-Type': 'application/json' } });
   const refuse = (error, status = 400) => reply({ error }, status);
-  const handle = async (channel, method, path, p) => {
-    const token = p.access_token, me = accounts[channel];
+  const handle = async (channel, method, path, p, host) => {
+    const token = p.access_token, unified = channel === 'instagram' && host === 'https://graph.facebook.com';
+    const me = (unified && state.shared.find((x) => path.includes('/' + x.id + '/'))?.id) || accounts[channel];
+    // 열쇠는 발급한 서버에서만 통한다.
+    if (token && /^suat/.test(token) !== unified && channel !== 'threads') return refuse({ code: 190, type: 'OAuthException', message: 'Invalid OAuth access token - Cannot parse access token' });
+    if (channel === 'facebook' && /^(long|pasted)/.test(token || '')) return refuse({ code: 190, type: 'OAuthException', message: 'Invalid OAuth access token - Cannot parse access token' });
     if (channel !== 'facebook' && path === '/oauth/access_token') {
       assert.deepEqual([method, p.client_id, p.client_secret, p.grant_type], ['POST', app.client_id, app.client_secret, 'authorization_code']);
       assert.match(p.redirect_uri, new RegExp('/api/social/' + channel + '/callback$'));
@@ -47,6 +54,11 @@ export function metaServer() {
     }
     const [, version, rest] = path.match(/^\/(v[\d.]+)\/(.+)$/) || assert.fail('unknown path ' + path);
     assert.equal(version, channel === 'threads' ? 'v1.0' : 'v27.0');
+    if (unified && rest === 'oauth/access_token') {
+      assert.deepEqual([method, p.client_id, p.client_secret, p.grant_type], ['GET', app.client_id, app.client_secret, undefined]);
+      if (p.code !== 'good-code') return refuse({ message: 'Invalid code', code: 100 });
+      return reply({ access_token: long('suat'), token_type: 'bearer' });
+    }
     if (channel === 'facebook' && rest === 'oauth/access_token') {
       assert.deepEqual([method, p.client_id, p.client_secret], ['GET', app.client_id, app.client_secret]);
       if (p.grant_type === 'fb_exchange_token') return reply({ access_token: long('user-long') });
@@ -56,6 +68,12 @@ export function metaServer() {
     assert.ok(token, '열쇠 없이 부르지 않는다: ' + path);
     if (state.dead.has(token)) return refuse({ code: 190, type: 'OAuthException', message: 'Session has expired ' + token });
     if (rest === 'me/accounts') return reply({ data: state.pages });
+    if (rest === 'me/assigned_instagram_accounts') {
+      if (!unified) return refuse({ code: 100, message: '(#100) Tried accessing nonexisting field (assigned_instagram_accounts) on node type (User)' });
+      assert.equal(p.fields, 'id,username');
+      return reply({ data: state.shared });
+    }
+    assert.ok(!unified || !/^me\b/.test(rest), '새 방식의 열쇠로 me를 부르면 인스타그램 계정이 아니다');
     if (rest === 'me') {
       if (!/^(long|pasted)/.test(token)) return refuse({ code: 190, message: 'bad' });
       return reply(channel === 'threads' ? { id: me, username: 'bakery' } : { data: [{ user_id: me, username: 'bakery' }] });
@@ -75,7 +93,7 @@ export function metaServer() {
       const children = (box.params.children || '').split(',').filter(Boolean).map((x) => state.boxes.get(x).params);
       const made = id();
       Object.assign(box, { status: 'PUBLISHED', post: made });
-      state.posts.push({ channel, id: made, text: box.params.caption ?? box.params.text ?? '', images: (children.length ? children : box.params.image_url ? [box.params] : []).map((x) => x.image_url),
+      state.posts.push({ channel, account: me, id: made, text: box.params.caption ?? box.params.text ?? '', images: (children.length ? children : box.params.image_url ? [box.params] : []).map((x) => x.image_url),
         ai: (box.params.is_ai_generated ?? box.params.is_made_with_ai) === 'true' });
       return reply({ id: made });
     }
@@ -109,13 +127,15 @@ export function metaServer() {
     return reply({ like_count: 12, comments_count: 3 });
   };
   const fetch = async (address, opts = {}) => {
-    const url = new URL(address), method = opts.method || 'GET', channel = hosts[url.origin];
-    assert.ok(channel, '정해 둔 메타 주소가 아닙니다: ' + url.origin);
+    const url = new URL(address), method = opts.method || 'GET';
+    assert.ok(hosts[url.origin], '정해 둔 메타 주소가 아닙니다: ' + url.origin);
     assert.equal(opts.redirect, 'manual');
     assert.ok(opts.signal, '기다리는 시간에 끝이 있어야 한다');
     const params = Object.fromEntries(method === 'GET' ? url.searchParams : opts.body);
     if (method !== 'GET') assert.equal(url.search, '', '보내는 요청의 주소에는 열쇠를 적지 않는다');
-    state.requests.push({ channel, method, path: url.pathname, params });
+    const unified = hosts[url.origin] === 'facebook' && (/^suat/.test(params.access_token || '') || /\/instagram\/callback$/.test(params.redirect_uri || ''));
+    const channel = unified ? 'instagram' : hosts[url.origin];
+    state.requests.push({ host: url.origin, channel, method, path: url.pathname, params });
     const at = state.fail.findIndex((x) => x.on.test(url.pathname) && (!x.method || x.method === method));
     const fail = at >= 0 ? state.fail.splice(at, 1)[0] : null;
     if (fail && !fail.lost) {
@@ -125,7 +145,7 @@ export function metaServer() {
     }
     state.most = Math.max(state.most || 0, (state.busy = (state.busy || 0) + 1));
     if (state.delay) await new Promise((done) => setTimeout(done, state.delay));
-    const response = await handle(channel, method, url.pathname, params).finally(() => state.busy--);
+    const response = await handle(channel, method, url.pathname, params, url.origin).finally(() => state.busy--);
     if (fail?.lost && fail.error) return refuse(fail.error, fail.status);
     if (fail?.lost) throw new TypeError('fetch failed');
     return response;

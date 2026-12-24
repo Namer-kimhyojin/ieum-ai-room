@@ -149,7 +149,7 @@ Cloudflare에 설치한 경우에만 됩니다. ChatGPT Sites 설치본은 ChatG
 **짧은 방법**: 설치 파일과 같은 순서로 묻고 만듭니다. 맥에서도 같은 명령이지만 아직 시험하지 못했습니다.
 
 ```sh
-git clone --branch v1.32.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.32.1 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 node scripts/install-cloudflare.mjs
 ```
@@ -159,7 +159,7 @@ node scripts/install-cloudflare.mjs
 **1. 받아서 로그인하기**
 
 ```powershell
-git clone --branch v1.32.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.32.1 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 $env:PYTHONUTF8="1"
 npm ci

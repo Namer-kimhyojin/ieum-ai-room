@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
 import { compileFunction } from 'node:vm';
-import { accounts, app, metaServer } from './meta-fixture.mjs';
+import { accounts, app, config_id, metaServer } from './meta-fixture.mjs';
 
 const source = (name) => readFileSync('worker/' + name, 'utf8');
 const build = compileFunction(
@@ -46,17 +46,18 @@ function fixture(t, keys = { IEUM_EVENTS_KEY: randomBytes(32).toString('hex') })
     assert.equal(to.searchParams.get('channel'), channel);
     return to.searchParams.get('social');
   };
-  const login = async (channel) => {
-    await act({ op: 'client', channel, ...app });
+  const login = async (channel, extra = {}) => {
+    await act({ op: 'client', channel, ...app, ...extra });
     const url = new URL((await act({ op: 'start', channel })).url);
     return { url, state: url.searchParams.get('state') };
   };
-  const connect = async (channel) => back(channel, 'state=' + (await login(channel)).state + '&code=good-code');
+  const connect = async (channel, extra) => back(channel, 'state=' + (await login(channel, extra)).state + '&code=good-code');
   const one = async (channel, owner = 'a') => (await s.socialList(env.DB, owner)).find((x) => x.channel === channel);
   const send = async (channel, post, images = [], container = null) => {
     const kept = [];
     const target = { container };
-    const result = await s.socialSenders[channel](s.socialKinds[channel], await s.socialAccount(env, 'a', channel), { ai: false, ...post },
+    const account = await s.socialAccount(env, 'a', channel);
+    const result = await s.socialSenders[channel](account.kind, account, { ai: false, ...post },
       images.map((url) => ({ url, mime: 'image/jpeg', alt: null, bytes: async () => Buffer.from(url) })), target, async (c) => { kept.push(c); target.container = c; });
     return { result, kept, container: target.container };
   };
@@ -141,12 +142,18 @@ test('게시 계정 · 페이스북 페이지가 여러 개면 고르고, 없으
   ];
   assert.equal(await f.connect('facebook'), 'choose');
   assert.deepEqual([(await f.one('facebook')).connected, (await f.one('facebook')).choose], [false, true]);
-  await assert.rejects(f.s.socialAccount(f.env, 'a', 'facebook'), (e) => e.why === 'auth');
+  await assert.rejects(f.s.socialAccount(f.env, 'a', 'facebook'), (e) => e.why === 'auth' && /페이스북에 올릴 페이지를 먼저 고르세요/.test(e.message));
   assert.deepEqual((await f.act({ op: 'pages', channel: 'facebook' })).pages, [{ id: '101', name: '첫째' }, { id: '102', name: '둘째' }]);
   await f.act({ op: 'page', channel: 'facebook', page: '103' }, 400);
   await f.act({ op: 'page', channel: 'facebook', page: '102' });
   assert.deepEqual([(await f.one('facebook')).connected, (await f.one('facebook')).account], [true, '둘째']);
   assert.equal((await f.s.socialAccount(f.env, 'a', 'facebook')).token, f.long('page2'));
+  // 페이지마다 열쇠가 다르다. 한 페이지가 끊겨 다른 페이지로 바꾸면 끊긴 표시도 지운다.
+  f.sql.exec("UPDATE ieum_social SET problem='끊김' WHERE channel='facebook'");
+  await f.act({ op: 'page', channel: 'facebook', page: '102' });
+  assert.equal((await f.one('facebook')).problem, '끊김', '같은 페이지를 다시 골라도 열쇠는 그대로다');
+  await f.act({ op: 'page', channel: 'facebook', page: '101' });
+  assert.equal((await f.one('facebook')).problem ?? null, null);
 });
 
 test('게시 · 곳마다 맞는 방법으로 한 번 올리고 주소를 돌려준다', async (t) => {
@@ -293,4 +300,113 @@ test('게시 · 올린 글의 반응을 읽는다', async (t) => {
   const image = ['https://ieum.example/1.jpg'], got = {};
   for (const c of channels) got[c] = await f.s.socialReaction(f.env, 'a', c, (await f.send(c, { text: '글' }, image)).result.remote_id);
   assert.deepEqual(got, { instagram: { likes: 12, comments: 3 }, threads: { views: 120, likes: 7, comments: 1 }, facebook: { likes: 5, comments: 2 } });
+});
+
+// ── 새 메타 앱의 인스타그램(통합 로그인). 새로 만든 앱은 이 방식만 된다. ──
+const hostsOf = (f, from = 0) => [...new Set(f.meta.requests.slice(from).map((r) => r.host))];
+
+test('인스타그램 새 방식 · 토큰을 붙여 넣으면 기한 없이 연결되고 페이스북 서버로 올린다', async (t) => {
+  const f = fixture(t), token = f.long('suat');
+  await f.act({ op: 'paste', channel: 'instagram', token });
+  const view = await f.one('instagram');
+  assert.deepEqual([view.connected, view.account, view.choose, view.pick, view.expires_at, view.problem], [true, 'bakery', false, true, null, null]);
+  const row = f.sql.prepare("SELECT * FROM ieum_social WHERE channel='instagram'").get();
+  assert.deepEqual([row.account_id, row.refreshed_at], [accounts.instagram, null], '기한이 없으니 매주 늘리지 않는다');
+  assert.doesNotMatch(JSON.stringify(row), /x{40}/);
+  const one = 'https://ieum.example/1.jpg', two = 'https://ieum.example/2.jpg';
+  assert.match((await f.send('instagram', { text: '소금빵', ai: true }, [one])).result.url, /^https:\/\/www\.instagram\.com\/p\//);
+  const many = await f.send('instagram', { text: '여러 장', ai: true }, [one, two]);
+  assert.deepEqual(f.meta.posts.map((x) => [x.account, x.text, x.images, x.ai]), [[accounts.instagram, '소금빵', [one], true], [accounts.instagram, '여러 장', [one, two], true]]);
+  assert.deepEqual(await f.s.socialReaction(f.env, 'a', 'instagram', many.result.remote_id), { likes: 12, comments: 3 });
+  assert.deepEqual(hostsOf(f), ['https://graph.facebook.com']);
+});
+
+test('인스타그램 새 방식 · 예전 앱의 토큰과 로그인도 그대로 된다', async (t) => {
+  const f = fixture(t);
+  await f.act({ op: 'paste', channel: 'instagram', token: f.long('pasted') });
+  const view = await f.one('instagram'), from = f.meta.requests.length;
+  assert.deepEqual([view.connected, view.account, view.pick], [true, 'bakery', false]);
+  assert.ok(view.expires_at > Date.now() / 1000 + 59 * 86400);
+  await f.send('instagram', { text: '예전 앱' }, ['https://ieum.example/1.jpg']);
+  assert.deepEqual(hostsOf(f, from), ['https://graph.instagram.com']);
+  await f.act({ op: 'pages', channel: 'instagram' }, 409);
+  // 새 토큰으로 바꾸면 그때부터 새 방식으로 올린다.
+  await f.act({ op: 'paste', channel: 'instagram', token: f.long('suat') });
+  const next = f.meta.requests.length;
+  await f.send('instagram', { text: '새 앱' }, ['https://ieum.example/1.jpg']);
+  assert.deepEqual(hostsOf(f, next), ['https://graph.facebook.com']);
+  assert.equal((await f.one('instagram')).expires_at, null);
+});
+
+test('인스타그램 새 방식 · 구성 ID를 넣으면 페이스북 로그인 화면으로 연결한다', async (t) => {
+  const f = fixture(t);
+  const { url, state } = await f.login('instagram', { config_id });
+  assert.equal(url.origin + url.pathname, 'https://www.facebook.com/v27.0/dialog/oauth');
+  assert.deepEqual(Object.fromEntries(url.searchParams), {
+    client_id: app.client_id, redirect_uri: f.s.oauthIssuer + '/api/social/instagram/callback', response_type: 'code', state, config_id, override_default_response_type: 'true',
+  }, '권한은 구성이 정한다. 메타 화면이 만들어 주는 로그인 주소와 같은 값이다');
+  assert.equal(await f.back('instagram', 'state=' + state + '&code=bad-code'), 'failed');
+  assert.equal(await f.connect('instagram', { config_id }), 'connected');
+  const view = await f.one('instagram');
+  assert.deepEqual([view.connected, view.account, view.expires_at], [true, 'bakery', null]);
+  await f.send('instagram', { text: '로그인으로' }, ['https://ieum.example/1.jpg']);
+  assert.deepEqual(hostsOf(f), ['https://graph.facebook.com']);
+  await f.act({ op: 'client', channel: 'threads', ...app, config_id }, 400);
+  const g = fixture(t);
+  assert.match((await g.act({ op: 'client', channel: 'instagram', ...app, config_id: 'abc' }, 400)).error, /통합 로그인 화면에서 만든 구성/, '새 앱인데 비우라고만 하면 연결할 수 없다');
+  // 페이스북도 구성 ID로 로그인할 수 있다.
+  assert.equal((await g.login('facebook', { config_id })).url.searchParams.get('config_id'), config_id);
+});
+
+test('인스타그램 새 방식 · 공유한 계정이 여러 개면 고르고, 없으면 연결하지 않는다', async (t) => {
+  const f = fixture(t), token = f.long('suat'), second = '17841400000000027';
+  f.meta.shared = [];
+  assert.match((await f.act({ op: 'paste', channel: 'instagram', token }, 400)).error, /인스타그램 계정이 없습니다/);
+  assert.equal((await f.one('instagram')).connected, false);
+  assert.equal(await f.connect('instagram', { config_id }), 'nopage');
+  f.meta.shared = [{ id: accounts.instagram, username: 'bakery' }, { id: second, username: 'bakery_event' }];
+  const out = await f.act({ op: 'paste', channel: 'instagram', token });
+  assert.deepEqual(out.channels.filter((x) => x.choose).map((x) => x.channel), ['instagram']);
+  await assert.rejects(f.s.socialAccount(f.env, 'a', 'instagram'), (e) => e.why === 'auth', '고르기 전에는 올리지 않는다');
+  assert.deepEqual((await f.act({ op: 'pages', channel: 'instagram' })).pages, [{ id: accounts.instagram, name: 'bakery' }, { id: second, name: 'bakery_event' }]);
+  await f.act({ op: 'page', channel: 'instagram', page: '123' }, 400);
+  await f.act({ op: 'page', channel: 'instagram', page: second });
+  assert.equal((await f.one('instagram')).account, 'bakery_event');
+  await f.send('instagram', { text: '행사' }, ['https://ieum.example/1.jpg']);
+  assert.equal(f.meta.posts[0].account, second);
+  await f.act({ op: 'off', channel: 'instagram' });
+  assert.equal(await f.connect('instagram', { config_id }), 'choose');
+  await f.act({ op: 'pages', channel: 'threads' }, 400);
+});
+
+test('인스타그램 새 방식 · 맞지 않는 토큰은 무엇을 할지 알려 주고, 긴 토큰도 받는다', async (t) => {
+  const f = fixture(t);
+  assert.match((await f.act({ op: 'paste', channel: 'instagram', token: f.long('user-long') }, 400)).error, /통합 로그인[\s\S]*토큰 생성/);
+  assert.equal((await f.one('instagram')).connected, false);
+  // 권한이 빠진 것은 그대로 알린다.
+  f.meta.fail.push({ on: /assigned_instagram_accounts/, error: { code: 10, message: 'App is missing the instagram_basic permission' } });
+  assert.match((await f.act({ op: 'paste', channel: 'instagram', token: f.long('suat') }, 403)).error, /권한/);
+  // 잠깐의 오류로 예전 방식에 넘기지 않는다.
+  f.meta.fail.push({ on: /assigned_instagram_accounts/, network: true });
+  const from = f.meta.requests.length;
+  await f.act({ op: 'paste', channel: 'instagram', token: f.long('suat') }, 502);
+  assert.deepEqual(hostsOf(f, from), ['https://graph.facebook.com']);
+  await f.act({ op: 'paste', channel: 'instagram', token: 'suat_' + 'x'.repeat(3000) });
+  assert.equal((await f.one('instagram')).connected, true);
+  f.meta.dead.add('suat_' + 'x'.repeat(3000));
+  await assert.rejects(f.send('instagram', { text: '글' }, ['https://ieum.example/1.jpg']), (e) => e.why === 'auth');
+});
+
+test('인스타그램 새 방식 · 답을 잃어도 두 번 올리지 않고, @가 빠져 돌아온 글도 찾는다', async (t) => {
+  const f = fixture(t), image = ['https://ieum.example/1.jpg'], text = '@bakery 오늘의 빵';
+  await f.act({ op: 'paste', channel: 'instagram', token: f.long('suat') });
+  f.meta.fail.push({ on: /media_publish/, lost: true });
+  let container = null;
+  const account = await f.s.socialAccount(f.env, 'a', 'instagram');
+  await assert.rejects(f.s.socialSenders.instagram(account.kind, account, { text, ai: false }, image.map((url) => ({ url })), { container: null }, async (c) => { container = c; }), (e) => e.why === 'retry');
+  // 페이스북 서버는 글을 돌려줄 때 @를 뺀다.
+  f.meta.posts[0].text = 'bakery 오늘의 빵';
+  const again = await f.send('instagram', { text }, image, container);
+  assert.equal(f.meta.posts.length, 1);
+  assert.equal(again.result.remote_id, f.meta.posts[0].id);
 });

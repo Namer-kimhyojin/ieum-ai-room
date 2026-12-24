@@ -1331,3 +1331,209 @@ test('콘텐츠 · 일부러 뺀 사진은 글만 다시 올려도 되살아나�
   const up = await s.as('muse', 'ieum_post')({ op: 'upload', id: job_id, text: '짧은 글' });
   assert.deepEqual([up.post.images, up.post.ai_label], [[], false]);
 });
+
+test('콘텐츠 · 새 메타 앱의 인스타그램도 승인하면 끝까지 올라가고 반응을 읽는다', async (t) => {
+  const s = await setup(t, { channels: ['instagram'] });
+  // 예전 앱으로 연결해 둔 계정을 새 앱의 토큰으로 바꾼다.
+  await s.content({ action: 'account', op: 'paste', channel: 'instagram', token: s.long('suat') });
+  await s.content(start());
+  await s.toReview();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const [post] = (await s.overview()).posts, from = s.meta.requests.length;
+  await s.content({ action: 'approve', id: post.id, version: post.version });
+  await s.tick();
+  assert.deepEqual(s.meta.posts.map((x) => [x.channel, x.images.length]), [['instagram', 1]]);
+  t.mock.timers.tick(25 * 3600 * 1000);
+  for (let i = 0; i < 3; i++) await s.tick();
+  assert.deepEqual((await s.overview()).posts[0].targets[0].reaction, { likes: 12, comments: 3 });
+  assert.deepEqual([...new Set(s.meta.requests.slice(from).map((r) => r.host))], ['https://graph.facebook.com']);
+});
+
+// 계정이 두 개 공유된 새 방식 토큰을 쓰는 협업실
+const twoAccounts = async (t) => {
+  const s = await setup(t, { channels: ['instagram'] });
+  s.meta.shared.push({ id: '17841400000000055', username: 'event' });
+  const use = (data) => ({ action: 'account', channel: 'instagram', ...data });
+  const [first] = s.meta.shared;
+  const insta = async () => (await s.overview()).accounts.find((a) => a.channel === 'instagram');
+  const ready = async () => {
+    await s.content(start());
+    await s.toReview();
+    return (await s.overview()).posts.find((p) => p.status === 'review');
+  };
+  const due = (id) => s.f.sql.prepare('UPDATE ieum_post SET publish_at=? WHERE id=?').run(Math.floor(Date.now() / 1000) - 1, id) &&
+    s.f.sql.prepare('UPDATE ieum_post_target SET next_at=0 WHERE post_id=?').run(id);
+  const later = () => Math.floor(Date.now() / 1000) + 3600;
+  return { s, use, first, insta, ready, due, later };
+};
+
+test('콘텐츠 · 예약한 글이 있으면 올릴 계정을 바꾸지 못해, 승인한 글이 다른 계정에 올라가지 않는다', async (t) => {
+  const { s, use, first, insta, ready, due, later } = await twoAccounts(t);
+  await s.content(use({ op: 'paste', token: s.long('suat') }));
+  await s.content(use({ op: 'page', page: first.id }));
+  const post = await ready();
+  await s.content({ action: 'approve', id: post.id, version: post.version, publish_at: later() });
+  assert.match(await s.refuse(use({ op: 'page', page: '17841400000000055' })), /예약한 글 1건이 bakery 계정에 올라갈 예정/);
+  assert.equal((await insta()).account, 'bakery');
+  await s.content(use({ op: 'page', page: first.id }));
+  due(post.id);
+  await s.tick();
+  assert.deepEqual(s.meta.posts.map((x) => x.account), [first.id]);
+  // 다 올라간 뒤에는 바꿀 수 있다.
+  await s.content(use({ op: 'page', page: '17841400000000055' }));
+  assert.equal((await insta()).account, 'event');
+});
+
+test('콘텐츠 · 계정을 고르기 전에 예약 시각이 되어도, 고르고 나면 다시 승인할 수 있다', async (t) => {
+  const { s, use, first, insta, ready, due, later } = await twoAccounts(t);
+  const post = await ready();
+  await s.content({ action: 'approve', id: post.id, version: post.version, publish_at: later() });
+  // 연결을 해제하고 새로 연결하면 쓰던 계정을 모르므로 다시 고른다.
+  await s.content(use({ op: 'off' }));
+  await s.content(use({ op: 'paste', token: s.long('suat') }));
+  assert.equal((await insta()).choose, true);
+  assert.match(await s.refuse({ action: 'approve', id: post.id, version: post.version }), /인스타그램에 올릴 계정을 먼저 고르세요/);
+  due(post.id);
+  await s.tick();
+  const [target] = (await s.overview()).posts[0].targets;
+  assert.equal(target.status, 'failed');
+  assert.match(target.error, /올릴 계정을 먼저 고르세요/);
+  await s.content(use({ op: 'page', page: first.id }));
+  assert.deepEqual([(await insta()).connected, (await insta()).problem ?? null], [true, null]);
+  await s.content({ action: 'retry', id: post.id, channel: 'instagram' });
+  await s.tick();
+  assert.equal(s.meta.posts.length, 1);
+  const next = await ready();
+  await s.content({ action: 'approve', id: next.id, version: next.version, publish_at: later() });
+});
+
+test('콘텐츠 · 예약한 글이 있으면 다시 연결할 때도 다른 계정으로 넘어가지 않는다', async (t) => {
+  const { s, use, first, insta, ready, due, later } = await twoAccounts(t);
+  const company = s.meta.shared.pop(), paste = use({ op: 'paste', token: s.long('suat') });
+  await s.content(use({ op: 'off' }));
+  await s.content(use({ op: 'client', ...app, config_id: '1190000000000000' }));
+  await s.content(paste);
+  const post = await ready();
+  await s.content({ action: 'approve', id: post.id, version: post.version, publish_at: later() });
+  // ① 새 토큰에 다른 계정만 있다.
+  s.meta.shared.splice(0, 9, company);
+  assert.match(await s.refuse(paste), /예약한 글 1건이 bakery 계정에 올라갈 예정/);
+  // ② 다른 계정만 있는 토큰이 여러 개를 담고 있어도 같다.
+  s.meta.shared.push({ id: '17841400000000066', username: 'third' });
+  await s.refuse(paste);
+  assert.deepEqual([(await insta()).connected, (await insta()).account], [true, 'bakery']);
+  // ③ 로그인 창에서 다른 계정을 골랐다.
+  s.meta.shared.splice(0, 9, company);
+  const login = async () => {
+    const p = new URL((await s.content(use({ op: 'start' }))).url).searchParams;
+    const r = await worker.fetch(new Request(p.get('redirect_uri') + '?state=' + p.get('state') + '&code=good-code', { headers: account(owner) }), s.f.env);
+    return new URL(r.headers.get('location')).searchParams.get('social');
+  };
+  assert.equal(await login(), 'kept');
+  assert.deepEqual([(await insta()).account, (await insta()).pending], ['bakery', false]);
+  // ④ 쓰던 계정이 함께 있으면 다시 고르지 않아도 그 계정을 이어 쓴다.
+  s.meta.shared.splice(0, 9, company, first);
+  await s.content(paste);
+  assert.deepEqual([(await insta()).connected, (await insta()).account], [true, 'bakery']);
+  assert.equal(await login(), 'connected');
+  due(post.id);
+  await s.tick();
+  assert.deepEqual(s.meta.posts.map((x) => x.account), [first.id]);
+  // ⑤ 예약이 없으면 다른 계정으로 바꿔 연결할 수 있다.
+  s.meta.shared.splice(0, 9, company);
+  assert.equal(await login(), 'connected');
+  assert.equal((await insta()).account, 'event');
+});
+
+test('콘텐츠 · 올라갔는지 모르는 글이 있으면 다른 계정으로 바꾸지 않고, 어느 계정을 볼지 알려 준다', async (t) => {
+  const { s, use, first, insta, ready } = await twoAccounts(t);
+  const company = s.meta.shared.pop(), paste = use({ op: 'paste', token: s.long('suat') });
+  const target = async () => (await s.overview()).posts[0].targets[0];
+  const again = async () => { s.f.sql.exec('UPDATE ieum_post_target SET next_at=0'); await s.tick(); };
+  const lose = async () => {
+    const post = await ready();
+    s.meta.fail.push({ on: /media_publish/, lost: true });
+    await s.content({ action: 'approve', id: post.id, version: post.version });
+    await s.tick();
+    return post;
+  };
+  await s.content(paste);
+  // ① 글은 올라갔지만 답을 잃고, 다시 확인하기 전에 연결이 끊겼다.
+  const post = await lose();
+  s.meta.dead.add(s.long('suat'));
+  await again();
+  assert.equal((await target()).status, 'check');
+  assert.match((await target()).error, /인스타그램 @bakery에 올라갔는지 열어 보고 알려 주세요/);
+  s.meta.dead.clear();
+  s.meta.shared.splice(0, 9, company);
+  const why = await s.refuse(paste);
+  assert.match(why, /올라갔는지 확인할 글이 1건 있습니다/);
+  assert.doesNotMatch(why, /예약한 글/);
+  assert.equal((await insta()).account, 'bakery');
+  await s.content({ action: 'resolve', id: post.id, channel: 'instagram', posted: true });
+  await s.content(paste);
+  assert.equal((await insta()).account, 'event');
+  // ② 답을 잃은 채 연결을 해제하면, 새 계정으로 확인하거나 올리지 않고 보낸 계정의 이름으로 묻는다.
+  const clear = () => {
+    s.f.sql.exec('DELETE FROM ieum_post_target');
+    s.f.sql.exec("UPDATE ieum_post SET status='cancelled'");
+    s.meta.posts.length = 0;
+  };
+  const asks = async (label) => {
+    assert.equal((await target()).status, 'check', label);
+    assert.match((await target()).error, /@event에 올라갔는지/, label);
+    assert.equal((await s.overview()).posts[0].status, 'failed', label);
+    assert.deepEqual(s.meta.posts.map((x) => x.account), [company.id], label);
+  };
+  // 서버가 보내다 멈췄으면 '올리는 중'으로 남아 있다.
+  for (const state of ['wait', 'working']) {
+    clear();
+    s.meta.shared.splice(0, 9, company);
+    await s.content(use({ op: 'off' }));
+    await s.content(paste);
+    await lose();
+    s.f.sql.prepare('UPDATE ieum_post_target SET status=?').run(state);
+    await s.content(use({ op: 'off' }));
+    s.meta.shared.splice(0, 9, first);
+    await s.content(paste);
+    s.f.sql.exec('UPDATE ieum_post_target SET lock_until=NULL');
+    await again();
+    await asks(state);
+  }
+  // ③ 사진을 준비하는 사이에 다른 계정으로 바뀌었다. 지금 계정이 아니라 보낸 계정을 묻는다.
+  clear();
+  s.meta.shared.splice(0, 9, company);
+  await s.content(use({ op: 'off' }));
+  await s.content(paste);
+  s.between(/^UPDATE ieum_post_target SET container=/, () => s.f.sql.prepare('UPDATE ieum_social SET account_id=?,account_name=?').run(first.id, first.username));
+  await lose();
+  await again();
+  await asks('바뀐 계정');
+});
+
+test('콘텐츠 · 올라갔는지 모르는 글이 있으면 페이스북 페이지를 바꾸지 않고, 오래되어도 목록에 남긴다', async (t) => {
+  const s = await setup(t, { channels: ['facebook'] });
+  s.meta.pages.push({ id: '100000000000002', name: '행사 페이지', access_token: s.long('page2'), tasks: ['CREATE_CONTENT'] });
+  // 다시 로그인하면 쓰던 페이지를 그대로 쓰고, 새 페이지가 목록에 더해진다.
+  const p = new URL((await s.content({ action: 'account', op: 'start', channel: 'facebook' })).url).searchParams;
+  await worker.fetch(new Request(p.get('redirect_uri') + '?state=' + p.get('state') + '&code=good-code', { headers: account(owner) }), s.f.env);
+  const name = (await s.overview()).accounts.find((a) => a.channel === 'facebook').account;
+  await s.content(start());
+  await s.toReview({ photo: null });
+  const [post] = (await s.overview()).posts;
+  s.meta.fail.push({ on: /\/feed/, network: true });
+  await s.content({ action: 'approve', id: post.id, version: post.version });
+  await s.tick();
+  s.f.sql.exec('UPDATE ieum_post_target SET next_at=0');
+  await s.tick();
+  const [now] = (await s.overview()).posts;
+  assert.equal(now.targets[0].status, 'check');
+  assert.ok(now.targets[0].error.includes(`페이스북 ‘${name}’ 페이지에 올라갔는지`), now.targets[0].error);
+  assert.match(await s.refuse({ action: 'account', channel: 'facebook', op: 'page', page: '100000000000002' }), /올라갔는지 확인할 글이 1건/);
+  // 다른 곳에는 올라가 ‘올린 글’이 된 뒤 예약이나 올린 글이 많이 쌓여도, 답할 글은 목록에서 사라지지 않는다.
+  s.f.sql.exec("UPDATE ieum_post SET status='done'");
+  for (const status of ['done', 'scheduled']) {
+    for (let i = 0; i < 31; i++) s.f.sql.prepare("INSERT INTO ieum_post(owner,author,status,texts,channels,created_at,updated_at) SELECT owner,'owner',?,'{}','[\"facebook\"]',1,1 FROM ieum_post WHERE id=?").run(status, post.id);
+    assert.ok((await s.overview()).posts.some((p) => p.id === post.id), status);
+  }
+});
