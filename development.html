@@ -20,16 +20,17 @@
 </section><div class="expand"><button type="button" data-expand>모두 펼치기</button></div><details class="sec"><summary><span class="pre">시작 전에</span></summary><div class="body">
 <p><a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/installation.md">개인 설치</a> · <a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/connections.md">AI별 연결</a> · <a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/user-guide.md">첫 업무 실습</a> · <a href="architecture.html">아키텍처</a></p>
 </div></details><details class="sec"><summary><h2 id="공개-범위와-버전">공개 범위와 버전</h2></summary><div class="body">
-<p>현재 설치 스킬 릴리스는 <strong>1.33.0</strong>입니다. 설치 스킬은 <code>ieum-install</code> 하나이며, Cloudflare에는 GitHub 태그 <code>v1.33.0</code>을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
+<p>현재 설치 스킬 릴리스는 <strong>1.34.0</strong>입니다. 설치 스킬은 <code>ieum-install</code> 하나이며, Cloudflare에는 GitHub 태그 <code>v1.34.0</code>을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
 <p>공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. <code>.openai/hosting.json</code>의 <code>YOUR_SITES_PROJECT_ID</code>는 새 환경에서 채울 예시값입니다.</p>
 </div></details><details class="sec"><summary><h2 id="190-비서별-권장-방식-배포와-검증">1.9.0 비서별 권장 방식 배포와 검증</h2></summary><div class="body">
-<p><strong>협업 운영 → 맞춤 지침 → 지침 전문 → 지침 복사</strong>에 초기 설정 요청과 업무 지침이 함께 있는지 확인하세요. <strong>권장 문구 복사</strong>는 설정만 따로 요청할 때 사용합니다. 지침 전문을 한 번 전달한 뒤 매 실행마다 설정을 반복하거나 이미 있는 일정·구독을 변경하지 않아야 합니다. <a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/connections.md#비서별-권장-방식">비서별 권장 방식</a>에서 피클·뮤즈의 5분 REST 조회, 듀엣의 <a href="#듀엣-호출-서버-설정">Claude Code API 트리거</a>, 닷츠의 <a href="#닷츠-이벤트-설정">MCP Events</a>를 구분합니다. 복사 자체가 실제 활성화로 기록되지 않는지 확인하세요.</p>
+<p><strong>협업 운영 → 비서 지침 → 지침 전문과 처음 설정 글 → 처음 설정 글까지 복사</strong>에 초기 설정 요청과 업무 지침이 함께 있는지 확인하세요. <strong>권장 문구 복사</strong>는 설정만 따로 요청할 때 사용합니다. 지침 전문을 한 번 전달한 뒤 매 실행마다 설정을 반복하거나 이미 있는 일정·구독을 변경하지 않아야 합니다. <a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/connections.md#비서별-권장-방식">비서별 권장 방식</a>에서 피클(매일)·뮤즈(5분)의 REST 조회, 듀엣의 <a href="#듀엣-호출-서버-설정">Claude Code API 트리거</a>, 닷츠의 <a href="#닷츠-이벤트-설정">MCP Events</a>를 구분합니다. 복사 자체가 실제 활성화로 기록되지 않는지 확인하세요.</p>
 <h3 id="피클과-뮤즈의-rest-조회">피클과 뮤즈의 REST 조회</h3>
 <p>기존 설치에 <code>0021_autonomy</code>까지 반영했는지 확인하고 <code>drizzle/0022_rest_poll.sql</code>, <code>drizzle/0023_rest_native.sql</code>을 순서대로 적용한 뒤 같은 버전의 Worker와 화면을 배포하세요. 기존 접근 범위와 앱 예약을 유지하세요. <a href="architecture.html#rest-조회와-권한">조회와 키 관리 API</a>를 시험할 때 인증 정보를 채팅·로그·저장소·시험 자료에 남기지 마세요.</p>
+<p><code>drizzle/0051_role_key.sql</code>은 키를 앱과 PC 연결 도구로 나눠 두는 표 <code>ieum_role_key</code>를 더합니다. 기존 표와 키는 바꾸지 않습니다. 발급, 교체, 거절 규칙은 <code>worker/role-keys.js</code>에 있습니다. 시험할 때는 앱의 조회 키를 바꿔도 PC의 키가 그대로 되는지, 반대로 PC를 다시 연결해도 앱의 키가 그대로 되는지 함께 확인하세요. 받지 않은 키의 HTTP 401에는 <code>code</code>와 <code>next</code>가 있어야 합니다. <a href="architecture.html#키가-놓이는-두-자리">키가 놓이는 두 자리</a></p>
 <ol type="1">
 <li>시험 계정에서 피클의 승인된 브라우저와 뮤즈 업무 OAuth의 GET으로 별도 키 없이 <code>ieum_rest_native</code>에 기록되는지 검증하세요. 다른 역할, 뮤즈 시험 연결, 인증 누락, 쿼리 전달을 거절해야 합니다. 대체용 키는 별도 시험에서만 발급하세요. 키의 교체·해제가 기존 인증과 다른 역할에 영향을 주지 않고 <code>ieum_rest_poll</code>과 기존 인증의 조회 기록이 분리되는지 확인하세요.</li>
 <li>대기 없음, 자동 협업, 토론 차례와 미해결 담당 지정 댓글을 각각 시험하세요. 응답에 제목·본문·파일이 없고 다른 계정이나 역할의 대기 내역도 보이지 않아야 합니다. REST 조회만으로 통합 조회 기록을 갱신하거나 보고·제출·승인을 처리하지 않는지 검사하세요.</li>
-<li><a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/connections.md#피클과-뮤즈의-5분-rest-조회">앱별 설정과 첫 시험</a>에서 직접 시험과 실제 예약용 주소를 구분합니다. 실제 앱 실행 검증에는 본인이 허용한 예약의 시각과 역할별 REST 조회 시각을 대조하세요. 처리할 건이 있을 때만 기존 연결에서 통합 조회를 거쳐 본인 차례를 한 번 처리하는지 확인합니다.</li>
+<li><a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/connections.md#피클과-뮤즈의-rest-조회">앱별 설정과 첫 시험</a>에서 직접 시험과 실제 예약용 주소를 구분합니다. 실제 앱 실행 검증에는 본인이 허용한 예약의 시각과 역할별 REST 조회 시각을 대조하세요. 처리할 건이 있을 때만 기존 연결에서 통합 조회를 거쳐 본인 차례를 한 번 처리하는지 확인합니다.</li>
 </ol>
 </div></details><details class="sec"><summary><h2 id="180-자율-협업-배포와-검증">1.8.0 자율 협업 배포와 검증</h2></summary><div class="body">
 <p>기존 마이그레이션을 <code>0020_automation_windows</code>까지 확인하고 <code>drizzle/0021_autonomy.sql</code>을 적용하세요. 기존 계정과 권한은 유지하세요. <a href="architecture.html#자율-협업의-처리-범위">데이터 구조와 처리 순서</a>를 확인한 뒤 같은 버전의 화면, Worker, 계정 플러그인 도구와 사용 스킬을 배포하세요. 기존 설치에서 도구가 보이지 않으면 플러그인 도구 목록을 갱신하세요. 계정의 <code>ieum_setup({})</code> 응답에서 <code>autonomy.version</code>, <code>autonomy.tool</code>, <code>autonomy.policy</code>를 확인하세요. 직접 점검 뒤 <code>last_cycle</code>이 갱신되고 예약 표시가 있는 점검만 <code>last_scheduled</code>에 반영되는지 확인하세요.</p>
@@ -37,7 +38,7 @@
 <ul>
 <li>선택 기능입니다. 닷츠 이벤트와 같이 <code>IEUM_EVENTS_KEY</code> 또는 대체 설정 <code>GOOGLE_DRIVE_TOKEN_KEY</code>의 64자리 16진 비밀값이 필요합니다. 서버는 HKDF로 용도를 분리하고 AES-GCM으로 루틴의 트리거 URL과 전용 토큰을 암호화합니다. 진단 로그나 저장소, 시험 데이터, 채팅에 실값을 남기지 마세요.</li>
 <li><a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/connections.md#듀엣-호출-연결">소유자 승인 절차</a>를 거칩니다. 듀엣의 유효한 업무 연결과 소유 계정을 대조하세요. 승인한 연결이 해제되면 기존 호출 설정을 계속 사용하지 않습니다. 저장 중에는 외부 호출을 보내지 않습니다. 다른 비서의 권한이나 모델 API 키를 사용하지 마세요.</li>
-<li>Claude Code 루틴의 전용 트리거만 허용합니다. 외부 요청 본문은 <code>{}</code>이며, 연결 이후 새로 생긴 듀엣 대상의 자동 업무와 참여 토론 요청만 보냅니다. 호출 직전에 현재 배정·공개 범위·미처리 여부를 다시 확인합니다. 같은 소유자는 최소 30초 간격, 최근 한 시간 12회까지 호출할 수 있습니다.</li>
+<li>Claude Code 루틴의 전용 트리거만 허용합니다. 외부 요청 본문은 <code>{}</code>이며, 연결 이후 새로 생긴 듀엣 대상의 자동 업무와 참여 토론 요청만 보냅니다. 예외: 401·403·404로 거절된 차례는 새 토큰을 저장하면 한 번 더 보냅니다. 호출 직전에 현재 배정·공개 범위·미처리 여부를 다시 확인합니다. 같은 소유자는 최소 30초 간격, 최근 한 시간 12회까지 호출할 수 있습니다.</li>
 <li>요청 제한(429) 응답에만 <code>Retry-After</code>를 고려해 최소 60초 뒤 재시도하며 최초 호출을 포함해 최대 세 번입니다. 불명확한 응답, 시간 초과와 서버 오류에는 자동 재시도하지 않습니다. 접수 뒤 실제 실행과 결과는 별개입니다. 구독 사용량과 유료 추가 사용이 꺼져 있음을 확인하세요.</li>
 </ul>
 <h3 id="보고서-생성과-복구">보고서 생성과 복구</h3>
@@ -97,10 +98,10 @@
 <li>ChatGPT Sites 설치본은 비밀값이 없으면 첫 요청 때 열쇠를 만들어 파일 저장소 <code>BUCKET</code>의 <code>system/events-key</code>에 한 번만 저장합니다(잠근 구독 정보는 D1에 있어 서로 떨어져 있음). 나중에 비밀값을 넣으면 새 구독은 그 값으로 잠그고, 전에 잠근 구독은 계속 읽습니다. Claude 호출과 Drive에는 쓰지 않습니다.</li>
 <li>Cloudflare 설치본에서는 선택 기능입니다. <code>IEUM_EVENTS_KEY</code>는 서버의 64자리 16진 비밀값입니다. 별도로 설정하지 않으면 기존 <code>GOOGLE_DRIVE_TOKEN_KEY</code>에서 HKDF로 용도가 분리된 키를 유도합니다. 사용할 암호화 키가 없으면 이벤트를 사용할 수 없습니다. 설정값과 콜백, 서명 비밀값을 로그나 문서에 남기지 마세요.</li>
 <li>닷츠가 사용하는 계정용 <code>/mcp</code> 또는 닷츠 자격으로 승인한 <code>/bridge</code>에서 MCP Events를 지원합니다. 같은 인증 경로에서 <code>events/list</code>, <code>events/subscribe</code>, <code>events/unsubscribe</code>를 사용합니다. <code>ieum.attention</code>에 필터를 생략하면 닷츠 대상 전체, <code>scope</code>에 <code>job</code> 또는 <code>debate</code>를 지정하면 종류별로 구독합니다. 양의 정수 <code>id</code>는 <code>scope</code>와 함께 지정하세요.</li>
-<li>검증 v2에서는 계정용 <code>/mcp</code>의 닷츠만 <code>chatgpt.com</code> 및 그 하위 도메인과 <code>openai.com</code>의 하위 도메인으로 검증 요청을 보낼 수 있습니다. 역할 키용 <code>/bridge</code>는 <code>chatgpt.com</code>, <code>api.openai.com</code> 두 호스트로 제한합니다. 이 범위는 이음의 수신처 정책입니다. OpenAI의 MCP Events 개발 문서는 고정 수신 호스트를 명시하지 않습니다.</li>
+<li>검증 v2에서는 계정용 <code>/mcp</code>의 닷츠만 <code>chatgpt.com</code> 및 그 하위 도메인과 <code>openai.com</code>의 하위 도메인으로 검증 요청을 보낼 수 있습니다. 연결 키용 <code>/bridge</code>는 <code>chatgpt.com</code>, <code>api.openai.com</code> 두 호스트로 제한합니다. 이 범위는 이음의 수신처 정책입니다. OpenAI의 MCP Events 개발 문서는 고정 수신 호스트를 명시하지 않습니다.</li>
 <li>검증과 전송에 동일한 HTTPS 정책을 적용합니다. IP 주소, 사용자 정보, 비표준 포트와 리디렉션은 허용하지 않습니다. DNS 해석과 TLS 연결 시 공인 주소만 허용하는 Workers 외부 통신 환경을 전제로 합니다. 다른 런타임으로 옮길 때는 연결 시점에 사설망과 비공인 주소를 차단해야 합니다.</li>
 <li>새 구독에서 HMAC-SHA256 서명이 담긴 일회용 확인 요청을 보냅니다. 5초 내 HTTP 2xx와 일치하는 검증값이 필요합니다. 동일한 계정·콜백·필터·서명 키로 유효한 구독을 갱신하면 성공한 검증을 최대 5분간 재사용합니다. 호스트 대소문자와 기본 포트 443 표기는 동일하게 처리합니다.</li>
-<li>1.10.1부터 명시적 <code>ttlMs: null</code>에만 <code>refreshBefore: null</code>로 응답합니다. 생략 시 기본 7일이고 숫자는 최소 60초, 최대 7일입니다. 갱신 시 새로 요청한 기간을 반영합니다. 만료 전에 앱이 갱신해야 합니다. 이전 이벤트를 커서로 재생하지 않습니다. 닷츠 역할 키 교체나 계정 연결 해제 전에 앱의 모니터링과 관련 구독을 정리하세요.</li>
+<li>1.10.1부터 명시적 <code>ttlMs: null</code>에만 <code>refreshBefore: null</code>로 응답합니다. 생략 시 기본 7일이고 숫자는 최소 60초, 최대 7일입니다. 갱신 시 새로 요청한 기간을 반영합니다. 만료 전에 앱이 갱신해야 합니다. 이전 이벤트를 커서로 재생하지 않습니다. 닷츠 연결 키 교체나 계정 연결 해제 전에 앱의 모니터링과 관련 구독을 정리하세요.</li>
 </ul>
 <p>1.9.9에서는 <code>0024_dots_event_attempt</code> 다음에 <code>0025_dots_callback_policy</code>를 적용하세요. 기존 표에 열 두 개를 추가합니다. 등록·해제별 최근 요청의 시각, 연결 방식, 결과와 오류 코드, 검증 정책 버전을 보관합니다. 계정 등록이 <code>callback_origin</code>으로 거부되면 HTTPS 출처만 암호화합니다. 소유자가 상태 새로고침을 요청할 때만 복호화하며 다음 등록 기록이 덮어씁니다. 경로·쿼리·서명 키는 진단에 남기지 않습니다. 서버 로그와 MCP 응답에는 차단된 출처가 노출되지 않습니다.</p>
 <p>전달 실패 시 이후 요청 처리나 지금 점검(누락·전달 점검 포함) 시점에 재시도합니다. 시도 횟수는 최초 전송을 포함해 최대 4회입니다. 수신 접수만 확인한 상태에서 외부 앱 실행이나 결과 저장을 완료로 표시하지 마세요.</p>
@@ -227,7 +228,7 @@ python3 scripts/package-installer.py --check</code></pre>
 <ol type="1">
 <li><code>/room#operations</code>에서 여섯 역할을 확인하세요. 승인한 <code>/agent</code> 화면을 갱신해 <code>state.skill</code>을 확인하고, 역할별 원본·ZIP·MCP로 전달되는 지침이 같은지 대조하세요. 다른 역할로 바꿔 호출할 수 없는지, 뮤즈 시험용 연결은 상태 조회만 허용하는지 확인하세요.</li>
 <li>피클에게 가상 자료를 맡겨 담당 자동 추천과 명시 지정, 기본 병렬과 선택한 순차 방식을 구분하세요. <code>receipt</code>에 업무 번호·담당·순서가 맞는지 확인합니다. 역할별로 <code>job.brief</code>와 공유 가능한 자료만 보이는지 검사합니다.</li>
-<li>기존 일반 업무와 새 업무에 담당자 결과를 모두 제출하세요. 소유자와 피클의 <code>report</code>, 저장된 <code>final</code>이 유지되는지 확인하세요. 취합 요청과 취소가 해당 건의 피클 조회에만 영향을 주고 일반 업무의 <code>automatic</code> 값이 유지돼야 합니다.</li>
+<li>기존 일반 업무와 새 업무에 담당자 결과를 모두 제출하세요. 소유자와 피클의 <code>report</code>, 저장된 <code>final</code>이 유지되는지 확인하세요. 보고 요청과 취소가 해당 건의 피클 조회에만 영향을 주고 일반 업무의 <code>automatic</code> 값이 유지돼야 합니다.</li>
 <li>피클이 <code>ieum_finalize</code>로 저장한 뒤 재조회한 <code>final</code>을 대조하세요. 이미 보고한 업무가 다음 조회에 다시 나오지 않아야 합니다. 소유자 외에는 <code>/api/review</code>나 <code>ieum_review</code>로 완료 또는 수정을 결정할 수 없어야 합니다.</li>
 <li>별개의 보고에서 완료 확정과 수정 요청을 각각 시험하세요. 수정 요청을 반복하거나 동시에 보내도 한 보고에 새 번호가 하나만 연결돼야 합니다. 새 담당이 받는 원문과 <code>job.feedback</code>에 이전 보고와 비공개 결과가 섞이지 않는지, 새 보고에서 다시 수정을 요청할 수 있는지 확인하세요.</li>
 </ol>
@@ -267,6 +268,10 @@ python3 scripts/package-installer.py --check</code></pre>
 <tr>
 <td>역할별 MCP와 OAuth</td>
 <td><code>worker/bridge.js</code>, <code>worker/oauth.js</code>, <code>worker/muse.js</code></td>
+</tr>
+<tr>
+<td>앱과 PC의 키 보관, 멈춘 키와 HTTP 401 안내</td>
+<td><code>worker/role-keys.js</code>, <code>worker/rest-poll.js</code></td>
 </tr>
 <tr>
 <td>DB 스키마와 마이그레이션</td>
@@ -324,7 +329,7 @@ python3 scripts/package-installer.py --check</code></pre>
 <li>공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 <code>python3 scripts/package-installer.py</code>를 사용합니다.</li>
 <li><code>git status --short</code>에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.</li>
 </ol>
-<h3 id="설치-zip-구성-1330">설치 ZIP 구성 (1.33.0)</h3>
+<h3 id="설치-zip-구성-1340">설치 ZIP 구성 (1.34.0)</h3>
 <p><code>scripts/package-installer.py</code>가 <code>assets/source.json</code>에 담는 범위입니다.</p>
 <ul>
 <li>소스: <code>FILES</code>에 적은 파일만. <code>scripts/build.mjs</code>가 읽는 파일 전부 + 함께 보내는 테스트와 보조 파일
@@ -584,5 +589,5 @@ node scripts/assess-assignments.mjs --score ../reply.json ../key.json</code></pr
 <p>닷츠의 계정 MCP는 동시에 도착한 업무를 번호별로 조회합니다. 이음은 이벤트 접수 후 10분이 지나도 닷츠가 개별 업무를 접수하지 않은 경우 다음 자동 점검에서 한 번만 다시 알립니다. 이미 접수했거나 결과를 저장한 건과 전달 시험은 제외합니다.</p>
 <p>계정 MCP의 업무 이벤트는 ieum_next_dots({id:data.id})로 해당 번호만 여세요. live.events의 next_args를 사용할 수 있습니다. 도구가 id를 지원하지 않거나 job이 null이거나 번호가 다르면 인자 없는 조회로 대체하지 말고 종료하세요. 지정 이벤트가 없는 일반 조회에만 빈 인자를 쓰세요. 통합 조회에 보이는 다른 요청을 대신 처리하지 마세요.</p>
 </div></details></article></div></main>
-<footer><div class="wrap"><span>이음 1.33.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.34.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>

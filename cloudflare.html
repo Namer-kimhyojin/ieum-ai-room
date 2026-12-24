@@ -21,7 +21,7 @@
  <p>이 순서가 가장 쉽습니다.<br>설치는 컴퓨터에서 한 번만 하고, 그다음부터는 휴대폰으로도 씁니다.</p>
  <ol class="path">
   <li><h3>Cloudflare에 회원가입하기 <span class="tag">무료</span></h3><p>협업실이 들어갈 내 공간입니다.<br>이메일로 가입하고, 받은 메일의 링크를 누르세요.<br>카드는 필요 없습니다.<br>이미 계정이 있으면 건너뛰세요.</p><a class="btn on" href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">Cloudflare 가입 페이지 열기</a></li>
-  <li><h3>설치 파일 두 번 클릭하기</h3><p>필요한 프로그램은 알아서 받습니다.<br>파란 창 ‘Windows의 PC 보호’가 나오면 <b>추가 정보 → 실행</b>을 누르세요.</p><a class="btn on" href="downloads/ieum-install.cmd" download>설치 파일 받기 (Windows, 1.33.0)</a></li>
+  <li><h3>설치 파일 두 번 클릭하기</h3><p>필요한 프로그램은 알아서 받습니다.<br>파란 창 ‘Windows의 PC 보호’가 나오면 <b>추가 정보 → 실행</b>을 누르세요.</p><a class="btn on" href="downloads/ieum-install.cmd" download>설치 파일 받기 (Windows, 1.34.0)</a></li>
   <li><h3>로그인하고 Enter 누르기</h3><p>브라우저가 열리면 1번에서 만든 계정으로 로그인하고 파란색 <b>Allow</b>를 누르세요.<br>검은 창이 주소를 물으면 Enter만 누르면 됩니다.</p></li>
   <li><h3>내 지문 등록하기</h3><p>협업실이 저절로 열립니다.<br><b>패스키 등록</b>을 누르고 지문이나 PIN으로 확인하세요.<br>둘 다 없으면 <b>휴대폰 QR로 등록</b>을 누르세요.</p></li>
   <li><h3>컴퓨터에 있는 AI 연결하기</h3><p>검은 창에서 Enter를 한 번 더 누르세요.<br>Claude, ChatGPT, 구글 AI를 찾아 한꺼번에 연결합니다.<br>두 화면의 코드가 같으면 <b>연결 승인</b>을 누르세요.</p></li>
@@ -56,7 +56,7 @@
   <li><h3>한 줄 보내기</h3><p>AI 앱의 새 대화에 아래 문장을 그대로 보냅니다.<br>로그인, 만들 것 확인, 지문 등록만 직접 하면 됩니다.</p><pre class="say"><code>https://github.com/Namer-kimhyojin/ieum-ai-room 이음 설치해 줘.</code></pre><p>내 컴퓨터에 설치한 AI 앱에 보내세요.<br>웹 채팅은 설치하지 못합니다.</p></li>
  </ol>
  <div class="qa">
-  <details><summary>AI가 설명만 하고 설치하지 않아요</summary><div class="in"><p>이렇게 한 번 더 말하세요.</p><pre class="say"><code>저장소의 AGENTS.md를 읽고 그대로 설치해 줘.</code></pre><p>그래도 안 되면 설치 스킬을 넣으세요.<br>받은 파일의 압축을 풀고, 나온 <code>ieum-install</code> 폴더를 내 앱의 위치에 넣습니다.<br><code>skills</code> 폴더가 없으면 새로 만드세요.<br>그다음 새 대화에서 “이음을 Cloudflare에 설치해 줘”라고 말합니다.</p><p><a class="btn" href="downloads/ieum-install.zip" download>설치 스킬 받기 (ZIP, 1.33.0)</a></p><p><b>Claude 사용자</b></p><pre><code>맥: ~/.claude/skills/
+  <details><summary>AI가 설명만 하고 설치하지 않아요</summary><div class="in"><p>이렇게 한 번 더 말하세요.</p><pre class="say"><code>저장소의 AGENTS.md를 읽고 그대로 설치해 줘.</code></pre><p>그래도 안 되면 설치 스킬을 넣으세요.<br>받은 파일의 압축을 풀고, 나온 <code>ieum-install</code> 폴더를 내 앱의 위치에 넣습니다.<br><code>skills</code> 폴더가 없으면 새로 만드세요.<br>그다음 새 대화에서 “이음을 Cloudflare에 설치해 줘”라고 말합니다.</p><p><a class="btn" href="downloads/ieum-install.zip" download>설치 스킬 받기 (ZIP, 1.34.0)</a></p><p><b>Claude 사용자</b></p><pre><code>맥: ~/.claude/skills/
 Windows: C:\Users\내 이름\.claude\skills\</code></pre><p><b>Gemini 사용자</b></p><pre><code>맥: ~/.agents/skills/
 Windows: C:\Users\내 이름\.agents\skills\</code></pre></div></details>
  </div>
@@ -65,14 +65,15 @@ Windows: C:\Users\내 이름\.agents\skills\</code></pre></div></details>
 <section id="later">
  <h2>설치한 뒤에</h2>
  <div class="qa">
-  <details><summary>저절로 업데이트되게 하고 싶어요</summary><div class="in"><p>내 GitHub가 매일 새벽 새 버전을 확인해 내 Cloudflare에 바로 올립니다.<br>처음 한 번만 준비하세요.<br>ChatGPT Sites 설치본은 쓸 수 없습니다.</p><ol><li>GitHub에 <b>비공개 저장소</b>를 만듭니다.<br>예: my-ieum-update</li><li>아래 파일을 받아 저장소에 <code>.github/workflows/ieum-update.yml</code>로 올립니다.</li><li>Cloudflare에서 API 토큰을 만듭니다.<br>‘Cloudflare Workers 편집’ 템플릿에 D1 편집을 더합니다.</li><li>저장소 Settings → Secrets에 <code>CLOUDFLARE_API_TOKEN</code>, <code>CLOUDFLARE_ACCOUNT_ID</code>, <code>IEUM_ORIGIN</code>(협업실 주소)을 넣습니다.</li><li>Actions → 이음 자동 업데이트 → Run workflow → <code>check</code>로 시험합니다.</li></ol><p><a class="btn" href="downloads/ieum-update.yml" download>자동 업데이트 파일 받기</a></p><p>기존 자료의 구조를 바꾸는 버전만 기다립니다.<br>그때는 Run workflow에서 <code>update</code>를 고르세요.<br>공개 저장소는 쓰지 마세요.</p></div></details>
+  <details><summary>저절로 업데이트되게 하고 싶어요</summary><div class="in"><p><a href="downloads/ieum-install.cmd" download>설치 파일</a>을 두 번 클릭하고, “새 버전이 나오면 저절로 바꿀까요?”에 <b>y</b>를 누르세요.<br>이 PC가 켜진 날 하루 한 번 확인하고, 새 버전을 찾은 다음 날 바꿉니다.<br>문제가 생기면 앞 버전으로 스스로 되돌립니다.</p><p>끄거나 되돌리고 싶으면 설치 파일을 다시 열고 번호를 누르세요.<br>새 버전이 나와 있으면 바꿀지부터 묻습니다.<br>바꾸지 않겠다고 하면 끌지, 되돌릴지 이어서 묻습니다.</p><p>되돌려도 업무와 파일은 그대로이고, 비서 연결도 되도록 이어 씁니다.<br>한 비서를 PC와 앱에 함께 연결했다면 한쪽은 다시 연결해야 할 수 있습니다.</p><p>Windows에서, Cloudflare에 설치한 협업실만 됩니다.</p></div></details>
+  <details><summary>PC가 꺼져 있어도 저절로 업데이트되게 하고 싶어요</summary><div class="in"><p>내 GitHub가 매일 새벽 새 버전을 확인해 내 Cloudflare에 바로 올립니다.<br>처음 한 번만 준비하세요.<br>ChatGPT Sites 설치본은 쓸 수 없습니다.</p><ol><li>GitHub에 <b>비공개 저장소</b>를 만듭니다.<br>예: my-ieum-update</li><li>아래 파일을 받아 저장소에 <code>.github/workflows/ieum-update.yml</code>로 올립니다.</li><li>Cloudflare에서 API 토큰을 만듭니다.<br>‘Cloudflare Workers 편집’ 템플릿에 D1 편집을 더합니다.</li><li>저장소 Settings → Secrets에 <code>CLOUDFLARE_API_TOKEN</code>, <code>CLOUDFLARE_ACCOUNT_ID</code>, <code>IEUM_ORIGIN</code>(협업실 주소)을 넣습니다.</li><li>Actions → 이음 자동 업데이트 → Run workflow → <code>check</code>로 시험합니다.</li></ol><p><a class="btn" href="downloads/ieum-update.yml" download>자동 업데이트 파일 받기</a></p><p>기존 자료의 구조를 바꾸는 버전만 기다립니다.<br>그때는 Run workflow에서 <code>update</code>를 고르세요.<br>공개 저장소는 쓰지 마세요.</p></div></details>
   <details><summary>새 버전으로 바꾸고 싶어요</summary><div class="in"><p>새 버전이 나오면 협업실 맨 위에 알림이 뜹니다.<br><a href="downloads/ieum-install.cmd" download>설치 파일</a>을 새로 받아 두 번 클릭하고 <b>y</b>를 누르세요.<br>업무와 연결은 그대로 남습니다.</p><p>AI로 설치했다면 이렇게 말해도 됩니다.</p><pre class="say"><code>이음 업데이트해 줘.</code></pre><p>1.21.0까지의 설치 스킬은 한 번만 새것으로 바꾸세요.<br>그다음부터는 스킬이 새 버전을 스스로 찾습니다.</p></div></details>
   <details><summary>파일 보관함을 연결하고 싶어요</summary><div class="in"><p>구글 드라이브나 원드라이브를 쓴다면 <b>협업 운영 → 파일 보관함</b>에서 연결하세요.<br>연결하지 않아도 파일을 직접 올릴 수 있습니다.</p></div></details>
-  <details><summary>휴대폰을 바꿔서 로그인이 안 돼요</summary><div class="in"><p>로그인된 PC가 있으면 코드 없이 됩니다.<br>그 PC에서 <b>협업 운영 → 보안 → 새 기기 추가 → 휴대폰 추가 (QR)</b>를 누르고 QR을 휴대폰으로 찍으세요.</p><p>로그인된 기기가 없으면 설치 파일을 다시 두 번 클릭하고 <b>1</b>을 누르세요.<br>새 지문을 등록하는 화면이 열립니다.<br>새 버전으로 바꿀지 먼저 물으면 <b>y</b>를 누르고, 그다음 <b>1</b>을 누르세요.<br>AI로 설치했다면 “이음 설정 코드를 새로 만들어 줘”라고 말하세요.<br>업무는 그대로입니다.</p></div></details>
+  <details><summary>휴대폰을 바꿔서 로그인이 안 돼요</summary><div class="in"><p>로그인된 PC가 있으면 코드 없이 됩니다.<br>그 PC에서 <b>협업 운영 → 보안 → 내 로그인 → 휴대폰 추가 (QR)</b>를 누르고 QR을 휴대폰으로 찍으세요.</p><p>로그인된 기기가 없으면 설치 파일을 다시 두 번 클릭하고 <b>1</b>을 누르세요.<br>새 지문을 등록하는 화면이 열립니다.<br>새 버전으로 바꿀지 먼저 물으면 <b>y</b>를 누르고, 그다음 <b>1</b>을 누르세요.<br>AI로 설치했다면 “이음 설정 코드를 새로 만들어 줘”라고 말하세요.<br>업무는 그대로입니다.</p></div></details>
   <details><summary>명령어로 직접 설치하고 싶어요</summary><div class="in"><p>명령을 하나씩 적은 <a href="cloudflare-full.html#명령어로-직접-설치하기">설치 자세히</a>를 보세요</p></div></details>
  </div>
 </section>
 <div class="next"><b>설치가 끝났나요?</b><a class="btn on" href="connections.html">비서 연결하기</a></div>
 </div></main>
-<footer><div class="wrap"><span>이음 1.33.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.34.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>

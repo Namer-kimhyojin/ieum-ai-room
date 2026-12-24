@@ -41,7 +41,11 @@
 </tr>
 <tr>
 <td>연결이 만료됨</td>
-<td>앱 연결은 90일마다 다시 승인합니다.<br>비서 설정에서 새로 연결하세요.</td>
+<td>앱 연결은 30일 동안 쓰지 않으면 끊기고, 계속 써도 90일마다 다시 승인합니다.<br>비서 설정에서 새로 연결하세요.</td>
+</tr>
+<tr>
+<td>“키가 멈췄다”거나 401이라고 답함</td>
+<td>키가 바뀌었거나 60일 동안 쓰지 않아 멈춘 것입니다.<br>답에 적힌 까닭과 다음에 할 일을 보고 새 키를 앱의 보안 입력란에 넣으세요.<br><a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/troubleshooting.md#인증에-실패할-때-401과-403">까닭별로 할 일</a></td>
 </tr>
 <tr>
 <td>피클의 번호가 안 맞음</td>
@@ -107,14 +111,14 @@
 <tbody>
 <tr>
 <td>모두 제출했는데 보고가 없음</td>
-<td>피클을 부르세요.<br>최종 정리를 맡긴 업무는 문서를 최대 2시간 기다립니다.</td>
+<td>피클을 부르세요.<br>결과 문서를 맡긴 업무는 문서를 최대 2시간 기다립니다.</td>
 </tr>
 <tr>
 <td>며칠째 결과가 없음</td>
-<td>업무함 맨 위 <strong>챙길 업무</strong>에서 <strong>다시 맡기기</strong>나 <strong>닫기</strong>를 누르세요.</td>
+<td>업무함 맨 위 <strong>지금 할 일</strong>에서 <strong>다시 맡기기</strong>나 <strong>닫기</strong>를 누르세요.</td>
 </tr>
 <tr>
-<td>‘지연’이라고 나옴</td>
+<td>‘늦어짐’이라고 나옴</td>
 <td>기본 2시간 넘게 답이 없다는 뜻입니다.<br>그 비서를 직접 부르세요.<br>늦어도 제출할 수 있습니다.</td>
 </tr>
 <tr>
@@ -142,7 +146,7 @@
 <tbody>
 <tr>
 <td>한 비서가 답하지 않음</td>
-<td><strong>요청 문구 복사</strong>로 그 앱을 부르거나 <strong>이번 차례 패스</strong>를 누르세요.</td>
+<td><strong>듀엣에게 보낼 문구 복사</strong>(차례인 비서 이름으로 나옴)로 그 앱을 부르거나 <strong>참여자와 역할</strong>에서 <strong>이번 차례 넘기기</strong>를 누르세요.</td>
 </tr>
 <tr>
 <td>모두 말했는데 결론이 없음</td>
@@ -201,7 +205,7 @@
 </tr>
 <tr>
 <td>지문으로 로그인이 안 됨</td>
-<td>등록한 기기인지 확인하세요.<br>새 기기라면 로그인된 다른 기기에서 <strong>협업 운영 → 보안 → 새 기기 추가</strong>를 누르세요.<br>로그인된 기기가 없으면 <a href="cloudflare-full.html#설치-파일로-설치하기">설치 파일</a>을 다시 열고 <strong>1</strong>을 누르세요.<br>새 버전으로 바꿀지 먼저 물으면 <strong>y</strong>를 누르고, 그다음 <strong>1</strong>을 누르세요.<br>AI로 설치했다면 “이음 설정 코드를 새로 만들어 줘”라고 말해도 됩니다.</td>
+<td>등록한 기기인지 확인하세요.<br>새 기기라면 로그인된 다른 기기에서 **협업 운영 → 보안 → 내 로그인 → 휴대폰 추가 (QR)**를 누르세요.<br>로그인된 기기가 없으면 <a href="cloudflare-full.html#설치-파일로-설치하기">설치 파일</a>을 다시 열고 <strong>1</strong>을 누르세요.<br>새 버전으로 바꿀지 먼저 물으면 <strong>y</strong>를 누르고, 그다음 <strong>1</strong>을 누르세요.<br>AI로 설치했다면 “이음 설정 코드를 새로 만들어 줘”라고 말해도 됩니다.</td>
 </tr>
 <tr>
 <td>문서를 쓰다가 로그인이 풀림</td>
@@ -224,10 +228,10 @@
 <pre class="powershell"><code>npx wrangler d1 migrations apply ieum --remote</code></pre>
 <h2 id="의심스러운-연결이-보일-때">의심스러운 연결이 보일 때</h2>
 <ol type="1">
-<li><strong>협업 운영 → 보안</strong>에서 모르는 기기나 연결을 끊습니다.</li>
-<li>확실하지 않으면 <strong>모두 끊기</strong>를 누릅니다.<br>업무와 파일은 남습니다.</li>
+<li><strong>협업 운영 → 보안</strong>을 엽니다.<br>모르는 비서 연결은 <strong>연결된 비서</strong>에서 <strong>끊기</strong>를 두 번, 모르는 기기는 <strong>내 로그인</strong>에서 <strong>끊기</strong>를 한 번 누릅니다.</li>
+<li>확실하지 않으면 맨 아래 <strong>모든 비서 연결 끊기</strong>를 누릅니다.<br>업무와 파일은 남습니다.</li>
 <li>필요한 비서만 다시 연결합니다.</li>
 </ol>
 </article></div></main>
-<footer><div class="wrap"><span>이음 1.33.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.34.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>
