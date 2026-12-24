@@ -1,11 +1,11 @@
-# 내 Cloudflare에 설치하기 · 1.34.0
+# 내 Cloudflare에 설치하기 · 1.34.1
 
 사용자가 이음 협업실을 Cloudflare에 설치하거나 이어서 설치해 달라고 하면 아래 순서대로 진행한다. 설명만 요청하면 실행하지 말고 순서만 안내한다.
 
 ## 원칙
 
 - 스킬 ZIP의 `assets/source.json`은 ChatGPT Sites 전용이다. `wrangler.toml`이 없으므로 여기서는 쓰지 않는다.
-- 소스는 GitHub 저장소의 **고정 태그 `v1.34.0`**만 받는다. 다른 브랜치·최신 커밋·포크를 쓰지 않는다.
+- 소스는 GitHub 저장소의 **고정 태그 `v1.34.1`**만 받는다. 다른 브랜치·최신 커밋·포크를 쓰지 않는다.
 - 비밀값(API 토큰, 설정 코드, AUD, 암호화 키, 비밀번호)을 **대화로 받거나 출력하지 않는다**. 사용자가 직접 `wrangler secret put` 등을 실행하게 한다.
 - Cloudflare 계정에 자원을 만들기 전에 만들 목록(D1 `ieum`, D1 `ieum-files`, Worker `ieum`)을 보여 주고 한 번 확인받는다.
 - 이미 있는 자원은 다시 만들지 않고 재사용한다. 삭제·덮어쓰기는 하지 않는다.
@@ -35,11 +35,11 @@
 1. 새로 설치하면 다른 프로젝트 안이 아닌 곳(예: 사용자 폴더)에서 고정 태그를 새 폴더 `ieum`으로 받는다.
 
    ```sh
-   git clone --branch v1.34.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum
+   git clone --branch v1.34.1 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum
    cd ieum
    ```
 
-   - 이미 받은 폴더가 있으면(`wrangler.toml`과 `worker/access-auth.js`가 함께 있는 폴더) 그 폴더에서 `git describe --tags`가 `v1.34.0`인지 확인한다. 다르거나 태그가 없다고 나오면(예: 안내를 읽으려고 `main`을 받은 폴더) 그 폴더는 그대로 두고 새 폴더에 다시 받는다.
+   - 이미 받은 폴더가 있으면(`wrangler.toml`과 `worker/access-auth.js`가 함께 있는 폴더) 그 폴더에서 `git describe --tags`가 `v1.34.1`인지 확인한다. 다르거나 태그가 없다고 나오면(예: 안내를 읽으려고 `main`을 받은 폴더) 그 폴더는 그대로 두고 새 폴더에 다시 받는다.
 2. 0단계의 프로그램이 모두 확인됐는지 본다.
 
 ### 한 번에 설치하기 (먼저 이 방법으로)
@@ -134,7 +134,7 @@ irm <주소>/connect.ps1 | iex
 ## 7. 결과 보고
 
 - 협업실 주소와 `/room`, `/guide`, `/room#operations`, `/room#security` 링크
-- 만든 자원: D1 `ieum`·`ieum-files` 이름과 ID, Worker 이름, 설치한 태그 `v1.34.0`
+- 만든 자원: D1 `ieum`·`ieum-files` 이름과 ID, Worker 이름, 설치한 태그 `v1.34.1`
 - 끝나지 않은 단계(패스키 등록, 브라우저 확인)와 이유
 - 연결 결과: 지금 쓰는 앱의 추가·승인 여부, 남은 비서
 - 비서 연결: 기본은 PC 없이 앱 연결로 동작
@@ -150,7 +150,7 @@ irm <주소>/connect.ps1 | iex
 
 ## 기존 설치 업데이트
 
-[업데이트하기](update.md)를 따른다. `scripts/update-cloudflare.mjs`가 확인, 되돌릴 지점 기록, 데이터 구조 적용, 배포, 버전 확인을 차례로 한다. 1.11.x부터 모든 버전에서 1.34.0으로 바로 올릴 수 있다.
+[업데이트하기](update.md)를 따른다. `scripts/update-cloudflare.mjs`가 확인, 되돌릴 지점 기록, 데이터 구조 적용, 배포, 버전 확인을 차례로 한다. 1.11.x부터 모든 버전에서 1.34.1로 바로 올릴 수 있다.
 
 - 저절로 바뀌길 원하면 같은 안내의 ‘저절로 바뀌길 원하면’을 따른다. Windows는 이 PC가 켜진 날 하루 한 번 확인한다.
 - 파일을 R2에 두어 데이터베이스 `ieum-files`가 없는 설치는 새로 만들지 않는다. R2 설정(`BUCKET`)을 합친 파일로 올린다.

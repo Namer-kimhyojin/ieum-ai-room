@@ -8,7 +8,7 @@
 
 ```sh
 work=$(mktemp -d)
-git clone --quiet --branch v1.34.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
+git clone --quiet --branch v1.34.1 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
 python3 -m zipfile -e "$work/ieum/downloads/ieum-install.zip" "$work/package"
 cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
 ```

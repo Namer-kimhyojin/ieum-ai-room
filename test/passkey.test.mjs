@@ -237,6 +237,11 @@ test('패스키 · 로그인 뒤 이동 주소는 이 사이트 안의 경로만
   const o = await call('/auth/register/options', { code: 'ABCD-EFGH-JKLM-NPQR-STUV' });
   const r = await call('/auth/register/verify', { id: o.data.id, code: 'ABCD-EFGH-JKLM-NPQR-STUV', next: '//evil.example/x', credential: device.create(o.data) });
   assert.equal(r.data.next, '/room');
+  // 브라우저는 주소 속 탭·줄바꿈을 지우고 읽는다. '/<탭>/evil.example'은 다른 사이트가 된다.
+  for (const [next, to] of [['/\t/evil.example', '/room'], ['/\n/evil.example', '/room'], ['/connect/authorize?code=1', '/connect/authorize?code=1']]) {
+    const q = await call('/auth/login/options', {});
+    assert.equal((await call('/auth/login/verify', { id: q.data.id, next, credential: await device.get(q.data) })).data.next, to);
+  }
   assert.equal((await call('/oauth/authorize?client_id=x')).location, '/login?next=%2Foauth%2Fauthorize%3Fclient_id%3Dx');
 });
 

@@ -117,7 +117,7 @@ const capabilities = JSON.parse(read('shared/capabilities.json'));
 }
 const classifier = 'const CAPABILITIES = ' + JSON.stringify(capabilities) + ';\n' + read('shared/capabilities.js') + '\n;\n' + ['mece','classify','plan','compose','documents','notice','hangul','presentation','poster','debate'].map(name=>read('shared/'+name+'.js')).join('\n;\n') + '\n';
 const js =
-  'const PERSONAL_INSTALL = '+JSON.stringify(personal)+';\n'+classifier +
+  'const PERSONAL_INSTALL = '+JSON.stringify(personal)+';\nconst ACCESS_LOGIN = false;\n'+classifier +
   'const GUIDE = ' +
   // ChatGPT 전용 안내는 Sites 설치본에만 넣는다.
   JSON.stringify(personal ? guide : { ...guide, chatgptSite: undefined }) +
@@ -252,6 +252,9 @@ if (origin) {
     'wrangler.toml [vars] IEUM_AUTH must be "passkey" or "access" for a Cloudflare build (found: ' + JSON.stringify(auth ?? null) + ').');
   assert.equal(result.split('const cloudflareBuild = false; // cloudflare-build').length, 2);
   result = result.replace('const cloudflareBuild = false; // cloudflare-build', 'const cloudflareBuild = true; // cloudflare-build');
+  // 화면도 로그인 방식을 안다. 예: Access 협업실에는 ‘휴대폰 추가’가 없다.
+  assert.equal(result.split('const ACCESS_LOGIN = false').length, 2);
+  if (auth === 'access') result = result.replace('const ACCESS_LOGIN = false', 'const ACCESS_LOGIN = true');
   // App access tokens live one hour; apps keep working by refreshing (refresh tokens: at most
   // 90 days, 30 days without use). IEUM_ACCESS_SECONDS overrides the access token lifetime.
   const seconds = Number(process.env.IEUM_ACCESS_SECONDS || 3600);

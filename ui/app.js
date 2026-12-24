@@ -1,8 +1,9 @@
 'use strict';
 const DEMO = location.pathname === '/demo';
 const personalSite = typeof PERSONAL_INSTALL !== 'undefined' && PERSONAL_INSTALL;
+const accessLogin = typeof ACCESS_LOGIN !== 'undefined' && ACCESS_LOGIN;
 const agentView = location.pathname === '/agent';
-const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|storage|security|update|ways|pickle|duet|muse|dots|gemini|grok|pc-[A-Z0-9]{8}))?|connect-(?:pickle|duet|muse|dots|gemini|grok|all)(?:-(?:app|pc))?|automation|live|agents|security)$/;
+const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|storage|security(?:-login)?|update|ways|pickle|duet|muse|dots|gemini|grok|pc-[A-Z0-9]{8}))?|connect-(?:pickle|duet|muse|dots|gemini|grok|all)(?:-(?:app|pc))?|automation|live|agents|security)$/;
 const contentHash = /^#content(?:-(?:accounts|rule))?$/;
 const roomLogin =
   '/signin-with-chatgpt?return_to=' +
@@ -1928,12 +1929,13 @@ function approvalText(n) {
 let toWays = false;
 const legacyOperationHash = { '#operations-ways': ['#operations', 'ops-more'],
   '#operations-errors': ['#operations', 'ops-issues'], '#operations-report': ['#operations-activity', 'au-metrics'],
-  '#security': ['#operations-security'] };
+  '#security': ['#operations-security'], '#operations-security-login': ['#operations-security'] };
 function migrateOperationHash() {
   const legacy = legacyOperationHash[location.hash];
   if (!legacy) return;
   const [next, panel] = legacy;
   toWays = location.hash === '#operations-ways';
+  if (location.hash === '#operations-security-login') secTab = 'login';
   if (panel) {
     expandedPanels.add(panel);
     collapsedPanels.delete(panel);
@@ -3696,6 +3698,14 @@ function homeInstall() {
    </div>
    <p class="hi-next">만든 다음에는 비서를 연결합니다. <a class="inline-link" href="/guide/detail#connect">비서 연결하는 방법</a> <a class="inline-link" href="/guide/detail#install">두 가지 자세히 비교하기</a></p>${skill}`;
 }
+// 컴퓨터로 첫 화면을 볼 때, 휴대폰 카메라로 찍어 협업실을 여는 QR. 누구나 보는 화면이라 주소만 담고 로그인은 휴대폰에서 한다.
+function homeQr() {
+  const picture = qrSvg(location.origin + '/room');
+  const first = personalSite ? '처음이면 휴대폰에서 ChatGPT 계정으로 로그인하세요.'
+    : accessLogin ? '처음이면 휴대폰에서 한 번 로그인하세요.'
+    : '처음 쓰는 휴대폰은 <a class="inline-link" href="/room#operations-security-login">보안 → 내 로그인</a>에서 먼저 추가하세요.';
+  return picture && `<figure class="home-qr">${picture}<figcaption><b>휴대폰으로 열기</b><span>카메라로 찍으면 내 협업실이 열립니다.</span><small>${first}</small></figcaption></figure>`;
+}
 function homePage() {
   const homeStart = {
     pickle: '매일 정해 둔 시간에 할 일을 확인합니다',
@@ -3707,10 +3717,12 @@ function homePage() {
   };
   const ask = (q, a) => `<details class="fold"><summary>${q}</summary><p>${a}</p></details>`;
   const more = (to, name) => `<a class="inline-link" href="${to}">${name}</a>`;
+  const qr = homeQr();
   return `<main class="wrap public home">
- <section class="home-top"><h1><span>여러 AI에게 나눠 맡기고</span> <span>결과는 하나로 받으세요</span></h1>
+ <section class="home-top${qr ? ' has-qr' : ''}"><h1><span>여러 AI에게 나눠 맡기고</span> <span>결과는 하나로 받으세요</span></h1>
   <p>할 일을 한 줄 적으면 피클이 알맞은 AI 비서에게 나눠 줍니다. 다 되면 하나로 모아 알려 줍니다.</p>
   <div class="home-acts"><a class="cta" href="/room">내 협업실 열기</a><a class="secondary" href="/demo">예시로 체험하기</a></div>
+  ${qr}
   ${homeStory()}</section>
  <section id="uses"><h2>이런 일을 맡길 수 있습니다</h2><ul class="home-uses">${homeUses()}</ul></section>
  <section id="team"><h2>비서마다 잘하는 일이 다릅니다</h2><p>모두 연결하지 않아도 됩니다. 피클과 한 명이면 시작할 수 있습니다.</p>

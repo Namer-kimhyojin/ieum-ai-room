@@ -25,6 +25,7 @@ const loginPage = `<!doctype html>
     <details>
       <summary>로그인이 안 되나요?</summary>
       <ul>
+        <li id="phone-first" hidden><b>이 휴대폰이 처음이면</b> 로그인된 컴퓨터에서 협업 운영 → 보안 → 내 로그인 → ‘휴대폰 추가 (QR)’를 누르세요. 설정 코드는 없어도 됩니다.</li>
         <li>지문이나 얼굴을 등록한 컴퓨터, 휴대폰에서 여세요.</li>
         <li id="qr-help">휴대폰 QR은 화면에 뜬 QR을 휴대폰 카메라로 찍으면 됩니다.</li>
         <li>처음 쓰는 기기라면 아래에서 먼저 추가하세요.</li>
@@ -113,7 +114,9 @@ ul{display:grid;gap:8px;padding-left:20px}
 const loginScript = `
 (() => {
   const $ = (id) => document.getElementById(id);
-  const next = new URLSearchParams(location.search).get('next') || '/room';
+  // 이 협업실 안의 주소만 따라간다. 다른 사이트 주소가 붙어 오면 업무함으로 보낸다.
+  const inside = (to) => { try { return to.startsWith('/') && new URL(to, location.origin).origin === location.origin ? to : '/room'; } catch { return '/room'; } };
+  const next = inside(new URLSearchParams(location.search).get('next') || '/room');
   const bytes = (s) => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
   const text = (b) => { let s = ''; for (const v of new Uint8Array(b)) s += String.fromCharCode(v); return btoa(s).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, ''); };
   const say = (msg, ok) => { $('message').textContent = msg || ''; $('message').className = ok ? 'message ok' : 'message'; };
@@ -128,9 +131,11 @@ const loginScript = `
   const byPhone = (k) => Object.assign(k, { hints: ['hybrid'], allowCredentials: k.allowCredentials.map((c) => ({ ...c, transports: ['hybrid'] })) });
   const onPhone = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   $('phone-signin').hidden = $('phone-setup').hidden = $('qr-help').hidden = $('qr-setup-help').hidden = onPhone;
+  $('phone-first').hidden = !onPhone;
   const problem = (e, phone, what) =>
     e.name === 'NotAllowedError' ? (phone ? 'QR 확인이 끝나지 않았습니다. PC와 휴대폰의 블루투스와 인터넷이 켜져 있는지 보고 다시 누르세요.' +
-      (what === '로그인' ? ' 휴대폰에 패스키가 없다고 나오면, 로그인된 컴퓨터에서 협업 운영 → 보안 → 내 로그인 → ‘휴대폰 추가 (QR)’를 먼저 누르세요.' : '') : what + '을 취소했거나 시간이 지났습니다. 다시 시도하세요.')
+      (what === '로그인' ? ' 휴대폰에 패스키가 없다고 나오면, 로그인된 컴퓨터에서 협업 운영 → 보안 → 내 로그인 → ‘휴대폰 추가 (QR)’를 먼저 누르세요.' : '') : what + '을 취소했거나 시간이 지났습니다. 다시 시도하세요.' +
+      (what === '로그인' && onPhone ? ' 이 휴대폰이 처음이면, 로그인된 컴퓨터에서 협업 운영 → 보안 → 내 로그인 → ‘휴대폰 추가 (QR)’를 먼저 누르세요.' : ''))
       : e.name === 'InvalidStateError' ? '이 기기는 이미 등록했습니다. 로그인하세요.' : e.message;
   // 설치 파일이 여는 주소에는 설정 코드가 # 뒤에 있다(서버로 보내지 않는 자리). 칸에 넣고 주소에서는 지운다.
   const given = (/^#code=([A-Z0-9]{4}(?:-[A-Z0-9]{4}){4})$/.exec(location.hash) || [])[1];

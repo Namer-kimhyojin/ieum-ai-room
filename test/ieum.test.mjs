@@ -989,7 +989,7 @@ async function viewModel(route, who, fixture = setup()) {
       },
       getElementById: () => null,
     },
-    location: new URL(route, site),
+    location: new URL(route, site), TextEncoder,
     URLSearchParams,
     setTimeout() {},
     clearTimeout() {},

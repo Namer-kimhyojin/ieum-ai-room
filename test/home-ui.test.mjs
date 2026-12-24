@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
+import { readFileSync } from 'node:fs';
 
 const { default: worker } = await import('../dist/server/index.js');
 const site = 'https://ieum.example.invalid';
@@ -12,9 +13,10 @@ const size = (s) => s.replace(/\s/g, '').length;
 const links = (html) => [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
 const jargon = /REST|MCP|OAuth|API|폴링|트리거|웹훅|토큰|커넥터|엔드포인트|D1|Worker|전용 브라우저/;
 
-async function screen(route, { personal = false, fetch = async () => Response.json({ error: '로그인하세요.' }, { status: 401 }) } = {}) {
+async function screen(route, { personal = false, access = false, base = site, fetch = async () => Response.json({ error: '로그인하세요.' }, { status: 401 }) } = {}) {
   const js = (await (await worker.fetch(new Request(site + '/app.js'), {})).text())
-    .replace(/const PERSONAL_INSTALL = (?:true|false)/, 'const PERSONAL_INSTALL = ' + personal);
+    .replace(/const PERSONAL_INSTALL = (?:true|false)/, 'const PERSONAL_INSTALL = ' + personal)
+    .replace('const ACCESS_LOGIN = false', 'const ACCESS_LOGIN = ' + access);
   const nodes = new Map(), requests = [];
   const node = (s) => {
     if (!nodes.has(s)) nodes.set(s, { innerHTML: '', open: false, showModal() { this.open = true; }, close() { this.open = false; }, setAttribute() {}, removeAttribute() {}, addEventListener() {}, focus() {}, querySelector: node });
@@ -22,7 +24,7 @@ async function screen(route, { personal = false, fetch = async () => Response.js
   };
   const ctx = {
     document: { querySelector: node, querySelectorAll: () => [], addEventListener() {}, getElementById: () => null, body: { append() {} } },
-    location: new URL(route, site), URLSearchParams, setTimeout() {}, clearTimeout() {}, setInterval() {}, crypto,
+    location: new URL(route, base), URLSearchParams, TextEncoder, setTimeout() {}, clearTimeout() {}, setInterval() {}, crypto,
     window: { addEventListener() {}, scrollTo() {} }, history: { replaceState() {} }, navigator: {},
     fetch: async (path, opts) => { requests.push(path); return fetch(path, opts); },
   };
@@ -48,9 +50,60 @@ test('첫 화면 · 무엇을 하는 곳인지와 두 단추가 맨 앞에 있�
   assert.deepEqual(requests, []);
 });
 
+// 컴퓨터에서 첫 화면을 열고 휴대폰 카메라로 찍으면 그 협업실이 열린다. 누구나 보는 화면이라 QR에는 주소만 담는다.
+const qrSvg = runInNewContext(readFileSync(new URL('../ui/qr.js', import.meta.url), 'utf8') + ';qrSvg', { TextEncoder });
+const qrBox = (html) => /<figure class="home-qr">[\s\S]*?<\/figure>/.exec(html)?.[0] || '';
+
+test('첫 화면 · 휴대폰으로 여는 QR: 지금 보고 있는 협업실 주소만 담고, 두 단추 바로 뒤에 둔다', async () => {
+  for (const base of [site, 'https://room.example.test']) {
+    const main = (await screen('/', { base })).html(), box = qrBox(main);
+    assert.ok(box.includes(qrSvg(base + '/room')), base);
+    assert.ok(main.indexOf('class="home-acts"') < main.indexOf('class="home-qr"') && main.indexOf('class="home-qr"') < main.indexOf('class="home-story"'));
+  }
+  const box = qrBox((await screen('/?next=x#uses')).html());
+  assert.ok(box.includes(qrSvg(site + '/room')), '주소 뒤에 붙은 글은 담지 않는다');
+  assert.match(text(box), /휴대폰으로 열기[\s\S]*카메라로 찍으면[\s\S]*처음 쓰는 휴대폰/);
+  assert.deepEqual(links(box), ['/room#operations-security-login']);
+  assert.doesNotMatch(text(box), jargon);
+});
+
+test('첫 화면 · QR: ChatGPT Sites 설치본은 ChatGPT 로그인으로 안내하고, 주소가 너무 길면 자리를 비운다', async () => {
+  const personal = qrBox((await screen('/', { personal: true })).html());
+  assert.ok(personal.includes(qrSvg(site + '/room')));
+  assert.match(text(personal), /ChatGPT 계정으로 로그인/);
+  assert.deepEqual(links(personal), []);
+  // Cloudflare Access로 로그인하는 협업실에는 휴대폰을 미리 추가하는 단추가 없다
+  const access = qrBox((await screen('/', { access: true })).html());
+  assert.match(text(access), /처음이면 휴대폰에서 한 번 로그인/);
+  assert.deepEqual(links(access), []);
+  const long = (await screen('/', { base: 'https://' + 'a'.repeat(60) + '.' + 'b'.repeat(60) + '.example.test' })).html();
+  assert.equal(qrBox(long), '');
+  assert.match(text(long), /내 협업실 열기/);
+});
+
+test('첫 화면 · QR은 휴대폰으로 볼 때만 숨기고, 창을 반으로 줄인 컴퓨터에는 남긴다', async () => {
+  const css = await (await worker.fetch(new Request(site + '/style.css'), {})).text();
+  const part = (head) => { const at = css.indexOf(head); assert.ok(at > 0, head); return css.slice(at, css.indexOf('\n}', at)); };
+  const hide = /\.home-top > \.home-qr \{ display: none; \}/;
+  assert.match(part('@media (pointer: coarse) {\n  .home-top'), hide);
+  assert.match(part('@container public (max-width: 480px)'), hide);
+  assert.doesNotMatch(part('@container public (max-width: 700px)'), hide);
+  // 오래된 브라우저에서도 두 칸이 맞게 나뉘도록 :has에 기대지 않는다
+  assert.doesNotMatch(css, /\.home-top:has/);
+  assert.match((await screen('/')).html(), /<section class="home-top has-qr">/);
+  assert.match((await screen('/', { base: 'https://' + 'a'.repeat(60) + '.' + 'b'.repeat(60) + '.example.test' })).html(), /<section class="home-top">/);
+});
+
+test('사용 안내 · 휴대폰으로 여는 방법에 첫 화면의 QR을 알려 준다', async () => {
+  const page = (await screen('/guide')).html();
+  assert.match(text(page), /휴대폰으로도 되나요\?[\s\S]{0,120}QR[\s\S]{0,40}카메라[\s\S]{0,80}처음 쓰는 휴대폰/);
+  assert.match(text((await screen('/guide', { personal: true })).html()), /휴대폰으로도 되나요\?[\s\S]{0,160}처음이면 휴대폰에서 ChatGPT 계정으로 로그인/);
+  assert.match(text((await screen('/guide', { access: true })).html()), /휴대폰으로도 되나요\?[\s\S]{0,160}처음이면 휴대폰에서 한 번 로그인/);
+});
+
 test('첫 화면 · 이음 줄: 나 → 피클 → 듀엣·뮤즈·닷츠 → 피클, 끝에는 결과물과 최종 보고', async () => {
   const main = (await screen('/')).html();
-  const story = main.slice(main.indexOf('class="home-story"'), main.indexOf('</figure>'));
+  const from = main.indexOf('class="home-story"'), story = main.slice(from, main.indexOf('</figure>', from));
   const faces = [...story.matchAll(/class="avatar (\w+)"/g)].map((m) => m[1]);
   assert.deepEqual(faces.slice(0, 6), ['owner', 'pickle', 'duet', 'muse', 'dots', 'pickle']);
   assert.match(text(story), /토요일 강연 안내문 만들어 줘[\s\S]*피클 최종 보고 예시[\s\S]*오후 3시[\s\S]*오후 2시[\s\S]*정해 주세요/);
@@ -71,7 +124,7 @@ test('첫 화면 · 할 수 있는 일 네 가지와 여섯 비서, 자세한 �
   assert.doesNotMatch(visible(team), jargon);
   const to = links(main);
   for (const key of ['connect', 'workflow', 'debate', 'production', 'content', 'schedule', 'help', 'download', 'install']) assert.ok(to.includes('/guide/detail#' + key), key);
-  assert.ok(to.length < 34, '링크 수 ' + to.length);
+  assert.ok(to.length <= 34, '링크 수 ' + to.length); // QR 곁의 ‘휴대폰 먼저 추가’까지
 });
 
 test('첫 화면 · 내 협업실 만들기: Cloudflare와 ChatGPT Sites, 받을 파일과 그대로 보낼 문구', async () => {

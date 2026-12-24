@@ -32,6 +32,17 @@
 .home-top > p { max-width: 62ch; margin-top: 16px; font-size: 1.125rem; }
 .home-acts, .hi-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .home-acts { margin-top: 24px; }
+/* 휴대폰으로 여는 QR: 제목 오른쪽 빈자리. 휴대폰으로 볼 때는 찍을 수 없으니 숨긴다 */
+.home-top { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 40px; align-content: start; }
+.home > .home-top.has-qr { grid-template-columns: minmax(0, 1fr) 236px; grid-template-rows: auto auto 1fr; }
+.home-top > * { grid-column: 1; }
+.home-top > .home-acts { align-self: start; }
+.home-top > .home-story { grid-column: 1 / -1; }
+.home-top > .home-qr { grid-column: 2; grid-row: 1 / span 3; }
+.home-qr svg { display: block; width: 148px; height: 148px; margin: -12px 0 -4px -16px; }
+.home-qr b { display: block; font-size: 1rem; font-weight: 650; line-height: 1.4; }
+.home-qr a { white-space: nowrap; }
+.home-qr :is(span, small) { display: block; margin-top: 2px; color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
 .hi-acts { margin-top: 20px; }
 
 /* 이음 줄: 한 줄이 셋으로 갈라졌다가 다시 하나로 모여 결과물에 닿는다 */
@@ -157,7 +168,7 @@
 }
 /* 좁아지면 그림이 위에서 아래로 흐른다 */
 @container public (max-width: 860px) {
-  .home-story { max-width: 620px; margin: 48px auto 0 !important; }
+  .home-story { width: 100%; max-width: 620px; margin: 48px auto 0 !important; }
   .home-story ol { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .home-story .avatar { width: 48px; height: 48px; }
   .home-story .avatar svg { width: 26px; height: 26px; }
@@ -185,6 +196,10 @@
 @container public (max-width: 700px) {
   .home > section { margin-top: 64px; }
   .home > .home-top { padding-top: 32px; }
+  /* 창을 반으로 줄인 컴퓨터: QR을 단추 아래로 내리고 글을 옆에 둔다 */
+  .home > .home-top.has-qr { grid-template-columns: minmax(0, 1fr); }
+  .home-top > .home-qr { grid-area: auto / 1; display: flex; align-items: center; gap: 4px; margin-top: 28px; }
+  .home-qr svg { flex: none; margin-block: -16px; }
   .home-top h1 { font-size: 1.8125rem; }
   .home-top > p { margin-top: 10px; font-size: 1.0625rem; }
   .home-acts { margin-top: 20px; }
@@ -201,6 +216,9 @@
   .home-team + .fold small { display: block; margin-left: 0; }
   .hi-ways { gap: 40px; }
   .hi-next .inline-link { display: flex; align-items: center; min-height: 40px; margin-left: 0; }
+}
+@container public (max-width: 480px) {
+  .home-top > .home-qr { display: none; }
 }
 
 /* 개인정보 안내: 왼쪽 제목, 오른쪽 짧은 줄 */
@@ -298,6 +316,10 @@ dialog.stepup .error { margin: 0; color: #9b2a1f; font-size: 0.9375rem; }
 .demo-band .mini { min-height: 40px; padding-inline: 10px; color: var(--text); font-size: 0.9375rem; }
 .demo-band .mini:hover { background: #e2e3fa; }
 
+@media (pointer: coarse) {
+  .home-top > .home-qr { display: none; }
+  .home > .home-top.has-qr { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 860px) {
   .public-top { position: static; }
   .public-top .bar, .public, .public-foot { width: calc(100% - 32px); }

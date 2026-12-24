@@ -246,8 +246,9 @@ async function passkeyOwner(req, env) {
   return (await first(env.DB, 'SELECT owner FROM ieum_owner WHERE id=1'))?.owner || null;
 }
 const passkeyPages = ['/room', '/oauth/authorize', '/connect/authorize', '/muse/authorize', '/muse-work/authorize'];
+// 제어 문자도 막는다: 브라우저는 주소 속 탭·줄바꿈을 지우므로 '/<탭>/다른사이트'가 '//다른사이트'가 된다.
 const safeNext = (next) =>
-  typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') && next.length < 2000
+  typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') && !/[\\\x00-\x1f]/.test(next) && next.length < 2000
     ? next
     : '/room';
 async function assertionOptions(db, kind, rpId, code = null) {

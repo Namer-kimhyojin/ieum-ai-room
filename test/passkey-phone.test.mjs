@@ -11,7 +11,7 @@ const buf = new Uint8Array([1, 2, 3]).buffer;
 const page = async (path) => (await worker.fetch(new Request(site + path), { IEUM_AUTH: 'passkey' })).text();
 
 // 로그인·승인 화면 스크립트를 실제로 돌리는 작은 브라우저 흉내.
-function browser({ hash = '', mobile = false, registered = true, fail, transports = ['hybrid', 'internal'] } = {}) {
+function browser({ hash = '', mobile = false, registered = true, signedIn = false, search = '', fail, transports = ['hybrid', 'internal'] } = {}) {
   const asked = [], sent = [], nodes = {};
   const node = (id) => (nodes[id] ??= {
     id, hidden: true, disabled: false, value: '', checked: false, textContent: '', className: '', dataset: {}, on: {},
@@ -23,8 +23,8 @@ function browser({ hash = '', mobile = false, registered = true, fail, transport
     return { id: 'AQID', authenticatorAttachment: 'cross-platform', response: { clientDataJSON: buf, ...more } };
   };
   const ctx = vm.createContext({
-    URLSearchParams, Uint8Array, atob, btoa, String, Object, Error, confirm: () => true, PublicKeyCredential: class {},
-    location: { search: '', hash, replace: (to) => sent.push(['go', to]) },
+    URL, URLSearchParams, Uint8Array, atob, btoa, String, Object, Error, confirm: () => true, PublicKeyCredential: class {},
+    location: { origin: site, search, hash, replace: (to) => sent.push(['go', to]) },
     document: { getElementById: node, querySelector: (s) => node(s.replace(/^#/, '')), querySelectorAll: () => [] },
     navigator: {
       userAgentData: { mobile },
@@ -38,7 +38,7 @@ function browser({ hash = '', mobile = false, registered = true, fail, transport
       const body = JSON.parse(init.body);
       sent.push([path, body]);
       const publicKey = { challenge: 'AQID', user: { id: 'AQID' }, authenticatorSelection: { userVerification: 'required' }, allowCredentials: [{ type: 'public-key', id: 'AQID' }], excludeCredentials: [] };
-      return { ok: true, json: async () => (path === '/auth/status' ? { registered, signed_in: false } : path.endsWith('/options') ? { id: 'q', publicKey } : { ok: true, next: '/room' }) };
+      return { ok: true, json: async () => (path === '/auth/status' ? { registered, signed_in: signedIn } : path.endsWith('/options') ? { id: 'q', publicKey } : { ok: true, next: '/room' }) };
     },
   });
   ctx.window = ctx;
@@ -99,6 +99,13 @@ test('휴대폰 QR · 끝나지 않으면 블루투스를 확인하라고 알리
   assert.match(b.node('message').textContent, /패스키가 없다고 나오면[^]*보안 → 내 로그인 → ‘휴대폰 추가 \(QR\)’/);
   await b.click('signin-button');
   assert.doesNotMatch(b.node('message').textContent, /블루투스/);
+  // 처음 쓰는 휴대폰으로 첫 화면의 QR을 찍으면 이 화면에 온다. 할 일을 그 휴대폰에서 알려 준다.
+  const first = await open('/login.js', { fail: 'NotAllowedError', mobile: true });
+  assert.equal(first.node('phone-first').hidden, false);
+  await first.click('signin-button');
+  assert.match(first.node('message').textContent, /이 휴대폰이 처음이면[^]*로그인된 컴퓨터[^]*보안 → 내 로그인 → ‘휴대폰 추가 \(QR\)’/);
+  assert.equal(b.node('phone-first').hidden, true);
+  assert.match(await page('/login'), /<li id="phone-first" hidden>/);
   const c = await open('/login.js', { fail: 'InvalidStateError' });
   c.node('code').value = 'ABCD';
   await c.click('setup-phone');
@@ -135,4 +142,12 @@ test('로그인 뒤에도 하던 일로 간다 · 휴대폰으로 찍은 승인 
     await b.click('signin-button');
     assert.deepEqual(b.sent.at(-1), ['go', to]);
   }
+});
+
+test('로그인 화면 · 다른 사이트로는 넘겨 주지 않는다', async () => {
+  const go = async (next, signedIn) => { const b = await open('/login.js', { search: '?next=' + encodeURIComponent(next), signedIn }); return b.sent.at(-1); };
+  for (const bad of ['https://evil.example/room', '//evil.example', '/\\evil.example', '/\t/evil.example', 'javascript:alert(1)', 'https://['])
+    assert.deepEqual(await go(bad, true), ['go', '/room'], bad);
+  for (const good of ['/room', '/oauth/authorize?client_id=x&scope=a%20b', '/connect/authorize?code=1#operations'])
+    assert.deepEqual(await go(good, true), ['go', good], good);
 });

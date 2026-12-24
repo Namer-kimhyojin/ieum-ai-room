@@ -7,10 +7,10 @@ import { runInNewContext } from 'node:vm';
 const { default: worker } = await import('../dist/server/index.js');
 const site = 'https://ieum.example.invalid';
 const read = (p) => readFileSync(p, 'utf8');
-function pages(personalSite = false) {
+function pages(personalSite = false, accessLogin = false) {
   const names = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', grok: '그록' };
   return runInNewContext(read('ui/guide.js') + ';easyGuide', {
-    personalSite, names, icon: (k) => `<svg data-icon="${k}"></svg>`, avatar: (k) => `<span class="avatar ${k}"></span>`,
+    personalSite, accessLogin, names, icon: (k) => `<svg data-icon="${k}"></svg>`, avatar: (k) => `<span class="avatar ${k}"></span>`,
   });
 }
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
