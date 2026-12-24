@@ -239,7 +239,7 @@
 <td data-label="
 
 올릴 곳">쓰레드</td>
-<td data-label="되는 계정">공개 계정</td>
+<td data-label="되는 계정">공개 계정.<br>2027년 3월 22일부터는 18세 이상만</td>
 <td data-label="글">500자</td>
 <td data-label="사진">없어도 됨</td>
 </tr>
@@ -254,41 +254,103 @@
 </tbody>
 </table></div>
 <h3 id="처음-한-번--메타-앱-만들기">처음 한 번 · 메타 앱 만들기</h3>
-<p>메타는 자기 앱을 거쳐야만 글을 받아 줍니다.<br>앱은 무료이고 <a href="https://developers.facebook.com/apps">메타 개발자 사이트</a>에서 직접 만듭니다.<br>이음의 <strong>콘텐츠 → 계정 연결</strong>에도 같은 순서가 나옵니다.</p>
-<p><strong>인스타그램</strong></p>
+<p>메타는 자기 앱을 거쳐야만 글을 받아 줍니다.<br>앱은 무료이고, 하나만 만들어 세 곳에 같이 씁니다.<br>계정 주인인 어른이 함께 하세요.</p>
+<p><strong>콘텐츠 → 계정 연결</strong>에서 <strong>연결 시작하기</strong>를 누르면 할 일이 그림과 함께 한 번에 하나씩 나옵니다.<br>메타 화면을 여는 단추, 복사할 글자, 막혔을 때 볼 도움말도 단계마다 있습니다.<br>중간에 멈춰도 하던 곳부터 이어집니다.<br>메타 화면은 컴퓨터에서 하는 것이 쉽습니다.</p>
+<p>아래는 같은 순서를 글로 옮긴 것입니다.</p>
+<p><strong>앱 만들기 (세 곳 모두 여기부터)</strong></p>
 <ol type="1">
-<li>인스타그램 앱 설정에서 프로페셔널 계정으로 바꿉니다.</li>
-<li>앱을 만들 때 이용 사례로 <strong>Instagram에서 메시지 및 콘텐츠 관리</strong>를 고릅니다.</li>
-<li>이용 사례의 <strong>맞춤 설정 → API setup with Unified login</strong>(통합 로그인)에서 <strong>새로운 구성 만들기 → 템플릿으로 만들기</strong>를 누릅니다.<br>만든 뒤 구성 ID가 보입니다.</li>
-<li>앱 역할에 내 계정을 <strong>Instagram 테스터</strong>로 추가하고, 인스타그램 웹사이트 <strong>설정 → 웹사이트 권한 → 앱 및 웹사이트</strong>에서 수락합니다.</li>
-<li>3번 화면의 <strong>액세스 토큰 생성</strong>에서 내 계정을 추가하고 <strong>토큰 생성</strong>을 누릅니다.<br>토큰은 한 번만 보입니다.</li>
-<li>토큰을 이음에 붙여 넣고 <strong>연결하기</strong>를 누릅니다.</li>
+<li><a href="https://developers.facebook.com/apps/creation/">앱 만들기 화면</a>에서 앱 이름을 적습니다.<br>예: <code>내 이음</code>. 가입하라고 하면 전화번호와 이메일 확인부터 마칩니다.</li>
+<li>이용 사례에서 <strong>Instagram에서 메시지 및 콘텐츠 관리</strong>, <strong>Threads API 액세스</strong>, <strong>페이지의 모든 부분 관리</strong>에 체크합니다.<br>안 보이면 왼쪽에서 <strong>콘텐츠 관리</strong>를 누릅니다.</li>
+<li>비즈니스는 내 이름이 적힌 것을 고르고 끝까지 넘어갑니다.</li>
+<li><a href="https://developers.facebook.com/apps/">내 앱 목록</a>에서 앱을 누르고, 맨 위 주소창의 주소를 이음에 붙여 넣습니다.<br>예: <code>developers.facebook.com/apps/1234…</code>. 다음 단계부터 메타 화면이 바로 열립니다.</li>
 </ol>
-<p>토큰 대신 로그인으로도 연결할 수 있습니다.<br>인스타그램 계정이 내 비즈니스 포트폴리오에 들어 있어야 합니다.</p>
+<p>바로 열리지 않으면 메타 앱의 왼쪽 메뉴에서 찾습니다.</p>
+<div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
+<thead>
+<tr>
+<th>화면</th>
+<th>메뉴</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>권한</td>
+<td>이용 사례 → 맞춤 설정 → 권한 및 기능</td>
+</tr>
+<tr>
+<td>테스터 초대</td>
+<td>앱 역할 → 역할</td>
+</tr>
+<tr>
+<td>로그인 구성 (인스타그램)</td>
+<td>비즈니스용 Facebook 로그인 → 구성</td>
+</tr>
+<tr>
+<td>돌아올 주소와 번호 (쓰레드)</td>
+<td>이용 사례 → 맞춤 설정 → 설정</td>
+</tr>
+<tr>
+<td>돌아올 주소 (페이스북)</td>
+<td>비즈니스용 Facebook 로그인 → 설정</td>
+</tr>
+<tr>
+<td>앱 시크릿 코드 (페이스북)</td>
+<td>앱 설정 → 기본 설정</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>인스타그램</strong> (프로페셔널 계정만, 휴대폰 인스타그램의 설정에서 무료로 전환)</p>
+<ol type="1">
+<li>권한 화면에서 <code>instagram_basic</code>과 <code>instagram_content_publish</code> 줄의 <strong>추가</strong>를 누릅니다.<br>이름에 <code>business</code>가 든 줄은 아닙니다.</li>
+<li>앱 역할에서 <strong>사람 추가 → Instagram 테스터</strong>를 고르고 내 계정을 추가합니다.<br>그냥 <strong>테스터</strong>는 아닙니다.</li>
+<li>인스타그램 웹사이트의 <strong>설정 → 웹사이트 권한 → 앱 및 웹사이트 → 테스터 초대</strong>에서 끝이 <code>-IG</code>인 내 앱 이름을 찾아 <strong>수락</strong>을 누릅니다.<br>수락은 준비입니다.<br>아직 이음에 연결된 것이 아닙니다.</li>
+<li>로그인 구성을 만듭니다.<br>로그인 버전은 <strong>일반</strong>, Products는 고르지 않고, <strong>시스템 사용자 액세스 토큰</strong>, 만료 <strong>안 함</strong>, 자산은 <strong>Instagram 계정</strong>, 권한은 1번의 두 개를 고릅니다.</li>
+<li><strong>API setup with Unified login</strong> 화면의 <strong>2. 액세스 토큰 생성</strong>을 펼치고 내 아이디 줄의 <strong>토큰 생성</strong>을 누릅니다.</li>
+<li>새 창에서 <strong>Instagram으로 계속하기</strong>를 누릅니다.<br>내 이름이 적힌 단추는 함께 관리하는 회사 계정으로 갈 수 있습니다.<br>검토 화면에 내 계정 하나만 보이면 <strong>저장</strong>을 누르고, 다른 계정이 보이면 그 창을 닫고, 인스타그램에서 내 계정으로 바꾼 뒤 다시 누릅니다.</li>
+<li><strong>토큰 생성됨</strong> 상자에서 <strong>이해합니다</strong>에 체크하고 <strong>복사</strong>를 눌러 이음에 붙여 넣습니다.<br>토큰은 한 번만 보이니 이음에 연결된 뒤에 상자를 닫습니다.</li>
+</ol>
+<p><strong>쓰레드</strong> (공개 계정만)</p>
+<ol type="1">
+<li>권한 화면에서 <code>threads_content_publish</code>와 <code>threads_manage_insights</code> 줄의 <strong>추가</strong>를 누릅니다.</li>
+<li>앱 역할에서 <strong>사람 추가 → Threads 테스터</strong>를 고르고 내 계정을 추가합니다.<br>창 맨 아래에 있습니다.</li>
+<li>쓰레드의 <strong>설정 → 계정 → 웹사이트 권한 → 초대</strong>에서 내 앱 이름 옆의 <strong>수락</strong>을 누릅니다.</li>
+<li>이음에 보이는 <strong>돌아올 주소</strong>를 메타 앱의 <strong>이용 사례 → 맞춤 설정 → 설정</strong>에 있는 <strong>리디렉션 콜백 URL</strong>에 붙여 넣고 Enter를 누른 다음 <strong>저장</strong>합니다.</li>
+<li>같은 화면의 <strong>Threads 앱 ID</strong>와 <strong>Threads 앱 시크릿 코드</strong>를 이음에 넣습니다.<br>그냥 <strong>앱 ID</strong>와는 다른 번호입니다.</li>
+<li><strong>쓰레드로 로그인</strong>을 누르고, 열린 화면의 계정이 내 계정이면 허락합니다.</li>
+</ol>
+<p><strong>페이스북 페이지</strong></p>
+<ol type="1">
+<li>권한 화면에서 <code>pages_manage_posts</code>와 <code>pages_read_engagement</code> 줄의 <strong>추가</strong>를 누릅니다.</li>
+<li>이음에 보이는 <strong>돌아올 주소</strong>를 페이스북 로그인 설정의 <strong>유효한 OAuth 리디렉션 URI</strong>에 붙여 넣고 Enter를 누른 다음 <strong>변경 사항 저장</strong>을 누릅니다.</li>
+<li>앱 기본 설정 맨 위의 <strong>앱 시크릿 코드</strong>를 이음에 넣습니다.<br><code>Threads</code>가 붙은 것은 쓰레드용입니다.</li>
+<li><strong>페이스북으로 로그인</strong>을 누르고 <strong>현재 페이지에만 옵트 인</strong>을 고른 뒤 내 페이지에만 체크합니다.<br>처음에는 모든 페이지가 골라져 있습니다.</li>
+<li>메타에서 앱을 게시합니다.<br>게시하기 전에는 올린 글이 나에게만 보일 수 있습니다.<br>앱 아이콘, 개인정보처리방침 주소, 데이터 삭제 안내 주소가 필요합니다.</li>
+</ol>
+<p><strong>직접 넣기 (익숙한 분만)</strong></p>
+<p>연결 전이거나 연결이 끊긴 계정 카드의 맨 아래에 있습니다.<br>인스타그램을 토큰 대신 로그인으로 연결할 때 씁니다.<br>인스타그램 계정이 내 비즈니스 포트폴리오에 들어 있어야 합니다.</p>
 <ol type="1">
 <li>이음에 보이는 <strong>돌아올 주소</strong>를 통합 로그인 화면의 <strong>새 리디렉션 URL 등록</strong>에 넣고 저장합니다.</li>
 <li>앱 ID, 시크릿 코드, 구성 ID를 이음에 넣고 <strong>저장하고 로그인</strong>을 누릅니다.</li>
 </ol>
-<p>로그인 창에 회사 계정처럼 함께 관리하는 계정이 먼저 골라져 있을 수 있으니 계정 이름을 꼭 확인하세요.</p>
-<p>예전 방식(Instagram 로그인)으로 만든 앱의 토큰도 그대로 쓸 수 있습니다.</p>
-<p>계정이 여러 개면 <strong>올릴 계정 고르기</strong>에서 하나를 고릅니다.<br>예약한 글이나 <strong>확인 필요</strong>로 남은 글이 있으면 <strong>다른</strong> 계정으로는 바꾸거나 연결할 수 없습니다.<br>승인한 글이 엉뚱한 계정에 올라가지 않게 하기 위해서입니다.<br>쓰던 계정으로 다시 연결하는 것은 언제든 됩니다.<br>다만 <strong>연결 해제</strong>를 누른 뒤 새로 연결하면 예약한 글은 새 계정에 올라갑니다.<br>계정 화면에 몇 건인지 보이니, 원하지 않으면 <strong>발행</strong>에서 먼저 멈추세요.</p>
-<p><strong>쓰레드</strong></p>
-<ol type="1">
-<li>앱을 만들 때 이용 사례로 <strong>Threads API</strong>를 고르고, <strong>맞춤 설정</strong>에서 <code>threads_content_publish</code>와 <code>threads_manage_insights</code> 권한을 추가합니다.</li>
-<li>이음에 보이는 <strong>돌아올 주소</strong>를 앱의 리디렉션 주소 칸에 넣습니다.</li>
-<li>앱 역할에 내 쓰레드 계정을 <strong>Threads 테스터</strong>로 넣고, 쓰레드 <strong>설정 → 계정 → 웹사이트 권한</strong>에서 수락합니다.</li>
-<li><strong>Threads 앱 ID</strong>와 시크릿 코드를 이음에 넣고 로그인합니다.<br>일반 앱 ID와 다른 번호입니다.</li>
-</ol>
-<p><strong>페이스북 페이지</strong></p>
-<ol type="1">
-<li>앱을 만들 때 이용 사례로 <strong>페이지 관리</strong>를 고르고, <strong>맞춤 설정</strong>에서 <code>pages_manage_posts</code>와 <code>pages_read_engagement</code> 권한을 추가합니다.</li>
-<li><strong>돌아올 주소</strong>를 <strong>비즈니스용 Facebook 로그인 → 설정</strong>의 리디렉션 주소 칸에 넣습니다.</li>
-<li>앱 ID와 시크릿 코드를 이음에 넣고 로그인한 뒤, 올릴 페이지를 고릅니다.</li>
-<li>앱을 <strong>라이브</strong>로 바꿉니다.<br>앱 아이콘, 개인정보처리방침 주소, 데이터 삭제 안내 주소가 필요합니다.<br>개발 중인 앱으로 올린 글은 나에게만 보입니다.</li>
-</ol>
+<p>예전 방식(Instagram 로그인)으로 만든 앱과 토큰도 여기에서 그대로 쓸 수 있습니다.</p>
+<p><strong>토큰 보관</strong></p>
 <ul>
 <li>토큰과 시크릿은 이음 화면에만 넣으세요.<br>비서와의 대화에는 넣지 마세요.</li>
 <li>이음은 토큰을 암호화해 두고 비서에게 주지 않습니다.<br>쓰레드 토큰과 예전 방식의 인스타그램 토큰은 일주일마다 저절로 연장합니다.<br>새 방식의 인스타그램 토큰은 끝나는 날이 없습니다.</li>
+</ul>
+<h3 id="맞는-계정인지-확인하기">맞는 계정인지 확인하기</h3>
+<p>처음 연결하면 계정이 하나뿐이어도 이음이 이름을 보여 주고 ‘이 계정이 맞나요?’라고 묻습니다.<br><strong>네, 맞습니다</strong>를 누르기 전에는 글이 올라가지 않습니다.<br>페이스북은 페이지를 묻고, 여러 개면 하나를 고릅니다.</p>
+<ul>
+<li>예: 적어 둔 아이디는 <code>my_shop</code>인데 <code>bakery_team</code>이 오면 <strong>잠깐, 다른 계정입니다</strong>라고 알립니다.<br><strong>내 계정으로 다시 하기</strong>를 누르세요.<br>아직 아무 글도 올라가지 않았습니다.</li>
+<li>잘 쓰던 연결에 다른 계정이 오면 바꾸지 않고 쓰던 계정을 그대로 둡니다.<br>바꾸려면 <strong>연결 해제</strong>를 먼저 두 번 누르세요.<br>쓰던 계정으로 다시 연결하면 묻지 않고 이어집니다.</li>
+<li>예약한 글이나 <strong>확인 필요</strong>로 남은 글이 있으면 다른 계정이나 페이지로 바꿀 수 없습니다.<br>승인한 글이 엉뚱한 계정에 올라가지 않게 하기 위해서입니다.</li>
+<li>다만 <strong>연결 해제</strong>를 누르고 새로 연결하면 예약한 글은 새로 고른 계정에 올라갑니다.<br>몇 건인지 화면에 보이니, 원하지 않으면 <strong>발행</strong>에서 먼저 멈추세요.<br>계정을 확인하기 전에 예약 시각이 되면 그 글은 올라가지 않습니다.<br>확인한 뒤 <strong>발행</strong>에서 <strong>다시 시도</strong>를 누르세요.</li>
+</ul>
+<h3 id="올릴-준비-확인">올릴 준비 확인</h3>
+<p>연결을 마치면 이음이 글을 올리지 않고 연결과 글쓰기 권한만 확인합니다.<br>계정 카드의 <strong>올릴 준비 확인</strong>으로 언제든 다시 볼 수 있습니다.</p>
+<ul>
+<li>예: 괜찮으면 <code>지금부터 48건을 더 올릴 수 있습니다</code>, 권한이 없으면 <code>글쓰기 권한이 빠져 있습니다</code>라고 나옵니다.<br>페이스북은 남은 수가 나오지 않습니다.</li>
+<li>올린 글이 남에게도 보이는지와 페이스북 앱을 게시했는지는 이음이 알 수 없습니다.<br>첫 글은 로그아웃한 창에서 직접 보세요.</li>
 </ul>
 <h3 id="정한-요일마다-저절로">정한 요일마다 저절로</h3>
 <p><strong>콘텐츠 → 자동 설정</strong>에 계정 소개, 읽는 사람, 말투, 피할 것을 적습니다.<br><strong>요일마다 한 건씩 만들기</strong>를 켜고 요일과 시각을 고르세요.</p>
@@ -309,7 +371,7 @@
 <li>영상, 릴스, 스토리는 올리지 못합니다.</li>
 <li>비공개 ChatGPT Sites 협업실에서는 인스타그램과 쓰레드 사진을 올릴 수 없습니다.<br>메타가 사진을 가져가지 못하기 때문입니다.</li>
 <li>ChatGPT Sites 협업실은 정한 시각에 저절로 깨어나지 못합니다.<br>그 시각 뒤에 협업실을 열거나 비서가 업무를 조회할 때 올라갑니다.<br>예: 오전 9시로 정하고 11시에 협업실을 열면 11시에 올라갑니다.<br>시각을 지켜야 하면 Cloudflare 협업실을 쓰세요.</li>
-<li>실제 인스타그램·쓰레드·페이스북 계정으로 아직 시험하지 않았습니다.<br>첫 글은 다른 기기에서 로그아웃하고 잘 보이는지 확인하세요.</li>
+<li>세 곳 모두 실제 계정으로 연결까지 확인했습니다.<br>글 올리기는 아직 확인하지 못했으니, 첫 글은 로그아웃한 브라우저에서 잘 보이는지 보세요.</li>
 </ul>
 <h2 id="파일-나누기">파일 나누기</h2>
 <ul>
@@ -421,5 +483,5 @@
 <h2 id="넣으면-안-되는-자료">넣으면 안 되는 자료</h2>
 <p>업무를 맡은 AI 앱은 그 내용을 읽습니다.<br>주민등록번호, 연락처, 계좌, 계약 내용처럼 밖으로 나가면 안 되는 자료는 넣지 마세요.<br>피클은 모든 업무의 원문과 결과를 볼 수 있습니다.</p>
 </article></div></main>
-<footer><div class="wrap"><span>이음 1.32.1 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.33.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>
