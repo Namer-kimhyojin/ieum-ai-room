@@ -159,12 +159,19 @@ async function pairBrowser(db, req, path, data) {
     digest &&
     (await first(
       db,
-      'SELECT role FROM ieum_link WHERE session=? AND ' + activeSession,
+      'SELECT owner,role FROM ieum_link WHERE session=? AND ' + activeSession,
       digest,
       policyChange,
     ));
   if (path === 'check' && current)
     return json({ status: 'approved', role: current.role }, 200, rememberDevice(token));
+  // 이미 연결된 브라우저가 연결 글을 연 때. 같은 협업실·같은 비서의 살아 있는 글이면 이미 연결됐다고만 말한다.
+  // 권한도 쿠키도 새로 주지 않고 글도 그대로 둔다. 남의 협업실이나 다른 비서의 글은 아래에서 거절한다
+  if (path === 'preview' && current) {
+    const same = await first(db, 'SELECT role,pair_until AS until FROM ieum_link WHERE owner=? AND role=? AND pair_ticket=? AND pair_until>?',
+      current.owner, current.role, valid(data.ticket, 64), t);
+    if (same) return json({ ...same, linked: true });
+  }
   const pending =
     digest &&
     (await first(
@@ -287,7 +294,7 @@ async function connections(db, owner) {
     'SELECT last_read,had_job,last_submit,last_setup FROM ieum_dots_activity WHERE owner=?',
     owner,
   );
-  const [pcKeys, oauth, trial, museWork, checks, production, apps] = await Promise.all([
+  const [pcKeys, oauth, trial, museWork, checks, production, apps, idle] = await Promise.all([
     all(db, "SELECT role,issued_at,seen,grace FROM ieum_role_key WHERE owner=? AND kind='mcp' AND retired_at IS NULL", owner),
     duetOAuthSummary(db, owner),
     museTrialOAuth.summary(db, owner),
@@ -295,6 +302,8 @@ async function connections(db, owner) {
     all(db, 'SELECT * FROM ieum_monitor WHERE owner=?', owner),
     projectActivity(db,owner),
     connectSummary(db, owner),
+    // 살아 있는 피클이면 묻지 않는다
+    peers.some((p) => p.role === 'pickle' && p.connected) ? null : pickleIdle(db, owner),
   ]);
   return roles.map((role) => {
     const p = peers.find((row) => row.role === role);
@@ -319,6 +328,9 @@ async function connections(db, owner) {
       last_seen: connected ? p.seen : null,
       // When an unused credential stops working (60 days after its last use).
       browser_expires: connected ? Math.max(p.seen || 0, p.grace || 0) + linkIdle : null,
+      // When the owner approved this browser (managePair sets grace and clears seen). A visit while the
+      // room rests moves grace too, so a value newer than last_seen is that visit, not the approval.
+      browser_approved: connected ? p.grace ?? null : null,
       pair,
       mcp_issued: p?.mcp_issued ?? pcKey?.issued_at ?? null,
       mcp_seen: Math.max(p?.mcp_seen || 0, pcKey?.seen || 0) || null,
@@ -328,6 +340,7 @@ async function connections(db, owner) {
       mcp_app: !!p?.mcp_key,
       mcp_pc: pcKey ? { issued: pcKey.issued_at, seen: pcKey.seen ?? null } : null,
       app: apps.find((row) => row.role === role) ?? null,
+      ...(role === 'pickle' && idle ? { idle_at: idle } : {}),
       ...(role === 'duet' ? { oauth } : {}),
       ...(role === 'muse' ? { muse_oauth_trial: trial, muse_oauth_work: museWork } : {}),
       ...(role === 'dots'
@@ -1171,12 +1184,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.35.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.36.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.35.0',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.36.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1185,11 +1198,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 비서 연결 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.35.0',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.36.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.35.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.36.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},

@@ -153,83 +153,158 @@ async function connectUnfamiliar(db, owner, redirect) {
 }
 // Consent pages (connect, Duet, Muse) need a passkey check within 5 minutes before approving.
 // A sign-in that just happened counts: it was the same passkey check. Sites/Access: no passkey here.
-async function consentFresh(db, req) {
-  if (authMode !== 'passkey') return true;
+const consentFresh = async (db, req) => (await consentLeft(db, req)) !== 0;
+// Seconds the last check still counts: 0 = check again, -1 = no passkey on this install (Sites/Access).
+async function consentLeft(db, req) {
+  if (authMode !== 'passkey') return -1;
   const token = ownerToken(req);
-  if (!token) return false;
+  if (!token) return 0;
   const row = await first(
     db,
     'SELECT created,stepup_at FROM ieum_owner_session WHERE hash=? AND expires>?',
     await hash(token),
     stamp(),
   );
-  return !!row && (isStepUpFresh(row) || isStepUpFresh({ stepup_at: row.created }));
+  const at = [row?.stepup_at, row?.created].filter((x) => isStepUpFresh({ stepup_at: x }));
+  return at.length ? Math.max(0, Math.max(...at) + stepUpSeconds - stamp()) : 0;
 }
-// Shown above the approve button when a passkey check is needed; /connect/consent.js runs it.
-const consentStepUpBlock = () =>
-  `<div class="oauth-stepup" id="stepup"><p><b>본인 확인이 필요합니다</b> · 지문/PIN으로 확인한 뒤 승인 버튼이 켜집니다.</p>
- <button type="button" id="stepup-button" class="primary">지문/PIN으로 확인</button><div id="stepup-phone-box" hidden><button type="button" id="stepup-phone" class="light">휴대폰 QR로 확인</button></div><p class="oauth-stepup-msg" id="stepup-msg" role="status" aria-live="polite"></p></div>`;
+// 세 승인 화면(/connect, 듀엣, 뮤즈)의 아랫부분. 조심할 말과 끊기는 연결은 접지 않고, ‘거절’과 ‘승인’을 나란히 둔다.
+// 본인 확인이 오래됐으면 승인 단추가 지문/PIN 확인까지 이어서 한다(/connect/consent.js). 스크립트가 없어도 서버가 확인 없이는 승인하지 않는다.
+// cut: 고른 비서의 끊기는 연결 { text, cuts }. after: 승인한 뒤 할 일(이미 안전한 HTML)
+const consentCutLine = (name, busy, app) =>
+  busy ? { cuts: true, text: `지금 ${name} 연결은 끊깁니다${app ? ' · ' + app : ''}` }
+    : { cuts: false, text: '비서마다 앱 연결은 하나입니다. 나중에 다른 앱을 연결하면 이 연결이 끊깁니다.' };
+const consentFoot = (left, cut, after = '') =>
+  `<p class="oauth-cut${cut.cuts ? ' is-cut' : ''}" id="consent-cut" role="status">${oauthEscape(cut.text)}</p>
+ <p class="oauth-care"><b>내가 방금 시작한 연결만 승인하세요.</b> 메시지로 받은 링크라면 거절하세요.</p>
+ <div class="oauth-do"><div class="actions"><button name="decision" value="deny" class="light" formnovalidate>거절</button><button name="decision" value="approve" class="primary">${left ? '승인' : '본인 확인하고 승인'}</button></div>
+ <p class="oauth-why" id="consent-why" role="status"></p><p class="oauth-msg" id="consent-msg" role="alert"></p>
+ <button type="button" id="consent-phone" class="oauth-phone" hidden>등록된 휴대폰으로 확인 (QR)</button></div>${after}`;
+// 세 승인 화면이 함께 쓰는 머리와 맨 아래 한 줄
+const consentHead = () =>
+  `<header><a href="/" class="brand"><b>이</b>이음<span>AI 협업실</span></a><span class="oauth-safe">${connectSvg('<rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>')}안전한 앱 연결</span></header>`;
+const consentPlain = '<p class="oauth-foot">이 화면은 비밀번호나 연결 키를 묻지 않습니다.</p>';
+const consentNext = '<p class="oauth-note">승인하면 이음으로 돌아가 다음 단계를 하세요. 끊으려면 협업 운영 → 보안 → 연결된 비서에서 ‘끊기’를 누르세요.</p>';
 const consentStepUpProblem = (page, back) =>
   page(
     '본인 확인이 필요합니다',
-    `<p>승인하려면 먼저 지문/PIN으로 본인 확인을 하세요.</p><ul><li>브라우저 ‘뒤로’ → 승인 화면</li><li>‘지문/PIN으로 확인’ → ‘연결 승인’</li></ul><a href="${back}" class="secondary">연결 안내</a>`,
+    `<p>아직 승인하지 않았습니다. 지문이나 PIN으로 확인해야 승인됩니다.</p><ul><li>브라우저 ‘뒤로’ → 승인 화면</li><li>화면을 새로 고친 뒤 ‘본인 확인하고 승인’</li></ul><a href="${back}" class="secondary">연결 안내</a>`,
     403,
   );
 // No inline script (CSP script-src 'self'): the consent pages load this file.
+// data-left: 본인 확인이 남은 초. 승인 단추는 그 안이면 바로 승인하고, 지났으면 지문/PIN을 확인한 뒤 이어서 승인한다.
 const consentScript = `(() => {
   const $ = (s) => document.querySelector(s);
   const form = $('form[data-consent]');
   if (!form) return;
   const approve = form.querySelector('button[value="approve"]');
-  const typed = form.querySelector('input[name="confirm_host"]');
-  const box = $('#stepup');
-  let fresh = !box;
-  const sync = () => {
-    if (!approve) return;
-    const hostOk = !typed || typed.value.trim().toLowerCase() === (typed.dataset.host || '').toLowerCase();
-    approve.disabled = !(fresh && hostOk);
+  if (!approve) return;
+  const typed = form.querySelector('input[name="confirm_host"]'), wide = form.querySelector('input[name="pickle_ok"]');
+  const roles = [...form.querySelectorAll('input[name="role"]')];
+  const wideRow = $('#consent-wide'), phone = $('#consent-phone'), msg = $('#consent-msg'), why = $('#consent-why'), title = $('#consent-title'), cut = $('#consent-cut');
+  const onPhone = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const left = Number(form.dataset.left) || 0;
+  let until = left < 0 ? Infinity : Date.now() + Math.max(0, left - 5) * 1000, busy = false, again = 0;
+  const fresh = () => Date.now() < until;
+  // 승인 요청은 서버에 10분만 남는다. 지난 뒤에는 지문을 묻지 않고 화면부터 새로 고친다
+  const end = Date.now() + 570000, old = () => Date.now() >= end;
+  // 단추가 꺼져 있는 까닭. 비어 있으면 누를 수 있다. 이름과 체크는 서버도 다시 확인한다
+  const missing = () => {
+    if (old()) return '';
+    const role = roles.find((r) => r.checked);
+    if (roles.length && !role) return '어느 비서로 연결할지 고르면 켜집니다.';
+    if (typed && typed.value.trim().toLowerCase() !== (typed.dataset.host || '').toLowerCase()) return '돌아갈 곳 이름을 적어야 켜집니다.';
+    if (wide && role?.value === 'pickle' && !wide.checked) return '피클 확인란에 체크해야 켜집니다.';
+    return '';
   };
-  if (typed) typed.addEventListener('input', sync);
+  const sync = () => {
+    const no = missing(), role = roles.find((r) => r.checked);
+    approve.textContent = busy ? '확인하는 중…' : old() ? '화면 새로 고치기' : fresh() ? '승인' : '본인 확인하고 승인';
+    approve.disabled = phone.disabled = busy || !!no;
+    phone.hidden = onPhone || fresh() || old();
+    // 피클 확인란은 피클을 고른 때에만. 스크립트가 없으면 늘 보이고, 서버는 언제나 다시 확인한다
+    if (wideRow) wideRow.hidden = role?.value !== 'pickle';
+    why.textContent = old() ? '시간이 지났습니다. 화면을 새로 고친 뒤 승인하세요.' : no;
+    if (!role || !role.dataset.title) return;
+    title.textContent = role.dataset.title;
+    if (cut.textContent !== role.dataset.cut) cut.textContent = role.dataset.cut;
+    cut.className = 'oauth-cut' + (role.dataset.cuts ? ' is-cut' : '');
+  };
+  const later = () => { if (until !== Infinity && fresh()) setTimeout(sync, until - Date.now() + 50); };
   const bytes = (s) => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
   const text = (b) => { let s = ''; for (const v of new Uint8Array(b)) s += String.fromCharCode(v); return btoa(s).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, ''); };
   async function post(path, body) {
-    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    let r;
+    try {
+      r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    } catch { throw say('인터넷 연결을 확인하고 다시 누르세요.'); }
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || '잠시 후 다시 시도하세요.');
+    if (!r.ok) throw Object.assign(say(data.error || '잠시 후 다시 시도하세요.'), { out: r.status === 401 });
     return data;
   }
-  const button = $('#stepup-button'), phoneButton = $('#stepup-phone'), msg = $('#stepup-msg');
+  // 화면에 그대로 보일 말. 브라우저가 만든 영어 오류 글은 보이지 않는다
+  const say = (text) => Object.assign(new Error(text), { said: true });
+  const noKeys = '이 창에서는 지문이나 PIN으로 확인할 수 없습니다. 이 화면을 크롬이나 사파리에서 열어 승인하세요. 예: 메뉴 → 브라우저로 열기';
   // 휴대폰 QR: 브라우저의 표준 패스키 창을 QR부터 열도록 부탁한다. QR은 브라우저가 만든다.
   const byPhone = (k) => Object.assign(k, { hints: ['hybrid'], allowCredentials: k.allowCredentials.map((c) => ({ ...c, transports: ['hybrid'] })) });
-  const onPhone = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  const check = async (phone) => {
-    button.disabled = phoneButton.disabled = true;
-    msg.textContent = '';
-    try {
-      const { id, publicKey } = await post('/auth/stepup/options');
-      publicKey.challenge = bytes(publicKey.challenge);
-      publicKey.allowCredentials = publicKey.allowCredentials.map((c) => ({ ...c, id: bytes(c.id) }));
-      if (phone) byPhone(publicKey);
-      const cred = await navigator.credentials.get({ publicKey });
-      await post('/auth/stepup/verify', { id, credential: { id: cred.id,
-        clientDataJSON: text(cred.response.clientDataJSON), authenticatorData: text(cred.response.authenticatorData),
-        signature: text(cred.response.signature) } });
-      fresh = true;
-      box.hidden = true;
-      sync();
-      if (approve) approve.focus();
-    } catch (e) {
-      msg.textContent = e.name === 'NotAllowedError' && phone ? 'QR 확인이 끝나지 않았습니다. 휴대폰에 패스키가 없다고 나오면 ‘지문/PIN으로 확인’을 누르세요. QR이 이어지지 않으면 PC와 휴대폰의 블루투스와 인터넷을 확인하세요.' : e.name === 'NotAllowedError' ? '확인을 취소했거나 시간이 지났습니다. 다시 누르세요.' : e.message;
-    } finally {
-      button.disabled = phoneButton.disabled = false;
-    }
-  };
-  if (button) {
-    $('#stepup-phone-box').hidden = onPhone;
-    button.addEventListener('click', () => check());
-    phoneButton.addEventListener('click', () => check(true));
+  async function confirm(qr) {
+    if (!navigator.credentials?.get) throw say(noKeys);
+    const { id, publicKey } = await post('/auth/stepup/options');
+    publicKey.challenge = bytes(publicKey.challenge);
+    publicKey.allowCredentials = publicKey.allowCredentials.map((c) => ({ ...c, id: bytes(c.id) }));
+    if (qr) byPhone(publicKey);
+    const cred = await navigator.credentials.get({ publicKey });
+    await post('/auth/stepup/verify', { id, credential: { id: cred.id,
+      clientDataJSON: text(cred.response.clientDataJSON), authenticatorData: text(cred.response.authenticatorData),
+      signature: text(cred.response.signature) } });
   }
+  // 확인하는 동안 양식을 잠가, 누른 순간에 고른 비서 그대로 승인한다. 취소하면 승인하지 않는다
+  async function confirmThenApprove(qr) {
+    if (busy || missing() || !form.reportValidity()) return;
+    busy = true;
+    msg.textContent = '';
+    sync();
+    form.inert = true;
+    let problem = '', out = false;
+    try {
+      await confirm(qr);
+      until = Date.now() + 240000;
+    } catch (e) {
+      out = e.out;
+      problem = e.said ? e.message : ['NotSupportedError', 'SecurityError'].includes(e.name) ? noKeys
+        : e.name !== 'NotAllowedError' ? '확인하지 못했습니다. 다시 누르세요.'
+        : qr ? 'QR 확인이 끝나지 않았습니다. 휴대폰에 패스키가 없다고 나오면 ‘본인 확인하고 승인’을 누르세요. QR이 이어지지 않으면 컴퓨터와 휴대폰의 블루투스와 인터넷을 확인하세요.'
+          : '확인을 취소했거나 시간이 지났습니다. 다시 누르세요.';
+    }
+    busy = false;
+    form.inert = false;
+    sync();
+    later();
+    if (out) return location.reload(); // 로그인이 끝났다. 새로 고치면 로그인한 뒤 이 화면으로 돌아온다
+    if (!problem) return approve.click();
+    msg.textContent = '아직 승인하지 않았습니다. ' + problem;
+    (qr ? phone : approve).focus();
+  }
+  approve.addEventListener('click', (e) => {
+    if (old()) { e.preventDefault(); return location.reload(); }
+    if (fresh()) return;
+    e.preventDefault();
+    confirmThenApprove();
+  });
+  phone.addEventListener('click', () => confirmThenApprove(true));
+  // 답을 기다리는 동안 또 누르면 앞서 받은 승인 코드가 바뀐다. ‘거절’은 막지 않는다
+  form.addEventListener('submit', (e) => {
+    if (e.submitter !== approve) return;
+    if (Date.now() < again) e.preventDefault();
+    else again = Date.now() + 5000;
+  });
+  form.addEventListener('input', sync);
+  form.addEventListener('change', sync);
+  // 칸에서 Enter를 누르면 브라우저가 맨 앞 단추인 ‘거절’을 누른다
+  form.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });
   sync();
+  later();
+  setTimeout(sync, end - Date.now() + 50);
 })();
 `;
 
@@ -465,19 +540,13 @@ function connectClientKind(client) {
     if (uris.length > 0 && uris.every((r) => connectHostIn(r, hosts))) return kind;
   return null;
 }
-// Approval page note and preselected role per detected client.
-const connectClientGuide = {
-  chatgpt: (host) =>
-    `<p class="oauth-hint"><b>ChatGPT에서 온 연결입니다</b> · 닷츠 전용 도구(ieum_*_dots)로 연결합니다.<br>예: 돌아갈 곳이 ${oauthEscape(host)} → 닷츠 자동 선택 · 필요하면 다른 역할로 바꿔 승인할 수 있습니다.</p>`,
-  codex: () =>
-    '<p class="oauth-hint"><b>Codex 등 PC 앱(ChatGPT 계열)에서 온 연결입니다</b> · 기본은 닷츠입니다.<br>예: PC 커넥터로 듀엣·뮤즈·피클 업무를 맡기면 해당 역할을 고르세요.</p>',
-  grok: (host) =>
-    `<p class="oauth-hint"><b>Grok에서 온 연결입니다</b> · 그록 역할을 미리 골랐습니다.<br>예: 돌아갈 곳이 ${oauthEscape(host)} → 그록 · 필요하면 다른 역할로 바꿔 승인할 수 있습니다.</p>`,
-  gemini: (host) =>
-    `<p class="oauth-hint"><b>Gemini에서 온 연결입니다</b> · 제미나이 역할을 미리 골랐습니다.<br>예: 돌아갈 곳이 ${oauthEscape(host)} → 제미나이 · 필요하면 다른 역할로 바꿔 승인할 수 있습니다.</p>`,
-  pickle: (host) =>
-    `<p class="oauth-hint"><b>Pickle 앱에서 온 연결입니다</b> · 피클 역할을 미리 골랐습니다.<br>예: 돌아갈 곳이 ${oauthEscape(host)} → 피클 · 피클은 모든 업무를 보고 등록할 수 있습니다.</p>`,
-};
+// 제목에 쓰는 앱 이름. 돌아갈 주소로 확인된 앱만 부르고, 앱이 밝힌 이름만으로는 부르지 않는다. 예) Grok을 그록으로 연결할까요?
+const connectKindName = { chatgpt: ['ChatGPT', '를'], codex: ['Codex 등 PC 앱', '을'], grok: ['Grok', '을'], gemini: ['Gemini', '를'], pickle: ['Pickle', '을'] };
+const connectTitle = (app, role) =>
+  `${app} ${role ? roleNames[role] + (['duet', 'grok'].includes(role) ? '으로' : '로') : '어느 비서로'} 연결할까요?`;
+// 카드에 늘 보이는 한 줄. 자세한 목록(connectRolePermissions)은 접어 둔다
+const connectRoleShort = (role) =>
+  role === 'pickle' ? '모든 업무를 보고 등록합니다' : role === 'muse' ? '맡은 업무만 보고, 승인 없이 결과를 올립니다' : '맡은 업무만 보고 결과를 냅니다';
 // 승인 화면 역할 카드 아이콘: ui/app.js icons와 같은 모양.
 const connectRoleIcons = {
   pickle: '<path stroke-width="4" d="M6 14a8 8 0 0 0 12-8m-8 12a8 8 0 0 0 8-12"/><path d="M6 14a3 3 0 1 0 4 4M14 6a2 2 0 1 1 4 0"/>',
@@ -489,8 +558,6 @@ const connectRoleIcons = {
 };
 const connectSvg = (paths) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
-// 승인 뒤 앱에서 바로 보내 볼 첫 문장.
-const connectFirstLines = ['이음 업무 확인해줘', '이음 상태 알려줘'];
 // Exact match, except loopback callbacks of native apps, which may use any port (RFC 8252 7.3).
 function connectRedirectAllowed(registered, requested) {
   if (registered === requested) return true;
@@ -505,9 +572,9 @@ function connectRedirectAllowed(registered, requested) {
   return loopback(a) && loopback(b) && a.hostname === b.hostname && a.pathname === b.pathname && a.search === b.search && !b.hash;
 }
 function connectPage(title, body, status = 200, destination = '') {
-  const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · 이음</title><link rel="stylesheet" href="/style.css"><script src="/connect/consent.js" defer></script></head>
- <body><main class="oauth-screen"><header><a href="/" class="brand"><b>이</b>이음<span>AI 협업실</span></a><span class="oauth-safe">${connectSvg('<rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>')}안전한 앱 연결</span></header>
- <section class="panel"><h1>${title}</h1>${body}</section><p class="oauth-foot">본인이 직접 시작한 연결 요청만 승인하세요. 비밀번호나 연결 키를 입력할 필요가 없습니다.</p></main></body></html>`;
+  const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title.replace(/<[^>]+>/g, '')} · 이음</title><link rel="stylesheet" href="/style.css"><script src="/connect/consent.js" defer></script></head>
+ <body><main class="oauth-screen">${consentHead()}
+ <section class="panel"><h1>${title}</h1>${body}</section>${consentPlain}</main></body></html>`;
   return new Response(html, {
     status,
     headers: {
@@ -578,9 +645,10 @@ async function connectAuthorize(db, req, url, env) {
     db,
     `SELECT g.role, max(coalesce(c.name, CASE WHEN g.client_id=? THEN 'Claude' END, '')) AS app
      FROM ieum_connect_grant g LEFT JOIN ieum_connect_client c ON c.client_id=g.client_id
-     WHERE g.owner=? AND g.issued IS NOT NULL GROUP BY g.role`,
+     WHERE g.owner=? AND g.issued IS NOT NULL AND ${grantAlive} GROUP BY g.role`,
     claudeDocument.client_id,
     owner,
+    ...grantAliveArgs(t),
   );
   const busy = new Map(current.map((r) => [r.role, r.app || '']));
   // ChatGPT and Codex start on 닷츠; the owner may still pick another role.
@@ -589,33 +657,36 @@ async function connectAuthorize(db, req, url, env) {
   // A destination never approved before (not ChatGPT/Claude/this PC): type its name to approve,
   // and 피클 (every job, job registration) needs one more tick.
   const unfamiliar = await connectUnfamiliar(db, owner, p.get('redirect_uri'));
-  const options = connectRoles()
-    .map(
-      (r, i) =>
-        `<label class="oauth-role"><input type="radio" name="role" value="${r}"${i === 0 ? ' required' : ''}${r === preset ? ' checked' : ''}><span class="oauth-role-icon ${r}">${connectSvg(connectRoleIcons[r] || '')}</span><span class="oauth-role-text"><span class="oauth-role-name"><b>${roleNames[r]}</b>${r === preset ? '<em class="oauth-tag good">이 앱에 추천</em>' : ''}${busy.has(r) ? `<em class="oauth-tag warn">기존 연결을 대체${busy.get(r) ? ' · ' + oauthEscape(busy.get(r)) : ''}</em>` : ''}</span><small>${oauthEscape(connectRolePermissions[r]?.can || '')}</small></span></label>`,
-    )
-    .join('');
-  const guide = kind ? connectClientGuide[kind](target.host) : '';
+  const fixed = connectClientType(client) === 'fixed';
+  const app = kind ? connectKindName[kind].join('') : fixed ? 'Claude를' : '이 앱을';
+  const cutOf = (r) => consentCutLine(roleNames[r], busy.has(r), busy.get(r));
+  const card = (r, i) => {
+    const cut = cutOf(r);
+    return `<label class="oauth-role"><input type="radio" name="role" value="${r}"${i === 0 ? ' required' : ''}${r === preset ? ' checked' : ''} data-title="${oauthEscape(connectTitle(app, r))}" data-cut="${oauthEscape(cut.text)}"${cut.cuts ? ' data-cuts="1"' : ''}><span class="oauth-role-icon ${r}">${connectSvg(connectRoleIcons[r] || '')}</span><span class="oauth-role-text"><span class="oauth-role-name"><b>${roleNames[r]}</b>${r === preset ? '<em class="oauth-tag good">이 앱에 추천</em>' : ''}${busy.has(r) && r !== preset ? `<em class="oauth-tag warn">연결됨${busy.get(r) ? ' · ' + oauthEscape(busy.get(r)) : ''}</em>` : ''}</span><small>${connectRoleShort(r)}</small></span></label>`;
+  };
+  const list = connectRoles();
+  // 아는 앱이면 고른 비서 하나만 보이고 나머지는 접는다
+  const picks = preset
+    ? `${card(preset, 0)}<details class="oauth-more"><summary>다른 비서로 바꾸기</summary><div class="oauth-others">${list.filter((r) => r !== preset).map((r) => card(r)).join('')}</div></details>`
+    : list.map(card).join('');
+  // 처음 보는 곳의 이름 칸과 피클 확인란은 승인할 때 함께 보내야 하므로 양식 안에 둔다
   const warning = unfamiliar
-    ? `<div class="oauth-warn" role="alert"><p><b>처음 보는 곳으로 돌아가는 연결입니다</b> · 승인하면 이 앱(${oauthEscape(target.host)})이 고른 역할의 권한을 갖습니다.</p>
- <p>본인이 직접 연결을 시작한 앱이 아니면 거절하세요. 예: 메시지로 받은 링크, ‘지원 담당자’가 보낸 승인 요청</p>
- <label>돌아갈 곳 이름을 그대로 입력 <input name="confirm_host" required autocomplete="off" spellcheck="false" data-host="${oauthEscape(target.host)}" placeholder="${oauthEscape(target.host)}"></label>
- <label class="oauth-check"><input type="checkbox" name="pickle_ok" value="1"> 피클로 연결하면 모든 업무 열람·업무 등록 권한을 준다는 것을 확인했습니다 (피클 선택 시 필수)</label></div>`
+    ? `<div class="oauth-warn" role="alert"><p><b>${kind ? connectKindName[kind].join('') + ' 처음 연결합니다' : '처음 보는 곳으로 돌아가는 연결입니다'}</b> · 승인하면 이 앱이 고른 비서의 권한을 갖습니다.</p>
+ <label>위의 ‘돌아갈 곳’ 이름을 그대로 적으세요 <input name="confirm_host" required autocomplete="off" autocapitalize="none" spellcheck="false" data-host="${oauthEscape(target.host)}"></label>
+ <label class="oauth-check" id="consent-wide"><input type="checkbox" name="pickle_ok" value="1"> 피클은 모든 업무를 봅니다. 확인했습니다</label></div>`
     : '';
-  const fresh = await consentFresh(db, req);
+  const left = await consentLeft(db, req);
   return connectPage(
-    '이 앱을 어떤 역할로 연결할까요?',
-    `<ol class="oauth-steps" aria-label="연결 순서"><li class="done">앱 확인</li><li class="now" aria-current="step">역할 선택·승인</li><li>앱에서 첫 호출</li></ol>
-<div class="oauth-identity"><b>${oauthEscape(client.name || '이름 없는 앱')}</b><span>${client.document ? oauthEscape(new URL(client.client_id).host) + '이 게시한 앱 정보입니다' : '앱이 밝힌 이름이며 확인되지 않았습니다'}</span><span>돌아갈 곳 &nbsp; <b>${oauthEscape(target.host)}</b></span></div>
-${guide}${warning}
- <p>선택한 역할의 권한만 받습니다. 역할마다 연결은 하나이며, 새로 승인하면 같은 역할의 이전 연결은 끊깁니다.</p>
- <form action="/connect/consent" method="post" target="_top" autocomplete="off" data-consent>
+    `<span id="consent-title">${connectTitle(app, preset)}</span>`,
+    `<div class="oauth-identity"><b>${oauthEscape(client.name || '이름 없는 앱')}</b><span>돌아갈 곳 &nbsp; <b>${oauthEscape(target.host)}</b>${kind && !client.document ? ' · 확인한 주소' : ''}</span>${client.document ? `<span>${oauthEscape(new URL(client.client_id).host)}이 게시한 앱 정보입니다</span>` : !kind ? '<span>앱이 밝힌 이름이며 확인되지 않았습니다</span>' : client.name === connectKindName[kind][0] ? '' : '<span>이름은 앱이 밝힌 것입니다</span>'}</div>
+ <form action="/connect/consent" method="post" target="_top" autocomplete="off" data-consent data-left="${left}">
  <input type="hidden" name="request" value="${nonce}">
- <fieldset class="oauth-roles"><legend>역할 · 할 수 있는 일</legend>${options}</fieldset>
- <p class="oauth-note">어느 역할도 연결 관리·키 발급은 할 수 없습니다. 피클 외 역할은 다른 담당자 결과·최종 보고를 볼 수 없습니다.</p>
- <div class="oauth-after"><b>승인하면</b> ${oauthEscape(client.name || target.host)} 화면으로 돌아갑니다. 앱에서 이렇게 보내 연결을 확인하세요.<ul>${connectFirstLines.map((x) => `<li>“${x}”</li>`).join('')}</ul><small>협업실 ‘협업 운영’에서 ① 이음 연결이 ‘호출 확인’으로 바뀌면 끝입니다. 끊으려면 협업 운영 → 보안 → 연결된 비서에서 ‘끊기’를 두 번 누르세요.</small></div>
- ${fresh ? '' : consentStepUpBlock()}
- <div class="actions"><button name="decision" value="deny" class="light" formnovalidate>거절</button><button name="decision" value="approve" class="primary">연결 승인</button></div></form>`,
+ <fieldset class="oauth-roles${preset ? ' is-picked' : ''}"><legend>연결할 비서</legend>${picks}</fieldset>
+ ${warning}
+ <details class="oauth-more"><summary>비서가 할 수 있는 일</summary><ul>${list.map((r) => `<li><b>${roleNames[r]}</b> ${oauthEscape(connectRolePermissions[r]?.can || '')}</li>`).join('')}</ul>
+ <p class="oauth-note">어느 역할도 연결 관리·키 발급은 할 수 없습니다. 피클 외 역할은 다른 담당자 결과·최종 보고를 볼 수 없습니다.</p></details>
+ ${consentFoot(left, preset ? cutOf(preset) : { cuts: false, text: busy.size ? '연결된 비서를 고르면 지금 연결은 끊깁니다.' : '비서마다 앱 연결은 하나입니다.' },
+   consentNext)}</form>`,
     200,
     target.origin,
   );
@@ -653,13 +724,13 @@ async function connectConsent(db, req, p) {
       if ((p.get('confirm_host') || '').trim().toLowerCase() !== host)
         return connectPage(
           '돌아갈 곳 이름이 다릅니다',
-          `<p>처음 보는 곳으로 돌아가는 연결은 그 이름을 그대로 입력해야 승인됩니다. 예: ${oauthEscape(host)}</p><p>브라우저 ‘뒤로’ → 이름 입력 → ‘연결 승인’. 본인이 시작한 연결이 아니면 거절하세요.</p>`,
+          `<p>처음 연결하는 앱은 돌아갈 곳 이름을 그대로 적어야 승인됩니다. 예: ${oauthEscape(host)}</p><p>브라우저 ‘뒤로’ → 이름 입력 → ‘승인’. 본인이 시작한 연결이 아니면 거절하세요.</p>`,
           400,
         );
       if (role === 'pickle' && p.get('pickle_ok') !== '1')
         return connectPage(
           '피클 권한 확인이 필요합니다',
-          '<p>처음 보는 앱을 피클로 연결하려면 ‘모든 업무 열람·업무 등록 권한’ 확인란을 체크하세요.</p><p>브라우저 ‘뒤로’ → 확인란 체크 → ‘연결 승인’. 잘 모르면 다른 역할을 고르세요.</p>',
+          '<p>처음 보는 앱을 피클로 연결하려면 ‘모든 업무 열람·업무 등록 권한’ 확인란을 체크하세요.</p><p>브라우저 ‘뒤로’ → 확인란 체크 → ‘승인’. 잘 모르면 다른 역할을 고르세요.</p>',
           400,
         );
     }

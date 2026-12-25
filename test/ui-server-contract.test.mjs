@@ -205,18 +205,23 @@ test('계약 · 비서 브라우저 승인: 화면이 띄어 쓴 번호를 6자�
   assert.ok(f.html().includes('id="pair-mark-' + role + '"'), '서버 waiting:true로 입력 칸을 보여 준다');
   assert.ok(!f.html().includes(mark), '번호는 화면에 없다');
 
-  // 틀린 번호 → 서버 409 안내
-  const wrong = mark === '111111' ? '222222' : '111111';
+  // 틀린 번호 → 서버가 거절하고, 화면은 까닭만 말한다
+  const wrong = mark === '111111' ? '222222' : '111111', link = async () => (await srv.api('connections', {})).agents.find((a) => a.role === role);
   f.node('#pair-mark-' + role).value = wrong;
-  await f.ctx.click({ dataset: { action: 'review', value: role, ticket } });
-  await assert.rejects(f.ctx.click({ dataset: { action: 'approve', value: role, ticket, mark: wrong } }), /확인 번호가 다릅니다/);
-  // 띄어 쓴 번호 → 승인
+  await f.ctx.click({ dataset: { action: 'approve', value: role, ticket } });
+  assert.deepEqual(f.calls.find((c) => c.path === '/api/approve'), { path: '/api/approve', role, ticket, mark: wrong });
+  assert.match(f.node('#pair-say-' + role).textContent, /확인 번호가 다릅니다/);
+  assert.ok(!f.toasts.some((s) => /승인했습니다/.test(s)), '승인했다고 하지 않는다');
+  assert.deepEqual([(await link()).connected, (await link()).pair.waiting], [false, true]);
+  // 띄어 쓴 번호 → 한 번에 승인
   f.node('#pair-mark-' + role).value = mark.slice(0, 3) + ' ' + mark.slice(3);
-  await f.ctx.click({ dataset: { action: 'review', value: role, ticket } });
-  assert.match(f.node('#modal').innerHTML, new RegExp('data-mark="' + mark + '"'));
-  await f.ctx.click({ dataset: { action: 'approve', value: role, ticket, mark } });
+  const before = now();
+  await f.ctx.click({ dataset: { action: 'approve', value: role, ticket } });
   assert.deepEqual(f.calls.findLast((c) => c.path === '/api/approve'), { path: '/api/approve', role, ticket, mark });
   assert.match(f.toasts.at(-1), /피클 연결을 승인했습니다/);
-  const after = (await srv.api('connections', {})).agents.find((a) => a.role === role);
+  const after = await link();
   assert.equal(after.pair, null, '승인 뒤 대기 요청 없음');
+  // 화면은 서버가 준 승인 시각으로 새로 승인한 것을 안다(ui/easy.js approvedAt). 만료 시각은 다녀갈 때마다 늘어나 승인 때가 아니다
+  assert.equal(after.last_seen, null, '비서가 아직 들어오지 않음');
+  assert.ok(after.browser_approved >= before && after.browser_approved <= now(), '승인한 때');
 });

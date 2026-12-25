@@ -855,17 +855,6 @@ select {
   display: block;
   color: #596679;
 }
-.consent {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 14px;
-  background: var(--shade);
-  border-radius: 10px;
-}
-.consent .match {
-  margin-left: auto;
-}
 .manual-entry {
   margin-top: 15px;
   padding: 15px 4px;
@@ -922,9 +911,6 @@ select {
   }
   .manage button {
     min-height: 42px;
-  }
-  .consent .match {
-    font-size: 1.2rem;
   }
 }
 
@@ -1437,7 +1423,7 @@ dialog .actions {
 .oauth-screen {
   max-width: 530px;
   width: calc(100% - 32px);
-  margin: clamp(24px, 8vh, 88px) auto;
+  margin: clamp(12px, 4vh, 56px) auto;
 }
 .oauth-screen header {
   background: transparent;
@@ -1510,6 +1496,40 @@ dialog .actions {
 .oauth-screen .oauth-foot {
   font-size: 0.9rem;
   margin: 16px 6px;
+}
+/* 승인 화면의 아랫부분: 접는 자리, 끊기는 연결, 조심할 말, 거절·승인 한 줄 */
+.oauth-more { margin-top: 10px; }
+.oauth-more > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--primary); font-weight: 600; font-size: 0.94rem; cursor: pointer; list-style: none; }
+.oauth-more > summary::-webkit-details-marker { display: none; }
+.oauth-more > summary::after { content: ''; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+.oauth-more[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.oauth-screen .oauth-more ul { margin: 4px 0; font-size: 0.92rem; }
+.oauth-roles .oauth-more { grid-column: 1 / -1; margin-top: 0; }
+.oauth-roles.is-picked + .oauth-more { margin-top: 0; }
+.oauth-others { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.oauth-roles.is-picked > .oauth-role { grid-column: 1 / -1; }
+.oauth-screen .oauth-cut { margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; background: #f5f6fa; font-size: 0.92rem; }
+.oauth-screen .oauth-cut.is-cut { background: #fff1d6; color: #7a4b00; font-weight: 700; }
+.oauth-screen .oauth-care { margin: 10px 0 0; font-size: 0.94rem; }
+.oauth-warn .oauth-check[hidden] { display: none; }
+.oauth-screen .oauth-do .actions { display: flex; flex-wrap: nowrap; margin-top: 12px; padding-top: 12px; }
+.oauth-screen .oauth-do .actions .light { flex: none; }
+.oauth-screen .oauth-do p { margin: 8px 0 0; font-size: 0.9rem; color: var(--muted); }
+.oauth-screen .oauth-do p:empty { display: none; }
+.oauth-screen .oauth-do .oauth-msg { color: #9b1c1c; font-weight: 600; }
+.oauth-screen .oauth-phone { width: 100%; margin-top: 6px; background: transparent; color: var(--primary); font-size: 0.94rem; font-weight: 600; }
+.oauth-screen .oauth-phone[hidden] { display: none; }
+@media (max-width: 480px) {
+  .oauth-screen { margin-top: 12px; }
+  .oauth-screen header { margin-bottom: 10px; }
+  .oauth-screen .panel { padding: 16px; }
+  .oauth-screen .panel p { margin: 8px 0; }
+  .oauth-identity { margin-top: 12px; padding: 12px 14px; }
+  .oauth-screen .oauth-roles:not(.is-picked) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .oauth-screen .oauth-roles:not(.is-picked) .oauth-role { grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 10px; }
+  .oauth-screen .oauth-role-text { grid-template-columns: minmax(0, 1fr); }
+  .oauth-screen .oauth-roles:not(.is-picked) .oauth-tag { border-radius: 8px; white-space: normal; overflow-wrap: anywhere; }
+  .oauth-screen .oauth-roles:not(.is-picked) .oauth-role-icon { width: 28px; height: 28px; }
 }
 .duet-method {
   background: #fff7f2;
@@ -2432,9 +2452,14 @@ dialog .file-advice {
 }
 
 /* 브라우저 연결 승인: 비서 화면의 6자리 번호를 소유자가 직접 입력 */
-.pair-mark-field { display: grid; gap: 4px; font-size: .9rem; }
-.pair-mark-input { width: 9ch; font-family: var(--mono); font-size: 1.1rem; letter-spacing: 2px; }
-.pair-box.pending small[id^="pair-mark-help"] { color: var(--muted, #6b7080); }
+.pair-mark-field { display: grid; gap: 8px; justify-items: start; margin: 12px 0; font-weight: 600; }
+.pair-mark-input { width: 184px; min-height: 52px; padding: 8px 14px; border: 1px solid #cdd3df; border-radius: 10px; background: #fff; font-family: var(--mono); font-size: 1.25rem; letter-spacing: 2px; }
+.pair-mark-input::placeholder { font-size: 1rem; letter-spacing: 0; }
+.pair-box .pair-say, .pair-box .pair-warn { line-height: 1.6; }
+.pair-box .pair-say { padding-bottom: 8px; color: #a43831; font-weight: 600; }
+.pair-box .pair-say:empty { display: none; }
+.pair-box.pending .actions { margin: 12px 0; }
+.pair-box.pending .fold { border-bottom: 0; }
 /* 데이터베이스 업데이트 필요 안내 */
 .db-pending { display: grid; gap: 6px; margin: 16px 0 0; padding: 14px 16px; border-radius: 12px; background: #fff4e5; border: 1px solid #f3c98b; color: #6b3d00; line-height: 1.6; }
 .db-pending p { margin: 0; color: inherit; }

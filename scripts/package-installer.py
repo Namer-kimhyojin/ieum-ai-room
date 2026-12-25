@@ -69,7 +69,8 @@ FILES = (
 )
 # Tests that only make sense in this repository or on Cloudflare: wrangler.toml, the installer skill itself,
 # or the passkey sign-in (IEUM_AUTH=passkey) against the neutral template origin. Sites signs the owner in.
-REPO_ONLY_TESTS = ('test/agent-entry.test.mjs', 'test/home-ui.test.mjs', 'test/easy-connect.test.mjs', 'test/connect-sites.test.mjs', 'test/passkey-phone.test.mjs', 'test/connect-skill.test.mjs', 'test/d1-bucket.test.mjs', 'test/installer-host.test.mjs', 'test/installer-update.test.mjs', 'test/update-cloudflare.test.mjs', 'test/passkey.test.mjs', 'test/github-update.test.mjs', 'test/setup-code.test.mjs', 'test/install-cloudflare.test.mjs', 'test/install-guide.test.mjs', 'test/setup-window.test.mjs', 'test/pc-update.test.mjs', 'test/rollback.test.mjs')
+REPO_ONLY_TESTS = ('test/agent-entry.test.mjs', 'test/issue-fix.test.mjs', 'test/issue-fix-server.test.mjs', 'test/home-ui.test.mjs', 'test/easy-connect.test.mjs', 'test/connect-sites.test.mjs', 'test/passkey-phone.test.mjs', 'test/connect-skill.test.mjs', 'test/d1-bucket.test.mjs', 'test/installer-host.test.mjs', 'test/installer-update.test.mjs', 'test/update-cloudflare.test.mjs', 'test/passkey.test.mjs', 'test/github-update.test.mjs', 'test/setup-code.test.mjs', 'test/install-cloudflare.test.mjs', 'test/install-guide.test.mjs', 'test/setup-window.test.mjs', 'test/pc-update.test.mjs', 'test/rollback.test.mjs',
+    'test/consent-page.test.mjs', 'test/duet-key.test.mjs')
 MIGRATION = re.compile(r'(\d{4})_[a-z0-9_]+\.sql')
 BREAKPOINT = '--> statement-breakpoint'
 SKILL_FILES = ('SKILL.md', 'agents/openai.yaml', 'scripts/install.py', 'scripts/provision.mjs',

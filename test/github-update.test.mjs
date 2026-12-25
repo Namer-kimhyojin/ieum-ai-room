@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { addsTablesOnly, autoUpdate, migrationText, summaryText } from '../scripts/github-update.mjs';
 
-const found = (mode, ieum = [], files = []) => ({ mode, from: '1.25.0', to: mode === 'current' ? '1.25.0' : '1.35.0', worker: 'ieum', migrations: { ieum, 'ieum-files': files }, custom: [] });
+const found = (mode, ieum = [], files = []) => ({ mode, from: '1.25.0', to: mode === 'current' ? '1.25.0' : '1.36.0', worker: 'ieum', migrations: { ieum, 'ieum-files': files }, custom: [] });
 function runner(check, applied = { mode: 'updated' }) {
   const calls = [];
   const run = async (step, approvedFrom) => {
@@ -28,7 +28,7 @@ test('GitHub 자동 업데이트 · check를 고르면 새 버전이 있어도 �
   const out = await autoUpdate({ want: 'check', scheduled: false, run: r.run });
   assert.equal(out.mode, 'update-available');
   assert.deepEqual(r.calls, [['check', null]]);
-  assert.match(out.text, /새 버전 1\.35\.0[\s\S]*지금 1\.25\.0[\s\S]*데이터 구조 변경 1개[\s\S]*Run workflow[\s\S]*update/);
+  assert.match(out.text, /새 버전 1\.36\.0[\s\S]*지금 1\.25\.0[\s\S]*데이터 구조 변경 1개[\s\S]*Run workflow[\s\S]*update/);
 });
 
 test('GitHub 자동 업데이트 · 예약 실행은 이미 있는 표를 바꾸는 버전을 기다린다', async () => {
@@ -37,7 +37,7 @@ test('GitHub 자동 업데이트 · 예약 실행은 이미 있는 표를 바꾸
   const done = await autoUpdate({ want: 'update', scheduled: true, run: plain.run });
   assert.equal(done.mode, 'updated');
   assert.deepEqual(plain.calls, [['check', null], ['apply', '1.25.0']]);
-  assert.match(done.text, /1\.25\.0에서 1\.35\.0으로 바꿨습니다/);
+  assert.match(done.text, /1\.25\.0에서 1\.36\.0으로 바꿨습니다/);
   // 데이터 구조 변경 있음 → 기다린다(오류 아님).
   const risky = runner(found('update-available', ['0048_next.sql'], ['0003_more.sql']));
   const wait = await autoUpdate({ want: 'update', scheduled: true, run: risky.run });
@@ -138,7 +138,7 @@ test('GitHub 자동 업데이트 · 잘못된 선택과 실패는 오류로 알�
 });
 
 test('GitHub 자동 업데이트 · 요약은 한국어로 쓰고 협업실 주소나 데이터베이스 ID를 넣지 않는다', () => {
-  const text = summaryText({ mode: 'updated', text: '1.25.0에서 1.35.0으로 바꿨습니다.', from: '1.25.0', to: '1.35.0', migrations: 1 });
+  const text = summaryText({ mode: 'updated', text: '1.25.0에서 1.36.0으로 바꿨습니다.', from: '1.25.0', to: '1.36.0', migrations: 1 });
   assert.match(text, /^## 이음 자동 업데이트/);
   assert.match(text, /지금 버전 \| 1\.25\.0/);
   assert.match(text, /데이터 구조 변경 \| 1개/);

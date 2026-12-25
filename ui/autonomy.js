@@ -46,9 +46,10 @@ var autonomy = (() => {
   const btn = (text, op, symbol='', style='light', extra='') =>
     action(h(text),'autonomy',symbol,style,`data-auto="${op}" ${extra}`);
   const badge = (text, tone='') => `<span class="au-badge ${tone}">${h(text)}</span>`;
-  // 듀엣 호출이 거절됐나. 예: http_401 → 토큰이 바뀜, http_404 → 루틴이 없어짐
+  // 듀엣 호출이 거절됐나. 예: http_401 → 열쇠가 바뀜, http_404 → 루틴이 없어짐
   const refused = (c) => /^http_40[134]$/.test(c?.last_outcome || '');
-  const refusedText = '토큰이나 주소가 거절됐습니다. 새 토큰을 넣으면 밀린 차례를 한 번 다시 부릅니다.';
+  const refusedText = 'Claude가 열쇠나 주소를 거절했습니다. Claude 열쇠를 넣으면 밀린 일로 한 번 다시 부릅니다.';
+  const newKey = (c) => btn('Claude 열쇠 넣기','connect','link',refused(c) ? 'primary' : 'flat');
   const waitText = n => delays.includes(n) ? n+'분' : '미설정';
   const elapsed = n => !(Number.isFinite(n) && n >= 0) ? '—' :
     n < 60 ? Math.round(n)+'초' : n < 3600 ? Math.floor(n/60)+'분' : Math.floor(n/3600)+'시간 '+Math.floor(n/60)%60+'분';
@@ -173,7 +174,7 @@ var autonomy = (() => {
        ${connected && refused(claude) ? `<p>${refusedText}</p>` : ''}
        <p>접수 ${count(claude.accepted)} · 세션 미확인 후 동일 요청 조회 ${count(claude.matched || 0)} · 대기 ${count(claude.pending)} · 실패 ${count(claude.failed)}</p>
        <small>최근 호출 시도 · ${date(claude.last_attempt)}</small>
-       ${connected ? (refused(claude) ? btn('토큰 다시 넣기','connect','link','primary') : '') + btn('연결 확인 방법','review','check','light') + btn('듀엣 호출 해제','disconnect','','flat') : ready ? btn('듀엣 호출 연결','connect','link') : ''}
+       ${connected ? newKey(claude) + btn('연결 확인 방법','review','check','light') + btn('듀엣 호출 해제','disconnect','','flat') : ready ? btn('듀엣 호출 연결','connect','link') : ''}
       </div>
       <div><div class="au-line"><b>${avatar('dots')}닷츠 · 이벤트</b>
        ${badge(dotsStatus,dots.ready && accountActive > 0 ? 'ok' : '')}</div>
@@ -193,7 +194,7 @@ var autonomy = (() => {
       ${c.last_outcome?.startsWith('http_200_') ? '<small>세션 번호 미확인 후 5분 안에 동일 요청 조회 '+count(c.matched || 0)+'건. 접수·실패 합계에서 제외합니다.</small>' : ''}
       ${typeof c.enabled === 'boolean' ? `<p class="au-line">자율 협업: ${c.enabled ? '켬' : '끔 · 듀엣 호출 멈춤'} ${action('운영 설정','opssettings','','flat')}</p>` : ''}
       <div class="au-actions">${c.ready ? c.connected
-        ? (refused(c) ? btn('토큰 다시 넣기', 'connect', 'link', 'primary') : '') + btn('호출 확인 방법', 'review', 'check') + btn('호출 해제', 'disconnect', '', 'flat')
+        ? newKey(c) + btn('호출 확인 방법', 'review', 'check') + btn('호출 해제', 'disconnect', '', 'flat')
         : btn('호출 연결', 'connect', 'link', 'primary') : ''}</div>
     </div>`;
   }
@@ -357,13 +358,13 @@ var autonomy = (() => {
           </details>
         </li>
         <li>
-          <h3>API 트리거 만들고 두 값 붙여넣기</h3>
-          <p>루틴의 <b>Trigger → + → API</b>에서 <b>Fire URL</b>을 복사하고, <b>Generate token</b>에서 같은 루틴의 <b>API Token</b>을 받으세요. 토큰은 발급 화면에서 한 번 표시됩니다.</p>
+          <h3>API 트리거 만들고 주소와 열쇠 붙여 넣기</h3>
+          <p>루틴의 <b>Trigger → + → API</b>에서 <b>Fire URL</b>을 복사하고, <b>Generate token</b>에서 같은 루틴의 <b>열쇠</b>를 받으세요. 열쇠는 그 화면에서 한 번만 보입니다.</p>
           <div class="au-fields">
             <label for="au-url"><b>Fire URL</b><small id="au-url-help">Claude Code가 발급한 <code>/fire</code> 주소 전체</small></label>
             <input type="url" id="au-url" aria-describedby="au-url-help au-url-error" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://api.anthropic.com/…/fire">
             <strong class="au-field-error" id="au-url-error" role="alert" hidden></strong>
-            <label for="au-token"><b>API Token</b><small id="au-token-help">같은 루틴의 전용 토큰 · 이 칸에만 입력</small></label>
+            <label for="au-token"><b>Claude 열쇠</b><small id="au-token-help">같은 루틴에서 만든 열쇠 · 이 칸에만 넣으세요</small></label>
             <input type="password" id="au-token" aria-describedby="au-token-help au-token-error" autocomplete="off" autocapitalize="none" spellcheck="false">
             <strong class="au-field-error" id="au-token-error" role="alert" hidden></strong>
           </div>
@@ -403,6 +404,156 @@ var autonomy = (() => {
       </ol>
       <div class="au-actions au-foot">${action('닫기','close','','primary')}</div>`);
   }
+  // 듀엣 Claude 열쇠 넣기: 등록해 둔 루틴의 열쇠만 바꾼다. 칸 하나 → 저장 → 밀린 일로 다시 부르고 그 결과를 같은 창에서 본다.
+  // 열쇠는 보내기 전에 칸에서 지우고 다시 보이지 않는다. ‘왔습니다’는 이음에 남은 조회 기록으로만 말한다.
+  const keyIn = s => /sk-ant-oat01-[A-Za-z0-9_-]{16,512}(?![A-Za-z0-9_-])/.exec(s)?.[0];
+  const addressIn = s => /https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_[A-Za-z0-9_-]{8,128}\/fire(?![\w\/?#-])/.exec(s)?.[0];
+  // 컴퓨터에서 열 주소. 거절된 때는 ‘조치 필요’ 띠의 ‘Claude 열쇠 넣기’가 맨 위에 있는 화면
+  const keyHome = () => location.origin + '/room#operations' + (refused(snapshot?.claude) ? '' : '-duet');
+  function keyToComputer() {
+    if (typeof handheld !== 'function' || !handheld()) return '';
+    return navigator.share ? btn('컴퓨터로 주소 보내기','sharekey')
+      : action('컴퓨터에서 열 주소 복사','clip','copy','light','data-target="au-key-link"')+`<span id="au-key-link" hidden>${h(keyHome())}</span>`;
+  }
+  // address: 루틴이 없어졌거나(404) 저장된 주소가 없어 주소도 꼭 있어야 함
+  // renew: 전에 자동으로 부르던 듀엣을 다시 연결한 뒤. 루틴은 그대로 있으니 주소와 열쇠만 다시 넣는다
+  function keyForm(address, why = '', renew = false) {
+    const field = `<label for="au-url"><b>부르는 주소 (Fire URL)</b><small id="au-url-help">같은 루틴의 /fire로 끝나는 주소 전체</small></label>
+        <input type="url" id="au-url" aria-describedby="au-url-help au-url-error" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <strong class="au-field-error" id="au-url-error" role="alert" hidden></strong>`;
+    return `${why ? `<p class="au-alert" role="alert">${h(why)}</p>` : ''}
+      <p>Claude에서 쓰던 루틴을 열고, API 트리거에서 ${renew ? '주소(Fire URL)를 복사하고 ' : ''}새 열쇠(Token)를 만들어 아래에 붙여 넣으세요. 루틴 지침은 그대로 두세요.</p>
+      <div class="au-actions">${keyToComputer()}${routinesLink()}</div>
+      <div class="au-fields">
+        <label for="au-token"><b>Claude 열쇠</b><small id="au-token-help">sk-ant-oat01-로 시작합니다. 이 칸에만 넣으세요.</small></label>
+        <input type="password" id="au-token" aria-describedby="au-token-help au-token-error" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <strong class="au-field-error" id="au-token-error" role="alert" hidden></strong>
+        ${address ? field : ''}
+      </div>
+      ${address ? '' : `<details class="au-setup-help"><summary>루틴을 새로 만들었으면 주소도</summary><div class="au-fields">${field}</div></details>`}
+      ${renew ? btn('루틴을 만든 적이 없어요','firstkey','','flat') : ''}
+      <small>저장하면 밀린 일로 한 번 부릅니다. Claude 사용량을 씁니다(1시간에 12번까지).</small>
+      ${foot('savekey','저장하기')}`;
+  }
+  function keyDialog() {
+    const renew = !snapshot?.claude?.connected, address = renew || snapshot?.claude?.last_outcome === 'http_404';
+    show('key','듀엣 Claude 열쇠 넣기',keyForm(address,'',renew),{address});
+  }
+  // c: 서버의 지금 기록, view.run: 저장하며 바로 불러 본 결과, view.left: 앞으로 더 물어볼 횟수
+  function keyResult(view, c) {
+    const called = view.tested ? '시험 신호를 보냈습니다.' : '저장하고 밀린 일로 다시 불렀습니다.';
+    const say = (lead, text = '', more = '', tone = 'au-info') => `<div class="${tone}" id="au-key-now" role="status" tabindex="-1"><b>${h(lead)}</b>${text ? `<br>${h(text)}` : ''}</div>
+      <div class="au-actions au-foot">${more}${action('닫기','close','',more ? 'light' : 'primary')}</div>`;
+    if (c.last_matched_check) return say('듀엣이 왔습니다 · '+date(c.last_matched_check));
+    if (!c.pending && (['accepted','http_200_unverified','sending'].includes(c.last_outcome) || (view.tested && !c.last_outcome)))
+      return view.left > 0 ? say(called,'듀엣이 이음에 들어오기를 기다립니다. 창을 닫아도 됩니다.')
+        : say(called,'아직 들어온 기록이 없습니다. Claude의 루틴 실행 기록을 확인하세요.',routinesLink(),'au-alert');
+    // 일시정지 중에는 눌러도 부르지 못하므로 단추를 두지 않는다
+    const paused = typeof pauseState === 'function' && !!pauseState();
+    if (c.pending) return say(view.tested ? '저장했습니다. 시험 신호는 아직 못 보냈습니다.' : '열쇠는 저장했습니다. 밀린 일은 아직 못 불렀습니다.',
+      view.run?.detail || '30초 뒤 ‘다시 부르기’를 누르세요.',paused ? '' : btn('다시 부르기','callkey','','primary'),'au-alert');
+    if (c.last_outcome) return say('저장했습니다. 부르기는 끝나지 않았습니다.',view.run?.detail || 'Claude의 루틴 실행 기록을 확인하세요.',routinesLink(),'au-alert');
+    // 할 일은 남았는데 새 열쇠로 부른 것은 없는 때(예: 이미 부른 일). 시험 신호도 그 일이 끝나야 보낼 수 있다
+    if (view.run?.detail) return say('저장했습니다. 새 열쇠로는 아직 부르지 않았습니다.',view.run.detail);
+    if (paused) return say('저장했습니다. 아직 불러 보지 않았습니다.','협업실이 일시정지 중이라 지금은 듀엣을 부르지 않습니다.');
+    return snapshot?.policy?.enabled === false
+      ? say('저장했습니다. 아직 불러 보지 않았습니다.','자율 협업이 꺼져 있어 지금은 듀엣을 부르지 않습니다. 운영 설정에서 켜세요.','','au-alert')
+      : say('저장했습니다. 아직 불러 보지 않았습니다.','밀린 일이 없습니다. 되는지 보려면 시험 신호를 보내세요.',btn('시험 신호 보내기','testkey','','primary'));
+  }
+  function keyShow(view, c) {
+    const node = $('#au-view-'+view.token);
+    clearTimeout(view.timer);
+    if (refused(c)) {
+      view.address = c.last_outcome === 'http_404';
+      node.innerHTML = keyForm(view.address, view.address ? '저장했지만 그 주소의 루틴을 찾지 못했습니다. 주소와 열쇠를 다시 넣으세요.'
+        : '새 열쇠도 거절됐습니다. 같은 루틴에서 만든 열쇠인지 보고 다시 넣으세요.');
+      $('#au-token')?.focus?.();
+      return;
+    }
+    const html = keyResult(view, c);
+    if (view.html !== html) {
+      node.innerHTML = view.html = html;
+      $('#au-key-now')?.focus?.({preventScroll:true});
+    }
+    if (c.last_matched_check || !(c.last_outcome || c.pending || view.tested) || view.left <= 0) return;
+    view.timer = setTimeout(() => keyCheck(view), 8000);
+  }
+  // 창이 열려 있는 동안만 8초마다 기록을 본다. 부른 뒤 5분 안에 들어온 것만 그 부름의 답으로 센다(worker/claude-wake.js)
+  async function keyCheck(view) {
+    if (!showing(view)) return;
+    let c = null;
+    if (!document.hidden && !pending) {
+      view.left--;
+      c = await api('autonomy',{action:'claude',op:'status'}).catch(() => null);
+      if (!showing(view) || pending) return;
+    }
+    if (c?.ok) return keyShow(view, c);
+    view.timer = setTimeout(() => keyCheck(view), 8000);
+  }
+  async function keyCall(view, work, failed) {
+    if (!active() || !showing(view) || pending) return;
+    pending = view;
+    clearTimeout(view.timer);
+    const node = $('#au-view-'+view.token);
+    node.inert = true;
+    error('');
+    try {
+      const c = await work();
+      if (!showing(view)) return;
+      if (!c?.ok) throw Error();
+      view.left = 42;
+      node.inert = false; // 잠긴 채로는 초점이 옮겨 가지 않는다
+      keyShow(view, c);
+    } catch (e) {
+      // 서버가 까닭을 말한 때만 그 글을 보인다. 그 밖의 오류 글에는 비밀값이 섞일 수 있다
+      node.inert = false;
+      if (showing(view)) failed(e?.status ? e.message : '');
+    } finally {
+      node.inert = false;
+      if (pending===view) pending = null;
+    }
+  }
+  function saveKey(view) {
+    const tokenField = $('#au-token'), urlField = $('#au-url'), typed = urlField.value.trim();
+    const token = keyIn(tokenField.value), url = addressIn(typed || tokenField.value);
+    const wrong = [
+      [tokenField, '#au-token-error', token ? '' : '열쇠를 찾지 못했습니다. sk-ant-oat01-로 시작하는 글 전체를 붙여 넣으세요.'],
+      [urlField, '#au-url-error', url || !(typed || view.address) ? '' : '주소를 확인하세요. 루틴에서 복사한 /fire로 끝나는 주소 전체를 붙여 넣으세요.'],
+    ];
+    if (fieldErrors(wrong)) return;
+    tokenField.value = urlField.value = '';
+    if (!view.saved) modal.addEventListener?.('close', async () => {
+      await enter(mode === 'operations');
+      if (mode === 'operations' && active()) await automationCenter.refresh();
+    }, {once:true});
+    view.saved = true;
+    view.tested = false;
+    view.html = '';
+    return keyCall(view, async () => {
+      const c = await api('autonomy',{action:'claude',op:'connect',confirm:true,token,...(url ? {url} : {})});
+      view.run = c?.run;
+      return c;
+    }, (why) => {
+      if (/주소/.test(why)) view.address = true;
+      $('#au-view-'+view.token).innerHTML = keyForm(view.address, why);
+      $('#au-token')?.focus?.();
+      if (!why) error('저장했는지 확인하지 못했습니다. 열쇠를 다시 넣고 저장하세요.');
+    });
+  }
+  const keyStatus = () => api('autonomy',{action:'claude',op:'status'});
+  const testKey = view => keyCall(view, async () => {
+    const sent = await api('automation',{action:'route_probe',role:'duet',route:'tracking',send:true});
+    if (!sent) return null;
+    // 전달 기록이 없으면 이음이 부르지 않은 것이다
+    if (!sent.test?.status) throw Object.assign(Error('시험 신호를 보내지 못했습니다. 협업 운영에서 듀엣의 실행 방식을 확인하세요.'),{status:409});
+    view.tested = true;
+    view.run = null;
+    return keyStatus();
+  }, why => error(why || '시험 신호를 보냈는지 확인하지 못했습니다. 창을 닫고 최근 호출 시도를 확인하세요.'));
+  const callKey = view => keyCall(view, async () => {
+    view.run = (await api('autorunnow',{role:'duet'}))?.run;
+    return keyStatus();
+  }, why => error(why || '불렀는지 확인하지 못했습니다. 창을 닫고 최근 호출 시도를 확인하세요.'));
   function confirmDisconnect() {
     show('disconnect','듀엣 호출을 해제할까요?',`<p>이음의 새 루틴 호출을 중단합니다. 기존 업무 연결과 앱 예약, 이미 접수된 실행은 유지됩니다.</p>
       ${foot('disable','해제 확인','sec-danger')}`);
@@ -452,6 +603,20 @@ var autonomy = (() => {
     }
     return { action:'policy', policy, confirm:true };
   }
+  // [칸, 까닭을 적을 곳, 까닭]. 틀린 첫 칸으로 데려간다
+  function fieldErrors(issues) {
+    for (const [field, id, message] of issues) {
+      field.setAttribute('aria-invalid', String(!!message));
+      const feedback = $(id);
+      feedback.textContent = message;
+      feedback.hidden = !message;
+      const fold = message && field.closest?.('details');
+      if (fold) fold.open = true;
+    }
+    const invalid = issues.find(([, , message]) => message);
+    invalid?.[0].focus();
+    return !!invalid;
+  }
   function connectionBody() {
     const urlField = $('#au-url'), tokenField = $('#au-token'), approval = $('#au-approved');
     const url = urlField.value.trim(), token = tokenField.value.trim();
@@ -463,17 +628,7 @@ var autonomy = (() => {
       [approval, '#au-approval-error', approval.checked
         ? '' : '유료 추가 사용 설정을 확인하고 호출을 허용하세요.'],
     ];
-    for (const [field, id, message] of issues) {
-      field.setAttribute('aria-invalid', String(!!message));
-      const feedback = $(id);
-      feedback.textContent = message;
-      feedback.hidden = !message;
-    }
-    const invalid = issues.find(([, , message]) => message);
-    if (invalid) {
-      invalid[0].focus();
-      return;
-    }
+    if (fieldErrors(issues)) return;
     // Keep both values while correcting the form. Clear them before any
     // network request and let the dialog lifecycle dispose of their fields.
     urlField.value = tokenField.value = '';
@@ -542,6 +697,12 @@ var autonomy = (() => {
       if (op==='start' && view.kind==='run') return commit(view,{action:'run'});
       if (op==='enable' && view.kind==='connect') return commit(view,connectionBody());
       if (op==='disable' && view.kind==='disconnect') return commit(view,{action:'claude',op:'disconnect',confirm:true});
+      if (view.kind!=='key') return;
+      if (op==='savekey') return saveKey(view);
+      if (op==='testkey') return testKey(view);
+      if (op==='callkey') return callKey(view);
+      if (op==='firstkey') return connectionDialog();
+      if (op==='sharekey') navigator.share({title:'듀엣 Claude 열쇠 넣기',url:keyHome()}).catch(() => {});
       return;
     }
     if (op==='filter' && expanded && ['all','job','debate','reported'].includes(button.dataset.group)) {
@@ -572,9 +733,17 @@ var autonomy = (() => {
     if (op==='settings') return policyDialog(snapshot.policy);
     if (op==='run' && typeof pauseState === 'function' && pauseState()) return error('협업실이 일시정지 중입니다. 다시 시작한 뒤 점검하세요.');
     if (op==='run') return runDialog(snapshot.policy);
-    if (op==='connect' && snapshot.claude?.ready && (!snapshot.claude.connected || refused(snapshot.claude))) return connectionDialog();
+    if (op==='connect' && snapshot.claude?.ready) return snapshot.claude.connected ? keyDialog() : connectionDialog();
     if (op==='review' && snapshot.claude?.connected) return connectionReviewDialog();
     if (op==='disconnect' && snapshot.claude?.connected) return confirmDisconnect();
+  }
+  // Claude 열쇠 넣는 창을 바로 연다. 창을 닫으면 돌아갈 단추는 부르는 쪽이 openedBy로 먼저 적는다
+  // before: 전에 자동으로 부르던 듀엣이다. 처음이면 루틴 만드는 법까지 있는 창을 연다
+  async function openKey(before = false) {
+    if (!active() || pending || modal.open) return;
+    await enter(true);
+    if (!active() || modal.open || !snapshot || issue || !snapshot.claude?.ready) return;
+    return before || snapshot.claude.connected ? keyDialog() : connectionDialog();
   }
   async function openDuet() {
     if (!active() || pending || modal.open) return;
@@ -586,7 +755,9 @@ var autonomy = (() => {
     await enter();
     if (!active() || !expanded || modal.open) return;
     if (!issue && snapshot?.claude?.ready && !snapshot.claude.connected) return connectionDialog();
+    if (!issue && snapshot?.claude?.connected && refused(snapshot.claude)) return keyDialog();
     const node = $('#au-duet') || $('#au-panel [data-auto="toggle"]');
+    for (let fold = node?.closest?.('details'); fold; fold = fold.parentElement?.closest('details')) fold.open = true;
     node?.focus({preventScroll:true});
     node?.scrollIntoView({block:'center'});
   }
@@ -612,5 +783,5 @@ var autonomy = (() => {
     const row = list(snapshot?.items).find((i) => i.scope === scope && i.id === id);
     return row ? { reported: !!row.reported, compiled: !!row.compiled } : null;
   }
-  return { panel, item, enter, reset, click, openDuet, duetControls, openSettings, policy, makerLine, reportOf, redraw: draw };
+  return { panel, item, enter, reset, click, openedBy, openKey, openDuet, duetControls, openSettings, policy, makerLine, reportOf, redraw: draw };
 })();

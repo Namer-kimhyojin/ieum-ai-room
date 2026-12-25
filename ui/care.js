@@ -26,8 +26,30 @@ function careRow(c) {
   if (!known) return '';
   return `<li class="todo care-${c.kind}"><button type="button" class="todo-text" data-care="open" data-id="${c.id}"><small>#${String(c.id).padStart(3, '0')}</small> <b>${h(c.title)}</b>
       <span>${h(known(c))}</span></button>
-    <div class="todo-actions">${careButtons[c.kind](c).map(([label, what, main]) =>
+    <div class="todo-actions">${careCall(c)}${careButtons[c.kind](c).map(([label, what, main]) =>
       `<button type="button" class="${main ? 'light' : 'flat'}" data-care="${what}" data-id="${c.id}" aria-label="#${c.id} ${label}">${label}</button>`).join('')}</div></li>`;
+}
+// 피클 차례에서 멈춘 업무에는 피클을 부르는 길을 함께 둔다. 연결하지 않았으면 같은 주소가 연결 화면을 연다(ui/automation.js fromPc)
+// ChatGPT Sites에서는 부르는 화면이 없고 같은 주소가 피클 고치기를 연다. 단추에도 그렇게 적는다
+const careCall = (c) => {
+  if (c.kind === 'review' || !(c.kind === 'report' || c.roles?.includes('pickle'))) return '';
+  const text = typeof personalSite !== 'undefined' && personalSite ? '피클 고치기' : '피클 부르기';
+  return `<a class="todo-go" href="#connect-pickle-wake" aria-label="#${c.id} ${text}">${text}</a>`;
+};
+// 업무함에서 바로 고치는 비서 연결. 급한 것 두 줄까지: 번호를 기다림 → 끊김 → 60일 쉬어 끊긴 피클. 누르면 그 단계가 바로 열린다
+function careLinks() {
+  if (DEMO || !isOwner()) return '';
+  const on = (state.agents || []).filter((a) => names[a.role] && !(state.role_off || []).includes(a.role));
+  const who = (k) => names[k] + ((names[k].charCodeAt(names[k].length - 1) - 0xac00) % 28 ? '이' : '가');
+  const ended = (a) => typeof automationCenter !== 'undefined' && automationCenter.ended?.(a);
+  const row = (a, title, note, text) => todoRow(title, note, `<a class="todo-go" href="#connect-${a.role}">${text}</a>`);
+  const rows = [
+    ...on.filter((a) => a.pair?.waiting).map((a) => row(a, who(a.role) + ' 번호를 기다립니다', '그 비서 화면에 나온 숫자 6자리를 적으면 연결됩니다.', '번호 적고 승인')),
+    ...on.filter((a) => !a.pair?.waiting && !a.idle_at && ended(a)).map((a) => row(a, who(a.role) + ' 끊겼습니다', '다시 연결하면 이어서 일합니다.', names[a.role] + ' 다시 연결')),
+    ...on.filter((a) => !a.pair?.waiting && a.idle_at && ended(a)).map((a) => row(a, who(a.role) + ' 60일 쉬어 끊겼습니다', '오래 쓰지 않아 저절로 끊긴 것입니다.', names[a.role] + ' 다시 연결')),
+  ];
+  // 두 줄까지만 보이고, 더 있으면 있다고 말한다
+  return rows.slice(0, 2).join('') + (rows.length > 2 ? todoRow('그 밖에 ' + (rows.length - 2) + '명 더', '연결을 확인할 비서입니다.', '<a class="todo-go" href="#operations">비서 연결 보기</a>') : '');
 }
 // ‘지금 할 일’(app.js todoBand)에 들어가는 줄들. 세 건이 넘으면 나머지는 접는다.
 function careBand() {

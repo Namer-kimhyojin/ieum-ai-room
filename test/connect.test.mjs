@@ -122,6 +122,9 @@ test('앱 연결 · ChatGPT처럼 등록한 앱을 닷츠로 승인하면 /mcp�
   assert.match(out.html, /value="dots"/);
   assert.doesNotMatch(out.html, /value="owner"/);
   assert.match(out.html, /끊으려면 협업 운영 → 보안 → 연결된 비서/, '보안 화면에 있는 이름 그대로');
+  assert.match(out.html, /승인하면 이음으로 돌아가 다음 단계를 하세요/);
+  assert.doesNotMatch(out.html, /본인이 직접 시작한 연결 요청만/, '조심할 말은 한 번만');
+  assert.match(out.html, /비밀번호나 연결 키를 묻지 않습니다/);
   assert.match(out.body.access_token, /^iga_[a-f0-9]{80}$/);
   assert.match(out.body.refresh_token, /^igr_/);
   const init = await rpc('/mcp', out.body.access_token, 'initialize', { protocolVersion: '2025-06-18' });
@@ -227,7 +230,7 @@ test('앱 연결 · 같은 역할을 새로 승인하면 이전 연결이 끊기
   // Claude's pinned client, no registration needed.
   const second = await connect({ client_id: claude.id, redirect_uri: claude.back, role: 'dots' });
   assert.equal(second.status, 200, JSON.stringify(second.body));
-  assert.match(second.html, /기존 연결을 대체/);
+  assert.match(second.html, /oauth-tag[^>]*>연결됨 · /);
   assert.equal((await rpc('/mcp', first.body.access_token, 'tools/list')).status, 401);
   assert.equal((await rpc('/mcp', second.body.access_token, 'tools/list')).status, 200);
   // Different roles coexist.
@@ -330,7 +333,7 @@ test('앱 연결 · Codex처럼 공개 클라이언트 문서(CIMD)와 PC 루프
   const page = await ask();
   assert.equal(page.status, 200);
   const html = await page.text();
-  assert.match(html, /<b>Codex<\/b><span>chatgpt\.com이 게시한 앱 정보입니다<\/span>/);
+  assert.match(html, /<b>Codex<\/b>[\s\S]*<span>chatgpt\.com이 게시한 앱 정보입니다<\/span>/);
   assert.match(html, /돌아갈 곳 &nbsp; <b>127\.0\.0\.1:4008<\/b>/);
   assert.equal(fetched, 1);
   assert.equal((await ask({ redirect_uri: 'http://127.0.0.1:5000/other' })).status, 400); // path must match
@@ -366,6 +369,9 @@ async function ask(f, client_id, redirect_uri) {
   const html = await page.text();
   return { status: page.status, html, request: html.match(/name="request" value="([a-f0-9]{80})"/)?.[1] };
 }
+// 접힌 자리를 뺀 화면과, 승인 단추의 이름
+const unfolded = (html) => html.replace(/<details[^]*?<\/details>/g, '');
+const approveName = (html) => html.match(/<button name="decision" value="approve"[^>]*>([^<]+)<\/button>/)?.[1];
 const consent = (f, form, cf) => f.send('/connect/consent', { form, headers: { Origin: site }, owner: true, cf });
 
 test('앱 연결 · 승인은 5분 안에 지문/PIN 재확인이 있어야 하고(없으면 403), 거절은 바로 된다', async (t) => {
@@ -373,7 +379,8 @@ test('앱 연결 · 승인은 5분 안에 지문/PIN 재확인이 있어야 하�
   const reg = (await f.register({ client_name: 'ChatGPT', redirect_uris: [chatgpt], token_endpoint_auth_method: 'none' })).body;
   f.sql.prepare('UPDATE ieum_owner_session SET stepup_at=?').run(now() - 301);
   const stale = await ask(f, reg.client_id, chatgpt);
-  assert.match(stale.html, /id="stepup"[\s\S]*본인 확인이 필요합니다[\s\S]*지문\/PIN으로 확인/);
+  assert.equal(approveName(stale.html), '본인 확인하고 승인');
+  assert.match(stale.html, /data-left="0"/);
   assert.match(stale.html, /<script src="\/connect\/consent\.js" defer><\/script>/);
   const denied = await consent(f, { request: stale.request, decision: 'approve', role: 'dots' });
   assert.equal(denied.status, 403);
@@ -383,10 +390,10 @@ test('앱 연결 · 승인은 5분 안에 지문/PIN 재확인이 있어야 하�
   // 재확인 후에는 같은 화면에서 승인된다. 방금 로그인한 세션도 재확인으로 본다.
   f.sql.prepare('UPDATE ieum_owner_session SET stepup_at=?').run(now());
   const fresh = await ask(f, reg.client_id, chatgpt);
-  assert.doesNotMatch(fresh.html, /id="stepup"/);
+  assert.equal(approveName(fresh.html), '승인');
   assert.equal((await consent(f, { request: fresh.request, decision: 'approve', role: 'dots' })).status, 303);
   f.sql.prepare('UPDATE ieum_owner_session SET stepup_at=NULL, created=?').run(now() - 10);
-  assert.doesNotMatch((await ask(f, reg.client_id, chatgpt)).html, /id="stepup"/);
+  assert.equal(approveName((await ask(f, reg.client_id, chatgpt)).html), '승인');
   // 화면 스크립트: 인라인 없이 같은 출처에서 받는다.
   const js = await f.send('/connect/consent.js');
   assert.equal(js.status, 200);
@@ -400,10 +407,11 @@ test('앱 연결 · 동의 화면은 역할별 실제 권한을 보여 준다 (�
   const f = setup(t);
   const reg = (await f.register({ client_name: 'ChatGPT', redirect_uris: [chatgpt], token_endpoint_auth_method: 'none' })).body;
   const { html } = await ask(f, reg.client_id, chatgpt);
-  assert.ok(html.includes('<b>피클</b></span><small>모든 업무 원문·담당 결과·최종 보고 열람, 업무 등록·최종 보고 저장 (반려·재시도 포함), 댓글 작성, 파일 올리기, 문서 제작 단계 처리, 콘텐츠 업무의 올릴 글 확인</small>'));
-  assert.ok(html.includes('<b>듀엣</b></span><small>배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표</small>'));
-  assert.ok(html.includes('<b>뮤즈</b></span><small>배정 업무 원문·내 결과 열람, 문안별 승인 없이 결과·파일 게시, 콘텐츠 업무의 올릴 글 올리기, 댓글 작성'));
-  assert.ok(html.includes('<b>닷츠</b><em class="oauth-tag good">이 앱에 추천</em></span><small>배정 자료의 사실·수치 검토 결과·파일 제출, 댓글 작성'));
+  assert.ok(html.includes('<li><b>피클</b> 모든 업무 원문·담당 결과·최종 보고 열람, 업무 등록·최종 보고 저장 (반려·재시도 포함), 댓글 작성, 파일 올리기, 문서 제작 단계 처리, 콘텐츠 업무의 올릴 글 확인</li>'));
+  assert.ok(html.includes('<li><b>듀엣</b> 배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표</li>'));
+  assert.ok(html.includes('<li><b>뮤즈</b> 배정 업무 원문·내 결과 열람, 문안별 승인 없이 결과·파일 게시, 콘텐츠 업무의 올릴 글 올리기, 댓글 작성'));
+  assert.ok(html.includes('<b>닷츠</b><em class="oauth-tag good">이 앱에 추천</em></span>'));
+  assert.ok(html.includes('<li><b>닷츠</b> 배정 자료의 사실·수치 검토 결과·파일 제출, 댓글 작성'));
   assert.ok(html.includes('어느 역할도 연결 관리·키 발급은 할 수 없습니다.'));
   // 예전의 잘못된 안내(피클도 업무 등록 권한 없음)는 없다.
   assert.doesNotMatch(html, /업무 등록과 연결 관리 권한은 없습니다/);
@@ -419,6 +427,8 @@ test('앱 연결 · 처음 보는 돌아갈 곳은 이름을 직접 입력해야
   assert.match(a.html, /class="oauth-warn" role="alert"><p><b>처음 보는 곳으로 돌아가는 연결입니다<\/b>/);
   assert.match(a.html, /name="confirm_host" required[^>]*data-host="evil\.example"/);
   assert.match(a.html, /name="pickle_ok" value="1"/);
+  assert.doesNotMatch(a.html, /placeholder="evil\.example"/, '적을 답을 칸 안에 미리 보이지 않는다');
+  assert.doesNotMatch(a.html, /피클 선택 시 필수/);
   const typed = (await consent(f, { request: a.request, decision: 'approve', role: 'dots' }));
   assert.equal(typed.status, 400);
   assert.match(await typed.text(), /돌아갈 곳 이름이 다릅니다/);
@@ -497,13 +507,13 @@ test('듀엣·뮤즈 OAuth · 승인에도 재확인이 필요하고, 듀엣을 
   const approve = (path, request) => f.send(path, { form: { request, decision: 'approve' }, headers: { Origin: site }, owner: true });
   f.sql.prepare('UPDATE ieum_owner_session SET stepup_at=NULL').run();
   let d = await duet();
-  assert.match(d.html, /id="stepup"/);
+  assert.equal(approveName(d.html), '본인 확인하고 승인');
   assert.equal((await approve('/oauth/consent', d.request)).status, 403);
   const muse = await f.send('/muse-work/authorize?' + new URLSearchParams({ response_type: 'code', client_id: 'ieum-muse-work',
     redirect_uri: 'https://agent.meta.ai/api/hatch/oauth/callback', state: 'st', resource: site + '/muse-work/bridge',
     scope: 'ieum.muse.work', code_challenge_method: 'S256', code_challenge: challenge }), { owner: true });
   const museHtml = await muse.text();
-  assert.match(museHtml, /id="stepup"/);
+  assert.equal(approveName(museHtml), '본인 확인하고 승인');
   const museRequest = museHtml.match(/name="request" value="([a-f0-9]{80})"/)[1];
   assert.equal((await approve('/muse-work/consent', museRequest)).status, 403);
   f.sql.prepare('UPDATE ieum_owner_session SET stepup_at=?').run(now());
@@ -511,8 +521,10 @@ test('듀엣·뮤즈 OAuth · 승인에도 재확인이 필요하고, 듀엣을 
   const tokens = [];
   for (let i = 0; i < 2; i++) {
     d = await duet();
-    assert.doesNotMatch(d.html, /id="stepup"/);
-    assert.match(d.html, /새로 승인하면 이전 듀엣 OAuth 연결은 끊깁니다/);
+    assert.equal(approveName(d.html), '승인');
+    // 끊길 연결이 있을 때만 끊긴다고 한다
+    if (i) assert.match(unfolded(d.html), /지금 듀엣 연결은 끊깁니다 · Claude/);
+    else assert.doesNotMatch(d.html, /지금 듀엣 연결은 끊깁니다/);
     const done = await approve('/oauth/consent', d.request);
     assert.equal(done.status, 303);
     const r = await f.send('/oauth/token', { form: { grant_type: 'authorization_code', client_id: claude.id, redirect_uri: claude.back,
@@ -521,6 +533,9 @@ test('듀엣·뮤즈 OAuth · 승인에도 재확인이 필요하고, 듀엣을 
   }
   assert.equal((await f.rpc('/bridge', tokens[0], 'tools/list')).status, 401);
   assert.equal((await f.rpc('/bridge', tokens[1], 'tools/list')).status, 200);
+  // 이미 끝난 연결을 다시 잇는 때에는 끊긴다고 하지 않는다
+  f.sql.prepare('UPDATE ieum_duet_oauth SET issued=issued-?,refreshed=NULL,access_until=1,refresh_floor=NULL WHERE issued IS NOT NULL').run(91 * 86400);
+  assert.doesNotMatch(unfolded((await duet()).html), /지금 듀엣 연결은 끊깁니다/);
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ieum_duet_oauth WHERE issued IS NOT NULL').get().n, 1);
   assert.equal(f.sql.prepare("SELECT count(*) AS n FROM ieum_security_log WHERE event='oauth_consent'").get().n, 3);
 });
@@ -794,4 +809,110 @@ test('401 · 연결 키로 온 /bridge·/mcp에는 앱 승인 안내 대신 왜 
   // 키 없이 온 요청에는 지금처럼 앱 승인 안내를 준다.
   assert.match((await ask401(f, '/bridge', {})).www, /oauth-protected-resource\/bridge", scope="ieum\.duet"$/);
   assert.match((await ask401(f, '/mcp', {})).www, /oauth-protected-resource\/mcp", scope="ieum\.role"$/);
+});
+
+// ---- 승인 화면: 단추 하나, 접지 않는 말 ----
+test('승인 화면 · 방금 본인 확인을 했으면 단추가 ‘승인’이고, 아니면 ‘본인 확인하고 승인’이다', async (t) => {
+  const f = setup(t);
+  const reg = (await f.register({ client_name: 'Gemini', redirect_uris: ['https://gemini.google.com/cb'], token_endpoint_auth_method: 'none' })).body;
+  const at = async (stepup, created = 1) => {
+    f.sql.prepare('UPDATE ieum_owner_session SET stepup_at=?,created=?').run(stepup, created);
+    const { html } = await ask(f, reg.client_id, 'https://gemini.google.com/cb');
+    return [approveName(html), Number(html.match(/data-left="(-?\d+)"/)[1])];
+  };
+  const [name, left] = await at(now() - 100);
+  assert.equal(name, '승인');
+  assert.ok(left > 190 && left <= 200, String(left));
+  assert.deepEqual(await at(now() - 301), ['본인 확인하고 승인', 0]);
+  assert.deepEqual(await at(null), ['본인 확인하고 승인', 0]);
+  // 방금 로그인한 것도 본인 확인이다
+  assert.equal((await at(null, now() - 5))[0], '승인');
+  // 단추는 거절과 승인 둘뿐이고 나란히 있다. 따로 누르던 본인 확인 단추는 없다
+  f.sql.prepare('UPDATE ieum_owner_session SET stepup_at=NULL,created=1').run();
+  const { html } = await ask(f, reg.client_id, 'https://gemini.google.com/cb');
+  assert.match(html, /<div class="actions"><button name="decision" value="deny" class="light" formnovalidate>거절<\/button><button name="decision" value="approve" class="primary">본인 확인하고 승인<\/button><\/div>/);
+  assert.doesNotMatch(html, /id="stepup"|지문\/PIN으로 확인/);
+});
+
+test('승인 화면 · 돌아갈 곳과 조심할 말은 접히지 않는다', async (t) => {
+  const f = setup(t);
+  const back = 'https://gemini.google.com/cb';
+  const reg = (await f.register({ client_name: 'Gemini', redirect_uris: [back], token_endpoint_auth_method: 'none' })).body;
+  const seen = unfolded((await ask(f, reg.client_id, back)).html);
+  assert.match(seen, /<h1><span id="consent-title">Gemini를 제미나이로 연결할까요\?<\/span><\/h1>/);
+  assert.match(seen, /<b>Gemini<\/b>/);
+  assert.match(seen, /돌아갈 곳 &nbsp; <b>gemini\.google\.com<\/b>/);
+  assert.match(seen, /내가 방금 시작한 연결만 승인하세요\.<\/b> 메시지로 받은 링크라면 거절하세요/);
+  assert.match(seen, /거절<\/button>/);
+  // 고른 비서 하나만 보이고 나머지는 접힌다
+  assert.deepEqual([...seen.matchAll(/name="role" value="(\w+)"/g)].map((m) => m[1]), ['gemini']);
+  assert.doesNotMatch(seen, /지금 제미나이 연결은 끊깁니다/);
+  // 이미 연결된 앱이 있으면 끊긴다는 말이 접히지 않은 자리에 앱 이름과 함께 나온다
+  assert.equal((await f.connect({ client_id: reg.client_id, redirect_uri: back, role: 'gemini' })).status, 200);
+  const again = unfolded((await ask(f, reg.client_id, back)).html);
+  assert.match(again, /id="consent-cut"[^>]*>지금 제미나이 연결은 끊깁니다 · Gemini</);
+  // 쓰지 않아 이미 끝난 연결은 끊긴다고 하지 않는다
+  f.sql.prepare('UPDATE ieum_connect_grant SET issued=issued-?,refreshed=NULL,access_until=1,refresh_floor=NULL').run(91 * 86400);
+  assert.doesNotMatch(unfolded((await ask(f, reg.client_id, back)).html), /지금 제미나이 연결은 끊깁니다|연결됨/);
+  f.sql.prepare('UPDATE ieum_connect_grant SET issued=?,access_until=? WHERE issued IS NOT NULL').run(now(), now() + 3600);
+  // Claude는 듀엣도 피클도 될 수 있어 미리 고르지 않고 여섯을 다 보인다
+  const open = unfolded((await ask(f, claude.id, claude.back)).html);
+  assert.match(open, /Claude를 어느 비서로 연결할까요\?/);
+  assert.equal([...open.matchAll(/name="role" value=/g)].length, 6);
+  assert.match(open, /돌아갈 곳 &nbsp; <b>claude\.ai<\/b>/);
+  assert.match(open, /연결된 비서를 고르면 지금 연결은 끊깁니다/);
+  // 뮤즈는 따로 승인받지 않고 올린다는 말을 접지 않는다
+  assert.match(open, /승인 없이 결과를 올립니다/);
+});
+
+test('승인 화면 · 피클의 진짜 주소는 처음 보는 곳이라고 겁주지 않되, 이름 적기와 확인란은 그대로 받는다', async (t) => {
+  const f = setup(t), back = 'https://pickle.com/cb';
+  const reg = (await f.register({ client_name: 'Pickle', redirect_uris: [back], token_endpoint_auth_method: 'none' })).body;
+  const a = await ask(f, reg.client_id, back), seen = unfolded(a.html);
+  assert.match(seen, /<b>pickle\.com<\/b> · 확인한 주소/);
+  assert.doesNotMatch(a.html, /처음 보는 곳/);
+  assert.match(seen, /name="confirm_host" required/);
+  assert.match(seen, /피클은 모든 업무를 봅니다/);
+  assert.equal((await consent(f, { request: a.request, decision: 'approve', role: 'pickle' })).status, 400);
+  assert.equal((await consent(f, { request: a.request, decision: 'approve', role: 'pickle', confirm_host: 'pickle.com' })).status, 400);
+  assert.equal((await consent(f, { request: a.request, decision: 'approve', role: 'pickle', confirm_host: 'pickle.com', pickle_ok: '1' })).status, 303);
+});
+
+test('승인 화면 · 이름만 비슷한 주소는 통과하지 못한다', async (t) => {
+  const f = setup(t);
+  for (const [name, back] of [['Grok', 'https://grok.com.evil.example/cb'], ['Gemini', 'https://evil-gemini.google.com.example/cb'], ['Meta AI', 'https://agent.meta.ai.evil.example/cb']]) {
+    const reg = (await f.register({ client_name: name, redirect_uris: [back], token_endpoint_auth_method: 'none' })).body;
+    const a = await ask(f, reg.client_id, back);
+    const host = new URL(back).host, seen = unfolded(a.html);
+    assert.match(seen, /이 앱을 어느 비서로 연결할까요\?/, '확인되지 않은 이름은 제목에 쓰지 않는다');
+    assert.match(seen, /앱이 밝힌 이름이며 확인되지 않았습니다/);
+    assert.doesNotMatch(a.html, /name="role"[^>]* checked/);
+    // 이름 칸과 피클 확인란은 승인할 때 함께 보내지도록 양식 안에 있고, 접히지 않는다
+    const form = seen.slice(seen.indexOf('<form '), seen.indexOf('</form>'));
+    assert.ok(form.includes('name="confirm_host"') && form.includes('name="pickle_ok"') && form.includes('처음 보는 곳으로 돌아가는 연결입니다'), name);
+    assert.equal((await consent(f, { request: a.request, decision: 'approve', role: 'grok' })).status, 400);
+    assert.equal((await consent(f, { request: a.request, decision: 'approve', role: 'grok', confirm_host: 'grok.com' })).status, 400);
+    assert.equal((await consent(f, { request: a.request, decision: 'approve', role: 'grok', confirm_host: host })).status, 303);
+  }
+  // 뮤즈가 실제로 돌아가는 주소는 확인하지 못했으므로 진짜처럼 보여도 미리 고르지 않는다
+  const back = 'https://agent.meta.ai/api/hatch/oauth/callback';
+  const reg = (await f.register({ client_name: 'Meta AI', redirect_uris: [back], token_endpoint_auth_method: 'none' })).body;
+  const muse = await ask(f, reg.client_id, back);
+  assert.doesNotMatch(muse.html, /name="role"[^>]* checked/);
+  assert.match(unfolded(muse.html), /name="confirm_host"/);
+});
+
+test('본인 확인 · 승인·새 키·끊기는 여전히 본인 확인을 거친다', async (t) => {
+  const f = setup(t);
+  const reg = (await f.register({ client_name: 'Gemini', redirect_uris: ['https://gemini.google.com/cb'], token_endpoint_auth_method: 'none' })).body;
+  const a = await ask(f, reg.client_id, 'https://gemini.google.com/cb');
+  f.sql.prepare('UPDATE ieum_owner_session SET stepup_at=NULL,created=1').run();
+  const refused = await consent(f, { request: a.request, decision: 'approve', role: 'gemini' });
+  assert.equal(refused.status, 403);
+  assert.match(await refused.text(), /‘본인 확인하고 승인’/);
+  for (const [path, data] of [['key', { role: 'gemini' }], ['rest', { action: 'issue', role: 'muse', revision: null }], ['approve', { role: 'pickle', ticket: 'x', mark: '123456' }], ['pairconnect', { code: 'ABCD-2345' }],
+    ['lockdown', {}], ['sessionrevoke', { id: 'x' }], ['logoutall', {}], ['passkeydelete', { id: 'x' }], ['devicecommand', { device: 'x', type: 'disconnect' }]]) {
+    const r = await f.send('/api/' + path, { data, headers: { Origin: site }, owner: true });
+    assert.deepEqual([r.status, (await r.json()).error], [403, 'stepup_required'], path);
+  }
 });

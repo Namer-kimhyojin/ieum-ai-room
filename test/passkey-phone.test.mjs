@@ -112,14 +112,6 @@ test('휴대폰 QR · 끝나지 않으면 블루투스를 확인하라고 알리
   assert.match(c.node('message').textContent, /이미 등록/);
 });
 
-test('휴대폰 QR · AI 연결 승인 화면에서도 휴대폰으로 본인 확인을 할 수 있다', async () => {
-  const b = await open('/connect/consent.js');
-  await b.click('stepup-phone');
-  assert.deepEqual(plain(b.asked[0].hints), ['hybrid']);
-  assert.equal(b.node('stepup').hidden, true);
-  assert.equal(b.node('stepup-phone-box').hidden, false);
-});
-
 test('휴대폰 QR · 협업실 본인 확인 창에서도 휴대폰을 고를 수 있다', async () => {
   const app = fs.readFileSync('ui/app.js', 'utf8');
   const code = app.slice(app.indexOf('const b64uBytes'), app.indexOf('let stepUpWait'));
@@ -137,17 +129,56 @@ test('로그인 화면 · 숨긴 항목은 모양 지정이 있어도 보이지 
 });
 
 test('로그인 뒤에도 하던 일로 간다 · 휴대폰으로 찍은 승인 주소의 # 뒤를 이어 준다', async () => {
-  for (const [hash, to] of [['#operations-pc-ABCD2345', '/room#operations-pc-ABCD2345'], ['#connect-dots', '/room#connect-dots'], ['', '/room'], ['#<script>', '/room']]) {
+  for (const [hash, to] of [['#operations-pc-ABCD2345', '/room#operations-pc-ABCD2345'], ['#connect-dots', '/room#connect-dots'], ['#connect-pickle-key-tabc123', '/room#connect-pickle-key-tabc123'], ['#operations', '/room#operations'], ['#content-accounts', '/room#content-accounts'], ['#debate', '/room#debate'], ['', '/room'], ['#//evil.example', '/room'], ['#<script>', '/room']]) {
     const b = await open('/login.js', { hash });
     await b.click('signin-button');
     assert.deepEqual(b.sent.at(-1), ['go', to]);
   }
 });
 
+test('로그인 화면 · 처음 쓰는 휴대폰은 QR 아래 단추를 안내한다', async () => {
+  // 안내가 말하는 단추가 연결 화면의 QR 아래에 정말 있다
+  assert.ok(fs.readFileSync('ui/easy.js', 'utf8').includes('>이 휴대폰이 처음이에요</button>'));
+  const list = /<li id="phone-first" hidden>([\s\S]*?)<\/li>/.exec(await page('/login'))[1].replace(/<[^>]+>/g, '');
+  assert.match(list, /이 휴대폰이 처음이면 컴퓨터의 QR 아래 ‘이 휴대폰이 처음이에요’를 누르세요/);
+  assert.match(list, /그 단추가 없으면[^]*보안 → 내 로그인 → ‘휴대폰 추가 \(QR\)’/);
+  const at = async (hash, mobile = true) => { const b = await open('/login.js', { fail: 'NotAllowedError', mobile, hash }); await b.click('signin-button'); return b.node('message').textContent; };
+  // 비서 연결 화면의 QR로 왔으면 그 QR 아래 단추 하나만 말한다
+  assert.match(await at('#connect-pickle-tabc123'), /이 휴대폰이 처음이면, 컴퓨터의 QR 아래 ‘이 휴대폰이 처음이에요’를 먼저 누르세요/);
+  assert.doesNotMatch(await at('#connect-pickle-tabc123'), /휴대폰 추가/);
+  // 첫 화면의 QR로 왔으면 그 단추가 없다
+  assert.match(await at(''), /보안 → 내 로그인 → ‘휴대폰 추가 \(QR\)’/);
+  assert.doesNotMatch(await at('#connect-pickle', false), /처음이에요/);
+});
+
 test('로그인 화면 · 다른 사이트로는 넘겨 주지 않는다', async () => {
   const go = async (next, signedIn) => { const b = await open('/login.js', { search: '?next=' + encodeURIComponent(next), signedIn }); return b.sent.at(-1); };
   for (const bad of ['https://evil.example/room', '//evil.example', '/\\evil.example', '/\t/evil.example', 'javascript:alert(1)', 'https://['])
     assert.deepEqual(await go(bad, true), ['go', '/room'], bad);
-  for (const good of ['/room', '/oauth/authorize?client_id=x&scope=a%20b', '/connect/authorize?code=1#operations'])
+  for (const good of ['/room', '/room#connect-pickle-key-tabc123', '/room#operations', '/oauth/authorize?client_id=x&scope=a%20b', '/connect/authorize?code=1#operations'])
     assert.deepEqual(await go(good, true), ['go', good], good);
+});
+
+test('휴대폰 등록 · 끝난 뒤에도 연결 화면에 머문다', async () => {
+  const app = fs.readFileSync('ui/app.js', 'utf8');
+  const code = app.slice(app.indexOf('const b64uBytes'), app.indexOf('let stepUpWait')) + ';' + fs.readFileSync('ui/security.js', 'utf8') + ';globalThis.press = secClick;';
+  const press = async (dataset, opts) => {
+    const b = browser(opts), told = [], moved = [];
+    const publicKey = { challenge: 'AQID', user: { id: 'AQID' }, authenticatorSelection: { userVerification: 'required' }, excludeCredentials: [] };
+    Object.assign(b.ctx, { api: async (path, body) => (path !== 'passkeyadd' ? moved.push(path) && null : body.credential ? { label: '휴대폰' } : { id: 'q', publicKey }), isOwner: () => true, modal: { open: false },
+      toast: (s) => told.push(s), automationCenter: { phoneAdded: () => told.push('연결 화면') } });
+    vm.runInContext(code, b.ctx);
+    let failed = '';
+    await b.ctx.press({ dataset }).catch((e) => { failed = e.message; });
+    return { told, moved, hash: b.ctx.location.hash, failed };
+  };
+  const add = { sec: 'passkey-add', phone: '1' };
+  const stay = await press({ ...add, stay: '1' });
+  assert.deepEqual([stay.told, stay.moved, stay.hash], [['연결 화면'], [], ''], '보안 화면으로 옮기지 않는다');
+  const go = await press(add);
+  assert.equal(go.hash, '#operations-security');
+  // 안 되면 블루투스와, QR 없이 하는 길을 알려 준다
+  const stop = await press({ ...add, stay: '1' }, { fail: 'NotAllowedError' });
+  assert.deepEqual(stop.told, []);
+  assert.match(stop.failed, /블루투스[^]*설정 코드 사용/);
 });

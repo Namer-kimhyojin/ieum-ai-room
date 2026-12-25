@@ -611,8 +611,18 @@ async function autoAction(env, user, a) {
   if (a.action === 'claude') {
     fields('op', 'confirm', 'url', 'token');
     const { action, op, ...params } = a;
+    const renewed = op === 'connect' && !!(await claudeWakeRow(db, owner));
+    if (renewed) await liveSync(db, owner); // 그사이 끝난 일을 밀린 일로 세지 않는다
     const status = await claudeWakeConfig(env, user, { action: op, ...params });
-    return { ok: true, ...status };
+    // 거절돼 밀려 있던 차례나, 열쇠를 바꾸는 동안 남아 있던 듀엣 일이 있을 때만 새 열쇠로 바로 불러 본다.
+    // 이미 부른 일은 다시 부르지 않고 까닭만 돌려준다. 부르지 못해도 저장은 그대로다.
+    if (op !== 'connect' || !(status.pending || (renewed && (await liveSources(db, owner, 'duet')).length))) {
+      if (op === 'connect') await autorunDuetSaved(db, owner);
+      return { ok: true, ...status };
+    }
+    const run = await autorunDuetAgain(env, owner);
+    if (run?.outcome === 'skipped') await autorunDuetSaved(db, owner);
+    return { ok: true, ...(await claudeWakeConfig(env, user, { action: 'status' })), run };
   }
   if (a.action === 'run') {
     fields();

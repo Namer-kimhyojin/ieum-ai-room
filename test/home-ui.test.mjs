@@ -17,20 +17,27 @@ async function screen(route, { personal = false, access = false, base = site, fe
   const js = (await (await worker.fetch(new Request(site + '/app.js'), {})).text())
     .replace(/const PERSONAL_INSTALL = (?:true|false)/, 'const PERSONAL_INSTALL = ' + personal)
     .replace('const ACCESS_LOGIN = false', 'const ACCESS_LOGIN = ' + access);
-  const nodes = new Map(), requests = [];
+  const nodes = new Map(), requests = [], clicks = [], reloads = [];
   const node = (s) => {
     if (!nodes.has(s)) nodes.set(s, { innerHTML: '', open: false, showModal() { this.open = true; }, close() { this.open = false; }, setAttribute() {}, removeAttribute() {}, addEventListener() {}, focus() {}, querySelector: node });
     return nodes.get(s);
   };
   const ctx = {
-    document: { querySelector: node, querySelectorAll: () => [], addEventListener() {}, getElementById: () => null, body: { append() {} } },
-    location: new URL(route, base), URLSearchParams, TextEncoder, setTimeout() {}, clearTimeout() {}, setInterval() {}, crypto,
-    window: { addEventListener() {}, scrollTo() {} }, history: { replaceState() {} }, navigator: {},
+    document: { querySelector: node, querySelectorAll: () => [], addEventListener(type, fn) { if (type === 'click') clicks.push(fn); }, getElementById: () => null, body: { append() {} } },
+    location: Object.assign(new URL(route, base), { reload() { reloads.push(this.hash); } }), URLSearchParams, TextEncoder, setTimeout() {}, clearTimeout() {}, setInterval() {}, crypto,
+    window: { addEventListener() {}, scrollTo() {} }, history: { replaceState(_, __, url) { if (url) ctx.location.href = new URL(url, ctx.location).href; } }, navigator: {},
     fetch: async (path, opts) => { requests.push(path); return fetch(path, opts); },
   };
   await runInNewContext(js, ctx);
   await new Promise((r) => setTimeout(r, 5));
-  return { ctx, requests, html: (s = '#root') => node(s).innerHTML };
+  // 로그인 단추를 누른다. 누른 순간의 주소와, 막았으면(링크로 가지 않음) stopped
+  const enter = () => {
+    const a = { dataset: { login: '' }, target: /<a class="cta" data-login[^>]* target="(\w+)"/.exec(node('#root').innerHTML)?.[1], href: '' };
+    let stopped = false;
+    for (const fn of clicks) fn({ target: { closest: (s) => (s === 'a[data-login]' ? a : null) }, preventDefault() { stopped = true; } });
+    return { href: a.href, stopped };
+  };
+  return { ctx, requests, reloads, enter, html: (s = '#root') => node(s).innerHTML };
 }
 
 test('첫 화면 · 무엇을 하는 곳인지와 두 단추가 맨 앞에 있고, 어려운 말이 없다', async () => {
@@ -202,12 +209,52 @@ test('로그인 · 할 일은 단추 하나, 안 될 때는 접어 둔 안내', 
   const { html } = await screen('/room');
   const page = html();
   assert.equal([...page.matchAll(/class="cta/g)].length, 1);
-  assert.match(page, /class="cta" href="\/signin-with-chatgpt\?return_to=%2Froom" target="_top">로그인</);
-  assert.match(page, /<details class="fold">[\s\S]*새 기기 추가/);
+  assert.match(page, /class="cta" data-login href="\/login\?next=%2Froom" target="_top">로그인하고 이어 하기</);
+  assert.match(page, /<details class="fold">[\s\S]*‘로그인하고 이어 하기’를 누른 다음 ‘새 기기 추가/);
   assert.match(page, /class="error"/);
-  const mine = (await screen('/room', { personal: true })).html();
-  assert.match(text(mine), /ChatGPT 계정/);
-  assert.doesNotMatch(text(mine), /지문|패스키/);
+});
+
+test('로그인 단추 · 패스키 설치는 하던 단계의 주소를 이어 준다', async () => {
+  for (const hash of ['#connect-pickle-key-tabc123', '#operations', '#operations-security', '#content', '#debate', '#compose']) {
+    const s = await screen('/room' + hash);
+    assert.ok(s.html().includes('href="/login?next=' + encodeURIComponent('/room' + hash) + '"'), hash);
+  }
+  // 모르는 꼬리는 넘겨 주지 않는다
+  for (const bad of ['#nowhere', '#connect-<b>', '#//evil.example']) assert.match((await screen('/room' + bad)).html(), /href="\/login\?next=%2Froom(?:%23operations)?"/, bad);
+  // 화면을 불러온 때가 아니라 누르는 때의 자리로 돌아온다
+  const s = await screen('/room#operations');
+  s.ctx.location.hash = '#debate';
+  assert.deepEqual(s.enter(), { href: '/login?next=%2Froom%23debate', stopped: false });
+  assert.deepEqual(s.reloads, []);
+});
+
+test('로그인 단추 · Access는 지문이라고 하지 않고 다시 열기를 준다', async () => {
+  const asked = [], s = await screen('/room#connect-dots', { access: true, fetch: async (path, opts) => { asked.push(opts); return Response.json({ error: '로그인하세요.' }, { status: 401 }); } });
+  const page = s.html();
+  assert.match(page, /class="cta" data-login href="\/room#connect-dots" target="_top">다시 열기</);
+  assert.match(text(page), /회사 로그인 창이 열립니다\. 로그인하면 하던 단계가 이어집니다/);
+  assert.doesNotMatch(text(page), /지문|얼굴|PIN|패스키|설정 코드|휴대폰 추가/);
+  // 같은 주소의 # 뒤만 다른 링크는 화면을 새로 열지 않으므로 새로 고친다
+  assert.equal(s.enter().stopped, true);
+  assert.deepEqual(s.reloads, ['#connect-dots']);
+  // 옛 주소로 와서 주소가 바뀐 뒤여도, 청한 자리로 돌아온다
+  const old = await screen('/room#operations-pickle-key', { access: true });
+  assert.equal(old.ctx.location.hash, '#operations');
+  old.enter();
+  assert.deepEqual(old.reloads, ['#operations-pickle-key']);
+  // 로그인이 끝나면 Access가 다른 사이트로 돌리지 않고 401로 답하게 부탁한다. 그래야 이 화면이 나온다
+  assert.equal(asked[0].headers['X-Requested-With'], 'XMLHttpRequest');
+  const other = [];
+  await screen('/room', { fetch: async (path, opts) => { other.push(opts); return Response.json({}, { status: 401 }); } });
+  assert.equal(other[0].headers['X-Requested-With'], undefined);
+});
+
+test('로그인 단추 · Sites는 지금 주소 그대로다', async () => {
+  const s = await screen('/room#connect-dots', { personal: true }), page = s.html();
+  assert.match(page, /class="cta" data-login href="\/signin-with-chatgpt\?return_to=%2Froom%23connect-dots" target="_top">ChatGPT로 로그인</);
+  assert.match(text(page), /내 ChatGPT 계정으로 로그인하세요/);
+  assert.doesNotMatch(text(page), /지문|패스키/);
+  assert.deepEqual([s.enter().stopped, s.reloads], [false, []]);
 });
 
 test('본인 확인 창 · 큰 단추가 먼저, 휴대폰과 취소는 그다음', async () => {

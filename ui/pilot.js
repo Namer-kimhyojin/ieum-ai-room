@@ -26,7 +26,7 @@ const productionPilot = (() => {
         const expiry = grant?.access_expired
           ? grant.refresh_available
             ? '다음 호출에서 갱신 필요'
-            : '재승인 필요'
+            : '끊겼습니다'
           : '';
         const auth = grant?.authorized_at
           ? '<br>최근 갱신 · ' +

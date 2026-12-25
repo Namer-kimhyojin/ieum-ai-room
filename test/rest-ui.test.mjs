@@ -72,7 +72,7 @@ async function board(role = 'owner', prompts) {
     modal,
     action: (title, op, icon, cls, extra = '') => '<button class="' + cls + '" ' + extra + '>' + title + '</button>',
     h: (s) => String(s).replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
-    toast() {},
+    toast() {}, wipeNote: '60초 뒤 지워질 수 있으니 바로 붙여 넣으세요',
     clearTimeout() {},
     setTimeout() {},
     dialog(title, html) {
@@ -90,7 +90,7 @@ async function board(role = 'owner', prompts) {
           items: [],
         };
       if (path === 'automation') return { now: moment, rest, agents: [], items: [] };
-      if (f.lost) throw Error('private error detail');
+      if (f.lost) throw f.lost === true ? Error('private error detail') : f.lost;
       if (f.wait)
         await new Promise((r) => {
           f.release = r;
@@ -139,7 +139,7 @@ test('REST 키 발급은 역할·확인·버전을 검사하고 마스킹된 일
   await f.click('rest-issue', 'duet');
   assert.equal(f.modal.open, false);
   await f.click('rest-issue', 'pickle');
-  assert.match(f.modal.html, /발급 확인/);
+  assert.match(f.modal.html, /id="ac-rest-confirm"[^>]*>[\s\S]*?새 키 만들기</);
   await f.click('rest-confirm', 'muse');
   assert.deepEqual(f.writes(), []);
   await f.click('rest-confirm', 'pickle');
@@ -152,7 +152,7 @@ test('REST 키 발급은 역할·확인·버전을 검사하고 마스킹된 일
   assert.equal(f.node('#bridge-key').value, '');
   assert.equal(f.modal.open, false);
   await f.click('rest-issue', 'muse');
-  assert.match(f.modal.html, /교체 확인/);
+  assert.match(f.modal.html, /id="ac-rest-confirm"[^>]*>[\s\S]*?새 키 만들기</);
   await f.click('rest-confirm', 'muse');
   f.modal.close();
   await f.click('rest-revoke', 'muse');
@@ -169,8 +169,8 @@ test('PC 연결 도구의 키만 있으면 앱 키는 새로 발급하고 PC 키
   Object.assign(f.rest[1], { revision: 'pc1', app: null });
   await f.click('refresh');
   const card = f.html().slice(f.html().indexOf('id="ac-rest-card-muse"')).split('</article>')[0];
-  assert.match(card, /조회 키 발급/);
-  assert.doesNotMatch(card, /조회 키 교체|키 해제/);
+  assert.match(card, /새 키 만들기/);
+  assert.doesNotMatch(card, /키 해제/);
   await f.click('rest-revoke', 'muse');
   assert.equal(f.modal.open, false);
   await f.click('rest-issue', 'muse');
@@ -189,8 +189,19 @@ test('REST 설정은 비서에게 노출되지 않으며 오류나 계정 변경
   await f.click('rest-confirm', 'pickle');
   assert.match(f.html(), /변경을 확인하지 못했습니다/);
   assert.doesNotMatch(f.html(), /private/);
+  // 서버가 말한 까닭은 그대로 보여 준다
   await f.click('refresh');
-  assert.equal(f.writes().length, 1);
+  f.lost = Object.assign(Error('조회 키가 이미 변경되었습니다. 새로고침한 뒤 상태를 확인하세요.'), { status: 409 });
+  await f.click('rest-issue', 'pickle');
+  await f.click('rest-confirm', 'pickle');
+  assert.match(f.html(), /조회 키가 이미 변경되었습니다/);
+  f.lost = Object.assign(Error('본인 확인을 취소했습니다. 다시 누르면 확인 창이 열립니다.'), { cancelled: true });
+  await f.click('refresh');
+  await f.click('rest-issue', 'pickle');
+  await f.click('rest-confirm', 'pickle');
+  assert.match(f.html(), /본인 확인을 취소했습니다\. 키는 바뀌지 않았습니다/);
+  await f.click('refresh');
+  assert.equal(f.writes().length, 3, '저절로 다시 보내지 않는다');
   f.lost = false;
   f.wait = true;
   await f.click('rest-issue', 'muse');

@@ -407,6 +407,12 @@ async function routeProbe(env,user,{role,route,send=false},{strict=false,begin}=
   if(send){
     await ensureRoomRuns(db,owner);
     ensure(ready,409,'협업 운영 > 운영 설정의 자율 협업 사용과 해당 앱의 업무용 호출 설정을 확인하세요.');
+    // 서버가 부르지 않는 듀엣이면 시험 업무를 만들지 않고 까닭을 말한다(deliverClaudeWake는 말없이 돌아간다)
+    if(duet){
+      ensure(!(await roleIsOff(db,owner,'duet')),409,'듀엣이 꺼져 있어 시험 신호를 보내지 않았습니다. 협업 운영에서 켜세요.');
+      const lane=await runnerRow(db,owner,'duet');
+      ensure(!runnerRests(lane,'server'),409,runnerWho[lane?.runner]+' 듀엣을 맡고 있어 시험 신호를 보내지 않았습니다.');
+    }
     ensure(!(await liveSources(db,owner,role)).length,409,'처리할 요청이나 진행 중인 테스트가 있습니다. 끝난 뒤 다시 테스트하세요.');
     // A single conditional insert also protects against simultaneous clicks in different tabs.
     const inserted=await first(db,`INSERT INTO ieum_job(owner,request_id,title,source,created_at,roles,automatic,created_via,test_until)

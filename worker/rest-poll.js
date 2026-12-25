@@ -55,6 +55,15 @@ async function restOverview(db, owner) {
     };
   });
 }
+// 60일 동안 쓰지 않아 저절로 끊긴 피클이 마지막으로 들어온 때. 살아 있거나, 스스로 끊었거나, 연결한 적이 없으면 null.
+// 스스로 끊으면 session이 비고 잠금은 줄을 지우므로, session이 남아 있는데 60일이 지난 것만 저절로 끊긴 것이다. 소유자 화면(connections)에만 준다
+async function pickleIdle(db, owner) {
+  const last = (await first(db, `SELECT max(used) AS used FROM (
+    SELECT max(coalesce(seen,0),coalesce(grace,0)) AS used FROM ieum_link
+      WHERE owner=? AND role='pickle' AND session IS NOT NULL AND (expires IS NULL OR expires>?)
+    UNION ALL SELECT used FROM ${restKeys} WHERE owner=? AND role='pickle')`, owner, policyChange, owner))?.used;
+  return last && last <= stamp() - linkIdle ? last : null;
+}
 async function restManage(db, owner, input) {
   const { role, action, revision } = input;
   ensure(Object.keys(input).length === 3 && pollRoles.includes(role) && ['issue', 'revoke'].includes(action));

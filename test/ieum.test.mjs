@@ -489,10 +489,9 @@ test('manager and role views agree on request label and switch to assigned work 
     assert.ok(owner.html().includes('id="pair-mark-' + value + '"'));
     assert.doesNotMatch(owner.html(), new RegExp('dir="ltr">' + mark + '<'));
     owner.querySelector('#pair-mark-' + value).value = mark;
-    await owner.click({ action: 'review', value, ticket });
-    const dialog = owner.querySelector('#modal');
-    assert.ok(dialog.open && dialog.innerHTML.includes(mark));
-    await owner.click({ action: 'approve', value, ticket, mark });
+    // 번호를 적고 한 번 누르면 확인 창 없이 승인한다.
+    await owner.click({ action: 'approve', value, ticket });
+    assert.ok(!owner.querySelector('#modal').open);
     await agent.poll();
     assert.match(agent.querySelector('#list').innerHTML, /가상 예시/);
     await owner.refresh();
@@ -958,7 +957,8 @@ async function viewModel(route, who, fixture = setup()) {
   const nodes = new Map(),
     handlers = {},
     rpc = [],
-    requests = [];
+    requests = [],
+    addresses = [];
   const querySelector = (s) => {
     if (!nodes.has(s))
       nodes.set(s, {
@@ -997,7 +997,7 @@ async function viewModel(route, who, fixture = setup()) {
     setInterval() {},
     window: { addEventListener() {}, scrollTo() {} },
     crypto,
-    history: { replaceState() {} },
+    history: { replaceState: (state, title, to) => { addresses.push(to); } },
     FormData: class {
       constructor(form) {
         return form.data;
@@ -1031,6 +1031,7 @@ async function viewModel(route, who, fixture = setup()) {
     handlers,
     rpc,
     requests,
+    addresses,
   };
 }
 
@@ -1301,6 +1302,40 @@ test('비서 입장 · 이미 다른 비서가 쓰는 브라우저면 그 자리
   assert.ok(ui.requests.includes('/role-api/logout'));
   assert.match(ui.html(), /뮤즈 연결<\/h1>/);
 });
+test('비서 입장 · 이미 연결된 브라우저 안내는 같은 협업실·같은 비서·살아 있는 글일 때만 나오고 끊기 단추가 없다', async () => {
+  const f = setup(), cookie = await f.connect('pickle');
+  const invite = await f.call('/api/start', { role: 'pickle' }, 'a');
+  const before = f.sql.prepare("SELECT * FROM ieum_link WHERE owner='a' AND role='pickle'").get();
+  const ui = await viewModel('/agent?join=' + invite.ticket, cookie, f);
+  assert.match(ui.html(), /이미 연결돼 있습니다/);
+  assert.match(ui.html(), /<a [^>]*href="\/role-api\/pickle\/check"[^>]*>연결 시험</);
+  assert.doesNotMatch(ui.html(), /unjoin|끊기|data-action="request"/);
+  // 시험하고 뒤로 와도 끝난 글을 다시 열지 않는다. 그 주소를 다시 열면 ‘연결 끊기’가 나온다. 예약 조회가 있는 화면으로 온다
+  assert.deepEqual(ui.addresses, ['/agent#automation']);
+  // 새 권한도 새 쿠키도 주지 않고, 보낸 글도 그대로 둔다
+  assert.deepEqual(await f.call('/role-api/preview', { ticket: invite.ticket }, cookie), { role: 'pickle', until: invite.until, linked: true });
+  assert.equal(f.lastCookie(), null);
+  assert.deepEqual(f.sql.prepare("SELECT * FROM ieum_link WHERE owner='a' AND role='pickle'").get(), before);
+  await f.call('/role-api/request', { ticket: invite.ticket }, cookie, 409);
+  // 피클이 아니면 연결 시험이 없다. 업무함만 권한다
+  const duet = await f.connect('duet'), more = await f.call('/api/start', { role: 'duet' }, 'a');
+  const screen = (await viewModel('/agent?join=' + more.ticket, duet, f)).html();
+  assert.match(screen, /이미 연결돼 있습니다[\s\S]*href="\/agent"/);
+  assert.doesNotMatch(screen, /role-api|끊기/);
+});
+test('비서 입장 · 남의 협업실이나 다른 비서의 글, 끝난 글이면 이미 연결됐다고 하지 않고 거절한다', async () => {
+  const f = setup(), cookie = await f.connect('pickle');
+  const other = await f.call('/api/start', { role: 'pickle' }, 'b');
+  const muse = await f.call('/api/start', { role: 'muse' }, 'a');
+  const gone = await f.call('/api/start', { role: 'pickle' }, 'a');
+  await f.call('/api/deny', { role: 'pickle', ticket: gone.ticket }, 'a');
+  for (const { ticket } of [other, muse, gone]) {
+    await f.call('/role-api/preview', { ticket }, cookie, 409);
+    const html = (await viewModel('/agent?join=' + ticket, cookie, f)).html();
+    assert.doesNotMatch(html, /이미 연결돼 있습니다|role-api/);
+    assert.match(html, /이 브라우저는 피클 비서가 쓰고 있습니다/);
+  }
+});
 test('비서 입장 · 일시정지나 꺼 둔 비서면 로그인 화면 대신 까닭과 다시 확인 단추를 보인다', async () => {
   const f = setup(), cookie = await f.connect('pickle'), muse = await f.connect('muse');
   await f.call('/api/roompause', { action: 'pause', until: 'manual' }, 'a');
@@ -1451,7 +1486,7 @@ test('Muse work OAuth UI offers separate approval, read-only verification and in
     assert.match(html, /id="muse-work-client-id">ieum-muse-work</);
     assert.match(html, /muse-work\/bridge/);
     assert.match(html, /count_only:true/);
-    assert.match(html, /뮤즈 업무 연결 승인/);
+    assert.match(html, /(<b>|‘)승인(<\/b>|’)을 누르세요/);
     for (const name of ['url', 'client-id', 'prompt', 'check']) {
       assert.ok(html.includes('data-target="muse-work-' + name + '"'));
       assert.ok(html.includes('id="muse-work-' + name + '"'));

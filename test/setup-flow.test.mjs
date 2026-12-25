@@ -228,7 +228,7 @@ test('설정 순서 · 듀엣은 루틴 연결 → 시험 호출 → 실제 처�
   assert.notEqual(states(m).test, 'done');
 });
 
-test('설정 순서 · 피클 키 대안은 키 경로 메시지를 따로 주고 키 창은 역할별 다음 단계를 안내한다', async () => {
+test('설정 순서 · 피클 키 대안은 키 경로 메시지를 따로 주고 키 창은 넣을 곳만 말한다', async () => {
   assert.match(prompts.pickle.recommendedKey, /api\/v1\/pickle\/check[\s\S]*매일[\s\S]*api\/v1\/pickle\/poll/);
   assert.match(prompts.pickle.recommendedKey, /Authorization: Bearer \[보안 설정에 저장한 키\]/);
   assert.match(prompts.dots.recommendedKey, /api\/v1\/dots\/poll/);
@@ -236,7 +236,7 @@ test('설정 순서 · 피클 키 대안은 키 경로 메시지를 따로 주�
   const f = await room({ agents: { pickle: { connected: true } }, rest: { pickle: { app: { revision: 'f'.repeat(40), issued_at: clock - 100, expires_at: clock + 86400 * 60 } } } });
   const detail = await f.open('pickle');
   assert.ok(detail.includes('data-target="ops-flow-pickle-keymsg"'));
-  assert.match(detail, /키 경로 순서<\/b> ① 조회 키 발급 → ② 키 복사 → 피클 앱 ‘비밀 정보’/);
+  assert.match(detail, /키 경로 순서<\/b> ① 새 키 만들기 → ② 키 복사 → 피클 앱 ‘비밀 정보’/);
   // 접은 키 칸은 다시 그려도 접힌 채로 둔다.
   assert.match(detail, /data-panel="flow-key-pickle" open>/);
   f.toggle('flow-key-pickle', false);
@@ -244,7 +244,8 @@ test('설정 순서 · 피클 키 대안은 키 경로 메시지를 따로 주�
   assert.match(await f.open('pickle'), /data-panel="flow-key-pickle" >/);
   await f.click('rest-issue', { role: 'pickle' });
   await f.click('rest-confirm', { role: 'pickle' });
-  assert.match(f.node('#modal').innerHTML, /다음 단계: 설정 순서 3단계 ‘전용 조회 키’ 안의 ‘키 경로 메시지 복사’/);
+  assert.match(f.node('#modal').innerHTML, /지금 한 번만 보입니다[\s\S]*넣을 곳 · 피클 앱 ‘비밀 정보’/);
+  assert.doesNotMatch(f.node('#modal').innerHTML, /다음 단계|설정 순서/, '다른 자리를 찾아가라고 하지 않는다');
 });
 
 test('설정 순서 · ② 앱 기본 방식 카드(embedded)에도 메시지 복사가 있고 실행 기록은 접혀 있다', async () => {

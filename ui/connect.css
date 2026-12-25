@@ -31,6 +31,11 @@ details.ops-issues.band { display: block; padding-block: 0; }
 .ops-issues ul { margin: 0; padding: 0; list-style: none; }
 .ops-issues li { display: flex; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 12px 0; border-top: 1px solid #f3d9bb; }
 .ops-issues li > div { flex: 1; display: grid; gap: 2px; min-width: 0; }
+/* 컴퓨터에서 할 일: 단추를 누른 줄 아래에 한 줄을 다 쓴다 */
+.ops-issues li:has(> .ops-pc-help) { flex-wrap: wrap; }
+.ops-issues li > .ops-pc-help { flex: 1 0 100%; justify-items: start; gap: 8px; }
+.ops-issues .ops-pc-help ol { margin: 0; padding-inline-start: 22px; }
+.ops-issues .ops-pc-help li { display: list-item; padding: 3px 0; border: 0; }
 #automation .ops-issues li button { min-height: 40px; padding-inline: 14px; border: 1px solid #e8c9a4; border-radius: 10px; background: #fff; color: var(--text); font-size: 0.9375rem; }
 #automation .ops-issues li button:hover { border-color: #7a3410; }
 #automation .ops-issues > ul + p { padding: 12px 0; border-top: 1px solid #f3d9bb; font-size: 0.875rem; }

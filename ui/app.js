@@ -3,11 +3,37 @@ const DEMO = location.pathname === '/demo';
 const personalSite = typeof PERSONAL_INSTALL !== 'undefined' && PERSONAL_INSTALL;
 const accessLogin = typeof ACCESS_LOGIN !== 'undefined' && ACCESS_LOGIN;
 const agentView = location.pathname === '/agent';
-const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|storage|security(?:-login)?|update|ways|(?:pickle|duet|muse|dots|gemini|grok)(?:-key)?|pc-[A-Z0-9]{8}))?|connect-(?:pickle|duet|muse|dots|gemini|grok|all)(?:-(?:app|pc))?|automation|live|agents|security)$/;
+const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|storage|security(?:-login)?|update|ways|(?:pickle|duet|muse|dots|gemini|grok)(?:-key)?|pc-[A-Z0-9]{8}))?|connect-(?:(?:pickle|duet|muse|dots|gemini|grok)(?:-(?:app|pc|key|wake|fix))?|all(?:-pc)?)(?:-t[0-9a-z]{6,7})?|automation|live|agents|security)$/;
 const contentHash = /^#content(?:-(?:accounts|rule))?$/;
-const roomLogin =
-  '/signin-with-chatgpt?return_to=' +
-  encodeURIComponent('/room' + ((['#compose', '#debate'].includes(location.hash) || operationHash.test(location.hash) || contentHash.test(location.hash)) ? location.hash : ''));
+// 협업실에서 열 수 있는 자리(주소의 # 뒤)만. 모르는 글은 빈 글이 된다
+const roomSpot = (hash) => (['#compose', '#debate'].includes(hash) || operationHash.test(hash) || contentHash.test(hash) ? hash : '');
+// 로그인하면 돌아올 자리. 옛 주소로 왔는데 할 일을 아직 못 했으면 그 주소다(cameBy). 예) #operations-pickle-key
+const backSpot = () => roomSpot(cameBy?.to === location.hash ? cameBy.from : location.hash);
+// 로그인하러 가는 주소. 화면을 불러온 때가 아니라 누르는 때에 정한다.
+// 설치마다 다르다: Sites는 ChatGPT 로그인, 패스키는 이음의 로그인 화면, Access는 화면을 새로 열면 로그인 창이 먼저 나온다
+function roomLogin() {
+  const to = '/room' + backSpot();
+  return personalSite ? '/signin-with-chatgpt?return_to=' + encodeURIComponent(to) : accessLogin ? to : '/login?next=' + encodeURIComponent(to);
+}
+const loginLink = (text, more) => `<a class="cta" data-login href="${h(roomLogin())}" ${more}>${text}</a>`;
+// 로그인하는 사이 주소의 # 뒤가 사라질 수 있다(Access·ChatGPT). 이 탭에만 하루 적어 두었다가 돌아왔을 때 한 번 쓴다. 자리만 적고 다른 것은 담지 않는다
+const spotKey = 'ieum-back';
+function keepSpot() {
+  try {
+    // 컴퓨터 승인 코드(#operations-pc-ABCD2345)는 적지 않는다. 코드가 든 주소는 로그인 단추만 이어 준다
+    const to = backSpot().replace(/^(#operations)-pc-.*/, '$1');
+    if (to) sessionStorage.setItem(spotKey, JSON.stringify({ to, at: Date.now() }));
+    else sessionStorage.removeItem(spotKey);
+  } catch {}
+}
+function backToSpot() {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(spotKey));
+    sessionStorage.removeItem(spotKey);
+    const to = !location.hash && Date.now() - kept?.at < 86400_000 && roomSpot(String(kept.to));
+    if (to) history.replaceState(null, '', location.pathname + location.search + to);
+  } catch {}
+}
 
 const $ = (sel) => document.querySelector(sel);
 const root = $('#root'),
@@ -339,6 +365,11 @@ async function checkIssuedKey(key, role, field) {
       ? '서버 인증 확인 완료 · ' + ok.join(' / ') + '. 앱의 연결 확인은 별도로 진행하세요.'
       : '인증 방식을 확인하지 못했습니다. 이음 주소와 앱의 보안 설정을 확인하세요.';
 }
+// 앱으로 승인한 연결이 살아 있는지. 끊긴 연결은 세지 않는다
+function appJoined(a) {
+  const on = [a?.oauth, a?.app].find((x) => x?.authorized_at);
+  return !!on && !(on.access_expired && !on.refresh_available);
+}
 function mcpSetup(k) {
   const item = state.agents.find((x) => x.role === k);
   const props = forRole(k);
@@ -471,8 +502,11 @@ function planSetup(k) {
 // Keep an unfinished document in this tab only. A different login must
 // neither see the editor nor receive a write meant for the previous owner.
 function workspaceHeaders() {
-  return !agentView && isOwner() && state?.compose_workspace
-    ? { 'X-Ieum-Workspace': state.compose_workspace } : {};
+  return {
+    // Access는 로그인이 끝난 요청을 다른 사이트로 돌려서 화면이 까닭을 알 수 없다. 이 이름표가 있으면 401로 답한다
+    ...(accessLogin ? { 'X-Requested-With': 'XMLHttpRequest' } : {}),
+    ...(!agentView && isOwner() && state?.compose_workspace ? { 'X-Ieum-Workspace': state.compose_workspace } : {}),
+  };
 }
 let lockedDraft = null;
 function resetDebate() {
@@ -501,7 +535,7 @@ function requireLogin() {
       '<section class="panel cp-recover"><h1>작성 중인 내용을 보관했습니다</h1>' +
       '<p>로그인 상태를 확인할 수 없습니다. 이 탭을 닫거나 새로고침하면 저장하지 않은 내용이 사라집니다.</p>' +
       '<p>새 탭에서 원래 계정으로 로그인하고 이 탭으로 돌아와 이어서 작성하세요.</p>' +
-      '<a class="cta" href="' + roomLogin + '" target="_blank" rel="noopener noreferrer">새 탭에서 로그인</a>' +
+      loginLink('새 탭에서 로그인', 'target="_blank" rel="noopener noreferrer"') +
       action('이어서 작성', 'resume-compose', 'refresh', 'light') +
       '<div class="error" role="alert"></div></section></main>';
     return;
@@ -511,7 +545,7 @@ function requireLogin() {
 async function resumeCompose() {
   const expected = lockedDraft;
   if (!expected || role || agentView || DEMO) return;
-  const response = await fetch('/api/state', { cache: 'no-store' });
+  const response = await fetch('/api/state', { cache: 'no-store', headers: workspaceHeaders() });
   if (!response.ok) return error('원래 계정으로 로그인한 뒤 다시 눌러 주세요.');
   const data = await response.json();
   if (expected !== lockedDraft) return;
@@ -658,7 +692,7 @@ async function api(path, body, retried = false) {
     const info = await res.clone().json().catch(() => null);
     if (info?.error === 'stepup_required') {
       if (await stepUp(path)) return api(path, body, true);
-      throw Error('본인 확인을 취소했습니다. 다시 누르면 확인 창이 열립니다.');
+      throw Object.assign(Error('본인 확인을 취소했습니다. 다시 누르면 확인 창이 열립니다.'), { cancelled: true });
     }
   }
   if (lockedDraft) return null;
@@ -668,6 +702,9 @@ async function api(path, body, retried = false) {
   }
   return data;
 }
+// 서버의 답을 받지 못한 까닭(인터넷 끊김)은 브라우저가 영어로 말한다. 그 대신 할 일을 말한다.
+// 서버가 말한 까닭(status)과 본인 확인을 취소한 것(cancelled)은 그대로 보여 준다
+const whyNot = (e) => (e?.status || e?.cancelled ? e.message : '인터넷 연결을 확인하고 다시 누르세요');
 function login() {
   resetDebate();
   dropJobDrafts();
@@ -681,20 +718,20 @@ function login() {
   mode = 'jobs';
   mobileDetail = false;
   if (!agentView) {
+    keepSpot();
     root.innerHTML =
       '<main class="login">' +
       brand +
       '<section class="panel"><h1>내 협업실</h1><p>관리자만 들어갈 수 있습니다.<br>' +
-      (personalSite ? '내 ChatGPT 계정으로 로그인하세요.' : '등록한 지문, 얼굴, PIN으로 로그인하세요.') +
-      '</p><a class="cta" href="' +
-      roomLogin +
-      '" target="_top">로그인</a><div role="alert" class="error"></div>' +
+      (personalSite ? '내 ChatGPT 계정으로 로그인하세요.' : accessLogin ? '회사 로그인 창이 열립니다. 로그인하면 하던 단계가 이어집니다.' : '등록한 지문, 얼굴, PIN으로 로그인하세요.') +
+      '</p>' + loginLink(personalSite ? 'ChatGPT로 로그인' : accessLogin ? '다시 열기' : '로그인하고 이어 하기', 'target="_top"') + '<div role="alert" class="error"></div>' +
       '<details class="fold"><summary>로그인이 안 되나요?</summary><ul>' +
       (personalSite
         ? '<li>협업실을 만든 ChatGPT 계정인지 확인하세요.</li><li>다른 계정이면 로그아웃한 뒤 이 주소를 다시 여세요.</li>'
+        : accessLogin ? '<li>이 협업실의 관리자로 정한 이메일로 로그인했는지 확인하세요.</li><li>다른 이메일이면 <a class="inline-link" href="/cdn-cgi/access/logout">로그아웃</a>한 뒤 이 주소를 다시 여세요.</li>'
         : '<li>지문이나 얼굴을 등록한 컴퓨터, 휴대폰에서 여세요.</li>' +
           '<li>새 기기라면 로그인된 기기에서 <b>협업 운영 → 보안 → 내 로그인 → 휴대폰 추가 (QR)</b>를 누르세요.</li>' +
-          '<li>로그인된 기기가 없으면 ‘로그인’을 누른 다음 ‘새 기기 추가 · 설정 코드 사용’을 고르세요.</li>') +
+          '<li>로그인된 기기가 없으면 ‘로그인하고 이어 하기’를 누른 다음 ‘새 기기 추가 · 설정 코드 사용’을 고르세요.</li>') +
       '</ul></details></section>' + outLinks('<a href="/demo">예시로 체험하기</a>') + '</main>';
     return;
   }
@@ -773,6 +810,15 @@ async function enterAgent() {
   if (browser) {
     if (browser.status === 'pending') return waitForDecision(browser);
     if (ticket) {
+      // 살아 있는 우리 글이면 끊을 까닭이 없다. 예) 피클 고치기: 피클이 스스로 연결을 끊지 않게 끊기 단추를 보이지 않는다
+      const same = await api('preview', { ticket }).catch(() => null);
+      if (same?.linked) {
+        // 시험하고 뒤로 오면 이 글은 끝나 있다. 끝난 글의 주소 대신 연결 시험·예약 조회가 있는 화면으로 돌아오게 한다
+        history.replaceState(null, '', browser.role === 'pickle' ? '/agent#automation' : '/agent');
+        return agentScreen(avatar(browser.role) + '<h1>이미 연결돼 있습니다</h1><p>이 브라우저는 ' + names[browser.role] + ' 비서로 연결돼 있습니다. 새로 연결하지 않아도 됩니다.</p>' +
+          (browser.role === 'pickle' ? '<p>‘연결 시험’을 한 번 누르세요.</p><a class="cta" href="/role-api/pickle/check">연결 시험</a><a class="secondary" href="/agent">업무함 열기</a>'
+            : '<a class="cta" href="/agent">업무함 열기</a>'));
+      }
       agentScreen(
         avatar(browser.role) + '<h1>이 브라우저는 ' +
           names[browser.role] +
@@ -857,16 +903,25 @@ async function offerSiteTools() {
 // 예: 협업 운영 탭을 밤새 열어 두면 예전엔 하루 약 1만 9천 번 조회 → 이제 10분 뒤 멈추고, 다시 만지면 바로 이어서 조회.
 let lastTouch = Date.now();
 const awayAfter = 600000;
+// 비서가 연결되기를 기다리는 동안에는 이 화면이 아니라 휴대폰을 만지고 있으므로 20분까지 본다.
 function ownerAway() {
-  return role === 'owner' && Date.now() - lastTouch > awayAfter;
+  const quiet = Date.now() - lastTouch;
+  return role === 'owner' && quiet > awayAfter && (quiet > 2 * awayAfter || !automationCenter.waiting?.());
+}
+function touched(e) {
+  // 다시 그리면서 화면이 스스로 되돌린 초점은 만진 것이 아니다. 창으로 돌아온 것만 센다
+  if (e?.type === 'focus' && e.target !== window) return;
+  const back = ownerAway();
+  lastTouch = Date.now();
+  if (!back) return;
+  if (mode !== 'operations') return syncOpenBoard(); // 쉬는 동안 나온 테스트 결과를 바로 보인다
+  // 기다리던 화면은 손을 뗀 뒤에 다시 그린다. 누르는 중에 바꾸면 그 단추가 눌리지 않는다
+  if (automationCenter.waiting?.()) automationCenter.wake();
+  else watchConnections();
 }
 if (typeof addEventListener === 'function')
   for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'focus'])
-    addEventListener(type, () => {
-      const back = ownerAway();
-      lastTouch = Date.now();
-      if (back) mode === 'operations' ? watchConnections() : syncOpenBoard();
-    }, { passive: true, capture: true });
+    addEventListener(type, touched, { passive: true, capture: true });
 async function syncOpenBoard() {
   if (
     DEMO ||
@@ -989,11 +1044,11 @@ function checkNotice() {
 }
 // 비서가 하나도 연결되지 않은 새 협업실
 function connectHint() {
-  if (DEMO || !isOwner() || state.agents.some(hasPath)) return '';
+  if (DEMO || !isOwner() || state.agents.some((a) => hasPath(a) || a.idle_at || a.pair?.waiting)) return '';
   return todoRow('비서를 먼저 연결하세요', '연결한 비서만 이음에서 일을 받습니다. 예: 피클과 듀엣부터', '<a class="todo-go" href="#operations">비서 연결하기</a>');
 }
 function todoBand() {
-  const rows = [!DEMO && isOwner() && typeof automationCenter !== 'undefined' && automationCenter.testHint?.(), typeof contentHint === 'function' && contentHint(), typeof careBand === 'function' && careBand(), checkNotice(), connectHint(),
+  const rows = [!DEMO && isOwner() && typeof automationCenter !== 'undefined' && automationCenter.testHint?.(), typeof careLinks === 'function' && careLinks(), typeof contentHint === 'function' && contentHint(), typeof careBand === 'function' && careBand(), checkNotice(), connectHint(),
     typeof storageHint === 'function' && storageHint()].filter(Boolean).join('');
   if (!rows) return '';
   return `<section class="todo-band" aria-label="지금 할 일"><h2>지금 할 일 <small>${rows.match(/<li class="todo[ "]/g).length}</small></h2><ul>${rows}</ul></section>`;
@@ -1069,6 +1124,7 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
 function render() {
   keepJobDraft();
   const menuOpen = $('.owner-menu')?.open === true;
+  const keepMarks = typeof markKeep === 'function' && mode === 'operations' ? markKeep() : null; // 적던 확인 번호(ui/easy.js)
   const tab = (id, label, sym) => {
     const here = mode === id || (id === 'operations' && mode === 'automation');
     // ‘협업 운영’은 갈래 이름이라, 지금 화면(page) 표시는 그 아래 메뉴가 한다. 비서 화면에는 아래 메뉴가 없다.
@@ -1123,6 +1179,7 @@ function render() {
             '<div class="columns"><div id="list" role="group" aria-label="업무 목록"></div><section class="detail" id="detail" aria-label="고른 업무"></section></div>'
           : emptyBoard()) + '</div>') +
     '</main></div>';
+  keepMarks?.();
   if (typeof livePulse !== 'undefined') livePulse.start();
   if (mode === 'jobs') jobForm ? restoreJobDraft() : draw();
 }
@@ -1509,26 +1566,29 @@ const forRole = (k) => 'data-value="' + k + '"';
 // the assistant's screen and types them here. Example: 피클 화면 482915 → 입력 482915 → 승인.
 // 서버는 `waiting`만 보낸다. 이전 서버가 보낸 `mark`는 대기 여부로만 쓰고 화면에 표시하지 않는다.
 const pairWaiting = (pair) => pair?.waiting === true || Boolean(pair?.mark);
-const markInput = (k) =>
-  '<label class="pair-mark-field">비서 화면의 6자리 확인 번호<input id="pair-mark-' +
-  k +
-  '" class="pair-mark-input" data-ac="pairmark" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" spellcheck="false" placeholder="예: 482915" aria-describedby="pair-mark-help-' +
-  k +
-  '"></label><small id="pair-mark-help-' +
-  k +
-  '">메시지로 받은 번호가 아니라 비서 화면에 보이는 번호를 직접 확인해 입력하세요.</small>';
+const markInput = (k, ticket) =>
+  `<label class="pair-mark-field">${names[k]} 화면의 여섯 자리 번호를 적으세요<input id="pair-mark-${k}" class="pair-mark-input" data-ac="pairmark" inputmode="numeric" data-ticket="${h(ticket)}" autocomplete="off" spellcheck="false" placeholder="예: 482915" aria-describedby="pair-say-${k} pair-warn-${k}"></label>
+    <p class="pair-say" id="pair-say-${k}" role="alert"></p>`;
 const markValue = (k) => String($('#pair-mark-' + k)?.value || '').replace(/\D/g, '');
-function pairBox(k, pair) {
+// say: 보낼 글(ui/prompts.json). entry 처음 연결 · repair 피클 고치기
+function pairBox(k, pair, say = 'entry') {
   if (!pair) return '';
   const opts = forRole(k) + ' data-ticket="' + h(pair.ticket) + '"';
   const status = '<small>' + expiry(pair.until) + '</small>';
   if (!pairWaiting(pair)) {
     const link = location.origin + '/agent?join=' + encodeURIComponent(pair.ticket);
-    const prompt = PROMPTS[k].entry.replace('[요청 링크]', link);
+    const prompt = PROMPTS[k][say].replace('[요청 링크]', link), id = 'msg-' + k, view = 'send-' + id;
+    // 휴대폰에서는 보내는 단추가 먼저다. 긴 글은 접어 두고, 복사가 막히면 펼친다(ui/easy.js sendReveal)
+    if (handheld())
+      return `<div class="pair-box is-send"><div class="row"><b>${names[k]}에게 보낼 메시지</b></div>
+    <div class="actions">${sendButtons(id, null, { to: names[k] })}</div>
+    <details class="send-view" data-panel="${view}" ${expandedPanels.has(view) || sendShown.has(id) ? 'open' : ''}><summary>메시지 보기</summary>
+      <div class="send-prompt" id="${id}">${h(prompt)}</div></details>
+    <div class="row"><span>연결 요청을 기다리는 중입니다.<br>${status}</span>${action('취소', 'deny', null, 'flat', opts)}</div></div>`;
     return (
       '<div class="pair-box"><div class="row"><b>' +
       names[k] +
-      '에게 아래 문구를 보내세요</b>' +
+      '에게 아래 메시지를 보내세요</b>' +
       status +
       '</div>' +
       '<div class="send-prompt" id="msg-' +
@@ -1538,26 +1598,30 @@ function pairBox(k, pair) {
       '</div>' +
       '<div class="row"><span>연결 요청을 기다리는 중입니다.</span><div class="actions">' +
       action('취소', 'deny', null, 'flat', opts) +
-      action('요청 문구 복사', 'clip', 'copy', 'primary', 'data-target="msg-' + k + '"') +
+      sendButtons('msg-' + k, null, { to: names[k] }) +
       '</div></div></div>'
     );
   }
-  return (
-    '<div class="pair-box pending"><div class="row"><b>' +
-    names[k] +
-    '의 연결 요청</b>' +
-    status +
-    '</div>' +
-    '<div class="row"><div>' +
-    markInput(k) +
-    '</div><div class="actions">' +
-    action('거절', 'deny', null, 'light', opts) +
-    action('번호 확인 · 승인', 'review', 'check', 'primary', opts) +
-    '</div></div>' +
-    '<p>' +
-    names[k] +
-    ' 화면의 역할과 번호를 직접 확인한 뒤 입력하세요. 메시지로 받은 번호는 입력하지 마세요. 잘 모르는 요청은 거절하세요.</p></div>'
-  );
+  // 번호를 적고 한 번 누르면 승인한다. 조심할 말은 단추 바로 위에 늘 보이고, 권한 설명은 접어 둔다.
+  const linked = state?.agents?.find((a) => a.role === k)?.connected, can = 'pair-can-' + k;
+  return `<div class="pair-box pending"><div class="row"><b>${names[k]}의 연결 요청</b>${status}</div>
+    ${markInput(k, pair.ticket)}
+    <p class="pair-warn" id="pair-warn-${k}">방금 내가 보낸 ${names[k]} 대화에 나온 번호만 적으세요. 다른 사람이 보낸 번호면 거절하세요${linked ? '<br>지금 연결된 브라우저는 끊깁니다' : ''}</p>
+    <div class="actions">${action('거절', 'deny', null, 'light', opts)}${action('승인', 'approve', 'check', 'primary', opts)}</div>
+    <details class="fold" data-panel="${can}" ${expandedPanels.has(can) ? 'open' : ''}><summary>${whoDoes(k)} 할 수 있는 일</summary>
+      <p>${permissions[k]}</p><p>60일 동안 쓰지 않으면 저절로 끊깁니다. 로그아웃하거나 쿠키가 사라져도 다시 승인해야 합니다.</p></details></div>`;
+}
+// 승인하지 못한 까닭은 번호 칸 바로 아래에 남긴다(알림은 곧 사라진다).
+// 그사이 요청이 없어졌으면(15분 지남, 다른 기기에서 처리) 새로 그리면서 칸도 없어지므로 알림으로 말한다.
+async function pairFailed(k, mark, why) {
+  const say = $('#pair-say-' + k), field = $('#pair-mark-' + k);
+  if (!say || !field) throw Error(why);
+  say.textContent = why;
+  field.value ||= mark;
+  field.focus({ preventScroll: true });
+  if (!mark) return;
+  await watchConnections();
+  if (!$('#pair-mark-' + k)) toast(why);
 }
 function accountSignal(a) {
   const log = a?.account;
@@ -1608,6 +1672,7 @@ function releaseBanner() {
 }
 function hasPath(a) {
   return !!(
+    (a?.muse_oauth_work?.authorized_at && automationCenter.workAsked?.(a)) ||
     a?.connected ||
     a?.oauth?.authorized_at ||
     a?.muse_oauth_work?.last_tool_call ||
@@ -1618,18 +1683,20 @@ function hasPath(a) {
   );
 }
 // 방식마다 이 비서에 필요한지 적는다. 예) 듀엣: Claude OAuth ‘필요’ · 앱 연결 ‘대신 가능’ · 전용 브라우저 ‘필요 없음’
-const connectUseText = { used: '연결됨', need: '필요', best: '추천 · 지금은 없어도 됨', alt: '대신 가능', aid: '보조', none: '필요 없음' };
+const connectUseText = { used: '연결됨', took: '승인만 끝남', need: '필요', best: '추천 · 지금은 없어도 됨', alt: '대신 가능', aid: '보조', none: '필요 없음' };
 function connectRow(title, desc, actions, style = '', k = '', row = '', a = null) {
   const use = row && automationCenter.connectUse?.(k, row, a);
   return `<div class="connection-line ${style}"${use ? ` data-connect="${row}" data-use="${use}"` : ''}><div><strong>${title}${use ? `<span class="connect-use">${connectUseText[use]}</span>` : ''}</strong><div>${desc}</div></div><div class="actions">${actions}</div></div>`;
 }
 const appBridge = 'https://ieum.example.invalid/mcp';
+// 앱이 승인만 받아 가고 비서는 아직 들어오지 않은 때. 들어오기 전에는 연결됐다고 하지 않는다
+const tookAt = (o) => '승인했습니다 · ' + time(o.authorized_at) + ' · 이제 메시지를 보내세요';
 // Any MCP app (ChatGPT connector, Claude, others) can take a role through /mcp.
 function appConnection(k, a, primary = false) {
   const app = a?.app;
   const status = app
-    ? h(app.app || '앱') + ' 연결됨 · ' + (app.last_tool_call ? '최근 호출 ' + time(app.last_tool_call) : '첫 호출 대기') +
-      (app.access_expired && !app.refresh_available ? ' · 재승인 필요' : '')
+    ? h(app.app || '앱') + (app.last_tool_call ? ' 연결됨 · 최근 호출 ' + time(app.last_tool_call) : ' · ' + tookAt(app)) +
+      (app.access_expired && !app.refresh_available ? ' · 끊겼습니다' : '')
     : '앱의 커넥터 추가 화면에 아래 주소를 넣고, 이음 승인 화면에서 ‘' + names[k] + '’ 역할을 고르세요.';
   return connectRow(
     '앱 연결 <span class="no-key">주소 끝이 /mcp · 키가 필요 없음</span>',
@@ -1652,7 +1719,7 @@ function duetInstructions() {
  <div class="token" id="duet-url">${duetBridge}</div>
  <div class="actions">${action('주소 복사', 'copy', 'copy', 'primary', 'data-target="duet-url"')}${claudeSettings()}</div>
  <ol><li>인증은 <b>OAuth</b>, 클라이언트는 <b>Claude의 OAuth 클라이언트(CIMD)</b>를 선택하세요. OAuth 2.1 연결에는 별도 키가 필요 없습니다.</li>
- <li>이음 화면이 열리면 패스키로 로그인하고 대상이 <b>Claude · 듀엣</b>인지 확인한 뒤 ‘듀엣 연결 승인’을 누르세요. 승인 후 ‘연결 요청을 확인할 수 없습니다’가 한 번 더 보이면 이미 승인된 것이니 Claude로 돌아가세요.</li>
+ <li>이음 화면이 열리면 패스키로 로그인하고 대상이 <b>Claude · 듀엣</b>인지 확인한 뒤 ‘승인’을 누르세요. 승인 후 ‘연결 요청을 확인할 수 없습니다’가 한 번 더 보이면 이미 승인된 것이니 Claude로 돌아가세요.</li>
  <li>연결 확인 문구를 듀엣에 보내고 이음에서 최근 호출 시각을 확인하세요. 자동 실행은 Claude Code 루틴의 API 트리거를 별도로 연결할 수 있습니다.</li></ol></div>`;
 }
 function oauthExpiry(o) {
@@ -1664,8 +1731,8 @@ function duetConnection(a) {
   const o = a?.oauth;
   const status = o?.last_tool_call
     ? '최근 도구 호출 ' + time(o.last_tool_call)
-    : o
-      ? '승인 완료 · 첫 호출 대기'
+    : o?.authorized_at
+      ? tookAt(o)
       : 'Claude에서 한 번 승인하면 됩니다. 그 뒤로는 Claude가 연결을 이어 갑니다.';
   // '확인 문구 복사'는 여기(① 이음 연결 세부)에만 둔다. 옛 'OAuth 연결 점검' 대화상자에서 옮김.
   const buttons =
@@ -1696,7 +1763,7 @@ function museWorkInstructions() {
     <div class="muse-work-field"><div class="row"><b>공개 클라이언트 ID</b>${action('업무용 ID 복사', 'copy', 'copy', 'light', 'data-target="muse-work-client-id"')}</div>
     <div class="token" id="muse-work-client-id">${museWorkClientId}</div></div>
     <ol><li>뮤즈의 보안 설정에서 Client ID를 요청하면 위 ID를 붙여 넣고 <b>추가</b>를 누르세요. Client Secret이나 API 키를 요구하면 중단하세요.</li>
-    <li>이음 승인 화면에서 본인 계정과 돌아갈 도메인 <b>agent.meta.ai</b>를 확인하세요. 둘 다 맞을 때만 <b>뮤즈 업무 연결 승인</b>을 누르세요.</li>
+    <li>이음 승인 화면에서 본인 계정과 돌아갈 도메인 <b>agent.meta.ai</b>를 확인하세요. 둘 다 맞을 때만 <b>승인</b>을 누르세요.</li>
     <li>연결 요청에서 이미 배정 건수를 받았다면 확인 문구를 다시 보낼 필요가 없습니다. ‘협업 운영 → 비서 연결 → 뮤즈 세부 설정·기록’에서 업무 조회 시각을 확인하세요.</li></ol>
     <p class="muse-work-scope">자동 요청을 끈 일반 업무는 업무함에서 <b>뮤즈에게 보낼 글 복사</b>를 눌러 해당 번호로 요청하세요. 뮤즈가 작성한 문안을 직접 제출하거나 관리자가 ‘검토 후 등록’으로 저장할 수 있습니다. 직접 요청만 선택한 업무는 예약과 ‘다음 업무’에서 제외됩니다.</p>
     <p>수정본도 현재 차례와 전달 범위를 확인하여 이음에 자동 게시합니다.</p>
@@ -1706,11 +1773,14 @@ function museWorkInstructions() {
     <div class="prose" id="muse-work-check">${h(PROMPTS.muse.oauthCheck)}</div></div></div>`;
 }
 function museWorkConnection(work) {
+  const asked = automationCenter.workAsked?.({ muse_oauth_work: work });
   const status = work?.last_tool_call
     ? '업무 OAuth 호출 확인 · ' + time(work.last_tool_call)
+    : asked
+      ? '할 일 조회 확인 · ' + time(asked)
     : work?.authorized_at
       ? '업무 승인 완료 · 첫 호출 대기'
-      : '뮤즈에서 별도로 추가한 뒤 ‘뮤즈 업무 연결 승인’을 누르세요.';
+      : '뮤즈에서 별도로 추가한 뒤 ‘승인’을 누르세요.';
   const log = [
     ['승인', work?.authorized_at],
     ['상태 확인', work?.last_status],
@@ -1744,6 +1814,7 @@ function museWorkLabel(a) {
   if (work?.last_submit) return '업무 OAuth 제출 확인';
   if (work?.last_read) return '업무 OAuth 조회 확인';
   if (work?.last_tool_call) return '업무 OAuth 호출 확인';
+  if (automationCenter.workAsked?.(a)) return '할 일 조회 확인';
   if (work?.authorized_at && !hasPath(a)) return '업무 OAuth 호출 대기';
   return '';
 }
@@ -1758,7 +1829,7 @@ function museTrialInstructions() {
     <div class="token" id="muse-trial-client-id">${museTrialClientId}</div></div>
     <ol><li>뮤즈의 커넥터 보안 설정에서 <b>Client ID</b>를 요청하면 위 ID를 붙여 넣고 <b>추가</b>를 누르세요. 자동 등록(DCR)을 지원하면 ID 입력을 건너뛸 수 있습니다.</li>
     <li>인증에는 PKCE S256을 사용합니다. <b>Client Secret이나 API 키를 요구하면 입력하지 말고 중단하세요.</b> 다른 인증 방식으로 전환하지 마세요.</li>
-    <li>이음에서 본인 계정과 돌아갈 도메인 <b>agent.meta.ai</b>를 확인하고 <b>뮤즈 상태 조회 승인</b>을 누르세요. 도메인이 다르면 중단하세요.</li>
+    <li>이음에서 본인 계정과 돌아갈 도메인 <b>agent.meta.ai</b>를 확인하고 <b>승인</b>을 누르세요. 도메인이 다르면 중단하세요.</li>
     <li>시험 커넥터에서 상태를 조회하세요. 이음의 <b>협업 운영 → 비서 연결 → 뮤즈 세부 설정·기록</b>에서 ieum_status 성공 시각을 확인하세요.</li></ol>
     <div class="mcp-body"><div class="row"><b>뮤즈에 보낼 시험 문구</b>${action('시험 문구 복사', 'clip', 'copy', 'light', 'data-target="muse-trial-check"')}</div>
     <div class="prose" id="muse-trial-check">${h(PROMPTS.muse.oauthTrial)}</div></div></div>`;
@@ -1887,7 +1958,7 @@ function operationConnection(k) {
     `<details class="fold" data-panel="can-${k}" ${expandedPanels.has('can-' + k) ? 'open' : ''}><summary>연결하면 할 수 있는 일</summary><ul class="ops-can">${permissions[k].split(', ').map((x) => `<li>${h(x)}</li>`).join('')}</ul></details>`;
   return `<div class="ops-connection" tabindex="-1" id="ops-connection-${k}">
     <div class="ops-part-head"><h3><span class="ops-step-num">1</span>이음에 연결</h3><span class="pair-status ${pairWaiting(pair) ? 'holding' : primary ? 'enabled' : ''}">${h(label)}</span></div>
-    <p>${h(automationCenter.accessHelp?.(k) || '')}</p>${reach ? `<p class="ops-reach-warn" role="status">${h(names[k] + ' · ' + reach)}</p>` : ''}${automationCenter.marking?.(k) ? `<p class="pair-box">${names[k]}의 6자리 번호는 맨 위 ‘비서 연결하기’에 적으세요.</p>` : pairBox(k, pair)}${account}${more}
+    <p>${h(automationCenter.accessHelp?.(k) || '')}</p>${reach ? `<p class="ops-reach-warn" role="status">${h(names[k] + ' · ' + reach)}</p>` : ''}${automationCenter.pairing?.(k) ? `<p class="pair-box">${pairWaiting(pair) ? names[k] + '의 6자리 번호는 맨 위 ‘비서 연결하기’에 적으세요.' : '맨 위 ‘비서 연결하기’에서 이어서 하세요.'}</p>` : pairBox(k, pair)}${account}${more}
   </div>`;
 }
 const expandedPanels = new Set();
@@ -1914,38 +1985,60 @@ document.addEventListener(
 const clipboardWipeMs = 60000;
 function scheduleClipboardWipe(value, wait = clipboardWipeMs) {
   if (!value) return;
-  setTimeout(async () => {
-    try {
-      if ((await navigator.clipboard.readText()) === value) await navigator.clipboard.writeText('');
-    } catch {}
-  }, wait);
+  setTimeout(() => wipeClipboard(value), wait);
 }
-async function copySecret(value) {
+// 다른 앱에 가 있는 동안에는 브라우저가 복사한 것을 읽지도 지우지도 못한다. 이음으로 돌아왔을 때 다시 한다
+let wipeLater = '';
+async function wipeClipboard(value) {
+  wipeLater = '';
+  try {
+    if ((await navigator.clipboard.readText()) === value) await navigator.clipboard.writeText('');
+  } catch {
+    wipeLater = value;
+  }
+}
+const wipeBack = () => (wipeLater && !document.hidden ? wipeClipboard(wipeLater) : undefined);
+document.addEventListener('visibilitychange', wipeBack);
+if (typeof addEventListener === 'function') addEventListener('focus', wipeBack);
+const wipeNote = '60초 뒤 지워질 수 있으니 바로 붙여 넣으세요';
+async function copySecret(value, said = '복사했습니다. ' + wipeNote) {
   await navigator.clipboard.writeText(value);
   scheduleClipboardWipe(value);
-  toast('복사했습니다. 60초 뒤 클립보드에서 지웁니다.');
+  toast(said);
 }
 function approvalText(n) {
   return n ? '승인 요청 ' + n + '건 · 해당 비서 화면의 6자리 확인 번호를 입력해 승인하세요.' : '';
+}
+// 화면 위의 노란 줄에 셀 승인 요청. 번호 칸이 ‘비서 연결하기’에 나와 있는 비서는 세지 않는다. 같은 말로 칸을 화면 밖으로 밀지 않게 한다
+const approvalsLeft = () => (isOwner() ? state.agents.filter((a) => pairWaiting(a.pair) && !automationCenter.marking?.(a.role)).length : 0);
+function showApprovals() {
+  const el = $('#ops-approvals');
+  if (!el) return;
+  el.textContent = approvalText(approvalsLeft());
+  el.hidden = !el.textContent;
 }
 // 협업 운영 여섯 화면(operationSections). 운영 설정은 비서 연결 화면의 제목 줄 단추가 여는 창.
 // 옛 주소는 새 탭으로 넘긴다. 예: #operations-errors → #operations('조치 필요' 띠 펼침),
 // #operations-report → #operations-activity(담당별 기록 펼침)
 // #operations-ways는 안내의 단추가 쓰는 주소: '자세한 설정·기록'을 펴고 '비서별 자동 실행'까지 내려간다(enterOperations).
-// #operations-pickle-key는 401 안내가 주는 주소: 그 비서의 새 조회 키 만들기 창을 바로 연다. 만들기는 소유자가 누른다.
+// #operations-pickle-key는 401 안내와 1.34.2의 휴대폰 QR이 주는 주소: 그 비서의 새 키 화면을 연다(automationCenter.newKey). 만들기는 소유자가 누른다.
 let toWays = false, toKey = null;
+// 옛 주소(from)를 새 주소(to)로 바꿔 놓고 아직 할 일을 하지 못한 때. 로그인이 먼저 필요하면 from으로 돌아온다
+let cameBy = null;
 const legacyOperationHash = { '#operations-ways': ['#operations', 'ops-more'],
   '#operations-errors': ['#operations', 'ops-issues'], '#operations-report': ['#operations-activity', 'au-metrics'],
   '#security': ['#operations-security'], '#operations-security-login': ['#operations-security'] };
 function migrateOperationHash() {
-  const key = /^#(operations-(pickle|duet|muse|dots|gemini|grok))-key$/.exec(location.hash);
+  const key = /^#operations-(pickle|duet|muse|dots|gemini|grok)-key$/.exec(location.hash);
   if (key) {
-    toKey = key[2];
-    return history.replaceState(null, '', location.pathname + location.search + '#' + key[1]);
+    toKey = key[1];
+    cameBy = { from: location.hash, to: '#operations' };
+    return history.replaceState(null, '', location.pathname + location.search + '#operations');
   }
   const legacy = legacyOperationHash[location.hash];
   if (!legacy) return;
   const [next, panel] = legacy;
+  cameBy = { from: location.hash, to: next };
   toWays = location.hash === '#operations-ways';
   if (location.hash === '#operations-security-login') secTab = 'login';
   if (panel) {
@@ -2053,7 +2146,7 @@ function operationHead(section) {
 }
 function operations() {
   const section = operationSection();
-  const approvals = isOwner() ? state.agents.filter((a) => pairWaiting(a.pair)).length : 0;
+  const approvals = approvalsLeft();
   return `<section class="ops-shell" data-section="${section}">
     ${operationHead(section)}
     <p id="ops-approvals" class="check-notice" role="status" ${approvals ? '' : 'hidden'}>${approvalText(approvals)}</p>
@@ -2142,19 +2235,19 @@ function updateSectionHtml() {
     </div>
   </section>`;
 }
-// 그사이 다른 화면으로 갔으면 나중에 엉뚱한 때 창이 뜨지 않게 잊는다.
+// 그사이 다른 화면으로 갔으면 나중에 엉뚱한 때 새 키 화면이 뜨지 않게 잊는다.
 function keyWhenShown() {
   if (mode === 'operations') enterOperations();
-  else toKey = null;
+  else toKey = cameBy = null;
 }
 async function enterOperations() {
   // 외부 OAuth 주소 도달 확인은 백그라운드로만(대화상자 없음). 막혔을 때만 비서 카드와 '조치 필요' 띠에 한 줄.
   if (typeof checkOAuthReach === 'function') checkOAuthReach().catch(() => {});
-  // 뒤에 있는 탭은 기록을 읽지 않아 창을 열 수 없다. 앞으로 나왔을 때 다시 온다.
+  // 뒤에 있는 탭은 기록을 읽지 않아 새 키 화면을 열 수 없다. 앞으로 나왔을 때 다시 온다.
   if (toKey && document.hidden) return document.addEventListener('visibilitychange', keyWhenShown, { once: true });
   const hash = location.hash, ways = toWays, key = toKey;
   toWays = false;
-  toKey = null;
+  toKey = cameBy = null;
   if (operationSection() === 'security' && typeof secLoad === 'function') secLoad().catch((e) => error(e.message));
   if (operationSection() === 'storage' && typeof storageLoad === 'function') storageLoad().catch((e) => error(e.message));
   const k = hash.match(/^#operations-(pickle|duet|muse|dots|gemini|grok)$/)?.[1];
@@ -2165,10 +2258,7 @@ async function enterOperations() {
   if (operationSection() === 'activity') liveHub.redraw?.();
   // '방식 바꾸기' 단추와 같은 길. 열어 둔 비서가 있으면 닫고 간다.
   if (ways) return automationCenter.click({ dataset: { value: 'way', way: 'server' } });
-  if (key && isOwner()) {
-    await automationCenter.click({ dataset: { value: 'flow-key', role: key } });
-    return automationCenter.click({ dataset: { value: 'rest-issue', role: key } });
-  }
+  if (key && isOwner()) return automationCenter.newKey(key);
   const target = k ? '#ac-detail-' + k : null;
   if (target) $(target)?.scrollIntoView?.({ block: 'start' });
 }
@@ -2185,6 +2275,7 @@ async function watchConnections() {
         agents.map((a) => [
           a.role,
           a.connected,
+          a.browser_approved,
           a.pair,
           a.mcp_issued,
           a.mcp_seen,
@@ -2210,15 +2301,13 @@ async function watchConnections() {
         const el = $('#ops-manual-' + k);
         if (el) el.outerHTML = manualCard(k);
       }
-      const approvals = $('#ops-approvals');
-      if (approvals) {
-        approvals.textContent = approvalText(data.agents.filter((a) => pairWaiting(a.pair)).length);
-        approvals.hidden = !approvals.textContent;
-      }
+      showApprovals();
+      const keep = typeof markKeep === 'function' ? markKeep() : null;
       for (const k of labels) {
         const panel = $('#ops-connection-' + k);
         if (panel && !panel.contains?.(document.activeElement)) panel.outerHTML = operationConnection(k);
       }
+      keep?.();
       // 띠·카드도 같은 판정으로 다시 그린다. 예: 승인 요청 도착 → 띠 '피클 · 브라우저 승인 요청'
       if (operationSection() === 'connect') automationCenter.repaintStatus?.();
       if (opened) toast(names[opened.role] + '의 연결 요청이 도착했습니다.');
@@ -2289,7 +2378,14 @@ function switchBoard(next) {
   else if (mode === 'content') contentEnter().catch((e) => error(e.message));
   else if (!DEMO) syncOpenBoard();
 }
+// 받지 않는 꼬리가 붙은 연결 주소는 그 비서의 첫 단계로, 비서를 모르면 협업 운영으로. 예) #connect-grok-abc → #connect-grok, #connect-all-key → #operations
+function fixConnectHash() {
+  const to = /^#connect-([a-z]*)/.exec(location.hash);
+  if (!to || operationHash.test(location.hash)) return;
+  history.replaceState(null, '', location.pathname + location.search + (labels.includes(to[1]) ? '#connect-' + to[1] : '#operations'));
+}
 function boardForUrl() {
+  if (!DEMO && !agentView) fixConnectHash();
   if (!DEMO && operationHash.test(location.hash)) {
     if (!agentView) migrateOperationHash();
     return agentView && location.hash === '#automation' ? 'automation' : 'operations';
@@ -2842,8 +2938,9 @@ async function click(btn) {
       break;
     case 'issuekey':
       dialog(
-        names[v] + ' 연결 키 만들기',
-        '<p>' +
+        names[v] + (btn.dataset.swap || state.agents?.find((x) => x.role === v)?.mcp_app ? ' 연결 키 바꾸기' : ' 연결 키 만들기'),
+        (appJoined(state.agents?.find((x) => x.role === v)) ? '<p><b>앱으로 연결돼 있으면 키가 필요 없습니다.</b> 키를 넣어 둔 다른 앱이 있을 때만 바꾸세요.</p>' : '') +
+          '<p>' +
           permissions[v] +
           '</p><ul><li>전에 앱에 넣은 ' + names[v] + ' 키가 있으면 바로 멈춥니다. 새 키로 바꿔 넣으세요.</li><li>PC 연결 도구가 쓰는 키는 그대로입니다.</li><li>60일 동안 쓰지 않으면 저절로 끊깁니다.</li></ul><div class="actions">' +
           action('취소', 'close', null, 'light') +
@@ -2878,20 +2975,24 @@ async function click(btn) {
       const field = $('#bridge-key');
       field.type = field.type === 'password' ? 'text' : 'password';
       btn.textContent = field.type === 'text' ? '숨기기' : '보기';
+      automationCenter.keyByHand?.();
       break;
     }
     case 'copykey': {
       const field = $('#bridge-key');
       try {
         await copySecret(field.value);
-        btn.textContent = '복사됨';
       } catch {
+        automationCenter.keyByHand?.();
         // Password fields cannot be copied by hand; reveal it only after the automatic copy failed.
         field.type = 'text';
         field.focus();
         field.select();
-        error('이 브라우저는 자동 복사를 막았습니다. 선택된 키를 Ctrl+C로 복사하거나 일반 브라우저에서 여세요.');
+        error('이 브라우저는 자동 복사를 막았습니다. 선택된 키를 ' + (typeof handheld === 'function' && handheld() ? '길게 눌러' : 'Ctrl+C로') + ' 복사하거나 일반 브라우저에서 여세요.');
+        break;
       }
+      btn.textContent = '복사됨';
+      automationCenter.keyCopied?.();
       break;
     }
     case 'askoff':
@@ -2920,7 +3021,7 @@ async function click(btn) {
       await pollDecision();
       break;
     case 'start': {
-      const started = await api('start', { role: v });
+      const started = await api('start', { role: v }).catch((e) => { throw Error(whyNot(e)); });
       if (started) {
         await load();
         document
@@ -2930,58 +3031,30 @@ async function click(btn) {
       }
       break;
     }
-    case 'review': {
-      const entry = state.agents.find((x) => x.role === v);
-      if (!pairWaiting(entry?.pair) || entry.pair.ticket !== btn.dataset.ticket)
-        throw Error('요청이 변경됐습니다. 새로고침해 주세요.');
-      const { ticket } = entry.pair;
-      const mark = markValue(v);
-      if (!/^\d{6}$/.test(mark)) {
-        $('#pair-mark-' + v)?.focus();
-        throw Error(names[v] + ' 화면의 6자리 확인 번호를 입력하세요. 예: 482915');
+    // 번호를 적는 것이 확인이다. 확인 창을 또 띄우지 않고, 본인 확인(지문·PIN)은 서버가 필요할 때 청한다(worker/security.js).
+    case 'approve': {
+      const pair = state.agents.find((x) => x.role === v)?.pair, mark = markValue(v), here = automationCenter.marking?.(v);
+      if (!pairWaiting(pair) || pair.ticket !== btn.dataset.ticket) throw Error('요청이 변경됐습니다. 새로고침해 주세요.');
+      if (!/^\d{6}$/.test(mark)) return pairFailed(v, '', names[v] + ' 화면의 여섯 자리 번호를 적으세요. 예: 482915');
+      try {
+        if (!(await api('approve', { role: v, ticket: pair.ticket, mark }))) return;
+      } catch (e) {
+        return pairFailed(v, mark, whyNot(e));
       }
-      dialog(
-        names[v] + ' 연결 승인',
-        '<p>입력한 번호가 ' + names[v] + ' 화면의 번호와 같고, 직접 시작한 연결인지 확인하세요. 메시지로 받은 번호라면 취소하세요.</p><div class="consent">' +
-          avatar(v) +
-          '<b>' +
-          names[v] +
-          '</b>' +
-          markText(mark) +
-          '</div>' +
-          '<p>' +
-          permissions[v] +
-          '</p><p>60일 동안 쓰지 않으면 자동으로 끊깁니다. 로그아웃하거나 쿠키가 사라져도 다시 승인해야 합니다.' +
-          (entry.connected ? ' 승인하면 기존 ' + names[v] + ' 브라우저 연결이 끊깁니다.' : '') +
-          '</p>' +
-          '<div class="actions">' +
-          action('취소', 'close', null, 'light') +
-          action(
-            '번호가 일치해요 · 승인',
-            'approve',
-            'check',
-            'primary',
-            forRole(v) + ' data-ticket="' + h(ticket) + '" data-mark="' + h(mark) + '"',
-          ) +
-          '</div>',
-      );
+      await load();
+      if (here) {
+        $('#ops-easy')?.scrollIntoView?.({ block: 'start' });
+        $('#easy-step')?.focus?.({ preventScroll: true });
+      }
+      toast(names[v] + ' 연결을 승인했습니다.');
       break;
     }
-    case 'approve':
-    case 'deny': {
-      const body = { role: v, ticket: btn.dataset.ticket };
-      if (a === 'approve') {
-        if (!/^\d{6}$/.test(btn.dataset.mark || '')) throw Error('6자리 확인 번호를 다시 입력하세요.');
-        body.mark = btn.dataset.mark;
-      }
-      const ok = await api(a, body);
-      if (ok) {
-        modal.close();
+    case 'deny':
+      if (await api('deny', { role: v, ticket: btn.dataset.ticket })) {
         await load();
-        toast(names[v] + (a === 'approve' ? ' 연결을 승인했습니다.' : ' 연결 요청을 종료했습니다.'));
+        toast(names[v] + ' 연결 요청을 종료했습니다.');
       }
       break;
-    }
     case 'prompts':
       history.replaceState(null, '', '/guide/detail#' + v);
       chooseRole(v);
@@ -3001,6 +3074,7 @@ async function click(btn) {
         const selection = $('#' + target);
         selection.hidden = false;
         getSelection().selectAllChildren(selection);
+        if ($('#' + target + '-how')) sendReveal(target); // 보내기 단추의 글은 다시 그려도 펼쳐 둔다(ui/easy.js)
         toast('선택한 문구를 직접 복사해 주세요.');
         automationCenter.flowCopied?.(target); // 선택이 풀리면 다음 단계가 켜진다
       }
@@ -3298,6 +3372,16 @@ async function click(btn) {
   }
 }
 document.addEventListener('click', async (e) => {
+  // 복사하고 열기·공유 창은 누른 그 순간에 해야 휴대폰이 막지 않는다(ui/easy.js)
+  const s = e.target.closest?.('[data-send]');
+  if (s?.dataset?.send) return sendClick(e, s);
+  const enter = e.target.closest?.('a[data-login]');
+  if (enter?.dataset?.login === '') {
+    enter.href = roomLogin();
+    // Access의 주소는 지금 화면과 # 뒤만 같거나 다르다. 링크로는 새로 열리지 않으므로 새로 고친다
+    if (accessLogin && enter.target !== '_blank') { e.preventDefault(); history.replaceState(null, '', roomLogin()); location.reload(); }
+    return;
+  }
   const b = e.target.closest('button[data-action]');
   if (!b) {
     if (modal.open && e.target.closest('dialog .method-choice a')) modal.close();
@@ -3315,7 +3399,7 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('input', (e) => {
   if (mode === 'automation' || (mode === 'operations' && e.target.closest?.('#automation')))
-    return automationCenter.input(e.target);
+    return automationCenter.input(e.target, e);
   if (mode === 'debate' && e.target.closest?.('#debate-report')) return debateReport.input(e.target);
   if (mode === 'debate') return discussion.input(e.target);
   if (mode === 'compose') return composer.input(e.target);
@@ -3343,8 +3427,9 @@ document.addEventListener('change', async (e) => {
       if (out) {
         state.role_off = out.off;
         const d = out.dropped || {};
-        toast(on ? names[k] + '를 켰습니다. 새 업무·토론부터 다시 배정됩니다. 이미 빠진 업무·토론에는 돌아가지 않습니다.'
-          : names[k] + '를 껐습니다. 진행 중 업무 ' + (d.jobs || 0) + '건·토론 ' + (d.debates || 0) + '건에서 빠지고 다음 차례로 넘어갔습니다.');
+        const it = names[k] + ((names[k].charCodeAt(names[k].length - 1) - 0xac00) % 28 ? '을' : '를');
+        toast(on ? it + ' 켰습니다. 새 업무·토론부터 다시 배정됩니다. 이미 빠진 업무·토론에는 돌아가지 않습니다.'
+          : it + ' 껐습니다. 진행 중 업무 ' + (d.jobs || 0) + '건·토론 ' + (d.debates || 0) + '건에서 빠지고 다음 차례로 넘어갔습니다.');
         await load();
       } else e.target.checked = !on;
     } finally { e.target.disabled = false; }
@@ -3380,6 +3465,7 @@ modal.addEventListener('close', () => {
   modal.replaceChildren();
   returnFocus();
   if (typeof automationCenter !== 'undefined') automationCenter.closed?.();
+  if (typeof automationCenter !== 'undefined') automationCenter.keyClosed?.();
 });
 function makeHandoff(title, source, roles, id, options = {}) {
   const people = roles.map((k) => names[k]).join('·');
@@ -3628,6 +3714,7 @@ document.addEventListener('submit', async (e) => {
 });
 root.removeAttribute('aria-busy');
 if (DEMO) role = 'owner';
+if (location.pathname === '/room') backToSpot();
 if (location.pathname === '/room' || agentView) mode = boardForUrl();
 const pageName = {
   '/guide': '사용 안내',
@@ -3724,12 +3811,14 @@ function homeInstall() {
    </div>
    <p class="hi-next">만든 다음에는 비서를 연결합니다. <a class="inline-link" href="/guide/detail#connect">비서 연결하는 방법</a> <a class="inline-link" href="/guide/detail#install">두 가지 자세히 비교하기</a></p>${skill}`;
 }
+// 휴대폰으로 처음 열 때의 로그인 안내. 첫 화면의 QR과 비서 연결 화면의 QR(ui/easy.js)이 함께 쓴다. passkey: 패스키 협업실에서 쓸 글
+function phoneLogin(passkey) {
+  return personalSite ? '처음이면 휴대폰에서 ChatGPT 계정으로 로그인하세요.' : accessLogin ? '처음이면 휴대폰에서 한 번 로그인하세요.' : passkey;
+}
 // 컴퓨터로 첫 화면을 볼 때, 휴대폰 카메라로 찍어 협업실을 여는 QR. 누구나 보는 화면이라 주소만 담고 로그인은 휴대폰에서 한다.
 function homeQr() {
   const picture = qrSvg(location.origin + '/room');
-  const first = personalSite ? '처음이면 휴대폰에서 ChatGPT 계정으로 로그인하세요.'
-    : accessLogin ? '처음이면 휴대폰에서 한 번 로그인하세요.'
-    : '처음 쓰는 휴대폰은 <a class="inline-link" href="/room#operations-security-login">보안 → 내 로그인</a>에서 먼저 추가하세요.';
+  const first = phoneLogin('처음 쓰는 휴대폰은 <a class="inline-link" href="/room#operations-security-login">보안 → 내 로그인</a>에서 먼저 추가하세요.');
   return picture && `<figure class="home-qr"><figcaption><b>휴대폰으로 열기</b><span>카메라로 찍으면 내 협업실이 열립니다.</span><small>${first}</small></figcaption>
    <div class="hq-phone"><div class="hq-view">${picture}</div><i aria-hidden="true"><b>${icon('logo')}</b>내 협업실</i></div></figure>`;
 }

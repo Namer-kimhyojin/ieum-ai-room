@@ -10,7 +10,7 @@ function fixture(role='owner') {
   const nodes = new Map();
   function node(id) {
     if (!nodes.has(id)) nodes.set(id, {
-      checked:false, value:'', innerHTML:'', outerHTML:'', focus(){}, open:false,
+      checked:false, value:'', innerHTML:'', outerHTML:'', focus(){}, scrollIntoView(){}, open:false,
       close(){this.open=false;}, setAttribute() {},
     });
     return nodes.get(id);
@@ -96,23 +96,23 @@ test('소유자가 펼칠 때만 현황을 조회하고 서버 기록과 실제 
   assert.equal(f.calls.length,2);
 });
 
-test('듀엣 호출이 거절되면 까닭을 쉬운 말로 보이고, 해제하지 않고 토큰만 다시 넣을 수 있다',async()=>{
+test('듀엣 호출이 거절되면 까닭을 쉬운 말로 보이고, 해제하지 않고 새 열쇠만 넣을 수 있다',async()=>{
   const f=fixture();
   Object.assign(f.overview.claude,{connected:true,last_outcome:'http_401',pending:0,failed:1,accepted:3});
   await f.click('toggle');
-  assert.match(f.html(),/토큰이나 주소가 거절됐습니다/);
-  assert.match(f.html(),/새 토큰을 넣으면 밀린 차례를 한 번 다시 부릅니다/);
-  assert.match(f.html(),/data-auto="connect"[^>]*>토큰 다시 넣기/);
+  assert.match(f.html(),/Claude가 열쇠나 주소를 거절했습니다/);
+  assert.match(f.html(),/Claude 열쇠를 넣으면 밀린 일로 한 번 다시 부릅니다/);
+  assert.match(f.html(),/data-auto="connect"[^>]*>Claude 열쇠 넣기/);
   assert.doesNotMatch(f.html(),/http_401/);
   const card=f.hub.duetControls({ready:true,connected:true,last_outcome:'http_404'});
-  assert.match(card,/토큰이나 주소가 거절됐습니다/);
-  assert.match(card,/토큰 다시 넣기/);
+  assert.match(card,/Claude가 열쇠나 주소를 거절했습니다/);
+  assert.match(card,/Claude 열쇠 넣기/);
   await f.click('connect');
-  assert.match(f.dialog(),/API Token/);
+  assert.match(f.modal.innerHTML,/듀엣 Claude 열쇠 넣기/);
   const ok=fixture();
   Object.assign(ok.overview.claude,{connected:true,last_outcome:'accepted'});
   await ok.click('toggle');
-  assert.doesNotMatch(ok.html(),/토큰 다시 넣기/);
+  assert.doesNotMatch(ok.html(),/class="primary"[^>]*data-auto="connect"/,'잘 되고 있으면 진한 단추로 권하지 않는다');
 });
 
 test('자동 보고는 직접 허용한 설정을 저장한 뒤에만 적용한다',async()=>{
@@ -368,4 +368,246 @@ test('협업 운영 활동 기록은 담당별 기록·서버 실행 기록을 �
   assert.ok(f.calls.some(c=>c.action==='run'));
   assert.ok(refreshed>=2);
   assert.ok(f.diags.some(d=>/일부 처리 실패/.test(d)));
+});
+
+// 듀엣 Claude 열쇠 넣기: 칸 하나 → 저장 → 밀린 일로 다시 부르고 그 결과를 같은 창에서 본다
+const fakeKey=()=>['sk','ant','oat01','k'.repeat(24)].join('-');
+const fireUrl='https://api.anthropic.com/v1/claude_code/routines/trig_example_test/fire';
+async function keyRoom(claude={},reply={}) {
+  const f=fixture(), timers=[], sent=[], base=f.ctx.api;
+  Object.assign(f.overview.claude,{connected:true,last_outcome:'http_401',failed:1},claude);
+  Object.assign(f,{timers,sent,reply,probe:{}});
+  f.ctx.setTimeout=(fn,ms)=>timers.push({fn,ms});
+  f.ctx.clearTimeout=()=>{};
+  f.ctx.navigator={userAgent:'Windows'};
+  f.ctx.api=async(path,body)=>{
+    if(path==='automation'){
+      f.calls.push({path,...body});
+      if(f.probeError) throw Object.assign(Error(f.probeError),{status:409});
+      return {ready:true,enabled:true,test:f.test===undefined?{status:'accepted'}:f.test};
+    }
+    if(body.action==='claude'&&(body.op==='connect'||body.op==='status')){
+      const {token,url,...safe}=body;
+      f.calls.push(safe);
+      if(body.op==='connect') sent.push({token,url});
+      if(f.saveError) throw Object.assign(Error(f.saveError.text),{status:f.saveError.status});
+      return {ok:true,ready:true,connected:true,accepted:0,failed:0,pending:0,last_attempt:null,...f.reply};
+    }
+    return base(path,body);
+  };
+  await f.click('toggle');
+  await f.click('connect');
+  f.save=async(value=fakeKey())=>{ f.node('#au-token').value=value; await f.click('savekey'); };
+  f.wait=async()=>{ const next=timers.splice(0); for(const t of next) await t.fn(); };
+  f.shown=()=>f.dialog();
+  return f;
+}
+
+test('듀엣 새 열쇠 · 칸 하나만 묻고, 루틴 지침을 바꾸라거나 처음 연결 순서를 되풀이하지 않는다',async()=>{
+  const f=await keyRoom();
+  const html=f.modal.innerHTML;
+  assert.match(html,/듀엣 Claude 열쇠 넣기/);
+  assert.equal((html.match(/<input/g)||[]).length-(/<details[\s\S]*id="au-url"[\s\S]*<\/details>/.test(html)?1:0),1,'펼쳐 있는 칸은 하나');
+  assert.match(html,/<input type="password" id="au-token"/);
+  assert.match(html,/https:\/\/claude\.ai\/code\/routines/);
+  assert.match(html,/지침은 그대로/);
+  assert.match(html,/Claude 사용량을 씁니다\(1시간에 12번까지\)/);
+  assert.match(html,/data-auto="savekey"[^>]*>저장하기/);
+  assert.doesNotMatch(html,/조회 시험 문구|업무 처리 문구|au-approved|\/bridge|컴퓨터로 주소/);
+});
+
+test('듀엣 새 열쇠 · 밀린 일이 있어도 열쇠를 저장할 수 있고, 듀엣이 왔다는 말은 서버 기록이 온 뒤에만 한다',async()=>{
+  const f=await keyRoom({pending:1},{run:{outcome:'ok',detail:'루틴 호출 접수 · 1건'},accepted:1,last_outcome:'accepted',last_attempt:500});
+  const box=f.node('#'+/id="(au-view-\d+)"/.exec(f.modal.innerHTML)[1]);
+  let locked;
+  f.node('#au-key-now').focus=()=>{locked=box.inert;};
+  await f.save();
+  assert.equal(locked,false,'잠금을 푼 뒤에 결과로 초점을 옮긴다');
+  assert.deepEqual(f.calls.at(-1),{action:'claude',op:'connect',confirm:true});
+  assert.deepEqual(f.sent,[{token:fakeKey(),url:undefined}]);
+  assert.match(f.shown(),/밀린 일로 다시 불렀습니다/);
+  assert.match(f.shown(),/기다립니다/);
+  assert.doesNotMatch(f.shown(),/왔습니다|시험 신호 보내기/);
+  assert.equal(f.modal.open,true,'같은 창에서 결과를 본다');
+  assert.equal(f.timers.length,1);
+  await f.wait();
+  assert.deepEqual(f.calls.at(-1),{action:'claude',op:'status'});
+  assert.doesNotMatch(f.shown(),/왔습니다/);
+  f.reply.last_matched_check=560;
+  await f.wait();
+  assert.match(f.shown(),/듀엣이 왔습니다 · 560/);
+  assert.equal(f.timers.length,0,'왔으면 더 묻지 않는다');
+});
+
+test('듀엣 새 열쇠 · 창을 닫으면 확인을 멈추고, 오래 안 오면 볼 곳을 말한다',async()=>{
+  const f=await keyRoom({},{run:{outcome:'ok',detail:'접수'},last_outcome:'accepted',last_attempt:500});
+  await f.save();
+  for(let i=0;i<80&&f.timers.length;i++) await f.wait();
+  assert.equal(f.timers.length,0,'끝없이 묻지 않는다');
+  assert.match(f.shown(),/아직 들어온 기록이 없습니다/);
+  assert.match(f.shown(),/claude\.ai\/code\/routines/);
+  const g=await keyRoom({},{run:{outcome:'ok',detail:'접수'},last_outcome:'accepted',last_attempt:500});
+  await g.save();
+  g.modal.close();
+  const n=g.calls.length;
+  await g.wait();
+  assert.equal(g.calls.length,n);
+  assert.equal(g.timers.length,0);
+});
+
+test('듀엣 새 열쇠 · 밀린 일이 없을 때만 시험 신호 단추가 나온다',async()=>{
+  const f=await keyRoom();
+  await f.save();
+  assert.match(f.shown(),/저장했습니다/);
+  assert.match(f.shown(),/아직 불러 보지 않았습니다/);
+  assert.match(f.shown(),/data-auto="testkey"[^>]*>시험 신호 보내기/);
+  assert.equal(f.calls.some(c=>c.path),false,'누르기 전에는 보내지 않는다');
+  Object.assign(f.reply,{last_outcome:'accepted',last_attempt:700});
+  await f.click('testkey');
+  assert.deepEqual(f.calls.find(c=>c.path),{path:'automation',action:'route_probe',role:'duet',route:'tracking',send:true});
+  assert.match(f.shown(),/시험 신호를 보냈습니다/);
+  assert.doesNotMatch(f.shown(),/data-auto="testkey"/);
+  // 밀린 일이 있는데 지금 부르지 못한 때는 시험 신호가 아니라 까닭과 ‘다시 부르기’
+  const g=await keyRoom({},{run:{outcome:'skipped',detail:'협업실이 일시정지 중이라 부르지 않았습니다.'},pending:1});
+  await g.save();
+  assert.match(g.shown(),/저장했습니다/);
+  assert.match(g.shown(),/일시정지 중/);
+  assert.doesNotMatch(g.shown(),/시험 신호 보내기/);
+  // 보내지 못했으면 서버가 말한 까닭을 그대로
+  const e=await keyRoom();
+  await e.save();
+  e.probeError='처리할 요청이나 진행 중인 시험이 있습니다. 종료 후 시험하세요.';
+  await e.click('testkey');
+  assert.match(e.diags.at(-1),/처리할 요청이나 진행 중인 시험/);
+});
+
+test('듀엣 새 열쇠 · 저장한 열쇠를 다시 보여 주지 않는다. 잘못 붙이면 보내지 않고, 거절되면 다시 넣게 한다',async()=>{
+  const f=await keyRoom();
+  const calls=f.calls.length;
+  await f.save('안녕하세요');
+  assert.equal(f.calls.length,calls);
+  assert.match(f.node('#au-token-error').textContent,/sk-ant-oat01-/);
+  // 명령어째 붙여도 열쇠만 뽑는다. 요청 전에 칸을 비운다
+  let atSend;
+  const api=f.ctx.api;
+  f.ctx.api=(...a)=>{ atSend??=f.node('#au-token').value; return api(...a); };
+  Object.assign(f.reply,{run:{outcome:'error',detail:'토큰 거부(401)'},last_outcome:'http_401',failed:1});
+  await f.save('-H "Authorization: Bearer '+fakeKey()+'"');
+  assert.equal(atSend,'');
+  assert.equal(f.sent[0].token,fakeKey());
+  assert.match(f.shown(),/새 열쇠도 거절됐습니다/);
+  assert.match(f.shown(),/id="au-token"/);
+  assert.doesNotMatch(f.shown(),/왔습니다|시험 신호/);
+  assert.ok(![f.html(),f.modal.innerHTML,f.shown(),...f.diags].join('').includes(fakeKey()));
+  f.saveError={status:undefined,text:'비공개 연결 정보'};
+  await f.save();
+  assert.match(f.diags.at(-1),/저장했는지 확인하지 못했습니다/);
+  assert.ok(!f.diags.join('').includes('비공개 연결 정보'));
+  assert.equal(f.node('#au-token').value,'');
+});
+
+test('듀엣 새 열쇠 · 루틴이 없어졌으면(404) 주소 칸도 보이고, 등록이 지워졌으면 처음 연결 창을 연다',async()=>{
+  const f=await keyRoom({last_outcome:'http_404'});
+  assert.match(f.modal.innerHTML,/id="au-url"/);
+  assert.doesNotMatch(f.modal.innerHTML,/<details/);
+  await f.save();
+  assert.equal(f.sent.length,0,'주소가 비었으면 보내지 않는다');
+  assert.match(f.node('#au-url-error').textContent,/주소/);
+  f.node('#au-url').value=fireUrl;
+  await f.save();
+  assert.deepEqual(f.sent,[{token:fakeKey(),url:fireUrl}]);
+  // 서버에 등록이 없으면 주소 칸을 펼쳐 까닭과 함께 보인다
+  const g=await keyRoom();
+  g.saveError={status:409,text:'부르는 주소가 저장돼 있지 않습니다. 주소도 함께 넣으세요.'};
+  await g.save();
+  assert.match(g.shown(),/id="au-url"/);
+  assert.doesNotMatch(g.shown(),/<details/);
+  assert.match(g.shown(),/주소도 함께 넣으세요/);
+  const none=await keyRoom({connected:false,last_outcome:undefined,failed:0});
+  assert.match(none.modal.innerHTML,/듀엣 호출 연결/);
+});
+
+test('듀엣 새 열쇠 · 휴대폰에서는 컴퓨터로 주소 보내기를 두고, 보내는 글에 열쇠를 넣지 않는다',async()=>{
+  const f=fixture(), shared=[];
+  Object.assign(f.overview.claude,{connected:true,last_outcome:'http_401'});
+  f.ctx.navigator={userAgent:'Android Mobile',share:x=>{shared.push(x);return Promise.resolve();}};
+  f.ctx.handheld=()=>true;
+  await f.click('toggle');
+  await f.click('connect');
+  assert.match(f.modal.innerHTML,/data-auto="sharekey"[^>]*>컴퓨터로 주소 보내기/);
+  f.node('#au-token').value=fakeKey();
+  await f.click('sharekey');
+  assert.equal(shared[0].url,'https://example.test/room#operations','컴퓨터에서는 띠의 ‘Claude 열쇠 넣기’가 맨 위에 보인다');
+  assert.ok(!JSON.stringify(shared).includes('sk-ant'));
+  assert.equal(f.modal.open,true);
+});
+
+test('듀엣 새 열쇠 · 거절된 듀엣의 ‘고치기’는 새 열쇠 창을 바로 연다',async()=>{
+  const f=fixture();
+  Object.assign(f.overview.claude,{connected:true,last_outcome:'http_403'});
+  await f.hub.openDuet();
+  assert.match(f.modal.innerHTML,/듀엣 Claude 열쇠 넣기/);
+  const ok=fixture();
+  Object.assign(ok.overview.claude,{connected:true,last_outcome:'accepted'});
+  await ok.hub.openDuet();
+  assert.equal(ok.modal.open,false);
+});
+
+test('듀엣 새 열쇠 · 시험 신호는 서버가 보냈다고 할 때만 보냈다고 말한다',async()=>{
+  // 서버가 부르지 않고 끝난 때(예: 앱이 듀엣을 맡고 있음)는 전달 기록이 없다
+  for(const test of [null,{started:1,status:null}]) {
+    const f=await keyRoom();
+    await f.save();
+    f.test=test;
+    await f.click('testkey');
+    assert.doesNotMatch(f.shown(),/시험 신호를 보냈습니다|기다립니다/,JSON.stringify(test));
+    assert.match(f.diags.at(-1),/시험 신호를 보내지 못했습니다/);
+  }
+  // 30초 간격 때문에 아직이면 밀린 일이 아니라 시험 신호라고 말하고, 다시 부를 수 있게 한다
+  const g=await keyRoom();
+  await g.save();
+  g.test={status:'queued'};
+  g.reply.pending=1;
+  await g.click('testkey');
+  assert.match(g.shown(),/시험 신호는 아직 못 보냈습니다/);
+  assert.doesNotMatch(g.shown(),/밀린 일|기다립니다/);
+  assert.match(g.shown(),/data-auto="callkey"[^>]*>다시 부르기/);
+});
+
+test('듀엣 새 열쇠 · 이미 부른 일이 남아 있으면 ‘밀린 일이 없습니다’라며 보낼 수 없는 시험 신호를 권하지 않는다',async()=>{
+  const f=await keyRoom({},{run:{outcome:'skipped',detail:'부를 듀엣 차례가 없습니다. 이미 부른 건은 다시 부르지 않습니다.'}});
+  await f.save();
+  assert.match(f.shown(),/저장했습니다/);
+  assert.match(f.shown(),/이미 부른 건은 다시 부르지 않습니다/);
+  assert.doesNotMatch(f.shown(),/밀린 일이 없습니다|시험 신호 보내기|왔습니다/);
+});
+
+test('듀엣 새 열쇠 · 일시정지 중에는 눌러도 안 되는 단추 대신 까닭을 말한다',async()=>{
+  const f=await keyRoom();
+  f.ctx.pauseState=()=>({until:null});
+  await f.save();
+  assert.match(f.shown(),/일시정지 중/);
+  assert.doesNotMatch(f.shown(),/시험 신호 보내기/);
+  const g=await keyRoom({},{run:{outcome:'skipped',detail:'협업실이 일시정지 중이라 부르지 않았습니다. 다시 시작하면 밀린 일로 부릅니다.'},pending:1});
+  g.ctx.pauseState=()=>({until:null});
+  await g.save();
+  assert.match(g.shown(),/다시 시작하면/);
+  assert.doesNotMatch(g.shown(),/다시 부르기/);
+});
+
+test('듀엣 새 열쇠 · 접어 둔 주소 칸이 틀리면 펼쳐서 까닭을 보인다',async()=>{
+  const f=await keyRoom(), fold={open:false};
+  Object.assign(f.node('#au-url'),{value:'https://claude.ai/code/routines',closest:s=>s==='details'?fold:null});
+  await f.save();
+  assert.equal(f.sent.length,0);
+  assert.match(f.node('#au-url-error').textContent,/주소를 확인하세요/);
+  assert.equal(fold.open,true);
+});
+
+test('듀엣 호출 자리로 데려갈 때 접힌 상자를 펼친다',async()=>{
+  const f=fixture(), outer={open:false,parentElement:{closest:()=>null}}, inner={open:false,parentElement:{closest:()=>outer}};
+  Object.assign(f.overview.claude,{connected:true,last_outcome:'accepted'});
+  f.node('#au-duet').closest=()=>inner;
+  await f.hub.openDuet();
+  assert.deepEqual([inner.open,outer.open],[true,true]);
 });

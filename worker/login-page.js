@@ -25,7 +25,7 @@ const loginPage = `<!doctype html>
     <details>
       <summary>로그인이 안 되나요?</summary>
       <ul>
-        <li id="phone-first" hidden><b>이 휴대폰이 처음이면</b> 로그인된 컴퓨터에서 협업 운영 → 보안 → 내 로그인 → ‘휴대폰 추가 (QR)’를 누르세요. 설정 코드는 없어도 됩니다.</li>
+        <li id="phone-first" hidden><b>이 휴대폰이 처음이면</b> 컴퓨터의 QR 아래 ‘이 휴대폰이 처음이에요’를 누르세요. 그 단추가 없으면 로그인된 컴퓨터에서 협업 운영 → 보안 → 내 로그인 → ‘휴대폰 추가 (QR)’를 누르세요. 설정 코드는 없어도 됩니다.</li>
         <li>지문이나 얼굴을 등록한 컴퓨터, 휴대폰에서 여세요.</li>
         <li id="qr-help">휴대폰 QR은 화면에 뜬 QR을 휴대폰 카메라로 찍으면 됩니다.</li>
         <li>처음 쓰는 기기라면 아래에서 먼저 추가하세요.</li>
@@ -132,10 +132,12 @@ const loginScript = `
   const onPhone = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   $('phone-signin').hidden = $('phone-setup').hidden = $('qr-help').hidden = $('qr-setup-help').hidden = onPhone;
   $('phone-first').hidden = !onPhone;
+  // 비서 연결 화면의 QR로 왔으면(#connect-…) 그 QR 바로 아래에 휴대폰을 등록하는 단추가 있다. 첫 화면의 QR에는 없다
+  const addPhone = location.hash.startsWith('#connect-') ? '컴퓨터의 QR 아래 ‘이 휴대폰이 처음이에요’' : '로그인된 컴퓨터에서 협업 운영 → 보안 → 내 로그인 → ‘휴대폰 추가 (QR)’';
   const problem = (e, phone, what) =>
     e.name === 'NotAllowedError' ? (phone ? 'QR 확인이 끝나지 않았습니다. PC와 휴대폰의 블루투스와 인터넷이 켜져 있는지 보고 다시 누르세요.' +
       (what === '로그인' ? ' 휴대폰에 패스키가 없다고 나오면, 로그인된 컴퓨터에서 협업 운영 → 보안 → 내 로그인 → ‘휴대폰 추가 (QR)’를 먼저 누르세요.' : '') : what + '을 취소했거나 시간이 지났습니다. 다시 시도하세요.' +
-      (what === '로그인' && onPhone ? ' 이 휴대폰이 처음이면, 로그인된 컴퓨터에서 협업 운영 → 보안 → 내 로그인 → ‘휴대폰 추가 (QR)’를 먼저 누르세요.' : ''))
+      (what === '로그인' && onPhone ? ' 이 휴대폰이 처음이면, ' + addPhone + '를 먼저 누르세요.' : ''))
       : e.name === 'InvalidStateError' ? '이 기기는 이미 등록했습니다. 로그인하세요.' : e.message;
   // 설치 파일이 여는 주소에는 설정 코드가 # 뒤에 있다(서버로 보내지 않는 자리). 칸에 넣고 주소에서는 지운다.
   const given = (/^#code=([A-Z0-9]{4}(?:-[A-Z0-9]{4}){4})$/.exec(location.hash) || [])[1];
@@ -155,8 +157,9 @@ const loginScript = `
           ? '설정 코드는 넣어 두었습니다. ‘패스키 등록’을 누르고 지문이나 PIN으로 확인하세요.'
           : '처음 한 번, 설정 코드로 패스키를 등록하세요.';
   }
-  // 주소 뒤에 붙은 할 일(#connect-dots, #operations-pc-ABCD2345)은 서버가 볼 수 없으므로 여기서 이어 준다
-  const task = /^#(?:connect|operations)-[A-Za-z0-9-]{1,40}$/.test(location.hash) ? location.hash : '';
+  // 주소 뒤에 붙은 할 일(#connect-dots, #operations-pc-ABCD2345)과 보던 화면(#operations)은 서버가 볼 수 없으므로 여기서 이어 준다.
+  // 연결하던 중에 새로 고치면 #operations로 돌아가야 브라우저가 기억한 단계가 열린다
+  const task = /^#(?:operations|content|debate|compose|(?:connect|operations|content)-[A-Za-z0-9-]{1,40})$/.test(location.hash) ? location.hash : '';
   const done = (to) => { say('로그인했습니다. 이동합니다.', true); to = to || next; location.replace(to.includes('#') ? to : to + task); };
   async function register(phone) {
     const code = $('code').value.trim();

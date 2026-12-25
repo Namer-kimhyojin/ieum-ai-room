@@ -75,10 +75,16 @@ const keyNextStep = (kind, role, by, site) => {
   if (kind === 'mcp' && by === 'issue')
     return `앱에 저장된 ${name} 키를 그때 만든 새 키로 바꾸세요. 새 키를 모르면 협업 운영 → 비서 연결 → ${name}에서 다시 만드세요.`;
   if (kind === 'mcp') return `협업 운영 → 비서 연결${name ? ' → ' + name : ''}에서 연결 키를 새로 만들어 앱에 저장된 키를 바꾸세요. PC 연결 도구라면 ‘다시 연결’을 누르세요.`;
-  return `협업 운영 → 비서 연결${name ? ' → ' + name : ''}의 ‘전용 조회 키’에서 새 키를 만들어 저장된 키를 바꾸세요. ` +
+  // 피클은 키 없이 들어오는 길이 먼저다. 새 키는 맨 끝에, 꼭 필요할 때만
+  if (role === 'pickle') return `피클 전용 브라우저에서 ${site}/agent#automation 을 열고 ‘연결 시험’을 누르세요. 키는 필요 없습니다. 안 되면 사용자에게 ‘피클 고치기’를 부탁하세요: ${site}/room#connect-pickle-fix · 키가 꼭 필요할 때만 사용자에게 새 키를 부탁하세요: ${site}/room#operations-pickle-key`;
+  return `협업 운영 → 비서 연결${name ? ' → ' + name : ''}에서 새 키를 만들어 저장된 키를 바꾸세요. ` +
     (name ? `바로 열기: ${site}/room#operations-${role}-key (만든 키는 다시 볼 수 없어 새로 만듭니다). ` : '') +
-    (role === 'pickle' ? '키 없이 하려면 피클 전용 브라우저에서 /role-api/pickle/check 를 여세요.' : 'PC 연결 도구라면 ‘다시 연결’을 누르세요.');
+    keyFree(role, site) + 'PC 연결 도구라면 ‘다시 연결’을 누르세요.';
 };
+// 키 없이 이어 가는 길. 비서가 읽는 글이라 스스로 할 수 있는 일을 먼저, 안 되면 사용자에게 부탁할 것을 적는다.
+// /role-api/pickle/check 는 직접 열면 막히므로(worker/rest-poll.js restPickle) 피클에게는 그 단추가 있는 화면을 알려 준다
+const keyFree = (role, site) => role === 'dots' ? 'ChatGPT로만 쓰면 키는 필요 없습니다. '
+    : ['duet', 'gemini', 'grok'].includes(role) ? `앱에서 바로 쓰면 키 대신 앱의 이음을 다시 연결해도 됩니다: ${site}/room#connect-${role} · ` : '';
 // 이음에 없는 키로 비서 주소를 부른 곳. 바뀐 키의 기록을 남기지 않던 1.33.0까지의 키이거나 잘못 붙여 넣은 키다.
 // 예) PC를 다시 연결해 바뀐 피클 키를 앱이 5분마다 보냄. 협업실이 모르면 피클이 쉬는 까닭을 아무도 모른다.
 // 누구나 부를 수 있는 주소라 비서마다 세 줄까지, 1분에 한 번만 남기고, 같은 키가 다시 와야 알린다(staleKeys).
@@ -150,10 +156,12 @@ async function keyRefused(db, req, kind, role = null) {
 // 최근 사흘 안에 멈춘 키로 부른 곳. 그 뒤 새 앱 키를 만들었으면 알리지 않는다.
 // 새 키를 만들고 하루 안에 온 옛 키는, 그친 지 10분이 지나 새 키로 들어왔으면(쉬는 중의 조회 grace 포함) 알리지 않는다. 하루가 지나도 오면 옛 키를 쓰는 예약이 따로 있는 것이다.
 // 예) 새 키를 만들고 붙여 넣기 전에 옛 키가 한 번 더 옴 → 새 키로 잘 들어오면 저절로 사라진다.
+// 피클이 키 없이(전용 브라우저) 들어온 뒤에도 알리지 않는다. 그보다 뒤에 옛 키가 다시 오면 다시 알린다.
 // 이음에 없는 키는 같은 키가 두 번째 왔을 때부터 알린다. 모르는 사람의 한 번에 멀쩡한 키를 바꾸게 하지 않는다.
 const staleKeys = async (db, owner) => (await all(db, `SELECT s.role,s.kind,s.retired_at,s.retired_by,s.seen FROM ieum_role_key s
   WHERE s.owner=? AND s.retired_at IS NOT NULL AND s.seen>? AND s.seen>=max(
     coalesce((SELECT max(a.issued_at,CASE WHEN s.seen<a.issued_at+86400 THEN max(coalesce(a.last_poll,0),coalesce(a.last_test,0),coalesce(a.grace,0))-600 ELSE 0 END) FROM ieum_role_key a WHERE a.owner=s.owner AND a.role=s.role AND a.kind='rest' AND s.kind='rest' AND a.retired_at IS NULL),0),
+    coalesce((SELECT max(coalesce(n.last_test,0),coalesce(n.last_poll,0)) FROM ieum_rest_native n WHERE n.owner=s.owner AND n.role=s.role AND s.role='pickle' AND s.kind='rest'),0),
     coalesce((SELECT l.mcp_issued FROM ieum_link l WHERE l.owner=s.owner AND l.role=s.role AND s.kind='mcp'),0))
     AND (s.retired_by<>'lost' OR s.seen>s.issued_at)
   ORDER BY s.seen DESC`, owner, stamp() - 3 * 86400))

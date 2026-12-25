@@ -124,8 +124,8 @@ const oauthEscape = (val) =>
   );
 function approvalPage(title, body, status = 200) {
   const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · 이음</title><link rel="stylesheet" href="/style.css"><script src="/connect/consent.js" defer></script></head>
- <body><main class="oauth-screen"><header><a href="/" class="brand"><b>이</b>이음<span>AI 협업실</span></a><span>OAuth 2.1</span></header>
- <section class="panel"><h1>${title}</h1>${body}</section><p class="oauth-foot">본인이 Claude에서 시작한 요청만 승인하세요. 비밀번호나 연결 키를 입력할 필요가 없습니다.</p></main></body></html>`;
+ <body><main class="oauth-screen">${consentHead()}
+ <section class="panel"><h1>${title}</h1>${body}</section>${consentPlain}</main></body></html>`;
   return new Response(html, {
     status,
     headers: {
@@ -193,18 +193,19 @@ async function beginDuetConsent(db, req, url) {
     params.get('code_challenge'),
     t + 600,
   );
-  const fresh = await consentFresh(db, req);
+  const left = await consentLeft(db, req);
+  const linked = await first(db, `SELECT 1 AS x FROM ieum_duet_oauth WHERE owner=? AND issued IS NOT NULL AND ${grantAlive} LIMIT 1`, owner, ...grantAliveArgs(t));
   return approvalPage(
-    '듀엣에 권한을 허용할까요?',
-    `<p>Claude에서 듀엣이 내 협업실의 배정 업무를 처리할 수 있습니다.</p>
- <div class="oauth-identity"><b>Claude · 듀엣</b><span>돌아갈 곳 &nbsp; claude.ai</span>${email ? '<span>이음 계정 &nbsp; ' + oauthEscape(email) + '</span>' : ''}</div>
+    'Claude를 듀엣으로 연결할까요?',
+    `<div class="oauth-identity"><b>Claude · 듀엣</b><span>돌아갈 곳 &nbsp; claude.ai</span>${email ? '<span>이음 계정 &nbsp; ' + oauthEscape(email) + '</span>' : ''}</div>
+ <p>듀엣은 맡은 업무만 보고 결과를 냅니다. Claude는 연결을 스스로 갱신합니다.</p>
+ <details class="oauth-more"><summary>듀엣이 할 수 있는 일</summary>
  <ul><li>배정된 업무의 제목, 원문, 진행 상태와 듀엣이 제출한 결과 조회</li><li>준비 사항과 검토 결과 제출</li><li>순차 협업에서 이후 담당자에게 검토 자료 전달, 문제 기록과 재시도 시각 이후 조회 시 재개</li><li>참여자로 지정된 토론의 자료와 발언, 최종 보고 조회 및 본인 발언·투표 등록</li></ul>
- <p>순차 협업은 듀엣 차례부터 보입니다. 업무함의 다른 담당자 제출 결과와 업무 최종 보고는 볼 수 없으며, 업무 등록과 연결 관리 권한도 없습니다.</p>
- <p>Claude는 연결을 갱신할 수 있습니다. 새로 승인하면 이전 듀엣 OAuth 연결은 끊깁니다. 이음의 ‘협업 운영 → 비서 연결’에서 언제든 해제할 수 있습니다. 반복 실행은 Claude에서 따로 설정하세요.</p>
- <form action="/oauth/consent" method="post" target="_top" autocomplete="off" data-consent>
+ <p>순차 협업은 듀엣 차례부터 보입니다. 업무함의 다른 담당자 제출 결과와 업무 최종 보고는 볼 수 없으며, 업무 등록과 연결 관리 권한도 없습니다.</p></details>
+ <form action="/oauth/consent" method="post" target="_top" autocomplete="off" data-consent data-left="${left}">
  <input type="hidden" name="request" value="${nonce}">
- ${fresh ? '' : consentStepUpBlock()}
- <div class="actions"><button name="decision" value="deny" class="light">거절</button><button name="decision" value="approve" class="primary">듀엣 연결 승인</button></div></form>`,
+ ${consentFoot(left, linked ? consentCutLine('듀엣', true, 'Claude') : { cuts: false, text: '나중에 Claude에서 다시 승인하면 앞의 연결은 끊깁니다.' },
+   consentNext)}</form>`,
   );
 }
 async function completeConsent(db, req, p) {

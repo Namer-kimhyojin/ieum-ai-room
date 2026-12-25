@@ -607,7 +607,8 @@ async function secClick(b) {
     return secOpen();
   }
   if (what === 'passkey-add') {
-    const phone = b.dataset.phone === '1';
+    // stay: 비서 연결 화면의 QR 옆에서 눌렀다. 끝나도 하던 단계에 머문다
+    const phone = b.dataset.phone === '1', stay = b.dataset.stay === '1';
     // 본인 확인(지문/PIN)은 api()가 먼저 묻는다.
     const start = await api('passkeyadd', {});
     if (!start) return;
@@ -626,7 +627,8 @@ async function secClick(b) {
       throw Error(
         err.name === 'InvalidStateError' ? (phone ? '이 휴대폰은 이미 등록돼 있습니다. 휴대폰에서 바로 ‘패스키로 로그인’을 쓰세요.' : '이 기기는 이미 등록돼 있습니다.')
           : err.name !== 'NotAllowedError' ? err.message
-            : phone ? 'QR 확인이 끝나지 않았습니다. PC와 휴대폰의 블루투스와 인터넷이 켜져 있는지 보고 다시 누르세요.'
+            : phone ? 'QR 확인이 끝나지 않았습니다. PC와 휴대폰의 블루투스와 인터넷이 켜져 있는지 보고 다시 누르세요.' +
+              (stay ? ' 그래도 안 되면 휴대폰의 로그인 화면에서 ‘새 기기 추가 · 설정 코드 사용’을 고르세요.' : '')
               : '추가를 취소했거나 시간이 지났습니다. 다시 누르세요.',
       );
     }
@@ -636,6 +638,7 @@ async function secClick(b) {
       credential: { id: cred.id, clientDataJSON: bytesB64u(cred.response.clientDataJSON), attestationObject: bytesB64u(cred.response.attestationObject) },
     });
     if (!out) return;
+    if (stay) return automationCenter.phoneAdded();
     toast(secPasskeyAddedMessage(out, phone, location.origin));
     return secOpen();
   }

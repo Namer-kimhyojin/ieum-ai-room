@@ -11,13 +11,28 @@
 .easy-phone > summary { display:inline-flex; align-items:center; min-height:44px; cursor:pointer; color:var(--primary); font-weight:600; }
 .easy-phone > div { display:flex; flex-wrap:wrap; gap:18px; align-items:center; padding:10px 0; }
 .easy-phone svg { width:176px; height:176px; border:1px solid var(--line); border-radius:10px; }
-.easy-phone p { flex:1 1 220px; color:var(--muted); }
+.easy-phone > div > div { display:grid; gap:10px; flex:1 1 220px; justify-items:start; }
+.easy-phone p { color:var(--muted); }
 /* 컴퓨터의 창에서 휴대폰으로 이어 하기 */
 .to-phone { display:flex; flex-wrap:wrap; gap:18px; align-items:center; margin:4px 0 16px; padding:16px; border-radius:14px; background:var(--shade); }
 .to-phone svg { flex:none; width:148px; height:148px; border-radius:10px; background:#fff; }
 .to-phone > div { flex:1 1 220px; }
 .to-phone b { display:block; margin-bottom:4px; }
 .to-phone p { margin:0; color:var(--muted); }
+/* 할 일이 휴대폰에 있을 때 맨 위에 크게 두는 QR */
+.easy-scan { width:100%; margin:0; }
+.easy-scan svg { width:184px; height:184px; }
+.easy-scan > div { display:grid; gap:10px; justify-items:start; }
+.easy-scan b { margin:0; font-size:1.1rem; }
+/* 처음 쓰는 휴대폰을 등록하는 단추: QR 바로 아래 한 줄 */
+.easy-scan > .easy-first { display:flex; flex:1 1 100%; flex-wrap:wrap; align-items:center; gap:10px 14px; }
+.easy-first .easy-alert { flex:1 1 100%; margin:0; }
+.easy .easy-alert { color:var(--text); }
+/* 보내기 단추: 복사가 막히면 펼치는 글 */
+.send-how { flex:1 1 100%; font-weight:600; }
+.send-text { flex:1 1 100%; max-height:240px; overflow:auto; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:#fff; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
+.send-how[hidden], .send-text[hidden] { display:none; }
+.copy-now { position:fixed; top:0; left:0; width:1px; height:1px; padding:0; border:0; opacity:0; font-size:16px; }
 .easy-head { display:flex; align-items:center; gap:12px; width:100%; }
 .easy-head h2 { flex:1; }
 .easy-bar { display:flex; align-items:center; gap:8px; width:100%; max-width:420px; }
@@ -33,6 +48,10 @@
 .easy-link.primary { background:var(--primary); color:#fff; }
 .easy-link.light { background:var(--shade); color:var(--primary); }
 .easy .pair-box { width:100%; margin:0; }
+/* 보낼 글은 길다. 글 상자를 낮추고, 휴대폰에서는 단추 아래에 접어 둔다 */
+.easy .pair-box .send-prompt { max-height:7rem; overflow:auto; }
+.pair-box.is-send .actions { margin-top:12px; }
+.send-view > summary { display:inline-flex; align-items:center; min-height:44px; color:var(--primary); cursor:pointer; font-weight:600; }
 .easy-note { padding:12px 14px; border-radius:10px; background:#f6f7fb; color:var(--text) !important; }
 .easy-help, .easy-approve { width:100%; }
 .easy-help { border-top:1px solid var(--line); padding-top:14px; }

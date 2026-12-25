@@ -248,7 +248,7 @@ test('듀엣 루틴 · cron은 듀엣 차례가 있을 때만 부르고, 같은 
   await new Promise((r) => setTimeout(r, 1100));
   const capped = await f.api('autorunnow', { role: 'duet' });
   assert.equal(capped.run.outcome, 'skipped');
-  assert.match(capped.run.detail, /호출 한도/);
+  assert.match(capped.run.detail, /조금 전에 불렀습니다\. 30초 뒤/);
   assert.doesNotMatch(capped.run.detail, /차례가 없습니다/);
   assert.equal(fired.length, 2);
   // 실패 기록은 한국어(내부 코드 network·http_500 노출 없음)
@@ -289,4 +289,238 @@ test('닷츠 클라우드 · 무료 사용량을 다 쓰면 한국어로 알리�
   f.sql.prepare('UPDATE ieum_dots_cloud SET last_run=?, last_check=?').run(at - 86400 * 2, at - 86400 * 2);
   await f.tick();
   assert.ok(f.sql.prepare('SELECT last_check FROM ieum_dots_cloud').get().last_check > at - 86400);
+});
+
+// ---- 서버가 못 부르는 비서와 꺼 둔 닷츠 ----
+test('자동 실행 · 제미나이·그록은 켜기와 지금 실행 모두 409이고 닷츠 설정은 그대로다', async (t) => {
+  const f = setup(t);
+  const calls = [];
+  f.env.AI = { async run(model) { calls.push(model); return { response: '처리할 것 없음' }; } };
+  const cloud = () => f.sql.prepare('SELECT enabled,model FROM ieum_dots_cloud').all().map((r) => ({ ...r }));
+  for (const start of [null, true, false]) {
+    if (start !== null) await f.api('autorunset', { role: 'dots', enabled: start });
+    const before = cloud(), logs = f.count('ieum_autorun_log');
+    for (const [role, who] of [['gemini', '제미나이는'], ['grok', '그록은']]) {
+      for (const [path, data] of [['autorunset', { role, enabled: true }], ['autorunset', { role, enabled: false }], ['autorunnow', { role }]])
+        assert.equal(await f.refused(path, data), who + ' 서버에서 부를 수 없습니다. 앱이나 PC가 맡게 하세요.');
+    }
+    assert.deepEqual(cloud(), before, '닷츠 클라우드 설정이 바뀌지 않는다');
+    assert.equal(f.count('ieum_autorun_log'), logs);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('자동 실행 · 닷츠를 꺼 두었으면 지금 실행을 하지 않고 까닭을 말한다', async (t) => {
+  const f = setup(t);
+  const calls = [];
+  f.env.AI = { async run(model) { calls.push(model); return { response: '처리할 것 없음' }; } };
+  await f.refused('autorunnow', { role: 'dots' }, /닷츠 클라우드 실행이 꺼져 있어 부르지 않았습니다/);
+  await f.api('autorunset', { role: 'dots', enabled: true });
+  assert.equal((await f.api('autorunnow', { role: 'dots' })).run.outcome, 'skipped');
+  const logs = f.count('ieum_autorun_log');
+  // 앱이나 PC에 맡겨 두었으면 서버가 겹쳐 부르지 않는다
+  await f.api('runnerset', { role: 'dots', runner: 'app' });
+  await f.refused('autorunnow', { role: 'dots' }, /앱 예약이 닷츠를 맡고 있어 부르지 않았습니다/);
+  await f.api('runnerset', { role: 'dots', runner: 'server' });
+  await f.api('autorunset', { role: 'dots', enabled: true });
+  // 비서 자체를 꺼 두었을 때
+  await f.api('roleswitch', { action: 'set', role: 'dots', enabled: false });
+  await f.refused('autorunnow', { role: 'dots' }, /닷츠가 꺼져 있어 부르지 않았습니다/);
+  assert.equal(f.count('ieum_autorun_log'), logs, '부르지 않은 일은 기록하지 않는다');
+  assert.equal(calls.length, 0);
+});
+
+test('자동 실행 · 피클·뮤즈의 409 글은 그대로다', async (t) => {
+  const f = setup(t);
+  for (const [role, name] of [['pickle', '피클'], ['muse', '뮤즈']])
+    for (const [path, data] of [['autorunset', { role, enabled: true }], ['autorunnow', { role }]])
+      assert.equal(await f.refused(path, data),
+        `${name}는 앱이 직접 조회합니다. 서버가 앱을 깨우거나 켜고 끌 수 없습니다. 예: ${name} 앱에서 "이음 확인" 실행`);
+});
+
+test('자동 실행 · 정한 횟수(1시간 12번)를 넘으면 서버가 부르기를 거절한다', async (t) => {
+  const f = setup(t);
+  f.env.IEUM_EVENTS_KEY = hex(32);
+  const fired = [], original = globalThis.fetch;
+  globalThis.fetch = async () => { fired.push(1); return Response.json({ type: 'routine_fire', claude_code_session_id: 'session_synthetic' }); };
+  t.after(() => { globalThis.fetch = original; });
+  await f.api('key', { role: 'duet' });
+  await f.api('autonomy', { action: 'claude', op: 'connect', confirm: true,
+    url: 'https://api.anthropic.com/v1/claude_code/routines/trig_' + hex(12) + '/fire', token: ['sk', 'ant', 'oat01', hex(24)].join('-') });
+  f.sql.prepare(`INSERT INTO ieum_job(id,owner,title,source,request_id,created_at,roles,automatic) VALUES(1,?,'가상 업무','가상 자료',?,?,'["duet"]',1)`)
+    .run(owner, hex(8), now() + 1);
+  await new Promise((r) => setTimeout(r, 1100));
+  const add = f.sql.prepare("INSERT INTO ieum_claude_delivery(owner,event_id,binding,batch,attempts,status,updated) VALUES(?,?,'b',?,1,'meter',?)");
+  for (let i = 0; i < 12; i++) add.run(owner, 'meter:' + i, hex(20), now() - 600 - i);
+  const out = await f.api('autorunnow', { role: 'duet' });
+  assert.equal(out.run.outcome, 'skipped');
+  assert.match(out.run.detail, /한 시간에 12번까지/);
+  assert.equal(fired.length, 0);
+  // 하나가 1시간을 넘기면 다시 부른다
+  f.sql.prepare("UPDATE ieum_claude_delivery SET updated=updated-3600 WHERE event_id='meter:11'").run();
+  assert.equal((await f.api('autorunnow', { role: 'duet' })).run.outcome, 'ok');
+  assert.equal(fired.length, 1);
+});
+
+// 거절된 열쇠(401)로 밀린 차례 하나가 있는 듀엣
+async function refusedDuet(t) {
+  const f = setup(t), fired = [], original = globalThis.fetch;
+  f.env.IEUM_EVENTS_KEY = hex(32);
+  f.reply = 401;
+  globalThis.fetch = async (url, req) => {
+    fired.push({ url: String(url), auth: req.headers.Authorization });
+    return f.reply === 200 ? Response.json({ type: 'routine_fire', claude_code_session_id: 'session_synthetic' }) : new Response(null, { status: f.reply });
+  };
+  t.after(() => { globalThis.fetch = original; });
+  const url = 'https://api.anthropic.com/v1/claude_code/routines/trig_' + hex(12) + '/fire';
+  const key = () => ['sk', 'ant', 'oat01', hex(24)].join('-');
+  const save = (more = {}) => f.api('autonomy', { action: 'claude', op: 'connect', confirm: true, token: key(), ...more });
+  await f.api('key', { role: 'duet' });
+  await save({ url });
+  f.sql.prepare(`INSERT INTO ieum_job(id,owner,title,source,request_id,created_at,roles,automatic) VALUES(1,?,'가상 업무','가상 자료',?,?,'["duet"]',1)`)
+    .run(owner, hex(8), now() + 1);
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.equal((await f.api('autorunnow', { role: 'duet' })).run.outcome, 'error');
+  assert.equal(fired.length, 1);
+  // 30초 간격을 지난 것으로 둔다
+  const later = () => f.sql.prepare("UPDATE ieum_claude_delivery SET updated=updated-60 WHERE status='meter'").run();
+  later();
+  return { ...f, f, fired, url, key, save, later };
+}
+
+test('듀엣 새 열쇠 · 열쇠만 넣어도 저장된 주소로 이어지고, 밀린 일로 한 번 다시 불러 그 결과를 돌려준다', async (t) => {
+  const x = await refusedDuet(t), token = x.key();
+  // 새 열쇠도 거절되면 저장은 되고 까닭을 돌려준다
+  let out = await x.save({ token });
+  assert.equal(out.ok && out.connected, true);
+  assert.equal(x.fired.length, 2);
+  assert.deepEqual(x.fired[1], { url: x.url, auth: 'Bearer ' + token });
+  assert.equal(out.run.outcome, 'error');
+  assert.equal(out.last_outcome, 'http_401');
+  // 맞는 열쇠면 Claude가 접수한다
+  x.later();
+  x.f.reply = 200;
+  const good = x.key();
+  out = await x.save({ token: good });
+  assert.equal(x.fired.length, 3);
+  assert.equal(x.fired[2].url, x.url);
+  assert.deepEqual([out.run.outcome, out.last_outcome, out.pending], ['ok', 'accepted', 0]);
+  // 열쇠와 주소는 어디에도 되돌려주지 않는다
+  const told = JSON.stringify([out, await x.api('autonomy', { action: 'claude', op: 'status' }), await x.api('autorun', {})]);
+  for (const s of [good, token, x.url]) assert.ok(!told.includes(s));
+  // 이미 부른 일만 남았으면 다시 부르지 않고 까닭을 말한다(사용량)
+  x.later();
+  out = await x.save();
+  assert.equal(out.run.outcome, 'skipped');
+  assert.match(out.run.detail, /이미 부른 건은 다시 부르지 않습니다/);
+  assert.equal(x.fired.length, 3);
+  // 남은 일이 하나도 없으면 저장만 한다
+  x.sql.prepare("UPDATE ieum_job SET duet='끝' WHERE id=1").run();
+  out = await x.save();
+  assert.equal(out.run, undefined);
+  assert.equal(x.fired.length, 3);
+});
+
+test('듀엣 새 열쇠 · 밀린 일이 있어도 열쇠를 저장할 수 있고, 부르지 못한 때는 까닭을 말한다', async (t) => {
+  const x = await refusedDuet(t);
+  // 방금 불러서 30초가 안 지났다
+  x.sql.prepare("UPDATE ieum_claude_delivery SET updated=? WHERE status='meter'").run(now() - 5);
+  let out = await x.save();
+  assert.deepEqual([out.connected, out.pending, out.run.outcome], [true, 1, 'skipped']);
+  assert.match(out.run.detail, /30초 뒤 다시/);
+  x.later();
+  await x.api('autonomy', { action: 'policy', confirm: true, policy: { enabled: false, compile: true, documents: true, escalate: true, auto_finalize: false, delay: 30, job_maker: 'agent', debate_maker: 'pickle' } });
+  out = await x.save();
+  assert.deepEqual([out.pending, out.run.outcome], [1, 'skipped']);
+  assert.match(out.run.detail, /자율 협업이 꺼져/);
+  await x.api('roompause', { action: 'pause', until: 'manual' });
+  out = await x.save();
+  assert.match(out.run.detail, /일시정지/);
+  assert.equal(x.fired.length, 1);
+});
+
+test('듀엣 새 열쇠 · 저장된 등록이 없으면 주소도 함께 받고, 주소를 적었으면 그대로 검사한다', async (t) => {
+  const f = setup(t);
+  f.env.IEUM_EVENTS_KEY = hex(32);
+  await f.api('key', { role: 'duet' });
+  const token = ['sk', 'ant', 'oat01', hex(24)].join('-');
+  await f.refused('autonomy', { action: 'claude', op: 'connect', confirm: true, token }, /주소도 함께/);
+  for (const url of ['', null, 'https://example.invalid/fire'])
+    assert.equal((await f.call('autonomy', { action: 'claude', op: 'connect', confirm: true, token, url })).status, 400);
+  assert.equal(f.count('ieum_claude_wake'), 0);
+});
+
+// 잘 되던 듀엣의 열쇠를 미리 바꾸는 때. 아직 안 부른 일이 새 열쇠 때문에 조용히 버려지면 안 된다
+async function workingDuet(t) {
+  const x = await refusedDuet(t);
+  x.f.reply = 200;
+  await x.save();
+  x.sql.prepare("UPDATE ieum_job SET duet='끝' WHERE id=1").run();
+  await x.api('autorun', {});
+  x.later();
+  x.fired.length = 0;
+  x.job = (id, at = now()) => x.sql.prepare(`INSERT INTO ieum_job(id,owner,title,source,request_id,created_at,roles,automatic) VALUES(?,?,'가상 업무','가상 자료',?,?,'["duet"]',1)`)
+    .run(id, owner, hex(8), at);
+  return x;
+}
+
+test('듀엣 새 열쇠 · 일시정지 중에 온 일은 열쇠를 바꿔도 남아 있다가 다시 시작하면 부른다', async (t) => {
+  const x = await workingDuet(t);
+  await x.api('roompause', { action: 'pause', until: 'manual' });
+  x.job(2);
+  await new Promise((r) => setTimeout(r, 1100));
+  const out = await x.save();
+  assert.match(out.run.detail, /일시정지/, '저장만 하고 까닭을 말한다');
+  assert.equal(x.fired.length, 0);
+  await x.api('roompause', { action: 'resume' });
+  if (!x.fired.length) await x.api('autorunnow', { role: 'duet' });
+  assert.equal(x.fired.length, 1);
+});
+
+test('듀엣 새 열쇠 · 30초 간격 때문에 기다리던 일도 새 열쇠로 부른다', async (t) => {
+  const x = await workingDuet(t);
+  x.sql.prepare("INSERT INTO ieum_claude_delivery(owner,event_id,binding,batch,attempts,status,updated) VALUES(?,'attempt:x','b','x',1,'meter',?)").run(owner, now() - 5);
+  x.job(2);
+  assert.match((await x.api('autorunnow', { role: 'duet' })).run.detail, /30초 뒤 다시/);
+  await new Promise((r) => setTimeout(r, 1100));
+  x.later();
+  const token = x.key(), out = await x.save({ token });
+  assert.equal(out.run?.outcome, 'ok');
+  assert.deepEqual(x.fired.map((r) => r.auth), ['Bearer ' + token]);
+  // 접수된 일은 열쇠를 또 바꿔도 두 번 부르지 않는다
+  x.later();
+  await x.save();
+  assert.equal(x.fired.length, 1);
+});
+
+test('듀엣 새 열쇠 · 새 열쇠를 저장하면 옛 열쇠의 거절 기록이 최근 결과로 남지 않는다', async (t) => {
+  const x = await refusedDuet(t), last = async () => (await x.api('autorun', {})).roles.duet.log[0];
+  assert.match((await last()).detail, /401/);
+  // 그사이 다른 길로 일이 끝나 부를 것이 없다
+  x.sql.prepare("UPDATE ieum_job SET duet='끝' WHERE id=1").run();
+  const out = await x.save();
+  assert.equal(out.run, undefined);
+  assert.equal(x.fired.length, 1);
+  assert.equal((await last()).outcome, 'skipped');
+  assert.match((await last()).detail, /새 열쇠를 저장했습니다/);
+  // 일이 남았어도 일시정지라 부르지 못한 때
+  const y = await refusedDuet(t);
+  await y.api('roompause', { action: 'pause', until: 'manual' });
+  assert.equal((await y.save()).run.outcome, 'skipped');
+  assert.equal((await y.api('autorun', {})).roles.duet.log[0].outcome, 'skipped');
+});
+
+test('듀엣 시험 신호 · 서버가 부르지 않는 듀엣이면 시험 업무를 만들지 않고 까닭을 말한다', async (t) => {
+  const x = await workingDuet(t), probe = { action: 'route_probe', role: 'duet', route: 'tracking', send: true };
+  const jobs = () => x.count('ieum_job'), before = jobs();
+  await x.api('runnerset', { role: 'duet', runner: 'app' });
+  await x.refused('automation', probe, /앱 예약이 듀엣을 맡고 있어/);
+  await x.api('roleswitch', { action: 'set', role: 'duet', enabled: false });
+  await x.refused('automation', probe, /듀엣이 꺼져 있어/);
+  await x.api('roleswitch', { action: 'set', role: 'duet', enabled: true });
+  assert.equal(jobs(), before);
+  assert.equal(x.fired.length, 0);
+  await x.api('runnerset', { role: 'duet', runner: 'server' });
+  assert.equal((await x.api('automation', probe)).test.status, 'accepted');
+  assert.equal(x.fired.length, 1);
 });

@@ -164,8 +164,11 @@ test('401 · 바뀐 키에는 언제 왜 멈췄는지와 할 일을 말하고, �
   assert.equal(body.code, 'key_replaced');
   assert.match(body.error, /PC 연결 도구를 다시 연결/);
   assert.match(body.error, /\d+월 \d+일/);
-  assert.match(body.next, /전용 조회 키/);
-  assert.match(body.next, /role-api\/pickle\/check/);
+  assert.doesNotMatch(body.next, /전용 조회 키/);
+  const at = (t) => { const i = body.next.indexOf(t); assert.ok(i >= 0, t + ' · ' + body.next); return i; };
+  assert.ok(at('/agent#automation') < at('/room#connect-pickle-fix') && at('/room#connect-pickle-fix') < at('/room#operations-pickle-key'), '시험 → 고치기 → 키가 꼭 필요할 때만');
+  assert.match(body.next, /키가 꼭 필요할 때만/);
+  assert.ok(body.next.includes(origin + '/agent#automation'), body.next);
   assert.equal(JSON.stringify(body).includes(first.token), false);
   const mcp = await (await tool(f, first.mcp_key)).json();
   assert.equal(mcp.code, 'key_replaced');
@@ -199,7 +202,7 @@ test('401 · 이음에 없는 키로 비서 주소를 계속 부르면 협업실
   const body = await (await check(f, 'pickle', lost, 'poll')).json();
   assert.equal(body.code, 'key_unknown');
   assert.match(body.error, /다시 연결하면서 바뀐 옛 키/);
-  assert.match(body.next, /새 키를 만들어/);
+  assert.match(body.next, /키가 꼭 필요할 때만[^·]*새 키/);
   assert.ok(body.next.includes(origin + '/room#operations-pickle-key'), body.next);
   assert.equal(JSON.stringify(body).includes(lost), false);
   // 한 번 온 것만으로는 알리지 않는다. 누구나 부를 수 있는 주소라, 모르는 사람의 한 번에 멀쩡한 키를 바꾸게 하면 안 된다.
@@ -353,6 +356,47 @@ test('401 · 키가 없을 때, 모르는 키, 다른 비서 키, 다른 종류 
   f.tick(61 * DAY);
   assert.equal(await say(url, bearer(app.token)), 'key_idle');
   assert.equal(await say('/api/v2/tools', bearer(work)), 'key_idle');
+});
+
+test('멈춘 키 알림 · 피클이 키 없이 들어온 뒤에는 옛 키 줄이 빠지고, 옛 키가 다시 오면 돌아온다', async (t) => {
+  const f = setup(t), lost = { pickle: 'irp_' + '6'.repeat(40), muse: 'irp_' + '8'.repeat(40) };
+  const stale = async (role = 'pickle') => (await rest(f, role)).stale.map((s) => s.retired_by);
+  await pair(f, ['pickle', 'muse']);
+  const old = await issue(f, 'pickle');
+  await issue(f, 'pickle', (await rest(f, 'pickle')).app.revision);
+  for (const _ of [1, 2]) for (const role of ['pickle', 'muse']) { f.tick(90); await check(f, role, lost[role], 'poll'); }
+  f.tick(60); await check(f, 'pickle', old.token, 'poll');
+  assert.deepEqual((await stale()).sort(), ['issue', 'lost']);
+  // 전용 브라우저로 들어온다. 화면의 ‘연결 시험’ 한 번이면 된다
+  const { ticket } = await f.api('/api/start', { role: 'pickle' });
+  const asked = await post(f, '/role-api/request', { ticket }, { Origin: origin });
+  const cookie = asked.headers.get('set-cookie').split(';')[0], { mark } = await asked.json();
+  await f.api('/api/approve', { role: 'pickle', ticket, mark });
+  assert.equal((await stale()).length, 2, '승인만으로는 들어온 것이 아니다');
+  f.tick(30);
+  assert.equal((await get(f, '/role-api/pickle/check', { Cookie: cookie, 'Sec-Fetch-Site': 'same-origin' })).status, 200);
+  assert.deepEqual(await stale(), []);
+  assert.deepEqual(await stale('muse'), ['lost'], '다른 비서의 줄은 그대로');
+  f.tick(90); await check(f, 'pickle', old.token, 'poll');
+  assert.deepEqual(await stale(), ['issue']);
+});
+
+test('401 · 피클에게 직접 열면 막히는 주소를 권하지 않고, 비서마다 할 수 있는 일을 말한다', async (t) => {
+  const f = setup(t), next = async (role) => (await (await check(f, role, 'irp_' + '7'.repeat(40))).json()).next;
+  await pair(f, ['pickle']);
+  const pickle = await next('pickle');
+  assert.doesNotMatch(pickle, /role-api/);
+  assert.ok(pickle.includes(origin + '/agent#automation'), pickle);
+  assert.match(pickle, /‘연결 시험’을 누르세요[\s\S]*‘피클 고치기’/);
+  assert.ok(pickle.includes(origin + '/room#connect-pickle-fix'), pickle);
+  // 앱으로 쓰는 비서에게는 키보다 다시 연결이 쉽다
+  for (const role of ['duet', 'gemini', 'grok']) {
+    const text = await next(role);
+    assert.match(text, /다시 연결/, role);
+    assert.ok(text.includes(origin + '/room#connect-' + role + ' '), text);
+  }
+  assert.match(await next('dots'), /ChatGPT로만 쓰면 키는 필요 없습니다/);
+  assert.ok((await next('muse')).includes(origin + '/room#operations-muse-key'));
 });
 
 test('401 · 피클 전용 브라우저 주소는 무엇이 빠졌는지 말한다', async (t) => {

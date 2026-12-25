@@ -130,18 +130,17 @@ test('ChatGPT 감지 · ChatGPT 앱은 닷츠가 미리 선택되고 안내가 �
     ).then((r) => r.text());
   const gpt = await ask(reg.client_id, chatgpt);
   assert.deepEqual(checked(gpt), ['dots']);
-  assert.match(gpt, /ChatGPT에서 온 연결입니다/);
-  assert.match(gpt, /닷츠 전용 도구\(ieum_\*_dots\)/);
+  assert.match(gpt, /ChatGPT를 닷츠로 연결할까요\?/);
+  assert.match(gpt, /돌아갈 곳 &nbsp; <b>chatgpt\.com<\/b> · 확인한 주소/);
   assert.match(gpt, /value="muse"/); // other roles stay available
   const cl = await ask(claude.id, claude.back);
   assert.deepEqual(checked(cl), []);
-  assert.doesNotMatch(cl, /ChatGPT에서 온 연결/);
-  assert.doesNotMatch(cl, /oauth-hint/);
+  assert.doesNotMatch(cl, /ChatGPT/);
   // Name alone does not count.
   const fake = await register({ client_name: 'ChatGPT', redirect_uris: ['https://evil.example/cb'], token_endpoint_auth_method: 'none' });
   const page = await ask(fake.client_id, 'https://evil.example/cb');
   assert.deepEqual(checked(page), []);
-  assert.doesNotMatch(page, /ChatGPT에서 온 연결/);
+  assert.doesNotMatch(page, /ChatGPT를|확인한 주소/);
 });
 
 test('ChatGPT 감지 · Codex는 닷츠를 미리 고르되 다른 역할 안내를 보이고, 역할 생략은 받지 않는다', async (t) => {
@@ -156,8 +155,8 @@ test('ChatGPT 감지 · Codex는 닷츠를 미리 고르되 다른 역할 안내
   t.after(() => (globalThis.fetch = real));
   const out = await connect({ client_id: codex, redirect_uri: 'http://127.0.0.1:4100/callback' });
   assert.deepEqual(checked(out.html), ['dots']);
-  assert.match(out.html, /Codex 등 PC 앱\(ChatGPT 계열\)에서 온 연결입니다/);
-  assert.match(out.html, /듀엣·뮤즈·피클/);
+  assert.match(out.html, /Codex 등 PC 앱을 닷츠로 연결할까요\?/);
+  assert.match(out.html, /다른 비서로 바꾸기/);
   assert.equal(out.consent, 400); // Codex must choose explicitly
 });
 
@@ -173,8 +172,8 @@ test('ChatGPT 감지 · OpenAI 주소의 앱 정보라도 돌아갈 곳이 127.0
       : real(url, init);
   t.after(() => (globalThis.fetch = real));
   const out = await connect({ client_id: doc, redirect_uri: 'http://127.0.0.1:4100/callback' });
-  assert.doesNotMatch(out.html, /ChatGPT에서 온 연결입니다/);
-  assert.match(out.html, /Codex 등 PC 앱\(ChatGPT 계열\)에서 온 연결입니다/);
+  assert.doesNotMatch(out.html, /ChatGPT를 닷츠로|ChatGPT 주소가 맞습니다/);
+  assert.match(out.html, /Codex 등 PC 앱을 닷츠로 연결할까요\?/);
   assert.equal(out.consent, 400); // no silent 닷츠 default for a PC/native app
 });
 
@@ -239,11 +238,11 @@ test('앱 감지 · Grok·Gemini·Pickle 웹 주소로 돌아가면 그 역할�
   };
   const grok = await ask('Grok', 'https://grok.com/connectors/oauth/callback');
   assert.deepEqual(checked(grok), ['grok']);
-  assert.match(grok, /Grok에서 온 연결입니다/);
+  assert.match(grok, /Grok을 그록으로 연결할까요\?/);
+  assert.match(grok, /돌아갈 곳 &nbsp; <b>grok\.com<\/b> · 확인한 주소/);
   assert.match(grok, /이 앱에 추천/);
   assert.match(grok, /안전한 앱 연결/);
-  assert.match(grok, /class="oauth-steps"/);
-  assert.match(grok, /이음 업무 확인해줘/);
+  assert.match(grok, /승인하면 이음으로 돌아가 다음 단계를 하세요/);
   assert.match(grok, /class="oauth-role-icon grok"/);
   assert.doesNotMatch(grok, /oauth-warn/); // Grok 웹 주소는 ChatGPT·Claude처럼 알려진 곳
   assert.match(grok, /value="pickle"/); // 다른 역할도 고를 수 있다
@@ -251,7 +250,7 @@ test('앱 감지 · Grok·Gemini·Pickle 웹 주소로 돌아가면 그 역할�
   // 이름만 Grok인 낯선 앱: 미리 고르지 않고, 돌아갈 곳 이름 입력을 요구한다.
   const fake = await ask('Grok', 'https://evil.example/cb');
   assert.deepEqual(checked(fake), []);
-  assert.doesNotMatch(fake, /Grok에서 온 연결/);
+  assert.doesNotMatch(fake, /Grok을|확인한 주소/);
   assert.match(fake, /처음 보는 곳으로 돌아가는 연결입니다/);
 });
 

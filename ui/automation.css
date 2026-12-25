@@ -873,3 +873,20 @@ button.ac-item {
 .role-switch input:focus-visible + i { outline: 2px solid #5b5fd6; outline-offset: 2px; }
 .role-switch input:disabled + i { opacity: .5; }
 .role-off-note { display: block; margin-top: 4px; color: #5b6472; }
+
+/* ‘조치 필요’ 띠의 단추: 줄마다 진한 단추 하나, 나머지는 옅게. 누른 결과는 그 줄에, 줄이 사라지면 맨 위 ‘방금 한 일’에 */
+.ops-fix { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 100%; }
+#automation .ops-issues li .ops-fix button.primary { border-color: var(--primary); background: var(--primary); color: #fff; font-weight: 600; }
+#automation .ops-issues li .ops-fix button.primary:hover { border-color: #3435ae; background: #3435ae; }
+#automation .ops-issues li .ops-fix button.flat { border-color: transparent; background: none; color: inherit; }
+#automation .ops-issues li .ops-fix button.flat:hover { border-color: #e8c9a4; }
+#automation .ops-issues li .ops-fix button[aria-disabled='true'] { opacity: .55; cursor: progress; }
+.ops-result { margin-top: 4px; font-weight: 600; overflow-wrap: anywhere; }
+.ops-issues :is(.ops-did li, .ops-watch) small { font-weight: 400; }
+section.ops-issues.band:has(> .ops-did) { flex-wrap: wrap; }
+section.ops-issues > .ops-did { flex-basis: 100%; }
+.ops-issues.is-ok li { border-top-color: #cfe6d8; }
+@container (max-width: 560px) {
+  .ops-fix { width: 100%; }
+  .ops-fix > button { flex: 1 1 auto; }
+}

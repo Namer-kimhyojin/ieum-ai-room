@@ -47,18 +47,20 @@ async function autorunDuetLast(db, owner) {
 }
 // deliverClaudeWake's call cap (claudeWakeClaim): 30 seconds apart, 12 an hour, and a 429 Retry-After.
 async function autorunDuetCapped(db, owner, now = stamp()) {
-  const row = await first(db, `SELECT (count(*)<12 AND COALESCE(max(updated),0)<=? AND COALESCE(max(due),0)<=?) AS ok
-    FROM ieum_claude_delivery WHERE owner=? AND status='meter' AND (updated>? OR due>?)`, now - 30, now, owner, now - 3600, now);
-  if (row?.ok) return false;
-  return !!(await first(db, "SELECT 1 AS x FROM ieum_claude_delivery WHERE owner=? AND status IN ('queued','retry') LIMIT 1", owner));
+  // 돌려주는 것은 사람에게 보일 까닭. 한도에 걸리지 않았으면 빈 글
+  const row = await first(db, `SELECT count(*)>=12 AS hour, COALESCE(max(due),0)>? AS told, COALESCE(max(updated),0)>? AS gap
+    FROM ieum_claude_delivery WHERE owner=? AND status='meter' AND (updated>? OR due>?)`, now, now - 30, owner, now - 3600, now);
+  if (!row?.hour && !row?.told && !row?.gap) return '';
+  if (!(await first(db, "SELECT 1 AS x FROM ieum_claude_delivery WHERE owner=? AND status IN ('queued','retry') LIMIT 1", owner))) return '';
+  return row.hour ? '한 시간에 12번까지만 부릅니다. 나중에 다시 누르세요' : row.told ? 'Claude가 잠시 쉬라고 했습니다. 몇 분 뒤 다시 누르세요' : '조금 전에 불렀습니다. 30초 뒤 다시 누르세요';
 }
 // Routine call result in Korean. Only the HTTP status number is kept, never a body.
 function autorunDuetFailure(outcome) {
   const code = /^http_(\d{3})$/.exec(outcome || '')?.[1];
   if (outcome === 'network') return '네트워크 오류';
   if (outcome === 'invalid_response') return '응답 형식 확인 불가';
-  if (code === '401' || code === '403') return `토큰 거부(${code}) · 루틴 토큰 확인`;
-  if (code === '404') return '루틴 없음(404) · Fire URL 확인';
+  if (code === '401' || code === '403') return `열쇠 거절(${code}) · Claude 열쇠를 넣으세요`;
+  if (code === '404') return '루틴 없음(404) · Claude 열쇠와 주소를 넣으세요';
   if (code === '429') return '호출 한도(429)';
   if (code?.startsWith('5')) return `Claude 서버 오류(${code})`;
   if (code) return `응답 오류(${code})`;
@@ -79,9 +81,8 @@ async function autorunDuet(env, owner, manual) {
       ORDER BY updated DESC LIMIT 1`, owner, start);
     if (!fired) {
       if (!manual) return null;
-      result = (await autorunDuetCapped(db, owner))
-        ? { outcome: 'skipped', detail: '호출 한도(30초 간격·시간당 12회) 때문에 잠시 미뤘습니다. 예: 1분 뒤 다시 실행' }
-        : { outcome: 'skipped', detail: '부를 듀엣 차례가 없습니다. 이미 부른 건은 다시 부르지 않습니다.' };
+      const wait = await autorunDuetCapped(db, owner);
+      result = wait ? { outcome: 'skipped', detail: wait } : { outcome: 'skipped', detail: '부를 듀엣 차례가 없습니다. 이미 부른 건은 다시 부르지 않습니다.' };
     } else {
       const rows = await all(db, `SELECT status,outcome FROM ieum_claude_delivery WHERE owner=? AND batch=? AND status!='meter'`,
         owner, fired.batch);
@@ -98,6 +99,24 @@ async function autorunDuet(env, owner, manual) {
   }
   await autorunLog(db, owner, 'duet', result.outcome, result.detail);
   return result;
+}
+// 새 열쇠를 저장한 바로 뒤(worker/autonomy.js). 부르지 못하면 까닭을 돌려준다. 예: 일시정지, 자율 협업 꺼짐, 30초 간격
+async function autorunDuetAgain(env, owner) {
+  const db = env.DB, skipped = (detail) => ({ outcome: 'skipped', detail });
+  try {
+    if (await roomPause(db, owner)) return skipped('협업실이 일시정지 중이라 부르지 않았습니다. 다시 시작하면 밀린 일로 부릅니다.');
+    if ((await autoSettings(db, owner)).policy.enabled === false)
+      return skipped('자율 협업이 꺼져 있어 부르지 않았습니다. 협업 운영의 운영 설정에서 켜세요.');
+    return await autorunDuet(env, owner, true);
+  } catch {
+    return { outcome: 'error', detail: '밀린 일로 부르지 못했습니다. 다음 점검에서 다시 확인합니다.' };
+  }
+}
+// 열쇠를 저장했지만 부르지 않은 때(부를 일이 없음, 일시정지). 옛 열쇠의 실패가 최근 결과로 남아 ‘조치 필요’에 계속 뜨지 않게 한 줄 적는다
+async function autorunDuetSaved(db, owner) {
+  const last = await first(db, "SELECT outcome FROM ieum_autorun_log WHERE owner=? AND role='duet' ORDER BY at DESC,id DESC LIMIT 1", owner);
+  if (['error', 'timeout'].includes(last?.outcome))
+    await autorunLog(db, owner, 'duet', 'skipped', '새 열쇠를 저장했습니다. 아직 부르지 않았습니다.');
 }
 async function autorunStatus(env, owner) {
   const db = env.DB, now = stamp();
@@ -191,6 +210,13 @@ async function autorunStatus(env, owner) {
 }
 const autorunAppOnly = (role) =>
   `${autorunNames[role]}는 앱이 직접 조회합니다. 서버가 앱을 깨우거나 켜고 끌 수 없습니다. 예: ${autorunNames[role]} 앱에서 "이음 확인" 실행`;
+// 꺼 두었거나 앱·PC에 맡긴 닷츠는 ‘지금 실행’으로도 부르지 않는다. 듀엣은 autorunDuet이 같은 까닭을 가린다.
+async function autorunDotsReady(env, owner, saved) {
+  ensure(!(await roleIsOff(env.DB, owner, 'dots')), 409, '닷츠가 꺼져 있어 부르지 않았습니다. 협업 운영에서 켜세요.');
+  const lane = await runnerRow(env.DB, owner, 'dots');
+  ensure(!runnerRests(lane, 'server'), 409, runnerWho[lane?.runner] + ' 닷츠를 맡고 있어 부르지 않았습니다.');
+  ensure(dotsCloudView(saved, env, lane).enabled, 409, '닷츠 클라우드 실행이 꺼져 있어 부르지 않았습니다. 켠 뒤에 다시 실행하세요.');
+}
 async function autorunAction(env, owner, path, data) {
   const db = env.DB;
   ensure(data && typeof data === 'object' && !Array.isArray(data), 400, '요청 형식을 확인하세요.');
@@ -203,6 +229,7 @@ async function autorunAction(env, owner, path, data) {
   ensure(autorunRoles.includes(data.role), 400, '역할을 확인하세요. 예: duet, dots');
   const { role } = data;
   ensure(role !== 'pickle' && role !== 'muse', 409, autorunAppOnly(role));
+  ensure(role === 'duet' || role === 'dots', 409, (role === 'gemini' ? '제미나이는' : '그록은') + ' 서버에서 부를 수 없습니다. 앱이나 PC가 맡게 하세요.');
   if (path === 'autorunset') {
     ensure(typeof data.enabled === 'boolean', 400, 'enabled는 true 또는 false입니다.');
     if (role === 'duet') {
@@ -234,6 +261,7 @@ async function autorunAction(env, owner, path, data) {
   } else {
     ensure(env.AI, 409, 'Workers AI 연결이 없어 닷츠 클라우드 실행을 할 수 없습니다. 닷츠 앱의 조회를 쓰세요.');
     const saved = await dotsCloudRow(db, owner);
+    await autorunDotsReady(env, owner, saved);
     result = await dotsCloudRun(env, owner, dotsCloudModels.includes(saved?.model) ? saved.model : dotsCloudModels[0], true);
   }
   return { ok: true, run: result, ...(await autorunStatus(env, owner)) };

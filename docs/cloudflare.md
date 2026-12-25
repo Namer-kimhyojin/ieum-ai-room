@@ -67,7 +67,7 @@ https://github.com/Namer-kimhyojin/ieum-ai-room 이음 설치해 줘.
 3. **주소 이름**: 처음 쓰는 계정이면 한 단어 이름을 정합니다. 예: `내계정`으로 정하면 `https://ieum.내계정.workers.dev`가 됩니다.
 4. **지문 등록**: 협업실을 열고 설정 코드를 넣은 뒤 지문, 얼굴, PIN 중 하나를 등록합니다. PC에 셋 다 없으면 **휴대폰 QR로 등록**을 누르고 휴대폰 카메라로 QR을 찍으세요.
 
-지문 등록까지 끝나면 AI가 “지금 쓰는 이 앱에 이음을 연결할까요?”라고 묻습니다. 좋다고 하면 주소를 직접 추가하고 승인 화면을 엽니다. 역할을 고르고 **연결 승인**만 누르세요.
+지문 등록까지 끝나면 AI가 “지금 쓰는 이 앱에 이음을 연결할까요?”라고 묻습니다. 좋다고 하면 주소를 직접 추가하고 승인 화면을 엽니다. 역할을 고르고 **승인**만 누르세요.
 
 > 설정 코드는 설치 폴더의 `ieum-setup-code.txt`에 있습니다. 한 번만 쓸 수 있고, 다른 사람이나 AI 대화에 보내면 안 됩니다.
 
@@ -178,7 +178,7 @@ AI로 설치했다면 “이음 자동 업데이트를 이 PC에 켜 줘”라�
 **짧은 방법**: 설치 파일과 같은 순서로 묻고 만듭니다. 맥에서도 같은 명령이지만 아직 시험하지 못했습니다.
 
 ```sh
-git clone --branch v1.35.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.36.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 node scripts/install-cloudflare.mjs
 ```
@@ -188,7 +188,7 @@ node scripts/install-cloudflare.mjs
 **1. 받아서 로그인하기**
 
 ```powershell
-git clone --branch v1.35.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.36.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 $env:PYTHONUTF8="1"
 npm ci

@@ -491,7 +491,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
         if (url === '/api/devices') return Response.json({ devices: f.devices });
         if (f.refuse?.[url]) return Response.json({ error: f.refuse[url] }, { status: 409 });
         if (['/api/runnerset', '/api/autorunset', '/api/autorunnow', '/api/devicecommand', '/api/devicedelete', '/api/approve', '/api/deny'].includes(url))
-          return Response.json({ ok: true, id: 'cmd1' });
+          return Response.json({ ok: true, id: 'cmd1', ...f.answer?.[url] });
         if (url === '/api/connections') return Response.json({ agents });
         if (url === '/api/sitetools' && siteTools) return Response.json(siteTools(body));
         throw Error('unexpected ' + url);
@@ -618,13 +618,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
 
   test('새 버전 알림 · 바뀐 점과 업데이트 문구를 보여 주고, 설치한 곳에 맞는 앱을 알려 준다', async () => {
     assert.doesNotMatch((await room()).html() + (await room()).node('#root').innerHTML, /새 버전/);
-    const release = { current: '1.21.0', latest: '1.35.0', changes: ['한마디 업데이트 <b>'] };
+    const release = { current: '1.21.0', latest: '1.36.0', changes: ['한마디 업데이트 <b>'] };
     for (const [sites, app, phrase] of [[false, 'Claude Code', '이음(https://example.test)을 최신 버전으로 업데이트해 줘.'],
       [true, 'ChatGPT', '$ieum-install 이음(https://example.test)을 최신 버전으로 업데이트해 줘.']]) {
       const f = await room({ sites, release });
       const html = f.node('#root').innerHTML;
       const box = html.slice(html.indexOf('class="release-note"')).split('</section>')[0];
-      assert.match(box, /새 버전 1\.35\.0/);
+      assert.match(box, /새 버전 1\.36\.0/);
       assert.match(box, /지금은 1\.21\.0/);
       assert.ok(box.includes('한마디 업데이트 &lt;b&gt;'));
       assert.ok(box.includes(app), app);
@@ -640,14 +640,14 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     const late = { pickle: { monitor: { interval_minutes: 60, external_confirmed: true, next_check: clock - 3700, overdue: true, last_check: clock - 7300, configured_at: clock - 14400, prompt: '' } } };
     const open = await room({ agents: late });
     assert.doesNotMatch(open.node('#root').innerHTML, /pause-band/);
-    assert.match(band(open.html()), /지연/);
+    assert.match(band(open.html()), /늦었습니다|늦어짐/);
     const far = Math.floor(Date.now() / 1000) + 86400 * 2;
     const f = await room({ agents: late, pause: { paused: true, since: clock, until: far } });
     const root = f.node('#root').innerHTML;
     const box = root.slice(root.indexOf('class="pause-band"')).split('</section>')[0];
     assert.match(box, /일시정지 중[\s\S]*에 다시 시작[\s\S]*data-pause="resume"[^>]*>지금 다시 시작/);
     assert.match(root, /data-pause="open"[^>]*>(<svg[\s\S]*?<\/svg>)?일시정지 중<\/button>/);
-    assert.doesNotMatch(band(f.html()), /지연/);
+    assert.doesNotMatch(band(f.html()), /늦었습니다|늦어짐/);
     // 정한 시각이 지나면 새로 고치기 전에도 띠를 거둔다.
     assert.doesNotMatch((await room({ pause: { paused: true, since: clock, until: clock + 60 } })).node('#root').innerHTML, /pause-band/);
   });
@@ -747,6 +747,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.doesNotMatch(html, /data-value="autorun-now" data-role="(dots|pickle)"/);
     await f.click('autorun-now', { role: 'duet' });
     assert.deepEqual(f.calls.find((c) => c.path === '/api/autorunnow'), { path: '/api/autorunnow', role: 'duet' });
+    // 서버가 부르지 않았다고 답하면 ‘요청했습니다’라고 하지 않는다
+    f.answer = { '/api/autorunnow': { run: { outcome: 'skipped', detail: '부를 듀엣 차례가 없습니다. 이미 부른 건은 다시 부르지 않습니다.' } } };
+    await f.click('autorun-now', { role: 'duet' });
+    assert.equal(f.toasts.at(-1), '부를 듀엣 차례가 없습니다. 이미 부른 건은 다시 부르지 않습니다.');
+    f.answer = { '/api/autorunnow': { run: { outcome: 'ok', detail: '루틴 호출 접수 · 1건' } } };
+    await f.click('autorun-now', { role: 'duet' });
+    assert.match(f.toasts.at(-1), /듀엣 실행을 요청했습니다/);
     f.refuse = { '/api/autorunnow': '피클은 앱 예약으로 실행합니다. 앱에서 실행하세요.' };
     await f.click('autorun-now', { role: 'dots' });
     assert.equal(f.toasts.at(-1), '피클은 앱 예약으로 실행합니다. 앱에서 실행하세요.');
@@ -1328,15 +1335,19 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     const f = await room({ agents: { pickle: { pair } } });
     await f.click('toggle', { role: 'pickle' });
     const html = f.html();
-    assert.match(html, /<input id="pair-mark-pickle" class="pair-mark-input" data-ac="pairmark" inputmode="numeric" pattern="\[0-9\]\{6\}" maxlength="6"/);
-    assert.match(html, /비서 화면의 6자리 확인 번호/);
-    assert.match(html, /메시지로 받은 번호는 입력하지 마세요/);
-    // 번호 없이 승인하면 막는다.
-    await assert.rejects(f.ctx.click({ dataset: { action: 'review', value: 'pickle', ticket: 't1' } }), /6자리 확인 번호/);
+    assert.match(html, /<input id="pair-mark-pickle" class="pair-mark-input" data-ac="pairmark" inputmode="numeric" data-ticket="t1"/);
+    assert.match(html, /피클 화면의 여섯 자리 번호를 적으세요/);
+    assert.match(html, /방금 내가 보낸 피클 대화에 나온 번호만 적으세요\. 다른 사람이 보낸 번호면 거절하세요/);
+    // 번호 없이 승인하면 보내지 않고 번호 칸 아래에 까닭을 남긴다.
+    await f.ctx.click({ dataset: { action: 'approve', value: 'pickle', ticket: 't1' } });
+    assert.match(f.node('#pair-say-pickle').textContent, /여섯 자리 번호를 적으세요/);
+    assert.ok(!f.calls.some((c) => c.path === '/api/approve'));
+    // 그사이 다른 요청으로 바뀌었으면 보내지 않는다.
     f.node('#pair-mark-pickle').value = '48 29 15';
-    await f.ctx.click({ dataset: { action: 'review', value: 'pickle', ticket: 't1' } });
-    assert.match(f.node('#modal').innerHTML, /data-mark="482915"/);
-    await f.ctx.click({ dataset: { action: 'approve', value: 'pickle', ticket: 't1', mark: '482915' } });
+    await assert.rejects(f.ctx.click({ dataset: { action: 'approve', value: 'pickle', ticket: 'old' } }), /요청이 변경됐습니다/);
+    // 확인 창 없이 한 번에 승인한다.
+    await f.ctx.click({ dataset: { action: 'approve', value: 'pickle', ticket: 't1' } });
+    assert.ok(!f.node('#modal').open);
     assert.deepEqual(f.calls.find((c) => c.path === '/api/approve'), { path: '/api/approve', role: 'pickle', ticket: 't1', mark: '482915' });
     // 거절에는 번호를 보내지 않는다.
     await f.ctx.click({ dataset: { action: 'deny', value: 'pickle', ticket: 't1' } });
@@ -1401,7 +1412,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     f.node('#bridge-key').value = 'ieum_SECRET';
     await f.ctx.click({ dataset: { action: 'copykey' }, set textContent(v) {} });
     assert.equal(f.clip.text, 'ieum_SECRET');
-    assert.equal(f.toasts.at(-1), '복사했습니다. 60초 뒤 클립보드에서 지웁니다.');
+    assert.equal(f.toasts.at(-1), '복사했습니다. 60초 뒤 지워질 수 있으니 바로 붙여 넣으세요');
     const wipe = f.timers.filter((t) => t.ms === 60000).at(-1);
     assert.ok(wipe, '60초 타이머');
     await wipe.fn();
@@ -1423,16 +1434,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(f.timers.at(-1).ms, 60000);
   });
 
-  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.35.0', async () => {
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.36.0', async () => {
     const f = await room({ path: '/guide/detail' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
-    assert.equal(version, '1.35.0');
+    assert.equal(version, '1.36.0');
     assert.equal(JSON.parse(read('shared/guide.json')).version, version);
     assert.ok(html.includes('버전 ' + version));
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
-    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.35\.0[\s\S]*?ChatGPT Sites에 설치/);
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.36\.0[\s\S]*?ChatGPT Sites에 설치/);
     // 설치 스킬은 하나: 두 방법 모두 같은 ZIP을 받는다.
     assert.doesNotMatch(html, /ieum-install-cf/);
     assert.match(html, /href="\/ieum-install\.zip" download/);
@@ -1496,7 +1507,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
 
   test('조치 필요 띠 · 카드 빨간 배지와 같은 판정(재승인·조회 지연·자율 협업 꺼짐·서버 점검 실패·지연 업무·PC 연락 없음)', async () => {
     const agents = {
-      // 앱 연결(/mcp) 만료 + 갱신 불가 → 카드 ① '재승인 필요'(옛 오류 점검은 a.app을 빠뜨렸다)
+      // 앱 연결(/mcp) 만료 + 갱신 불가 → 카드 ① '끊겼습니다'(옛 오류 점검은 a.app을 빠뜨렸다)
       muse: { app: { app: 'ChatGPT', authorized_at: clock - 9000, access_expired: true, refresh_available: false, last_tool_call: clock - 8000 } },
       pickle: { pair: { ticket: 't9', until: clock + 900, waiting: true } },
     };
@@ -1515,9 +1526,9 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.deepEqual([...inCards].sort(), inBand.filter((id) => !id.startsWith('site:')).sort());
     for (const id of ['pickle:approval', 'muse:access', 'duet:policy', 'site:cycle', 'site:recovery', 'site:delay', 'site:pc'])
       assert.ok(inBand.includes(id), id);
-    // 카드 ① 빨간 배지 '재승인 필요'가 띠에도 같은 이름으로 있다.
-    assert.match(cardsOf(html), /data-issue="muse:access"[\s\S]*?ac-badge ac-bad">재승인 필요/);
-    assert.match(strip, /뮤즈 · 재승인 필요/);
+    // 카드 ① 빨간 배지 '끊겼습니다'가 띠에도 같은 이름으로 있다.
+    assert.match(cardsOf(html), /data-issue="muse:access"[\s\S]*?ac-badge ac-bad">끊겼습니다/);
+    assert.match(strip, /뮤즈 · 끊겼습니다/);
     assert.match(strip, /듀엣 · 자율 협업 꺼짐 · 듀엣 호출 멈춤[\s\S]*?data-action="opssettings"/);
     assert.match(strip, /OLD-PC · 연락 없음 15분\+/);
     assert.equal(Number(strip.match(/data-count="(\d+)"/)[1]), inBand.length);
@@ -1838,19 +1849,19 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     // 바뀐 조회 키는 단추 하나로 새 키 만들기 창까지 간다. 일부러 해제한 키는 키 칸만 연다. 연결 키는 이음 연결로
     const fix = (k, op) => new RegExp('<button[^>]*data-value="' + op + '"[^>]*data-role="' + k + '"[^>]*>|<button[^>]*data-role="' + k + '"[^>]*data-value="' + op + '"[^>]*>');
     assert.match(html, fix('pickle', 'rest-issue'));
-    assert.match(html, />새 키 만들기</);
-    assert.match(html, fix('muse', 'flow-key'));
-    assert.match(html, /data-value="access"[^>]*data-role="duet"|data-role="duet"[^>]*data-value="access"/);
+    assert.match(html, />새 키로 바꾸기</);
+    assert.match(html, /data-role="muse"[^>]*data-do="stop"[^>]*>이제 안 써요</, '일부러 끊은 앱은 계속 쓸지 먼저 묻는다');
+    assert.match(html, />계속 쓸래요</);
+    assert.match(html, /data-action="issuekey"[^>]*data-value="duet"[^>]*>[\s\S]*?연결 키 바꾸기</);
     await f.click('flow-key', { role: 'pickle' });
-    assert.match(f.html(), /data-panel="flow-key-pickle" open>[\s\S]*?조회 키 발급/);
+    assert.match(f.html(), /data-panel="flow-key-pickle" open>[\s\S]*?새 키 만들기/);
     // 이음에 없는 키(1.33.0까지 바뀐 키의 기록이 없던 때의 것)로 부르는 앱도 같은 자리에서 알린다.
     const g = await room({ devices: [], extra: { rest: [row('pickle', { stale: [{ kind: 'rest', retired_at: clock - 7200, retired_by: 'lost', seen: clock - 90 }] }), row('dots', {})] } });
     assert.match(band(g.html()), /data-issue="pickle:key"[\s\S]*?맞지 않는 조회 키로 계속 들어오는 곳이 있음[\s\S]*?이음에 없는 키 · 최근 시도[\s\S]*?새 키를 만들어/);
     assert.match(band(g.html()), fix('pickle', 'rest-issue'));
     // 이미 잘 쓰는 앱 키가 있으면 새로 만드는 창을 바로 열지 않는다. 만들면 쓰던 앱이 끊긴다.
-    const two = await room({ devices: [], extra: { rest: [row('pickle', { app: { issued_at: clock - 86400, revision: 'r', last_poll: clock - 60 }, stale: [{ kind: 'rest', retired_at: clock - 7200, retired_by: 'lost', seen: clock - 90 }] }), row('dots', {})] } });
-    assert.match(band(two.html()), fix('pickle', 'flow-key'));
-    assert.doesNotMatch(band(two.html()), fix('pickle', 'rest-issue'));
+    const two = await room({ devices: [], extra: { rest: [row('pickle', { app: { issued_at: clock - 86400, revision: 'r', last_poll: clock - 120 }, stale: [{ kind: 'rest', retired_at: clock - 7200, retired_by: 'lost', seen: clock - 90 }] }), row('dots', {})] } });
+    assert.match(band(two.html()), /class="primary"[^>]*data-do="stop"[^>]*>이제 안 써요</, '잘 되는 앱을 끊는 단추를 앞에 두지 않는다');
     assert.match(band(two.html()), /지금 키로 잘 들어오는 앱이 있습니다[\s\S]*?새로 만들면 그 앱도 끊깁니다/);
     // 시험만 해 본 키는 ‘잘 들어오는 앱’이 아니다. 예) 피클이 새 키로 시험만 하고 5분 예약에는 옛 키가 남음
     const app = async (extra) => band((await room({ devices: [], extra: { rest: [row('pickle', { app: { issued_at: clock - 10 * 86400, expires_at: clock + 50 * 86400, revision: 'r', last_poll: null, last_test: null, ...extra },

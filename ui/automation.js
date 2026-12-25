@@ -46,7 +46,7 @@ const automationCenter = (() => {
   const healthLabels = {
     disabled: '점검 끔',
     waiting: '점검 대기',
-    late: '통합 조회 지연',
+    late: '확인이 늦었습니다',
     unmarked: '예약 표시 없음',
     partial: '일부만 조회',
     missing: '조회 기록 없음',
@@ -190,6 +190,7 @@ const automationCenter = (() => {
     pairMcp = false;
     pairPick = new Set();
     autorun = devices = deviceAsk = null;
+    fixes.clear();
     devicesMissed = false;
     clearRestKey();
     clearTimeout(timerId);
@@ -250,13 +251,15 @@ const automationCenter = (() => {
       'ac-metric' + (warn ? ' ac-warn' : ''),
     );
   function deliveryNote(code) {
-    const help = {http_400:'루틴 일시정지와 요청 형식 확인',http_401:'토큰이 거절됨. 세부 설정에서 새 토큰을 넣으세요',
-      http_403:'Claude 계정·조직의 API 호출 권한 확인',http_404:'루틴을 찾지 못함. 세부 설정에서 호출 주소를 다시 넣으세요',
-      http_429:'호출 한도 도달 · 재시도 시각 대기',timeout:'응답 지연 · 중복 호출 전 앱 기록 확인',
-      network:'네트워크 응답 없음',invalid_response:'응답 형식 확인 필요',failed:'이전 실패 · 원인 기록 없음',
+    const help = {http_400:'루틴 일시정지와 요청 형식 확인',http_401:'‘Claude 열쇠 넣기’를 누르세요',
+      http_403:'Claude 계정·조직의 API 호출 권한 확인',http_404:'루틴을 찾지 못함. ‘Claude 열쇠 넣기’에서 주소도 다시 넣으세요',
+      http_429:'호출 한도 도달 · 재시도 시각 대기',timeout:'Claude가 답하지 않았습니다',
+      network:'Claude에 닿지 못했습니다',invalid_response:'Claude의 답을 알아보지 못했습니다',failed:'이전 실패 · 원인 기록 없음',
       sending:'호출 결과 대기'};
     return (String(code).startsWith('http_') && !['http_401', 'http_404'].includes(code) ? 'HTTP ' + code.slice(5) + ' · ' : '') + (help[code] || '앱 실행 기록 확인');
   }
+  // 듀엣을 부르는 열쇠가 거절됐나(ui/autonomy.js의 Claude 열쇠 넣기로 푼다)
+  const duetRefused = () => !!snapshot?.preferred?.duet?.connected && /^http_40[134]$/.test(snapshot.preferred.duet.last_outcome || '');
   function preferredStatus(role) {
     const rest = restRow(role);
     // 닷츠 ChatGPT 예약은 키 없이 이음 앱 연결 도구(scheduled=true)로 조회한다. 그 기록이 키 조회보다 새로우면 그것을 본다.
@@ -290,8 +293,11 @@ const automationCenter = (() => {
         return {label:'호출 후 통합 조회 확인',tone:'ac-good',note:'HTTP 200 · 같은 요청 조회 '+stamp(d.last_matched_check)};
       if (d.last_outcome === 'http_200_unverified')
         return {label:'HTTP 200 · 실행 확인 필요',note:'앱 실행 기록을 확인하세요. 자동 재호출은 하지 않습니다.'};
+      if (duetRefused())
+        return {label:'Claude가 듀엣 열쇠를 거절함', tone:'ac-bad', note:deliveryNote(d.last_outcome), act:'method',
+          hint:'‘Claude 열쇠 넣기’를 누르고 칸 하나만 채우면 밀린 일로 다시 부릅니다.'};
       if (d.last_outcome && d.last_outcome !== 'accepted')
-        return {label:'트리거 연결 · 접수 확인 필요', tone:'ac-bad', note:deliveryNote(d.last_outcome)};
+        return {label:'듀엣을 부르지 못했습니다', tone:'ac-bad', note:deliveryNote(d.last_outcome)};
       return { label: '바로 부르기 연결됨', tone: 'ac-good',
         note: d.last_attempt ? '최근 호출 시도 ' + stamp(d.last_attempt) : '첫 요청 대기' };
     }
@@ -638,6 +644,9 @@ const automationCenter = (() => {
   }
   const codeField = () => `<div class="ac-line ops-pair"><label>확인 코드 <input id="ac-pair-code" data-ac="paircode" inputmode="text" autocomplete="off" maxlength="9" placeholder="ABCD-2345" value="${h(pairCode)}"></label>
             ${command('확인', 'pair-peek', 'check', 'light')}</div>`;
+  // 아직 쓸 수 있는 연결 요청. 15분이 지났으면 다음 목록을 받기 전이라도 없는 것으로 본다
+  const pairNow = (k) => { const p = state?.agents?.find((a) => a.role === k)?.pair; return p && !(p.until <= flowNow()) ? p : null; };
+  const resting = () => typeof ownerAway === 'function' && ownerAway();
   const easy = typeof connectEasy !== 'function' || typeof GUIDE === 'undefined' || !GUIDE.easy ? null : connectEasy({
     command_: command, facts: (k) => flowFacts(k, true), now: () => flowNow(), ready: () => !!snapshot, checked, failed: checkFailed, off: (k) => (state?.role_off || []).includes(k),
     onPc: (k) => connectorActive(k), resting: (k) => pcRole(k)?.state === 'rest', roomPaused: () => roomPaused(), pcHost: (k) => pcRole(k)?.d.host || '컴퓨터',
@@ -655,14 +664,103 @@ const automationCenter = (() => {
     notWindows: () => typeof navigator !== 'undefined' && !!navigator.userAgent && !/Windows/.test(navigator.userAgent),
     onPhone: () => onPhone(),
     pair: () => pairPeek, dropPair: () => { pairPeek = null; pairCode = ''; }, approveBox: easyApprove, codeField,
-    pairBox: (k) => pairBox(k, state?.agents?.find((a) => a.role === k)?.pair),
-    alerts: () => autorun?.roles?.dots?.events || null,
+    pairBox: (k, say) => pairBox(k, pairNow(k), say), pairAt: (k) => pairNow(k),
+    // 앱이 맡은 일을 쉬는 중인가. 새 키로 들어와도 업무는 받지 않는다
+    appRests: (k) => roomPaused() || (state?.role_off || []).includes(k) || (!!chosen(k) && chosen(k) !== 'app'),
+    // 비서가 번호를 띄우고 승인을 기다리는 중인가
+    asking: (k) => pairWaiting(pairNow(k)),
+    // 오래 만지지 않아 저절로 읽기를 쉬는 중인가
+    asleep: resting,
+    // 휴대폰으로 처음 열 때의 로그인 안내(ui/app.js phoneLogin). 패스키 협업실만 QR 옆에서 휴대폰을 등록한다
+    passkey: () => !personalSite && !accessLogin,
+    phoneNote: () => phoneLogin('') + (personalSite || accessLogin ? ' 로그인한 뒤 QR을 한 번 더 찍으세요.' : ''),
+    // 새 키를 보여 주는 창이 아직 열려 있는가. 복사했는지는 닫은 뒤에 말한다
+    keyOpen: () => keyStep && modal.open,
+    withSubject: (k) => withSubject(k), withObject: (k) => withObject(k), withTopic: (k) => withTopic(k), clock: (t) => time(t).slice(-5), day: (t) => time(t),
+    alerts: () => autorun?.roles?.dots?.events || null, duetRefused: () => cadence('duet').via === 'routine' && duetRefused(), waking: () => !!snapshot?.preferred?.duet?.connected, wokeBefore: () => duetBefore(),
+    // 이 비서를 이음 서버에 맡길 수 있는가. 아직 모르면 null
+    server: (k) => (lane(k) ? { ok: lane(k).server.ok, on: lane(k).server.ok && chosen(k) === 'server', last: k === 'dots' ? snapshot?.dots_cloud : null } : null),
+    pcSteps: (k) => pcSteps({ k }),
   });
+  // 할 일 카드를 화면 맨 위로. 사람이 다른 칸에 적고 있거나 비서의 자세한 설정을 펼쳐 두었으면 그대로 둔다
+  function toTop() {
+    if (!expanded.size && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) $('#ops-easy')?.scrollIntoView?.({ block: 'start' });
+  }
+  // 이어 하는 주소: 비서 · 길(app·pc·새 키·부르기) · 시작한 시각(36진수). ui/app.js의 operationHash와 같은 주소를 받는다
+  const connectHash = /^#connect-(?:(pickle|duet|muse|dots|gemini|grok)(?:-(app|pc|key|wake|fix))?|(all)(?:-(pc))?)(?:-t([0-9a-z]{6,7}))?$/;
+  // 방금 다시 읽은 서버 시각. 읽지 못했으면 0
+  async function readNow() {
+    const before = snapshot;
+    await refresh();
+    return snapshot !== before && !failures ? snapshot.now : 0;
+  }
+  // 연결 화면을 연다. 새 키·부르기는 먼저 다시 읽은 서버 시각부터 세고, 읽지 못하면 시작하지 않는다.
+  // 예) 08:00에 다녀간 피클을 08:02에 부르면 08:02 뒤에 온 것만 ‘왔습니다’로 센다
+  async function openEasy(k, way, at = 0, sure = false) {
+    let from = at;
+    if (easy.fixing(way) && (!at || !snapshot || failures)) {
+      const now = await readNow();
+      if (!live()) return;
+      if (!now) from = null;
+      else from = at || now;
+    }
+    // 끊긴 비서는 불러도 이음에 들어오지 못한다. 새로 연결하는 화면을 연다
+    if (way === 'wake' && flowFacts(k).access.bad) { way = undefined; from = flowNow(); }
+    if (from !== null && easy.wayFor(k, way, sure) === '') {
+      easy.unstop();
+      return click({ dataset: { value: 'flow-key', role: k } });
+    }
+    expanded.clear();
+    if (from === null) easy.stop(k, way, at);
+    else easy.open(k, way, from, sure);
+    draw();
+    $('#ops-easy')?.scrollIntoView?.({ block: 'start' });
+    $('#easy-step')?.focus?.({ preventScroll: true });
+    poll(); // 이제 도착을 기다린다. 앞에 잡아 둔 1분 뒤를 기다리지 않고 8초 뒤에 읽는다
+  }
+  // 새 키를 만들겠다고 온 곳: 401 안내의 주소와 1.34.2의 휴대폰 QR(#operations-pickle-key).
+  // 일부러 끊은 키면 새로 만들지 먼저 정해야 하므로 키 칸만 연다. 듀엣·제미나이는 키 칸과 만들기 창으로 간다
+  async function newKey(k) {
+    const last = (keyRow(k)?.stale || []).filter((s) => s.kind === 'rest').sort((a, b) => b.retired_at - a.retired_at)[0];
+    const cell = !!last && !staleSwap.includes(last.retired_by);
+    if (easy && !cell && easy.wayFor(k, 'key', true)) return openEasy(k, 'key', 0, true);
+    await click({ dataset: { value: 'flow-key', role: k } });
+    if (!cell) await click({ dataset: { value: 'rest-issue', role: k } });
+  }
+  // 휴대폰에서 QR 주소로 처음 열었거나 ‘연결하기’를 눌렀을 때만 피클에게 보낼 글을 한 번 미리 만든다. 방금 받은 연결 목록에도 요청이 없어야 한다.
+  // 취소하거나 15분이 지났거나 새로 고친 뒤에는 사람이 ‘다시 보내기’를 누른다. 저절로 또 만들면 방금 보낸 글이 못 쓰게 된다
+  let writingFirst = false; // 두 번 눌러도 글은 하나. 둘째 글이 첫째 글을 못 쓰게 한다
+  async function writeFirst(k) {
+    if (failures || writingFirst || !easy.mayWrite(k)) return;
+    let made = null;
+    writingFirst = true;
+    easy.writing(true);
+    try {
+      const list = await api('connections', {});
+      if (!live() || !Array.isArray(list?.agents)) return;
+      state.agents = list.agents;
+      if (easy.mayWrite(k)) made = await api('start', { role: k });
+      if (made && live()) state.agents = state.agents.map((a) => (a.role === k ? { ...a, pair: { ticket: made.ticket, until: made.until, waiting: false } } : a));
+    } catch (e) {
+      toast(whyNot(e));
+    } finally {
+      writingFirst = false;
+      easy.writing(false, made);
+    }
+    if (made) toTop(); // 글이 생겨 카드가 길어졌다. ‘피클에게 보내기’가 첫 화면에 보이게 한다
+  }
   // PC 창이 연 주소(#operations-pc-ABCD2345)에서 코드를 받아 승인 화면을 띄운다. 승인은 소유자가 직접 누른다.
   async function fromPc() {
     // 휴대폰·다른 기기에서 이어 온 주소. 예) #connect-dots, #connect-dots-pc, #connect-all
-    const [, role, way] = (easy && /^#connect-(pickle|duet|muse|dots|gemini|grok|all)(?:-(app|pc))?$/.exec(location.hash)) || [];
-    if (role && isOwner()) { globalThis.history?.replaceState(null, '', location.pathname + location.search + '#operations'); expanded.clear(); easy.open(role, way); draw(); $('#ops-easy')?.scrollIntoView?.({ block: 'start' }); return; }
+    const [, one, oneWay, all, allWay, t] = (easy && connectHash.exec(location.hash)) || [], role = one || all;
+    if (role && isOwner()) {
+      globalThis.history?.replaceState(null, '', location.pathname + location.search + '#operations');
+      // 하루보다 오래됐거나 5분 넘게 앞선 시각은 없던 것으로 본다. 만들어 둔 새 키를 이어서 넣는 주소는 그 키를 만든 때 그대로 받는다
+      const at = t ? parseInt(t, 36) : 0;
+      const fits = (at >= flowNow() - 86400 && at <= flowNow() + 300) || (oneWay === 'key' && at === appKey(one)?.issued_at);
+      await openEasy(role, oneWay || allWay, fits ? at : 0);
+      return writeFirst(role);
+    }
     const plain = easy && /^#operations-pc-([A-Z0-9]{8})$/.exec(location.hash)?.[1];
     if (!plain || !isOwner()) return;
     globalThis.history?.replaceState(null, '', location.pathname + location.search + '#operations');
@@ -672,6 +770,7 @@ const automationCenter = (() => {
     if (pairPeek) easy.fromPc(pairPeek.roles, plain, pairPeek.from.at);
     draw();
     $('#ops-easy')?.scrollIntoView?.({ block: 'start' });
+    poll();
   }
   // ③ PC 연결 도구 (선택 · PC 필요): 설치 → 코드 입력 → 역할 상태·직접 설정 → 연결된 PC 원격 관리.
   function pcPanel() {
@@ -911,7 +1010,7 @@ const automationCenter = (() => {
       <summary>대체 수단 · 전용 조회 키</summary>
       <p>${k === 'dots' ? '헤더를 붙일 수 있는 앱에서만 사용하세요. ChatGPT 예약은 키 없이 앱 연결로 조회합니다.' : '기존 인증으로 조회할 수 없고 앱이 보안 헤더를 지원할 때만 사용하세요.'} 키는 보안 설정에만 저장하세요.</p>
       <div class="ac-line">
-        ${command(row.app ? '조회 키 교체' : '조회 키 발급', 'rest-issue', 'lock', row.app ? 'light' : 'primary', attrs)}
+        ${command(row.app ? '새 키로 바꾸기' : '새 키 만들기', 'rest-issue', 'lock', row.app ? 'light' : 'primary', attrs)}
         ${copy('설정 문구 복사', 'prompt', row.app ? 'primary' : 'light')}
         ${row.app ? command('키 해제', 'rest-revoke', '', 'flat', attrs) : ''}
       </div>
@@ -973,7 +1072,7 @@ const automationCenter = (() => {
       ? appChecks('dots', true).length >= 2 || !!key.previous_poll || key.polls >= 2
       // 제미나이·그록은 예약 없이 직접 요청해도 된다 → 10분 넘게 떨어진 조회 두 번. 설정 대화에서 연달아 부른 것은 한 번으로 본다.
       : (askable(k) && Math.max(0, ...app) - Math.min(...app) >= 600) || !!native.previous_poll || native.polls >= 2 || !!key.previous_poll || key.polls >= 2;
-    return { conn, row, poll, test, app: latest(...app), repeated, access: { label, at, ok: tone === 'ac-good', bad: tone === 'ac-bad' } };
+    return { conn, row, poll, test, app: latest(...app), asked: latest(native.last_test, native.last_poll), repeated, access: { label, at, ok: tone === 'ac-good', bad: tone === 'ac-bad' } };
   }
   function flowModel(k) {
     const spec = flowSpec(k);
@@ -1027,11 +1126,7 @@ const automationCenter = (() => {
     return value ? `${action(caption, 'clip', 'copy', style, `aria-label="${name(k)} ${caption}" data-target="${id}"`)}<span class="ac-command" id="${id}" hidden>${h(value)}</span>` : '';
   }
   // 키를 넣을 곳. 예: 피클 → 피클 앱 ‘비밀 정보’
-  const keyWhere = { pickle: '피클 앱 ‘비밀 정보’나 피클이 띄운 보안 입력 카드(이음 주소로만 사용 제한)', duet: 'PC 연결 도구(코드 연결 시 자동)', muse: '뮤즈 커넥터의 보안 입력란', dots: '헤더를 지원하는 앱의 보안 설정', gemini: '헤더를 지원하는 앱의 보안 설정', grok: '헤더를 지원하는 앱의 보안 설정' };
-  // 키 창의 다음 단계: 역할마다 실제로 이어지는 버튼. 예: 피클 → 키 경로 메시지 복사
-  const pcNext = 'PC 연결 도구 설정';
-  const keyNext = { pickle: '설정 순서 3단계 ‘전용 조회 키’ 안의 ‘키 경로 메시지 복사’', dots: '설정 순서 3단계 ‘전용 조회 키’ 안의 ‘키 경로 메시지 복사’',
-    muse: '설정 순서의 ‘메시지 복사’(키 경로 포함)', duet: pcNext, gemini: pcNext, grok: '세부 설정의 ‘설정 순서’' };
+  const keyPlace = (k) => { const at = typeof GUIDE === 'undefined' ? null : GUIDE.easy?.fix?.key?.place; return at?.[k] || at?.other || '앱의 보안 설정'; };
   function flowKey(k) {
     const row = keyRow(k), held = appKey(k);
     if (!row) return '';
@@ -1040,11 +1135,11 @@ const automationCenter = (() => {
     const keyMsg = typeof PROMPTS === 'undefined' ? '' : PROMPTS[k]?.recommendedKey || '';
     return `<div class="ops-flow-key">
       <p>${held ? '키 발급 ' + stamp(held.issued_at) + (held.expires_at ? ' · 쓰지 않으면 ' + stamp(held.expires_at) + ' 만료' : '') : '발급 전 · 키는 발급 직후 한 번만 보여 줍니다(지문/PIN 본인 확인).'}${pcKey(k) ? '<br>PC 연결 도구는 따로 받은 키를 씁니다. 여기서 만들거나 바꿔도 PC 연결은 그대로입니다.' : ''}</p>
-      <div class="ac-line">${command(held ? '조회 키 교체' : '조회 키 발급', 'rest-issue', 'lock', held ? 'light' : 'primary', attrs)}${held ? command('키 해제', 'rest-revoke', '', 'flat', attrs) : ''}</div>
+      <div class="ac-line">${command(held ? '새 키로 바꾸기' : '새 키 만들기', 'rest-issue', 'lock', held ? 'light' : 'primary', attrs)}${held ? command('키 해제', 'rest-revoke', '', 'flat', attrs) : ''}</div>
       <small>헤더 한 곳에만 · Authorization: Bearer [보안 설정에 저장한 키] 또는 X-Ieum-Key: [보안 설정에 저장한 키] · 주소에 키를 붙이면 거부(400)</small>
       <p class="ops-flow-addr"><span>키용 시험 GET <code>${h(base + '/check')}</code></span><span>키용 예약 GET <code>${h(row.url)}</code></span></p>
       <div class="ac-line">${flowCopy(k, '키용 시험 주소 복사', 'ops-flow-' + k + '-keytest', base + '/check')}${flowCopy(k, '키용 예약 주소 복사', 'ops-flow-' + k + '-keypoll', row.url)}</div>
-      ${keyMsg ? `<p class="ops-flow-keynext"><b>키 경로 순서</b> ① 조회 키 발급 → ② 키 복사 → ${keyWhere[k]}에 붙여넣기 → ③ ‘키 경로 메시지 복사’ → ${name(k)} 대화에 붙여넣기 → ④ 연결 확인 도착</p>
+      ${keyMsg ? `<p class="ops-flow-keynext"><b>키 경로 순서</b> ① 새 키 만들기 → ② 키 복사 → ${keyPlace(k)}에 붙여넣기 → ③ ‘키 경로 메시지 복사’ → ${name(k)} 대화에 붙여넣기 → ④ 연결 확인 도착</p>
       <div class="ac-line">${flowCopy(k, '키 경로 메시지 복사', 'ops-flow-' + k + '-keymsg', keyMsg, held ? 'primary' : 'light')}</div>
       <small>메시지에는 키 자리 ‘[보안 설정에 저장한 키]’만 있습니다. 실제 키는 채팅에 붙이지 마세요.</small>` : ''}
     </div>`;
@@ -1066,7 +1161,7 @@ const automationCenter = (() => {
           return `<div class="ac-line">${flowCopy(k, '연결 부탁 문구 복사', 'ops-flow-dots-link', GUIDE.chatgptSite.plugin.ask, lead ? 'primary' : 'light')}${flowCopy(k, '확인 문구 복사', 'ops-flow-dots-say', GUIDE.chatgptSite.plugin.say)}${refresh}</div>`;
         return `<div class="ac-line">${command('① 연결 화면 열기', 'access', 'link', lead ? 'primary' : 'flat', role)}${k === 'duet' ? flowCopy(k, '연결 확인 문구 복사', 'ops-flow-duet-check', p.checkMcp) : ''}</div>`;
       case 'key':
-        return m.museOAuth ? '<p class="ops-flow-ok">‘이음 뮤즈 업무’ OAuth 연결됨 → 키 없이 진행하세요.</p>'
+        return m.museOAuth ? '<p class="ops-flow-ok">‘이음 뮤즈 업무’ 승인이 있습니다 → 키 없이 진행하세요.</p>'
           : flowKey(k) + `<small>${h(GUIDE.setupFlow.secret)}</small>`;
       case 'message':
         return `<div class="ac-line">${flowCopy(k, '메시지 복사', 'ops-flow-' + k + '-msg', p.recommended, lead ? 'primary' : 'light')}</div>
@@ -1209,9 +1304,9 @@ const automationCenter = (() => {
   function wayStatus(k, way) {
     if (way === 'pc') return pcStatus(k);
     if (way === 'server') {
-      const r = autorun?.roles?.[k], last = r?.log?.[0];
+      const r = autorun?.roles?.[k], last = failedRun(k);
       if (!lane(k)?.server.ok) return { label: '서버 설정 필요', tone: 'ac-bad', note: lane(k)?.server.why || '', act: 'tracking' };
-      if (last && ['error', 'timeout'].includes(last.outcome)) return { label: '최근 실행 ' + autorunOutcome[last.outcome], tone: 'ac-bad', note: last.detail };
+      if (last) return { label: '최근 실행 ' + autorunOutcome[last.outcome], tone: 'ac-bad', note: last.detail };
       return { label: '서버가 확인 중', tone: 'ac-good',
         note: [r?.last_run ? '최근 ' + stamp(r.last_run) : '실행 기록 없음', r?.next_run ? '다음 ' + stamp(r.next_run) : ''].filter(Boolean).join(' · ') };
     }
@@ -1327,8 +1422,9 @@ const automationCenter = (() => {
   }
   async function runAutorun(k) {
     try {
-      await api('autorunnow', { role: k });
-      toast(name(k) + (k === 'dots' ? ' 클라우드 실행(Workers AI)을' : ' 실행을') + ' 요청했습니다. 결과는 최근 기록에 남습니다.');
+      const run = (await api('autorunnow', { role: k }))?.run;
+      // 서버가 부르지 않았거나 실패했으면 그 까닭을 그대로
+      toast(run?.detail && run.outcome !== 'ok' ? run.detail : name(k) + (k === 'dots' ? ' 클라우드 실행(Workers AI)을' : ' 실행을') + ' 요청했습니다. 결과는 최근 기록에 남습니다.');
     } catch (e) {
       toast(e?.message || '지금 실행할 수 없습니다.');
     }
@@ -1345,17 +1441,17 @@ const automationCenter = (() => {
     }
     await refresh();
   }
-  function askDevice(device, type) {
+  function askDevice(device, type, row = '') {
     const d = Array.isArray(devices) && devices.find((x) => x.device === device);
     if (!d || modal.open) return;
-    deviceAsk = { device, type };
+    deviceAsk = { device, type, row };
     const label = (d.host ? h(d.host) : '이름 없는 PC') + ' <small>(PC가 밝힌 이름 · 확인 안 됨)</small>';
     const roles = h(d.roles.map(name).join('·') || '모든 역할');
     dialog(type === 'disconnect' ? 'PC 연결 해제' : '목록에서 삭제', type === 'disconnect'
       ? `<p><b>${label}</b> · ${roles}</p><ul><li>PC가 다음 확인 때(1~5분) 이 비서들의 일을 멈춥니다.</li>
         <li>이 PC가 받은 키가 모두 멈춥니다. 앱에 넣은 키와 다른 PC의 키는 그대로입니다.</li>
-        <li>PC가 꺼져 있어도 10분 뒤에는 이음이 끊습니다.</li>
-        <li>본인 확인(지문/PIN)이 필요합니다.</li><li>다시 쓰려면 비서 연결에서 그 비서의 ‘연결하기’를 누르세요.</li></ul>
+        <li>${typeof personalSite !== 'undefined' && personalSite ? 'PC가 꺼져 있으면 다시 켜져 이음에 들어올 때 끊습니다.' : 'PC가 꺼져 있어도 10분 뒤에는 이음이 끊습니다.'}</li>
+        ${row ? '<li>목록에서도 지웁니다. 남은 키가 있으면 그 PC가 켜질 때 다시 나타납니다.</li>' : ''}<li>본인 확인(지문/PIN)이 필요합니다.</li><li>다시 쓰려면 비서 연결에서 그 비서의 ‘연결하기’를 누르세요.</li></ul>
         <div class="actions">${action('취소', 'close', '', 'light')}${command('연결 해제', 'device-confirm', 'lock', 'sec-danger', 'id="ac-device-confirm"')}</div>`
       : `<p><b>${label}</b></p><ul><li>목록에서만 지웁니다. PC의 키는 그대로입니다.</li>
         <li>PC가 계속 보고하면 다시 나타납니다. 키까지 끊으려면 ‘연결 해제’를 쓰세요.</li></ul>
@@ -1371,13 +1467,24 @@ const automationCenter = (() => {
         await api('devicedelete', { device: ask.device });
         toast('목록에서 삭제했습니다.');
       } else {
-        await api('devicecommand', { device: ask.device, type: 'disconnect' });
-        toast('연결 해제를 요청했습니다. 다음 확인 때 적용됩니다(1~5분).');
+        const asked = await api('devicecommand', { device: ask.device, type: 'disconnect' });
+        if (!ask.row) toast('연결 해제를 요청했습니다. 다음 확인 때 적용됩니다(1~5분).'); // 띠에서 온 꺼진 PC는 그 줄에 결과를 적는다
+        if (ask.row && asked) await forgetDevice(ask);
       }
     } catch (e) {
       toast(e?.message || '요청을 처리하지 못했습니다.');
+      if (ask.row) noteIssue(ask.row, { state: 'bad', text: e?.message || '요청을 처리하지 못했습니다.' });
     }
     await refresh();
+  }
+  // 띠의 ‘이 PC는 안 써요’: 꺼진 PC는 끊어도 목록에 남아 같은 줄이 되돌아오므로 이어서 목록에서도 지운다. 끊기 명령은 서버에 남지만, 누구의 것인지 모르는 키는 멈추지 않으므로 다 멈췄다고 하지 않는다
+  async function forgetDevice({ row, device }) {
+    try {
+      await api('devicedelete', { device });
+    } catch {
+      return noteIssue(row, { state: 'bad', text: '끊기는 청했지만 목록에서 지우지 못했습니다. 다시 누르세요.' });
+    }
+    noteIssue(row, { text: '목록에서 지웠습니다 · 남은 키는 보안 화면에서 확인하세요', sure: () => Array.isArray(devices) && !devices.some((d) => d.device === device) });
   }
   // Load /api/autorun and /api/devices on every 협업 운영 tab: the '조치 필요' 띠와 활동 기록의 서버 실행 기록이 함께 쓴다.
   // A missing route leaves the old view.
@@ -1641,8 +1748,14 @@ const automationCenter = (() => {
     gemini: ['앱 연결(/mcp)', '웹 Gemini 설정 → 커넥터 → + 맞춤에 이음 주소(/mcp)를 넣고 OAuth로 승인한 뒤 역할로 제미나이를 고르세요. 클라이언트 ID는 비워 둡니다(자동 등록). 메뉴가 없으면 계정·지역 제한일 수 있으니 PC 연결 도구와 Antigravity CLI(agy)를 쓰세요.', 'Gemini 앱 연결 · 직접 요청', '세부 설정의 ‘설정 순서’대로 메시지를 보내세요. 키는 필요 없습니다. 예약 작업은 지원하는 요금제에서만 선택으로 씁니다.'],
     grok: ['앱 연결(/mcp)', 'Grok 커넥터(맞춤)에서 이음 앱 연결(/mcp)을 승인하고 역할로 그록을 고르세요.', 'Grok 앱 연결 · 직접 요청', '세부 설정의 ‘설정 순서’대로 메시지를 보내세요. 키는 필요 없습니다. 맞춤 커넥터는 유료 요금제에서만 추가할 수 있습니다.'],
   };
+  // 뮤즈가 업무 승인(OAuth)으로 할 일이 있는지 물은 때. 도구를 부른 것이 아니어서 연결 목록(last_tool_call)에는 없고 조회 기록에만 남는다
+  // 예) 13:00 승인 → 13:05 조회만 → 13:05에 들어온 것
+  function workAsked(a) {
+    const n = keyRow('muse')?.native || {}, at = latest(n.last_test, n.last_poll), from = a?.muse_oauth_work?.authorized_at;
+    return from && at >= from ? at : 0;
+  }
   function accessPath(k,a) {
-    const oauth = k === 'muse' ? a.muse_oauth_work : a.oauth;
+    const oauth = k === 'muse' ? a.muse_oauth_work : a.oauth, asked = k === 'muse' && !oauth?.last_tool_call ? workAsked(a) : 0;
     if (k === 'dots' && (a.account_setup || a.account?.last_read || a.account?.last_submit))
       return ['계정 호출 확인', Math.max(a.account_setup || 0,a.account?.last_read || 0,a.account?.last_submit || 0), 'ac-good'];
     if (k === 'pickle' && a.connected) return ['브라우저 승인됨',a.last_seen,'ac-good'];
@@ -1650,12 +1763,12 @@ const automationCenter = (() => {
     const ended = (o) => !!o?.access_expired && !o.refresh_available;
     const signed = !!oauth?.authorized_at;
     if (signed && !ended(oauth))
-      return [oauth.access_expired ? '연결 유지 · 자동 갱신' : oauth.last_tool_call ? '도구 호출 확인' : '승인됨 · 호출 대기',oauth.last_tool_call,'ac-good'];
+      return [oauth.access_expired ? '연결 유지 · 자동 갱신' : oauth.last_tool_call ? '도구 호출 확인' : asked ? '할 일 조회 확인' : '승인됨 · 호출 대기',oauth.last_tool_call || asked,'ac-good'];
     if (a.app && !ended(a.app))
       return [a.app.last_tool_call ? '앱 연결 호출 확인' : (a.app.app || '앱') + ' 승인됨 · 호출 대기',a.app.last_tool_call,'ac-good'];
     const rested = a.mcp_expires <= flowNow();
     if ((signed || a.app) && !(a.mcp_issued && !rested && (a.mcp_seen || connectorActive(k))))
-      return ['재승인 필요',(signed ? oauth : a.app).last_tool_call,'ac-bad'];
+      return ['끊겼습니다',(signed ? oauth : a.app).last_tool_call,'ac-bad'];
     // 연결 키: PC 연결 도구가 쓰거나(조회 중) 실제로 호출됐으면 ① 접속 완료로 본다. 예) 'PC 연결 도구 · 연결 키 사용'
     if (a.mcp_issued && rested) return ['연결 키 쉼 · 다시 연결',a.mcp_seen,''];
     if (a.mcp_issued) {
@@ -1664,6 +1777,8 @@ const automationCenter = (() => {
       return pc ? [pc + '연결 키 보관 · 첫 확인 대기',null,'ac-good'] : ['연결 키만 발급',null,''];
     }
     if (a.connected) return ['브라우저만 승인',a.last_seen,''];
+    // 스스로 끊은 것이 아니라 60일 동안 쓰지 않아 저절로 끊긴 피클(worker/rest-poll.js pickleIdle)
+    if (a.idle_at) return ['60일 쉬어 끊겼습니다',a.idle_at,'ac-bad'];
     return [k === 'dots' ? '앱 연결 전' : '승인 대기',null,''];
   }
   // ---- 비서별 필요한 연결 ----
@@ -1694,17 +1809,19 @@ const automationCenter = (() => {
     return Object.keys(connectUses[k]).find((row) => ['need', 'alt'].includes(connectUses[k][row]) && linkedWay(k, row, a)) || '';
   }
   const wayOf = (k) => accessWay(k, state?.agents?.find((a) => a.role === k));
-  // used 연결됨 · need 필요 · best 추천(다른 방식으로 이미 연결) · alt 대신 가능 · aid 보조 · none 필요 없음
+  // used 연결됨 · took 승인만 끝남 · need 필요 · best 추천(다른 방식으로 이미 연결) · alt 대신 가능 · aid 보조 · none 필요 없음
+  // 앱이 승인만 받아 가고 한 번도 부르지 않은 길. 연결됐다고 하지 않는다
+  const onlyTook = (row, a) => { const g = { oauth: a?.oauth, work: a?.muse_oauth_work, app: a?.app }[row]; return !!g?.authorized_at && !g.last_tool_call && !(row === 'work' && workAsked(a)); };
   function connectUse(k, row, a) {
     const base = connectUses[k]?.[row] || 'none';
-    if (linkedWay(k, row, a)) return 'used';
+    if (linkedWay(k, row, a)) return onlyTook(row, a) ? 'took' : 'used';
     return base === 'need' && accessWay(k, a) ? 'best' : base;
   }
   function needsOf(k, a, steps) {
     const way = accessWay(k, a), main = Object.keys(connectUses[k])[0], c = cadence(k);
     const label = { done: '연결됨', bad: '조치 필요', todo: '연결 필요' };
     const pc = c.via === 'pc', server = c.via === 'cloud', self = c.via === 'self';
-    const access = { type: 'access', title: '이음 연결', what: '업무·토론을 읽고 결과를 올립니다', way: connectNames[way || main], state: steps[0].state, label: label[steps[0].state] };
+    const access = { type: 'access', title: '이음 연결', what: '업무·토론을 읽고 결과를 올립니다', way: connectNames[way || main], state: steps[0].state, label: way && steps[0].state === 'done' && onlyTook(way, a) ? '승인만 끝남' : label[steps[0].state] };
     const optional = self || ['gemini', 'grok'].includes(k) && steps[1].state === 'todo';
     const start = { type: 'start', title: '자동 실행', what: '시키지 않아도 제때 일을 시작합니다', way: pc ? 'PC 연결 도구' : server ? '클라우드 실행' : self ? 'Claude 앱에서 직접 요청' : startNames[k],
       state: optional ? 'option' : steps[1].state, label: self ? '자동 실행 안 함' : optional ? '선택 · 직접 요청만 하면 생략' : steps[1].state === 'todo' ? '설정 필요' : label[steps[1].state] };
@@ -1817,7 +1934,7 @@ const automationCenter = (() => {
     </section>`;
   }
   // ---- '조치 필요' 판정 하나로 카드 배지·카드 상태줄·띠·건수를 함께 만든다 ----
-  // 예: 카드 ① '재승인 필요'(빨간 배지) → 띠에도 '듀엣 · 재승인 필요' 한 줄, 건수 1
+  // 예: 카드 ① '끊겼습니다'(빨간 배지) → 띠에도 '듀엣 · 끊겼습니다' 한 줄, 건수 1
   const issueRank = { approval: 1, access: 2, token: 2, relink: 2, computer: 2, key: 3, renew: 3, reach: 3, tracking: 4, policy: 5, autorun: 6, cycle: 6, overlap: 7, pc: 8, recovery: 9, delay: 10, secondary: 11, idle: 12 };
   function secondaryIssue(a) {
     if (!a.monitor?.external_confirmed) return '';
@@ -1837,8 +1954,15 @@ const automationCenter = (() => {
   function agentIssues({ k, a, connection, waiting, steps }) {
     const out = [];
     const add = (kind, title, note, op) => out.push({ k, kind, title, note, op });
+    // here: 바로 아래 ‘비서 연결하기’에서 지금 하고 있는 일. 띠에는 또 띄우지 않는다. 띄우면 번호 칸이 화면 밖으로 밀린다
     if (waiting) add('approval', '브라우저 승인 요청', '비서 화면의 6자리 확인 번호를 입력해 승인하세요.', 'access');
-    for (const s of steps) if (s.state === 'bad') add(s.key, s.label, s.n + '단계 ' + s.title + ' · ' + s.hint, s.op || s.key);
+    if (waiting && easy?.marking(k)) out.at(-1).here = true;
+    for (const s of steps) if (s.state === 'bad') {
+      const note = s.key === 'tracking' ? trackingNote(k) : easy && s.key === 'access' ? endedNote(connection) : '';
+      add(s.key, s.label, note || s.n + '단계 ' + s.title + ' · ' + s.hint, s.op || s.key);
+      // 그사이 다녀갔으면 지금 할 일이 없다. 예약이 도는지는 다음 예약 때 안다
+      if (/다녀감/.test(note)) out.at(-1).watch = true;
+    }
     const token = connection?.muse_oauth_work || connection?.oauth;
     if (token?.access_expired && !token.refresh_available && steps[0]?.state !== 'bad' && !accessWay(k, a))
       add('token', '접근 토큰 만료', '앱에서 다시 승인하세요.', 'access');
@@ -1853,26 +1977,62 @@ const automationCenter = (() => {
     // grace: 앱이 쉬는 동안(일시정지·PC가 맡음) 그 키로 들어온 시각. 조회 횟수로는 세지 않아도 앱에는 그 키가 들어 있다.
     const came = Math.max(own?.last_poll || 0, own?.grace || 0);
     const good = alive && came > snapshot.now - 26 * 3600, tried = alive && !came && !!own.last_test;
-    for (const s of keyRow(k)?.stale || [])
+    // 새 키를 만들고 아직 그 키로 들어온 적이 없으면 ‘이상 없음’이라고 하지 않는다. 이어 하기는 새 키를 또 만들지 않고 앱에 넣는 단계로 간다.
+    // 사흘이 지났고 그 뒤 다른 길로 들어온 비서면 그 키 없이도 일하는 것이라 묻지 않는다
+    const keyWay = easy?.wayFor(k, 'key', true), swaps = (s) => s.kind === 'rest' && staleSwap.includes(s.retired_by);
+    const kept = keyWay === 'key' && alive && own.issued_at && Math.max(came, own.last_test || 0) < own.issued_at &&
+      (snapshot.now - own.issued_at < 3 * 86400 || !easy.came(k, own.issued_at)) && !easy.keyless(k, own.issued_at);
+    // 만들어졌지만 이 기기가 받지 못한 키는 앱에 넣을 수 없다. 이어 하지 않고 새로 만든다
+    if (kept && easy.missed(own.issued_at) && k === 'pickle') out.push({ k, kind: 'key', title: '만든 새 키를 받지 못했습니다', op: 'easy-fix', fix: 'fix', act: '피클 고치기',
+      note: '키 없이 들어오게 고칩니다.' });
+    else if (kept && easy.missed(own.issued_at)) out.push({ k, kind: 'key', title: '새 키를 다시 만드세요', op: 'easy-fix', fix: 'key', act: '새 키로 바꾸기', here: easy.keying(k),
+      note: stamp(own.issued_at) + '에 만든 키를 받지 못했습니다.' });
+    else if (kept) out.push({ k, kind: 'key', title: '새 키를 아직 앱에 넣지 않았습니다', op: 'easy-fix', fix: 'key', at: own.issued_at, act: '이어 하기', here: easy.keying(k),
+      note: stamp(own.issued_at) + '에 만든 키로 아직 들어온 적이 없습니다.' + ((keyRow(k).stale || []).some(swaps) ? ' 앱은 아직 앞의 키로 들어오고 있습니다.' : '') });
+    // 새 키가 옛 키보다 나중에 들어왔으면 지켜본다. 앱의 예약 간격보다 오래 옛 키가 오지 않으면 다 바뀐 것이라 줄을 내린다
+    // 피클은 키 없이(전용 브라우저의 연결 시험) 들어온 것도 센다. 고치기가 끝났는데 같은 줄이 사흘 동안 남지 않게 한다
+    const free = k === 'pickle' ? keyRow(k)?.native?.last_test || 0 : 0;
+    const gone = (s) => (alive && swaps(s) && came - s.seen > appPollLimit(k)) || free - s.seen > appPollLimit(k);
+    const fading = (s) => (alive && swaps(s) && Math.max(came, own.last_test || 0) > s.seen) || free > s.seen;
+    for (const s of (keyRow(k)?.stale || []).filter((s) => !(kept && swaps(s)) && !gone(s))) {
+      const sub = s.kind + ':' + s.retired_by + ':' + s.retired_at;
+      if (fading(s)) {
+        out.push({ k, kind: 'key', sub, watch: true, title: s.retired_by === 'lost' ? '맞지 않는 조회 키' : '멈춘 조회 키', note: '지켜보는 중 · 다음 예약 때 저절로 확인합니다' });
+        continue;
+      }
+      // 피클은 키 없이 들어오는 길이 있다. 어느 키가 왜 멈췄든 할 일은 하나다
+      if (k === 'pickle' && easy) {
+        if (!out.some((x) => x.kind === 'key' && !x.watch)) out.push({ k, kind: 'key', title: '멈춘 키로 들어오려고 합니다', op: 'easy-fix', fix: 'fix', act: '피클 고치기',
+          note: '최근 시도 ' + stamp(s.seen) + '. 키 없이 들어오게 고칩니다.' });
+        continue;
+      }
       add('key', (s.retired_by === 'lost' ? '맞지 않는 ' : '멈춘 ') + (s.kind === 'mcp' ? '연결 키' : '조회 키') + '로 계속 들어오는 곳이 있음',
         (s.retired_by === 'lost' ? '이음에 없는 키' : stamp(s.retired_at) + ' · ' + (staleWhy[s.retired_by] || '멈춘 키')) + ' · 최근 시도 ' + stamp(s.seen) + '. ' + (['off', 'device'].includes(s.retired_by)
           ? '계속 쓸 앱이면 새 키를 만들어 넣고, 더 쓰지 않을 앱이면 그 앱의 예약을 끄세요.' : good && s.kind === 'rest' ? '지금 키로 잘 들어오는 앱이 있습니다. 옛 키를 쓰는 다른 앱이나 예약을 찾아 끄세요. 새로 만들면 그 앱도 끊깁니다.'
-            : tried && s.kind === 'rest' ? '지금 키는 시험까지 됐습니다. 앱의 예약에도 그 키를 쓰게 하세요. 그 키를 모르면 새로 만드세요.' : '새 키를 만들어 앱에 저장된 키를 바꾸세요.'), s.kind === 'mcp' ? 'access' : staleSwap.includes(s.retired_by) && !good && !tried ? 'rest-issue' : 'flow-key');
+            : tried && s.kind === 'rest' ? '지금 키는 시험까지 됐습니다. 앱의 예약에도 그 키를 쓰게 하세요. 그 키를 모르면 새로 만드세요.'
+              : swaps(s) && keyWay && keyWay !== 'key' ? '‘다시 연결’을 눌러 새로 연결하세요.' : '새 키를 만들어 앱에 저장된 키를 바꾸세요.'), s.kind === 'mcp' ? 'access' : staleSwap.includes(s.retired_by) && !good && !tried ? 'rest-issue' : 'flow-key');
+      Object.assign(out.at(-1), { sub, good, tried });
+    }
     const reach = reachWarning(k);
     if (reach && typeof personalSite !== 'undefined' && personalSite)
       add('reach', reach, 'ChatGPT Sites는 로그인한 사람만 들어올 수 있어 다른 앱의 요청이 막힙니다. 사이트는 비공개로 두고 PC 연결 도구에서 ' + withObject(k) + ' 추가하세요.', 'pc-open');
     else if (reach) add('reach', reach, '외부 앱이 이 협업실의 OAuth 주소에 닿지 못합니다. 앱에 등록한 서버 주소와 협업실 주소를 대조하세요.', 'access');
     const duet = k === 'duet' ? snapshot?.preferred?.duet : null;
     if (duet && duet.enabled === false && (duet.connected || autorun?.roles?.duet?.enabled))
-      add('policy', '자율 협업 꺼짐 · 듀엣 호출 멈춤', '듀엣 5분 점검 = 자율 협업 + 서버 자동 실행 둘 다 켬', 'settings');
-    const run = autorun?.roles?.[k], last = run?.log?.[0];
-    if (run?.enabled && last && ['error', 'timeout'].includes(last.outcome))
-      add('autorun', '서버 자동 실행 ' + (autorunOutcome[last.outcome] || '오류'), stamp(last.at) + (last.detail ? ' · ' + last.detail : ''), 'way-server');
+      add('policy', '자율 협업 꺼짐 · 듀엣 호출 멈춤', policyNote(), 'settings');
+    // 건너뛴 기록은 앞의 오류를 지우지 않는다. 같은 비서의 ‘자동 실행’ 줄이 이미 있으면 한 번의 실패를 두 줄로 쓰지 않는다
+    const last = failedRun(k);
+    if (autorun?.roles?.[k]?.enabled && last && !out.some((x) => x.kind === 'tracking')) {
+      add('autorun', '서버 자동 실행 ' + (autorunOutcome[last.outcome] || '오류'), stamp(last.at) + (last.detail ? ' · ' + last.detail : '') + (k === 'duet' ? duetNote() : ''), 'way-server');
+      out.at(-1).at = last.at;
+    }
     const both = chosen(k) || !lane(k) ? [] : activeWays(k);
     if (both.length > 1) add('overlap', '실행 방식 ' + both.length + '개가 함께 켜짐', both.map((w) => wayWord[w]).join('·') + ' 중 하나만 고르면 나머지는 쉽니다.', 'way-server');
     const second = secondaryIssue(a);
-    if (second) add('secondary', '보조 일정 · ' + healthLabels[second], tips[second], 'tracking');
-    return out;
+    if (second) add('secondary', second === 'late' && a.monitor.interval_minutes === 1440 ? '하루 한 번 확인이 늦었습니다' : '보조 일정 · ' + healthLabels[second], tips[second], 'tracking');
+    // 연결이 끝난 비서는 늦는 것이 당연하다. 다시 연결 한 줄만 남긴다
+    const cut = out.some((x) => ['access', 'token', 'relink'].includes(x.kind));
+    return cut ? out.filter((x) => !['tracking', 'secondary'].includes(x.kind)) : out;
   }
   // 카드·띠가 같은 행을 쓴다. 자동 실행 개요가 없으면 연결 목록(state.agents)으로 대신한다.
   function operationRows() {
@@ -1894,16 +2054,18 @@ const automationCenter = (() => {
     const off = (state.role_off || []).includes(k);
     const model = { k, a, connection, info, waiting, steps, off, next: off ? null : nextStep(steps) };
     // 꺼 둔 비서는 조치 필요로 세지 않는다.
-    model.issues = off ? [] : agentIssues(model);
+    const found = off ? [] : agentIssues(model);
+    model.issues = found.filter((x) => !x.watch);
+    model.watching = found.filter((x) => x.watch);
     return model;
   }
   // 비서 항목은 카드와 같은 행(operationRows)에서 늘 만든다. 자동 실행 개요가 없으면 사이트 항목만 뺀다.
-  // 예: 개요 조회 실패 · 뮤즈 ① 재승인 필요 → 카드 빨간 배지와 띠 '뮤즈 · 재승인 필요'가 함께 보임
+  // 예: 개요 조회 실패 · 뮤즈 ① 끊김 → 카드 빨간 배지와 띠 '뮤즈 · 끊겼습니다'가 함께 보임
   function issues() {
     const list = operationRows().filter((a) => labels.includes(a.role)).flatMap((a) => agentModel(a).issues);
     const site = (kind, title, note, op, extra = {}) => list.push({ k: '', kind, title, note, op, ...extra });
     if (snapshot?.cycle?.failed)
-      site('cycle', '최근 서버 점검 실패', stamp(snapshot.cycle.at) + ' · 실패 ' + snapshot.cycle.failed + '건 · 활동 기록 > 서버 실행 기록에서 원인 확인', 'activity', { panel: 'au-server-log' });
+      site('cycle', '최근 서버 점검 실패', stamp(snapshot.cycle.at) + ' · 실패 ' + snapshot.cycle.failed + '건', 'activity', { panel: 'au-server-log', at: snapshot.cycle.at });
     // 꺼 둔 비서만 맡은 PC, 일시정지한 PC는 연락이 없어도 경고하지 않는다(PC 도구는 선택 사항).
     // 예) PTP-HYO가 닷츠만 맡았는데 닷츠를 끄고 PC 도구를 종료 → 경고 없음.
     // 앱이나 서버로 바꿨어도 목록이 ‘컴퓨터가 꺼져 있어요’라고 하면(다른 연결이 없음) 여기에서도 알린다.
@@ -1911,14 +2073,20 @@ const automationCenter = (() => {
     list.push(...connectionLife(offRoles));
     for (const d of snapshot && Array.isArray(devices) ? devices : [])
       if (snapshot.now - d.last_seen >= 900 && !d.paused && (d.roles || []).some((r) => !offRoles.includes(r) && (!chosen(r) || chosen(r) === 'pc' || easy?.away(r))))
-        site('pc', (d.host || '이름 없는 PC') + ' · 연락 없음 15분+', '최근 확인 ' + stamp(d.last_seen) + ' · PC가 켜져 있고 PC 연결 도구가 실행 중인지 확인하세요. 이 PC를 더 쓰지 않으면 PC 목록에서 지우세요.', 'pc-open');
+        site('pc', (d.host || '이름 없는 PC') + ' · 연락 없음 15분+', d.roles.filter((r) => !offRoles.includes(r)).map(name).join('·') + ' · 최근 확인 ' + stamp(d.last_seen), 'pc-help',
+          { device: d.device, roles: d.roles.filter((r) => !offRoles.includes(r)), sub: d.device.slice(0, 8), gone: snapshot.now - d.last_seen >= 3 * 86400, toApp: appReady((d.roles || []).filter((r) => !offRoles.includes(r))) });
+    // 꺼진 PC 한 대 때문에 멈춘 비서들은 그 PC의 줄 하나로 말한다
+    const lostPc = new Set(list.filter((x) => x.kind === 'pc').flatMap((x) => devices.find((d) => d.device === x.device).roles));
+    for (let i = list.length; i--; ) if (list[i].kind === 'tracking' && lostPc.has(list[i].k) && cadence(list[i].k).via === 'pc' && !pcRole(list[i].k)) list.splice(i, 1);
     if (snapshot?.recovery?.ok === false)
-      site('recovery', '재점검 미완료', '활동 기록에서 ‘지금 점검’을 다시 실행하세요.', 'activity');
+      site('recovery', '재점검 미완료', '마지막 점검이 끝까지 가지 못했습니다. 다시 점검하세요.', 'activity');
     const blocked = (snapshot?.items || []).filter((i) => i.stalled || i.status === 'blocked').length;
     if (blocked) site('delay', '지연·진행 불가 ' + blocked + '건', '통합 업무 목록의 지연·중단 필터로 확인하세요.', 'activity', { filter: 'delay' });
-    // 일시정지 중에는 조회·점검이 늦는 것이 당연하므로 조치 필요로 세지 않는다. 승인·만료처럼 사람이 할 일만 남긴다.
-    return list.filter((x) => !roomPaused() || !['tracking', 'autorun', 'cycle', 'pc', 'recovery', 'delay', 'secondary'].includes(x.kind))
-      .map((x, i) => [x, i]).sort(([x, i], [y, j]) => (issueRank[x.kind] || 99) - (issueRank[y.kind] || 99) || i - j).map(([x]) => x);
+    // 일시정지 중에는 조회·점검이 늦는 것이 당연하므로 조치 필요로 세지 않는다. 승인·만료·거절된 열쇠처럼 사람이 할 일만 남긴다.
+    return list.filter((x) => !roomPaused() || x.op === 'method' || !['tracking', 'autorun', 'cycle', 'pc', 'recovery', 'delay', 'secondary'].includes(x.kind))
+      .map((x, i) => [x, i]).sort(([x, i], [y, j]) => (issueRank[x.kind] || 99) - (issueRank[y.kind] || 99) || i - j).map(([x]) => x).map(rowNamer())
+      // 아래 ‘비서 연결하기’에서 지금 하고 있는 일은 띠에 또 띄우지 않는다
+      .map((x) => (x.k && easy?.doing(x.k) && ['easy-fix', 'easy-anew', 'easy-pick'].includes(issueActs(x)[0]?.[1]) ? { ...x, here: true } : x));
   }
   // 앱 연결 수명: 90일마다 재승인, 30일 미사용이면 자동으로 끊김. 미리 알려 준다.
   // 예: '그록 · 앱 연결 5일 뒤 만료' → 고치기(① 이음 연결) · '뮤즈 · 뮤즈 업무 연결 24일 미사용' → 보안에서 끊기
@@ -1930,14 +2098,14 @@ const automationCenter = (() => {
       if (!labels.includes(k) || offRoles.includes(k) || seen.has(k)) continue;
       seen.add(k);
       const c = state.agents?.find((x) => x.role === k) || a;
-      for (const [label, o] of [['앱 연결', c.app], ['Claude 연결', c.oauth], ['뮤즈 업무 연결', c.muse_oauth_work]]) {
-        if (!o?.authorized_at) continue;
+      for (const [label, o, sub] of [['앱 연결', c.app, 'app'], ['Claude 연결', c.oauth, 'oauth'], ['뮤즈 업무 연결', c.muse_oauth_work, 'work']]) {
+        if (!o?.authorized_at || (o.access_expired && !o.refresh_available)) continue; // 이미 끊긴 것은 ‘다시 연결’ 줄이 말한다
         const left = o.authorized_at + 90 * day - now, last = Math.max(o.last_tool_call || 0, o.last_refresh || 0, o.authorized_at);
         if (left > 0 && left < 7 * day)
-          out.push({ k, kind: 'renew', title: label + ' ' + Math.ceil(left / day) + '일 뒤 만료',
+          out.push({ k, kind: 'renew', sub, title: label + ' ' + Math.ceil(left / day) + '일 뒤 만료',
             note: '앱 연결은 90일마다 다시 승인해야 합니다. ' + (o.app || '앱') + '에서 이음 연결을 다시 승인하면 기간이 새로 시작됩니다.', op: 'access' });
         else if (left > 0 && now - last >= 21 * day)
-          out.push({ k, kind: 'idle', title: label + ' ' + Math.floor((now - last) / day) + '일 미사용',
+          out.push({ k, kind: 'idle', sub, title: label + ' ' + Math.floor((now - last) / day) + '일 미사용',
             note: '30일 동안 쓰지 않으면 자동으로 끊깁니다. 계속 쓰려면 앱에서 한 번 호출하고, 안 쓰면 보안에서 끊으세요.', op: 'security' });
       }
     }
@@ -1945,42 +2113,301 @@ const automationCenter = (() => {
   }
   const roomPaused = () => typeof pauseState === 'function' && !!pauseState();
   const issueId = (x) => (x.k || 'site') + ':' + x.kind;
+  // ---- 띠의 줄마다 고치는 단추 ----
+  // 줄 이름. 같은 종류가 둘이어도(멈춘 키 둘, 꺼진 PC 둘) 결과가 섞이지 않는다. 예) muse:key:rest:issue:1766000000
+  function rowNamer() {
+    const used = {};
+    return (x) => {
+      const row = issueId(x) + (x.sub ? ':' + x.sub : '');
+      used[row] = (used[row] || 0) + 1;
+      return { ...x, row: used[row] > 1 ? row + ':' + used[row] : row };
+    };
+  }
+  const issueName = (x) => (name(x.k) || '이음') + ' · ' + x.title;
+  // 건너뛴 기록은 결과가 아니다. 다만 새 열쇠를 저장한 기록(worker/autorun.js)부터는 앞의 거절이 지난 일이다
+  const lastRun = (k) => (autorun?.roles?.[k]?.log || []).find((e) => e.outcome !== 'skipped' || /^새 열쇠를 저장/.test(e.detail || ''));
+  // 아직 풀리지 않은 마지막 실패. 그 뒤 시험 신호를 Claude가 받았으면 지난 일이다
+  function failedRun(k) {
+    if (nothingLeft(k)) return null;
+    const last = lastRun(k), d = k === 'duet' && snapshot?.preferred?.duet;
+    const healed = d && ['accepted', 'http_200_seen'].includes(d.last_outcome) && d.last_attempt > last?.at;
+    return last && ['error', 'timeout'].includes(last.outcome) && !healed ? last : null;
+  }
+  // 닷츠: 실패한 뒤 다시 해 보니 남은 요청이 없으면 그 실패는 지난 일이다(다른 길로 끝났거나 취소됨). 듀엣은 부른 건을 다시 부르지 않으므로 해당하지 않는다
+  function nothingLeft(k) {
+    const e = autorun?.roles?.[k]?.log?.[0];
+    return k === 'dots' && e?.outcome === 'skipped' && /요청이 없/.test(e.detail || '') ? e : null;
+  }
+  const noTurn = (e) => e?.outcome === 'skipped' && /차례가 없/.test(e.detail || '');
+  // 지금도 부를 차례가 없는가. 그 뒤에 다시 부른 적이 있으면 새 차례가 생긴 것이고, 이때 시험 신호는 서버가 거절한다
+  function duetIdle() {
+    const e = autorun?.roles?.duet?.log?.[0];
+    return noTurn(e) && !(snapshot?.preferred?.duet?.last_attempt > e.at);
+  }
+  // 듀엣에게 남은 일이 있으면 서버가 시험 신호를 거절하고, 이미 부른 건은 다시 부르지 않는다. 그때는 사람이 직접 부른다
+  const duetWaiting = () => (snapshot?.items || []).some((i) => i.actors?.includes('duet') && (i.status === 'ready' || i.retry_due));
+  const duetStuck = () => duetWaiting() && (duetIdle() || snapshot?.preferred?.duet?.last_outcome === 'timeout' || lastRun('duet')?.outcome === 'timeout');
+  const duetNote = () => (duetStuck() ? ' · 맡긴 일이 남아 있습니다. 직접 부르면 이어서 합니다' : duetIdle() ? ' · 남은 일이 없습니다. 시험 신호도 Claude 사용량을 씁니다' : ' · 불러 보면 Claude 사용량을 씁니다');
+  // 늦은 비서가 그사이 다녀갔어도 예약이 도는 것은 아니다. 줄은 남기고 다음 예약 때 확인한다고만 한다
+  function trackingNote(k) {
+    const via = cadence(k).via;
+    if (k === 'duet' && via === 'routine') return deliveryNote(snapshot?.preferred?.duet?.last_outcome) + (duetRefused() ? '' : duetNote());
+    const pc = via === 'pc' && pcRole(k);
+    if (pc && pc.state === 'error' && pc.text) return (pc.d.host || '컴퓨터') + ' · ' + pc.text;
+    if (!snapshot || !easy || ['pc', 'cloud'].includes(via)) return '';
+    const at = easy.lastVisit(k); // PC가 켜져 있는 것은 앱이 다녀간 것이 아니다
+    return at >= snapshot.now - 600 ? '방금 다녀감 · 다음 예약 때 확인합니다'
+      : at >= snapshot.now - appPollLimit(k) ? '다녀감 · 다음 예약 때 확인합니다'
+        : easy.wayFor(k, 'wake') === 'wake' && !preferredStatus(k)?.label.includes('구독') ? '정한 시간에 오지 않았습니다. 한 번 부르고, 그래도 늦으면 앱의 예약을 확인하세요.'
+          : k === 'pickle' ? '정한 시간에 오지 않았습니다. 피클 고치기를 누르세요.' : '';
+  }
+  const endedNote = (a) => (a?.idle_at ? '오래 쓰지 않아 저절로 끊긴 것입니다. 다시 연결하면 이어서 일합니다.' : '앱에서 받은 승인이 끝났습니다. 다시 연결하면 이어서 일합니다.');
+  // 자율 협업을 켜면 함께 도는 것. 정해 둔 설정은 바꾸지 않으므로 누르기 전에 먼저 알린다
+  const togetherOn = { compile: '결과 모으기', escalate: '지연 알림', auto_finalize: '이음이 대신 보고', documents: '보고서 파일' };
+  const roomPolicy = () => (typeof autonomy !== 'undefined' && autonomy.policy?.()) || null;
+  const togetherText = (policy) => Object.keys(togetherOn).filter((key) => policy?.[key]).map((key) => togetherOn[key]).join(', ');
+  function policyNote() {
+    const policy = roomPolicy(), on = togetherText(policy);
+    return !policy ? '운영 설정에서 자율 협업을 켜면 이음이 듀엣을 다시 부릅니다.' : on ? '함께 켜집니다: ' + on : '켜면 이음이 듀엣을 다시 부릅니다. 함께 켜지는 것은 없습니다.';
+  }
+  // PC가 맡던 비서 가운데 앱으로도 연결돼 있어 앱에 맡길 수 있는 비서
+  const appReady = (list) => list.filter((k) => chosen(k) === 'pc' && ['oauth', 'work', 'app', 'browser'].includes(wayOf(k)));
+  // [단추 이름, 하는 일, 더 넣을 속성, 그림]. 첫째만 진하게 그린다
+  function issueActs(x) {
+    const k = x.k;
+    const atPc = ['컴퓨터에서 할 일 보기', easy ? 'pc-help' : 'pc-open', `aria-expanded="${pcHelp === x.row}"`], again = [name(k) + ' 다시 연결', easy ? 'easy-anew' : 'access'];
+    const job = (text, what) => [text, 'issue-do', `data-do="${what}"`];
+    const log = ['기록 보기', 'go-activity', x.panel ? `data-panel-open="${x.panel}"` : ''];
+    const wake = !!k && easy?.wayFor(k, 'wake') === 'wake' && [name(k) + ' 부르기', 'easy-fix', 'data-fix="wake"'];
+    // 새 키도 부르기도 되지 않는 곳(Sites)의 피클. 단추 이름은 열리는 화면의 이름과 같다
+    const mend = ['피클 고치기', 'easy-fix', 'data-fix="fix"'];
+    const duet = () => (/^http_40[134]$/.test(x.kind === 'tracking' ? snapshot?.preferred?.duet?.last_outcome : '') || /(토큰 거부|열쇠 거절|루틴 없음)\(/.test(lastRun('duet')?.detail || '')
+      ? [['Claude 열쇠 넣기', 'duet-key', '', 'lock']] : duetStuck() && wake ? [wake] : duetIdle() ? [['시험 신호 보내기', 'duet-test']] : [job('지금 불러 보기', 'run')]);
+    const pc = (roles) => [...(roles.length ? [job('앱이 맡게 하기', 'app')] : []), atPc];
+    switch (x.kind) {
+      case 'approval': return [['번호 적고 승인', 'access', '', 'lock']];
+      case 'access': case 'token': case 'renew': return [again];
+      case 'relink': return [again];
+      case 'computer': return [atPc];
+      case 'key': {
+        if (x.op === 'easy-fix') return [[x.act, 'easy-fix', `data-fix="${x.fix}"${x.at ? ` data-at="${x.at}"` : ''}`]];
+        if (x.op === 'access') return [personalSite ? again : ['연결 키 바꾸기', 'issuekey', '', 'lock']];
+        if (x.op === 'flow-key' && x.tried) return [['키 확인하기', 'flow-key']];
+        if (x.op === 'flow-key') {
+          // 멈춘 까닭이 일부러 끊은 것이거나 지금 키로 잘 되는 때. 계속 쓸 앱인지는 사람만 안다
+          const keep = ['계속 쓸래요', ...(easy?.wayFor(k, 'key', true) ? ['easy-fix', 'data-fix="key"'] : ['rest-issue'])], stop = job('이제 안 써요', 'stop');
+          return x.good ? [stop, keep] : [keep, stop];
+        }
+        // 설명을 읽게 하지 않고 새 키 화면(ui/easy.js)을 바로 연다. 듀엣·제미나이는 만들기 창, Sites는 키 없이 고치거나 다시 연결하는 화면
+        const way = easy?.wayFor(k, 'key', true), keyless = way && way !== 'key';
+        return [way === 'fix' ? mend : [keyless ? name(k) + ' 다시 연결' : '새 키로 바꾸기', way ? 'easy-fix' : x.op, way ? 'data-fix="key"' : '', keyless ? '' : 'lock']];
+      }
+      case 'reach': return x.op === 'pc-open' ? [['PC 연결 도구 열기', 'pc-open']] : [['서버 주소 확인하기', 'access']];
+      case 'tracking': {
+        const via = cadence(k).via;
+        if (via === 'pc') return pc(appReady([k]));
+        if (via === 'cloud') return [job('지금 다시 해 보기', 'run'), ['기록 보기', 'way', 'data-way="server"']];
+        if (k === 'duet' && via === 'routine') return duet();
+        return !easy || x.title.includes('구독') ? [['설정 보기', 'tracking']] : [wake || (easy.wayFor(k, 'wake') === 'fix' ? mend : again)];
+      }
+      case 'policy': return [roomPolicy() ? job('자율 협업 켜기', 'policy') : ['운영 설정 열기', 'opssettings']];
+      case 'autorun': return k === 'duet' ? duet() : [job('지금 다시 해 보기', 'run'), ['기록 보기', 'way', 'data-way="server"']];
+      case 'overlap': return [['하나만 고르기', 'way', 'data-way="server"']];
+      case 'cycle': case 'recovery': return [job('다시 점검', 'cycle'), log];
+      case 'pc': return x.gone ? [['이 PC는 안 써요', 'device-ask', `data-device="${x.device}" data-type="disconnect"`], atPc] : pc(x.toApp);
+      case 'delay': return [['늦은 업무 보기', 'go-activity', `data-filter="${x.filter}"`]];
+      case 'secondary': return [job('이 알림 끄기', 'quiet')];
+      case 'idle': return [...(wake ? [wake] : []), ['보안 열기', 'security']];
+      default: return [log];
+    }
+  }
   function issueFix(x) {
-    const who = x.k ? ` data-role="${x.k}"` : '';
-    const label = `aria-label="${h((name(x.k) || '이음') + ' · ' + x.title)} ${x.act || '고치기'}"`;
-    if (x.op === 'settings') return action('운영 설정 열기', 'opssettings', '', 'flat', label);
-    if (['access', 'tracking', 'flow-key'].includes(x.op)) return command('고치기', x.op, '', 'flat', label + who);
-    // 설명을 읽게 하지 않고 새 키 만들기 창을 바로 연다.
-    if (x.op === 'rest-issue') return command('새 키 만들기', x.op, 'lock', 'light', label.replace(/고치기"$/, '새 키 만들기"') + who);
-    if (x.op === 'easy-pick') return command(x.act, 'easy-pick', '', 'flat', label + who);
-    if (x.op === 'way-server') return command('고치기', 'way', '', 'flat', label + who + ' data-way="server"');
-    if (x.op === 'pc-open') return command('고치기', 'pc-open', '', 'flat', label);
-    if (x.op === 'security') return `<button type="button" class="flat" data-sec="open" ${label}>보안 열기</button>`;
-    return command('고치기', 'go-activity', '', 'flat', label + (x.filter ? ` data-filter="${x.filter}"` : '') + (x.panel ? ` data-panel-open="${x.panel}"` : ''));
+    const running = fixes.get(x.row)?.state === 'run' ? ' aria-disabled="true"' : '';
+    return `<span class="ops-fix">${issueActs(x).map(([text, op, extra = '', symbol = ''], i) => {
+      const style = i ? 'flat' : 'primary', label = `aria-label="${h(issueName(x) + ' ' + text)}"`;
+      if (op === 'opssettings') return action(text, op, '', style, label);
+      if (op === 'issuekey') return action(text, op, symbol, style, `${label} data-value="${x.k}" data-swap="1"`);
+      if (op === 'security') return `<button type="button" class="${style}" data-sec="open" ${label}>${text}</button>`;
+      return command(text, op, symbol, style, `${label}${x.k ? ` data-role="${x.k}"` : ''} data-row="${h(x.row)}" ${extra}${running}`);
+    }).join('')}</span>`;
+  }
+  // 줄마다의 결과. 보낸 일은 다시 읽은 기록(sure)으로 확인된 뒤에만 ‘됐습니다’라고 한다. 줄이 사라져도 10분 동안 맨 위에 남긴다.
+  // 예) 하는 중 → 보냈습니다 · 아직 확인되지 않음 → 됐습니다 · Claude가 호출을 받았습니다
+  const fixes = new Map(), fixKeep = 600;
+  const noteIssue = (row, d) => { const title = d.title || fixes.get(row)?.title || issueName(issues().find((x) => x.row === row) || { title: '점검' }); fixes.delete(row); fixes.set(row, { at: flowNow(), ...d, title }); };
+  function fixText(d) {
+    if (d.state === 'run') return '하는 중';
+    if (d.state === 'bad') return d.text;
+    d.ok ||= !!d.sure?.();
+    return d.ok ? '됐습니다 · ' + d.text : '보냈습니다 · 아직 확인되지 않음';
+  }
+  // 그 뒤에 새로 난 오류면 앞의 결과를 붙이지 않는다
+  function issueResult(x) {
+    const d = fixes.get(x.row);
+    return !d || (d.state !== 'run' && (flowNow() - d.at > fixKeep || x.at > d.at)) ? '' : `<span class="ops-result" role="status"${didNow(x.row)}>${h(fixText(d))}</span>`;
+  }
+  // 마지막에 한 일. 끝나면 초점이 이 글로 간다
+  const didNow = (row) => ([...fixes.keys()].at(-1) === row && fixes.get(row).state !== 'run' ? ' id="ops-did-now" tabindex="-1"' : '');
+  function doneList(list) {
+    const here = new Set(list.map((x) => x.row));
+    for (const [row, d] of fixes) if (d.state !== 'run' && flowNow() - d.at > fixKeep) fixes.delete(row);
+    const rows = [...fixes].filter(([row]) => !here.has(row));
+    return rows.length ? `<ul class="ops-did" aria-label="방금 한 일">${rows.map(([row, d]) => `<li><div><small>방금 한 일</small><b>${h(d.title)}</b><span class="ops-result" role="status"${didNow(row)}>${h(fixText(d))}</span></div></li>`).join('')}</ul>` : '';
+  }
+  // 띠만 새로 그린다. 초점이 띠 안이면 같은 단추로, 그 단추가 사라졌으면 띠로 돌려준다
+  function paintBand(spot = typeof focusSpot === 'function' ? focusSpot($('#ops-issues')) : null) {
+    const band = $('#ops-issues'), next = issueBand();
+    if (band) band.outerHTML = next;
+    else if (next) $('#ac-agents')?.insertAdjacentHTML?.('beforebegin', next);
+    if (spot && !focusBack($('#ops-issues'), spot)) $('#ops-issues')?.focus?.({ preventScroll: true });
+    if (typeof showApprovals === 'function') showApprovals();
+  }
+  // 꺼졌거나 막힌 PC에서 할 일. 단추를 누른 줄 바로 아래에 펼친다. 설치는 ‘도구가 없어요’로만 간다
+  let pcHelp = '';
+  function pcSteps(x) {
+    const k = x.k, r = k ? pcRole(k) : null, d = r?.d || devices?.find((v) => (x.device ? v.device === x.device : v.roles.includes(k))), where = !d?.host ? '그 컴퓨터' : /컴퓨터$/.test(d.host) ? d.host : d.host + ' 컴퓨터';
+    if (r?.state !== 'error') return [`${where}를 켜세요`, '화면 오른쪽 아래에 이음 그림이 있는지 보세요', '없으면 이음 PC 연결 도구를 여세요'];
+    const app = { claude: 'Claude', codex: 'ChatGPT', agy: '구글', gemini: '구글', grok: 'Grok', muse: '메타' }[cliOf(k)];
+    return [`${where}의 화면 오른쪽 아래에서 이음 그림을 누르세요`, /로그인/.test(r.text) ? `${name(k)} 칸의 ‘로그인’을 누르고 ${app}에 다시 로그인하세요` : `${name(k)} 칸에 적힌 대로 고치세요`, '‘지금 확인’을 누르세요'];
+  }
+  const pcCard = (x) => (pcHelp !== x.row ? '' : `<div class="ops-pc-help" id="ops-pc-help" tabindex="-1"><ol>${pcSteps(x).map((t) => `<li>${h(t)}</li>`).join('')}</ol>${
+    x.k && pcRole(x.k)?.state === 'error' ? '' : command('도구가 없어요', easy ? 'easy-pc' : 'pc-open', '', 'flat', `data-role="${x.k || (x.roles?.length === 1 ? x.roles[0] : 'all')}" aria-label="${h(issueName(x))} 도구가 없어요"`)}</div>`);
+  const issueJobs = {
+    stop: async ({ k }) => ({ state: 'bad', text: name(k) + ' 앱에서 이음 예약을 지우세요. 지우면 이 줄은 사흘 안에 저절로 없어집니다' }),
+    // 듀엣 부르기(Claude 사용량)와 닷츠 클라우드 실행. 건너뛴 것은 된 것이 아니다
+    run: async ({ k }) => {
+      const run = (await api('autorunnow', { role: k }))?.run, at = flowNow(); // 답에는 시각이 없다(worker/autorun.js)
+      if (noTurn(run)) return { at, state: 'bad', text: '지금은 부를 차례가 없습니다' };
+      if (run && run.outcome !== 'ok') return { at, state: 'bad', text: run.detail || autorunOutcome[run.outcome] || '되지 않았습니다' };
+      const did = run?.detail || '', logged = () => (autorun?.roles?.[k]?.log || []).some((e) => e.at >= at && e.outcome === 'ok' && (k !== 'duet' || /접수/.test(e.detail || '')));
+      if (k !== 'duet' && /^저장 없음/.test(did)) return { at, state: 'bad', text: '실행은 마쳤지만 저장한 결과는 없습니다' };
+      if (k !== 'duet') return { at, text: '이번 실행을 마쳤습니다' + (/^저장 \d+건/.test(did) ? ' · ' + did.split(' · ')[0] : ''), sure: logged };
+      // 받았는지 모르는 답(응답 확인 불가)은 그 뒤 듀엣이 같은 요청을 보러 온 기록이 있어야 된 것이다
+      return { at, text: 'Claude가 호출을 받았습니다', sure: () => {
+        const d = snapshot?.preferred?.duet;
+        return /접수/.test(did) ? logged() : d?.last_outcome === 'http_200_seen' && d.last_attempt >= at;
+      } };
+    },
+    cycle: async () => {
+      const r = await api('autonomy', { action: 'run' }), at = r?.at || flowNow();
+      if (r?.paused) return { at, state: 'bad', text: '협업실이 일시정지 중이라 점검하지 않았습니다' };
+      if (r?.failed || r?.ok === false) return { at, state: 'bad', text: (r.failed ? r.failed + '건이 ' : '') + '아직 안 됩니다' };
+      return { at, text: '이상 없음', sure: () => r?.ok === true && !snapshot?.cycle?.failed && snapshot?.recovery?.ok !== false && snapshot?.cycle?.at >= at };
+    },
+    policy: async () => {
+      // 설정은 통째로 저장된다. 다른 기기에서 바꾼 것을 되돌리지 않게 지금 설정을 다시 읽고, 적어 둔 것과 달라졌으면 켜지 않는다
+      const told = togetherText(roomPolicy()), policy = (await api('autonomy', { action: 'overview' }))?.policy;
+      if (!policy) return { state: 'bad', text: '지금 설정을 읽지 못했습니다. 새로고침한 뒤 다시 누르세요.' };
+      if (togetherText(policy) !== told) return { state: 'bad', text: '그사이 함께 켜질 것이 바뀌었습니다. 위 글을 보고 다시 누르세요.' };
+      await api('autonomy', { action: 'policy', policy: { ...policy, enabled: true }, confirm: true });
+      return { text: '자율 협업을 켰습니다', sure: () => snapshot?.preferred?.duet?.enabled === true };
+    },
+    app: async (x) => {
+      const list = x.toApp || appReady([x.k]);
+      for (const role of list) await api('runnerset', { role, runner: 'app' });
+      return { text: '이제 앱이 맡습니다 · ' + list.map(name).join('·') + (list.some((k) => k === 'duet' || askable(k)) ? ' · 앱에 말을 걸어야 일합니다' : ''), sure: () => list.every((k) => chosen(k) === 'app') };
+    },
+    quiet: async ({ k }) => {
+      const n = panel(k)?.monitor?.interval_minutes || 0;
+      await api('monitor', { role: k, interval_minutes: n, external_confirmed: false });
+      return { text: '알림을 껐습니다 · ' + (n === 1440 ? '하루 한 번 ' : n ? frequency(n) + ' ' : '') + '간격은 그대로입니다',
+        sure: () => { const m = panel(k)?.monitor; return !!m && !m.external_confirmed && (m.interval_minutes || 0) === n; } };
+    },
+  };
+  // 누름 → 그 줄에 ‘하는 중’ → 서버의 답 → 다시 읽기 → 결과. 거절되면(409) 서버가 말한 까닭 그대로 보인다
+  async function doIssue(btn) {
+    const { row, do: what } = btn.dataset, x = issues().find((i) => i.row === row), spot = typeof focusSpot === 'function' ? focusSpot($('#ops-issues'), btn) : null;
+    if (fixes.get(row)?.state === 'run') return;
+    if (!x || !Object.hasOwn(issueJobs, what)) return refresh();
+    if ([...fixes.values()].some((d) => d.state === 'run')) return toast('앞의 일을 하는 중입니다. 끝나면 다시 누르세요.');
+    const title = issueName(x), mine = { state: 'run', title };
+    fixes.delete(row);
+    fixes.set(row, mine);
+    paintBand(spot);
+    let out;
+    try {
+      out = await issueJobs[what](x);
+    } catch (e) {
+      out = { state: 'bad', text: e?.message || '답을 받지 못했습니다. 새로고침한 뒤 확인하세요.' };
+    }
+    if (fixes.get(row) !== mine) return; // 그사이 화면을 떠났다
+    noteIssue(row, { ...out, title });
+    // 다른 기기에서 일시정지했으면 상태를 다시 읽어 맨 위에 ‘지금 다시 시작’이 나오게 한다
+    if (/일시정지/.test(out.text || '') && !roomPaused() && typeof load === 'function') await load();
+    await refresh();
+    const mark = fixes.get(row);
+    if (mark) mark.at = Math.max(mark.at, flowNow());
+    paintBand(null);
+    if (!modal.open && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) $('#ops-did-now')?.focus?.({ preventScroll: true });
+  }
+  // 전에 자동으로 부르던 듀엣인데 다시 승인해서 등록이 지워졌는가(worker/claude-wake.js claudeWakeRow)
+  const duetBefore = () => !snapshot?.preferred?.duet?.connected && (autorun?.roles?.duet?.log || []).some((e) => e.outcome !== 'skipped');
+  // 꺼 둔 비서의 카드에서 켠다. 켠 뒤에는 그 비서가 할 일(다시 연결 등)로 이어진다
+  async function turnOn(k) {
+    try {
+      const out = await api('roleswitch', { action: 'set', role: k, enabled: true });
+      if (out) state.role_off = out.off;
+      toast(withObject(k) + ' 켰습니다. 새 업무부터 다시 맡습니다.');
+    } catch (e) {
+      return easy.say(e?.message || '켜지 못했습니다. 다시 누르세요.');
+    }
+    await refresh();
+    if (!live()) return;
+    // 하던 단계가 있으면 그 자리에서 이어 가고, 연결이 끊긴 비서면 다시 연결하는 화면으로 간다
+    if (!easy.from() && flowFacts(k).access.bad) return openEasy(k);
+    easy.repaint(true);
+  }
+  // 이음 서버에 맡긴다(닷츠). 그 자리에서 맡긴 결과를 보인다
+  async function toServer(k) {
+    try {
+      await api('runnerset', { role: k, runner: 'server' });
+    } catch (e) {
+      return easy.say(e?.message || '맡기지 못했습니다. 다시 누르세요.');
+    }
+    easy.say('');
+    await refresh();
+    easy.repaint(true);
+    $('#easy-served')?.focus?.({ preventScroll: true });
+  }
+  // Claude 열쇠를 넣는 창(ui/autonomy.js)으로 바로 간다. 다른 기기에서 이미 바꿨는지 먼저 다시 읽고, 창이 열리지 않으면 듀엣 호출 설정을 보여 준다
+  async function newDuetKey(btn) {
+    if (typeof autonomy === 'undefined') return;
+    autonomy.openedBy(btn); // 다시 읽으면 단추가 새로 그려지므로 먼저 적어 둔다
+    await refresh();
+    if (!live() || modal.open) return;
+    const before = duetBefore();
+    if (!before && !duetRefused() && !issues().some((x) => x.k === 'duet' && issueActs(x)[0][1] === 'duet-key')) return toast('이미 새 열쇠가 들어 있습니다.');
+    await autonomy.openKey(before);
+    if (live() && !modal.open) return openMethod('duet');
   }
   // 연결 탭 맨 위 '조치 필요 N건' 띠(옛 오류 점검 탭 대체). 0건이면 한 줄만.
   function issueBand() {
     if (!operationRows().some((a) => labels.includes(a.role))) return '';
-    const list = issues();
+    const all = issues(), list = all.filter((x) => !x.here);
     // 개요가 없으면 연결 목록만으로 판정했다고 밝힌다. 예: '연결 기록 기준 · 실행 기록 확인 중'
     const basis = snapshot ? stamp(snapshot.now) + ' 기준' : '연결 기록 기준 · 실행 기록 ' + (issue ? '확인 못 함' : '확인 중');
     // 확인을 마치고 연결한 비서도 있을 때만 ‘이상 없음’이라고 한다.
-    const quiet = (text, more = '') => `<section class="ops-issues band" id="ops-issues" aria-label="조치 필요" data-count="0"><p>${text}</p>${more}</section>`;
+    const quiet = (text, more = '') => `<section class="ops-issues band" id="ops-issues" aria-label="조치 필요" tabindex="-1" data-count="0"><p>${text}</p>${more}${doneList(list)}</section>`;
     const missed = !checkFailed() ? '' : snapshot ? '연결된 PC 목록을 확인하지 못했습니다' : '실행 기록을 확인하지 못했습니다';
     const retry = command('새로고침', 'refresh', '', 'light', 'id="ops-issues-retry"');
     if (!list.length && !checked()) return missed ? quiet(missed + '.', retry) : quiet('비서들의 상태를 확인하고 있습니다.');
+    // 남은 일이 바로 아래에서 하고 있는 것뿐이면 비워 둔다. 그렇다고 ‘이상 없음’은 아니다
+    if (!list.length && all.length) return `<section class="ops-issues band" id="ops-issues" aria-label="조치 필요" tabindex="-1" data-count="0"${doneList(list) ? '' : ' hidden'}>${doneList(list)}</section>`;
     if (!list.length && !operationRows().some((a) => labels.includes(a.role) && (accessWay(a.role, a) || connectorActive(a.role))))
-      return quiet('연결한 비서가 아직 없습니다. 아래에서 하나만 골라 연결하세요.');
+      return easy?.busy() ? '<section class="ops-issues band" id="ops-issues" aria-label="조치 필요" tabindex="-1" data-count="0" hidden></section>' : quiet('연결한 비서가 아직 없습니다. 아래에서 하나만 골라 연결하세요.');
+    const watching = roomPaused() ? [] : operationRows().filter((a) => labels.includes(a.role)).flatMap((a) => agentModel(a).watching);
+    const watched = watching.map((x) => `<li class="ops-watch"><div><b>${h(name(x.k) + ' · ' + x.title)}</b><small>${h(x.note)}</small></div></li>`).join('');
     if (!list.length)
-      return `<section class="ops-issues band is-ok" id="ops-issues" aria-label="조치 필요" data-count="0"><span class="ops-step-mark done" aria-hidden="true">✓</span><p><b>이상 없음</b> · ${basis}</p></section>`;
+      return `<section class="ops-issues band is-ok" id="ops-issues" aria-label="조치 필요" tabindex="-1" data-count="0"><span class="ops-step-mark done" aria-hidden="true">✓</span><p><b>${watched ? '지금 고칠 것 없음' : '이상 없음'}</b> · ${basis}</p>${watched ? `<ul class="ops-did">${watched}</ul>` : ''}${doneList(list)}</section>`;
     // 확인하지 못했으면 접어 두었어도 편다. 아래 목록이 ‘위 새로고침’을 누르라고 한다.
     const open = missed || expandedPanels.has('ops-issues') || !collapsedPanels.has('ops-issues');
     return `<details class="ops-issues band is-warn" id="ops-issues" data-panel="ops-issues" data-count="${list.length}" tabindex="-1" ${open ? 'open' : ''}>
       <summary><span class="ops-step-mark bad" aria-hidden="true">!</span><b>조치 필요 ${list.length}건</b><small>${basis}</small></summary>
-      <ul>${list.map((x) => `<li data-issue="${issueId(x)}"><div><b>${h((name(x.k) || '이음') + ' · ' + x.title)}</b><small>${h(x.note)}</small></div>${issueFix(x)}</li>`).join('')}${missed ? `<li><div><b>${missed}</b></div>${retry}</li>` : ''}</ul>
+      ${doneList(list)}<ul>${list.map((x) => `<li data-issue="${issueId(x)}" data-row="${h(x.row)}"><div><b>${h(issueName(x))}</b><small>${h(x.note)}</small>${issueResult(x)}</div>${issueFix(x)}${pcCard(x)}</li>`).join('')}${watched}${missed ? `<li><div><b>${missed}</b></div>${retry}</li>` : ''}</ul>
       <p>이음에 남은 기록으로 판단합니다. 앱 안에서 난 오류는 그 앱에서 확인하세요.</p>
     </details>`;
   }
+  // 위의 ‘조치 필요’ 띠와 승인 요청 줄. 안내에서 하는 일이 바뀔 때마다 함께 고친다
   // 연결 목록(state.agents)만 바뀌었을 때 띠·요약·비서 카드만 다시 그린다. 세부 패널과 입력 중인 칸은 그대로 둔다.
   // 예: 세부 설정을 연 채 피클 승인 요청 도착 → 띠 '피클 · 브라우저 승인 요청', 카드 상태줄도 같은 문구
   function repaintStatus() {
@@ -1989,13 +2416,10 @@ const automationCenter = (() => {
     const keep = (el) => el && el.contains?.(focus);
     const grid = $('#ac-agents');
     if (!grid) return draw();
-    easy?.repaint();
+    const top = easy?.repaint();
     paintTests();
-    const band = $('#ops-issues'), next = issueBand();
-    if (!keep(band)) {
-      if (band) band.outerHTML = next;
-      else if (next) grid.insertAdjacentHTML?.('beforebegin', next);
-    }
+    paintBand();
+    if (top) toTop();
     const built = operationRows().filter((a) => labels.includes(a.role)).map(agentCard);
     for (const c of built) {
       const card = $('#ac-agent-' + c.k);
@@ -2025,6 +2449,7 @@ const automationCenter = (() => {
   // 예: 닷츠 클라우드 실행 → '클라우드 확인 10:05' · 닷츠 PC 도구 → 'PC 조회 중' · 닷츠 ChatGPT 예약 → '예약으로 확인 중'
   // 받침에 맞춘 조사. 예) 듀엣을 · 닷츠를 · 듀엣이 · 닷츠가
   const withObject = (k) => name(k) + ((name(k).charCodeAt(name(k).length - 1) - 0xac00) % 28 ? '을' : '를');
+  const withTopic = (k) => name(k) + ((name(k).charCodeAt(name(k).length - 1) - 0xac00) % 28 ? '은' : '는');
   const withSubject = (k) => name(k) + ((name(k).charCodeAt(name(k).length - 1) - 0xac00) % 28 ? '이' : '가');
   // 예) 듀엣·뮤즈를 맡은 PC는 있는데 닷츠는 없음 → 그 PC의 도구 창에서 닷츠만 추가하면 된다.
   function pcMissing(k) {
@@ -2039,9 +2464,10 @@ const automationCenter = (() => {
     if (c.via === 'cloud') {
       const d = snapshot?.dots_cloud, r = autorun?.roles?.dots;
       const checked = d?.last_check || (r?.mode === 'cloud' ? r.last_run : null);
-      const status = d?.last_ok === false
+      const clear = nothingLeft('dots')?.at >= (d?.last_run || 0);
+      const status = d?.last_ok === false && !clear
         ? { label: '클라우드 실행 실패', tone: 'ac-bad', note: d.last_result || '' }
-        : checked ? { label: '클라우드 확인 ' + stamp(checked), tone: 'ac-good', note: cloudSkipped(d) ? d.last_result : d?.last_run ? '최근 처리 ' + stamp(d.last_run) : '처리할 대기 건 없음' }
+        : checked ? { label: '클라우드 확인 ' + stamp(checked), tone: 'ac-good', note: cloudSkipped(d) ? d.last_result : d?.last_run && !clear ? '최근 처리 ' + stamp(d.last_run) : '처리할 대기 건 없음' }
           : { label: '켜짐 · 첫 확인 대기', tone: '', note: '5분 안에 첫 확인이 기록됩니다.' };
       return { ...status, hint: '실패하면 30분 뒤 저절로 다시 합니다. 까닭은 비서별 자동 실행 → 닷츠의 최근 결과에서 보세요.' };
     }
@@ -2051,7 +2477,7 @@ const automationCenter = (() => {
         : 'PC 연결 도구 창에도 같은 상태가 보입니다. PC가 꺼지면 조회도 멈춥니다.' };
     }
     if (c.via === 'self') return { label: '앱에서 직접 요청', tone: 'ac-good', note: 'Claude 앱에서 “이음 업무 확인해줘”라고 보내면 처리', hint: routes[k][3] };
-    return { ...(app || {}), hint: routes[k][3] };
+    return { ...(app || {}), hint: app?.hint || routes[k][3] };
   }
   function stepsOf(k, access, app) {
     const done = (t) => t === 'ac-good';
@@ -2366,9 +2792,11 @@ const automationCenter = (() => {
   };
   function draw() {
     if (!live()) return;
-    const root = $('#automation'), spot = spotOf();
+    const root = $('#automation'), spot = spotOf(), keep = typeof markKeep === 'function' ? markKeep() : null;
     if (root) root.outerHTML = page();
     else render();
+    keep?.();
+    if (typeof showApprovals === 'function') showApprovals();
     for (const k of expanded) {
       const el = $('#ac-detail-' + k);
       if (el) el.hidden = false;
@@ -2396,9 +2824,15 @@ const automationCenter = (() => {
     draw();
     jump('queue');
   }
-  function input(el) {
+  function input(el, e) {
     const key = el.dataset?.ac;
     if (!key || !live() || busy) return;
+    // 번호 칸: 붙여 넣은 글에서 숫자만 남긴다. 예) ‘확인 번호: 482915’ → 482915. 한글을 만드는 중에는 건드리지 않는다
+    if (key === 'pairmark') {
+      const only = el.value.replace(/\D/g, '');
+      if (!e?.isComposing && only !== el.value) el.value = only;
+      return;
+    }
     if (key === 'scheduled') {
       scheduled = !!el.checked;
       return;
@@ -2481,13 +2915,13 @@ const automationCenter = (() => {
   // 비서 세부 설정을 펼쳐 둔 화면: 통째로 다시 그리지 않고 바뀐 상태만 고친다(입력 중인 칸은 그대로).
   function detailOpen() {
     return live() && isOwner() && mode === 'operations' && operationSection() === 'connect' && !!snapshot && (expanded.size > 0 || !!easy?.waiting()) &&
-      !(typeof ownerAway === 'function' && ownerAway()) && !busy && !modal.open && !document.hidden && !drafts.size;
+      !resting() && !busy && !modal.open && !document.hidden && !drafts.size;
   }
   function idle() {
     return (
       live() &&
       isOwner() &&
-      !(typeof ownerAway === 'function' && ownerAway()) &&
+      !resting() &&
       !busy &&
       !modal.open &&
       !document.hidden &&
@@ -2497,13 +2931,24 @@ const automationCenter = (() => {
       !window.getSelection?.()?.toString()
     );
   }
-  function poll() {
+  // 비서 연결하기에서 도착을 기다리는 중인가. 그동안은 8초마다, 20분까지 본다(ui/app.js ownerAway)
+  const waiting = () => mode === 'operations' && operationSection() === 'connect' && !!easy?.waiting();
+  function tick() {
+    if (!idle() && !detailOpen()) {
+      if (resting()) easy?.repaint(); // 쉬기 시작하면 ‘확인을 쉬는 중’으로 바꾼다
+      return poll();
+    }
+    // 승인 요청과 앱 승인은 연결 목록에만 있다. 기다리는 동안은 함께 읽는다
+    if (waiting()) watchConnections();
+    return refresh(true);
+  }
+  function poll(soon) {
     clearTimeout(timerId);
     if (live() && isOwner() && !document.hidden && !reading)
       // 문구를 복사하고 도착을 기다리는 동안은 15초마다 본다. 예: 그록에 붙여 넣음 → 15초 안에 3단계 ✓
-      timerId = setTimeout(() => (idle() || detailOpen() ? refresh(true) : poll()),
-        !failures && mode === 'operations' && operationSection() === 'connect' && easy?.waiting() ? 8000
-          : !failures && [...expanded].some((k) => flowMark(k, 'message') && flowModel(k)?.current?.id === 'test') ? 15000 : backoff[failures]);
+      timerId = setTimeout(tick,
+        soon || (!failures && waiting() ? 8000
+          : !failures && [...expanded].some((k) => flowMark(k, 'message') && flowModel(k)?.current?.id === 'test') ? 15000 : backoff[failures]));
   }
   async function enter() {
     ensure();
@@ -2659,30 +3104,22 @@ const automationCenter = (() => {
     if (done) easy?.approved();
     draw();
   }
-  // 컴퓨터에서 보고 있는데 할 일이 휴대폰 앱에 있을 때: 찍으면 휴대폰에서 같은 창이 열린다. 그림에는 주소만 있고 키는 없다.
-  // 예) 피클 앱은 휴대폰에 있음 → 노트북 화면을 찍음 → 휴대폰에서 만들고 그 자리에서 붙여 넣음
   const onPhone = () => typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/.test(navigator.userAgent || '');
-  const phoneKey = (k, title, text) => (keyNext[k] === pcNext ? '' : toPhone('#operations-' + k + '-key', title, text));
-  const toPhone = (hash, title, text) => {
-    const picture = onPhone() || typeof qrSvg !== 'function' ? '' : qrSvg(location.origin + '/room' + hash);
-    return picture && `<section class="to-phone">${picture}<div><b>${title}</b><p>${text}</p></div></section>`;
-  };
+  // 만들기·교체·해제를 확인하는 창. 피클·뮤즈·닷츠·그록의 만들기는 이 창 대신 쉬운 새 키 화면(ui/easy.js)을 쓴다
   function askRest(k, revoke) {
     const row = keyRow(k);
     const held = appKey(k);
     if (!row || (revoke && !held) || modal.open) return;
-    const actionName = revoke ? '해제' : held ? '교체' : '발급';
     const explanation = revoke
       ? '이 키로는 더 이상 조회할 수 없습니다. 이 키의 조회 기록이 삭제됩니다. 기존 인증은 유지됩니다. 앱의 반복 실행은 해당 앱에서 따로 중지하세요.'
       : (held ? '앱에 넣어 둔 지금 키는 바로 멈추고 그 키의 조회 기록만 지워집니다. ' : '') +
         '새 키는 이 비서의 대기 요청만 확인할 수 있습니다. 키를 받으면 해당 앱의 보안 인증 설정에만 저장하세요.';
     restPending = { action: revoke ? 'revoke' : 'issue', role: k, revision: held?.revision ?? null };
     dialog(
-      name(k) + ' REST 조회 키 ' + actionName,
-      `${revoke ? '' : phoneKey(k, name(k) + ' 앱이 휴대폰에 있으면 휴대폰으로 찍으세요', '휴대폰에 이 창이 열립니다. 거기서 만들고 복사해 바로 붙여 넣으면 키를 옮길 일이 없습니다.')}
-      <p>${explanation}</p><p>브라우저 연결, 앱 연결, 업무 기록은 그대로입니다.${pcKey(k) ? ' PC 연결 도구가 쓰는 키는 그대로입니다.' : ''}</p>
+      name(k) + (revoke ? ' 조회 키 해제' : ' 새 키 만들기'),
+      `${!revoke && ['duet', 'gemini'].includes(k) && flowFacts(k, true).access.ok ? '<p><b>앱으로 연결돼 있으면 키가 필요 없습니다.</b> 키를 넣어 둔 다른 앱이 있을 때만 만드세요.</p>' : ''}<p>${explanation}</p><p>브라우저 연결, 앱 연결, 업무 기록은 그대로입니다.${pcKey(k) ? ' PC 연결 도구가 쓰는 키는 그대로입니다.' : ''}</p>
       ${revoke ? '' : '<p class="ops-muted">확인을 누르면 지문/PIN 본인 확인 창이 열릴 수 있습니다(5분 안에 확인했다면 생략). 키는 발급 직후 한 번만 보여 줍니다.</p>'}
-      <div class="actions">${action('취소', 'close', '', 'light')}${command(actionName + ' 확인', 'rest-confirm', 'lock', revoke ? 'sec-danger' : 'primary', `data-role="${k}" id="ac-rest-confirm"`)}</div>`,
+      <div class="actions">${action('취소', 'close', '', 'light')}${command(revoke ? '해제 확인' : '새 키 만들기', 'rest-confirm', 'lock', revoke ? 'sec-danger' : 'primary', `data-role="${k}" id="ac-rest-confirm"`)}</div>`,
     );
   }
   function clearRestKey() {
@@ -2692,45 +3129,83 @@ const automationCenter = (() => {
       modal.close();
     }
   }
-  function showRestKey(k, key) {
+  // 쉬운 새 키 창에 적을 ‘넣을 곳’. 나머지 비서는 어느 앱에 넣었는지 이음이 모른다
+  // 키를 보여 주는 창. 쉬운 새 키 화면에서 만들었으면(steps) 복사한 뒤 할 일은 그 화면의 2단계가 말한다. 아니면 이 창에서 바로 준다
+  let keyStep = false;
+  function showRestKey(k, key, steps = false) {
+    const ask = steps ? '' : easy?.keyAsk(k) || '';
+    keyStep = steps;
     dialog(
-      name(k) + ' REST 조회 키',
-      `<p>지금 한 번만 확인할 수 있습니다. ${name(k)}의 보안 입력란에만 복사하세요. 주소나 채팅에 넣지 마세요.</p>
-      <ul class="ops-key-where"><li>넣을 곳 · ${keyWhere[k] || '앱의 보안 설정'}</li>
-        <li>헤더 한 곳에만 · Authorization: Bearer [키] 또는 X-Ieum-Key: [키]</li>
-        <li>복사하면 60초 뒤 클립보드에서 지웁니다 · 다음 단계: ${keyNext[k] || '설정 순서의 ‘메시지 복사’'}</li></ul>
-      <label>조회 전용 키<input type="password" id="bridge-key" data-rest-key class="secret-field" readonly autocomplete="off"></label>
-      ${phoneKey(k, name(k) + ' 앱이 휴대폰에 있나요?', '이 키를 옮기지 말고 휴대폰으로 찍으세요. 휴대폰에서 새로 만들면 이 키는 저절로 멈춥니다.')}
-      <div class="actions">${action('보기', 'showkey', '', 'light')}${action('키 복사', 'copykey', 'copy', 'primary')}${action('닫기', 'close', '', 'light')}</div>`,
+      name(k) + (steps ? ' 새 키' : ' REST 조회 키'),
+      `<p><b>지금 한 번만 보입니다.</b> ${steps ? '‘키 복사’를 누르면 다음 할 일이 나옵니다.' : name(k) + '의 보안 입력란에만 복사하세요.'} 주소나 채팅에 넣지 마세요.</p>
+      <ul class="ops-key-where"><li>넣을 곳 · ${keyPlace(k)}</li>
+        ${steps ? '' : '<li>헤더 한 곳에만 · Authorization: Bearer [키] 또는 X-Ieum-Key: [키]</li>'}
+        <li>복사한 키는 ${wipeNote}</li></ul>
+      <label>${steps ? '새 키' : '조회 전용 키'}<input type="password" id="bridge-key" data-rest-key class="secret-field" readonly autocomplete="off"></label>
+      <div class="actions">${action('보기', 'showkey', '', 'light')}${action('키 복사', 'copykey', 'copy', 'primary')}${action('닫기', 'close', '', 'light')}</div>
+      ${ask ? `<p>키를 넣은 뒤 그 앱에 새 키로 한 번 들어와 달라고 하세요. 보낼 글에는 키가 없습니다.</p>
+      <div class="ac-line">${flowCopy(k, '확인 부탁 글 복사', 'ops-rest-ask', ask)}</div>` : ''}`,
     );
     // Never put the token in snapshot, reusable HTML, URLs or request prompts.
     $('#bridge-key').value = key;
+  }
+  // 키를 복사했다(ui/app.js copykey). 쉬운 새 키 화면이면 창을 닫고 앱에 넣는 단계를 보여 준다
+  function keyCopied() {
+    if (!keyStep || !modal.querySelector?.('[data-rest-key]')) return;
+    easy.copied();
+    keyStep = false;
+    clearRestKey();
+    keyNext();
+  }
+  // 키를 화면에 펼쳐 봤다(‘보기’, 저절로 복사하지 못함). 손으로 옮겼을 수 있으므로 ‘복사하지 않았습니다’라고 하지 않는다
+  const keyByHand = () => { if (keyStep) easy.copied(); };
+  // 키 창을 닫았다. 복사하지 않았으면 2단계가 그것부터 말한다
+  function keyClosed() {
+    if (!keyStep) return;
+    keyStep = false;
+    keyNext();
+  }
+  function keyNext() {
+    if (!live() || !easy?.repaint(true)) return;
+    paintBand();
+    toTop();
   }
   async function confirmRest(k) {
     if (!restPending || k !== restPending.role || !modal.open || !$('#ac-rest-confirm')) return;
     const body = restPending;
     restPending = null;
     modal.close();
+    const out = await changeKey(body);
+    if (!out) return;
+    if (out.why) {
+      issue = out.why;
+      draw();
+      return toast(issue);
+    }
+    if (body.action === 'issue') {
+      if (!modal.open) showRestKey(k, out.key);
+      else toast('키를 발급했습니다. 확인하지 못했다면 새로고침 후 키를 교체하세요.');
+    } else toast(name(k) + ' REST 조회 키를 해제했습니다.');
+    await refresh();
+  }
+  // 조회 키를 만들거나 해제한다. 화면이 알던 판 번호(revision)를 함께 보내 두 기기에서 동시에 바꾸는 일을 서버가 막는다.
+  // { key } 또는 { why, missed }. 까닭은 서버가 말한 그대로이고, 답을 받지 못했으면(missed) 바뀌었는지 모른다. 그사이 화면을 떠났으면 null
+  async function changeKey(body) {
     const token = ++generation;
     reading = false;
     clearTimeout(timerId);
     const container = $('#automation');
     busy = container.inert = true;
+    const here = () => live() && token === generation;
     try {
       const result = await api('rest', body);
-      if (!live() || token !== generation) return;
+      if (!here()) return null;
       if (!result?.ok || (body.action === 'issue' && !result.token)) throw Error();
-      if (body.action === 'issue') {
-        if (!modal.open) showRestKey(k, result.token);
-        else toast('키를 발급했습니다. 확인하지 못했다면 새로고침 후 키를 교체하세요.');
-      } else toast(name(k) + ' REST 조회 키를 해제했습니다.');
-    } catch {
-      if (live() && token === generation) {
-        issue = 'REST 키 변경을 확인하지 못했습니다. 새로고침한 뒤 발급 상태를 확인하세요.';
-        draw();
-        toast(issue);
-      }
-      return;
+      return { key: result.token, revision: result.revision };
+    } catch (e) {
+      if (!here()) return null;
+      return e?.cancelled ? { why: '본인 확인을 취소했습니다. 키는 바뀌지 않았습니다.' } : e?.status && e.status < 500 ? { why: e.message }
+        : { why: 'REST 키 변경을 확인하지 못했습니다. 새로고침한 뒤 발급 상태를 확인하세요.', missed: true };
     } finally {
       container.inert = false;
       if (token === generation) {
@@ -2738,7 +3213,27 @@ const automationCenter = (() => {
         poll();
       }
     }
+  }
+  // 쉬운 새 키 화면의 ‘새 키 만들기’. 확인 창을 또 띄우지 않는다. 본인 확인(지문·PIN)은 서버가 청한다(worker/security.js)
+  async function makeKey(k) {
+    if (modal.open) return;
+    const before = appKey(k)?.revision ?? null;
+    easy.say('');
+    const out = await changeKey({ action: 'issue', role: k, revision: before });
+    if (!out) return;
+    if (out.key) {
+      // 다시 읽지 못해도 만든 것은 안다. 모르는 척하면 방금 복사한 키를 멈추게 하는 단추가 앞에 남는다
+      const row = keyRow(k), at = Math.max(flowNow(), easy.from());
+      if (row) row.app = { revision: out.revision, issued_at: at };
+      easy.showed(at, out.revision);
+      showRestKey(k, out.key, true);
+    }
+    // 다시 읽은 뒤에 말한다. 다른 기기에서 먼저 만들었으면 그 키의 2단계로, 답만 받지 못했으면 1단계에 머문다
     await refresh();
+    if (!out.why || !live()) return;
+    const changed = !failures && (appKey(k)?.revision ?? null) !== before, made = out.missed && changed;
+    easy.say(made ? '새 키가 만들어졌지만 받지 못했습니다. 새 키를 다시 만드세요.'
+      : !out.missed ? (changed ? '다른 기기에서 키를 먼저 바꿨습니다' : out.why) : failures ? '새 키가 만들어졌는지 확인하지 못했습니다. 인터넷 연결을 확인하세요.' : '새 키를 만들지 못했습니다. 다시 누르세요.', made ? appKey(k).issued_at : 0);
   }
   function askBulk() {
     if (batch == null || !monitorIntervals.has(batch)) throw Error('공통 목표 주기를 선택하세요.');
@@ -3035,7 +3530,7 @@ const automationCenter = (() => {
       <div class="pr-foot"><small>마지막 확인 ${when(r.now)} · 한국 시간</small><span>${over?resend?'':btn('다시 테스트하기','probe-again','primary'):btn('지금 다시 확인','probe-read')}${access?leave:''}</span></div>`;
     probeFocus(spot);
   }
-  // 누른 단추로 돌아간다. 결과가 나와 그 단추가 없어졌으면 결과로 간다: ‘다시 테스트하기’에 두면 Enter 한 번에 결과가 지워지고 처음부터 다시 기다린다.
+  // 누른 단추로 돌아간다. 결과가 나와 그 단추가 없어졌으면 결과로 간다: ‘다시 테스트하기’에 두면 Enter 한 번에 결과가 지워지고 새로 기다린다.
   function probeFocus(spot){
     const box=$('#route-probe');
     if(spot&&!focusBack(box,spot))box.querySelector?.('.pr-status')?.focus();
@@ -3078,10 +3573,10 @@ const automationCenter = (() => {
     clearTimeout(p.timer);
     p.timer=setTimeout(()=>{if(shown(p))document.hidden?later(p,seconds):readProbe(p);},seconds*1000);
   }
-  function openProbe(k,route,op){
+  function openProbe(k,route,op,send){
     probe={k,route};
     dialog(name(k)+(route==='access'?' · 이음 연결 테스트':' · 자동 실행 테스트'),'<section id="route-probe">최신 기록을 확인하고 있습니다.</section>');
-    return readProbe(probe,op);
+    return readProbe(probe,op,send&&op==='start');
   }
   async function probeClick(op,k,btn){
     const route=btn.dataset.route, held=heldTest(k,route), gone=dropped.find(d=>d.role===k&&d.route===route), p=probe;
@@ -3116,10 +3611,44 @@ const automationCenter = (() => {
     }
     if (op === 'check' || op === 'save' || op === 'confirm') return submit(op, k);
     if (!snapshot && !(easy && op?.startsWith('easy-')) && !['access','tracking','toggle','pair-peek','pair-approve','pair-cancel','device-confirm'].includes(op)) return;
+    if (isOwner() && op === 'easy-fix' && easy?.fixing(btn.dataset.fix) && labels.includes(k)) return openEasy(k, btn.dataset.fix, Number(btn.dataset.at) || 0).then(() => (onPhone() ? writeFirst(k) : undefined));
+    if (isOwner() && op === 'easy-anew' && easy && labels.includes(k)) {
+      // 띠의 ‘다시 연결’: 지금까지의 연결은 세지 않고 새로 연결한다
+      await openEasy(k, undefined, flowNow());
+      if (onPhone()) { easy.anew(); await writeFirst(k); }
+      return;
+    }
+    if (isOwner() && op === 'issue-do') return doIssue(btn);
+    if (op === 'pc-help' && btn.dataset.row) {
+      pcHelp = pcHelp === btn.dataset.row ? '' : btn.dataset.row;
+      paintBand();
+      const box = pcHelp && $('#ops-pc-help');
+      if (box) (box.focus?.({ preventScroll: true }), box.scrollIntoView?.({ block: 'center' }));
+      return;
+    }
+    if (isOwner() && op === 'duet-key') return newDuetKey(btn);
+    // 부를 차례가 없을 때: 시험 신호 하나를 보내고 듀엣이 실제로 오는지 지켜본다. 이미 보낸 신호가 있으면 그것을 이어서 본다
+    if (isOwner() && op === 'duet-test') return openProbe('duet', 'tracking', testing('duet', 'tracking') ? 'view' : 'start', true);
     if (isOwner() && easy && op?.startsWith('easy-')) {
       // 연결 안내를 만지면 열어 둔 비서의 자세한 설정은 닫는다. 화면에는 한 번에 한 비서 일만 둔다
       if (expanded.size) { expanded.clear(); draw(); }
-      easy.click(op, btn);
+      if (op === 'easy-issue') return labels.includes(k) ? makeKey(k) : undefined;
+      if (op === 'easy-pc') return openEasy(labels.includes(k) ? k : 'all', 'pc');
+      if (op === 'easy-on') return turnOn(k);
+      if (op === 'easy-server') return toServer(k);
+      // ‘다시 연결’은 방금 다시 읽은 서버 시각부터 센다. 읽지 못하면 시작하지 않는다
+      if (op === 'easy-redo') {
+        if (!(await readNow())) return toast(GUIDE.easy.unread);
+        if (!live()) return;
+      }
+      const begins = onPhone() ? easy.begins(op, k, btn.dataset.way) : '';
+      const top = easy.click(op, btn);
+      paintBand();
+      if (top) toTop();
+      if (begins) {
+        easy.anew();
+        await writeFirst(begins);
+      }
       return poll();
     }
     // 자세한 설정 안으로 데려가는 버튼은 접힌 상자부터 연다. 예: 조치 필요 → ‘설정’
@@ -3152,6 +3681,8 @@ const automationCenter = (() => {
       if (btn.lastChild) btn.lastChild.textContent = restOpen ? '설정 닫기' : '설정 열기';
       return;
     }
+    // 새 키를 만드는 길은 하나다: 피클·뮤즈·닷츠·그록은 쉬운 새 키 화면. 키 창은 듀엣·제미나이와 Sites만 쓴다
+    if (op === 'rest-issue' && easy?.wayFor(k, 'key', true) === 'key') return openEasy(k, 'key', 0, true);
     if (op === 'rest-issue' || op === 'rest-revoke') return askRest(k, op === 'rest-revoke');
     if (op === 'pair-peek') return peekPair();
     if (op === 'pair-approve') return approvePair();
@@ -3163,7 +3694,7 @@ const automationCenter = (() => {
     if (op === 'device-cmd' && hex(btn.dataset.device) && ['check_now', 'pause', 'resume'].includes(source))
       return sendDevice(btn.dataset.device, source);
     if (op === 'device-ask' && hex(btn.dataset.device) && ['disconnect', 'delete'].includes(source))
-      return askDevice(btn.dataset.device, source);
+      return askDevice(btn.dataset.device, source, btn.dataset.row);
     if (op === 'device-confirm') return confirmDevice();
     if (op === 'pc-open') return openPc();
     if (op === 'runner-keep') return keepRunners();
@@ -3214,6 +3745,8 @@ const automationCenter = (() => {
       markFlow(k, 'schedule');
       return toast('확인했습니다. 첫 예약 조회가 도착하면 자동으로 완료됩니다.');
     }
+    // 띠의 ‘번호 적고 승인’은 업무함의 단추(#connect-pickle)와 같은 카드를 연다
+    if (op === 'access' && btn.dataset.row && easy && pairWaiting(pairNow(k)) && !easy.marking(k)) await openEasy(k);
     if (op === 'access' && easy?.marking(k)) {
       $('#ops-easy')?.scrollIntoView?.({ block: 'start' });
       $('#pair-mark-' + k)?.focus?.({ preventScroll: true });
@@ -3237,6 +3770,10 @@ const automationCenter = (() => {
       const panel = op === 'access' ? $('#ops-connection-' + k) : $('#ops-flow-' + k) || $('#ops-tracking-' + k);
       panel?.focus?.({preventScroll:true});
       panel?.scrollIntoView?.({block:'start'});
+      // 승인 요청이 와 있으면 번호 칸까지 간다
+      const mark = op === 'access' && pairWaiting(pairNow(k)) && $('#pair-mark-' + k);
+      mark?.focus?.({ preventScroll: true });
+      mark?.scrollIntoView?.({ block: 'center' });
       return;
     }
     if (op === 'toggle') {
@@ -3271,6 +3808,6 @@ const automationCenter = (() => {
   function autorunLog() {
     return connectorOrder.flatMap((k) => (autorun?.roles?.[k]?.log || []).map((e) => ({ ...e, role: k })));
   }
-  return { page, enter, reset, sync, closed, testHint, input, refresh, click, openRole, repaintStatus, marking: (k) => !!easy?.marking(k), accessHelp: k => routes[k][1], reachWarning, connectUse, needTable, setupFlow: flowModel, flowCopied,
-    redraw: draw, autorunLog, issues, titleOf };
+  return { page, enter, reset, sync, closed, testHint, input, refresh, click, openRole, newKey, keyCopied, keyByHand, keyClosed, keyEasy: () => keyStep, workAsked, repaintStatus, marking: (k) => !!easy?.marking(k), pairing: (k) => !!easy?.pairing(k), waiting, wake: () => poll(400), phoneAdded: () => easy?.phoneAdded(), accessHelp: k => routes[k][1], reachWarning, connectUse, needTable, setupFlow: flowModel, flowCopied,
+    redraw: draw, autorunLog, issues, titleOf, ended: (a) => accessPath(a.role, a)[2] === 'ac-bad' };
 })();

@@ -86,6 +86,14 @@ async function claudeWakeRow(db, owner) {
   return row;
 }
 
+// 열쇠만 바꿔 넣을 때 이어 쓸 주소. 살아 있는 등록에 저장된 것만 쓰고, 화면으로는 돌려주지 않는다.
+async function claudeWakeSaved(env, row) {
+  try {
+    return row && (await claudeWakeBox(env, row)).url;
+  } catch {
+    return null;
+  }
+}
 async function claudeWakeConfig(env, user, a) {
   if (user?.role !== 'owner' || !user.owner || user.trial || user.browser_write === 0) throw permission();
   ensure(a && typeof a === 'object' && !Array.isArray(a));
@@ -107,7 +115,7 @@ async function claudeWakeConfig(env, user, a) {
     await run(db, 'DELETE FROM ieum_claude_wake WHERE owner=?', owner);
   } else if (a.action === 'connect') {
     ensure(ready, 503, '서버의 이벤트 암호화 설정을 확인하세요.');
-    ensure(claudeWakeAddress(a.url), 400, 'Claude Code 작업의 Fire URL을 확인하세요.');
+    ensure(!Object.hasOwn(a, 'url') || claudeWakeAddress(a.url), 400, 'Claude Code 작업의 Fire URL을 확인하세요.');
     ensure(claudeWakeCredential(a.token), 400, '해당 작업의 API 트리거 전용 토큰을 확인하세요.');
     const grant = await first(
       db,
@@ -115,8 +123,13 @@ async function claudeWakeConfig(env, user, a) {
       ...claudeWakeArgs(owner),
     );
     ensure(grant, 409, '듀엣의 이음 연결을 먼저 설정하세요. 예: Claude의 커넥터에서 이음을 듀엣으로 승인');
-    const row = { owner, binding: grant.binding, created: stamp() };
-    const box = await claudeWakeBox(env, row, { url: a.url, token: a.token });
+    const before = await claudeWakeRow(db, owner);
+    const url = a.url ?? (await claudeWakeSaved(env, before));
+    ensure(url, 409, '부르는 주소가 저장돼 있지 않습니다. 주소도 함께 넣으세요.');
+    // 등록이 살아 있으면 등록한 때를 그대로 둔다. 그래야 열쇠를 바꾸기 전에 와서 아직 안 부른 일이 버려지지 않는다.
+    const row = { owner, binding: grant.binding, created: before?.created ?? stamp() };
+    const box = await claudeWakeBox(env, row, { url, token: a.token });
+    const waiting = before ? await hash(before.box) : null;
     // Ignore existing inbox entries even if created during this same second.
     const [saved] = await db.batch([
       q(
@@ -132,19 +145,22 @@ async function claudeWakeConfig(env, user, a) {
       ),
       // 401·403·404는 루틴이 시작되지 않은 분명한 거절이다. 그 차례만 새 토큰으로 한 번 더 부른다.
       // 시간 초과·500처럼 접수됐을 수도 있는 건은 두 번 시작될 수 있어 그대로 둔다.
+      // 간격 때문에 기다리던 차례(queued·retry)도 새 토큰으로 옮긴다. 간격과 한도는 meter 줄이 그대로 지킨다.
       q(
         db,
         `UPDATE ieum_claude_delivery AS d SET binding=?,status='queued',attempts=0,due=NULL,updated=?
-        WHERE d.owner=? AND d.status IN ('failed','queued') AND d.outcome IN ('http_401','http_403','http_404')
+        WHERE d.owner=? AND ((d.status IN ('failed','queued') AND d.outcome IN ('http_401','http_403','http_404'))
+          OR (d.binding=? AND d.status IN ('queued','retry')))
         AND EXISTS (SELECT 1 FROM ieum_claude_wake s WHERE s.owner=d.owner AND s.box=?)
         AND EXISTS (SELECT 1 FROM ieum_attention a WHERE a.owner=d.owner AND a.role='duet'
           AND a.event_id||':'||a.at=d.event_id AND a.done IS NULL AND a.seen IS NULL)`,
         await hash(box),
-        row.created,
+        stamp(),
         owner,
+        waiting,
         box,
       ),
-      q(
+      ...(before ? [] : [q(
         db,
         `INSERT INTO ieum_claude_delivery(owner,event_id,binding,batch,attempts,status,updated)
         SELECT a.owner,a.event_id||':'||a.at,?, ?,0,'prior',s.created
@@ -155,7 +171,7 @@ async function claudeWakeConfig(env, user, a) {
         random(),
         owner,
         box,
-      ),
+      )]),
     ]);
     ensure(saved.results?.length, 409, '듀엣 연결이 변경됐습니다. 연결 상태를 확인하세요.');
   }

@@ -4,7 +4,7 @@
 
 ## 공개 범위와 버전
 
-현재 설치 스킬 릴리스는 **1.35.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.35.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
+현재 설치 스킬 릴리스는 **1.36.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.36.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
 
 공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. `.openai/hosting.json`의 `YOUR_SITES_PROJECT_ID`는 새 환경에서 채울 예시값입니다.
 
@@ -197,6 +197,21 @@ python3 scripts/package-installer.py --check
 | 기존 협업실 사용 스킬과 표시 정보 | `skills/ieum/SKILL.md`, `skills/ieum/agents/openai.yaml` |
 | 앱별 지침 원본 | `skills/ieum-pickle/SKILL.md`, `skills/ieum-duet/SKILL.md`, `skills/ieum-muse/SKILL.md`, `skills/ieum-dots/SKILL.md` |
 
+### 비서 연결 화면의 주소와 끝 판정
+
+- 주소: `/room#connect-{비서}-key`는 새 조회 키 넣기, `/room#connect-{비서}-wake`는 비서 부르기. 예: `/room#connect-pickle-key`
+- 뒤에 붙는 `-t{시각}`: 누른 때의 서버 시각(초)을 36진수로 적은 것. 이 시각 뒤의 기록만 셈. 하루가 지났거나 5분 넘게 앞선 시각은 버림
+- 끝 판정은 `ui/easy.js`의 `doneOf` 한 곳. 새 키·부르기·번호 승인 단계에는 ‘했어요’ 단추가 없음
+
+| 하던 일 | 끝으로 보는 서버 기록 |
+|---|---|
+| 새 키 만들기 | 키를 만든 시각(`issued_at`)이 누른 뒤 |
+| 새 키 넣기 | 그 키의 `last_test`·`last_poll`·`grace` 가운데 하나가 만든 시각 뒤 |
+| 부르기 | 비서의 실제 방문이 누른 뒤 |
+| 앱 연결 | `last_tool_call`이 `authorized_at` 뒤. 승인만 있으면 ‘승인을 받아 갔습니다’ |
+
+- 로그인 주소는 `ui/app.js`의 `roomLogin()`이 누르는 때에 정함(패스키 `/login?next=`, Sites `/signin-with-chatgpt`, Access 새로 고침). `sessionStorage`의 `ieum-back`에는 돌아올 자리만 하루 적고 한 번 쓴 뒤 지움
+
 ### 설치·사용·역할별 스킬 배포
 
 스킬마다 목적과 배포 경로가 다릅니다.
@@ -213,7 +228,7 @@ python3 scripts/package-installer.py --check
 2. 공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 `python3 scripts/package-installer.py`를 사용합니다.
 3. `git status --short`에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.
 
-### 설치 ZIP 구성 (1.35.0)
+### 설치 ZIP 구성 (1.36.0)
 
 `scripts/package-installer.py`가 `assets/source.json`에 담는 범위입니다.
 

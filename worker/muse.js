@@ -165,8 +165,8 @@ function createMuseOAuth(work) {
   }
   function musePage(title, body, status = 200, destination = '') {
     const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · 이음</title><link rel="stylesheet" href="/style.css"><script src="/connect/consent.js" defer></script></head>
- <body><main class="oauth-screen"><header><a href="/" class="brand"><b>이</b>이음<span>AI 협업실</span></a><span>${work ? 'OAuth 2.1 · 업무' : 'OAuth 시험'}</span></header>
- <section class="panel"><h1>${title}</h1>${body}</section><p class="oauth-foot">뮤즈에서 본인이 시작한 요청만 승인하세요. 이음 키를 입력할 필요가 없습니다.</p></main></body></html>`;
+ <body><main class="oauth-screen">${consentHead()}
+ <section class="panel"><h1>${title}</h1>${body}</section>${consentPlain}</main></body></html>`;
     return new Response(html, {
       status,
       headers: {
@@ -249,18 +249,17 @@ function createMuseOAuth(work) {
       t + 600,
     );
     const permissions = work
-      ? '<p>뮤즈가 내 협업실에서 배정된 업무를 처리할 수 있습니다.</p><ul><li>업무 제목, 원문, 진행 상태와 뮤즈가 제출한 결과 조회</li><li>일반 업무와 자동 협업에서 배정된 문안과 결과 파일 자동 게시</li><li>순차 협업에서 앞 단계가 공유한 검토 자료 조회, 작성한 문안의 일부 또는 전부 전달, 앞 단계로 반려, 문제 기록과 재시도 시각 이후 조회 시 재개</li><li>참여자로 지정된 토론의 자료와 발언, 최종 보고 조회 및 본인 발언·투표 등록</li></ul><p><b>연결한 뮤즈는 문안별 승인 없이 이음에 결과와 댓글을 게시할 수 있습니다.</b> 일반 업무는 번호를 지정해서 요청하세요. 예약 조회에는 포함되지 않습니다.</p><p>뮤즈는 업무함의 다른 담당자 제출 결과와 업무 최종 보고를 볼 수 없습니다. 업무 등록과 연결 관리 권한도 없습니다.</p>'
+      ? '<p>뮤즈가 내 협업실에서 맡은 업무를 처리합니다. <b>연결한 뮤즈는 문안별 승인 없이 이음에 결과와 댓글을 게시할 수 있습니다.</b></p><details class="oauth-more"><summary>뮤즈가 할 수 있는 일</summary><ul><li>업무 제목, 원문, 진행 상태와 뮤즈가 제출한 결과 조회</li><li>일반 업무와 자동 협업에서 배정된 문안과 결과 파일 자동 게시</li><li>순차 협업에서 앞 단계가 공유한 검토 자료 조회, 작성한 문안의 일부 또는 전부 전달, 앞 단계로 반려, 문제 기록과 재시도 시각 이후 조회 시 재개</li><li>참여자로 지정된 토론의 자료와 발언, 최종 보고 조회 및 본인 발언·투표 등록</li></ul><p>일반 업무는 번호를 지정해서 요청하세요. 예약 조회에는 포함되지 않습니다.</p><p>뮤즈는 업무함의 다른 담당자 제출 결과와 업무 최종 보고를 볼 수 없습니다. 업무 등록과 연결 관리 권한도 없습니다.</p></details>'
       : '<p>시험 연결에서는 <b>ieum_status</b>로 뮤즈 역할과 인증 방식만 확인합니다. 업무 건수와 원문은 볼 수 없고 결과도 제출할 수 없습니다. 업무를 맡기려면 ‘이음 뮤즈 업무’를 별도로 연결하세요.</p>';
+    const left = await consentLeft(db, req);
     return musePage(
       work ? '뮤즈에 업무 권한을 허용할까요?' : '뮤즈 상태 조회를 허용할까요?',
-      `${permissions}
- <div class="oauth-identity"><b>돌아갈 도메인</b><span dir="ltr">${oauthEscape(destination.hostname)}</span>${email ? '<span>이음 계정 &nbsp; ' + oauthEscape(email) + '</span>' : ''}</div>
- <p>돌아갈 도메인과 이음 계정을 확인한 뒤 승인하세요. 기존 뮤즈 전용 키와 듀엣 연결은 유지됩니다.</p>
- <p>${registered.can_refresh ? '뮤즈가 연결을 갱신할 수 있습니다.' : '접근 권한은 한 시간 후 종료됩니다.'} 이음의 ‘협업 운영 → 비서 연결’에서 시험 연결과 업무 연결을 따로 해제할 수 있습니다.</p>
- <form action="${basePath}/consent" method="post" target="_top" autocomplete="off" data-consent>
+      `<div class="oauth-identity"><b>돌아갈 곳</b><span dir="ltr">${oauthEscape(destination.hostname)}</span>${email ? '<span>이음 계정 &nbsp; ' + oauthEscape(email) + '</span>' : ''}</div>
+ ${permissions}
+ <form action="${basePath}/consent" method="post" target="_top" autocomplete="off" data-consent data-left="${left}">
  <input type="hidden" name="request" value="${nonce}">
- ${(await consentFresh(db, req)) ? '' : consentStepUpBlock()}
- <div class="actions"><button name="decision" value="deny" class="light">거절</button><button name="decision" value="approve" class="primary">${work ? '뮤즈 업무 연결 승인' : '뮤즈 상태 조회 승인'}</button></div></form>`,
+ ${consentFoot(left, { cuts: false, text: '지금 쓰는 뮤즈 연결과 뮤즈 전용 키는 끊기지 않습니다.' },
+   (registered.can_refresh ? '' : '<p class="oauth-note">이 연결은 한 시간 뒤 끝납니다.</p>') + consentNext)}</form>`,
       200,
       destination.origin,
     );

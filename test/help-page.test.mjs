@@ -14,7 +14,7 @@ const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 const personal = existsSync('ieum-install.json');
 
 // 실제 묶음과 같은 순서로 붙여 /guide/detail을 그린다. 주제 칸(.hp-topic)은 켜고 끄는 것만 흉내 낸다.
-async function open(hash = '', sites = false) {
+async function open(hash = '', sites = false, access = false) {
   const nodes = new Map(), on = {}, scrolls = [], requests = [];
   const node = (s) => {
     if (!nodes.has(s)) nodes.set(s, { id: s.replace('#', ''), innerHTML: '', textContent: '', attrs: {}, addEventListener() {}, focus() {},
@@ -30,7 +30,7 @@ async function open(hash = '', sites = false) {
     window: { addEventListener(k, fn) { (on[k] ??= []).push(fn); }, scrollTo: () => scrolls.push('top') },
     setTimeout() {}, clearTimeout() {}, setInterval() {}, fetch: async (u) => { requests.push(u); throw Error('요청 없음'); },
   };
-  await runInNewContext('const PERSONAL_INSTALL = ' + sites + ',GUIDE=' + read('shared/guide.json') + ',PROMPTS=' + read('ui/prompts.json') + ';' +
+  await runInNewContext('const PERSONAL_INSTALL = ' + sites + ',ACCESS_LOGIN = ' + access + ',GUIDE=' + read('shared/guide.json') + ',PROMPTS=' + read('ui/prompts.json') + ';' +
     'const liveHub = { reset() {} }, autonomy = { reset() {} };' + src, ctx);
   const html = node('#root').innerHTML;
   return {
@@ -176,6 +176,26 @@ test('자세한 안내 · ‘안 될 때’는 먼저 해 볼 일과 증상 묶�
   assert.match(seen, /답이 와요[\s\S]*답이 없어요/);
   for (const t of ['로그인이 안 돼요', '비서가 연결되지 않아요', '비서가 일을 안 해요', '토론이 멈췄어요', '파일이 말썽이에요', '글이 안 올라가요'])
     assert.ok(html.includes('<summary>') && new RegExp('<summary>[^\\n]*' + t).test(html), t);
+});
+
+test('자세한 안내 · 로그인이 안 될 때의 답은 그 협업실의 로그인 방법만 말하고, 실제 단추 이름을 쓴다', async () => {
+  const part = async (sites, access) => { const seen = text((await open('#help', sites, access)).topic('help')); return seen.slice(seen.indexOf('로그인이 안 돼요'), seen.indexOf('비서가 연결되지 않아요')); };
+  const app = read('ui/app.js'), easy = read('ui/easy.js');
+  if (!personal) {
+    const passkey = await part(false, false);
+    assert.match(passkey, /‘이 휴대폰이 처음이에요’/);
+    assert.ok(easy.includes('>이 휴대폰이 처음이에요</button>'));
+    assert.match(passkey, /‘로그인하고 이어 하기’/);
+    const access = await part(false, true);
+    assert.match(access, /‘다시 열기’/);
+    assert.doesNotMatch(access, /지문|패스키|처음이에요|QR로 등록/);
+  }
+  for (const name of ['로그인하고 이어 하기', '다시 열기', 'ChatGPT로 로그인']) assert.ok(app.includes("'" + name + "'"), name);
+  const site = await part(true, false);
+  assert.match(site, /‘ChatGPT로 로그인’/);
+  assert.doesNotMatch(site, /지문|패스키|처음이에요|다시 열기/);
+  // 승인만 끝난 때의 글이 도움말에도 있다
+  assert.match(text((await open('#help', personal)).topic('help')), /‘승인했습니다’/);
 });
 
 test('자세한 안내 · 개발자 내용은 주제 맨 아래 ‘개발자용’ 칸 하나에만 있고, 나머지 접힌 글은 쉬운 말로 짧다', async () => {
