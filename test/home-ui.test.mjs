@@ -81,6 +81,19 @@ test('첫 화면 · QR: ChatGPT Sites 설치본은 ChatGPT 로그인으로 안�
   assert.match(text(long), /내 협업실 열기/);
 });
 
+test('첫 화면 · QR은 휴대폰 그림 안에 담고, 카메라가 읽도록 흰 바탕에 진한 색과 충분한 크기를 지킨다', async () => {
+  const box = qrBox((await screen('/')).html());
+  // 글이 먼저, 그림은 뒤. 그림 속 링크 모양은 눌리지 않으므로 읽어 주지 않는다
+  assert.ok(box.indexOf('<figcaption>') < box.indexOf('class="hq-phone"'));
+  assert.match(box, /<div class="hq-phone"><div class="hq-view"><svg [\s\S]*<\/svg><\/div><i aria-hidden="true"><b><svg [\s\S]*?<\/svg><\/b>내 협업실<\/i><\/div>/);
+  const css = await (await worker.fetch(new Request(site + '/style.css'), {})).text();
+  const px = Number(/\.hq-view svg \{[^}]*width: (\d+)px/.exec(css)?.[1]);
+  assert.ok(px >= 148, 'QR 크기 ' + px);
+  const ink = /\.hq-view path \+ path \{ fill: #([0-9a-f]{6}); \}/.exec(css)?.[1];
+  const light = ink.match(/../g).map((x) => parseInt(x, 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  assert.ok(1.05 / (0.05 + 0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2]) > 10, ink);
+});
+
 test('첫 화면 · QR은 휴대폰으로 볼 때만 숨기고, 창을 반으로 줄인 컴퓨터에는 남긴다', async () => {
   const css = await (await worker.fetch(new Request(site + '/style.css'), {})).text();
   const part = (head) => { const at = css.indexOf(head); assert.ok(at > 0, head); return css.slice(at, css.indexOf('\n}', at)); };

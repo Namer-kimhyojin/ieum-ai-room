@@ -12,6 +12,12 @@
 .easy-phone > div { display:flex; flex-wrap:wrap; gap:18px; align-items:center; padding:10px 0; }
 .easy-phone svg { width:176px; height:176px; border:1px solid var(--line); border-radius:10px; }
 .easy-phone p { flex:1 1 220px; color:var(--muted); }
+/* 컴퓨터의 창에서 휴대폰으로 이어 하기 */
+.to-phone { display:flex; flex-wrap:wrap; gap:18px; align-items:center; margin:4px 0 16px; padding:16px; border-radius:14px; background:var(--shade); }
+.to-phone svg { flex:none; width:148px; height:148px; border-radius:10px; background:#fff; }
+.to-phone > div { flex:1 1 220px; }
+.to-phone b { display:block; margin-bottom:4px; }
+.to-phone p { margin:0; color:var(--muted); }
 .easy-head { display:flex; align-items:center; gap:12px; width:100%; }
 .easy-head h2 { flex:1; }
 .easy-bar { display:flex; align-items:center; gap:8px; width:100%; max-width:420px; }

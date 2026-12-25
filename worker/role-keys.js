@@ -67,7 +67,7 @@ const keyWhy = {
 };
 const keyTime = (t) => new Date(t * 1000).toLocaleString('ko-KR',
   { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-const keyNextStep = (kind, role, by) => {
+const keyNextStep = (kind, role, by, site) => {
   const name = roleNames[role];
   // 멈춘 키가 어느 자리의 것인지에 따라 할 일이 다르다. PC 자리의 키는 PC에서 다시 연결해야 돌아온다.
   if (kind === 'mcp' && (by === 'pc' || by === 'device'))
@@ -76,14 +76,35 @@ const keyNextStep = (kind, role, by) => {
     return `앱에 저장된 ${name} 키를 그때 만든 새 키로 바꾸세요. 새 키를 모르면 협업 운영 → 비서 연결 → ${name}에서 다시 만드세요.`;
   if (kind === 'mcp') return `협업 운영 → 비서 연결${name ? ' → ' + name : ''}에서 연결 키를 새로 만들어 앱에 저장된 키를 바꾸세요. PC 연결 도구라면 ‘다시 연결’을 누르세요.`;
   return `협업 운영 → 비서 연결${name ? ' → ' + name : ''}의 ‘전용 조회 키’에서 새 키를 만들어 저장된 키를 바꾸세요. ` +
+    (name ? `바로 열기: ${site}/room#operations-${role}-key (만든 키는 다시 볼 수 없어 새로 만듭니다). ` : '') +
     (role === 'pickle' ? '키 없이 하려면 피클 전용 브라우저에서 /role-api/pickle/check 를 여세요.' : 'PC 연결 도구라면 ‘다시 연결’을 누르세요.');
 };
+// 이음에 없는 키로 비서 주소를 부른 곳. 바뀐 키의 기록을 남기지 않던 1.33.0까지의 키이거나 잘못 붙여 넣은 키다.
+// 예) PC를 다시 연결해 바뀐 피클 키를 앱이 5분마다 보냄. 협업실이 모르면 피클이 쉬는 까닭을 아무도 모른다.
+// 누구나 부를 수 있는 주소라 비서마다 세 줄까지, 1분에 한 번만 남기고, 같은 키가 다시 와야 알린다(staleKeys).
+// 세 줄이 차면 한 번만 온 키부터 지운다. 모르는 사람의 한 번이 진짜 옛 키의 기록을 밀어내지 못한다.
+// 그 비서를 연결했거나 키를 만든 사람이 하나일 때만 누구의 것인지 안다.
+async function noteLost(db, role, digest) {
+  const now = stamp(), owners = await all(db, `SELECT owner FROM ieum_link WHERE role=?
+    UNION SELECT owner FROM ieum_rest_poll WHERE role=? UNION SELECT owner FROM ieum_role_key WHERE role=? LIMIT 2`, role, role, role);
+  if (owners.length !== 1) return;
+  const { owner } = owners[0], one = "owner=? AND role=? AND retired_by='lost'";
+  const again = 'seen>issued_at AND seen>' + (now - 3 * 86400);
+  await db.batch([
+    q(db, `INSERT OR IGNORE INTO ieum_role_key(digest,owner,role,kind,issued_at,seen,retired_at,retired_by)
+      SELECT ?,?,?,'rest',?,?,?,'lost' WHERE NOT EXISTS(SELECT 1 FROM ieum_role_key WHERE ${one} AND issued_at>?)
+        AND (SELECT count(*) FROM ieum_role_key WHERE ${one} AND ${again})<3`, digest, owner, role, now, now, now, owner, role, now - 60, owner, role),
+    q(db, `DELETE FROM ieum_role_key WHERE digest IN (SELECT digest FROM ieum_role_key WHERE ${one}
+      ORDER BY (${again}) DESC, seen DESC LIMIT -1 OFFSET 3)`, owner, role),
+  ]);
+}
 // 받아들이지 않은 키의 401. 무엇이 문제인지와 다음에 할 일을 말한다. 키 값은 되돌려 주지 않는다.
 async function keyRefused(db, req, kind, role = null) {
   const auth = req.headers.get('authorization'), custom = req.headers.get('x-ieum-key');
   // 키를 /mcp에 넣은 사람은 키만 바꾸면 또 막힌다. 주소도 함께 고치게 한다.
   const place = new URL(req.url).pathname === '/mcp' ? ' 앱에 넣은 주소의 끝은 /mcp에서 /bridge로 바꾸세요.' : '';
-  const answer = (code, error, next = keyNextStep(kind, role)) => json({ error, code, next: next + place }, 401, {
+  const step = (whose, by) => keyNextStep(kind, whose, by, new URL(req.url).origin);
+  const answer = (code, error, next = step(role)) => json({ error, code, next: next + place }, 401, {
     'WWW-Authenticate': kind === 'rest' ? 'Bearer realm="ieum-rest"' : 'Bearer realm="ieum"' + (auth === null ? '' : ', error="invalid_token"'),
   });
   if (auth === null && custom === null)
@@ -101,30 +122,43 @@ async function keyRefused(db, req, kind, role = null) {
     ? '연결 키를 보냈습니다. 이 주소는 조회 키(irp_…)로만 열립니다.'
     : '조회 키를 보냈습니다. 여기에는 연결 키(ieum_…)가 필요합니다.');
   const digest = await hash(token);
+  const unknown = () => answer('key_unknown', kind === 'rest'
+    ? '이음에 없는 키입니다. 비서나 PC를 다시 연결하면서 바뀐 옛 키이거나, 앞뒤가 잘렸거나, 다른 협업실의 키입니다.'
+    : '이음에 없는 키입니다. 앞뒤가 잘리지 않았는지, 다른 협업실의 키가 아닌지 확인하세요.');
   const old = await first(db, 'SELECT owner,role,kind,retired_at,retired_by,seen FROM ieum_role_key WHERE digest=? AND retired_at IS NOT NULL', digest);
   if (old) {
     // 옛 키로 계속 부르는 곳이 있으면 협업실이 알 수 있게 남긴다(1분에 한 번).
-    if (!old.seen || old.seen < stamp() - 60) await run(db, 'UPDATE ieum_role_key SET seen=? WHERE digest=? AND retired_at IS NOT NULL', stamp(), digest);
+    // PC 연결 도구가 낸 것은 남기지 않는다. 스스로 멈추고 PC 상자에서 알리므로, 앱의 키를 바꾸라는 말은 틀린 안내가 된다.
+    if ((!old.seen || old.seen < stamp() - 60) && !(old.kind === 'rest' && runnerOf(req) === 'pc')) await run(db, 'UPDATE ieum_role_key SET seen=? WHERE digest=? AND retired_at IS NOT NULL', stamp(), digest);
+    if (old.retired_by === 'lost') return unknown();
     const [code, why] = keyWhy[old.retired_by] || keyWhy.off;
-    return answer(code, `멈춘 키입니다. ${keyTime(old.retired_at)}에 ${why}`, keyNextStep(kind, old.role, old.retired_by));
+    return answer(code, `멈춘 키입니다. ${keyTime(old.retired_at)}에 ${why}`, step(old.role, old.retired_by));
   }
   const live = kind === 'rest'
     ? await first(db, `SELECT role,used FROM ${restKeys} WHERE digest=?`, digest)
     : await first(db, `SELECT role,used FROM ${mcpKeys} WHERE mcp_hash=?`, digest);
   if (live && live.used <= stamp() - linkIdle)
-    return answer('key_idle', '60일 동안 쓰지 않아 멈춘 키입니다.', keyNextStep(kind, live.role));
+    return answer('key_idle', '60일 동안 쓰지 않아 멈춘 키입니다.', step(live.role));
   if (live && role && live.role !== role)
     return answer('key_role', `${roleNames[live.role]}의 키입니다. ${roleNames[role]} 주소에서는 쓸 수 없습니다.`, `/api/v1/${live.role}/check 를 부르거나 ${roleNames[role]}의 키를 넣으세요.`);
   if (live && place)
     return answer('key_address', '키는 맞지만 주소가 다릅니다. /mcp는 앱에서 승인받아 쓰는 주소이고, 연결 키는 /bridge에서 씁니다.', '키는 그대로 두세요.');
-  return answer('key_unknown', '이음에 없는 키입니다. 앞뒤가 잘리지 않았는지, 다른 협업실의 키가 아닌지 확인하세요.');
+  // PC 연결 도구는 이 대답을 받으면 스스로 멈추고 PC 상자에서 알린다. 앱의 키를 바꾸라는 말은 틀린 안내다.
+  if (kind === 'rest' && role && !live && runnerOf(req) !== 'pc') await noteLost(db, role, digest);
+  return unknown();
 }
 // 최근 사흘 안에 멈춘 키로 부른 곳. 그 뒤 새 앱 키를 만들었으면 알리지 않는다.
-const staleKeys = (db, owner) => all(db, `SELECT s.role,s.kind,s.retired_at,s.retired_by,s.seen FROM ieum_role_key s
+// 새 키를 만들고 하루 안에 온 옛 키는, 그친 지 10분이 지나 새 키로 들어왔으면(쉬는 중의 조회 grace 포함) 알리지 않는다. 하루가 지나도 오면 옛 키를 쓰는 예약이 따로 있는 것이다.
+// 예) 새 키를 만들고 붙여 넣기 전에 옛 키가 한 번 더 옴 → 새 키로 잘 들어오면 저절로 사라진다.
+// 이음에 없는 키는 같은 키가 두 번째 왔을 때부터 알린다. 모르는 사람의 한 번에 멀쩡한 키를 바꾸게 하지 않는다.
+const staleKeys = async (db, owner) => (await all(db, `SELECT s.role,s.kind,s.retired_at,s.retired_by,s.seen FROM ieum_role_key s
   WHERE s.owner=? AND s.retired_at IS NOT NULL AND s.seen>? AND s.seen>=max(
-    coalesce((SELECT a.issued_at FROM ieum_role_key a WHERE a.owner=s.owner AND a.role=s.role AND a.kind='rest' AND s.kind='rest' AND a.retired_at IS NULL),0),
+    coalesce((SELECT max(a.issued_at,CASE WHEN s.seen<a.issued_at+86400 THEN max(coalesce(a.last_poll,0),coalesce(a.last_test,0),coalesce(a.grace,0))-600 ELSE 0 END) FROM ieum_role_key a WHERE a.owner=s.owner AND a.role=s.role AND a.kind='rest' AND s.kind='rest' AND a.retired_at IS NULL),0),
     coalesce((SELECT l.mcp_issued FROM ieum_link l WHERE l.owner=s.owner AND l.role=s.role AND s.kind='mcp'),0))
-  ORDER BY s.seen DESC`, owner, stamp() - 3 * 86400);
+    AND (s.retired_by<>'lost' OR s.seen>s.issued_at)
+  ORDER BY s.seen DESC`, owner, stamp() - 3 * 86400))
+  // 이음에 없는 키는 여러 개여도 비서마다 한 줄로 알린다.
+  .filter((s, i, list) => s.retired_by !== 'lost' || i === list.findIndex((x) => x.role === s.role && x.retired_by === 'lost'));
 // 90일 지난 멈춘 키 기록 정리. 앞 버전(1.33.0까지)으로 되돌렸던 협업실에서는, 이 표를 모르는 앞 버전이 남겨 둔 키도 지운다.
 // ① 이 버전의 ‘모두 끊기’는 이 표를 스스로 비운다. 끊은 때보다 먼저 만든 키가 남아 있으면 앞 버전에서 끊은 것이다.
 // ② 이 버전의 ‘해제’는 이 표의 연결 키를 멈춘다. 해제한 때보다 먼저 만든 연결 키가 살아 있으면 앞 버전에서 해제한 것이다.

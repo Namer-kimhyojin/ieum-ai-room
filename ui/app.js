@@ -3,7 +3,7 @@ const DEMO = location.pathname === '/demo';
 const personalSite = typeof PERSONAL_INSTALL !== 'undefined' && PERSONAL_INSTALL;
 const accessLogin = typeof ACCESS_LOGIN !== 'undefined' && ACCESS_LOGIN;
 const agentView = location.pathname === '/agent';
-const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|storage|security(?:-login)?|update|ways|pickle|duet|muse|dots|gemini|grok|pc-[A-Z0-9]{8}))?|connect-(?:pickle|duet|muse|dots|gemini|grok|all)(?:-(?:app|pc))?|automation|live|agents|security)$/;
+const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|storage|security(?:-login)?|update|ways|(?:pickle|duet|muse|dots|gemini|grok)(?:-key)?|pc-[A-Z0-9]{8}))?|connect-(?:pickle|duet|muse|dots|gemini|grok|all)(?:-(?:app|pc))?|automation|live|agents|security)$/;
 const contentHash = /^#content(?:-(?:accounts|rule))?$/;
 const roomLogin =
   '/signin-with-chatgpt?return_to=' +
@@ -1926,11 +1926,17 @@ function approvalText(n) {
 // 옛 주소는 새 탭으로 넘긴다. 예: #operations-errors → #operations('조치 필요' 띠 펼침),
 // #operations-report → #operations-activity(담당별 기록 펼침)
 // #operations-ways는 안내의 단추가 쓰는 주소: '자세한 설정·기록'을 펴고 '비서별 자동 실행'까지 내려간다(enterOperations).
-let toWays = false;
+// #operations-pickle-key는 401 안내가 주는 주소: 그 비서의 새 조회 키 만들기 창을 바로 연다. 만들기는 소유자가 누른다.
+let toWays = false, toKey = null;
 const legacyOperationHash = { '#operations-ways': ['#operations', 'ops-more'],
   '#operations-errors': ['#operations', 'ops-issues'], '#operations-report': ['#operations-activity', 'au-metrics'],
   '#security': ['#operations-security'], '#operations-security-login': ['#operations-security'] };
 function migrateOperationHash() {
+  const key = /^#(operations-(pickle|duet|muse|dots|gemini|grok))-key$/.exec(location.hash);
+  if (key) {
+    toKey = key[2];
+    return history.replaceState(null, '', location.pathname + location.search + '#' + key[1]);
+  }
   const legacy = legacyOperationHash[location.hash];
   if (!legacy) return;
   const [next, panel] = legacy;
@@ -2130,11 +2136,19 @@ function updateSectionHtml() {
     </div>
   </section>`;
 }
+// 그사이 다른 화면으로 갔으면 나중에 엉뚱한 때 창이 뜨지 않게 잊는다.
+function keyWhenShown() {
+  if (mode === 'operations') enterOperations();
+  else toKey = null;
+}
 async function enterOperations() {
   // 외부 OAuth 주소 도달 확인은 백그라운드로만(대화상자 없음). 막혔을 때만 비서 카드와 '조치 필요' 띠에 한 줄.
   if (typeof checkOAuthReach === 'function') checkOAuthReach().catch(() => {});
-  const hash = location.hash, ways = toWays;
+  // 뒤에 있는 탭은 기록을 읽지 않아 창을 열 수 없다. 앞으로 나왔을 때 다시 온다.
+  if (toKey && document.hidden) return document.addEventListener('visibilitychange', keyWhenShown, { once: true });
+  const hash = location.hash, ways = toWays, key = toKey;
   toWays = false;
+  toKey = null;
   if (operationSection() === 'security' && typeof secLoad === 'function') secLoad().catch((e) => error(e.message));
   if (operationSection() === 'storage' && typeof storageLoad === 'function') storageLoad().catch((e) => error(e.message));
   const k = hash.match(/^#operations-(pickle|duet|muse|dots|gemini|grok)$/)?.[1];
@@ -2145,6 +2159,10 @@ async function enterOperations() {
   if (operationSection() === 'activity') liveHub.redraw?.();
   // '방식 바꾸기' 단추와 같은 길. 열어 둔 비서가 있으면 닫고 간다.
   if (ways) return automationCenter.click({ dataset: { value: 'way', way: 'server' } });
+  if (key && isOwner()) {
+    await automationCenter.click({ dataset: { value: 'flow-key', role: key } });
+    return automationCenter.click({ dataset: { value: 'rest-issue', role: key } });
+  }
   const target = k ? '#ac-detail-' + k : null;
   if (target) $(target)?.scrollIntoView?.({ block: 'start' });
 }
@@ -3704,7 +3722,8 @@ function homeQr() {
   const first = personalSite ? '처음이면 휴대폰에서 ChatGPT 계정으로 로그인하세요.'
     : accessLogin ? '처음이면 휴대폰에서 한 번 로그인하세요.'
     : '처음 쓰는 휴대폰은 <a class="inline-link" href="/room#operations-security-login">보안 → 내 로그인</a>에서 먼저 추가하세요.';
-  return picture && `<figure class="home-qr">${picture}<figcaption><b>휴대폰으로 열기</b><span>카메라로 찍으면 내 협업실이 열립니다.</span><small>${first}</small></figcaption></figure>`;
+  return picture && `<figure class="home-qr"><figcaption><b>휴대폰으로 열기</b><span>카메라로 찍으면 내 협업실이 열립니다.</span><small>${first}</small></figcaption>
+   <div class="hq-phone"><div class="hq-view">${picture}</div><i aria-hidden="true"><b>${icon('logo')}</b>내 협업실</i></div></figure>`;
 }
 function homePage() {
   const homeStart = {

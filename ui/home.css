@@ -32,17 +32,30 @@
 .home-top > p { max-width: 62ch; margin-top: 16px; font-size: 1.125rem; }
 .home-acts, .hi-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .home-acts { margin-top: 24px; }
-/* 휴대폰으로 여는 QR: 제목 오른쪽 빈자리. 휴대폰으로 볼 때는 찍을 수 없으니 숨긴다 */
+/* 휴대폰으로 여는 QR: 카메라로 찍고 있는 휴대폰 그림. 휴대폰으로 볼 때는 찍을 수 없으니 숨긴다 */
 .home-top { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 40px; align-content: start; }
-.home > .home-top.has-qr { grid-template-columns: minmax(0, 1fr) 236px; grid-template-rows: auto auto 1fr; }
+.home > .home-top.has-qr { grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: auto auto 1fr; }
 .home-top > * { grid-column: 1; }
 .home-top > .home-acts { align-self: start; }
 .home-top > .home-story { grid-column: 1 / -1; }
-.home-top > .home-qr { grid-column: 2; grid-row: 1 / span 3; }
-.home-qr svg { display: block; width: 148px; height: 148px; margin: -12px 0 -4px -16px; }
-.home-qr b { display: block; font-size: 1rem; font-weight: 650; line-height: 1.4; }
+.home-top > .home-qr { grid-column: 2; grid-row: 1 / span 3; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: end; overflow: hidden; padding: 20px 24px 0; border-radius: 14px; background: var(--shade); }
+.home-qr figcaption { align-self: center; padding-bottom: 20px; }
+.home-qr figcaption > b { display: block; font-size: 1.125rem; font-weight: 700; line-height: 1.4; }
 .home-qr a { white-space: nowrap; }
-.home-qr :is(span, small) { display: block; margin-top: 2px; color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
+.home-qr :is(span, small) { display: block; margin-top: 6px; color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
+.home-qr span { color: var(--text); font-size: 0.9375rem; }
+.home-qr small { margin-top: 12px; }
+/* 아래가 카드 밖으로 이어지는 휴대폰. 화면에는 찍힌 QR과 카메라가 띄우는 링크 */
+.hq-phone { position: relative; width: 176px; padding: 24px 8px 14px; border: 6px solid var(--text); border-bottom: 0; border-radius: 28px 28px 0 0; background: #fff; text-align: center; }
+.hq-phone::before { content: ''; position: absolute; top: 8px; left: 50%; width: 44px; height: 6px; border-radius: 3px; background: var(--text); transform: translateX(-50%); }
+.hq-view { position: relative; width: 148px; margin: 0 auto; }
+.hq-view svg { display: block; width: 148px; height: 148px; }
+.hq-view path + path { fill: #1f1e5e; }
+/* 카메라의 네 귀퉁이 표시 */
+.hq-view::before { content: ''; position: absolute; inset: 0; border: 3px solid var(--primary); border-radius: 12px; -webkit-mask: linear-gradient(90deg, #000 28px, #0000 0 calc(100% - 28px), #000 0), linear-gradient(#000 28px, #0000 0 calc(100% - 28px), #000 0); -webkit-mask-composite: source-in; mask-composite: intersect; }
+.hq-phone i { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; padding: 5px 14px 5px 6px; border-radius: 10px; background: var(--shade); color: var(--text); font-size: 0.875rem; font-style: normal; font-weight: 650; line-height: 1.4; }
+.hq-phone i b { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--primary); color: #fff; }
+.hq-phone i svg { width: 15px; height: 15px; transform: rotate(-38deg); }
 .hi-acts { margin-top: 20px; }
 
 /* 이음 줄: 한 줄이 셋으로 갈라졌다가 다시 하나로 모여 결과물에 닿는다 */
@@ -168,6 +181,9 @@
 }
 /* 좁아지면 그림이 위에서 아래로 흐른다 */
 @container public (max-width: 860px) {
+  /* 창을 반으로 줄인 컴퓨터: QR 카드를 단추 아래로 내린다 */
+  .home > .home-top.has-qr { grid-template-columns: minmax(0, 1fr); }
+  .home-top > .home-qr { grid-area: auto / 1; max-width: 480px; margin-top: 32px; }
   .home-story { width: 100%; max-width: 620px; margin: 48px auto 0 !important; }
   .home-story ol { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .home-story .avatar { width: 48px; height: 48px; }
@@ -196,10 +212,6 @@
 @container public (max-width: 700px) {
   .home > section { margin-top: 64px; }
   .home > .home-top { padding-top: 32px; }
-  /* 창을 반으로 줄인 컴퓨터: QR을 단추 아래로 내리고 글을 옆에 둔다 */
-  .home > .home-top.has-qr { grid-template-columns: minmax(0, 1fr); }
-  .home-top > .home-qr { grid-area: auto / 1; display: flex; align-items: center; gap: 4px; margin-top: 28px; }
-  .home-qr svg { flex: none; margin-block: -16px; }
   .home-top h1 { font-size: 1.8125rem; }
   .home-top > p { margin-top: 10px; font-size: 1.0625rem; }
   .home-acts { margin-top: 20px; }

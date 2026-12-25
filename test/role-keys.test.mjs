@@ -187,6 +187,149 @@ test('401 · 바뀐 키에는 언제 왜 멈췄는지와 할 일을 말하고, �
   assert.deepEqual((await rest(f, 'pickle')).stale, []);
 });
 
+test('401 · 이음에 없는 키로 비서 주소를 계속 부르면 협업실에 한 줄로 알리고, 새 키를 만들면 사라진다', async (t) => {
+  // 1.33.0까지는 바뀐 키의 기록이 없었다. 예: 12월 24일 PC를 다시 연결해 바뀐 피클 키를 앱이 5분마다 보내도 협업실에는 아무 말이 없었다.
+  const f = setup(t), lost = 'irp_' + '1'.repeat(40);
+  const stale = async (role = 'pickle') => (await rest(f, role)).stale;
+  // 연결한 적 없는 비서의 주소로 온 것은 남기지 않는다.
+  assert.equal((await check(f, 'pickle', lost)).status, 401);
+  assert.deepEqual(await stale(), []);
+  await pair(f, ['pickle']);
+  f.tick(300);
+  const body = await (await check(f, 'pickle', lost, 'poll')).json();
+  assert.equal(body.code, 'key_unknown');
+  assert.match(body.error, /다시 연결하면서 바뀐 옛 키/);
+  assert.match(body.next, /새 키를 만들어/);
+  assert.ok(body.next.includes(origin + '/room#operations-pickle-key'), body.next);
+  assert.equal(JSON.stringify(body).includes(lost), false);
+  // 한 번 온 것만으로는 알리지 않는다. 누구나 부를 수 있는 주소라, 모르는 사람의 한 번에 멀쩡한 키를 바꾸게 하면 안 된다.
+  const met = f.now();
+  assert.deepEqual(await stale(), []);
+  // 같은 키로 또 오면 ‘계속 들어오는 곳’이다. 다른 엉뚱한 키가 쏟아져도 알림은 한 줄뿐이고 대답은 그대로다.
+  f.tick(300);
+  assert.equal((await (await check(f, 'pickle', lost, 'poll')).json()).code, 'key_unknown');
+  for (const c of 'abcdef') assert.equal((await (await check(f, 'pickle', 'irp_' + c.repeat(40))).json()).code, 'key_unknown');
+  assert.deepEqual(await stale(), [{ kind: 'rest', retired_at: met, retired_by: 'lost', seen: f.now() }]);
+  assert.deepEqual(await stale('dots'), []);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM ieum_role_key WHERE retired_by='lost'").get().n, 2, '쏟아져도 1분에 하나만 적는다');
+  // 새 키를 만들면 사라진다. 앱에 아직 옛 키가 들어 있으면 다시 알린다.
+  f.tick(5);
+  const app = await issue(f, 'pickle');
+  assert.equal((await check(f, 'pickle', app.token)).status, 200);
+  assert.deepEqual(await stale(), []);
+  f.tick(300);
+  await check(f, 'pickle', lost, 'poll');
+  assert.equal((await stale()).length, 1);
+});
+
+test('멈춘 키 알림 · 새 키로 잘 들어오면 사라진다. 키를 만들고 붙여 넣는 사이에 옛 키가 한 번 더 와도 남지 않는다', async (t) => {
+  // 예) 08:40 새 키 → 08:42 옛 키로 한 번 → 08:45 새 키를 붙여 넣음 → 그 뒤로 정상.
+  // 전에는 알림이 사흘 남았고, 알림의 ‘새 키 만들기’를 누르면 방금 고친 키가 멈췄다.
+  const f = setup(t), lost = 'irp_' + '2'.repeat(40);
+  const stale = async () => (await rest(f, 'pickle')).stale;
+  await pair(f, ['pickle']);
+  await check(f, 'pickle', lost, 'poll');
+  f.tick(300);
+  await check(f, 'pickle', lost, 'poll');
+  assert.equal((await stale()).length, 1);
+  const app = await issue(f, 'pickle');
+  f.tick(120);
+  await check(f, 'pickle', lost, 'poll');
+  assert.equal((await stale()).length, 1, '옛 키가 만든 뒤에도 왔다');
+  f.tick(180);
+  assert.equal((await check(f, 'pickle', app.token, 'poll')).status, 200);
+  assert.equal((await stale()).length, 1, '방금 전까지 옛 키가 왔으니 조금 더 본다');
+  f.tick(480);
+  assert.equal((await check(f, 'pickle', app.token, 'poll')).status, 200);
+  assert.deepEqual(await stale(), []);
+  // 협업실에서 바꾼 키(issue)도 같다.
+  const next = await issue(f, 'pickle', (await rest(f, 'pickle')).app.revision);
+  f.tick(60);
+  await check(f, 'pickle', app.token, 'poll');
+  assert.deepEqual((await stale()).map((s) => s.retired_by), ['issue']);
+  f.tick(900);
+  await check(f, 'pickle', next.token, 'poll');
+  assert.deepEqual(await stale(), []);
+});
+
+test('멈춘 키 알림 · 새 키로 5분마다 잘 들어와도, 옛 키를 하루 한 번 쓰는 예약은 계속 보인다', async (t) => {
+  // 예) 피클의 5분 예약에는 새 키를, 하루 한 번 예약에는 옛 키를 넣어 둠
+  const f = setup(t);
+  const old = await issue(f, 'pickle'), app = await issue(f, 'pickle', (await rest(f, 'pickle')).app.revision);
+  const seen = [];
+  for (let day = 0; day < 4; day++) {
+    f.tick(DAY - 7200);
+    await check(f, 'pickle', old.token, 'poll');
+    for (let i = 0; i < 4; i++) { f.tick(1800); await check(f, 'pickle', app.token, 'poll'); }
+    seen.push((await rest(f, 'pickle')).stale.length);
+  }
+  assert.deepEqual(seen, [0, 1, 1, 1], '첫날은 붙여 넣는 사이에 온 것으로 본다');
+});
+
+test('멈춘 키 알림 · 일시정지했거나 PC가 맡아 앱이 쉬는 동안에도, 새 키로 들어오면 고친 것으로 본다', async (t) => {
+  // 이때 앱의 조회는 200 ‘할 일 없음’이고 조회 횟수로는 세지 않는다. 전에는 안 들어온 키로 보고 새 키를 또 만들라고 했다.
+  for (const rest_ of ['pause', 'pc']) {
+    const f = setup(t);
+    await pair(f, ['pickle']);
+    if (rest_ === 'pc') await f.api('/api/runnerset', { role: 'pickle', runner: 'pc' });
+    else await f.api('/api/roompause', { action: 'pause', until: 'manual' });
+    const old = await issue(f, 'pickle'), app = await issue(f, 'pickle', (await rest(f, 'pickle')).app.revision);
+    f.tick(120);
+    await check(f, 'pickle', old.token, 'poll');
+    assert.equal((await rest(f, 'pickle')).stale.length, 1, rest_);
+    for (let i = 0; i < 3; i++) { f.tick(300); assert.equal((await check(f, 'pickle', app.token, 'poll')).status, 200); }
+    const now = await rest(f, 'pickle');
+    assert.deepEqual([now.stale, now.app.last_poll, now.app.grace], [[], null, f.now()], rest_);
+  }
+});
+
+test('멈춘 키 알림 · 없는 키가 여럿 번갈아 와도 한 줄로 알리고, 모르는 사람의 한 번이 알림을 지우지 못한다', async (t) => {
+  const f = setup(t), a = 'irp_' + 'a'.repeat(40), b = 'irp_' + 'b'.repeat(40);
+  const stale = async () => (await rest(f, 'pickle')).stale, lines = () => f.sql.prepare("SELECT count(*) n FROM ieum_role_key WHERE retired_by='lost'").get().n;
+  await pair(f, ['pickle']);
+  for (let i = 0; i < 4; i++) for (const key of [a, b]) { f.tick(150); await check(f, 'pickle', key, 'poll'); }
+  assert.deepEqual((await stale()).map((s) => [s.retired_by, s.seen]), [['lost', f.now()]]);
+  // 엉뚱한 키가 1분 넘게 간격을 두고 쏟아져도 줄은 셋까지고 진짜 알림은 남는다.
+  for (let i = 0; i < 12; i++) { f.tick(90); await check(f, 'pickle', 'irp_' + String(i).padStart(40, '7')); }
+  assert.equal(lines(), 3);
+  assert.equal((await stale()).length, 1);
+  f.tick(300);
+  await check(f, 'pickle', b, 'poll');
+  assert.equal((await stale())[0].seen, f.now());
+});
+
+test('멈춘 키 알림 · PC 연결 도구가 낸 없는 키는 앱의 키를 바꾸라고 하지 않고, 앱 키만 쓰는 비서도 알리고, 쏟아져도 기록은 1분에 한 번이다', async (t) => {
+  const f = setup(t), lost = 'irp_' + '3'.repeat(40);
+  const stale = async (role) => (await rest(f, role)).stale;
+  await pair(f, ['duet']);
+  // PC 도구는 스스로 멈추고 PC 상자에서 알린다.
+  for (const _ of [1, 2]) {
+    assert.equal((await get(f, '/api/v1/duet/poll', { ...bearer(lost), 'User-Agent': 'ieum-connect/0.12.1' })).status, 401);
+    f.tick(300);
+  }
+  assert.deepEqual(await stale('duet'), []);
+  // PC를 다시 연결해 멈춘 조회 키를 PC 도구가 한 번 더 써도 같다. 앱에서 같은 키가 오면 알린다.
+  const held = (await pair(f, ['muse'])).muse;
+  f.tick(60);
+  await pair(f, ['muse']);
+  f.tick(300);
+  const again = await get(f, '/api/v1/muse/poll', { ...bearer(held.token), 'User-Agent': 'ieum-connect/0.12.1' });
+  assert.equal((await again.json()).code, 'key_replaced');
+  assert.deepEqual(await stale('muse'), []);
+  await check(f, 'muse', held.token, 'poll');
+  assert.deepEqual((await stale('muse')).map((s) => s.retired_by), ['pc']);
+  // 앱 키만 만든 비서. 브라우저도 PC도 연결한 적이 없다.
+  await issue(f, 'gemini');
+  for (const _ of [1, 2]) { f.tick(300); await check(f, 'gemini', lost, 'poll'); }
+  assert.deepEqual((await stale('gemini')).map((s) => s.retired_by), ['lost']);
+  // 같은 1분에 서로 다른 키가 쏟아져도 더 적지 않는다.
+  f.tick(300);
+  await check(f, 'duet', 'irp_' + '4'.repeat(40));
+  const changes = () => f.sql.prepare('SELECT total_changes() n').get().n, before = changes();
+  for (let i = 0; i < 20; i++) await check(f, 'duet', 'irp_' + String(i).padStart(40, '5'));
+  assert.equal(changes(), before);
+});
+
 test('401 · 키가 없을 때, 모르는 키, 다른 비서 키, 다른 종류 키, 오래 안 쓴 키를 서로 다르게 말한다', async (t) => {
   const f = setup(t);
   const app = await issue(f, 'pickle');

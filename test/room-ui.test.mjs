@@ -9,7 +9,7 @@ import { fixture, worker, account, owner } from './project-fixture.mjs';
 const site = 'https://projects.example';
 const job = { request_id: 'j1', title: '시민 강연 안내문', source: '1월 14일 14시, 가온홀 2층', roles: ['duet', 'dots'] };
 
-async function screen(f, { path = '/room', headers = account(owner), personal = false, state, fail } = {}) {
+async function screen(f, { path = '/room', headers = account(owner), personal = false, state, fail, agent, hidden = false } = {}) {
   // ChatGPT Sites 설치본에서 돌려도 같은 결과가 나오게, 어느 쪽 협업실인지 늘 정해 준다.
   const js = (await (await worker.fetch(new Request(site + '/app.js'), {})).text()).replace(/const PERSONAL_INSTALL = \w+/, 'const PERSONAL_INSTALL = ' + personal);
   const nodes = new Map(), seen = [], replaced = [], handlers = [];
@@ -23,9 +23,9 @@ async function screen(f, { path = '/room', headers = account(owner), personal = 
   };
   const body = { append() {} };
   const ctx = {
-    document: { querySelector: node, querySelectorAll: () => [], addEventListener: (type, fn, capture) => handlers.push({ type, fn, capture }), getElementById: () => null, body, activeElement: body },
-    location: new URL(path, site), URL, URLSearchParams, setTimeout() {}, clearTimeout() {}, setInterval() {}, crypto, AbortController, Response,
-    window: { addEventListener() {}, scrollTo() {} }, navigator: {},
+    document: { hidden, querySelector: node, querySelectorAll: () => [], addEventListener: (type, fn, capture) => handlers.push({ type, fn, capture }), getElementById: () => null, body, activeElement: body },
+    location: new URL(path, site), URL, URLSearchParams, TextEncoder, setTimeout() {}, clearTimeout() {}, setInterval() {}, crypto, AbortController, Response,
+    window: { addEventListener() {}, scrollTo() {} }, navigator: agent ? { userAgent: agent } : {},
     history: { replaceState(_, __, url) { replaced.push(url); ctx.location = new URL(url, ctx.location); } },
     fetch: async (url, o) => {
       if (fail && url === '/api/state') return Response.json({ error: fail[1] }, { status: fail[0] });
@@ -35,7 +35,14 @@ async function screen(f, { path = '/room', headers = account(owner), personal = 
   };
   await runInNewContext(js, ctx);
   for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
-  return { ctx, node, seen, replaced, handlers, html: (s = '#root') => node(s).innerHTML,
+  // 뒤에 있던 탭을 앞으로 가져온다.
+  const show = async () => {
+    ctx.document.hidden = false;
+    for (const h of handlers) if (h.type === 'visibilitychange') h.fn();
+    // 컴퓨터가 바쁘면 늦게 뜬다. 횟수가 아니라 창이 뜰 때까지(길어도 3초) 기다린다.
+    for (const end = performance.now() + 3000; !node('#modal').open && performance.now() < end;) await new Promise((r) => setImmediate(r));
+  };
+  return { ctx, node, seen, replaced, handlers, show, html: (s = '#root') => node(s).innerHTML,
     run: (code) => runInContext(code, ctx),
     click: (action, value, id, extra = {}) => ctx.click({ dataset: { action, value, id, ...extra } }) };
 }
@@ -58,6 +65,58 @@ test('바로 가는 주소 · #operations-ways는 자세한 설정·기록을 �
   const plain = await screen(fixture(t), { path: '/room#operations' });
   assert.equal(plain.run('expandedPanels.has("ops-more")'), false);
   assert.ok(!plain.seen.includes('#ops-ways'));
+});
+
+test('바로 가는 주소 · #operations-pickle-key는 피클의 새 조회 키 만들기 창을 바로 연다', async (t) => {
+  const ui = await screen(fixture(t), { path: '/room#operations-pickle-key' });
+  assert.equal(ui.run('mode'), 'operations');
+  assert.deepEqual(ui.replaced, ['/room#operations-pickle']);
+  assert.equal(ui.run('expandedPanels.has("flow-key-pickle")'), true);
+  assert.equal(ui.node('#modal').open, true);
+  assert.match(ui.html('#modal'), /피클 REST 조회 키 발급[\s\S]*발급 확인/);
+  assert.doesNotMatch(ui.html('#modal'), /irp_/, '확인을 누르기 전에는 만들지 않는다');
+  // 로그인하고 돌아와도 같은 자리로 온다.
+  assert.match(ui.run('roomLogin'), /%23operations-pickle-key$/);
+  const plain = await screen(fixture(t), { path: '/room#operations-pickle' });
+  assert.notEqual(plain.node('#modal').open, true);
+});
+
+test('바로 가는 주소 · 뒤에 있는 탭으로 열어도 앞으로 가져오면 만들기 창이 뜬다', async (t) => {
+  // 예) 피클이 알려 준 주소를 새 탭으로 열어 두고 나중에 봄
+  const ui = await screen(fixture(t), { path: '/room#operations-pickle-key', hidden: true });
+  assert.equal(ui.node('#modal').open, false);
+  await ui.show();
+  assert.match(ui.html('#modal'), /피클 REST 조회 키 발급/);
+});
+
+test('휴대폰에서 만들기 · 컴퓨터에서 연 키 창에는 찍으면 휴대폰에서 같은 창이 열리는 QR을 두고, 휴대폰에서는 두지 않는다', async (t) => {
+  // 피클 앱은 휴대폰에 있는데 노트북에서 키를 만들면 옮길 길이 없었다. 키를 옮기지 않고 휴대폰에서 만든다.
+  const f = fixture(t), ui = await screen(f, { path: '/room#operations-pickle' });
+  const picture = ui.run('qrSvg(location.origin + "/room#operations-pickle-key")');
+  await ui.click('automation-op', 'rest-issue', undefined, { role: 'pickle' });
+  assert.ok(ui.html('#modal').includes(picture), '만들기 전에 찍을 수 있다');
+  assert.match(words(ui.html('#modal')), /피클 앱이 휴대폰에 있으면 휴대폰으로 찍으세요/);
+  await ui.click('automation-op', 'rest-confirm', undefined, { role: 'pickle' });
+  // 이미 컴퓨터에서 만든 사람에게도 같은 길을 준다. QR에는 주소만 있고 키는 없다.
+  assert.match(ui.node('#bridge-key').value, /^irp_/);
+  assert.ok(ui.html('#modal').includes(picture));
+  assert.match(words(ui.html('#modal')), /휴대폰에서 새로 만들면 이 키는 저절로 멈춥니다/);
+  // 키를 PC 연결 도구가 쓰는 비서에게는 두지 않는다. 휴대폰에서 만들어도 넣을 곳이 없다.
+  for (const [role, qr] of [['duet', false], ['gemini', false], ['muse', true]]) {
+    ui.node('#modal').close();
+    await ui.click('automation-op', 'rest-issue', undefined, { role });
+    assert.match(ui.html('#modal'), /발급 확인/, role);
+    assert.equal(ui.html('#modal').includes('class="to-phone"'), qr, role);
+  }
+  // 끊는 창에는 두지 않는다.
+  ui.node('#modal').close();
+  await ui.click('automation-op', 'refresh');
+  await ui.click('automation-op', 'rest-revoke', undefined, { role: 'pickle' });
+  assert.match(ui.html('#modal'), /해제 확인/);
+  assert.doesNotMatch(ui.html('#modal'), /class="to-phone"/);
+  const phone = await screen(fixture(t), { path: '/room#operations-pickle-key', agent: 'Mozilla/5.0 (Linux; Android 14) Mobile' });
+  assert.match(phone.html('#modal'), /발급 확인/);
+  assert.doesNotMatch(phone.html('#modal'), /class="to-phone"/);
 });
 
 test('업데이트 · 내 PC가 바꾸기를 켠 사람에게 안 된다고 말하지 않는다', async (t) => {

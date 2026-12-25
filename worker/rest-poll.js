@@ -5,7 +5,7 @@ const restRoles = ['pickle', 'muse', 'dots'];
 const pollRoles = [...restRoles, 'duet', 'gemini', 'grok'];
 const restRoot = (role) => oauthIssuer + '/api/v1/' + role;
 async function restOverview(db, owner) {
-  const keys = 'p.role,p.revision,p.issued_at,p.last_test,p.last_poll,p.previous_poll,p.polls,p.last_ready';
+  const keys = 'p.role,p.revision,p.issued_at,p.last_test,p.last_poll,p.previous_poll,p.polls,p.last_ready,p.grace';
   const [polls, apps, stale] = await Promise.all([
     all(db, `SELECT ${keys},${keyUsed}+${linkIdle} AS expires_at,${pcPoll('p')} AS pc FROM ieum_rest_poll p WHERE owner=?`, owner),
     all(db, `SELECT ${keys},${keyUsed}+${linkIdle} AS expires_at FROM ieum_role_key p WHERE owner=? AND kind='rest' AND retired_at IS NULL`, owner),

@@ -646,7 +646,7 @@ const automationCenter = (() => {
     seen: (k) => pcRole(k)?.d.last_seen || 0, toggle: (k) => roleToggle(k, true),
     pcs: () => (Array.isArray(devices) ? devices : []).filter((d) => snapshot && snapshot.now - d.last_seen < 86400).map((d) => d.host || '이름 없는 컴퓨터'),
     notWindows: () => typeof navigator !== 'undefined' && !!navigator.userAgent && !/Windows/.test(navigator.userAgent),
-    onPhone: () => typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/.test(navigator.userAgent || ''),
+    onPhone: () => onPhone(),
     pair: () => pairPeek, dropPair: () => { pairPeek = null; pairCode = ''; }, approveBox: easyApprove, codeField,
     pairBox: (k) => pairBox(k, state?.agents?.find((a) => a.role === k)?.pair),
     alerts: () => autorun?.roles?.dots?.events || null,
@@ -1020,10 +1020,11 @@ const automationCenter = (() => {
     return value ? `${action(caption, 'clip', 'copy', style, `aria-label="${name(k)} ${caption}" data-target="${id}"`)}<span class="ac-command" id="${id}" hidden>${h(value)}</span>` : '';
   }
   // 키를 넣을 곳. 예: 피클 → 피클 앱 ‘비밀 정보’
-  const keyWhere = { pickle: '피클 앱 ‘비밀 정보’(이음 주소로만 사용 제한)', duet: 'PC 연결 도구(코드 연결 시 자동)', muse: '뮤즈 커넥터의 보안 입력란', dots: '헤더를 지원하는 앱의 보안 설정', gemini: '헤더를 지원하는 앱의 보안 설정', grok: '헤더를 지원하는 앱의 보안 설정' };
+  const keyWhere = { pickle: '피클 앱 ‘비밀 정보’나 피클이 띄운 보안 입력 카드(이음 주소로만 사용 제한)', duet: 'PC 연결 도구(코드 연결 시 자동)', muse: '뮤즈 커넥터의 보안 입력란', dots: '헤더를 지원하는 앱의 보안 설정', gemini: '헤더를 지원하는 앱의 보안 설정', grok: '헤더를 지원하는 앱의 보안 설정' };
   // 키 창의 다음 단계: 역할마다 실제로 이어지는 버튼. 예: 피클 → 키 경로 메시지 복사
+  const pcNext = 'PC 연결 도구 설정';
   const keyNext = { pickle: '설정 순서 3단계 ‘전용 조회 키’ 안의 ‘키 경로 메시지 복사’', dots: '설정 순서 3단계 ‘전용 조회 키’ 안의 ‘키 경로 메시지 복사’',
-    muse: '설정 순서의 ‘메시지 복사’(키 경로 포함)', duet: 'PC 연결 도구 설정', gemini: 'PC 연결 도구 설정', grok: '세부 설정의 ‘설정 순서’' };
+    muse: '설정 순서의 ‘메시지 복사’(키 경로 포함)', duet: pcNext, gemini: pcNext, grok: '세부 설정의 ‘설정 순서’' };
   function flowKey(k) {
     const row = keyRow(k), held = appKey(k);
     if (!row) return '';
@@ -1824,6 +1825,8 @@ const automationCenter = (() => {
     return typeof oauthReachWarning === 'function' && cadence(k).via !== 'pc' ? oauthReachWarning(k) : '';
   }
   const staleWhy = { pc: 'PC를 다시 연결할 때 바뀐 키', issue: '새 키를 만들 때 바뀐 키', off: '해제한 키', device: 'PC 연결을 끊을 때 멈춘 키' };
+  // 앱에 새 키를 넣어야만 풀리는 까닭. 일부러 끊은 키(off·device)는 새로 만들지 먼저 정해야 하므로 키 칸만 연다.
+  const staleSwap = ['pc', 'issue', 'lost'];
   function agentIssues({ k, a, connection, waiting, steps }) {
     const out = [];
     const add = (kind, title, note, op) => out.push({ k, kind, title, note, op });
@@ -1837,10 +1840,17 @@ const automationCenter = (() => {
       : roomPaused() ? false : cadence(k).via === 'pc' && out.some((x) => x.kind === 'tracking');
     if (red && !told) out.push({ k, ...red, op: 'easy-pick' });
     // 멈춘 키로 계속 부르는 곳(최근 사흘). 예: PC를 다시 연결할 때 바뀐 키를 피클 앱이 아직 쓰고 있음
+    // 이미 잘 들어오는 앱 키가 있으면 새 키 만들기 창을 바로 열지 않는다. 만드는 순간 그 앱이 끊긴다.
+    // 최근 하루(여유 2시간) 안에 조회한 키만 ‘잘 들어온다’고 한다. 시험만 했으면 예약에 옛 키가 남은 것이다.
+    const own = appKey(k), alive = own && !(own.expires_at <= snapshot.now);
+    // grace: 앱이 쉬는 동안(일시정지·PC가 맡음) 그 키로 들어온 시각. 조회 횟수로는 세지 않아도 앱에는 그 키가 들어 있다.
+    const came = Math.max(own?.last_poll || 0, own?.grace || 0);
+    const good = alive && came > snapshot.now - 26 * 3600, tried = alive && !came && !!own.last_test;
     for (const s of keyRow(k)?.stale || [])
-      add('key', '멈춘 ' + (s.kind === 'mcp' ? '연결 키' : '조회 키') + '로 계속 들어오는 곳이 있음',
-        stamp(s.retired_at) + ' · ' + (staleWhy[s.retired_by] || '멈춘 키') + ' · 최근 시도 ' + stamp(s.seen) + '. ' + (['off', 'device'].includes(s.retired_by)
-          ? '계속 쓸 앱이면 새 키를 만들어 넣고, 더 쓰지 않을 앱이면 그 앱의 예약을 끄세요.' : '새 키를 만들어 앱에 저장된 키를 바꾸세요.'), s.kind === 'mcp' ? 'access' : 'flow-key');
+      add('key', (s.retired_by === 'lost' ? '맞지 않는 ' : '멈춘 ') + (s.kind === 'mcp' ? '연결 키' : '조회 키') + '로 계속 들어오는 곳이 있음',
+        (s.retired_by === 'lost' ? '이음에 없는 키' : stamp(s.retired_at) + ' · ' + (staleWhy[s.retired_by] || '멈춘 키')) + ' · 최근 시도 ' + stamp(s.seen) + '. ' + (['off', 'device'].includes(s.retired_by)
+          ? '계속 쓸 앱이면 새 키를 만들어 넣고, 더 쓰지 않을 앱이면 그 앱의 예약을 끄세요.' : good && s.kind === 'rest' ? '지금 키로 잘 들어오는 앱이 있습니다. 옛 키를 쓰는 다른 앱이나 예약을 찾아 끄세요. 새로 만들면 그 앱도 끊깁니다.'
+            : tried && s.kind === 'rest' ? '지금 키는 시험까지 됐습니다. 앱의 예약에도 그 키를 쓰게 하세요. 그 키를 모르면 새로 만드세요.' : '새 키를 만들어 앱에 저장된 키를 바꾸세요.'), s.kind === 'mcp' ? 'access' : staleSwap.includes(s.retired_by) && !good && !tried ? 'rest-issue' : 'flow-key');
     const reach = reachWarning(k);
     if (reach && typeof personalSite !== 'undefined' && personalSite)
       add('reach', reach, 'ChatGPT Sites는 로그인한 사람만 들어올 수 있어 다른 앱의 요청이 막힙니다. 사이트는 비공개로 두고 PC 연결 도구에서 ' + withObject(k) + ' 추가하세요.', 'pc-open');
@@ -1933,6 +1943,8 @@ const automationCenter = (() => {
     const label = `aria-label="${h((name(x.k) || '이음') + ' · ' + x.title)} ${x.act || '고치기'}"`;
     if (x.op === 'settings') return action('운영 설정 열기', 'opssettings', '', 'flat', label);
     if (['access', 'tracking', 'flow-key'].includes(x.op)) return command('고치기', x.op, '', 'flat', label + who);
+    // 설명을 읽게 하지 않고 새 키 만들기 창을 바로 연다.
+    if (x.op === 'rest-issue') return command('새 키 만들기', x.op, 'lock', 'light', label.replace(/고치기"$/, '새 키 만들기"') + who);
     if (x.op === 'easy-pick') return command(x.act, 'easy-pick', '', 'flat', label + who);
     if (x.op === 'way-server') return command('고치기', 'way', '', 'flat', label + who + ' data-way="server"');
     if (x.op === 'pc-open') return command('고치기', 'pc-open', '', 'flat', label);
@@ -2631,6 +2643,14 @@ const automationCenter = (() => {
     if (done) easy?.approved();
     draw();
   }
+  // 컴퓨터에서 보고 있는데 할 일이 휴대폰 앱에 있을 때: 찍으면 휴대폰에서 같은 창이 열린다. 그림에는 주소만 있고 키는 없다.
+  // 예) 피클 앱은 휴대폰에 있음 → 노트북 화면을 찍음 → 휴대폰에서 만들고 그 자리에서 붙여 넣음
+  const onPhone = () => typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/.test(navigator.userAgent || '');
+  const phoneKey = (k, title, text) => (keyNext[k] === pcNext ? '' : toPhone('#operations-' + k + '-key', title, text));
+  const toPhone = (hash, title, text) => {
+    const picture = onPhone() || typeof qrSvg !== 'function' ? '' : qrSvg(location.origin + '/room' + hash);
+    return picture && `<section class="to-phone">${picture}<div><b>${title}</b><p>${text}</p></div></section>`;
+  };
   function askRest(k, revoke) {
     const row = keyRow(k);
     const held = appKey(k);
@@ -2643,7 +2663,8 @@ const automationCenter = (() => {
     restPending = { action: revoke ? 'revoke' : 'issue', role: k, revision: held?.revision ?? null };
     dialog(
       name(k) + ' REST 조회 키 ' + actionName,
-      `<p>${explanation}</p><p>브라우저 연결, 앱 연결, 업무 기록은 그대로입니다.${pcKey(k) ? ' PC 연결 도구가 쓰는 키는 그대로입니다.' : ''}</p>
+      `${revoke ? '' : phoneKey(k, name(k) + ' 앱이 휴대폰에 있으면 휴대폰으로 찍으세요', '휴대폰에 이 창이 열립니다. 거기서 만들고 복사해 바로 붙여 넣으면 키를 옮길 일이 없습니다.')}
+      <p>${explanation}</p><p>브라우저 연결, 앱 연결, 업무 기록은 그대로입니다.${pcKey(k) ? ' PC 연결 도구가 쓰는 키는 그대로입니다.' : ''}</p>
       ${revoke ? '' : '<p class="ops-muted">확인을 누르면 지문/PIN 본인 확인 창이 열릴 수 있습니다(5분 안에 확인했다면 생략). 키는 발급 직후 한 번만 보여 줍니다.</p>'}
       <div class="actions">${action('취소', 'close', '', 'light')}${command(actionName + ' 확인', 'rest-confirm', 'lock', revoke ? 'sec-danger' : 'primary', `data-role="${k}" id="ac-rest-confirm"`)}</div>`,
     );
@@ -2663,6 +2684,7 @@ const automationCenter = (() => {
         <li>헤더 한 곳에만 · Authorization: Bearer [키] 또는 X-Ieum-Key: [키]</li>
         <li>복사하면 60초 뒤 클립보드에서 지웁니다 · 다음 단계: ${keyNext[k] || '설정 순서의 ‘메시지 복사’'}</li></ul>
       <label>조회 전용 키<input type="password" id="bridge-key" data-rest-key class="secret-field" readonly autocomplete="off"></label>
+      ${phoneKey(k, name(k) + ' 앱이 휴대폰에 있나요?', '이 키를 옮기지 말고 휴대폰으로 찍으세요. 휴대폰에서 새로 만들면 이 키는 저절로 멈춥니다.')}
       <div class="actions">${action('보기', 'showkey', '', 'light')}${action('키 복사', 'copykey', 'copy', 'primary')}${action('닫기', 'close', '', 'light')}</div>`,
     );
     // Never put the token in snapshot, reusable HTML, URLs or request prompts.
@@ -3029,6 +3051,11 @@ const automationCenter = (() => {
     }
     if (op === 'flow-key' && mode === 'operations') {
       expandedPanels.add('flow-key-' + k);
+      // 키 칸은 ‘조회 키’ 또는 ‘시험’ 단계 안에 있다. 그 단계가 끝나 접혀 있어도 보이게 함께 편다.
+      for (const id of ['key', 'test']) {
+        expandedPanels.add('flow-' + k + '-' + id);
+        if (typeof collapsedPanels !== 'undefined') collapsedPanels.delete('flow-' + k + '-' + id);
+      }
       openRole(k);
       const box = $('[data-panel="flow-key-' + k + '"]') || $('#ops-flow-' + k);
       box?.scrollIntoView?.({ block: 'center' });

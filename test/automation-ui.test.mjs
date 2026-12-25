@@ -616,13 +616,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
 
   test('새 버전 알림 · 바뀐 점과 업데이트 문구를 보여 주고, 설치한 곳에 맞는 앱을 알려 준다', async () => {
     assert.doesNotMatch((await room()).html() + (await room()).node('#root').innerHTML, /새 버전/);
-    const release = { current: '1.21.0', latest: '1.34.1', changes: ['한마디 업데이트 <b>'] };
+    const release = { current: '1.21.0', latest: '1.34.2', changes: ['한마디 업데이트 <b>'] };
     for (const [sites, app, phrase] of [[false, 'Claude Code', '이음(https://example.test)을 최신 버전으로 업데이트해 줘.'],
       [true, 'ChatGPT', '$ieum-install 이음(https://example.test)을 최신 버전으로 업데이트해 줘.']]) {
       const f = await room({ sites, release });
       const html = f.node('#root').innerHTML;
       const box = html.slice(html.indexOf('class="release-note"')).split('</section>')[0];
-      assert.match(box, /새 버전 1\.34\.1/);
+      assert.match(box, /새 버전 1\.34\.2/);
       assert.match(box, /지금은 1\.21\.0/);
       assert.ok(box.includes('한마디 업데이트 &lt;b&gt;'));
       assert.ok(box.includes(app), app);
@@ -1085,16 +1085,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(f.timers.at(-1).ms, 60000);
   });
 
-  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.34.1', async () => {
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.34.2', async () => {
     const f = await room({ path: '/guide/detail' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
-    assert.equal(version, '1.34.1');
+    assert.equal(version, '1.34.2');
     assert.equal(JSON.parse(read('shared/guide.json')).version, version);
     assert.ok(html.includes('버전 ' + version));
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
-    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.34\.1[\s\S]*?ChatGPT Sites에 설치/);
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.34\.2[\s\S]*?ChatGPT Sites에 설치/);
     // 설치 스킬은 하나: 두 방법 모두 같은 ZIP을 받는다.
     assert.doesNotMatch(html, /ieum-install-cf/);
     assert.match(html, /href="\/ieum-install\.zip" download/);
@@ -1497,11 +1497,41 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.match(html, /data-issue="duet:key"[\s\S]*?멈춘 연결 키로 계속 들어오는 곳이 있음[\s\S]*?새 키를 만들 때 바뀐 키/);
     assert.match(html, /data-issue="muse:key"[\s\S]*?해제한 키[\s\S]*?더 쓰지 않을 앱이면 그 앱의 예약을 끄세요/);
     assert.ok(!issueIds(f.html()).includes('dots:key'));
-    // 고치기: 조회 키는 설정 순서 안의 키 칸, 연결 키는 이음 연결로
-    assert.match(html, /data-value="flow-key"[^>]*data-role="pickle"|data-role="pickle"[^>]*data-value="flow-key"/);
+    // 바뀐 조회 키는 단추 하나로 새 키 만들기 창까지 간다. 일부러 해제한 키는 키 칸만 연다. 연결 키는 이음 연결로
+    const fix = (k, op) => new RegExp('<button[^>]*data-value="' + op + '"[^>]*data-role="' + k + '"[^>]*>|<button[^>]*data-role="' + k + '"[^>]*data-value="' + op + '"[^>]*>');
+    assert.match(html, fix('pickle', 'rest-issue'));
+    assert.match(html, />새 키 만들기</);
+    assert.match(html, fix('muse', 'flow-key'));
     assert.match(html, /data-value="access"[^>]*data-role="duet"|data-role="duet"[^>]*data-value="access"/);
     await f.click('flow-key', { role: 'pickle' });
     assert.match(f.html(), /data-panel="flow-key-pickle" open>[\s\S]*?조회 키 발급/);
+    // 이음에 없는 키(1.33.0까지 바뀐 키의 기록이 없던 때의 것)로 부르는 앱도 같은 자리에서 알린다.
+    const g = await room({ devices: [], extra: { rest: [row('pickle', { stale: [{ kind: 'rest', retired_at: clock - 7200, retired_by: 'lost', seen: clock - 90 }] }), row('dots', {})] } });
+    assert.match(band(g.html()), /data-issue="pickle:key"[\s\S]*?맞지 않는 조회 키로 계속 들어오는 곳이 있음[\s\S]*?이음에 없는 키 · 최근 시도[\s\S]*?새 키를 만들어/);
+    assert.match(band(g.html()), fix('pickle', 'rest-issue'));
+    // 이미 잘 쓰는 앱 키가 있으면 새로 만드는 창을 바로 열지 않는다. 만들면 쓰던 앱이 끊긴다.
+    const two = await room({ devices: [], extra: { rest: [row('pickle', { app: { issued_at: clock - 86400, revision: 'r', last_poll: clock - 60 }, stale: [{ kind: 'rest', retired_at: clock - 7200, retired_by: 'lost', seen: clock - 90 }] }), row('dots', {})] } });
+    assert.match(band(two.html()), fix('pickle', 'flow-key'));
+    assert.doesNotMatch(band(two.html()), fix('pickle', 'rest-issue'));
+    assert.match(band(two.html()), /지금 키로 잘 들어오는 앱이 있습니다[\s\S]*?새로 만들면 그 앱도 끊깁니다/);
+    // 시험만 해 본 키는 ‘잘 들어오는 앱’이 아니다. 예) 피클이 새 키로 시험만 하고 5분 예약에는 옛 키가 남음
+    const app = async (extra) => band((await room({ devices: [], extra: { rest: [row('pickle', { app: { issued_at: clock - 10 * 86400, expires_at: clock + 50 * 86400, revision: 'r', last_poll: null, last_test: null, ...extra },
+      stale: [{ kind: 'rest', retired_at: clock - 7200, retired_by: 'lost', seen: clock - 90 }] }), row('dots', {})] } })).html());
+    const tried = await app({ last_test: clock - 9 * 86400 });
+    assert.doesNotMatch(tried, /잘 들어오는 앱이 있습니다/);
+    assert.match(tried, /지금 키는 시험까지 됐습니다[\s\S]*?예약에도 그 키를 쓰게 하세요/);
+    assert.match(tried, fix('pickle', 'flow-key'));
+    // 앱이 쉬는 동안(일시정지·PC가 맡음)의 조회도 잘 들어오는 것이다.
+    assert.match(await app({ grace: clock - 120 }), /지금 키로 잘 들어오는 앱이 있습니다/);
+    // 한참 전에 조회가 끊겼거나, 오래 안 써서 끝난 키면 새로 만든다.
+    for (const extra of [{ last_poll: clock - 5 * 86400 }, { last_poll: clock - 70 * 86400, last_test: clock - 70 * 86400, expires_at: clock - 10 * 86400 }]) {
+      const html = await app(extra);
+      assert.doesNotMatch(html, /잘 들어오는 앱이|시험까지 됐습니다/);
+      assert.match(html, fix('pickle', 'rest-issue'));
+    }
+    // 키 칸을 감싼 단계까지 펴야 보인다. 끝난 단계는 접혀 있어, 전에는 눌러도 아무것도 안 보였다.
+    const at = f.html().indexOf('data-panel="flow-key-pickle"');
+    assert.match(f.html().slice(0, at).split('class="ops-flow-step').at(-1), /<details data-panel="flow-pickle-\w+" open>/);
   });
 
   test('필요한 연결 · 비서마다 연결 유형 셋과 해야 할 연결 수를 보여 준다', async () => {
