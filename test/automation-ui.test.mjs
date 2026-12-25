@@ -428,7 +428,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     ];
   }
 
-  async function room({ path = '/room#operations', devices = deviceFixture(), autorun = autorunFixture(), cloud = false, agents: extraAgents, extra = {}, reach = null, items = [], overview = true, sites = false, registry = null, siteTools = null, release = null, pause = null } = {}) {
+  async function room({ path = '/room#operations', devices = deviceFixture(), autorun = autorunFixture(), cloud = false, agents: extraAgents, extra = {}, reach = null, items = [], overview = true, sites = false, registry = null, siteTools = null, release = null, pause = null, touch = false, clockwork = null } = {}) {
     const agents = ['pickle', 'duet', 'muse', 'dots'].map((role) => ({
       role, connected: false,
       monitor: { interval_minutes: 0, external_confirmed: false, next_check: null, overdue: false, last_check: null, configured_at: null, prompt: '' },
@@ -452,7 +452,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
       return nodes.get(id);
     };
     const clip = { text: '', denied: false };
-    const f = { calls, node, toasts, timers, clip, devices, autorun, probe: { now: clock, ready: true, at: clock - 4000 }, refuse: null, replaced: [] };
+    const f = { calls, state, node, toasts, timers, clip, devices, autorun, probe: { now: clock, ready: true, at: clock - 4000 }, refuse: null, replaced: [], on: {}, loads: 0 };
     const ctx = {
       crypto, URL, URLSearchParams, Response, AbortController,
       location: new URL(path, 'https://example.test'),
@@ -465,11 +465,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
       document: {
         querySelector: (s) => (s.includes(':focus') ? null : node(s)),
         querySelectorAll: () => [],
-        addEventListener(k, fn) { handlers[k] = fn; },
+        addEventListener(k, fn) { handlers[k] = fn; (f.on[k] ??= []).push(fn); },
         ...(registry ? { modelContext: registry } : {}),
       },
       window: { addEventListener() {} },
+      ...(touch ? { addEventListener(k, fn) { (f.on[k] ??= []).push(fn); } } : {}), // 화면을 다시 만졌는지 보는 곳(ui/app.js lastTouch)
       history: { replaceState(_, __, url) { f.replaced.push(url); ctx.location = new URL(url, ctx.location); } },
+      ...(clockwork ? { Date: Object.assign(function (...a) { return new Date(...a); }, { now: clockwork, parse: Date.parse, UTC: Date.UTC, prototype: Date.prototype }) } : {}),
       setInterval() {}, clearTimeout() {},
       setTimeout(fn, ms) { timers.push({ fn, ms }); return timers.length; },
       fetch: async (url, options) => {
@@ -477,10 +479,10 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
         if (String(url).includes('/.well-known/oauth-protected-resource'))
           return reach === 'blocked' ? new Response('<html>Sign in</html>', { status: 401, headers: { 'content-type': 'text/html' } })
             : Response.json({}, { status: 404 });
-        if (url === '/api/state') return Response.json(state);
+        if (url === '/api/state') { f.loads++; return Response.json(state); }
         const body = JSON.parse(options.body);
         calls.push({ path: url, ...body });
-        if (url === '/api/automation' && body.action === 'route_probe') return Response.json(f.probe);
+        if (url === '/api/automation' && body.action === 'route_probe') return Response.json(f.answer?.(body) ?? f.probe);
         // overview=false: 자동 실행 개요 조회 실패(연결 목록만 있음)
         if (url === '/api/automation' && !overview) return Response.json({ error: '일시 오류' }, { status: 503 });
         if (url === '/api/automation')
@@ -616,13 +618,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
 
   test('새 버전 알림 · 바뀐 점과 업데이트 문구를 보여 주고, 설치한 곳에 맞는 앱을 알려 준다', async () => {
     assert.doesNotMatch((await room()).html() + (await room()).node('#root').innerHTML, /새 버전/);
-    const release = { current: '1.21.0', latest: '1.34.2', changes: ['한마디 업데이트 <b>'] };
+    const release = { current: '1.21.0', latest: '1.35.0', changes: ['한마디 업데이트 <b>'] };
     for (const [sites, app, phrase] of [[false, 'Claude Code', '이음(https://example.test)을 최신 버전으로 업데이트해 줘.'],
       [true, 'ChatGPT', '$ieum-install 이음(https://example.test)을 최신 버전으로 업데이트해 줘.']]) {
       const f = await room({ sites, release });
       const html = f.node('#root').innerHTML;
       const box = html.slice(html.indexOf('class="release-note"')).split('</section>')[0];
-      assert.match(box, /새 버전 1\.34\.2/);
+      assert.match(box, /새 버전 1\.35\.0/);
       assert.match(box, /지금은 1\.21\.0/);
       assert.ok(box.includes('한마디 업데이트 &lt;b&gt;'));
       assert.ok(box.includes(app), app);
@@ -963,7 +965,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.match(html, /class="pr-status pr-wait"[\s\S]*?기다리는 중/);
     assert.match(html, /<progress class="pr-bar"/);
     assert.doesNotMatch(html, /style="/);
-    assert.match(html, /시험 시작[\s\S]*?닷츠가 확인하러 옴[\s\S]*?이음에 기록됨/);
+    assert.match(html, /테스트 시작[\s\S]*?닷츠가 확인하러 옴[\s\S]*?이음에 기록됨/);
     assert.match(html, /빨리 확인하려면 ChatGPT 예약 작업을 지금 한 번 실행하세요/);
     assert.match(html, /지금 다시 확인/);
     // 그림글자(이모지)는 기기마다 모양과 색이 달라 쓰지 않는다
@@ -983,6 +985,342 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     html = f.node('#route-probe').innerHTML;
     assert.match(html, /pr-setup[\s\S]*?먼저 연결 설정이 필요합니다/);
     assert.doesNotMatch(html, /pr-steps/);
+  });
+
+  // 테스트는 서버가 기다린다. 서버의 판정은 route-test.test.mjs에서 확인하고, 여기서는 화면이 그 목록을 보여 주는지만 본다.
+  const tested = (role, more = {}) => ({ role, route: 'tracking', started_at: clock, until_at: clock + 93600, way: 'app', minutes: 1440, state: 'wait', arrived_at: null, result: null, ...more });
+  const good = (role, more = {}) => tested(role, { state: 'ok', arrived_at: clock + 57900, result: '됐습니다', ...more });
+  const bad = (role, more = {}) => tested(role, { state: 'bad', result: '시간 안에 오지 않았습니다', ...more });
+  // 서버 흉내: f.server.tests가 표. start는 새 줄, view는 지금 줄, stop·seen은 목록에서 빼기, undo는 되돌리기
+  async function testRoom(tests = [], opts = {}) {
+    const f = await room({ devices: [], ...opts });
+    f.server = { now: clock, tests, gone: [], reply: {} };
+    f.answer = (b) => {
+      const s = f.server, at = s.tests.findIndex((t) => t.role === b.role && t.route === b.route);
+      const legacy = { now: s.now, ready: true, at: clock - 4000, ...s.reply };
+      if (!b.op) return legacy;
+      if (b.op === 'start' && s.tests[at]?.state !== 'wait') {
+        const run = tested(b.role, { route: b.route, started_at: s.now, until_at: s.now + 93600, ...s.next });
+        s.tests = [...s.tests.filter((_, i) => i !== at), run];
+        return { ...legacy, run, way: run.way, minutes: run.minutes, tests: s.tests };
+      }
+      if (['stop', 'seen'].includes(b.op) && at >= 0) s.gone.push(...s.tests.splice(at, 1));
+      if (b.op === 'undo') {
+        const back = s.gone.findIndex((t) => t.role === b.role && t.route === b.route && t.started_at === b.started);
+        if (back >= 0 && at < 0) s.tests.push(...s.gone.splice(back, 1));
+      }
+      return { ...legacy, run: s.tests.find((t) => t.role === b.role && t.route === b.route) || null, tests: s.tests };
+    };
+    // 줄만 새로 그린 것(paintTests)도 화면 글에 넣는다
+    let drawn = '';
+    Object.defineProperty(f.node('#ops-tests'), 'outerHTML', { get: () => drawn, set(v) {
+      drawn = v;
+      const [at, key] = f.node('#automation').outerHTML ? [f.node('#automation'), 'outerHTML'] : [f.node('#root'), 'innerHTML'];
+      at[key] = at[key].replace(/<section class="ops-tests"[\s\S]*?<\/section>/, () => v);
+    } });
+    f.state.tests = tests;
+    await f.ctx.load();
+    await f.settle();
+    f.ops = () => f.calls.filter((c) => c.action === 'route_probe').map((c) => c.op || 'read');
+    f.box = () => f.node('#route-probe').innerHTML;
+    f.line = () => { const html = f.html(); return html.slice(html.indexOf('id="ops-tests"')).split('</section>')[0]; };
+    f.shut = async () => { f.node('#modal').close(); runInNewContext('automationCenter.closed()', f.ctx); await f.settle(); await f.settle(); };
+    return f;
+  }
+  const sameTest = (role, route = 'tracking') => ({ role, route });
+
+  test('자동 실행 테스트 · 창을 닫으면 서버가 기다리고, 누른 단추와 맨 위 줄이 바로 ‘중간 확인’이 된다', async () => {
+    const f = await testRoom();
+    await f.click('probe-tracking', { role: 'pickle' });
+    assert.deepEqual(f.ops(), ['read', 'start']);
+    assert.match(f.box(), /창을 닫거나 컴퓨터를 꺼도 됩니다/);
+    assert.match(f.box(), /중간 확인은 ‘협업 운영 → 비서 연결’ 맨 위에서/);
+    assert.match(f.box(), /data-action="close"[^>]*>[\s\S]*?닫고 계속하기/);
+    assert.match(f.box(), /매일 · 피클 앱 예약/);
+    await f.shut();
+    assert.match(f.line(), /피클 자동 실행 테스트 중[\s\S]*?중간 확인[\s\S]*?그만두기/);
+    runInNewContext('automationCenter.openRole("pickle")', f.ctx);
+    assert.match(f.html(), /data-value="probe-tracking" data-role="pickle"[^>]*>[^<]*테스트 중 · 중간 확인/);
+    // 다시 누르면 새로 시작하지 않고 처음 시작한 때부터 보여 준다
+    f.server.now = clock + 7200;
+    await f.click('probe-tracking', { role: 'pickle' });
+    assert.equal(f.ops().at(-1), 'view');
+    assert.match(f.box(), /2시간 지남 · 최대 26시간/);
+  });
+
+  test('자동 실행 테스트 · PC 방식은 컴퓨터를 켜 두라고 하고, 표가 없는 서버에서는 닫아도 된다고 하지 않는다', async () => {
+    const f = await testRoom();
+    f.server.next = { way: 'pc', minutes: 5, until_at: clock + 360 };
+    await f.click('probe-tracking', { role: 'muse' });
+    assert.match(f.box(), /창은 닫아도 됩니다\. 이 비서는 PC가 확인하므로 컴퓨터는 켜 두세요\./);
+    assert.doesNotMatch(f.box(), /컴퓨터를 꺼도 됩니다/);
+    assert.match(f.box(), /<strong>PC 연결 도구 · 5분<\/strong>/);
+    const old = await room({ devices: [] });
+    await old.click('probe-tracking', { role: 'pickle' });
+    assert.match(old.node('#route-probe').innerHTML, /이 창을 열어 둔 동안만 기다립니다/);
+    assert.doesNotMatch(old.node('#route-probe').innerHTML, /꺼도 됩니다|닫고 계속하기/);
+  });
+
+  test('자동 실행 테스트 · 결과는 업무함과 비서 연결 맨 위에 볼 때까지 남고, 창을 닫을 때 치운다', async () => {
+    const f = await testRoom([good('pickle')], { path: '/room' });
+    assert.match(f.html(), /<b>피클 자동 실행 테스트 · 됐습니다<\/b>[\s\S]*?결과 보기/);
+    assert.deepEqual(f.toasts, ['피클 자동 실행 테스트 결과: 됐습니다']);
+    // 다시 읽어도 같은 결과를 또 알리지 않고, 줄은 그대로 남는다
+    await f.ctx.load();
+    assert.equal(f.toasts.length, 1);
+    assert.match(f.html(), /피클 자동 실행 테스트 · 됐습니다/);
+    // 업무함에서 바로 연다
+    await f.click('probe-view', sameTest('pickle'));
+    assert.match(f.box(), /class="pr-status pr-ok"[\s\S]*?됐습니다/);
+    assert.ok(!f.ops().includes('seen'), '열어 둔 동안에는 치우지 않는다');
+    await f.shut();
+    assert.deepEqual(f.calls.at(-1), { path: '/api/automation', action: 'route_probe', role: 'pickle', route: 'tracking', op: 'seen', started: clock });
+    assert.doesNotMatch(f.html(), /피클 자동 실행 테스트/);
+    const g = await testRoom([bad('muse', { minutes: 5, until_at: clock + 360 })]);
+    assert.match(g.line(), /is-bad[\s\S]*?뮤즈 자동 실행 테스트 · 시간 안에 오지 않았습니다[\s\S]*?결과 보기/);
+  });
+
+  test('자동 실행 테스트 · 함께 끝난 결과는 한 알림으로 묶고, 창이 열려 있으면 닫힌 뒤에 알린다', async () => {
+    const f = await testRoom([tested('pickle'), tested('dots', { minutes: 60, until_at: clock + 3660 }), tested('gemini')]);
+    assert.deepEqual(f.toasts, []);
+    await f.click('probe-view', sameTest('gemini'));
+    f.server.tests = [good('pickle'), bad('dots'), tested('gemini')];
+    await f.click('probe-read');
+    assert.deepEqual(f.toasts, []);
+    await f.shut();
+    assert.deepEqual(f.toasts, ['테스트 2건이 끝났습니다. 결과는 업무함 맨 위에 있습니다.']);
+  });
+
+  test('자동 실행 테스트 · 끝난 결과가 있을 때 누르면 새로 시작하고, 끝난 창에는 ‘다시 테스트하기’가 있다', async () => {
+    const f = await testRoom([bad('pickle')]);
+    f.server.now = clock + 90000;
+    await f.click('probe-view', sameTest('pickle'));
+    assert.match(f.box(), /pr-bad[\s\S]*?시간 안에 오지 않았습니다[\s\S]*?피클 앱의 예약 작업이 켜져 있는지[\s\S]*?다시 테스트하기/);
+    assert.doesNotMatch(f.box(), /지금 다시 확인/);
+    await f.click('probe-again', sameTest('pickle'));
+    assert.match(f.box(), /pr-wait[\s\S]*?1분? ?지남|pr-wait[\s\S]*?0분 지남/);
+    assert.equal(f.server.tests[0].started_at, clock + 90000);
+    const g = await testRoom([good('pickle')]);
+    g.server.now = clock + 90000;
+    await g.click('probe-tracking', { role: 'pickle' });
+    assert.equal(g.ops().at(-1), 'start');
+    assert.match(g.box(), /pr-wait/);
+  });
+
+  test('자동 실행 테스트 · 그만두면 잠시 되돌릴 수 있고, 되돌리면 처음 시작한 때로 이어진다', async () => {
+    const f = await testRoom([tested('pickle')]);
+    f.server.now = clock + 79200;
+    await f.click('probe-stop', sameTest('pickle'));
+    assert.deepEqual(f.calls.at(-1), { path: '/api/automation', action: 'route_probe', role: 'pickle', route: 'tracking', op: 'stop', started: clock });
+    assert.match(f.line(), /피클 자동 실행 테스트를 그만뒀습니다[\s\S]*?되돌리기/);
+    assert.doesNotMatch(f.line(), /중간 확인/);
+    await f.click('probe-undo', sameTest('pickle'));
+    assert.deepEqual([f.calls.at(-1).op, f.calls.at(-1).started], ['undo', clock]);
+    assert.match(f.line(), /피클 자동 실행 테스트 중[\s\S]*?22시간 지남/);
+    assert.doesNotMatch(f.line(), /그만뒀습니다/);
+    // 되돌리지 않으면 잠시 뒤 줄이 사라진다
+    await f.click('probe-stop', sameTest('pickle'));
+    f.timers.filter((t) => t.ms === 20000).at(-1).fn();
+    assert.match(f.node('#ops-tests').outerHTML, /hidden><\/section>/);
+  });
+
+  // 줄마다 비서와 단추만 모은다. 예) ['pickle:probe-undo', 'gemini:probe-view', 'gemini:probe-stop']
+  const lineButtons = (f) => [...f.line().matchAll(/data-value="([\w-]+)" data-role="(\w+)"/g)].map((m) => m[2] + ':' + m[1]);
+
+  test('자동 실행 테스트 · 잇달아 그만둬도 되돌리기가 비서마다 그 자리에 남아, 아래 비서의 단추가 올라오지 않는다', async () => {
+    const f = await testRoom([tested('pickle'), tested('gemini', { started_at: clock + 10 }), tested('muse', { started_at: clock + 20 })]);
+    await f.click('probe-stop', sameTest('pickle'));
+    assert.deepEqual(lineButtons(f), ['pickle:probe-undo', 'gemini:probe-view', 'gemini:probe-stop', 'muse:probe-view', 'muse:probe-stop']);
+    await f.click('probe-stop', sameTest('gemini'));
+    assert.deepEqual(lineButtons(f), ['pickle:probe-undo', 'gemini:probe-undo', 'muse:probe-view', 'muse:probe-stop']);
+    assert.match(f.toasts.at(-1), /제미나이 자동 실행 테스트를 그만뒀습니다/);
+    // 되돌리기는 하나씩 치워진다: 먼저 그만둔 것의 20초가 뒤의 것을 지우지 않는다
+    await f.click('probe-undo', sameTest('pickle'));
+    assert.deepEqual([f.calls.at(-1).op, f.calls.at(-1).role, f.calls.at(-1).started], ['undo', 'pickle', clock]);
+    assert.deepEqual(lineButtons(f), ['pickle:probe-view', 'pickle:probe-stop', 'gemini:probe-undo', 'muse:probe-view', 'muse:probe-stop']);
+    f.timers.filter((t) => t.ms === 20000)[0].fn();
+    assert.ok(lineButtons(f).includes('gemini:probe-undo'));
+  });
+
+  test('자동 실행 테스트 · 그만둔 뒤 새로 시작하면 앞의 되돌리기 줄을 치운다', async () => {
+    const f = await testRoom([tested('pickle')]);
+    await f.click('probe-stop', sameTest('pickle'));
+    f.server.now = clock + 5;
+    await f.click('probe-tracking', { role: 'pickle' });
+    await f.shut();
+    assert.deepEqual(lineButtons(f), ['pickle:probe-view', 'pickle:probe-stop']);
+    assert.doesNotMatch(f.line(), /그만뒀습니다/);
+  });
+
+  test('자동 실행 테스트 · 인터넷이 끊겨 저장하지 못하면 누르기 전으로 돌아가고, 되돌리기는 다시 누를 수 있다', async () => {
+    const f = await testRoom([tested('pickle')]);
+    const answer = f.answer, offline = () => { throw TypeError('Failed to fetch'); };
+    f.answer = offline;
+    await f.click('probe-stop', sameTest('pickle'));
+    assert.deepEqual(lineButtons(f), ['pickle:probe-view', 'pickle:probe-stop']);
+    assert.doesNotMatch(f.line(), /그만뒀습니다/);
+    assert.match(f.toasts.at(-1), /저장하지 못했습니다\. 연결을 확인하고 다시 누르세요/);
+    f.answer = answer;
+    await f.click('probe-stop', sameTest('pickle'));
+    f.answer = offline;
+    await f.click('probe-undo', sameTest('pickle'));
+    assert.deepEqual(lineButtons(f), ['pickle:probe-undo']);
+    f.answer = answer;
+    await f.click('probe-undo', sameTest('pickle'));
+    assert.deepEqual(lineButtons(f), ['pickle:probe-view', 'pickle:probe-stop']);
+    assert.ok(!f.toasts.some((t) => /fetch/.test(t)));
+  });
+
+  test('이음 연결 테스트 · 문구를 보내기 전에 창을 닫게 하지 않고, PC 안내를 섞지 않는다', async () => {
+    for (const way of ['app', 'pc']) {
+      const f = await testRoom();
+      f.server.next = { way, minutes: 5, until_at: clock + 360 };
+      await f.click('probe-access', { role: 'gemini' });
+      assert.match(f.box(), /먼저 아래 문구를 제미나이에게 보내세요\(6분 안\)\.[\s\S]*?보낸 뒤에는 창을 닫아도 됩니다/);
+      assert.doesNotMatch(f.box(), /꺼도 됩니다|컴퓨터/);
+      // 닫는 단추는 보낼 문구보다 뒤에 있다
+      assert.ok(f.box().indexOf('닫고 계속하기') > f.box().indexOf('id="probe-text"'));
+    }
+  });
+
+  test('자동 실행 테스트 · 창을 닫아도 된다는 안내와 단추는 휴대폰 첫 화면에 보이게 진행 단계보다 위에 있다', async () => {
+    const f = await testRoom();
+    await f.click('probe-tracking', { role: 'pickle' });
+    const at = (x) => f.box().indexOf(x);
+    assert.ok(at('pr-bar') < at('pr-away') && at('pr-away') < at('닫고 계속하기') && at('닫고 계속하기') < at('pr-steps'));
+    assert.equal(f.box().split('닫고 계속하기').length, 2);
+  });
+
+  test('자동 실행 테스트 · PC 방식이 실패하면 컴퓨터와 PC 연결 도구가 켜져 있었는지 묻는다', async () => {
+    const f = await testRoom([bad('gemini', { way: 'pc', minutes: 5, until_at: clock + 360 })]);
+    await f.click('probe-view', sameTest('gemini'));
+    assert.match(f.box(), /테스트하는 동안 컴퓨터와 이음 PC 연결 도구가 켜져 있었는지 확인하세요\. \(주기 5분\)/);
+    assert.doesNotMatch(f.box(), /로그이 켜져/);
+  });
+
+  test('듀엣 테스트 · 도중에 방식이 바뀐 결과에서는 신호 보내기가 아니라 지금 방식으로 다시 시작한다', async () => {
+    const f = await testRoom([bad('duet', { way: 'routine', minutes: 5, until_at: clock + 300, result: '방식이 바뀌어 다시 테스트해야 합니다' })]);
+    f.server.next = { way: 'pc', minutes: 5, until_at: clock + 360 };
+    await f.click('probe-view', sameTest('duet'));
+    assert.match(f.box(), /data-value="probe-again"[^>]*>[\s\S]*?다시 테스트하기/);
+    assert.doesNotMatch(f.box(), /probe-send|시험 신호 1건을 보냅니다/);
+    await f.click('probe-again', sameTest('duet'));
+    assert.deepEqual([f.calls.at(-1).op, f.calls.at(-1).send], ['start', undefined]);
+    assert.match(f.box(), /pr-wait[\s\S]*?PC 연결 도구 · 5분/);
+  });
+
+  test('자동 실행 테스트 · 확인하는 사이 결과가 나오면 초점을 ‘다시 테스트하기’가 아니라 결과에 둔다', async () => {
+    const f = await testRoom([tested('pickle')]);
+    await f.click('probe-view', sameTest('pickle'));
+    runInNewContext(read('ui/easy.js').split('// 비서 연결하기')[0], f.ctx); // 보던 자리를 지키는 focusSpot·focusBack
+    const box = f.node('#route-probe'), focused = [];
+    const btn = { id: '', tagName: 'BUTTON', dataset: { action: 'automation-op', value: 'probe-read', ...sameTest('pickle') }, getAttribute: () => null, closest: () => null, parentElement: null, setAttribute() {}, focus() { focused.push('probe-read'); } };
+    box.contains = (el) => el === btn;
+    box.querySelectorAll = () => (/data-value="probe-read"/.test(box.innerHTML) ? [btn] : []);
+    box.querySelector = (q) => ({ focus() { focused.push(q); } });
+    await f.ctx.click(btn);
+    assert.deepEqual([...new Set(focused)], ['probe-read'], '아직 기다리는 중이면 같은 단추');
+    focused.length = 0;
+    f.server.tests = [good('pickle')];
+    await f.ctx.click(btn);
+    assert.deepEqual([...new Set(focused)], ['.pr-status']);
+    assert.match(f.box(), /class="pr-status pr-ok" role="status" tabindex="-1"/);
+  });
+
+  test('자동 실행 테스트 · 줄마다 단추 이름에 비서와 테스트를 넣어, 듣기만 해도 어느 것인지 안다', async () => {
+    const f = await testRoom([tested('pickle'), tested('gemini', { route: 'access' }), good('dots')]);
+    for (const label of ['피클 자동 실행 테스트 중간 확인', '피클 자동 실행 테스트 그만두기', '제미나이 이음 연결 테스트 그만두기', '닷츠 자동 실행 테스트 결과 보기'])
+      assert.ok(f.line().includes('aria-label="' + label + '"'), label);
+    await f.click('probe-stop', sameTest('pickle'));
+    assert.ok(f.line().includes('aria-label="피클 자동 실행 테스트 되돌리기"'));
+    const g = await testRoom([good('pickle')], { path: '/room' });
+    assert.ok(g.html().includes('aria-label="피클 자동 실행 테스트 결과 보기"'));
+  });
+
+  test('자동 실행 테스트 · 새 앱 연결의 단추도 ‘테스트 중 · 중간 확인’이 되고, 업무함에서 본 결과가 협업 운영에 다시 나오지 않는다', async () => {
+    const f = await testRoom([tested('duet', { route: 'access' })], { agents: { duet: { app: { app: 'Claude', authorized_at: clock - 60, last_tool_call: null } } } });
+    const fresh = f.html().slice(f.html().indexOf('새 앱 연결')).split('</p>')[0];
+    assert.match(fresh, /aria-label="듀엣 이음 연결 테스트 중 · 중간 확인"[^>]*>[^<]*테스트 중 · 중간 확인/);
+    const g = await testRoom([good('pickle')], { path: '/room' });
+    await g.click('probe-view', sameTest('pickle'));
+    await g.shut();
+    g.ctx.location = new URL('/room#operations', 'https://example.test');
+    const entered = g.ctx.switchBoard(g.ctx.boardForUrl());
+    assert.doesNotMatch(g.html(), /피클 자동 실행 테스트 · 됐습니다/, '서버의 답을 기다리는 동안에도');
+    await entered;
+  });
+
+  test('업무함 · 오래 자리를 비웠다가 다시 만지거나 탭으로 돌아오면 1분을 기다리지 않고 바로 새로 읽는다', async () => {
+    let now = Date.now();
+    const f = await room({ path: '/room', touch: true, clockwork: () => now });
+    const before = f.loads;
+    for (const fn of f.on.pointerdown) fn();
+    await f.settle();
+    assert.equal(f.loads, before, '계속 쓰는 동안 누를 때마다 읽지는 않는다');
+    now += 700_000;
+    f.state.tests = [good('pickle')];
+    for (const fn of f.on.pointerdown) fn();
+    for (let i = 0; i < 4; i++) await f.settle();
+    assert.equal(f.loads, before + 1);
+    assert.match(f.html(), /피클 자동 실행 테스트 · 됐습니다/);
+    for (const fn of f.on.visibilitychange) fn();
+    for (let i = 0; i < 4; i++) await f.settle();
+    assert.equal(f.loads, before + 2);
+  });
+
+  test('자동 실행 테스트 · ‘지금 다시 확인’은 확인 시각을 바꾸고, 창을 연 동안만 스스로 다시 묻는다', async () => {
+    const f = await testRoom();
+    await f.click('probe-tracking', { role: 'muse' });
+    const time = () => /마지막 확인 ([^·]+) ·/.exec(f.box())[1];
+    const before = time();
+    f.server.now = clock + 17;
+    await f.click('probe-read', sameTest('muse'));
+    assert.notEqual(time(), before);
+    assert.match(time(), /:\d\d:\d\d/);
+    const asked = f.ops().length, wait = f.timers.at(-1);
+    await f.shut();
+    wait.fn();
+    await f.settle();
+    assert.equal(f.ops().length, asked);
+  });
+
+  test('듀엣 테스트 · 신호는 단추를 눌러야 보내고, 지난 시간은 신호를 보낸 때부터 센다', async () => {
+    const f = await testRoom([], { agents: { duet: { oauth: { authorized_at: clock, last_tool_call: clock } } } });
+    const answer = f.answer;
+    f.answer = (b) => (b.op === 'start' && !b.send ? { now: f.server.now, ready: true, enabled: true, test: null, run: null, way: 'routine', minutes: 5, tests: [] } : answer(b));
+    await f.click('probe-tracking', { role: 'duet' });
+    assert.match(f.box(), /테스트할 준비가 됐습니다[\s\S]*?시험 신호 보내기/);
+    f.server.now = clock + 7200;
+    f.server.next = { way: 'routine', minutes: 5, until_at: clock + 7500 };
+    f.server.reply = { test: { started: clock + 7200, until_at: clock + 7500, seen: null, status: 'accepted' } };
+    await f.click('probe-send', sameTest('duet'));
+    assert.deepEqual([f.calls.at(-1).op, f.calls.at(-1).send], ['start', true]);
+    assert.match(f.box(), /확인하는 중[\s\S]*?0분 지남 · 최대 5분/);
+    await f.shut();
+    assert.match(f.line(), /듀엣 자동 실행 테스트 중[\s\S]*?1분 미만 지남/);
+  });
+
+  test('자동 실행 테스트 · 화면의 말은 ‘테스트’ 하나로 쓴다', async () => {
+    const f = await testRoom([bad('pickle'), good('dots'), tested('muse')]);
+    for (const role of ['pickle', 'dots', 'muse']) {
+      await f.click('probe-view', sameTest(role));
+      assert.doesNotMatch(f.box(), /시험/);
+      await f.shut();
+    }
+    assert.doesNotMatch(f.line(), /시험/);
+    const g = await testRoom([], { agents: { grok: undefined, duet: { app: { app: 'Claude', authorized_at: clock - 60, last_tool_call: null } } } });
+    assert.match(g.html(), /연결 테스트/);
+  });
+
+  test('자동 실행 테스트 · 협업실이 바뀌면 앞 협업실의 테스트를 남기지 않는다', async () => {
+    const f = await testRoom([tested('pickle')]);
+    assert.match(f.line(), /피클/);
+    f.state.compose_workspace = 'b';
+    f.state.tests = [tested('muse')];
+    await f.ctx.load();
+    await f.settle();
+    assert.doesNotMatch(f.line(), /피클/);
+    assert.match(f.line(), /뮤즈/);
   });
 
   test('브라우저 연결 승인 · 서버는 번호를 보내지 않고 소유자가 비서 화면의 6자리를 직접 입력한다', async () => {
@@ -1085,16 +1423,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(f.timers.at(-1).ms, 60000);
   });
 
-  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.34.2', async () => {
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.35.0', async () => {
     const f = await room({ path: '/guide/detail' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
-    assert.equal(version, '1.34.2');
+    assert.equal(version, '1.35.0');
     assert.equal(JSON.parse(read('shared/guide.json')).version, version);
     assert.ok(html.includes('버전 ' + version));
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
-    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.34\.2[\s\S]*?ChatGPT Sites에 설치/);
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.35\.0[\s\S]*?ChatGPT Sites에 설치/);
     // 설치 스킬은 하나: 두 방법 모두 같은 ZIP을 받는다.
     assert.doesNotMatch(html, /ieum-install-cf/);
     assert.match(html, /href="\/ieum-install\.zip" download/);

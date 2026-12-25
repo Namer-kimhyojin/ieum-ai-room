@@ -5,6 +5,7 @@ import fs from 'node:fs';
 // 협업 운영 머리줄의 'N / 4 연결 확인'은 없앴다. 대신 ① 이음 연결 상태(연결됨 표시) 개수를 센다.
 const linked = (html) => (html.match(/class="pair-status enabled"/g) || []).length;
 import worker from '../dist/server/index.js';
+import { moved, overlap } from './project-fixture.mjs';
 const site = 'https://room.example';
 function setup() {
   const sql = new DatabaseSync(':memory:');
@@ -1883,4 +1884,56 @@ test('업무 상세 · 결과 문서를 만들 비서와 상태를 보여 주고
   assert.match(await detail(), /듀엣의 정리 문서를 기다리고 있습니다/);
   await fixture.call('/api/final', { id, text: '바로 보고' }, 'a');
   assert.match(await detail(), /정리 없이 보고/);
+});
+
+test('병렬 업무 · 담당에서 빠지거나 업무가 닫힌 뒤에는 저장하지 않고, 이미 저장한 글은 다시 보내도 된다', async () => {
+  const { call, connect, sql, DB } = setup();
+  const [d, t, p] = [await connect('duet'), await connect('dots'), await connect('pickle')];
+  const row = (id) => sql.prepare('SELECT * FROM ieum_job WHERE id=?').get(id);
+  let n = 0;
+  const make = async (changes = {}) => (await call('/api/jobs', { ...job, request_id: 'overlap-' + ++n, roles: ['duet', 'dots'], ...changes }, 'a')).id;
+  const off = (enabled) => call('/api/roleswitch', { action: 'set', role: 'duet', enabled }, 'a');
+
+  // 듀엣이 글을 저장하기 직전에 내가 듀엣을 끈다.
+  const gone = await make();
+  overlap(DB, /^UPDATE ieum_job SET duet_via=/, () => off(false));
+  assert.equal((await call('/role-api/result', { id: gone, text: '늦은 글' }, d, 409)).error, moved);
+  assert.deepEqual([row(gone).duet, row(gone).duet_via, row(gone).roles], [null, null, '["dots"]']);
+  await off(true);
+
+  // 닫힌 업무: 병렬과 순차 모두 비서의 글을 받지 않는다.
+  const parallel = await make(), sequential = await make({ workflow: 'sequential' });
+  for (const id of [parallel, sequential]) await call('/api/review', { id, action: 'close' }, 'a');
+  assert.equal((await call('/role-api/result', { id: parallel, text: '늦은 글' }, d, 409)).error, moved);
+  assert.equal((await call('/role-api/result', { id: sequential, version: 1, text: '늦은 글', handoff: '요약' }, d, 409)).error, moved);
+  for (const id of [parallel, sequential]) assert.equal(row(id).duet, null);
+  assert.equal(JSON.parse(row(sequential).flow).version, 1);
+
+  // 결과가 모두 모인 뒤 닫은 업무에는 피클의 최종 보고도 저장하지 않는다. 다시 열면 된다.
+  const shut = await make({ roles: ['duet'] });
+  await call('/role-api/result', { id: shut, text: '듀엣 글' }, d);
+  await call('/api/review', { id: shut, action: 'close' }, 'a');
+  assert.equal((await call('/role-api/final', { id: shut, text: '늦은 보고' }, p, 409)).error, moved);
+  assert.equal(row(shut).final, null);
+  await call('/api/review', { id: shut, action: 'reopen' }, 'a');
+  await call('/role-api/final', { id: shut, text: '최종 보고' }, p);
+
+  // 같은 글을 다시 보내면 그사이 최종 보고가 있어도 성공한다. 다른 글로는 바꿀 수 없다.
+  const done = await make();
+  await call('/role-api/result', { id: done, text: '듀엣 글' }, d);
+  await call('/role-api/result', { id: done, text: '닷츠 글' }, t);
+  await call('/role-api/final', { id: done, text: '최종 보고' }, p);
+  await call('/role-api/result', { id: done, text: '듀엣 글' }, d);
+  assert.match((await call('/role-api/result', { id: done, text: '다른 글' }, d, 409)).error, /이미 제출한 결과는 덮어쓸 수 없습니다/);
+  assert.deepEqual([row(done).duet, row(done).final], ['듀엣 글', '최종 보고']);
+  await call('/role-api/final', { id: done, text: '최종 보고' }, p);
+
+  // 최종 보고를 저장하는 순간 담당이 바뀌면, 새 담당의 결과 없이 끝내지 않는다.
+  const swap = await make({ roles: ['duet'] });
+  await call('/role-api/result', { id: swap, text: '듀엣 글' }, d);
+  overlap(DB, /^UPDATE ieum_job SET final_via=/, () => sql.prepare('UPDATE ieum_job SET roles=? WHERE id=?').run('["duet","dots"]', swap));
+  assert.equal((await call('/role-api/final', { id: swap, text: '이른 보고' }, p, 409)).error, moved);
+  assert.deepEqual([row(swap).final, row(swap).final_via], [null, null]);
+  await call('/role-api/result', { id: swap, text: '닷츠 글' }, t);
+  await call('/role-api/final', { id: swap, text: '최종 보고' }, p);
 });

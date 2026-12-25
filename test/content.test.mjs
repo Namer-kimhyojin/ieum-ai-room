@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compileFunction } from 'node:vm';
-import { account, fixture, origin, other, owner, worker } from './project-fixture.mjs';
+import { account, everyStep, fixture, moved, origin, other, overlap, owner, worker } from './project-fixture.mjs';
 import { app, metaServer } from './meta-fixture.mjs';
 
 const jpeg = (width = 1080, height = 1350, size = 400) => {
@@ -1685,5 +1685,714 @@ test('콘텐츠 · 올라갔는지 모르는 글이 있으면 페이스북 페�
   for (const status of ['done', 'scheduled']) {
     for (let i = 0; i < 31; i++) s.f.sql.prepare("INSERT INTO ieum_post(owner,author,status,texts,channels,created_at,updated_at) SELECT owner,'owner',?,'{}','[\"facebook\"]',1,1 FROM ieum_post WHERE id=?").run(status, post.id);
     assert.ok((await s.overview()).posts.some((p) => p.id === post.id), status);
+  }
+});
+
+test('콘텐츠 · 비서를 끄거나 차례가 끝나는 순간에 올린 글은 저장하지 않는다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] });
+  const posts = () => s.f.sql.prepare('SELECT id,version,author,texts FROM ieum_post ORDER BY id').all().map((p) => ({ ...p }));
+  const off = (enabled) => s.f.api('/api/roleswitch', { action: 'set', role: 'muse', enabled });
+  const refused = (role, args) => s.f.denied('/api/v2/tools/ieum_post', { op: 'upload', ...args }, s.bearer(role), 409);
+  const make = async () => {
+    await s.content(start());
+    const { id } = await s.assign({ roles: ['dots', 'muse'] });
+    await s.step('dots', id, { text: '조사', handoff: '요약' });
+    return id;
+  };
+  // 처음 올리는 글: 저장 직전에 뮤즈를 끄면 발행안이 생기지 않는다.
+  const one = await make();
+  overlap(s.f.env.DB, /^INSERT INTO ieum_post\(/, () => off(false));
+  assert.equal(await refused('muse', { id: one, text }), moved);
+  assert.deepEqual(posts(), []);
+  await off(true);
+
+  // 다시 올리는 글: 올라와 있던 글과 버전이 그대로다.
+  const two = await make();
+  await s.as('muse', 'ieum_post')({ op: 'upload', id: two, text });
+  const before = posts();
+  overlap(s.f.env.DB, /^UPDATE ieum_post SET texts=/, () => off(false));
+  assert.equal(await refused('muse', { id: two, text: '늦은 글' }), moved);
+  assert.deepEqual(posts(), before);
+  assert.equal((await s.flowOf(two)).active, 'pickle');
+
+  // 피클이 고치는 사이 업무가 닫히거나 최종 보고가 저장돼도 같다.
+  const late = async (work) => {
+    overlap(s.f.env.DB, /^UPDATE ieum_post SET texts=/, work);
+    assert.equal(await refused('pickle', { id: two, text: '늦은 고침' }), moved);
+    assert.deepEqual(posts(), before);
+  };
+  await late(() => s.f.api('/api/review', { id: two, action: 'close' }));
+  await s.f.api('/api/review', { id: two, action: 'reopen' });
+  await late(() => s.step('pickle', two, { text: '확인' }));
+});
+
+// ── 콘텐츠 바탕: 글 담당 · 함께 저장 · 다시 읽기 · 다시 시작 ─────────────
+const team = { plan: 'dots', write: 'duet', check: 'muse' };
+// 담당표가 있는 업무를 직접 만든다(담당표를 저절로 정하는 일은 아직 없다). 예) 닷츠 → 뮤즈 → 듀엣(글)
+const teamed = async (s) => {
+  await s.content(start());
+  const { id } = await s.assign();
+  s.f.sql.prepare("UPDATE ieum_job SET flow=json_set(flow,'$.sequence',json(?),'$.team',json(?)) WHERE id=?")
+    .run(JSON.stringify(['dots', 'muse', 'duet', 'pickle']), JSON.stringify(team), id);
+  return id;
+};
+const jobRow = (s, id) => {
+  const j = s.f.sql.prepare('SELECT * FROM ieum_job WHERE id=?').get(id);
+  return { ...j, roles: JSON.parse(j.roles), flow: JSON.parse(j.flow) };
+};
+// 보관소가 잠시 사진을 못 읽게 한다. down이면 읽기가 실패하고, reads는 사진을 읽으려 한 횟수.
+// 사진을 올리면 이음이 곧바로 한 번 점검해 붙이므로, 못 붙인 채로 두려면 올리기 전에 down을 켠다.
+const flaky = (s) => {
+  const bucket = s.f.env.BUCKET, state = { reads: 0, down: false };
+  s.f.env.BUCKET = { ...bucket, get: async (key, opts) => {
+    if (!key.startsWith('system/')) {
+      state.reads++;
+      if (state.down) throw Error('storage is busy');
+    }
+    return bucket.get(key, opts);
+  } };
+  return state;
+};
+const turn = (s, role, enabled) => s.f.api('/api/roleswitch', { action: 'set', role, enabled });
+
+test('콘텐츠 · 담당표가 있으면 그 글 담당의 글이 발행안이 되고, 고쳐 달라고 해도 같은 담당표로 이어진다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] });
+  const id = await teamed(s);
+  await s.step('dots', id, { text: '기획', handoff: '구성' });
+  await s.step('muse', id, { text: '뮤즈가 본 것', handoff: '뮤즈가 본 것' });
+  assert.deepEqual((await s.overview()).contents[0].steps.map((x) => x.role + ':' + x.label), ['pickle:배정', 'dots:조사·기획', 'muse:조사·기획', 'duet:글 업로드', 'pickle:확인']);
+  await s.tick();
+  assert.equal(s.f.sql.prepare('SELECT count(*) AS n FROM ieum_post').get().n, 0, '글 담당이 아닌 뮤즈의 글로는 발행안을 만들지 않는다');
+  await s.step('duet', id, { text: '듀엣이 쓴 글' });
+  await s.tick();
+  assert.equal((await s.as('pickle', 'ieum_post')({ op: 'get', id })).post.texts.all, '듀엣이 쓴 글');
+  assert.deepEqual((await s.f.api('/role-api/state', undefined, await s.f.browser('pickle'))).content_posts, { [id]: { version: 1, mode: 'review' } });
+  await s.step('pickle', id, { text: '확인' });
+  await s.tick();
+  let [post] = (await s.overview()).posts;
+  assert.deepEqual([post.status, post.texts.all], ['review', '듀엣이 쓴 글']);
+  assert.match(post.note, /^듀엣이 제출한 글/);
+
+  // 글 담당이 켜져 있는지만 본다. 뮤즈가 꺼져 있어도 듀엣에게 고쳐 달라고 할 수 있다.
+  await turn(s, 'duet', false);
+  assert.match(await s.refuse({ action: 'revise', id: post.id, version: post.version, feedback: '짧게' }), /듀엣/);
+  await turn(s, 'duet', true);
+  await turn(s, 'muse', false);
+  const { job_id } = await s.content({ action: 'revise', id: post.id, version: post.version, feedback: '짧게' });
+  let job = jobRow(s, job_id);
+  assert.deepEqual([job.roles, job.flow.sequence, job.flow.team], [['duet'], ['duet', 'pickle'], team]);
+  await s.step('duet', job_id, { text: '듀엣이 고친 글' });
+  await s.step('pickle', job_id, { text: '확인' });
+  await s.tick();
+  [post] = (await s.overview()).posts;
+  assert.equal(post.texts.all, '듀엣이 고친 글');
+  // 업무함에서 닷츠에게만 요청해도 글 담당이 마지막이고, 담당표도 이어진다.
+  const next = (await s.f.api('/api/review', { id: job_id, action: 'followup', feedback: '사실 확인', roles: ['dots'] })).followup_id;
+  job = jobRow(s, next);
+  assert.deepEqual([job.flow.sequence, job.flow.team], [['dots', 'duet', 'pickle'], team]);
+});
+
+test('콘텐츠 · 글 담당이 빠지면 그 이름으로 알리고, 담당표가 없으면 지금처럼 뮤즈가 글 담당이다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] });
+  const id = await teamed(s);
+  await s.step('dots', id, { text: '기획', handoff: '구성' });
+  await s.step('muse', id, { text: '뮤즈가 본 것', handoff: '뮤즈가 본 것' });
+  await s.step('duet', id, { text: '듀엣이 쓴 글' });
+  await s.tick();
+  s.f.sql.prepare('UPDATE ieum_job SET duet=NULL WHERE id=?').run(id);
+  s.f.sql.prepare("UPDATE ieum_job SET final='확인' WHERE id=?").run(id);
+  await s.tick();
+  assert.match((await s.overview()).posts[0].note, /^듀엣이 빠져 마지막 글을 다시 보지 못했습니다/);
+  // 담당표가 없는 업무를 고쳐 달라고 하면 새 업무에도 담당표가 없다.
+  await s.content(start());
+  const plain = await s.toReview({ photo: null });
+  const post = (await s.overview()).posts.find((p) => p.job_id === plain);
+  const { job_id } = await s.content({ action: 'revise', id: post.id, version: post.version, feedback: '짧게' });
+  const { flow } = jobRow(s, job_id);
+  assert.deepEqual([flow.sequence, 'team' in flow, 'deadline' in flow], [['muse', 'pickle'], false, false]);
+});
+
+test('콘텐츠 · 저장하다 끊겨도 글과 사진은 함께 바뀌거나 함께 그대로다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] }), { sql } = s.f, store = flaky(s);
+  const look = () => ({
+    posts: sql.prepare('SELECT id,version,author,status,texts FROM ieum_post').all().map((x) => ({ ...x })),
+    images: sql.prepare('SELECT post_id,position,file_id,height,alt FROM ieum_post_image ORDER BY post_id,position,id').all().map((x) => ({ ...x })),
+  });
+  // 사진 줄을 쓰다가, 또는 글 번호를 올리다가 끊긴다. 어느 쪽이든 앞의 모습 그대로여야 한다. 다시 하면 둘 다 바뀐다.
+  const cut = async (work, check) => {
+    const before = look();
+    for (const [table, when] of [['ieum_post_image', 'INSERT'], ['ieum_post_image', 'UPDATE'], ['ieum_post_image', 'DELETE'], ['ieum_post', 'UPDATE']]) {
+      sql.exec(`CREATE TRIGGER cut BEFORE ${when} ON ${table} BEGIN SELECT RAISE(ABORT,'cut'); END`);
+      let stopped;
+      try { stopped = await work(); } finally { sql.exec('DROP TRIGGER cut'); }
+      // 이 문장을 쓰지 않는 저장이면 끊기지 않고 끝난다. 그때는 둘 다 바뀌어 있어야 한다.
+      if (look().posts[0]?.version !== before.posts[0]?.version) return check(look(), before);
+      assert.deepEqual(look(), before, table + ' ' + when + ' ' + stopped);
+    }
+    await work();
+    check(look(), before);
+  };
+  const call = (args) => s.f.request('/api/v2/tools/ieum_post', args, s.bearer('muse')).then((r) => r.status);
+  await s.content(start());
+  const { id } = await s.assign({ roles: ['dots', 'muse'], deliverables: [{ kind: 'image', format: 'jpg', role: 'dots' }] });
+  await s.step('dots', id, { text: '조사', handoff: '요약' });
+  const one = await s.picture('dots', jpeg());
+  // 처음 올리기: 빈 자리만 남지 않는다.
+  await cut(() => call({ op: 'upload', id, text, alt: '소금빵' }), (now) => {
+    assert.deepEqual([now.posts.length, now.posts[0].version, now.posts[0].author], [1, 1, 'muse']);
+    assert.deepEqual(now.images.map((x) => [x.file_id, x.alt]), [[one, '소금빵']]);
+  });
+  // 다시 올리기
+  await cut(() => call({ op: 'upload', id, text: '사진 없는 글', file_ids: [] }), (now, before) => {
+    assert.equal(now.posts[0].version, before.posts[0].version + 1);
+    assert.deepEqual([now.images, JSON.parse(now.posts[0].texts).all], [[], '사진 없는 글']);
+  });
+  await cut(() => call({ op: 'upload', id, text, file_ids: [one] }), (now) => assert.deepEqual(now.images.map((x) => x.file_id), [one]));
+  // 사진이 새것으로 바뀌기(이음의 점검)
+  await redo(s);
+  store.down = true;
+  const two = await s.picture('dots', jpeg(1080, 1080));
+  store.down = false;
+  await cut(() => s.tick(), (now, before) => {
+    assert.equal(now.posts[0].version, before.posts[0].version + 1);
+    assert.deepEqual(now.images.map((x) => x.file_id), [two]);
+  });
+  await s.step('muse', id, { text });
+  await s.step('pickle', id, { text: '확인' });
+  await s.tick();
+  // 내 사진 올리기와 내가 고친 글
+  const post = () => s.overview().then((v) => v.posts[0]);
+  let p = await post();
+  await cut(() => s.image({ post: p.id, version: p.version }, jpeg(1080, 1200)).then((r) => r.status), (now) => assert.deepEqual(now.images.map((x) => x.height), [1080, 1200]));
+  p = await post();
+  await cut(() => s.image({ post: p.id, version: p.version, replace: p.images[0].id }, jpeg(1080, 1100)).then((r) => r.status),
+    (now) => assert.deepEqual(now.images.map((x) => [x.file_id, x.height, x.position]), [[two, 1100, 0], [null, 1200, 1]]));
+  p = await post();
+  const mine = { action: 'save', id: p.id, version: p.version, texts: { all: '내가 고친 글' }, channels: ['threads'], ai_label: true };
+  await cut(() => s.f.request('/api/content', { ...mine, images: [{ id: p.images[1].id, alt: '매장' }, { id: p.images[0].id }] }).then((r) => r.status), (now, before) => {
+    assert.equal(now.posts[0].version, before.posts[0].version + 1);
+    assert.deepEqual(now.images.map((x) => [x.height, x.alt, x.position]), [[1200, '매장', 0], [1100, null, 1]]);
+  });
+  p = await post();
+  await cut(() => s.f.request('/api/content', { ...mine, version: p.version, images: [{ id: p.images[0].id, alt: '매장' }] }).then((r) => r.status), (now) => assert.deepEqual(now.images.map((x) => x.height), [1200]));
+});
+
+test('콘텐츠 · 두 점검이 겹쳐 같은 사진을 붙여도 한 벌만 남고, 그사이 바뀐 글에는 붙이지 않는다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] }), store = flaky(s);
+  await s.content(start());
+  const { id } = await s.assign({ roles: ['dots', 'muse'], deliverables: [{ kind: 'image', format: 'jpg', role: 'dots' }] });
+  await s.step('dots', id, { text: '조사', handoff: '요약' });
+  await s.as('muse', 'ieum_post')({ op: 'upload', id, text });
+  store.down = true;
+  await s.picture('dots', jpeg());
+  store.down = false;
+  const rows = () => s.f.sql.prepare('SELECT position,file_id FROM ieum_post_image').all().length;
+  // 한 점검이 사진 줄을 쓰기 바로 앞에 다른 점검이 끝까지 돈다.
+  let ran = 0;
+  overlap(s.f.env.DB, /^INSERT INTO ieum_post_image/, async () => { ran++; await s.tick(); });
+  await s.tick();
+  assert.deepEqual([ran, rows(), s.f.sql.prepare('SELECT version FROM ieum_post').get().version], [1, 1, 2]);
+  await s.tick();
+  assert.equal(rows(), 1);
+  // 처음 올리는 순간이 겹쳐도 발행안은 하나, 사진은 한 벌이다.
+  s.f.sql.exec('DELETE FROM ieum_post; DELETE FROM ieum_post_image');
+  overlap(s.f.env.DB, /^INSERT INTO ieum_post_image/, () => s.as('muse', 'ieum_post')({ op: 'upload', id, text: '먼저 올린 글' }));
+  await s.f.denied('/api/v2/tools/ieum_post', { op: 'upload', id, text: '나중 글' }, s.bearer('muse'), 409);
+  assert.deepEqual([rows(), s.f.sql.prepare('SELECT texts,version FROM ieum_post').all().map((x) => [JSON.parse(x.texts).all, x.version])], [1, [['먼저 올린 글', 1]]]);
+});
+
+const photoJob = async (s) => {
+  await s.content(start());
+  const { id } = await s.assign({ roles: ['dots', 'muse'], deliverables: [{ kind: 'image', format: 'jpg', role: 'dots' }] });
+  await s.step('dots', id, { text: '조사', handoff: '요약' });
+  return id;
+};
+// 마지막 발행안에 붙은 사진
+const onPost = (s) => s.f.sql.prepare('SELECT file_id FROM ieum_post_image WHERE post_id=(SELECT max(id) FROM ieum_post) ORDER BY position').all().map((x) => x.file_id);
+
+test('콘텐츠 · 사진을 한 번 못 읽어도 다음 점검에서 붙고, 그사이 내가 글을 고쳐도 잃지 않는다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const s = await setup(t, { channels: ['threads'] });
+  const id = await photoJob(s), store = flaky(s), minutes = (n) => t.mock.timers.tick(n * 60 * 1000);
+  const file = await s.picture('dots', jpeg());
+  minutes(1);
+  // 글을 올리는 순간에 못 읽음 → 글은 저장되고, 사진은 다음 점검에서 붙는다.
+  store.down = true;
+  await s.as('muse', 'ieum_post')({ op: 'upload', id, text });
+  assert.deepEqual(onPost(s), []);
+  minutes(5);
+  await s.tick();
+  assert.deepEqual(onPost(s), [], '아직 못 읽는다');
+  store.down = false;
+  minutes(5);
+  await s.tick();
+  assert.deepEqual(onPost(s), [file]);
+  // 다시 만든 사진을 못 읽는 동안에는 앞 사진을 그대로 두고, 읽히면 바꾼다.
+  await redo(s);
+  store.down = true;
+  const again = await s.picture('dots', jpeg(1080, 1080));
+  minutes(5);
+  await s.tick();
+  assert.deepEqual(onPost(s), [file]);
+  store.down = false;
+  minutes(5);
+  await s.tick();
+  assert.deepEqual(onPost(s), [again]);
+
+  // 내 승인으로 넘어온 뒤에도, 내가 글을 고친 뒤에도 붙는다.
+  const next = await photoJob(s);
+  await s.as('muse', 'ieum_post')({ op: 'upload', id: next, text });
+  await s.step('muse', next, { text });
+  store.down = true;
+  const late = await s.picture('dots', jpeg());
+  minutes(5);
+  await s.step('pickle', next, { text: '확인' });
+  await s.tick();
+  const post = (await s.overview()).posts.find((p) => p.job_id === next);
+  assert.deepEqual([post.status, post.images.length], ['review', 0]);
+  minutes(5);
+  await s.content({ action: 'save', id: post.id, version: post.version, texts: { all: '내가 고친 글' }, channels: ['threads'], ai_label: false, images: [] });
+  minutes(5);
+  store.down = false;
+  await s.tick();
+  const done = (await s.overview()).posts.find((p) => p.id === post.id);
+  assert.deepEqual([onPost(s), done.texts.all, done.ai_label], [[late], '내가 고친 글', true]);
+  assert.match(done.note, /사진이 도착/);
+});
+
+test('콘텐츠 · 사진이 아닌 파일은 다시 보지 않고, 못 읽는 사진은 하루까지만 다시 읽는다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const s = await setup(t, { channels: ['threads'] });
+  const id = await photoJob(s);
+  await s.as('muse', 'ieum_post')({ op: 'upload', id, text });
+  t.mock.timers.tick(60 * 1000);
+  // 이름은 jpg지만 사진이 아닌 파일
+  const store = flaky(s);
+  store.down = true;
+  const file = await s.picture('dots', jpeg()), { object_key: key } = s.f.sql.prepare('SELECT object_key FROM ieum_file WHERE file_id=?').get(file);
+  s.f.objects.set(key, Buffer.from('사진이 아닙니다. 그림을 만들지 못했습니다.'));
+  Object.assign(store, { reads: 0, down: false });
+  await s.tick();
+  assert.equal(store.reads, 1);
+  for (let i = 0; i < 3; i++) { t.mock.timers.tick(300 * 1000); await s.tick(); }
+  assert.deepEqual([store.reads, onPost(s)], [1, []]);
+
+  // 읽지 못하는 사진: 하루 동안은 점검마다 다시 읽고, 그 뒤에는 그만둔다.
+  await redo(s);
+  store.down = true;
+  await s.picture('dots', jpeg());
+  store.reads = 0;
+  for (let i = 0; i < 4; i++) { t.mock.timers.tick(6 * 3600 * 1000 - 1000); await s.tick(); }
+  assert.equal(store.reads, 4);
+  t.mock.timers.tick(3600 * 1000);
+  await s.tick();
+  assert.equal(store.reads, 5);
+  store.down = false;
+  for (let i = 0; i < 3; i++) { t.mock.timers.tick(300 * 1000); await s.tick(); }
+  assert.deepEqual([store.reads, onPost(s)], [5, []]);
+});
+
+test('콘텐츠 · 승인 없이 올리기여도 아직 못 읽은 사진이 있으면 사진 없이 올리지 않고 내가 확인한다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const s = await setup(t, { channels: ['threads'], rule: { mode: 'auto' } });
+  const id = await photoJob(s), store = flaky(s);
+  await s.as('muse', 'ieum_post')({ op: 'upload', id, text });
+  await s.step('muse', id, { text });
+  t.mock.timers.tick(60 * 1000);
+  store.down = true;
+  await s.picture('dots', jpeg());
+  await s.as('pickle', 'ieum_post')({ op: 'get', id });
+  await s.step('pickle', id, { text: '확인' });
+  await s.tick();
+  let [post] = (await s.overview()).posts;
+  assert.deepEqual([post.status, s.meta.posts.length], ['review', 0]);
+  assert.match(post.note, /아직 읽지 못한 사진/);
+  store.down = false;
+  t.mock.timers.tick(300 * 1000);
+  await s.tick();
+  [post] = (await s.overview()).posts;
+  assert.deepEqual([post.status, post.images.length, s.meta.posts.length], ['review', 1, 0]);
+});
+
+// 2026-12-28(월) 09:00 한국 시간 글을 하루 전부터 만든다.
+const slot = Date.UTC(2026, 11, 28) / 1000, day = 86400;
+const repeat = { days: [0, 1, 2, 3, 4, 5, 6], time: '09:00', lead: 24 };
+// 휴대폰 알림을 켜고, 글을 시작하지 못했다는 알림만 모은다.
+const phone = async (s) => {
+  await s.f.api('/api/push', { action: 'subscribe', endpoint: 'https://fcm.googleapis.com/fcm/send/abcdefghijkl', roles: ['grok'] });
+  const sent = [], real = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (!String(url).startsWith('https://fcm.')) return real(url, opts);
+    sent.push({ ...s.f.sql.prepare('SELECT title,body FROM ieum_push_note').get() });
+    return new Response(null, { status: 201 });
+  };
+  return () => sent.filter((x) => /시작하지 못했습니다/.test(x.title));
+};
+
+test('콘텐츠 · 글을 시작하지 못하면 풀리는 대로 같은 시각의 글을 하나만 만들고, 이유는 낮에 한 번만 알린다', async (t) => {
+  const at = (seconds) => t.mock.timers.setTime((slot + seconds) * 1000);
+  t.mock.timers.enable({ apis: ['Date'], now: (slot - 2 * day - 3600) * 1000 });
+  const s = await setup(t, { roles: ['pickle'], channels: ['threads'], rule: { repeat } }), told = await phone(s);
+  const made = () => s.f.sql.prepare("SELECT json_extract(body,'$.publish_at') AS at FROM ieum_content ORDER BY id").all().map((x) => x.at);
+  // 바로 앞 날 글은 여기서 보지 않는다.
+  s.f.sql.prepare('UPDATE ieum_content_rule SET next_at=?').run(slot);
+  // 연결된 비서가 없다. 밤에는 알리지 않는다.
+  s.f.sql.prepare("UPDATE ieum_content_rule SET body=json_set(body,'$.repeat.lead',48)").run();
+  at(-day - 6 * 3600);
+  await s.tick();
+  let { rule } = await s.overview();
+  assert.deepEqual([made(), rule.next_at, told().length], [[], slot, 0]);
+  assert.match(rule.problem, /09:00 게시분: .*뮤즈/);
+  at(-day + 60);
+  for (let i = 0; i < 3; i++) { await s.tick(); t.mock.timers.tick(300 * 1000); }
+  assert.equal(told().length, 1);
+  assert.match(told()[0].body, /09:00 게시분: .*뮤즈[\s\S]*다시/);
+  // 비서를 연결하면 다음 점검에서 같은 시각의 글이 하나만 생긴다.
+  await s.f.api('/api/key', { role: 'muse' });
+  await Promise.all([s.tick(), s.tick()]);
+  await s.tick();
+  ({ rule } = await s.overview());
+  assert.deepEqual([made(), rule.problem, rule.next_at], [[slot, slot + day], null, slot + 2 * day], '이어서 다음 날 글도 하나');
+  assert.deepEqual([s.f.sql.prepare('SELECT count(*) AS n FROM ieum_plan_request').get().n, told().length], [2, 1]);
+});
+
+test('콘텐츠 · 쌓인 글 3건으로 쉬던 글도 하나를 치우면 이어서 만들고, 그사이 설정을 바꿨으면 바꾼 설정을 따른다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: (slot - day - 3600) * 1000 });
+  const s = await setup(t, { channels: ['threads'], rule: { repeat } });
+  const ids = [];
+  for (let i = 0; i < 3; i++) ids.push((await s.content(start())).id);
+  t.mock.timers.setTime((slot - day + 60) * 1000);
+  await s.tick();
+  let view = await s.overview();
+  assert.deepEqual([view.contents.length, view.rule.next_at], [3, slot]);
+  assert.match(view.rule.problem, /3건/);
+  await s.content({ action: 'drop', id: ids[0] });
+  await s.tick();
+  await s.tick();
+  view = await s.overview();
+  assert.deepEqual([view.contents.length, view.contents.filter((c) => c.publish_at === slot).length, view.rule.problem, view.rule.next_at], [3, 1, null, slot + day]);
+
+  // 실패를 적으려는 순간 내가 반복을 끄면 꺼진 그대로다.
+  t.mock.timers.setTime((slot + 60) * 1000);
+  s.between(/^SELECT count\(\*\) AS n FROM ieum_content c/, () => s.f.sql.prepare("UPDATE ieum_content_rule SET body=json_set(body,'$.repeat',NULL),next_at=NULL,problem=NULL").run());
+  await s.tick();
+  assert.deepEqual([(await s.overview()).rule.next_at, (await s.overview()).rule.problem], [null, null]);
+});
+
+test('콘텐츠 · 게시 3시간 전이 지나면 그 글은 그만두고, 알림은 처음부터 끝까지 한 번이다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: (slot - day - 3600) * 1000 });
+  const s = await setup(t, { roles: ['pickle'], channels: ['threads'], rule: { repeat } }), told = await phone(s);
+  const go = async (seconds) => { t.mock.timers.setTime((slot + seconds) * 1000); await s.tick(); return (await s.overview()).rule; };
+  for (const left of [day - 60, day / 2, 4 * 3600]) assert.equal((await go(-left)).next_at, slot, '3시간 전까지는 이번 차례');
+  assert.equal(told().length, 1);
+  let rule = await go(-3 * 3600 + 60);
+  assert.equal(rule.next_at, slot + day);
+  assert.match(rule.problem, /09:00 게시분: /, '이유는 남는다');
+  await s.f.api('/api/key', { role: 'muse' });
+  rule = await go(-2 * 3600);
+  await go(-60);
+  assert.equal((await s.overview()).contents.length, 0, '늦게 풀려도 이번 글은 만들지 않는다');
+  assert.equal(told().length, 1);
+  // 다음 날 글은 제때 새로 시작한다.
+  rule = await go(60);
+  const { contents } = await s.overview();
+  assert.deepEqual([contents.map((c) => c.publish_at), rule.problem, told().length], [[slot + day], null, 1]);
+});
+
+test('콘텐츠 · 배정 요청까지 적고 끊긴 글도 다시 시작하면 하나로 이어진다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: (slot - day - 3600) * 1000 });
+  const s = await setup(t, { channels: ['threads'], rule: { repeat } });
+  t.mock.timers.setTime((slot - day + 60) * 1000);
+  s.between(/^SELECT \* FROM ieum_plan_request WHERE owner=\? AND request_id=\?/, () => { throw Error('database is busy'); });
+  await s.tick();
+  assert.match((await s.overview()).rule.problem, /만들지 못했습니다/);
+  await s.tick();
+  const { contents, rule } = await s.overview();
+  assert.deepEqual([contents.map((c) => c.publish_at), rule.problem], [[slot], null]);
+  assert.equal(s.f.sql.prepare('SELECT count(*) AS n FROM ieum_plan_request').get().n, 1);
+});
+
+test('콘텐츠 · 비서가 적어 보낸 담당표와 마감은 업무에 저장하지 않는다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] });
+  await s.content(start());
+  const plan = (await s.f.api('/api/pickleplan', { action: 'list' })).plans[0];
+  const { id } = await s.f.api('/role-api/jobs', { plan_id: plan.id, request_id: plan.request_id, roles: ['dots', 'muse'], team, deadline: 1 }, await s.f.browser('pickle'));
+  const { flow } = jobRow(s, id);
+  assert.deepEqual([flow.sequence, 'team' in flow, 'deadline' in flow], [['dots', 'muse', 'pickle'], false, false]);
+});
+
+// ── 겹치는 순간: 어느 자리에 끼워 넣어도 사람이 쓴 글과 담당이 어긋나지 않는다 ─────────────
+const lastPost = (s) => {
+  const p = s.f.sql.prepare('SELECT * FROM ieum_post ORDER BY id DESC LIMIT 1').get();
+  return p && { id: p.id, status: p.status, author: p.author, version: p.version, text: JSON.parse(p.texts).all };
+};
+const lastContent = (s) => s.f.sql.prepare('SELECT * FROM ieum_content ORDER BY id DESC LIMIT 1').get();
+const lastJob = (s) => s.f.sql.prepare('SELECT max(id) AS id FROM ieum_job').get().id;
+// 끝나지도 닫히지도 않은 업무 가운데, 꺼진 비서를 기다리는 것
+const stuck = (s) => s.f.sql.prepare('SELECT * FROM ieum_job WHERE final IS NULL AND closed_at IS NULL').all()
+  .filter((j) => s.f.sql.prepare('SELECT role FROM ieum_role_switch WHERE enabled=0').all().some(({ role }) => JSON.parse(j.roles).includes(role) && !j[role])).map((j) => j.id);
+const refusedOr = (x, pattern = /409/) => { if (x instanceof Error) assert.match(x.message, pattern); return !(x instanceof Error); };
+
+test('콘텐츠 · 고쳐 달라고 하는 순간 점검이 돌아도 내가 고친 글이 옛 글로 돌아가지 않는다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] });
+  await s.content(start());
+  const id = await s.toReview({ photo: null }), mine = '내가 직접 고친 글';
+  const { id: post, version } = (await s.overview()).posts[0];
+  await s.content({ action: 'save', id: post, version, texts: { all: mine }, channels: ['threads'], ai_label: false });
+  const asks = {
+    '고쳐 달라기': () => s.content({ action: 'revise', id: post, version: version + 1, feedback: '더 짧게' }),
+    '업무함의 수정 요청': () => s.f.api('/api/review', { id, action: 'followup', feedback: '더 짧게', roles: ['muse'] }),
+  };
+  const check = async (r) => {
+    for (const x of [r.act, r.other]) if (x instanceof Error) throw x;
+    const child = lastJob(s), now = lastPost(s);
+    assert.ok(child > id);
+    assert.deepEqual([now.text, now.author, now.status, lastContent(s).job_id], [mine, 'draft', 'uploaded', child]);
+    // 뮤즈가 도구로 올리지 않고 제출만 해도 새 글이 승인할 글이 된다.
+    if (r.nth % 5 !== 1) return;
+    await s.step('muse', child, { text: '뮤즈가 새로 낸 글' });
+    await s.step('pickle', child, { text: '확인' });
+    await s.tick();
+    assert.deepEqual([lastPost(s).text, lastPost(s).status], ['뮤즈가 새로 낸 글', 'review']);
+  };
+  for (const ask of Object.values(asks)) {
+    assert.ok(await everyStep(s.f, ask, s.tick, check) > 5);
+    assert.ok(await everyStep(s.f, s.tick, ask, check) > 3);
+  }
+});
+
+test('콘텐츠 · 제출만 한 글로 발행안을 만드는 순간 피클이 고치거나 되돌리면 그쪽을 따른다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] });
+  await s.content(start());
+  const { id } = await s.assign({ roles: ['muse'] });
+  await s.step('muse', id, { text: '뮤즈가 제출한 글' });
+  s.f.sql.exec('DELETE FROM ieum_post'); // 제출은 했고 발행안은 아직 없는 때
+  const { version } = await s.flowOf(id), fixed = '피클이 바로잡은 글';
+  // 피클이 바로잡은 글: 성공했다고 답했으면 그 글이 남는다. 이음이 먼저 만들었으면 거절해 알린다.
+  const fix = () => s.f.api('/api/v2/tools/ieum_post', { op: 'upload', id, text: fixed }, s.bearer('pickle'));
+  const kept = (said) => assert.deepEqual([lastPost(s).text, lastPost(s).author], refusedOr(said) ? [fixed, 'pickle'] : ['뮤즈가 제출한 글', 'submitted']);
+  assert.ok(await everyStep(s.f, s.tick, fix, (r) => kept(r.other)) > 3);
+  assert.ok(await everyStep(s.f, fix, s.tick, (r) => kept(r.act)) > 3);
+  // 되돌리기: 다시 제출한 글이 승인할 글이 된다.
+  const back = () => s.f.api('/api/v2/tools/ieum_finalize', { id, version, action: 'return', target: 'muse', text: '더 짧게' }, s.bearer('pickle'));
+  const again = async (r) => {
+    for (const x of [r.act, r.other]) if (x instanceof Error) throw x;
+    assert.ok(!lastPost(s) || lastPost(s).author === 'draft', '되돌린 글은 다시 쓸 글이다');
+    if (r.nth % 4 !== 1) return;
+    await s.step('muse', id, { text: '다시 쓴 글' });
+    await s.step('pickle', id, { text: '확인' });
+    await s.tick();
+    assert.deepEqual([lastPost(s).text, lastPost(s).status], ['다시 쓴 글', 'review']);
+  };
+  assert.ok(await everyStep(s.f, s.tick, back, again) > 3);
+  assert.ok(await everyStep(s.f, back, s.tick, again) > 3);
+});
+
+test('콘텐츠 · 되돌리는 순간 다시 올린 글은 되돌린 글로 표시하지 않고, 고치는 중인 글은 승인할 글로 보이지 않는다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] });
+  await s.content(start());
+  const { id } = await s.assign({ roles: ['muse'] });
+  await s.as('muse', 'ieum_post')({ op: 'upload', id, text });
+  await s.step('muse', id, { text });
+  const { version } = await s.flowOf(id);
+  const back = () => s.f.api('/api/v2/tools/ieum_finalize', { id, version, action: 'return', target: 'muse', text: '더 짧게' }, s.bearer('pickle'));
+  const upload = () => s.f.api('/api/v2/tools/ieum_post', { op: 'upload', id, text: '다시 올린 글' }, s.bearer('muse'));
+  const check = ({ act, other }, first = act, second = other) => {
+    if (first instanceof Error) throw first;
+    assert.deepEqual([lastPost(s).text, lastPost(s).author], refusedOr(second) ? ['다시 올린 글', 'muse'] : [text, 'draft']);
+  };
+  assert.ok(await everyStep(s.f, back, upload, check) > 3);
+  assert.ok(await everyStep(s.f, upload, back, (r) => check(r, r.other, r.act)) > 0);
+
+  // 피클이 보고한 뒤 점검이 ‘승인할 글’로 넘기는 순간 업무함에서 수정을 요청한다.
+  await s.step('pickle', id, { text: '확인' });
+  s.f.sql.exec("UPDATE ieum_post SET status='uploaded'");
+  const ask = () => s.f.api('/api/review', { id, action: 'followup', feedback: '더 짧게', roles: ['muse'] });
+  const fixing = (r) => {
+    for (const x of [r.act, r.other]) if (x instanceof Error) throw x;
+    assert.deepEqual([lastPost(s).status, lastPost(s).author, lastContent(s).job_id], ['uploaded', 'draft', lastJob(s)]);
+  };
+  assert.ok(await everyStep(s.f, s.tick, ask, fixing) > 3);
+  assert.ok(await everyStep(s.f, ask, s.tick, fixing) > 3);
+});
+
+test('콘텐츠 · 글을 고쳐 올리는 순간 사진만 붙었으면 거절하지 않고 새 글과 사진을 함께 남긴다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] });
+  const id = await photoJob(s), store = flaky(s), upload = (role, words) => s.f.api('/api/v2/tools/ieum_post', { op: 'upload', id, text: words }, s.bearer(role));
+  await upload('muse', '첫 글');
+  store.down = true;
+  const file = await s.picture('dots', jpeg());
+  store.down = false;
+  const both = (role) => async (r) => {
+    for (const x of [r.act, r.other]) if (x instanceof Error) throw x;
+    await s.tick();
+    assert.deepEqual([lastPost(s).text, lastPost(s).author, onPost(s)], ['고친 글', role, [file]]);
+  };
+  for (const role of ['muse', 'pickle']) {
+    if (role === 'pickle') await s.step('muse', id, { text: '첫 글' }), s.f.sql.exec('DELETE FROM ieum_post_image'), s.f.sql.exec('UPDATE ieum_post SET updated_at=created_at');
+    const act = () => upload(role, '고친 글');
+    assert.deepEqual(onPost(s), [], '사진은 아직 붙지 않았다');
+    assert.ok(await everyStep(s.f, act, s.tick, both(role)) > 5);
+    assert.ok(await everyStep(s.f, s.tick, act, both(role)) > 5);
+  }
+  // 글이 바뀐 것이면 지금처럼 거절한다.
+  overlap(s.f.env.DB, /^UPDATE ieum_post SET texts=/, () => upload('pickle', '먼저 고친 글'));
+  assert.match(await s.f.denied('/api/v2/tools/ieum_post', { op: 'upload', id, text: '나중에 고친 글' }, s.bearer('pickle'), 409), /방금 다른 곳에서/);
+  assert.equal(lastPost(s).text, '먼저 고친 글');
+});
+
+test('콘텐츠 · 못 읽은 사진을 내가 결과물에서 확인해도 다음 점검에서 붙고, 내가 뺀 사진은 확인해도 되살아나지 않는다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const s = await setup(t, { channels: ['threads'] });
+  const id = await photoJob(s), store = flaky(s), minutes = (n) => t.mock.timers.tick(n * 60 * 1000);
+  const confirm = () => s.f.api('/api/deliverables', { action: 'confirm', deliverable_id: s.f.sql.prepare("SELECT max(id) AS id FROM ieum_deliverable WHERE kind='image'").get().id });
+  await s.as('muse', 'ieum_post')({ op: 'upload', id, text });
+  minutes(1);
+  store.down = true;
+  const file = await s.picture('dots', jpeg());
+  await confirm();
+  minutes(5);
+  await s.tick();
+  assert.deepEqual(onPost(s), []);
+  store.down = false;
+  for (let i = 0; i < 3; i++) { minutes(5); await s.tick(); }
+  assert.deepEqual([onPost(s), lastPost(s).version], [[file], 2], '한 번만 붙는다');
+  await s.step('muse', id, { text });
+  await s.step('pickle', id, { text: '확인' });
+  await s.tick();
+  const [post] = (await s.overview()).posts;
+  await s.content({ action: 'save', id: post.id, version: post.version, texts: { all: text }, channels: ['threads'], ai_label: false, images: [] });
+  minutes(5);
+  await confirm();
+  for (let i = 0; i < 2; i++) { minutes(5); await s.tick(); }
+  assert.deepEqual(onPost(s), []);
+});
+
+test('콘텐츠 · 고쳐 달라고 하는 순간 뮤즈를 꺼도 꺼진 뮤즈를 기다리는 업무가 남지 않는다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] });
+  await s.content(start());
+  const id = await s.toReview({ photo: null }), { id: post, version } = (await s.overview()).posts[0];
+  const ask = () => s.content({ action: 'revise', id: post, version, feedback: '더 짧게' }), off = () => turn(s, 'muse', false);
+  const check = (r, asked = r.act, turned = r.other) => {
+    if (turned instanceof Error) throw turned;
+    assert.deepEqual(stuck(s), []);
+    // 새 업무가 생겼으면 콘텐츠도 그 업무를 가리키고, 거절했으면 글은 승인할 글 그대로다.
+    if (refusedOr(asked, /뮤즈/)) assert.deepEqual([lastContent(s).job_id, lastPost(s).status], [asked.job_id, 'uploaded']);
+    else assert.deepEqual([lastJob(s), lastContent(s).job_id, lastPost(s).status, lastPost(s).text], [id, id, 'review', text]);
+  };
+  assert.ok(await everyStep(s.f, ask, off, check) > 5);
+  assert.ok(await everyStep(s.f, off, ask, (r) => check(r, r.other, r.act)) > 3);
+});
+
+test('콘텐츠 · 피클이 배정하는 순간 그만둬도 열린 업무가 남지 않는다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] });
+  await s.content(start());
+  const { id } = lastContent(s), open = () => s.f.sql.prepare('SELECT id FROM ieum_job WHERE closed_at IS NULL').all();
+  const { plans: [plan] } = await s.f.api('/api/pickleplan', { action: 'list' });
+  const assign = () => s.f.api('/api/v2/tools/ieum_create', { plan_id: plan.id, request_id: plan.request_id, title: plan.title, source: plan.source, roles: ['dots', 'muse'] }, s.bearer('pickle'));
+  const drop = () => s.content({ action: 'drop', id });
+  const check = (r, made = r.act, dropped = r.other) => {
+    if (dropped instanceof Error) throw dropped;
+    refusedOr(made, /취소한 배정 요청|찾을 수 없/);
+    assert.ok(lastContent(s).cancelled_at);
+    assert.deepEqual(open(), []);
+  };
+  assert.ok(await everyStep(s.f, assign, drop, check) > 5);
+  assert.ok(await everyStep(s.f, drop, assign, (r) => check(r, r.other, r.act)) > 1);
+});
+
+test('콘텐츠 · 고쳐 달라고 하는 순간 그 글을 버리거나 그만둬도 주인 없는 업무가 남지 않는다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] });
+  await s.content(start());
+  const id = await s.toReview({ photo: null }), { id: post, version, content_id } = (await s.overview()).posts[0];
+  const ask = () => s.content({ action: 'revise', id: post, version, feedback: '더 짧게' });
+  const waits = () => s.f.sql.prepare('SELECT id FROM ieum_job WHERE final IS NULL AND closed_at IS NULL').all();
+  // 버리기는 고치는 중인 글에는 쓸 수 없다(거절되면 새 업무가 콘텐츠와 이어져 있다).
+  for (const action of ['drop', 'remove']) {
+    const gone = () => s.content({ action, id: action === 'drop' ? content_id : post });
+    const check = (r, asked = r.act, dropped = r.other) => {
+      refusedOr(asked);
+      if (refusedOr(dropped)) assert.deepEqual([waits(), lastPost(s).status, !!lastContent(s).cancelled_at], [[], 'cancelled', true]);
+      else assert.deepEqual([lastContent(s).job_id, lastPost(s).status, lastContent(s).cancelled_at], [asked.job_id, 'uploaded', null]);
+      assert.ok(lastJob(s) === id || lastContent(s).job_id === lastJob(s));
+      // 버리면서 닫은 업무를 거절한 요청이 다시 열어 두지 않는다.
+      if (action === 'remove' && refusedOr(dropped)) assert.equal(s.f.sql.prepare('SELECT count(*) AS n FROM ieum_job WHERE closed_at IS NULL').get().n, 0);
+    };
+    assert.ok(await everyStep(s.f, ask, gone, check) > 5);
+    assert.ok(await everyStep(s.f, gone, ask, (r) => check(r, r.other, r.act)) > 1);
+  }
+});
+
+// ── 요일 글: 다시 해 보는 중인 글을 잃지 않는다 ──────────────────────────
+const slots = (s) => s.f.sql.prepare("SELECT json_extract(body,'$.publish_at') AS at FROM ieum_content WHERE cancelled_at IS NULL AND request_id LIKE 'content-%' ORDER BY 1").all().map((x) => x.at);
+
+test('콘텐츠 · 다시 해 보는 중에 말투만 고쳐 저장해도 그 요일 글과 이유가 남고, 요일이나 시각을 바꾸면 새로 정한다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: (slot - day - 3600) * 1000 });
+  const s = await setup(t, { channels: ['threads'], rule: { repeat } }), save = (changes) => s.content({ action: 'rule', ...about, channels: ['threads'], repeat, ...changes });
+  const rule = async () => { const { rule: r } = await s.overview(); return [r.next_at, r.problem && /게시분: .*뮤즈/.test(r.problem)]; };
+  await turn(s, 'muse', false);
+  t.mock.timers.setTime((slot - day + 60) * 1000);
+  await s.tick();
+  assert.deepEqual(await rule(), [slot, true]);
+  await save({ tone: '담백하게' });
+  assert.deepEqual(await rule(), [slot, true]);
+  // 시작을 해 보는 순간 말투를 저장해도 같다.
+  s.between(/^SELECT count\(\*\) AS n FROM ieum_content c/, () => s.f.sql.prepare("UPDATE ieum_content_rule SET body=json_set(body,'$.tone','더 담백하게')").run());
+  await s.tick();
+  assert.deepEqual(await rule(), [slot, true]);
+  await turn(s, 'muse', true);
+  await s.tick();
+  assert.deepEqual([slots(s), await rule()], [[slot], [slot + day, null]]);
+  await save({ repeat: { ...repeat, time: '10:00' } });
+  assert.deepEqual(await rule(), [slot + 3600, null]);
+  // 이미 넘어간 글의 이유는 지금처럼 저장하면 지워진다.
+  s.f.sql.prepare('UPDATE ieum_content_rule SET problem=?').run('12. 1. (화) 09:00 게시분: 뮤즈가 꺼져 있습니다.');
+  await save({ repeat: { ...repeat, time: '10:00' }, tone: '짧게' });
+  assert.equal((await rule())[1], null);
+  await save({ repeat: null });
+  assert.deepEqual(await rule(), [null, null]);
+});
+
+test('콘텐츠 · 두 점검이 이틀치 글을 하나씩 잡고 함께 실패해도 풀리면 이틀치가 모두 생긴다', async (t) => {
+  for (const order of [[0, 1], [1, 0]]) {
+    t.mock.timers.reset();
+    t.mock.timers.enable({ apis: ['Date'], now: (slot - 3 * day) * 1000 });
+    const s = await setup(t, { channels: ['threads'], rule: { repeat: { ...repeat, lead: 48 } } });
+    s.f.sql.prepare('UPDATE ieum_content_rule SET next_at=?').run(slot);
+    await turn(s, 'muse', false);
+    t.mock.timers.setTime((slot - day + 60) * 1000);
+    // 두 점검을 ‘기다리는 콘텐츠 세기’에서 멈춘다. 앞은 월요일, 뒤는 화요일 글을 잡고 있다.
+    const db = s.f.env.DB, { prepare } = db, waits = [], until = async (n) => { while (waits.length < n) await new Promise((go) => setImmediate(go)); };
+    db.prepare = (sql) => !/^SELECT count\(\*\) AS n FROM ieum_content c/.test(sql.trim()) ? prepare(sql)
+      : { bind: (...args) => ({ first: () => new Promise((go) => waits.push(() => go(prepare(sql).bind(...args).first()))) }) };
+    const ticks = [s.tick()];
+    await until(1);
+    ticks.push(s.tick());
+    await until(2);
+    db.prepare = prepare;
+    for (const i of order) { waits[i](); await ticks[i]; }
+    const { rule } = await s.overview();
+    assert.equal(rule.next_at, slot);
+    assert.ok(rule.problem.startsWith('12. 28.'), '가장 앞선 글의 이유를 보여 준다: ' + rule.problem);
+    await turn(s, 'muse', true);
+    for (let i = 0; i < 3; i++) await s.tick();
+    assert.deepEqual(slots(s), [slot, slot + day], order.join());
+  }
+});
+
+test('콘텐츠 · 배정 요청까지 보내고 끊긴 글은 기다리는 글이 2건이든 3건이든 자기를 세지 않고 이어 간다', async (t) => {
+  for (const waiting of [2, 3]) {
+    t.mock.timers.reset();
+    t.mock.timers.enable({ apis: ['Date'], now: (slot - day - 3600) * 1000 });
+    const s = await setup(t, { channels: ['threads'], rule: { repeat } });
+    for (let i = 0; i < 2; i++) await s.content(start());
+    t.mock.timers.setTime((slot - day + 60) * 1000);
+    s.between(/^SELECT \* FROM ieum_plan_request WHERE owner=\? AND request_id=\?/, () => { throw Error('database is busy'); });
+    await s.tick();
+    assert.match((await s.overview()).rule.problem, /만들지 못했습니다/);
+    if (waiting === 3) await s.content(start());
+    await s.tick();
+    const { rule } = await s.overview();
+    assert.deepEqual([slots(s), rule.problem, rule.next_at], [[slot], null, slot + day]);
   }
 });

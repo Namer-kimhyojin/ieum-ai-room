@@ -25,6 +25,7 @@ function database() {
         }),
       };
     },
+    batch: async (list) => list.map((st) => st.all()),
   };
   return { sql, DB };
 }

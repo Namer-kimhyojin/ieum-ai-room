@@ -1,7 +1,7 @@
 // 비서 켜기·끄기: 끈 비서는 후보에서 빠지고(배정·토론 거절), 이음 접근이 막히며, 다시 켜면 바로 쓴다. 피클은 끌 수 없다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fixture, origin, worker } from './project-fixture.mjs';
+import { everyStep, fixture, origin, overlap, worker } from './project-fixture.mjs';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
@@ -127,4 +127,134 @@ test('토론 규칙 · 빼기는 피클 정리 시점과 동시 발언 대기도
   act('muse', { action: 'speak', text: '안 2' });
   assert.equal(d.round, 2);
   assert.deepEqual(d.pending, ['duet', 'muse']);
+});
+
+// 비서를 끄는 순간 다른 비서가 제출하면, 제출한 글과 넘긴 차례를 옛 값으로 덮지 않는다.
+test('비서 끄기 · 끄는 순간 다른 비서가 제출해도 그 글과 차례가 남고 끈 비서만 빠진다', async (t) => {
+  const f = fixture(t);
+  const duet = await f.browser('duet');
+  const row = (id) => f.sql.prepare('SELECT * FROM ieum_job WHERE id=?').get(id);
+  const off = () => f.api('/api/roleswitch', { action: 'set', role: 'dots', enabled: false });
+  const dropping = /^UPDATE ieum_job SET roles=/;
+  const { id } = await f.api('/api/jobs', job({ roles: ['duet', 'dots', 'muse'], workflow: 'sequential', order: ['duet', 'dots', 'muse'] }));
+  overlap(f.env.DB, dropping, () => f.api('/role-api/result', { id, version: 1, text: '듀엣 글', handoff: '넘길 글' }, duet));
+  assert.equal((await off()).dropped.jobs, 1);
+  const flow = JSON.parse(row(id).flow);
+  assert.deepEqual([row(id).duet, JSON.parse(row(id).roles), flow.sequence, flow.active], ['듀엣 글', ['duet', 'muse'], ['duet', 'muse', 'pickle'], 'muse']);
+  assert.deepEqual(flow.packets, { duet: '넘길 글' });
+  assert.deepEqual(flow.history.map((h) => h.action), ['created', 'submit', 'skip']);
+  await f.api('/api/roleswitch', { action: 'set', role: 'dots', enabled: true });
+
+  // 두 번 겹쳐도 세 번째에 빠진다. 그사이 바뀐 지연 기준은 덮지 않는다.
+  const again = await f.api('/api/jobs', job({ roles: ['duet', 'dots'], workflow: 'sequential' }));
+  const due = JSON.parse(row(again.id).flow).due_at;
+  let times = 0;
+  const nudge = () => {
+    f.sql.prepare("UPDATE ieum_job SET flow=json_set(flow,'$.due_at',json_extract(flow,'$.due_at')+100,'$.delay_minutes',777) WHERE id=?").run(again.id);
+    if (++times < 2) overlap(f.env.DB, dropping, nudge);
+  };
+  overlap(f.env.DB, dropping, nudge);
+  assert.equal((await off()).dropped.jobs, 1);
+  assert.equal(times, 2);
+  const after = JSON.parse(row(again.id).flow);
+  assert.deepEqual([JSON.parse(row(again.id).roles), after.active, after.delay_minutes], [['duet'], 'duet', 777]);
+  assert.ok(after.due_at > due + 200, '기한은 바뀐 기준으로 새로 센다');
+  await f.api('/api/roleswitch', { action: 'set', role: 'dots', enabled: true });
+
+  // 끄려던 비서가 바로 그 순간 제출했으면 낸 글과 담당을 그대로 둔다.
+  const own = await f.api('/api/jobs', job({ roles: ['duet', 'dots'] }));
+  overlap(f.env.DB, dropping, () => f.sql.prepare("UPDATE ieum_job SET dots='방금 낸 글' WHERE id=?").run(own.id));
+  assert.equal((await off()).dropped.jobs, 0);
+  assert.deepEqual([row(own.id).dots, JSON.parse(row(own.id).roles)], ['방금 낸 글', ['duet', 'dots']]);
+});
+
+test('비서 끄기 · 정리 담당을 끄는 순간 결과물 목록이 바뀌어도 바뀐 내용을 덮지 않는다', async (t) => {
+  const f = fixture(t);
+  await f.api('/api/key', { role: 'duet' });
+  const set = (enabled) => f.api('/api/roleswitch', { action: 'set', role: 'duet', enabled });
+  const handing = /^UPDATE ieum_(job SET deliverables=|deliverable SET role='pickle')/;
+  const make = async () => (await f.api('/api/jobs', job({ roles: ['dots'], report: { role: 'duet', format: 'docx' } }))).id;
+  const both = (id) => {
+    const item = f.sql.prepare('SELECT role,status FROM ieum_deliverable WHERE job_id=?').get(id);
+    const [spec] = JSON.parse(f.sql.prepare('SELECT deliverables FROM ieum_job WHERE id=?').get(id).deliverables);
+    return [spec.role, item.role, item.status, spec.reason];
+  };
+  const id = await make();
+  overlap(f.env.DB, handing, () => f.sql.prepare("UPDATE ieum_job SET deliverables=json_set(deliverables,'$[0].reason','그사이 바뀐 까닭') WHERE id=?").run(id));
+  await set(false);
+  assert.deepEqual(both(id), ['pickle', 'pickle', 'requested', '그사이 바뀐 까닭']);
+  await set(true);
+  // 바로 그 순간 듀엣이 문서를 냈으면 피클에게 넘기지 않는다. 목록과 상태의 담당이 갈라지지 않는다.
+  const sent = await make();
+  overlap(f.env.DB, handing, () => f.sql.prepare("UPDATE ieum_deliverable SET status='submitted' WHERE job_id=?").run(sent));
+  await set(false);
+  assert.deepEqual(both(sent).slice(0, 3), ['duet', 'duet', 'submitted']);
+});
+
+const off = (f, role, enabled = false) => f.api('/api/roleswitch', { action: 'set', role, enabled });
+const done = (x) => { if (x instanceof Error) throw x; return x; };
+
+test('비서 끄기 · 토론에서도 끄는 순간 다른 비서가 발언하면 다시 읽어 빼고, 발언은 그대로 남는다', async (t) => {
+  for (const extra of [{}, { parallel: true }]) {
+    const f = fixture(t), duet = await f.browser('duet');
+    const room = (id) => { const d = f.sql.prepare('SELECT * FROM ieum_debate WHERE id=?').get(id); return { ...JSON.parse(d.body).room, listed: JSON.parse(d.participants) }; };
+    const made = await f.api('/api/debate', { action: 'create', consent: true, request_id: crypto.randomUUID(), title: '주제', goal: '목표', participants: ['pickle', 'duet', 'muse', 'dots'], mode: 'free', rounds: 2, ...extra });
+    const { id, version } = made.room || made, request_id = crypto.randomUUID();
+    const speak = () => f.api('/role-api/debate', { action: 'speak', id, version, request_id, text: '첫 의견' }, duet);
+    const check = (r, spoke = r.act, dropped = r.other) => {
+      assert.equal(done(dropped).dropped.debates, 1);
+      const d = room(id);
+      assert.deepEqual([d.participants, d.listed], [['pickle', 'duet', 'muse'], ['pickle', 'duet', 'muse']]);
+      if (extra.parallel) assert.ok(!d.pending.includes('dots'));
+      else assert.equal(d.turn, spoke instanceof Error ? 'duet' : 'muse');
+      assert.equal(d.messages.some((m) => m.text === '첫 의견'), !(spoke instanceof Error), '성공했다고 답한 발언은 남는다');
+    };
+    assert.ok(await everyStep(f, () => off(f, 'dots'), speak, (r) => check(r, r.other, r.act)) > 3);
+    assert.ok(await everyStep(f, speak, () => off(f, 'dots'), (r) => check(r)) > 1);
+    // 두 비서를 함께 꺼도 둘 다 빠진다.
+    assert.ok(await everyStep(f, () => off(f, 'dots'), () => off(f, 'muse'), (r) => { done(r.act); done(r.other); assert.deepEqual(room(id).listed, ['pickle', 'duet']); }) > 3);
+  }
+});
+
+test('비서 끄기 · 뒤 차례 비서를 꺼도 지금 차례인 비서는 받아 간 번호로 제출하고, 겹쳐도 끈 비서가 순서에 되살아나지 않는다', async (t) => {
+  const f = fixture(t), duet = await f.browser('duet');
+  const { id } = await f.api('/api/jobs', job({ roles: ['duet', 'dots', 'muse'], workflow: 'sequential', order: ['duet', 'dots', 'muse'] }));
+  const now = () => { const j = f.sql.prepare('SELECT * FROM ieum_job WHERE id=?').get(id); return { ...j, roles: JSON.parse(j.roles), flow: JSON.parse(j.flow) }; };
+  const submit = () => f.api('/role-api/result', { id, version: 1, text: '듀엣 글', handoff: '넘길 글' }, duet);
+  const check = async (r, sent = r.act) => {
+    if (sent instanceof Error) await submit(); // 정확히 겹쳐 거절됐으면 같은 번호로 다시 낸다.
+    const j = now();
+    assert.deepEqual([j.duet, j.roles, j.flow.sequence, j.flow.active, j.flow.packets], ['듀엣 글', ['duet', 'muse'], ['duet', 'muse', 'pickle'], 'muse', { duet: '넘길 글' }]);
+  };
+  assert.ok(await everyStep(f, submit, () => off(f, 'dots'), (r) => { done(r.other); return check(r); }) > 1);
+  assert.ok(await everyStep(f, () => off(f, 'dots'), submit, (r) => { done(r.act); return check(r, r.other); }) > 3);
+  // 겹치지 않아도: 닷츠를 끈 뒤 듀엣이 전에 받은 번호로 낸다. 차례인 비서를 끄면 번호가 오른다.
+  await off(f, 'dots');
+  assert.equal(now().flow.version, 1);
+  await check({ act: await submit() });
+  await off(f, 'muse');
+  assert.deepEqual([now().flow.active, now().flow.version], ['pickle', 3]);
+});
+
+test('비서 끄기 · 배정하는 순간 꺼도 꺼진 비서를 기다리는 업무가 생기지 않는다', async (t) => {
+  const f = fixture(t);
+  const open = () => f.sql.prepare('SELECT * FROM ieum_job WHERE closed_at IS NULL').all().map((j) => ({ ...j, roles: JSON.parse(j.roles) }));
+  for (const workflow of ['parallel', 'sequential']) {
+    const data = job({ roles: ['duet', 'dots'], workflow }), make = () => f.api('/api/jobs', data);
+    const check = (r, made = r.act, turned = r.other) => {
+      done(turned);
+      const list = open();
+      assert.ok(list.every((j) => !j.roles.includes('dots')), JSON.stringify(list.map((j) => j.roles)));
+      if (made instanceof Error) assert.match(made.message, /닷츠는 꺼져 있습니다/), assert.equal(list.length, 0);
+      else assert.deepEqual(list.map((j) => [j.id, j.roles]), [[made.id, ['duet']]]);
+    };
+    assert.ok(await everyStep(f, make, () => off(f, 'dots'), check) > 3);
+    assert.ok(await everyStep(f, () => off(f, 'dots'), make, (r) => check(r, r.other, r.act)) > 3);
+  }
+  // 업무함의 수정 요청도, 확인한 뒤 넣는 순간에 끈 비서에게는 맡기지 않는다.
+  const { id } = await f.api('/api/jobs', job({ roles: ['duet'] }));
+  f.sql.prepare("UPDATE ieum_job SET duet='글',final='보고' WHERE id=?").run(id);
+  overlap(f.env.DB, /^INSERT INTO ieum_job/, () => off(f, 'dots'));
+  assert.match(await f.denied('/api/review', { id, action: 'followup', roles: ['dots'], feedback: '표를 더하세요' }, undefined, 409), /닷츠는 꺼져 있습니다/);
+  assert.deepEqual(open().map((j) => j.id), [id]);
 });

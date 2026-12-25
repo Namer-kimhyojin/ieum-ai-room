@@ -251,6 +251,8 @@ async function dotsCloudRun(env, owner, model, force = false, since = 0) {
     await run(db, 'UPDATE ieum_dots_cloud SET last_run=?, last_result=?, last_ok=0, runs=runs+1 WHERE owner=?', now, detail, owner);
     await autorunLog(db, owner, 'dots', 'error', detail);
     return { outcome: 'error', detail };
+  } finally {
+    await testArrived(db, owner, 'dots', 'tracking', 'cloud', now); // 끝난 뒤에 적어 성공과 실패를 함께 판정한다
   }
 }
 async function dotsCloudTick(env) {

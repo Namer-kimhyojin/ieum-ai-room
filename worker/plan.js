@@ -174,7 +174,9 @@ async function planMerge(db, user, data) {
     order = fixed;
   }
   const content = (await contentRequests(db, user.owner, [p.request_id])).has(p.request_id);
-  if (content) order = contentOrder(roles, order);
+  // 콘텐츠는 이음이 순서를 확인한다. 담당표(team)와 마감(deadline)도 정해지면 업무에 함께 적는다(create → newFlow). 지금은 순서만 정한다.
+  let team, deadline;
+  if (content) ({ order, team, deadline } = contentOrder(roles, order));
   // 소유자가 정한 결과물: 종류·형식·정한 옵션·정한 담당은 고정, 피클은 빈 옵션과 담당만 채웁니다.
   const fixed = p.deliverables ? JSON.parse(p.deliverables) : [];
   let deliverables = data.deliverables;
@@ -214,7 +216,7 @@ async function planMerge(db, user, data) {
       source: p.source,
       roles,
       workflow,
-      ...(workflow === 'sequential' ? { delay_minutes: p.delay_minutes ?? data.delay_minutes ?? 120, ...(order ? { order } : {}) } : {}),
+      ...(workflow === 'sequential' ? { delay_minutes: p.delay_minutes ?? data.delay_minutes ?? 120, ...(order ? { order } : {}), team, deadline } : {}),
       directive: p.directive,
       tasks: data.tasks,
       ...(deliverables !== undefined ? { deliverables } : {}),

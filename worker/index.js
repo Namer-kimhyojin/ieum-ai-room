@@ -386,6 +386,7 @@ async function access(db, req, path, data) {
     policyChange,
   );
   ensure(user, 401, '이 브라우저의 연결을 확인할 수 없습니다. ‘협업 운영 → 비서 연결’에서 다시 연결하세요.');
+  if (user.role === 'pickle') await testArrived(db, user.owner, 'pickle', 'access');
   return user;
 }
 function present(row, r) {
@@ -534,12 +535,19 @@ async function create(db, user, data, reportBy = null) {
     ensure(Array.isArray(data.order) && data.order.length === selected.length && new Set(data.order).size === selected.length &&
       data.order.every((r) => selected.includes(r)), 400, '처리 순서에 선택한 담당을 한 번씩 넣어 주세요.');
   }
+  // 담당표와 마감은 배정 요청에서 이음이 정한 것만 적는다. 밖에서 적어 보낸 값은 버린다.
+  const { team, deadline } = delegated?.data ?? {};
   const flow = sequential
-    ? newFlow(data.order || selected, infer ? { ...data, auto_assign: true } : data, user.role, t)
+    ? newFlow(data.order || selected, { ...data, ...(infer ? { auto_assign: true } : {}), team, deadline }, user.role, t)
     : null;
-  await run(
+  // 업무 넣기와 배정 요청·콘텐츠에 잇기를 한 번에 저장한다. 그사이 담당을 껐거나 배정 요청을 취소했으면 넣지 않는다.
+  const plan = delegated?.plan;
+  const [added] = await db.batch([q(
     db,
-    'INSERT INTO ieum_job (owner,request_id,title,source,created_at,roles,automatic,created_via,flow,test_until,auto_started,directive,tasks,deliverables) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,request_id) DO NOTHING',
+    `INSERT INTO ieum_job (owner,request_id,title,source,created_at,roles,automatic,created_via,flow,test_until,auto_started,directive,tasks,deliverables)
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${rolesOnSql}
+    ${plan ? 'AND NOT EXISTS (SELECT 1 FROM ieum_plan_request WHERE owner=? AND id=? AND cancelled_at IS NOT NULL)' : ''} ${delegated?.content ? 'AND ' + contentGiven : ''}
+    ON CONFLICT(owner,request_id) DO NOTHING RETURNING *`,
     owner,
     req,
     title,
@@ -554,10 +562,19 @@ async function create(db, user, data, reportBy = null) {
     directive,
     tasks ? JSON.stringify(tasks) : null,
     made.length ? JSON.stringify(made) : null,
-  );
-  const j = await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND request_id=?', owner, req);
-  if (delegated && j) await run(db, 'UPDATE ieum_plan_request SET job_id=? WHERE owner=? AND id=? AND job_id IS NULL', j.id, owner, delegated.plan.id);
-  if (delegated?.content && j) await contentLink(db, owner, req, j.id);
+    owner,
+    assigned,
+    ...(plan ? [owner, plan.id] : []),
+    ...(delegated?.content ? [owner, req] : []),
+  ),
+  ...(plan ? [q(db, 'UPDATE ieum_plan_request SET job_id=(SELECT id FROM ieum_job WHERE owner=? AND request_id=?) WHERE owner=? AND id=? AND job_id IS NULL', owner, req, owner, plan.id)] : []),
+  ...(delegated?.content ? [contentLink(db, owner, req)] : [])]);
+  // 넣은 뒤 바로 담당을 꺼도(그 업무에서 빠진다) 넣은 것은 넣은 것이다. 방금 넣은 줄로 답한다.
+  const j = added.results[0] || (await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND request_id=?', owner, req));
+  if (!j) {
+    await ensureRolesOn(db, owner, rs);
+    ensure(!plan, 409, '사용자가 취소한 배정 요청입니다.');
+  }
   ensure(
     j &&
       j.title === title &&
@@ -647,6 +664,10 @@ async function save(db, user, data, final = false, fileId = null) {
     ensure(Object.values(j.results).every(Boolean), 409, '모든 담당 결과가 필요합니다.');
     fileId ??= await reportGate(db, user, row);
   } else if (!Object.hasOwn(j.results, key)) throw permission();
+  // 빈칸을 채울 때만 다시 본다: 담당 그대로 · 최종 보고 전 · 닫히지 않음. 같은 글을 다시 보낸 것이면 언제나 성공이다.
+  // 닫은 업무에 내가 직접 넣는 결과는 받는다.
+  const open = 'final IS NULL AND ' + (final ? 'roles=?' : 'EXISTS (SELECT 1 FROM json_each(roles) WHERE value=?)') +
+    (user.role === 'owner' ? '' : ' AND closed_at IS NULL');
   const saved = await first(
     db,
     'UPDATE ieum_job SET ' +
@@ -661,7 +682,9 @@ async function save(db, user, data, final = false, fileId = null) {
       key +
       '_file=? WHERE id=? AND owner=? AND (' +
       key +
-      ' IS NULL OR ' +
+      ' IS NULL AND ' +
+      open +
+      ' OR ' +
       key +
       '=? AND ' +
       key +
@@ -673,10 +696,14 @@ async function save(db, user, data, final = false, fileId = null) {
     fileId,
     j.id,
     user.owner,
+    final ? row.roles : key,
     txt,
     fileId,
   );
-  ensure(saved, 409, '이미 제출한 결과는 덮어쓸 수 없습니다.');
+  if (!saved) {
+    const now = await first(db, 'SELECT ' + key + ' AS text FROM ieum_job WHERE owner=? AND id=?', user.owner, j.id);
+    throw new Issue(409, now?.text == null ? sorryStale : '이미 제출한 결과는 덮어쓸 수 없습니다.');
+  }
   if (!final && row.deliverables) await reportStart(db, user.owner, j.id);
   await trackProgress(db,user.owner,'job',j.id,final?'pickle':key,final?'reported':'submitted',user.role==='owner'?'owner':checkVia(user));
   return { ok: true, id: j.id };
@@ -728,7 +755,8 @@ async function route(db, req, agent, path, data, env) {
     if (agent && output.skill) await recordGuidance(db,user);
     return reply({
     ...output,
-    ...(!agent ? { compose_workspace: workspace, auth: authMode, version: releaseVersion, db_pending: await pendingMigrations(db), release: releaseNotice(env, releaseVersion, Date.now(), authMode === 'sites') } : {}),
+    // 기다리는 테스트와 아직 보지 않은 결과(worker/automation.js). 읽지 못해도 화면은 그대로 연다.
+    ...(!agent ? { tests: await testList(env, owner).catch(() => []), compose_workspace: workspace, auth: authMode, version: releaseVersion, db_pending: await pendingMigrations(db), release: releaseNotice(env, releaseVersion, Date.now(), authMode === 'sites') } : {}),
     compose_writable: env.IEUM_COMPOSE_DISABLED !== '1',
     extensions: env.IEUM_EXTENSIONS_DISABLED !== '1',
     });
@@ -1101,7 +1129,10 @@ async function invoke(db, req, name, a, env, as = null) {
     return out;
   }
   if (name === 'ieum_setup') {
-    if(a.role==='dots') await run(db,'INSERT INTO ieum_dots_activity(owner,last_setup) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET last_setup=excluded.last_setup',user.owner,stamp());
+    if(a.role==='dots') {
+      await run(db,'INSERT INTO ieum_dots_activity(owner,last_setup) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET last_setup=excluded.last_setup',user.owner,stamp());
+      await testArrived(db,user.owner,'dots','access');
+    }
     if (a.role) ensure(roles.includes(a.role));
     // Inspect access and activation separately, without a poll or an agent check-in.
     const status = {};
@@ -1140,12 +1171,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.34.2',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.35.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.34.2',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.35.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1154,11 +1185,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 비서 연결 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.34.2',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.35.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.34.2',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.35.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -1233,6 +1264,7 @@ async function invoke(db, req, name, a, env, as = null) {
       stamp(),
       result.job ? 1 : 0,
     );
+    await testArrived(db, user.owner, 'dots', 'access');
     if (result.job?.flow)
       result.legacy_submit_format =
         'version 입력란이 없는 경우에만 text에 JSON 문자열로 {"version":현재 단계 번호,"text":"검토 결과"}를 넣으세요. 반려 시 action, target을 추가합니다.';
@@ -1334,6 +1366,7 @@ async function recordDotsSubmit(db, owner) {
       owner,
       stamp(),
     );
+    await testArrived(db, owner, 'dots', 'access');
   } catch {
     console.warn('Could not record account submission time');
   }
@@ -1466,7 +1499,8 @@ export default {
     // Every step is wrapped: one failing step never cuts the others short.
     const quiet=(f)=>env.DB?Promise.resolve().then(f).catch(()=>console.warn('Scheduled step skipped')):null;
     await quiet(()=>roomPauseTick(env));
-    const work=Promise.all([quiet(()=>dotsCloudTick(env)),quiet(()=>pairSweep(env.DB,stamp())),quiet(()=>deviceSweep(env.DB)),quiet(()=>keySweep(env.DB,stamp())),quiet(()=>autorunCron(env)),quiet(()=>pushTick(env)),quiet(()=>carePush(env)),quiet(()=>contentCron(env))]);
+    // 닷츠 클라우드의 테스트만 그 실행이 끝난 뒤에 판정한다: 성공과 실패를 함께 본다.
+    const work=Promise.all([(async()=>{await quiet(()=>dotsCloudTick(env)); await quiet(()=>testTick(env,true));})(),quiet(()=>testTick(env,false)),quiet(()=>pairSweep(env.DB,stamp())),quiet(()=>deviceSweep(env.DB)),quiet(()=>keySweep(env.DB,stamp())),quiet(()=>autorunCron(env)),quiet(()=>pushTick(env)),quiet(()=>carePush(env)),quiet(()=>contentCron(env))]);
     if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
     else await work;
   },

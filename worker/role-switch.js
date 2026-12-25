@@ -29,25 +29,30 @@ async function ensureRolesOn(db, owner, roles) {
   ensure(!hit.length, 409, hit.map((r) => roleNames[r]).join('·') + '는 꺼져 있습니다. 협업 운영에서 켜거나 다른 담당을 고르세요.');
   return off;
 }
+// 업무를 넣는 문장에 붙이는 조건: 담당이 모두 켜져 있을 때만 넣는다. 위에서 확인한 뒤 넣기 전에 끈 비서도 여기서 걸린다.
+// 넣은 뒤에 끄면 아래 roleDropFromWork가 그 업무에서 뺀다. 값은 owner, 담당 목록(JSON)
+const rolesOnSql = 'NOT EXISTS (SELECT 1 FROM ieum_role_switch WHERE owner=? AND enabled=0 AND role IN (SELECT value FROM json_each(?)))';
 // 끈 비서를 진행 중인 업무·토론에서 뺍니다. 이미 제출한 업무와 끝난 토론은 그대로 둡니다.
 // 예) 닷츠를 끔 → 결과 대기 중인 업무 #12의 담당에서 닷츠 제외 → 남은 결과가 모두 있으면 피클 최종 보고 차례.
 //     순차 업무에서 닷츠 차례였다면 다음 담당(또는 피클)으로 넘어갑니다. 토론은 다음 차례로 진행합니다.
 async function roleDropFromWork(db, owner, role) {
   ensure(roleSwitchable().includes(role), 400);
   const now = stamp();
-  const jobs = await all(db, `SELECT id,roles,flow FROM ieum_job WHERE owner=? AND final IS NULL AND closed_at IS NULL
-    AND ${role} IS NULL AND EXISTS (SELECT 1 FROM json_each(roles) a WHERE a.value=?)`, owner, role);
+  const mine = `SELECT id,roles,flow FROM ieum_job WHERE owner=? AND final IS NULL AND closed_at IS NULL
+    AND ${role} IS NULL AND EXISTS (SELECT 1 FROM json_each(roles) a WHERE a.value=?)`;
   let jobCount = 0;
-  for (const j of jobs) {
+  // 읽은 뒤 바뀐 업무(예: 그사이 듀엣이 제출)에는 저장하지 않고, 다시 읽어 3번까지 해 본다.
+  const drop = async (j, tries) => {
+    if (!j) return;
     const list = JSON.parse(j.roles).filter((r) => r !== role);
     let flow = j.flow;
     if (flow) {
       const f = JSON.parse(flow);
       const at = f.sequence.indexOf(role);
       if (at >= 0) {
-        const next = f.sequence[at + 1] || 'pickle';
+        const next = f.sequence[at + 1] || 'pickle', turn = f.active === role, { version } = f;
         f.sequence = f.sequence.filter((r) => r !== role);
-        if (f.active === role) {
+        if (turn) {
           f.active = next;
           f.attempts = 0;
           f.feedback = null;
@@ -56,27 +61,34 @@ async function roleDropFromWork(db, owner, role) {
         delete f.packets?.[role];
         f.history = [...(f.history || []), { action: 'skip', role, at: now, reason: '비서 꺼짐' }].slice(-100);
         nextDue(f, now);
+        // 차례인 비서가 그대로면 단계 번호도 그대로다. 그 비서가 이미 받아 간 번호로 제출할 수 있다(겹치면 commitStep이 담당 목록으로 가른다).
+        if (!turn) f.version = version;
         flow = JSON.stringify(f);
       }
     }
-    const saved = await first(db, `UPDATE ieum_job SET roles=?,flow=? WHERE owner=? AND id=? AND final IS NULL AND ${role} IS NULL RETURNING id`,
-      JSON.stringify(list), flow, owner, j.id);
+    const saved = await first(db, `UPDATE ieum_job SET roles=?,flow=? WHERE owner=? AND id=? AND final IS NULL AND ${role} IS NULL AND roles=? AND flow IS ? RETURNING id`,
+      JSON.stringify(list), flow, owner, j.id, j.roles, j.flow);
     if (saved) jobCount++;
-  }
+    else if (tries > 1) await drop(await first(db, mine + ' AND id=?', owner, role, j.id), tries - 1);
+  };
+  for (const j of await all(db, mine, owner, role)) await drop(j, 3);
   await reportHandBack(db, owner, role);
   await run(db, "UPDATE ieum_attention SET done=? WHERE owner=? AND role=? AND done IS NULL", now, owner, role);
-  const debates = await all(db, `SELECT id,body,version FROM ieum_debate WHERE owner=? AND status IN ('open','paused','report')
-    AND EXISTS (SELECT 1 FROM json_each(participants) a WHERE a.value=?)`, owner, role);
+  const seated = `SELECT id,body,version FROM ieum_debate WHERE owner=? AND status IN ('open','paused','report')
+    AND EXISTS (SELECT 1 FROM json_each(participants) a WHERE a.value=?)`;
   let debateCount = 0;
-  for (const row of debates) {
-    const state = JSON.parse(row.body);
-    if (!state.room?.participants?.includes(role)) continue;
+  // 토론도 같다. 그사이 다른 비서가 발언했으면 다시 읽어 3번까지 뺀다.
+  const leave = async (row, tries) => {
+    const state = row && JSON.parse(row.body);
+    if (!state?.room?.participants?.includes(role)) return;
     state.room = debateRules.drop(state.room, role, now);
     const saved = await first(db, `UPDATE ieum_debate SET body=?,participants=?,status=?,turn=?,version=version+1,updated=?
       WHERE owner=? AND id=? AND version=? RETURNING id`,
       JSON.stringify(state), JSON.stringify(state.room.participants), state.room.status, state.room.turn ?? null, now, owner, row.id, row.version);
     if (saved) debateCount++;
-  }
+    else if (tries > 1) await leave(await first(db, seated + ' AND id=?', owner, role, row.id), tries - 1);
+  };
+  for (const row of await all(db, seated, owner, role)) await leave(row, 3);
   return { jobs: jobCount, debates: debateCount };
 }
 async function roleSwitchAction(db, req, owner, data) {

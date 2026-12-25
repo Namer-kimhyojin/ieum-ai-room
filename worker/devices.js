@@ -218,6 +218,8 @@ async function deviceReport(db, req) {
     writes.push(q(db, "UPDATE ieum_role_key SET grace=? WHERE owner=? AND role=? AND revision=? AND kind='rest' AND retired_at IS NULL",
       now, owner, actor.role, actor.revision));
   await db.batch(writes);
+  const busy = Object.keys(input.status || {}).filter((r) => input.status[r].state === 'busy');
+  if (busy.length) await testHold(db, owner, busy);
   const idle = await deviceKeys(db, owner, pcKeysDue, ...pcKeysDueArgs(now));
   await keepPcKeys(db, owner, idle.filter((k) => input.roles.includes(k.role) && k.pcs.some((d) => d.device === input.device)), now);
   if (!known)

@@ -284,4 +284,74 @@ function checkPackage(bytes, artifacts) {
   }
 }
 
-export { fixture, account, owner, other, education, permission, checkPackage, sha, origin, worker, pickleMakes };
+// 겹치는 순간을 만든다: 저장 문장(pattern)이 실행되기 바로 앞에 다른 일(work)을 한 번 끝까지 끼워 넣는다.
+// 예) 듀엣이 글을 저장하기 직전에 내가 듀엣을 끔
+function overlap(db, pattern, work) {
+  const { prepare, batch } = db;
+  // 한꺼번에 저장하는 문장들(batch) 가운데 하나여도, 끼워 넣은 일이 끝난 뒤에 모두 함께 실행한다.
+  db.batch = async (list) => {
+    if (!list.some((x) => x.done)) return batch(list);
+    db.batch = batch;
+    await Promise.all(list.map((x) => x.done));
+    return batch(list.map((x) => (x.done ? x.real() : x)));
+  };
+  db.prepare = (query) => {
+    if (!pattern.test(query.trim())) return prepare(query);
+    db.prepare = prepare;
+    const done = work();
+    if (!done?.then) return prepare(query);
+    const later = (name, args) => async () => {
+      await done;
+      return prepare(query).bind(...args)[name]();
+    };
+    return { bind: (...args) => ({ done, real: () => prepare(query).bind(...args), first: later('first', args), all: later('all', args), run: later('run', args) }) };
+  };
+}
+// 겹칠 수 있는 자리를 모두 해 본다: act가 저장소에 보내는 명령(sql에 맞는 것) 하나하나의 바로 앞에 other를 끝까지 끼워 넣고,
+// 그때마다 같은 처음 상태로 되돌린다. check에는 두 일의 결과(실패했으면 Error)를 준다. 끼워 넣어 본 자리 수를 돌려준다.
+// 예) 고쳐 달라기 × 이음의 점검 → 어느 자리에 끼워도 내가 고친 글이 남는다
+async function everyStep(f, act, other, check, sql = /ieum_(job|content|post|plan|debate|role_switch|deliverable)/) {
+  const db = f.env.DB, tables = f.sql.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((x) => x.name);
+  const rows = new Map(tables.map((name) => [name, f.sql.prepare(`SELECT * FROM "${name}"`).all()])), objects = new Map(f.objects);
+  const restore = () => {
+    f.sql.exec('BEGIN');
+    for (const [name, list] of rows) {
+      f.sql.exec(`DELETE FROM "${name}"`);
+      for (const row of list) f.sql.prepare(`INSERT INTO "${name}" VALUES(${Object.keys(row).map(() => '?').join(',')})`).run(...Object.values(row));
+    }
+    f.sql.exec('COMMIT');
+    f.objects.clear();
+    for (const [key, value] of objects) f.objects.set(key, value);
+  };
+  const settle = (work) => Promise.resolve().then(work).catch((e) => e);
+  for (let nth = 1; ; nth++) {
+    let count = 0, ran = null;
+    const before = async (text) => {
+      if (ran || !sql.test(text) || ++count < nth) return;
+      f.env.DB = db;
+      ran = { at: text.trim().replace(/\s+/g, ' ').slice(0, 90) };
+      ran.other = await settle(other);
+    };
+    const wrap = (text, st) => ({ text, st, bind: (...args) => wrap(text, st.bind(...args)),
+      ...Object.fromEntries(['first', 'all', 'run'].map((k) => [k, async (...args) => { await before(text); return st[k](...args); }])) });
+    f.env.DB = { prepare: (text) => wrap(text, db.prepare(text)),
+      batch: async (list) => { for (const x of list) await before(x.text ?? ''); return db.batch(list.map((x) => x.st ?? x)); } };
+    const acted = await settle(act);
+    f.env.DB = db;
+    if (!ran) {
+      restore();
+      return nth - 1;
+    }
+    try {
+      await check({ act: acted, other: ran.other, nth, at: ran.at });
+    } catch (e) {
+      e.message = nth + '번째 자리(' + ran.at + '): ' + e.message;
+      throw e;
+    }
+    restore();
+  }
+}
+// 그사이 담당이나 차례가 바뀐 저장은 모두 이 한 문장으로 거절한다.
+const moved = '그사이 담당이나 차례가 바뀌었습니다. 다시 확인하세요.';
+
+export { everyStep, overlap, moved, fixture, account, owner, other, education, permission, checkPackage, sha, origin, worker, pickleMakes };

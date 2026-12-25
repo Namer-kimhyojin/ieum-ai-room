@@ -407,7 +407,7 @@ function recommendedSetup(k, area) {
   </section>`;
 }
 // /guide 설정 순서: 협업 운영의 ‘설정 순서’와 같은 단계(GUIDE.setupFlow). 상태 표시 없이 할 일·예시와 그 단계의 복사만.
-// 예: 닷츠 1 이음 연결 → 2 메시지 [메시지 복사] → 3 시험 도착 → 4 ChatGPT 예약 → 5 예약 조회 도착
+// 예: 닷츠 1 이음 연결 → 2 메시지 [메시지 복사] → 3 연결 확인 도착 → 4 ChatGPT 예약 → 5 예약 조회 도착
 function guideFlow(k) {
   const f = GUIDE.setupFlow?.roles?.[k];
   if (!f) return '';
@@ -819,6 +819,7 @@ async function load() {
   }
   state = data;
   role = data.role;
+  if (typeof automationCenter !== 'undefined') automationCenter.sync?.(data.tests);
   render();
   offerSiteTools();
   if (typeof resumeDriveDebate !== 'undefined' && resumeDriveDebate) return resumeDriveSource();
@@ -864,7 +865,7 @@ if (typeof addEventListener === 'function')
     addEventListener(type, () => {
       const back = ownerAway();
       lastTouch = Date.now();
-      if (back && mode === 'operations') watchConnections();
+      if (back) mode === 'operations' ? watchConnections() : syncOpenBoard();
     }, { passive: true, capture: true });
 async function syncOpenBoard() {
   if (
@@ -901,17 +902,22 @@ async function syncOpenBoard() {
       previous.next_id !== data.next_id ||
       changedSkills(previous.skills, data.skills) ||
       JSON.stringify(previous.jobs) !== JSON.stringify(data.jobs) ||
+      JSON.stringify(previous.tests) !== JSON.stringify(data.tests) ||
       warnings(previous) !== warnings(data)
     ) {
       state = data;
       role = data.role;
+      if (typeof automationCenter !== 'undefined') automationCenter.sync?.(data.tests);
       render();
     }
   } catch {
     toast('자동으로 갱신하지 못했습니다. 새로고침해 주세요.');
   }
 }
-if (!DEMO) setInterval(syncOpenBoard, 60000);
+if (!DEMO) {
+  setInterval(syncOpenBoard, 60000);
+  document.addEventListener('visibilitychange', syncOpenBoard); // 탭으로 돌아오면 바로. 예: 밤새 나온 테스트 결과
+}
 function changedSkills(before, after) {
   return labels.some((k) =>
     before?.[k]?.revision !== after?.[k]?.revision || before?.[k]?.version !== after?.[k]?.version,
@@ -987,7 +993,7 @@ function connectHint() {
   return todoRow('비서를 먼저 연결하세요', '연결한 비서만 이음에서 일을 받습니다. 예: 피클과 듀엣부터', '<a class="todo-go" href="#operations">비서 연결하기</a>');
 }
 function todoBand() {
-  const rows = [typeof contentHint === 'function' && contentHint(), typeof careBand === 'function' && careBand(), checkNotice(), connectHint(),
+  const rows = [!DEMO && isOwner() && typeof automationCenter !== 'undefined' && automationCenter.testHint?.(), typeof contentHint === 'function' && contentHint(), typeof careBand === 'function' && careBand(), checkNotice(), connectHint(),
     typeof storageHint === 'function' && storageHint()].filter(Boolean).join('');
   if (!rows) return '';
   return `<section class="todo-band" aria-label="지금 할 일"><h2>지금 할 일 <small>${rows.match(/<li class="todo[ "]/g).length}</small></h2><ul>${rows}</ul></section>`;
@@ -3007,7 +3013,8 @@ async function click(btn) {
       if (!DEMO && role && mode === 'jobs' && job()?.id === Number(id)) await liveHub.open('job', Number(id));
       break;
     case 'automation-op':
-      if (!DEMO && role && ['automation', 'operations'].includes(mode)) await automationCenter.click(btn);
+      // probe-: 업무함 ‘지금 할 일’의 테스트 결과도 연다
+      if (!DEMO && role && (['automation', 'operations'].includes(mode) || btn.dataset.value?.startsWith('probe-'))) await automationCenter.click(btn);
       break;
     case 'debate-report-op':
       if (!DEMO && isOwner() && mode === 'debate') await debateReport.click(btn);
@@ -3372,6 +3379,7 @@ modal.addEventListener('close', () => {
   if (keyField) keyField.value = '';
   modal.replaceChildren();
   returnFocus();
+  if (typeof automationCenter !== 'undefined') automationCenter.closed?.();
 });
 function makeHandoff(title, source, roles, id, options = {}) {
   const people = roles.map((k) => names[k]).join('·');

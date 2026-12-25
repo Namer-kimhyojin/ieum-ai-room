@@ -1,7 +1,7 @@
 // 파일 제작 의뢰(결과물): 담당 고르기, 검증, 상태 전환, 권한, 직접 업로드, MCP·REST 접수·제출, 피클 배정.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { account, fixture, origin, owner, pickleMakes, worker } from './project-fixture.mjs';
+import { account, fixture, moved, origin, overlap, owner, pickleMakes, worker } from './project-fixture.mjs';
 
 const png = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.alloc(32, 7)]);
 const m4a = Buffer.concat([Buffer.from('00000018', 'hex'), Buffer.from('ftypM4A '), Buffer.alloc(32, 1)]);
@@ -358,4 +358,36 @@ test('결과물 · 연결 판정(닷츠 설정 점검·모두 끊기)과 수정 
   f.sql.prepare("UPDATE ieum_job SET flow=json_set(flow,'$.version',json_extract(flow,'$.version')+1) WHERE id=?").run(seq.id);
   const { file } = await duet({ op: 'finish', upload_id });
   assert.equal(file.name, 'p.mp3');
+});
+
+test('결과물 · 담당이 바뀌는 순간 옛 담당이 접수하거나 내도 새 담당의 상태는 그대로다', async (t) => {
+  const { f, upload, bearer } = await setup(t);
+  const dots = await f.browser('dots');
+  const { id } = await f.api('/api/jobs', job({ deliverables: [{ kind: 'image', role: 'dots' }] }));
+  const row = () => ({ ...f.sql.prepare('SELECT * FROM ieum_deliverable WHERE job_id=?').get(id) });
+  const did = row().id;
+  const hand = (role) => f.sql.prepare("UPDATE ieum_deliverable SET role=?,status='requested',eta=NULL,updated_at=7 WHERE id=?").run(role, did);
+  const files = () => f.sql.prepare('SELECT count(*) AS n FROM ieum_file').get().n;
+  hand('duet');
+  const kept = row();
+  for (const [label, send] of [
+    ['접수', () => f.denied('/role-api/deliverables', { action: 'accept', deliverable_id: did, eta_minutes: 60 }, dots, 409)],
+    ['대체 결과', () => f.denied('/role-api/deliverables', { action: 'submit', deliverable_id: did, fallback_text: '프롬프트', reason: '이미지 생성 기능 없음' }, dots, 409)],
+    ['파일', async () => {
+      const r = await upload({ deliverable: did, name: 'poster.png' }, png, bearer('dots'));
+      assert.equal(r.status, 409);
+      return (await r.json()).error;
+    }],
+  ]) {
+    hand('dots');
+    overlap(f.env.DB, /^UPDATE ieum_deliverable SET status=/, () => hand('duet'));
+    assert.equal(await send(), moved, label);
+    assert.deepEqual(row(), kept, label);
+    assert.equal(files(), 0, '붙지 못한 파일은 남기지 않는다');
+  }
+  // 담당이 그대로면 지금처럼 접수하고 낸다.
+  hand('dots');
+  await f.api('/role-api/deliverables', { action: 'accept', deliverable_id: did, eta_minutes: 60 }, dots);
+  assert.equal((await upload({ deliverable: did, name: 'poster.png' }, png, bearer('dots'))).status, 200);
+  assert.deepEqual([row().status, row().role], ['submitted', 'dots']);
 });

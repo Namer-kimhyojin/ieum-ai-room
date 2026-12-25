@@ -175,7 +175,10 @@ const automationCenter = (() => {
       .join(' ');
   }
   function reset() {
-    clearTimeout(probe?.timer); probe=null;
+    clearTimeout(probe?.timer);
+    probe=null;
+    dropped=[];
+    sync(state?.tests); // 협업실이 바뀌면 그 협업실의 테스트만 남긴다
     if (typeof autonomy !== 'undefined') autonomy.reset();
     generation++;
     failures = 0;
@@ -198,17 +201,21 @@ const automationCenter = (() => {
     query = issue = '';
     limit = 12;
   }
-  function ensure() {
+  function bind() {
     if (!bound) {
       bound = true;
       window.addEventListener?.('pagehide', clearRestKey);
       document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && probe?.run?.state === 'wait') readProbe(probe);
         if (!live() || !isOwner()) return;
         if (document.hidden) clearTimeout(timerId);
         else if (idle() && !failures && !reading) refresh(true);
         else poll();
       });
     }
+  }
+  function ensure() {
+    bind();
     if (identity !== workspace()) {
       reset();
       identity = workspace();
@@ -778,16 +785,16 @@ const automationCenter = (() => {
   function cadence(k) {
     const pick = chosen(k);
     const cloudOn = k === 'dots' && (autorun?.roles?.dots?.mode === 'cloud' ? autorun.roles.dots.enabled : snapshot?.dots_cloud?.enabled);
-    if (pick === 'server' ? k === 'dots' : !pick && cloudOn) {
-      const m = (lane(k)?.server_interval || 300) / 60;
-      return { via: 'cloud', minutes: m, title: '클라우드 실행 · ' + every(m), where: '서버 자동 실행 기록' };
-    }
+    if (pick === 'server' ? k === 'dots' : !pick && cloudOn) return cadenceOf(k, 'cloud', (lane(k)?.server_interval || 300) / 60);
     // ieum-connect polls at the interval the owner picked (worker/runner.js): 기본 닷츠 1시간 · 그 외 5분.
-    if (pick ? pick === 'pc' : connectorActive(k)) {
-      const m = pcEvery(k) / 60;
-      return { via: 'pc', minutes: m, title: 'PC 연결 도구 · ' + every(m), where: 'PC 트레이 상태와 로그' };
-    }
-    if (pick === 'app' && k === 'duet') return { via: 'self', minutes: 0, title: 'Claude 앱에서 직접 요청', where: 'Claude 대화 기록' };
+    if (pick ? pick === 'pc' : connectorActive(k)) return cadenceOf(k, 'pc', pcEvery(k) / 60);
+    return cadenceOf(k, pick === 'app' && k === 'duet' ? 'self' : 'app');
+  }
+  // 정해진 방식의 이름과 기록이 남는 곳. 테스트 창은 시작할 때의 방식을 그대로 보여 준다(서버의 routeWay와 같은 이름).
+  function cadenceOf(k, via, m) {
+    if (via === 'cloud') return { via, minutes: m, title: '클라우드 실행 · ' + every(m), where: '서버 자동 실행 기록' };
+    if (via === 'pc') return { via, minutes: m, title: 'PC 연결 도구 · ' + every(m), where: 'PC 트레이 상태와 로그' };
+    if (via === 'self') return { via, minutes: 0, title: 'Claude 앱에서 직접 요청', where: 'Claude 대화 기록' };
     return appCadence(k);
   }
   // 앱 기본 방식 고정값(다른 방식이 켜져 있어도 바뀌지 않음). ② ‘앱 기본 방식’ 카드 제목에 쓴다.
@@ -859,7 +866,7 @@ const automationCenter = (() => {
         <div><dt>최근 정기 조회</dt><dd>${stamp(recent.last_poll)}</dd></div>
         <div><dt>직전 정기 조회</dt><dd>${stamp(recent.previous_poll)}</dd></div>
         <div><dt>두 조회 사이</dt><dd>${gap}</dd></div>
-        <div><dt>최근 연결 시험</dt><dd>${stamp(recent.last_test)}</dd></div>
+        <div><dt>최근 연결 확인</dt><dd>${stamp(recent.last_test)}</dd></div>
         <div><dt>정기 조회 횟수</dt><dd>${Number.isInteger(recent.polls) ? recent.polls + '회' : '—'}</dd></div>
         <div><dt>최근 업무·토론 차례</dt><dd>${recent.last_poll && Number.isInteger(recent.last_ready) ? recent.last_ready + '건' : '—'}</dd></div>
         ${row.role === 'dots' ? `<div><dt>최근 ChatGPT 예약 조회</dt><dd>${stamp(scheduledCheck('dots'))}</dd></div>`
@@ -918,7 +925,7 @@ const automationCenter = (() => {
   }
   // ---- 설정 순서: 비서마다 ‘이음 연결 → 메시지 → 시험 → 예약 → 도착 확인’을 한 흐름으로 ----
   // 단계 문구(제목·할 일·예시)는 GUIDE.setupFlow 한 곳에서 오고(/guide·안내서와 같음), 완료 여부는 이음이 받은 실제 기록으로 판정한다.
-  // 예: 닷츠 1 이음 연결 ✓ → 2 메시지 ✓ → 3 시험 도착 ✓ 12:05 → 4 ChatGPT 예약 확인(지금 할 일) → 5 예약 조회 도착(대기)
+  // 예: 닷츠 1 이음 연결 ✓ → 2 메시지 ✓ → 3 연결 확인 도착 ✓ 12:05 → 4 ChatGPT 예약 확인(지금 할 일) → 5 예약 조회 도착(대기)
   // 상태: done(완료) · now(지금 할 일, 하나만 펼침) · sent(내가 할 일은 했고 기록을 기다림) · option(선택, 건너뛰어도 됨) · wait(대기) · bad(조치 필요, 펼침)
   // 예: 그록 메시지 복사 → 2단계 '복사함' → 3단계가 지금 할 일('도착 기다리는 중') → ieum_checkin 도착 → 2·3단계 ✓
   // 복사·확인 표시는 이 브라우저에만 두고(비밀값 없음), 기다릴 시간이 지나도 기록이 없으면 그 단계로 되돌린다.
@@ -982,13 +989,13 @@ const automationCenter = (() => {
       connect: () => ({ done: f.access.ok, bad: f.access.bad && f.access.label, note: f.access.label + (f.access.at ? ' · ' + stamp(f.access.at) : '') }),
       key: () => (museOAuth ? { done: true, note: '업무 OAuth 사용 · 키 불필요' }
         : f.row.app ? { done: true, note: '키 발급 ' + stamp(f.row.app.issued_at) } : { done: false }),
-      message: () => ({ done: !!f.test, note: '시험 도착으로 확인' }),
+      message: () => ({ done: !!f.test, note: '연결 확인이 도착함' }),
       test: () => (k === 'duet'
         // 정상 성공은 서버가 'accepted'(루틴 세션 생성 확인)로 남긴다. 'http_200_seen'은 본문 미확인 200 + 같은 요청 조회.
         ? { done: ['accepted', 'http_200_seen'].includes(d.last_outcome) || !!work, bad: duetBad,
           note: d.last_outcome === 'accepted' ? 'HTTP 200 · 루틴 세션 생성 확인 ' + stamp(d.last_attempt)
             : d.last_matched_check ? 'HTTP 200 · 조회 확인 ' + stamp(d.last_matched_check) : '처리 기록으로 확인' }
-        : { done: !!f.test, waiting: '도착 기다리는 중', note: (appVia[k] ? '최근 앱 연결 조회 ' : '최근 연결 시험 ') + stamp(f.test) + ' 도착' }),
+        : { done: !!f.test, waiting: '도착 기다리는 중', note: (appVia[k] ? '최근 앱 연결 조회 ' : '최근 연결 확인 ') + stamp(f.test) + ' 도착' }),
       schedule: () => ({ done: !!f.poll, note: '첫 예약 조회 ' + stamp(f.poll) }),
       confirm: () => ({ done: f.repeated || (askable(k) && !!f.test && !!work), bad: slow && '조회 지연 · 앱 예약 확인', waiting: '첫 예약 조회 기다리는 중',
         pending: f.poll ? '첫 조회 도착 · 다음 예약 대기' : askable(k) && f.test && '첫 조회 확인 · 10분 뒤 한 번 더',
@@ -1037,7 +1044,7 @@ const automationCenter = (() => {
       <small>헤더 한 곳에만 · Authorization: Bearer [보안 설정에 저장한 키] 또는 X-Ieum-Key: [보안 설정에 저장한 키] · 주소에 키를 붙이면 거부(400)</small>
       <p class="ops-flow-addr"><span>키용 시험 GET <code>${h(base + '/check')}</code></span><span>키용 예약 GET <code>${h(row.url)}</code></span></p>
       <div class="ac-line">${flowCopy(k, '키용 시험 주소 복사', 'ops-flow-' + k + '-keytest', base + '/check')}${flowCopy(k, '키용 예약 주소 복사', 'ops-flow-' + k + '-keypoll', row.url)}</div>
-      ${keyMsg ? `<p class="ops-flow-keynext"><b>키 경로 순서</b> ① 조회 키 발급 → ② 키 복사 → ${keyWhere[k]}에 붙여넣기 → ③ ‘키 경로 메시지 복사’ → ${name(k)} 대화에 붙여넣기 → ④ 시험 도착 확인</p>
+      ${keyMsg ? `<p class="ops-flow-keynext"><b>키 경로 순서</b> ① 조회 키 발급 → ② 키 복사 → ${keyWhere[k]}에 붙여넣기 → ③ ‘키 경로 메시지 복사’ → ${name(k)} 대화에 붙여넣기 → ④ 연결 확인 도착</p>
       <div class="ac-line">${flowCopy(k, '키 경로 메시지 복사', 'ops-flow-' + k + '-keymsg', keyMsg, held ? 'primary' : 'light')}</div>
       <small>메시지에는 키 자리 ‘[보안 설정에 저장한 키]’만 있습니다. 실제 키는 채팅에 붙이지 마세요.</small>` : ''}
     </div>`;
@@ -1065,7 +1072,7 @@ const automationCenter = (() => {
         return `<div class="ac-line">${flowCopy(k, '메시지 복사', 'ops-flow-' + k + '-msg', p.recommended, lead ? 'primary' : 'light')}</div>
           <small>${h(k === 'muse' ? GUIDE.setupFlow.secret : '메시지 하나에 시험 → 예약 → 매 실행 처리 → 금지 사항 → 결과 알림이 순서대로 들어 있습니다.')}</small>`;
       case 'test':
-        if (k === 'duet') return `<div class="ac-line">${command('테스트', 'probe-tracking', '', lead ? 'primary' : 'flat', role)}</div>`;
+        if (k === 'duet') return `<div class="ac-line">${command(testing(k, 'tracking') ? '테스트 중 · 중간 확인' : '테스트', 'probe-tracking', '', lead ? 'primary' : 'flat', role)}</div>`;
         return `<div class="ac-line">${k === 'pickle' ? pickleLink('연결 시험', native[0])
           : k === 'muse' && m.museOAuth ? flowCopy(k, '시험 주소 복사', 'ops-flow-muse-test', native[0]) + '<small>헤더 X-Ieum-Poll: check</small>' : ''}${refresh}</div>
           ${k === 'pickle' ? keyFold('막힐 때만 · 전용 조회 키') : k === 'dots' ? keyFold('헤더를 붙일 수 있는 다른 앱 · 전용 조회 키') : ''}`;
@@ -1074,7 +1081,7 @@ const automationCenter = (() => {
           : k === 'muse' && m.museOAuth ? flowCopy(k, '예약 주소 복사', 'ops-flow-muse-poll', native[1]) + '<small>헤더 X-Ieum-Poll: poll</small>' : ''}${s.optional || !(lead || s.state === 'sent') ? '' : command(s.state === 'sent' ? '다시 확인했어요' : '예약 등록을 확인했어요', 'flow-checked', '', lead ? 'primary' : 'flat', role)}${help}</div>`;
       case 'confirm':
         if (askable(k)) return `<div class="ac-line">${flowCopy(k, '조회 문구 복사', 'ops-flow-' + k + '-ask', '이음 업무 확인해줘', lead ? 'primary' : 'light')}${refresh}</div>`;
-        return `<div class="ac-line">${command('자동 실행 테스트', 'probe-tracking', '', 'flat', role)}${refresh}</div>`;
+        return `<div class="ac-line">${command(testing(k, 'tracking') ? '테스트 중 · 중간 확인' : '자동 실행 테스트', 'probe-tracking', '', 'flat', role)}${refresh}</div>`;
       case 'routine':
         return `<div class="ac-line"><a class="inline-link" href="https://claude.ai/code/routines" target="_blank" rel="noopener noreferrer">Claude Code 루틴 열기 ↗</a>${flowCopy(k, '시험 문구 복사', 'ops-flow-duet-routine', p.routineCheck, lead ? 'primary' : 'light')}</div>
           <small>허용 도메인 예: ${h(location.host)}</small>`;
@@ -1983,6 +1990,7 @@ const automationCenter = (() => {
     const grid = $('#ac-agents');
     if (!grid) return draw();
     easy?.repaint();
+    paintTests();
     const band = $('#ops-issues'), next = issueBand();
     if (!keep(band)) {
       if (band) band.outerHTML = next;
@@ -2066,7 +2074,9 @@ const automationCenter = (() => {
     const fresh = list.map((x) => ({ k: x.k, app: panel(x.k)?.app }))
       .filter((x) => x.app?.authorized_at && !x.app.last_tool_call && now - x.app.authorized_at < 86400);
     if (!fresh.length) return '';
-    return `<p class="ops-fresh" role="status"><b>새 앱 연결</b> ${fresh.map((x) => `<span>${avatar(x.k)}${h(x.app.app || '앱')} → ${name(x.k)} ${command('연결 시험', 'probe-access', '', 'flat', `data-role="${x.k}" aria-label="${name(x.k)} 연결 시험"`)}</span>`).join('')}
+    return `<p class="ops-fresh" role="status"><b>새 앱 연결</b> ${fresh.map((x) => `<span>${avatar(x.k)}${h(x.app.app || '앱')} → ${name(x.k)} ${testing(x.k, 'access')
+      ? command('테스트 중 · 중간 확인', 'probe-access', '', 'flat', `data-role="${x.k}" aria-label="${name(x.k)} 이음 연결 테스트 중 · 중간 확인"`)
+      : command('연결 테스트', 'probe-access', '', 'flat', `data-role="${x.k}" aria-label="${name(x.k)} 연결 테스트"`)}</span>`).join('')}
       <small>앱에서 “이음 업무 확인해줘”라고 보내면 ① 이음 연결이 ‘호출 확인’으로 바뀝니다. 모르는 연결이면 보안 → 연결된 비서에서 끊으세요.</small></p>`;
   }
   // 비서 카드 목록의 머리글. 비서마다의 상태와 할 일은 바로 아래 카드가 보여 주므로 여기서는 되풀이하지 않는다.
@@ -2095,7 +2105,7 @@ const automationCenter = (() => {
         ${!detail ? '' : `<div class="ops-step-actions">${s.key === 'work'
           ? `<a class="inline-link" href="#operations-activity">처리 기록</a>`
           : command('설정', s.key, '', 'light', `data-role="${k}" aria-label="${name(k)} ${s.title} 설정"`) +
-            command('테스트', s.key === 'access' ? 'probe-access' : 'probe-tracking', '', 'flat', `data-role="${k}" aria-label="${name(k)} ${s.title} 테스트"`) +
+            command(testing(k, s.key) ? '테스트 중 · 중간 확인' : '테스트', s.key === 'access' ? 'probe-access' : 'probe-tracking', '', 'flat', `data-role="${k}" aria-label="${name(k)} ${s.title} ${testing(k, s.key) ? '테스트 중 · 중간 확인' : '테스트'}"`) +
             (s.key === 'tracking' && lane(k) ? command('방식 바꾸기', 'way', '', 'flat', `data-way="server" data-role="${k}" aria-label="${name(k)} 자동 실행 방식 바꾸기"`) : '')}</div>`}</li>`).join('')}</ol>`;
   }
   // 켜기·끄기 스위치(피클 제외). 끄면 배정·토론 후보에서 빠지고 자동 실행과 이음 접근이 멈춘다.
@@ -2327,7 +2337,7 @@ const automationCenter = (() => {
     // 협업 운영: 비서 연결 = '조치 필요' 띠 + 카드 · 활동 기록 = 최근 한 일 + 자세한 기록(통합 업무 목록부터 모두 접힘)
     if (mode === 'operations') return `<div id="automation" class="ac-stack ops-automation" ${isOwner() && ['skills', 'storage', 'security', 'update'].includes(operationSection()) ? 'hidden' : ''}>
       ${issue ? `<div class="ac-warning" role="alert">${h(issue)}</div>` : ''}
-      ${!isOwner() ? rolePage() : operationSection() === 'connect' ? issueBand() + operationsContent() :
+      ${!isOwner() ? rolePage() : operationSection() === 'connect' ? testLine() + issueBand() + operationsContent() :
         operationSection() !== 'activity' ? '' : !snapshot ? (issue ? '' : '<p role="status" class="act-note">최근 한 일을 불러오고 있습니다.</p>') :
           journal() + '<h2 class="section-title act-records">자세한 기록</h2>' + queueFold()}
     </div>`;
@@ -2346,9 +2356,14 @@ const automationCenter = (() => {
   const expanded = new Set();
   // 카드 목록(자세한 설정·기록)에서 비서 하나를 열었으면, 닫을 때 그 목록으로 돌아간다
   let backToList = false;
-  // 보던 단추로 돌아간다. 없어졌으면(예: 다시 확인한 뒤의 ‘새로고침’) 비서 목록의 첫 단추로 간다
+  // 보던 단추로 돌아간다. 테스트 줄이면 그 줄에 새로 생긴 단추로(예: ‘그만두기’ → ‘되돌리기’),
+  // 그 밖에 없어졌으면(예: 다시 확인한 뒤의 ‘새로고침’) 비서 목록의 첫 단추로 간다
   const spotOf = (el) => (typeof focusSpot === 'function' ? focusSpot($('#automation'), el) : null);
-  const returnTo = (spot) => { if (spot && !focusBack($('#automation'), spot)) $('#ops-easy button')?.focus?.({ preventScroll: true }); };
+  const returnTo = (spot) => {
+    if (!spot || focusBack($('#automation'), spot)) return;
+    const { role: k, route } = JSON.parse(spot.key)[2];
+    ((route && $(testButton({ role: k, route }))) || $('#ops-easy button'))?.focus?.({ preventScroll: true });
+  };
   function draw() {
     if (!live()) return;
     const root = $('#automation'), spot = spotOf();
@@ -2540,6 +2555,7 @@ const automationCenter = (() => {
       failures = 0;
       issue = '';
       snapshot = result;
+      if (Array.isArray(result.tests)) sync(result.tests, result.now);
       if (extras) {
         const [run, pcs] = await extras;
         if (!live() || token !== generation) return;
@@ -2819,130 +2835,284 @@ const automationCenter = (() => {
     await refresh();
     if (live() && !issue) toast('이음의 점검 목표를 저장했습니다.');
   }
-  let probe;
-  // 제미나이·그록: 이음이 보낼 시험 신호가 없다. PC 연결 도구(5분)나 앱 예약 작업(매일)의 조회를 기다린다.
-  const pollOnly=['gemini','grok'];
-  function probeView(p) {
-    const {k,route,result:r}=p, access=route==='access', rest=restRoles.includes(k)||pollOnly.includes(k);
-    const root=$('#route-probe');
-    if(!root || !r)return;
-    // Title, status and hints name the cadence actually in use (cadence()): 닷츠 ChatGPT 예약 1시간 · PC 도구 · 클라우드 5분.
-    const cad=cadence(k), minutes=!access&&rest?cad.minutes||5:5, gap=every(minutes);
-    const cloudAt=!access&&cad.via==='cloud'?Math.max(autorun?.roles?.dots?.last_run||0,snapshot?.dots_cloud?.last_check||0):0;
-    const started=p.start, test=r.test, at=Math.max(r.at||0,cloudAt), fresh=at>started, expires=started+minutes*60+60;
-    const timed=r.now>=expires, title=access?routes[k][0]:rest?cad.title:routes[k][2];
-    const every15=minutes>=60?60:15;
+  // 테스트는 이음 서버가 기다린다(worker/automation.js). 화면은 서버가 준 목록을 보여 주고, 창은 그중 하나를 들여다본다.
+  // 예) 피클 08:01 시작 → 창이나 브라우저를 닫음 → 다음 날 휴대폰으로 열면 업무함에 ‘피클 자동 실행 테스트 · 됐습니다 [결과 보기]’
+  let probe=null; // 창에 보이는 테스트 { k, route, result: 서버 응답, run: 그 테스트 한 줄, saved: 서버가 기다려 줌 }
+  let tests=[], testsAt=0; // 서버가 준 목록(기다리는 것과 아직 안 본 결과)과 받은 때
+  let dropped=[]; // 방금 그만둔 테스트들. 저마다 20초 동안 되돌릴 수 있다
+  const told=new Set(); // 이 화면에서 이미 알린 결과
+  const testKey=t=>[t.role,t.route,t.started_at].join(':');
+  const heldTest=(k,route)=>tests.find(t=>t.role===k&&t.route===route);
+  const testing=(k,route)=>heldTest(k,route)?.state==='wait';
+  const testTitle=t=>name(t.role)+(t.route==='access'?' 이음 연결 테스트':' 자동 실행 테스트');
+  // 줄마다 단추가 같으므로 이름에 비서와 테스트를 넣는다. 예) ‘피클 자동 실행 테스트 그만두기’
+  const testDo=(t,text,value,style='light')=>command(text,value,'',style,`data-role="${t.role}" data-route="${t.route}" aria-label="${h(testTitle(t)+' '+text)}"`);
+  const testButton=t=>`#ops-tests [data-role="${t.role}"][data-route="${t.route}"]`;
+  const signalWay=way=>['routine','self'].includes(way); // 이음이 시험 신호를 보내고 답을 기다리는 방식(듀엣)
+  const shown=p=>probe===p&&modal.open&&!!$('#route-probe');
+  const askTest=(t,more)=>api('automation',{action:'route_probe',role:t.role,route:t.route,...more});
+  function testNote(t){
+    if(t.state==='ok')return stamp(t.arrived_at)+(t.route==='access'?'에 접근했습니다.':'에 이음에 왔습니다.');
+    return t.arrived_at>t.until_at?'기다리던 '+stamp(t.until_at)+'이 지난 '+stamp(t.arrived_at)+'에 왔습니다.':'확인할 것과 ‘다시 테스트하기’는 결과 창에 있습니다.';
+  }
+  // 서버가 준 목록으로 바꾼다: 화면을 열 때(state) · 1분마다 새로 읽을 때 · 테스트 단추를 누른 답
+  function sync(list,now){
+    tests=isOwner()&&Array.isArray(list)?list.filter(t=>labels.includes(t?.role)&&['access','tracking'].includes(t.route)):[];
+    testsAt=now||Math.floor(Date.now()/1000);
+    if(state&&Array.isArray(list))state.tests=list; // 화면을 옮겨 다시 시작할 때(reset) 이미 본 결과를 되살리지 않는다
+    dropped=dropped.filter(d=>!heldTest(d.role,d.route)); // 되돌렸거나 새로 시작했으면 되돌릴 것이 없다
+    tell();
+    paintTests();
+  }
+  // 새로 끝난 것은 한 알림으로 묶는다. 열린 창에 가려 못 읽으므로, 창이 있으면 닫힌 뒤에 알린다.
+  function tell(){
+    const news=tests.filter(t=>t.state!=='wait'&&!told.has(testKey(t)));
+    if(!news.length||modal.open)return;
+    for(const t of news)told.add(testKey(t));
+    toast(news.length>1?'테스트 '+news.length+'건이 끝났습니다. 결과는 업무함 맨 위에 있습니다.':testTitle(news[0])+' 결과: '+news[0].result);
+  }
+  // 업무함 ‘지금 할 일’의 한 줄. 결과를 열어 볼 때까지 남는다.
+  const testHint=()=>tests.filter(t=>t.state!=='wait')
+    .map(t=>todoRow(h(testTitle(t)+' · '+t.result),h(testNote(t)),testDo(t,'결과 보기','probe-view'))).join('');
+  // 협업 운영 → 비서 연결 맨 위
+  function testLine(){
+    const row=(t,tone,title,note,buttons)=>`<div class="ops-test is-${tone}">${avatar(t.role)}
+        <div><b>${h(title)}</b><small>${h(note)}</small></div><div class="ops-test-do">${buttons}</div></div>`;
+    // 되돌리기는 그만둔 그 자리에 둔다. 줄이 사라져 아래 비서의 ‘그만두기’가 올라오면, 두 번 눌렀을 때 그것까지 멈춘다.
+    const place=t=>[t.started_at,t.role,t.route].join(':');
+    const rows=[...tests,...dropped].sort((a,b)=>place(a).localeCompare(place(b),'en',{numeric:true})).map(t=>dropped.includes(t)
+      ?row(t,'wait',testTitle(t)+'를 그만뒀습니다','되돌리면 처음 시작한 '+stamp(t.started_at)+'부터 이어집니다.',testDo(t,'되돌리기','probe-undo'))
+      :t.state==='wait'
+      ?row(t,'wait',testTitle(t)+' 중',duration(Math.max(0,testsAt-t.started_at))+' 지남 · '+stamp(t.until_at)+'까지 기다림',
+        testDo(t,'중간 확인','probe-view')+testDo(t,'그만두기','probe-stop','flat'))
+      :row(t,t.state,testTitle(t)+' · '+t.result,testNote(t),testDo(t,'결과 보기','probe-view')));
+    return `<section class="ops-tests" id="ops-tests" aria-label="테스트" ${rows.length?'':'hidden'}>${rows.join('')}</section>`;
+  }
+  function paintTests(){
+    const box=$('#ops-tests');
+    if(!box)return;
+    const spot=box.contains?.(document.activeElement)?spotOf():null; // 다른 곳을 보고 있으면 초점을 건드리지 않는다
+    box.outerHTML=testLine();
+    returnTo(spot);
+  }
+  // 단추의 말이 바뀌거나 줄이 사라져 초점을 잃었으면 가까운 단추로 돌려준다
+  const refocus=(...near)=>{
+    for(const s of [...near,'#ops-tests button','#ops-easy button','.todo-band button','.board-top button'])
+      if(!document.activeElement||document.activeElement===document.body)$(s)?.focus?.({preventScroll:true});
+  };
+  const repaintTests=()=>{ if(live())draw(); else if(mode==='jobs'&&!jobForm)render(); };
+  // 봤음·그만두기·되돌리기. 봤음과 그만두기는 화면부터 바꾸고 답이 오면 맞춘다. 저장하지 못했으면 누르기 전으로 돌린다.
+  async function markTest(t,op){
+    const home=workspace();
+    if(op!=='undo'){
+      tests=tests.filter(x=>testKey(x)!==testKey(t));
+      if(op==='stop')dropped.push(keepDrop(t));
+      repaintTests();
+    }
+    try{
+      const r=await askTest(t,{op,started:t.started_at});
+      if(!r||home!==workspace())return;
+      if(op==='undo')dropped=dropped.filter(d=>testKey(d)!==testKey(t));
+      sync(r.tests,r.now);
+      if(op==='stop')toast(testTitle(t)+'를 그만뒀습니다. 20초 안에 되돌릴 수 있습니다.');
+    }catch(e){
+      if(home!==workspace())return;
+      if(op!=='undo'){
+        dropped=dropped.filter(d=>testKey(d)!==testKey(t));
+        if(!heldTest(t.role,t.route))tests=[...tests,t];
+        repaintTests();
+      }
+      toast(e.status?e.message:'저장하지 못했습니다. 연결을 확인하고 다시 누르세요.');
+    }
+  }
+  function keepDrop(t){
+    const d={...t}, later=()=>setTimeout(()=>{
+      if(!dropped.includes(d))return;
+      if($('#ops-tests')?.contains?.(document.activeElement))return later(); // 되돌리기에 초점이 있으면 치우지 않는다
+      dropped=dropped.filter(x=>x!==d);
+      paintTests();
+    },20000);
+    later();
+    return d;
+  }
+  // 창을 닫을 때(ui/app.js): 보던 결과는 본 것으로 적고, 누른 단추는 바로 ‘테스트 중 · 중간 확인’이 된다.
+  function closed(){
+    const p=probe;
+    probe=null;
+    clearTimeout(p?.timer);
+    if(p?.saved&&p.run?.state!=='wait')markTest(p.run,'seen');
+    else if(p)repaintTests();
+    if(p)refocus(`[data-value="probe-${p.route}"][data-role="${p.k}"]`);
+    tell();
+  }
+  // 표(0052)를 아직 만들지 않은 서버: 창을 열어 둔 동안만 화면이 도착 시각으로 판정한다.
+  function localRun(p,r){
+    const signal=p.route==='tracking'&&signalWay(p.way), t=signal?r.test:null;
+    if(!r.ready||signal&&!(t&&(p.sent||t.until_at>r.now&&!t.seen&&t.status!=='failed')))return null;
+    if(!t)p.start??=r.now;
+    const minutes=t||p.route==='access'?5:p.minutes||5, start=t?t.started:p.start, until=t?t.until_at:start+(p.limit||minutes*60+60);
+    const cloud=!t&&p.route==='tracking'&&p.way==='cloud'?r.cloud:null;
+    const at=t?t.seen:Math.max(r.at||0,cloud?.last_check||0), came=t?!!at:at>start;
+    const fail=came?cloud?.last_ok===false&&'클라우드 실행이 실패했습니다':t?.status==='failed'&&t.outcome!=='invalid_response'&&'전달하지 못했습니다';
+    const state=fail?'bad':came&&at<=until?'ok':came||r.now>until?'bad':'wait';
+    return {role:p.k,route:p.route,way:p.way,minutes,started_at:start,until_at:until,arrived_at:came?at:null,state,
+      result:state==='ok'?'됐습니다':fail||(t?'시간 안에 확인되지 않았습니다':'시간 안에 오지 않았습니다')};
+  }
+  function probeView(p){
+    const {k,route,result:r,run}=p, box=$('#route-probe'), access=route==='access';
+    // 기다리는 방식의 이름과 주기는 시작할 때 것으로 보여 준다. 예) 닷츠 ChatGPT 예약 1시간 · PC 도구 · 클라우드 5분
+    const way=run?.way||p.way, signal=!access&&signalWay(way), cad=cadenceOf(k,way,run?.minutes||p.minutes), gap=every(cad.minutes);
+    const cloud=way==='cloud'?r.cloud:null, test=signal&&run&&r.test?.started===run.started_at?r.test:null;
+    const state=run?run.state:r.ready?'ready':'setup', wait=state==='wait', over=state==='ok'||state==='bad';
+    const start=run?.started_at, until=run?.until_at, came=run?.arrived_at, late=came>until;
+    const changed=run?.result?.startsWith('방식이 바뀌어'), resend=signal&&!changed, cloudFail=run?.result?.startsWith('클라우드'), missed=run?.result?.startsWith('전달하지');
     const who=name(k), ga=((who.charCodeAt(who.length-1)-0xac00)%28?'이':'가'), subj=who+ga;
     const when=t=>t ? stamp(t)+':'+String(t%60).padStart(2,'0'):'기록 없음';
     const span=s=>{s=Math.max(0,Math.round(s/60));return s>=60?Math.floor(s/60)+'시간'+(s%60?' '+s%60+'분':''):s+'분';};
-    const btn=(label,value,style='light')=>command(label,value,'',style,`data-role="${k}"`);
-    // state: setup(설정 필요) · ready(시험 가능) · wait(기다리는 중) · ok(확인됨) · bad(시간 초과·실패)
-    let state, head, sub, lead, steps=[], tips=[], extra='', watch=false, bar=null, until=expires;
-    if(access||rest){
-      watch=r.ready&&!fresh&&!timed;
-      const cloudFail=!access&&cad.via==='cloud'&&fresh&&snapshot?.dots_cloud?.last_ok===false;
-      state=!r.ready?'setup':cloudFail?'bad':fresh?'ok':timed?'bad':'wait';
-      const last=access?r.at:at;
-      lead=access?subj+' 이음 연결로 실제로 들어오는지 확인합니다.':subj+' '+(gap==='하루'?'매일':gap+'마다')+' 이음에 스스로 확인하러 오는지 봅니다.';
-      const label=access?'새 접근 대기':'다음 '+gap+' 조회 대기';
-      head={setup:'먼저 연결 설정이 필요합니다',ok:'됐습니다',bad:cloudFail?'클라우드 실행이 실패했습니다':'시간 안에 오지 않았습니다',wait:'기다리는 중'}[state];
-      sub=state==='ok'?when(last)+'에 '+subj+' '+(access?'접근했습니다.':'이음에 왔습니다.'):
-        cloudFail?String(snapshot.dots_cloud.last_result||'').replace(/^실패 · /,''):state==='wait'?label+' · '+stamp(expires)+'까지':state==='bad'?label+' · '+stamp(expires)+'에 끝남':'카드의 ‘설정 순서’에서 ① 이음 연결부터 진행하세요.';
-      if(state==='wait')bar=[r.now-started,expires-started];
-      if(state!=='setup')steps=[
-        ['시험 시작',started,'done'],
-        [subj+' '+(access?'접근':'확인하러 옴'),fresh?last:null,fresh?'done':state==='bad'?'fail':'now'],
-        ['이음에 기록됨',fresh?last:null,fresh?'done':'wait'],
-      ];
-      if(state==='wait'&&!access){
-        tips.push(cad.via==='pc'?'빨리 확인하려면 PC 트레이 아이콘에서 ‘지금 확인’을 누르세요.':
-          cad.via==='cloud'?'빨리 확인하려면 서버 자동 실행에서 ‘지금 실행’을 누르세요.':
-          '빨리 확인하려면 '+cad.where.replace(/ 기록$/,'')+'을 지금 한 번 실행하세요.');
-        tips.push('주소를 직접 열어 본 시험은 세지 않고, 예약으로 온 요청만 셉니다.');
-      }
-      if(state==='ok'&&!access)tips.push('실제로 일을 처리했는지는 '+cad.where+'에서 확인하세요.');
-      if(state==='ok'&&access)tips.push('연결만 확인한 것입니다. 자동 실행은 ‘자동 실행 테스트’로 따로 확인하세요.');
-      if(cloudFail)tips.push(snapshot.dots_cloud.paused_until?'무료 사용량은 매일 한국 시간 오전 9시에 다시 채워집니다. 그때까지 5분 반복은 쉬고, 그 뒤 자동으로 다시 시도합니다.':snapshot.dots_cloud.retry_at?'30분쯤 뒤 저절로 다시 합니다. 바로 하려면 ‘지금 실행’을 누르세요.':'비서별 자동 실행 → 닷츠의 최근 결과에서 까닭을 보세요.');
-      else if(state==='bad')tips.push(...(access?['앱에 아래 문구를 다시 보내 보세요.','앱에서 이음 연결이 해제되지 않았는지 확인하세요.']:
-        [cad.where.replace(/ 기록$/,'')+'이 켜져 있는지 확인하세요. (주기 '+gap+')','최근 실행에 로그인·인증 오류가 없는지 확인하세요.','조회 키를 쓴다면 만료되지 않았는지 확인하세요.']));
-      if(access&&r.ready&&!fresh){
-        const way=wayOf(k), ask=place=>place+' 연결에서 ieum_status만 한 번 호출해 '+who+'('+k+') 역할을 확인해 줘. 업무 조회나 제출은 하지 마.';
-        const prompt=way==='app'&&k!=='dots'?ask('이음'):k==='pickle'?'승인된 전용 브라우저에서 '+location.origin+'/agent 를 열어 피클 역할만 확인해 줘. 업무를 선택하거나 제출하지 마.':
-          k==='dots'?'이음 앱 연결(/mcp)에서 ieum_setup({role:"dots"})만 호출해 줘. 업무 조회나 제출은 하지 마.':
-          ask({muse:way==='work'?'이음 뮤즈 업무':'이음',duet:way==='oauth'?'이음 듀엣':'이음'}[k]||'이음');
-        extra=`<div class="pr-send"><p><b>${h(who)}에게 보낼 문구</b>${r.renew?' · 다음 호출 때 앱이 스스로 이어 붙입니다.':''}</p>
-          <div class="prose" id="probe-text">${h(prompt)}</div>${action('문구 복사','clip','copy','primary','data-target="probe-text"')}</div>`;
-      }
-    }else{
-      const running=test&&test.until_at>r.now;
-      const failed=test?.status==='failed' && test.outcome!=='invalid_response';
-      watch=running&&!test.seen&&!failed;
-      if(test?.until_at)until=test.until_at;
-      state=!r.ready?'setup':test?.seen?'ok':failed?'bad':running?'wait':test?'bad':'ready';
-      lead='이음이 시험 신호를 1건 보내고, '+subj+' 받아서 이음에 확인하러 오는지 봅니다.';
-      const label=test?.status==='matched'?'HTTP 200 · 동일 시험 요청 조회 확인':test?.seen?'시험 요청 조회 확인':failed?'전달 실패':test?.status==='accepted'?'앱 접수 확인 · 조회 미확인':
-        test?.outcome==='invalid_response'?'HTTP 200 · 접수 미확인':running?'전달 확인 중':test?'시험 종료 · 조회 미확인':r.ready?'시험 가능':'설정 확인 필요';
-      head={setup:'먼저 설정이 필요합니다',ready:'시험할 준비가 됐습니다',wait:'확인하는 중',ok:'됐습니다',bad:failed?'전달하지 못했습니다':'시간 안에 확인되지 않았습니다'}[state];
-      sub=state==='setup'?(r.enabled?(k==='dots'?'앱 연결(/mcp)의 업무 알림 구독을 확인하세요.':'Claude Code 루틴의 호출 주소 연결을 확인하세요.'):'협업 운영 → 운영 설정에서 ‘자율 협업 사용’을 켜세요.'):
-        state==='ok'?when(test.seen)+'에 '+subj+' 이음에 왔습니다. ('+label+')':label;
-      if(state==='wait')bar=[r.now-test.started,test.until_at-test.started];
-      if(test)steps=[
-        ['시험 신호 보냄',test.started,'done'],
-        [who+' 앱이 받음',null,['accepted','matched'].includes(test.status)||test.seen?'done':failed?'fail':running?'now':'fail'],
-        ['이음에 확인하러 옴',test.seen||null,test.seen?'done':running&&!failed?'wait':'fail'],
-      ];
-      if(state==='wait')tips.push('같은 시험을 다시 보내지 않습니다. 앱이 받은 것과 이음에 온 것을 나눠 보여 줍니다.');
-      if(state==='ready'||state==='bad')extra=`<div class="pr-send"><p>시험 신호 1건을 보냅니다.</p><ul class="pr-tips">
-          <li>앱의 사용량이 조금 쓰일 수 있습니다.</li><li>업무함에는 나타나지 않고, 결과 제출도 막혀 있습니다.</li><li>대기 중인 요청이 있으면 시험을 미룹니다.</li></ul>
-          ${btn(state==='bad'?'다시 시험하기':'시험 신호 보내기','probe-send','primary')}</div>`;
-      if(state==='bad'&&!failed)tips.push(cad.where+'에서 최근 실행이 있었는지 확인하세요.');
-    }
+    const btn=(label,value,style='light')=>command(label,value,'',style,`data-role="${k}" data-route="${route}"`);
+    const place=cad.where.replace(/ 기록$/,'');
+    const lead=access?subj+' 이음 연결로 실제로 들어오는지 확인합니다.':
+      signal?'이음이 시험 신호를 1건 보내고, '+subj+' 받아서 이음에 확인하러 오는지 봅니다.':
+      subj+' '+(gap==='하루'?'매일':gap+'마다')+' 이음에 스스로 확인하러 오는지 봅니다.';
+    const label=!signal?(access?'새 접근 대기':'다음 '+gap+' 조회 대기'):test?.status==='matched'?'HTTP 200 · 같은 시험 신호 조회 확인':came?'시험 신호 조회 확인':
+      test?.status==='accepted'?'앱 접수 확인 · 조회 미확인':test?.outcome==='invalid_response'?'HTTP 200 · 접수 미확인':'전달 확인 중';
+    const head={setup:'먼저 연결 설정이 필요합니다',ready:'테스트할 준비가 됐습니다',wait:signal?'확인하는 중':'기다리는 중'}[state]||run.result;
+    const sub=state==='setup'?(!signal?'카드의 ‘설정 순서’에서 ① 이음 연결부터 진행하세요.':r.enabled?'Claude Code 루틴의 호출 주소 연결을 확인하세요.':'협업 운영 → 운영 설정에서 ‘자율 협업 사용’을 켜세요.'):
+      state==='ready'?'아래 단추를 눌러야 신호를 보냅니다.':
+      wait?label+' · '+stamp(until)+'까지':
+      state==='ok'?when(came)+'에 '+subj+' '+(access?'접근했습니다.':'이음에 왔습니다.')+(signal?' ('+label+')':''):
+      cloudFail?String(cloud?.last_result||'').replace(/^실패 · /,''):
+      changed?'시작할 때의 방식: '+cad.title:
+      late?'기다리던 '+stamp(until)+'이 지난 '+when(came)+'에 왔습니다.':missed?'앱에 신호를 보내지 못했습니다.':stamp(until)+'까지 기다렸습니다.';
+    const steps=!run?[]:signal?[
+      ['시험 신호 보냄',start,'done'],
+      [who+' 앱이 받음',null,came||['accepted','matched'].includes(test?.status)?'done':wait?'now':'fail'],
+      ['이음에 확인하러 옴',came,came?'done':wait?'wait':'fail'],
+    ]:[
+      ['테스트 시작',start,'done'],
+      [subj+' '+(access?'접근':'확인하러 옴'),came,came?late?'fail':'done':wait?'now':'fail'],
+      ['이음에 기록됨',came,came?'done':'wait'],
+    ];
+    const tips=[];
+    if(wait&&signal)tips.push('같은 신호를 다시 보내지 않습니다. 앱이 받은 것과 이음에 온 것을 나눠 보여 줍니다.');
+    else if(wait&&!access)tips.push(way==='pc'?'빨리 확인하려면 PC 트레이 아이콘에서 ‘지금 확인’을 누르세요.':way==='cloud'?'빨리 확인하려면 서버 자동 실행에서 ‘지금 실행’을 누르세요.':
+      '빨리 확인하려면 '+place+'을 지금 한 번 실행하세요.','주소를 직접 열어 본 것은 세지 않고, 예약으로 온 요청만 셉니다.');
+    else if(state==='ok')tips.push(access?'연결만 확인한 것입니다. 자동 실행은 ‘자동 실행 테스트’로 따로 확인하세요.':'실제로 일을 처리했는지는 '+cad.where+'에서 확인하세요.');
+    else if(cloudFail)tips.push(cloud?.paused_until?'무료 사용량은 매일 한국 시간 오전 9시에 다시 채워집니다. 그때까지 5분 반복은 쉬고, 그 뒤 자동으로 다시 시도합니다.':cloud?.retry_at?'30분쯤 뒤 저절로 다시 합니다. 바로 하려면 ‘지금 실행’을 누르세요.':'비서별 자동 실행 → 닷츠의 최근 결과에서 까닭을 보세요.');
+    else if(changed)tips.push('지금 방식과 주기로 다시 테스트하세요.');
+    else if(state==='bad')tips.push(...(access?['앱에 아래 문구를 다시 보내 보세요.','앱에서 이음 연결이 해제되지 않았는지 확인하세요.']:signal?[cad.where+'에서 최근 실행이 있었는지 확인하세요.']:
+      [(way==='pc'?'테스트하는 동안 컴퓨터와 이음 PC 연결 도구가 켜져 있었는지 확인하세요.':place+'이 켜져 있는지 확인하세요.')+' (주기 '+gap+')','최근 실행에 로그인·인증 오류가 없는지 확인하세요.','조회 키를 쓴다면 만료되지 않았는지 확인하세요.']));
+    let extra='';
+    if(access&&(wait||state==='bad')){
+      const link=wayOf(k), ask=place=>place+' 연결에서 ieum_status만 한 번 호출해 '+who+'('+k+') 역할을 확인해 줘. 업무 조회나 제출은 하지 마.';
+      const prompt=link==='app'&&k!=='dots'?ask('이음'):k==='pickle'?'승인된 전용 브라우저에서 '+location.origin+'/agent 를 열어 피클 역할만 확인해 줘. 업무를 선택하거나 제출하지 마.':
+        k==='dots'?'이음 앱 연결(/mcp)에서 ieum_setup({role:"dots"})만 호출해 줘. 업무 조회나 제출은 하지 마.':
+        ask({muse:link==='work'?'이음 뮤즈 업무':'이음',duet:link==='oauth'?'이음 듀엣':'이음'}[k]||'이음');
+      extra=`<div class="pr-send"><p><b>${h(who)}에게 보낼 문구</b>${r.renew?' · 다음 호출 때 앱이 스스로 이어 붙입니다.':''}</p>
+        <div class="prose" id="probe-text">${h(prompt)}</div>${action('문구 복사','clip','copy',wait?'primary':'light','data-target="probe-text"')}</div>`;
+    }else if(resend&&(state==='ready'||over))extra=`<div class="pr-send"><p>시험 신호 1건을 보냅니다.</p><ul class="pr-tips">
+        <li>앱의 사용량이 조금 쓰일 수 있습니다.</li><li>업무함에는 나타나지 않고, 결과 제출도 막혀 있습니다.</li><li>대기 중인 요청이 있으면 테스트를 미룹니다.</li></ul>
+        ${btn(over?'다시 테스트하기':'시험 신호 보내기','probe-send','primary')}</div>`;
+    const spent=wait?r.now-start:0, most=wait?until-start:1, pct=Math.min(100,Math.max(2,Math.round(spent/Math.max(1,most)*100)));
+    // 닫아도 된다는 안내는 휴대폰 첫 화면에 보이게 진행 막대 바로 아래에 둔다. 연결 테스트는 문구를 보내야 오므로 보내기 전에 닫게 하지 않는다.
+    // 표를 아직 만들지 않은 서버에서는 닫으면 끝나므로, 닫아도 된다고 하지 않는다.
+    const leave=wait&&p.saved?action('닫고 계속하기','close','','primary'):'';
+    const later='중간 확인은 ‘협업 운영 → 비서 연결’ 맨 위에서, 결과는 업무함 맨 위에서 봅니다.';
+    const away=!wait?'':!p.saved?'<div class="pr-away"><p>이 창을 열어 둔 동안만 기다립니다. 협업실 데이터베이스를 업데이트하면 창을 닫아도 이어집니다.</p></div>':
+      access?`<div class="pr-away"><p><b>먼저 아래 문구를 ${h(who)}에게 보내세요(${span(most)} 안).</b> 보낸 뒤에는 창을 닫아도 됩니다. ${later}</p></div>`:
+      `<div class="pr-away"><p><b>${way==='pc'?'창은 닫아도 됩니다. 이 비서는 PC가 확인하므로 컴퓨터는 켜 두세요.':'창을 닫거나 컴퓨터를 꺼도 됩니다.'}</b> ${later}</p>${leave}</div>`;
     const mark={setup:'!',ready:icon('send'),wait:icon('time'),ok:icon('check'),bad:icon('close')}[state];
-    const pct=bar?Math.min(100,Math.max(2,Math.round(bar[0]/Math.max(1,bar[1])*100))):0;
     const stepHtml=steps.length?`<ol class="pr-steps">${steps.map(([t,ts,st],i)=>`<li class="pr-${st}"><span class="pr-no" aria-hidden="true">${st==='done'?'✓':st==='fail'?'✕':i+1}</span><span>${h(t)}</span><time>${ts?h(when(ts)):st==='now'?'기다리는 중…':st==='fail'?'확인 안 됨':'—'}</time></li>`).join('')}</ol>`:'';
-    root.innerHTML=`<p class="pr-lead">${h(lead)}</p>
-      <div class="pr-status pr-${state}" role="status"><span class="pr-icon" aria-hidden="true">${mark}</span><div><b>${h(head)}</b><small>${h(sub)}</small></div></div>
-      ${bar?`<progress class="pr-bar" aria-label="기다린 시간" max="100" value="${pct}">${pct}%</progress><small class="pr-elapsed">${span(bar[0])} 지남 · 최대 ${span(bar[1])}</small>`:''}
+    const spot=typeof focusSpot==='function'?focusSpot(box):null;
+    box.innerHTML=`<p class="pr-lead">${h(lead)}</p>
+      <div class="pr-status pr-${state}" role="status" tabindex="-1"><span class="pr-icon" aria-hidden="true">${mark}</span><div><b>${h(head)}</b><small>${h(sub)}</small></div></div>
+      ${wait?`<progress class="pr-bar" aria-label="기다린 시간" max="100" value="${pct}">${pct}%</progress><small class="pr-elapsed">${span(spent)} 지남 · 최대 ${span(most)}</small>`:''}
+      ${away}
       ${stepHtml}
-      <dl class="pr-facts"><div><dt>방식</dt><dd><strong>${h(title)}</strong></dd></div>${access||rest?`<div><dt>마지막 기록</dt><dd>${h(when(access?r.at:at))}</dd></div>`:''}</dl>
+      <dl class="pr-facts"><div><dt>방식</dt><dd><strong>${h(access?routes[k][0]:signal?routes[k][2]:cad.title)}</strong></dd></div>${signal?'':`<div><dt>마지막 기록</dt><dd>${h(when(Math.max(r.at||0,cloud?.last_check||0)))}</dd></div>`}</dl>
       ${tips.length?`<ul class="pr-tips">${tips.map(t=>`<li>${h(t)}</li>`).join('')}</ul>`:''}
       ${extra}
-      <div class="pr-foot"><small>${watch?every15+'초마다 자동 확인 중 · '+stamp(until)+'까지':'확인 시각 '+stamp(r.now)} · 한국 시간</small>${btn('지금 다시 확인','probe-read')}</div>`;
-    if(watch)p.timer=setTimeout(()=>readProbe(p),every15*1000);
+      <div class="pr-foot"><small>마지막 확인 ${when(r.now)} · 한국 시간</small><span>${over?resend?'':btn('다시 테스트하기','probe-again','primary'):btn('지금 다시 확인','probe-read')}${access?leave:''}</span></div>`;
+    probeFocus(spot);
   }
-  async function readProbe(p,send=false){
-    if(!p||probe!==p||!modal.open||p.loading||!live()||!$('#route-probe'))return;
+  // 누른 단추로 돌아간다. 결과가 나와 그 단추가 없어졌으면 결과로 간다: ‘다시 테스트하기’에 두면 Enter 한 번에 결과가 지워지고 처음부터 다시 기다린다.
+  function probeFocus(spot){
+    const box=$('#route-probe');
+    if(spot&&!focusBack(box,spot))box.querySelector?.('.pr-status')?.focus();
+  }
+  // op: open 처음 열기(설정이 됐는지부터 본다) · start 새로 시작 · view 지금 판정
+  async function readProbe(p,op='view',send=false){
+    if(!p||p.loading||!isOwner())return;
     clearTimeout(p.timer);
     p.loading=true;
-    if(send)$('#route-probe').textContent='시험 신호를 보내는 중입니다.';
+    const home=workspace(), t={role:p.k,route:p.route};
+    if(send)$('#route-probe').textContent='시험 신호를 보내는 중입니다. 창을 닫아도 됩니다.';
     try{
-      const r=await api('automation',{action:'route_probe',role:p.k,route:p.route,send});
-      if(probe!==p||!modal.open||!r||!live())return;
-      p.start??=r.now;
+      let r=op==='open'?await askTest(t,{send:false}):null;
+      if(op!=='open'||r?.ready)r=await askTest(t,op==='view'?{op}:{op:'start',...(send?{send}:{})});
+      if(!r||!isOwner()||home!==workspace())return;
+      if(Array.isArray(r.tests))sync(r.tests,r.now);
+      if(probe!==p)return repaintTests();
+      // 다른 화면에서 그만뒀거나 이미 본 테스트
+      if(op==='view'&&!r.run&&p.saved!==false&&Array.isArray(r.tests)){
+        modal.close();
+        return toast('다른 화면에서 그만뒀거나 이미 확인한 테스트입니다.');
+      }
+      if(op!=='view'){
+        const c=cadence(p.k);
+        p.start=null;
+        Object.assign(p,{way:r.way||c.via,minutes:r.minutes||c.minutes,limit:r.limit,sent:send});
+      }
+      p.saved=!!r.run;
+      p.run=r.run||localRun(p,r);
       p.result=r;
+      if(!shown(p))return;
       probeView(p);
+      if(p.run?.state==='wait')later(p,p.run.minutes>=60?60:15);
     }catch(e){
-      if(probe===p&&modal.open&&$('#route-probe'))$('#route-probe').innerHTML='<p role="alert">'+h(e.message)+'</p>'+command('기록 다시 확인','probe-read');
+      if(shown(p))$('#route-probe').innerHTML='<p role="alert">'+h(e.message)+'</p>'+command('다시 확인','probe-read');
     }finally{p.loading=false;}
   }
+  // 창을 열어 둔 동안만 묻는다. 탭을 보고 있지 않으면 기다렸다가 다시 볼 때 확인한다(기다리는 일은 서버가 한다).
+  function later(p,seconds){
+    clearTimeout(p.timer);
+    p.timer=setTimeout(()=>{if(shown(p))document.hidden?later(p,seconds):readProbe(p);},seconds*1000);
+  }
+  function openProbe(k,route,op){
+    probe={k,route};
+    dialog(name(k)+(route==='access'?' · 이음 연결 테스트':' · 자동 실행 테스트'),'<section id="route-probe">최신 기록을 확인하고 있습니다.</section>');
+    return readProbe(probe,op);
+  }
+  async function probeClick(op,k,btn){
+    const route=btn.dataset.route, held=heldTest(k,route), gone=dropped.find(d=>d.role===k&&d.route===route), p=probe;
+    // 기다리는 테스트가 있으면 이어서 보여 주고, 없거나 끝났으면 새로 시작한다
+    if(op==='probe-access'||op==='probe-tracking')return openProbe(k,op.slice(6),testing(k,op.slice(6))?'view':'open');
+    if(op==='probe-view')return held&&openProbe(k,route,'view');
+    // 누른 단추는 처리하는 동안 잠겨 초점을 잃으므로, 끝나면 그 줄의 단추로 돌려준다
+    if(op==='probe-stop'&&held||op==='probe-undo'&&gone){
+      const t=held||gone;
+      await markTest(t,op.slice(6));
+      return refocus(testButton(t));
+    }
+    if(!p)return;
+    // 누른 단추는 처리하는 동안 잠겨 초점을 잃으므로, 끝나면 같은 단추(없어졌으면 결과)로 돌려준다
+    const box=()=>$('#route-probe'), spot=typeof focusSpot==='function'?focusSpot(box(),btn):null;
+    if(op==='probe-read')await readProbe(p,p.run?'view':'open');
+    if(op==='probe-again')await readProbe(p,'start');
+    if(op==='probe-send'&&p.route==='tracking')await readProbe(p,'start',true);
+    if(shown(p)&&(!document.activeElement||document.activeElement===document.body))probeFocus(spot);
+  }
   async function click(btn) {
-    if (!live() || busy) return;
     const { value: op, role: k, id, type: source } = btn.dataset;
+    // 테스트는 업무함의 ‘결과 보기’에서도 열린다
+    if (op?.startsWith('probe-')) return isOwner() && (!k || labels.includes(k)) ? probeClick(op, k, btn) : undefined;
+    if (!live() || busy) return;
     if (op === 'refresh') {
       // 누른 단추는 처리하는 동안 잠겨 초점을 잃으므로 끝난 뒤 돌려준다
       const spot = spotOf(btn);
       await refresh();
       if (document.activeElement === document.body) returnTo(spot);
       return;
-    }
-    if (isOwner() && op==='probe-read') return readProbe(probe);
-    if (isOwner() && op==='probe-send' && probe && probe.k===k && probe.route==='tracking') return readProbe(probe,true);
-    if (isOwner() && labels.includes(k) && ['probe-access','probe-tracking'].includes(op)) {
-      const route=op.slice(6);
-      clearTimeout(probe?.timer);
-      probe={k,route};
-      dialog(name(k)+(route==='access'?' · 이음 연결 테스트':' · 자동 실행 테스트'),'<section id="route-probe">최신 기록을 확인하고 있습니다.</section>');
-      return readProbe(probe);
     }
     if (op === 'check' || op === 'save' || op === 'confirm') return submit(op, k);
     if (!snapshot && !(easy && op?.startsWith('easy-')) && !['access','tracking','toggle','pair-peek','pair-approve','pair-cancel','device-confirm'].includes(op)) return;
@@ -3101,6 +3271,6 @@ const automationCenter = (() => {
   function autorunLog() {
     return connectorOrder.flatMap((k) => (autorun?.roles?.[k]?.log || []).map((e) => ({ ...e, role: k })));
   }
-  return { page, enter, reset, input, refresh, click, openRole, repaintStatus, marking: (k) => !!easy?.marking(k), accessHelp: k => routes[k][1], reachWarning, connectUse, needTable, setupFlow: flowModel, flowCopied,
+  return { page, enter, reset, sync, closed, testHint, input, refresh, click, openRole, repaintStatus, marking: (k) => !!easy?.marking(k), accessHelp: k => routes[k][1], reachWarning, connectUse, needTable, setupFlow: flowModel, flowCopied,
     redraw: draw, autorunLog, issues, titleOf };
 })();

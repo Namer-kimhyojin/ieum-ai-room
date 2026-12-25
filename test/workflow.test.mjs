@@ -3,11 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
+import { compileFunction } from 'node:vm';
 
 globalThis.fetch = async () => {
   throw Error('No network in workflow tests');
 };
 const { default: worker } = await import('../dist/server/index.js');
+const { overlap } = await import('./project-fixture.mjs');
 const origin = 'https://room.example';
 const owner = 'fixture-owner',
   other = 'fixture-other';
@@ -102,6 +104,8 @@ async function setup(t) {
   const pickle = await key('pickle');
   const start = (params = {}) => pickle('create', { ...task, ...params });
   return {
+    DB,
+    sql,
     api,
     key,
     connect,
@@ -399,4 +403,58 @@ test('Conflicting simultaneous submissions commit only one version and a matchin
   await submit(saved.results.duet);
   const record = await read(id);
   assert.deepEqual(record.flow.history, saved.flow.history);
+});
+
+test('닫는 순간과 겹친 제출·되돌림·최종 보고는 저장하지 않고, 다시 열면 이어서 낸다', async (t) => {
+  const { DB, sql, api, start, duet, pickle, read } = await setup(t);
+  const { id } = await start({ roles: ['duet'] });
+  const row = () => ({ ...sql.prepare('SELECT flow,duet,final FROM ieum_job WHERE id=?').get(id) });
+  const closing = async (send) => {
+    const before = row();
+    overlap(DB, /^UPDATE ieum_job SET flow=/, () => api('review', { id, action: 'close' }));
+    await send();
+    assert.deepEqual(row(), before);
+    await api('review', { id, action: 'reopen' });
+  };
+  const first = await next(duet);
+  await closing(() => duet('submit', { ...ref(first), text: '늦은 글' }, true));
+  const again = await next(duet);
+  await duet('submit', { ...ref(again), text: '듀엣 글' });
+  // 이미 저장한 글을 다시 보내는 것은 닫힌 뒤에도 성공한다.
+  await api('review', { id, action: 'close' });
+  await duet('submit', { ...ref(again), text: '듀엣 글' });
+  await api('review', { id, action: 'reopen' });
+  await closing(async () => pickle('finalize', { ...ref(await read(id)), text: '늦은 보고' }, true));
+  await closing(async () => pickle('finalize', { ...ref(await read(id)), action: 'return', target: 'duet', text: '늦은 되돌림' }, true));
+  await pickle('finalize', { ...ref(await read(id)), text: '최종 보고' });
+  assert.equal((await read(id)).final, '최종 보고');
+});
+
+test('피클 대기에는 닫힌 업무와 시험 업무가 나오지 않는다', async (t) => {
+  const { sql, api, start, pickle } = await setup(t);
+  const waiting = async () => (await pickle('next')).waiting?.id ?? null;
+  const { id } = await start({ roles: ['duet'] });
+  assert.equal(await waiting(), id);
+  await api('review', { id, action: 'close' });
+  assert.equal(await waiting(), null);
+  const trial = (await start({ roles: ['duet'], request_id: 'fixture-2' })).id;
+  assert.equal(await waiting(), trial);
+  sql.prepare('UPDATE ieum_job SET test_until=? WHERE id=?').run(Math.floor(Date.now() / 1000) + 300, trial);
+  assert.equal(await waiting(), null);
+  await api('review', { id, action: 'reopen' });
+  assert.equal(await waiting(), id);
+});
+
+test('담당표와 마감은 이음이 정한 것만 업무에 적히고, 밖에서 보낸 값은 버린다', async (t) => {
+  const { sql, api } = await setup(t);
+  const { id } = await api('jobs', { ...task, team: { write: 'duet' }, deadline: 1 });
+  const flow = JSON.parse(sql.prepare('SELECT flow FROM ieum_job WHERE id=?').get(id).flow);
+  assert.deepEqual(['team' in flow, 'deadline' in flow], [false, false]);
+  // newFlow에 넘긴 담당표와 마감은 그대로 저장된다.
+  const newFlow = compileFunction(/function newFlow[\s\S]*?\n}\n/.exec(readFileSync('worker/workflow.js', 'utf8'))[0] + 'return newFlow;', ['ensure'])(assert.ok);
+  const team = { plan: 'duet', write: 'muse', check: 'dots' };
+  const made = newFlow(['duet', 'muse', 'dots'], { team, deadline: 1800000000 }, 'pickle', 1790000000);
+  assert.deepEqual([made.team, made.deadline], [team, 1800000000]);
+  const plain = newFlow(['muse'], {}, 'owner', 1790000000);
+  assert.deepEqual(['team' in plain, 'deadline' in plain], [false, false]);
 });

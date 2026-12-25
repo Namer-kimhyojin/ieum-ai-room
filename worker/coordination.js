@@ -165,7 +165,8 @@ async function requestReport(db, user, data) {
   ensure(saved, 409, '이미 보고된 업무입니다.');
   return { ok: true, id: job.id, report_requested: data.requested };
 }
-async function reviewFinal(db, user, data) {
+// posting: 콘텐츠 화면의 ‘고쳐 달라기’. 그사이 글을 버렸거나 올리기 시작했으면 새 업무를 만들지 않는다.
+async function reviewFinal(db, user, data, posting = false) {
   if (user.role !== 'owner') throw permission();
   const { owner } = user;
   const { id, action } = data;
@@ -199,28 +200,31 @@ async function reviewFinal(db, user, data) {
   let selected = workers.filter((k) => Array.isArray(data.roles) && data.roles.includes(k));
   ensure(selected.length && selected.length === data.roles.length, 400, '수정할 담당(roles)은 ' + workers.join('·') + ' 가운데 겹치지 않게 한 명 이상 고르세요.');
   ensure(data.workflow === undefined || ['parallel', 'sequential'].includes(data.workflow));
-  // 콘텐츠 업무는 어디에서 수정을 요청해도 뮤즈가 마지막에 다시 올린다. 예) 닷츠에게만 요청 → 닷츠 → 뮤즈 → 피클
-  const content = await contentOpen(db, owner, id);
-  if (content) {
-    await ensureRolesOn(db, owner, ['muse']);
-    selected = [...selected.filter((k) => k !== 'muse'), 'muse'];
-  }
+  const prior = await first(db, 'SELECT flow,deliverables FROM ieum_job WHERE owner=? AND id=?', owner, id);
+  // 콘텐츠 업무는 어디에서 수정을 요청해도 글 담당(담당표가 없으면 뮤즈)이 마지막에 다시 올린다. 예) 닷츠에게만 요청 → 닷츠 → 뮤즈 → 피클
+  const content = await contentOpen(db, owner, id), writer = content && contentWriter(prior);
+  ensure(content || !posting, 409, '그사이 글이 바뀌었습니다. 새로고침한 뒤 확인하세요.');
+  const off = await ensureRolesOn(db, owner, content ? [writer] : []);
+  if (content) selected = [...selected.filter((k) => k !== writer), writer];
   const sequential = !!content || data.workflow === 'sequential';
-  const flow = sequential ? JSON.stringify(newFlow(selected, {}, user.role, now)) : null;
+  // 콘텐츠는 앞 업무의 담당표를 그대로 잇는다.
+  const team = content && prior?.flow ? JSON.parse(prior.flow).team : null;
+  const flow = sequential ? JSON.stringify(newFlow(selected, { team }, user.role, now)) : null;
   const assigned = JSON.stringify(workers.filter((k) => selected.includes(k)));
   // 수정 요청 업무도 운영 설정의 담당이 결과보고 문서를 다시 만든다.
   // 업무에서 직접 고른 정리 담당과 형식은 그대로 잇는다.
-  const prior = await first(db, 'SELECT deliverables FROM ieum_job WHERE owner=? AND id=?', owner, id);
   const chosen = prior?.deliverables && JSON.parse(prior.deliverables).find((d) => d.report && d.want);
   const made = content ? [] : await reportAdd(db, owner, [], selected, null, chosen ? { role: chosen.want, format: chosen.format } : null);
   // Both competing decisions are checked inside their respective SQL statements.
-  await run(
+  // 확인한 뒤 끈 비서에게는 맡기지 않는다. 콘텐츠면 새 업무와 콘텐츠 잇기를 한 번에 저장한다(그 사이에 점검이 돌면 옛 글이 도로 들어간다).
+  const on = selected.filter((k) => !off.includes(k));
+  const [added] = await db.batch([q(
     db,
     `INSERT INTO ieum_job
     (owner,request_id,title,source,created_at,roles,automatic,created_via,flow,parent_id,feedback,deliverables)
     SELECT owner,?,title,source,?,?,1,?,?,id,?,? FROM ieum_job
-    WHERE owner=? AND id=? AND final IS NOT NULL AND closed_at IS NULL
-    ON CONFLICT(owner,parent_id) DO NOTHING`,
+    WHERE owner=? AND id=? AND final IS NOT NULL AND closed_at IS NULL AND ${rolesOnSql}${content ? ` AND EXISTS (${contentOpenSql})` : ''}
+    ON CONFLICT(owner,parent_id) DO NOTHING RETURNING *`,
     random(),
     now,
     assigned,
@@ -230,15 +234,18 @@ async function reviewFinal(db, user, data) {
     made.length ? JSON.stringify(made) : null,
     owner,
     id,
-  );
-  const child = await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND parent_id=?', owner, id);
+    owner,
+    JSON.stringify(on),
+    ...(content ? [owner, id] : []),
+  ), ...(content ? contentRelink(db, owner, id) : [])]);
+  const child = added.results[0] || (await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND parent_id=?', owner, id));
+  if (!child) await ensureRolesOn(db, owner, on);
   ensure(
     child && child.roles === assigned && child.feedback === feedback && !!child.flow === sequential,
     409,
     '이미 완료했거나 다른 수정 요청이 접수되었습니다. 새로고침한 뒤 확인하세요.',
   );
   await deliverableEnsure(db, owner, child);
-  if (content) await contentRelink(db, owner, id, child.id);
   await trackProgress(db,owner,'job',id,'owner','returned','owner');
   return { ok: true, id, followup_id: child.id, receipt: receiptFor(child, user.role) };
 }

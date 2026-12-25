@@ -675,3 +675,16 @@ test('운영 카드 · 닷츠 시험은 앱 접수와 재조회를 구분하고 
   assert.equal(count,1);
   assert.equal((await f.api('/api/automation',{...body,send:false},account(other))).test ?? null,null); // no subscription: REST status, no event test
 });
+
+test('자동 실행 테스트 · 알림 구독이 켜진 닷츠도 예약 조회가 오면 온 것으로 본다',async t=>{
+  const {f,subscribe}=setup(t);
+  const ask=more=>f.api('/api/automation',{action:'route_probe',route:'tracking',role:'dots',...more});
+  await subscribe();
+  const {run}=await ask({op:'start'});
+  assert.deepEqual([run.state,run.way],['wait','app']);
+  await f.client('dots','/mcp','ieum_checkin_dots',account(owner))({scheduled:true});
+  const legacy=await ask({send:false});
+  assert.ok(legacy.at>=run.started_at);
+  assert.deepEqual([legacy.ready,legacy.test,legacy.cloud.enabled],[true,null,false]);
+  assert.equal((await ask({op:'view'})).run.state,'ok');
+});

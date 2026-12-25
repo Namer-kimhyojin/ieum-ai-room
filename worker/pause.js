@@ -64,7 +64,13 @@ async function roomResume(db, owner, req, at = null) {
     q(db, "UPDATE ieum_auto_output SET at=at+? WHERE owner=? AND kind='draft' AND at<=?", gap, owner, row.since),
     q(db, `UPDATE ieum_monitor SET configured_at=? WHERE owner=? AND interval_minutes>0 AND external_confirmed=1
       AND max(coalesce(configured_at,0),coalesce(last_check,0))+60*interval_minutes+min(120,6*interval_minutes)>=?`, end, owner, row.since),
+    // 자동 실행 테스트의 시험 신호. 아래 테스트의 기한과 함께 미뤄야 다시 시작한 뒤 온 것을 센다.
+    q(db, 'UPDATE ieum_job SET test_until=test_until+? WHERE owner=? AND test_until>=?', gap, owner, row.since),
   ]);
+  // 기다리던 테스트도 멈춘 만큼 미룬다. 표(0052)가 아직 없는 협업실도 다시 시작되도록 따로 적는다.
+  try {
+    await run(db, "UPDATE ieum_route_test SET until_at=until_at+?-max(?,started_at) WHERE owner=? AND state='wait' AND until_at>=?", end, row.since, owner, row.since);
+  } catch {}
   await securityLog(db, owner, 'room_resume', req, { minutes: Math.round(gap / 60), ...(at ? { auto: true } : {}) });
   return true;
 }

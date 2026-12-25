@@ -135,6 +135,18 @@ button:is(.easy-pick, .easy-all):hover .easy-go:not(.primary) { border-color: va
 .ops-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 20px 0; }
 .ops-summary > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
 .ops-summary > div p { flex-basis: 100%; color: var(--muted); }
+/* 이음 서버가 기다리는 테스트: 창을 닫아도 여기에서 중간 결과를 본다 */
+.ops-tests { display: grid; gap: 8px; }
+.ops-tests[hidden] { display: none; }
+.ops-test { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border: 1px solid var(--line, #e1e5ec); border-radius: 12px; background: #fff; font-size: 1rem; line-height: 1.5; }
+.ops-test .avatar { flex: none; }
+.ops-test > div:not(.ops-test-do) { flex: 1 1 220px; display: grid; gap: 2px; min-width: 0; }
+.ops-test small { color: var(--muted); font-size: 0.875rem; }
+.ops-test.is-ok { background: #eaf6ef; border-color: #cfe8da; }
+.ops-test.is-bad { background: #fdeeee; border-color: #f3d2cf; }
+/* ‘중간 확인’을 누르려다 ‘그만두기’를 누르지 않게 떼어 놓는다 */
+.ops-test-do { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 40px; }
+#automation .ops-test-do button { min-height: 44px; font-size: 0.9375rem; }
 #automation .ops-fresh { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; max-width: none; padding: 12px 16px; border-radius: 12px; background: #eaf6ef; color: #14583f; }
 .ops-fresh span { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .ops-fresh small { flex-basis: 100%; color: inherit; }

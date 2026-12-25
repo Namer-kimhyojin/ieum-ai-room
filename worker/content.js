@@ -134,9 +134,13 @@ async function contentRuleSave(env, owner, data, req) {
   ensure(rule.about, 400, '계정 소개를 적어 주세요. 예: 동네 빵집. 매일 아침 구운 빵을 소개합니다.');
   const before = await contentRule(db, owner);
   const next = rule.repeat ? contentSlot(rule.repeat, now + rule.repeat.lead * 3600) : null;
+  // 요일·시각·시작 시점이 그대로면 다음 차례도 그대로 둔다. 다시 해 보는 중인 글이 말투만 고쳐도 빠지지 않게, 그 이유까지 남긴다.
+  const same = "json_extract(ieum_content_rule.body,'$.repeat')=json_extract(excluded.body,'$.repeat')";
+  const again = before?.next_at && before.problem?.startsWith(contentMissed(before.next_at)) ? before.next_at : null;
   await run(db, `INSERT INTO ieum_content_rule(owner,body,next_at,problem,updated_at) VALUES(?,?,?,NULL,?)
-    ON CONFLICT(owner) DO UPDATE SET body=excluded.body,next_at=excluded.next_at,problem=NULL,updated_at=excluded.updated_at`,
-  owner, JSON.stringify(rule), next, now);
+    ON CONFLICT(owner) DO UPDATE SET body=excluded.body,next_at=CASE WHEN ${same} THEN ieum_content_rule.next_at ELSE excluded.next_at END,
+    problem=CASE WHEN ${same} AND ieum_content_rule.next_at=? THEN ieum_content_rule.problem END,updated_at=excluded.updated_at`,
+  owner, JSON.stringify(rule), next, now, again);
   if (rule.mode === 'review') {
     // 끄는 순간부터는 내가 본 글만 올라간다: 만드는 중인 것도, 피클이 예약해 둔 것도 승인을 기다린다.
     await run(db, "UPDATE ieum_content SET body=json_set(body,'$.mode','review') WHERE owner=? AND cancelled_at IS NULL AND json_extract(body,'$.mode')='auto'", owner);
@@ -200,7 +204,8 @@ async function contentStart(env, owner, input) {
       ...(channels.includes('instagram') ? { deliverables: [{ kind: 'image', format: 'jpg', options: { ratio: '4:5' } }] } : {}),
     });
   } catch (e) {
-    await run(db, 'DELETE FROM ieum_content WHERE owner=? AND id=? AND job_id IS NULL', owner, row.id);
+    // 배정 요청까지 적은 뒤에 끊겼으면 남겨 둔다. 같은 요청 번호로 다시 하면 그대로 이어진다.
+    await run(db, 'DELETE FROM ieum_content WHERE owner=? AND id=? AND job_id IS NULL AND NOT EXISTS (SELECT 1 FROM ieum_plan_request WHERE owner=? AND request_id=?)', owner, row.id, owner, request);
     throw e;
   }
   return { ok: true, id: row.id };
@@ -220,16 +225,31 @@ const contentPlanRule = '콘텐츠 업무입니다. roles에 muse를 꼭 넣고,
 // 뮤즈가 빠지거나 마지막이 아니면 등록하지 않는다. 순서를 안 적었으면 조사하는 비서들 → 듀엣(기획) → 뮤즈로 한다.
 function contentOrder(roles, order) {
   ensure(roles.includes('muse'), 409, contentPlanRule);
-  if (order === undefined || order === null) return [...workers.filter((r) => roles.includes(r) && !['duet', 'muse'].includes(r)), ...['duet', 'muse'].filter((r) => roles.includes(r))];
+  if (order === undefined || order === null) return { order: [...workers.filter((r) => roles.includes(r) && !['duet', 'muse'].includes(r)), ...['duet', 'muse'].filter((r) => roles.includes(r))] };
   ensure(Array.isArray(order) && order.at(-1) === 'muse', 409, contentPlanRule);
-  return order;
+  return { order };
 }
-const contentLink = (db, owner, request, job) => run(db, 'UPDATE ieum_content SET job_id=? WHERE owner=? AND request_id=? AND job_id IS NULL', job, owner, request);
+// 배정한 업무를 콘텐츠에 잇는 문장. 업무를 넣는 문장과 한 묶음(db.batch)으로 실행한다(worker/index.js create). 그만둔 콘텐츠면 업무도 넣지 않는다.
+const contentLink = (db, owner, request) => q(db, `UPDATE ieum_content SET job_id=(SELECT id FROM ieum_job j WHERE j.owner=ieum_content.owner AND j.request_id=ieum_content.request_id)
+  WHERE owner=? AND request_id=? AND job_id IS NULL AND cancelled_at IS NULL`, owner, request);
+const contentGiven = 'NOT EXISTS (SELECT 1 FROM ieum_content WHERE owner=? AND request_id=? AND cancelled_at IS NOT NULL)';
 const contentJobs = (db, owner) => contentSafe(async () => new Set((await all(db, 'SELECT job_id AS id FROM ieum_content WHERE owner=? AND job_id IS NOT NULL AND EXISTS (SELECT 1 FROM ieum_post WHERE content_id=ieum_content.id) AND cancelled_at IS NULL', owner)).map((r) => r.id)), new Set());
 // 수정 요청을 콘텐츠로 이을 수 있는가: 아직 한 곳에도 올리지 않은 콘텐츠의 업무
-const contentOpen = (db, owner, job) => contentSafe(() => first(db, `SELECT id FROM ieum_content WHERE owner=? AND job_id=? AND cancelled_at IS NULL
-  AND NOT EXISTS (SELECT 1 FROM ieum_post WHERE content_id=ieum_content.id AND EXISTS (${contentBusy}))`, owner, job), null);
+const contentOpenSql = `SELECT id FROM ieum_content WHERE owner=? AND job_id=? AND cancelled_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM ieum_post WHERE content_id=ieum_content.id AND EXISTS (${contentBusy}))`;
+const contentOpen = (db, owner, job) => contentSafe(() => first(db, contentOpenSql, owner, job), null);
 const contentOfJob = (db, owner, job) => contentSafe(() => first(db, 'SELECT * FROM ieum_content WHERE owner=? AND job_id=? AND cancelled_at IS NULL', owner, job), null);
+
+// ── 글 담당 ──────────────────────────────────────────────────
+// 올릴 글을 쓰는 비서. 업무의 담당표(flow.team.write)를 따르고, 담당표가 없으면 뮤즈다.
+const contentWriter = (job) => {
+  const who = job?.flow && (typeof job.flow === 'string' ? JSON.parse(job.flow) : job.flow).team?.write;
+  return workers.includes(who) ? who : 'muse';
+};
+// 글 담당이 낸 글을 고르는 조회 조각. 예) contentWriterSql('j') → 담당표의 글 담당이 듀엣이면 j.duet, 담당표가 없으면 j.muse
+const contentWriterSql = (j) => `CASE json_extract(${j}.flow,'$.team.write') ${workers.filter((r) => r !== 'muse').map((r) => `WHEN '${r}' THEN ${j}.${r}`).join(' ')} ELSE ${j}.muse END`;
+// 받침에 맞춘 조사. 예) 뮤즈가 · 듀엣이
+const contentWho = (role) => roleNames[role] + (topicMark(roleNames[role]) === '은' ? '이' : '가');
 
 // ── 발행안 ───────────────────────────────────────────────────
 const contentImages = (db, post) => all(db, 'SELECT * FROM ieum_post_image WHERE post_id=? ORDER BY position,id', post);
@@ -266,28 +286,36 @@ const contentFiles = (db, owner, job) => all(db, `SELECT f.*,(f.kind='result' OR
 const contentDue = (more = '') => `SELECT 1 FROM ieum_deliverable d WHERE d.owner=f.owner AND d.job_id=f.job_id AND d.file_id=f.file_id ${more}`;
 // 비서에게는 결과 사진과 공유받은 원문 사진만 보인다. 관리자 전용으로 둔 사진은 번호를 알아도 쓸 수 없다.
 const contentPool = async (db, user, job) => (await contentFiles(db, user.owner, job)).filter((f) => f.made || libraryReadable(f, user));
-// 사진을 읽어 크기를 잰다. soft면 읽지 못하는 사진은 건너뛴다(이음이 저절로 붙일 때).
+// 사진을 읽어 크기를 잰다. images 쓸 수 있는 사진 · unread 이번에 못 읽은 파일 · wrong 사진이 아닌 파일
+// soft면 안 되는 것도 나눠 돌려주고(이음이 저절로 붙일 때), 아니면 하나라도 안 될 때 멈춘다(비서가 번호를 골랐을 때).
 async function contentRead(env, files, soft = false) {
-  const bucket = libraryStorage(env), out = [];
+  const bucket = libraryStorage(env), out = { images: [], unread: [], wrong: [] };
   for (const f of files) {
     const bytes = await libraryBytes(bucket, f.object_key).catch((e) => { if (!soft) throw e; });
     const info = bytes && contentImageInfo(bytes);
-    if (!info && soft) continue;
-    ensure(info, 400, '사진 #' + f.file_id + '을(를) 읽을 수 없습니다. jpg나 png로 올리세요.');
-    out.push({ file_id: f.file_id, object_key: f.object_key, size: f.size, ...info });
+    ensure(info || soft, 400, '사진 #' + f.file_id + '을(를) 읽을 수 없습니다. jpg나 png로 올리세요.');
+    if (info) out.images.push({ file_id: f.file_id, object_key: f.object_key, size: f.size, ...info });
+    else out[bytes ? 'wrong' : 'unread'].push(f);
   }
   return out;
 }
+// 못 읽은 사진을 다음 점검에서 다시 읽을 것인가. 사진과 글이 모두 있게 된 때부터 하루까지만 기다린다.
+const contentUnread = (unread, since) => unread.some((f) => Math.max(f.created_at, since) > stamp() - contentDay);
 // 비서가 올린 글을 저장한다. 사진을 말하지 않으면 업무에 모인 결과 사진을 쓰고, 이미 붙어 있으면 그대로 둔다.
-async function contentPut(env, owner, content, { texts, files, author, note = null, alt = null, real = false, user = { owner, role: 'muse' } }) {
-  const db = env.DB, now = stamp(), { channels } = JSON.parse(content.body);
+// turn: 비서가 올릴 때, 그 비서와 그때 본 차례 번호 { role, version }. 저장하는 순간에도 그 비서 차례일 때만 저장한다.
+// given: 제출한 글로 이음이 만들 때, 그 글과 그때 본 발행안 번호 { text, version(없었으면 0) }. 저장하는 순간에도 콘텐츠의 업무·제출한 글·발행안이 모두 그대로일 때만 저장한다.
+// writer: 이 업무의 글 담당(contentWriter)
+async function contentPut(env, owner, content, input, tries = 3) {
+  const { texts, files, author, writer, note = null, alt = null, real = false, user = { owner, role: writer }, turn = null, given = null } = input;
+  const db = env.DB, now = stamp(), { channels } = JSON.parse(content.body), moved = '방금 다른 곳에서 바뀌었습니다. 다시 확인하세요.';
   const old = await first(db, 'SELECT * FROM ieum_post WHERE owner=? AND content_id=?', owner, content.id);
+  ensure(!given || (old?.version ?? 0) === given.version, 409, moved);
   // 사진 없이 올리겠다고 한 글(빈 목록)에는 지금까지 온 사진을 다시 붙이지 않는다(contentRefresh는 이 시각 뒤에 온 사진만 본다).
-  const at = files && !files.length ? now + 1 : now; // 예) file_ids: []
+  let at = files && !files.length ? now + 1 : now; // 예) file_ids: []
   ensure(!old || ['uploaded', 'review'].includes(old.status), 409, '이미 게시가 정해진 글입니다. 고치려면 사용자의 수정 요청을 기다리세요.');
   const on = old ? await contentImages(db, old.id) : [], pool = await contentPool(db, user, content.job_id);
-  // 붙어 있는 사진을 계속 쓸 수 있는지는 뮤즈 기준으로 본다. 예) 뮤즈에게만 공유한 내 사진은 피클이 글만 고쳐도 남는다.
-  const still = (await contentPool(db, { owner, role: 'muse' }, content.job_id)).filter((f) => on.some((x) => x.file_id === f.file_id));
+  // 붙어 있는 사진을 계속 쓸 수 있는지는 글 담당 기준으로 본다. 예) 뮤즈에게만 공유한 내 사진은 피클이 글만 고쳐도 남는다.
+  const still = (await contentPool(db, { owner, role: writer }, content.job_id)).filter((f) => on.some((x) => x.file_id === f.file_id));
   // 승인 화면에서 내가 직접 넣은 사진은 비서가 다른 사진으로 바꾸지 못한다. 고쳐 달라고 한 뒤에도 그대로 둔다.
   const own = on.some((x) => !x.file_id), kept = own && !!files;
   let chosen = null;
@@ -298,50 +326,79 @@ async function contentPut(env, owner, content, { texts, files, author, note = nu
   } else if (!own && (!on.length || on.some((x) => contentGone(x, still))))
     // 사진 없이 둔 글에는 그 뒤에 온 사진만 붙인다. 일부러 뺀 사진이 글만 고칠 때 되살아나지 않는다.
     chosen = pool.filter((f) => f.made && (!old || on.length || f.created_at >= old.updated_at)).slice(0, 10);
-  const images = chosen && await contentRead(env, chosen, !files);
+  const read = chosen && await contentRead(env, chosen, !files);
+  let images = read && read.images;
+  if (read && contentUnread(read.unread, old?.created_at ?? now)) {
+    // 저절로 붙일 사진을 못 읽었으면 글만 저장한다. 그 사진들이 ‘글 뒤에 온 사진’으로 남게 시각을 당겨, 다음 점검에서 붙인다(contentRefresh).
+    at = Math.min(at, ...chosen.map((f) => f.created_at));
+    images = null;
+    chosen = on.length ? null : [];
+  }
   // AI 표시: 비서가 만든 사진이 하나라도 있으면 붙인다. 사용자가 준 사진만 썼고 비서도 그렇다고 하면 뺀다.
   const made = (chosen || []).some((f) => f.author !== 'owner');
   const label = chosen ? Number(chosen.length > 0 && (made || !real)) : old.ai_label;
-  const saved = old
-    ? await first(db, `UPDATE ieum_post SET texts=?,author=?,note=?,ai_label=?,status='uploaded',version=version+1,updated_at=? WHERE id=? AND version=? AND status IN ('uploaded','review') RETURNING id,version`,
-      JSON.stringify(texts), author, note, label, at, old.id, old.version)
-    : await first(db, `INSERT INTO ieum_post(owner,content_id,author,status,texts,channels,ai_label,note,created_at,updated_at) VALUES(?,?,?,'uploaded',?,?,?,?,?,?)
-      ON CONFLICT(content_id) DO NOTHING RETURNING id,version`,
-      owner, content.id, author, JSON.stringify(texts), JSON.stringify(channels), label, note, now, at);
-  ensure(saved, 409, '방금 다른 곳에서 바뀌었습니다. 다시 확인하세요.');
-  if (images) await contentReplace(env, owner, saved.id, images.map((x) => ({ ...x, alt })));
-  return { ...saved, kept };
+  const mine = turn ? `EXISTS (SELECT 1 FROM ieum_job j WHERE j.owner=? AND j.id=? AND j.final IS NULL AND j.closed_at IS NULL
+    AND json_extract(j.flow,'$.active')=? AND json_extract(j.flow,'$.version')=?)`
+    : `EXISTS (SELECT 1 FROM ieum_content c JOIN ieum_job j ON j.owner=c.owner AND j.id=c.job_id WHERE c.owner=? AND j.id=? AND c.id=? AND c.cancelled_at IS NULL AND ${contentWriterSql('j')}=?)`;
+  const seen = [owner, content.job_id, ...(turn ? [turn.role, turn.version] : [content.id, given.text])];
+  // 처음 올리는 글은 빈 자리(version 0)를 먼저 만들고 고칠 때와 같은 길로 채운다. 한 번에 저장하므로 빈 자리만 남는 일은 없다.
+  const before = old ? [] : [q(db, `INSERT INTO ieum_post(owner,content_id,author,status,version,texts,channels,created_at,updated_at) SELECT ?,?,'draft','uploaded',0,'{}',?,?,? WHERE ${mine}
+    ON CONFLICT(content_id) DO NOTHING`, owner, content.id, JSON.stringify(channels), now, now, ...seen)];
+  const saved = await contentImagesSave(db, owner, old ?? { content_id: content.id }, old?.version ?? 0, images && images.map((x) => ({ ...x, alt })),
+    { texts: JSON.stringify(texts), author, note, ai_label: label, status: 'uploaded', updated_at: at },
+    { when: "status IN ('uploaded','review') AND " + mine, args: seen, before });
+  if (!saved && turn) {
+    ensure(await first(db, 'SELECT 1 AS y WHERE ' + mine, ...seen), 409, sorryStale);
+    // 글과 글쓴이는 그대로이고 사진만 바뀌었으면(이음이 늦게 온 사진을 붙임) 거절하지 않고, 새로 붙은 사진을 두고 다시 저장한다.
+    const after = old && tries > 1 && (await first(db, 'SELECT texts,author,status FROM ieum_post WHERE id=?', old.id));
+    if (after && ['texts', 'author', 'status'].every((k) => after[k] === old[k])) return contentPut(env, owner, content, input, tries - 1);
+  }
+  ensure(saved, 409, moved);
+  if (images) await contentForget(env, on);
+  return { id: saved.id, version: saved.version, kept };
 }
 // 비서가 열어 볼 수 있는 사진(op=image는 1MB까지). 피클이 열 수 없는 사진은 피클이 본 것으로 치지 않는다.
 const contentOpenable = (files) => files.filter((f) => f.size <= 1024 * 1024);
 // 붙여 둔 업무 사진을 이제 쓸 수 없는가(새 사진이 대신했거나, 고쳐 달라고 했거나, 공유를 거뒀거나)
 const contentGone = (image, pool) => !!image.file_id && !pool.some((f) => f.file_id === image.file_id);
-// 늦게 온 사진을 붙이고, 쓸 수 없게 된 사진은 새 사진으로 바꾼다. 바뀌었으면 새 발행안을, 아니면 null을 돌려준다.
-async function contentRefresh(env, owner, post, job) {
-  const db = env.DB, now = stamp(), images = await contentImages(db, post.id), pool = await contentPool(db, { owner, role: 'muse' }, job);
+// 늦게 온 사진을 붙이고, 쓸 수 없게 된 사진은 새 사진으로 바꾼다. writer: 이 업무의 글 담당(contentWriter)
+// post: 바뀌었으면 새 발행안, 아니면 null · later: 사진을 못 읽었거나 그사이 글이 바뀌어 다음 점검에서 다시 볼 것(아무것도 바꾸지 않았다)
+async function contentRefresh(env, owner, post, job, writer) {
+  const db = env.DB, now = stamp(), images = await contentImages(db, post.id), pool = await contentPool(db, { owner, role: writer }, job);
   const gone = images.filter((x) => contentGone(x, pool)), from = Math.min(...gone.map((x) => x.file_id));
-  if (images.length && !gone.length) return null;
+  if (images.length && !gone.length) return { post: null, later: false };
   const come = pool.filter((f) => !images.some((x) => x.file_id === f.file_id) &&
     (gone.some((x) => x.file_id === f.previous_id) || (f.made && (gone.length ? f.file_id > from : f.created_at >= post.updated_at))));
-  const fresh = await contentRead(env, come, true);
-  if (!fresh.length && !gone.length) return null;
+  const { images: fresh, unread } = await contentRead(env, come, true);
+  // 여러 장 가운데 하나만 못 읽어도 모두 기다린다. 일부만 붙이면 나머지는 ‘사진이 있는 글’에 막혀 영영 못 붙는다.
+  if (contentUnread(unread, post.created_at)) return { post: null, later: true };
+  if (!fresh.length && !gone.length) return { post: null, later: false };
   const list = (images.length ? images.flatMap((x) => (x === gone[0] ? fresh : gone.includes(x) ? [] : [x])) : fresh).slice(0, 10);
-  const saved = await first(db, `UPDATE ieum_post SET version=version+1,updated_at=?,ai_label=CASE WHEN ? THEN 1 ELSE ai_label END,
-    note=CASE WHEN status='review' AND ? THEN '사진이 도착해 붙였습니다. 확인한 뒤 승인하세요.' ELSE note END WHERE id=? AND version=? AND status IN ('uploaded','review') RETURNING *`,
-  now, fresh.length, fresh.length, post.id, post.version);
-  if (!saved) return null;
-  await db.batch([...gone.map((x) => q(db, 'DELETE FROM ieum_post_image WHERE id=?', x.id)),
-    ...list.map((x, i) => (x.id ? q(db, 'UPDATE ieum_post_image SET position=? WHERE id=?', i, x.id) : contentImageAdd(db, owner, post.id, x, i)))]);
-  await contentForget(env, gone);
-  return saved;
+  const saved = await contentImagesSave(db, owner, post, post.version, list, { updated_at: now, ...(fresh.length ? { ai_label: 1 } : {}),
+    ...(fresh.length && post.status === 'review' ? { note: '사진이 도착해 붙였습니다. 확인한 뒤 승인하세요.' } : {}) },
+  { when: "status=? AND status IN ('uploaded','review')", args: [post.status] });
+  if (saved) await contentForget(env, gone);
+  return { post: saved, later: !saved };
 }
-const contentImageAdd = (db, owner, post, x, position) => q(db,
-  'INSERT INTO ieum_post_image(owner,post_id,position,file_id,object_key,mime,size,width,height,alt) VALUES(?,?,?,?,?,?,?,?,?,?)',
-  owner, post, position, x.file_id ?? null, x.object_key, x.mime, x.size, x.width, x.height, x.alt ?? null);
-async function contentReplace(env, owner, post, images) {
-  const db = env.DB, before = await contentImages(db, post);
-  await db.batch([q(db, 'DELETE FROM ieum_post_image WHERE post_id=?', post), ...images.map((x, i) => contentImageAdd(db, owner, post, x, i))]);
-  await contentForget(env, before);
+// 발행안과 사진을 한 번에 바꾼다. 사진 줄을 먼저, 글 번호(version) 올리기를 맨 끝에 두고 모두 ‘읽은 번호 그대로일 때만’ 저장한다.
+// 그래서 중간에 끊기거나 두 점검이 겹쳐도 글과 사진이 따로 바뀌지 않는다. 바뀐 발행안을, 그사이 바뀌었으면 null을 돌려준다.
+// post { id } 또는 처음 올리는 글이면 { content_id } · list 붙일 사진을 순서대로(id가 있으면 지금 줄을 두고 순서와 설명만 바꿈, null이면 사진은 그대로)
+// set 함께 바꿀 칸 · when·args 저장 조건 · before 맨 앞에서 함께 실행할 문장
+async function contentImagesSave(db, owner, post, version, list, set, { when = "status IN ('uploaded','review')", args = [], before = [] } = {}) {
+  const same = `(SELECT id FROM ieum_post WHERE ${post.id ? 'id' : 'content_id'}=? AND owner=? AND version=? AND ${when})`;
+  const seen = [post.id ?? post.content_id, owner, version, ...args], x = (i) => `json_extract(x.value,'$[${i}]')`;
+  const rows = list && JSON.stringify(list.map((v, i) => [v.id ?? null, i, v.file_id ?? null, v.object_key, v.mime, v.size, v.width, v.height, v.alt ?? null]));
+  const done = await db.batch([
+    ...before,
+    ...(list ? [
+      q(db, `DELETE FROM ieum_post_image WHERE post_id=${same} AND id NOT IN (SELECT ${x(0)} FROM json_each(?) x WHERE ${x(0)} IS NOT NULL)`, ...seen, rows),
+      q(db, `UPDATE ieum_post_image SET (position,alt)=(SELECT ${x(1)},${x(8)} FROM json_each(?) x WHERE ${x(0)}=ieum_post_image.id) WHERE post_id=${same}`, rows, ...seen),
+      q(db, `INSERT INTO ieum_post_image(owner,post_id,position,file_id,object_key,mime,size,width,height,alt)
+        SELECT ?,p.id,${[1, 2, 3, 4, 5, 6, 7, 8].map(x).join(',')} FROM ${same} p, json_each(?) x WHERE ${x(0)} IS NULL`, owner, ...seen, rows),
+    ] : []),
+    q(db, `UPDATE ieum_post SET ${Object.keys(set).map((k) => k + '=?').join(',')},version=version+1 WHERE id=${same} RETURNING *`, ...Object.values(set), ...seen),
+  ]);
+  return done.at(-1).results[0] ?? null;
 }
 // 콘텐츠 화면에서 올린 사진(내가 넣은 것, 비율을 맞춘 것)만 지운다. 업무 파일은 보관함의 것이다.
 const contentForget = (env, images) => libraryCleanup(libraryStorage(env), images.map((x) => x.object_key).filter((key) => key.startsWith('content/')));
@@ -405,11 +462,11 @@ async function contentToolRun(env, user, args) {
     ensure(args.file_ids === undefined || (Array.isArray(args.file_ids) && args.file_ids.every((x) => Number.isSafeInteger(x))), 400);
     const over = body.channels.flatMap((c) => contentCheck(c, contentTextOf(texts, c), []).problems.filter((p) => !/사진/.test(p)).map((p) => socialKinds[c].name + ': ' + p));
     ensure(!over.length, 400, over.join(' '));
-    saved = await contentPut(env, owner, content, { texts, files: args.file_ids, author: role, note: contentLine(args.note, 500, '남기는 말') || null,
-      alt: contentLine(args.alt, 1000, '사진 설명') || null, real: args.real_photo === true, user });
+    saved = await contentPut(env, owner, content, { texts, files: args.file_ids, author: role, writer: contentWriter(job), note: contentLine(args.note, 500, '남기는 말') || null,
+      alt: contentLine(args.alt, 1000, '사진 설명') || null, real: args.real_photo === true, user, turn: { role, version: flow.version } });
   } else ensure(args.op === 'get', 400);
   let post = await first(db, 'SELECT * FROM ieum_post WHERE owner=? AND content_id=?', owner, content.id);
-  if (post?.status === 'uploaded' && post.author !== 'draft') post = (await contentRefresh(env, owner, post, job.id)) || post;
+  if (post?.status === 'uploaded' && post.author !== 'draft') post = (await contentRefresh(env, owner, post, job.id, contentWriter(job))).post || post;
   if (role === 'pickle' && post?.status === 'uploaded') await contentLooked(db, post);
   const files = await contentPool(db, user, job.id), view = post && contentPostView(post, await contentImages(db, post.id), body);
   // 피클에게 공유하지 않았거나 너무 큰 사진은 번호만 알린다. 이런 글은 승인 없이 올리기여도 내가 확인한다(contentReview).
@@ -429,51 +486,63 @@ async function contentToolRun(env, user, args) {
   };
 }
 
-// ── 단계 넘기기: 뮤즈 제출 → 피클 확인 → 내 승인(또는 저절로 예약) ───
-// 뮤즈가 도구로 올리지 않고 글만 제출했거나, 되돌려 받은 뒤 다시 올리지 않았으면(author='draft') 제출한 글을 따른다.
+// ── 단계 넘기기: 글 담당 제출 → 피클 확인 → 내 승인(또는 저절로 예약) ───
+// 글 담당이 도구로 올리지 않고 글만 제출했거나, 되돌려 받은 뒤 다시 올리지 않았으면(author='draft') 제출한 글을 따른다.
 async function contentSettle(env, owner) {
-  const db = env.DB;
-  // 뮤즈가 낸 글을 발행안으로 만들고, 피클의 최종 보고가 있으면 내 확인으로 넘긴다. 뮤즈가 빠졌어도 올라온 글은 넘긴다.
-  const rows = await all(db, `SELECT c.*,j.muse,j.final,p.id AS post_id,p.author FROM ieum_content c JOIN ieum_job j ON j.owner=c.owner AND j.id=c.job_id
+  const db = env.DB, written = contentWriterSql('j');
+  // 글 담당이 낸 글을 발행안으로 만들고, 피클의 최종 보고가 있으면 내 확인으로 넘긴다. 글 담당이 빠졌어도 올라온 글은 넘긴다.
+  const rows = await all(db, `SELECT c.*,j.flow,${written} AS written,j.final,p.id AS post_id,p.author,p.version FROM ieum_content c JOIN ieum_job j ON j.owner=c.owner AND j.id=c.job_id
     LEFT JOIN ieum_post p ON p.content_id=c.id WHERE c.owner=? AND c.cancelled_at IS NULL AND (j.closed_at IS NULL OR j.final IS NOT NULL)
-    AND ((j.muse IS NOT NULL AND (p.id IS NULL OR (p.status='uploaded' AND p.author='draft'))) OR (j.final IS NOT NULL AND p.status='uploaded')) ORDER BY c.id LIMIT 3`, owner);
+    AND ((${written} IS NOT NULL AND (p.id IS NULL OR (p.status='uploaded' AND p.author='draft'))) OR (j.final IS NOT NULL AND p.status='uploaded')) ORDER BY c.id LIMIT 3`, owner);
   for (const c of rows) {
     try {
-      if (c.muse && (!c.post_id || c.author === 'draft')) await contentPut(env, owner, c, { texts: { all: [...c.muse].slice(0, contentTextMax).join('') }, author: 'submitted',
-        note: '뮤즈가 제출한 글로 이음이 만들었습니다. 안내 문장이 섞였는지 확인하세요.' });
+      const writer = contentWriter(c);
+      if (c.written && (!c.post_id || c.author === 'draft')) await contentPut(env, owner, c, { texts: { all: [...c.written].slice(0, contentTextMax).join('') }, author: 'submitted', writer,
+        note: contentWho(writer) + ' 제출한 글로 이음이 만들었습니다. 안내 문장이 섞였는지 확인하세요.', given: { text: c.written, version: c.version ?? 0 } });
       if (c.final) await contentReview(env, owner, c);
     } catch (e) {
-      console.warn('Content will be settled later', c.id, e?.message);
+      // 그사이 피클이 고쳤거나, 되돌렸거나, 고쳐 달라고 한 것이면 그쪽을 따른다. 남은 일은 다음 점검에서 바뀐 대로 다시 본다.
+      if (!(e instanceof Issue && e.code === 409)) console.warn('Content will be settled later', c.id, e?.message);
     }
   }
 }
 // 글보다 늦게 온 결과 사진, 다시 만든 사진을 승인 전까지 붙인다.
 async function contentPhotos(env, owner) {
   const db = env.DB;
-  const rows = await all(db, `SELECT p.*,c.job_id FROM ieum_post p JOIN ieum_content c ON c.id=p.content_id JOIN ieum_job j ON j.owner=c.owner AND j.id=c.job_id
+  const rows = await all(db, `SELECT p.*,c.job_id,j.flow FROM ieum_post p JOIN ieum_content c ON c.id=p.content_id JOIN ieum_job j ON j.owner=c.owner AND j.id=c.job_id
     WHERE p.owner=? AND c.cancelled_at IS NULL AND p.status IN ('uploaded','review') AND p.author<>'draft' AND EXISTS (SELECT 1 FROM ieum_deliverable d WHERE d.owner=p.owner
-      AND d.job_id IN (j.id,j.parent_id) AND d.kind='image' AND d.status='submitted' AND d.updated_at>=p.updated_at
+      AND d.job_id IN (j.id,j.parent_id) AND d.kind='image' AND d.status IN ('submitted','confirmed') AND d.updated_at>=p.updated_at
       AND NOT EXISTS (SELECT 1 FROM ieum_post_image i WHERE i.post_id=p.id AND i.file_id=d.file_id)) ORDER BY p.updated_at LIMIT 3`, owner);
-  // 붙일 수 없는 사진이었으면 본 것으로 적어 두고 다시 살피지 않는다.
-  for (const p of rows)
-    if (!(await contentRefresh(env, owner, p, p.job_id))) await run(db, 'UPDATE ieum_post SET updated_at=? WHERE id=? AND version=?', stamp() + 1, p.id, p.version);
+  // 붙일 수 없는 파일이었으면 본 것으로 적어 두고 다시 살피지 않는다. 이번에 못 읽은 사진(later)은 적지 않고 다음 점검에서 다시 읽는다.
+  for (const p of rows) {
+    const { post, later } = await contentRefresh(env, owner, p, p.job_id, contentWriter(p));
+    if (!post && !later) await run(db, 'UPDATE ieum_post SET updated_at=? WHERE id=? AND version=?', stamp() + 1, p.id, p.version);
+  }
 }
-// 되돌림과 수정 요청: 올라온 글은 두고, 뮤즈가 다시 올리거나 제출할 때까지 기다린다.
+// 되돌림과 수정 요청: 올라온 글은 두고, 글 담당이 다시 올리거나 제출할 때까지 기다린다.
 // 예약해 둔 글이면 예약도 푼다. 올리는 중이거나 이미 올린 글은 건드리지 않고 null을 돌려준다.
 // updated_at은 그대로 둔다. 되돌리기 바로 앞에 온 사진도 ‘글을 올린 뒤에 온 사진’으로 붙어야 한다(contentPut).
-const contentReturned = (db, owner, job) => contentSafe(async () => {
-  const back = await first(db, `UPDATE ieum_post SET status='uploaded',author='draft',version=version+1
-    WHERE content_id=(SELECT id FROM ieum_content WHERE owner=? AND job_id=?) AND status IN ('uploaded','review','scheduled','failed') AND NOT EXISTS (${contentBusy}) RETURNING id`, owner, job);
-  if (back) await contentUnschedule(db, back.id);
-  return back;
-}, null);
+// 업무를 바꾸는 문장과 한 묶음(db.batch)으로 실행한다. 그래야 그 사이에 다시 올린 글이 되돌린 글로 표시되거나, 점검이 옛 글을 도로 넣지 못한다.
+// when·args: 업무도 함께 바뀔 때만 되돌리는 조건
+const contentReturned = (db, owner, job, when, args) => {
+  const back = `(SELECT id FROM ieum_post WHERE content_id=(SELECT id FROM ieum_content WHERE owner=? AND job_id=? AND cancelled_at IS NULL)
+    AND status IN ('uploaded','review','scheduled','failed') AND NOT EXISTS (${contentBusy}) AND ${when})`;
+  return [
+    q(db, `DELETE FROM ieum_post_target WHERE post_id=${back} AND status IN ('wait','failed')`, owner, job, ...args),
+    q(db, `UPDATE ieum_post SET status='uploaded',author='draft',version=version+1 WHERE id=${back}`, owner, job, ...args),
+  ];
+};
 async function contentReview(env, owner, content) {
-  const db = env.DB, now = stamp(), body = JSON.parse(content.body);
-  let post = await first(db, 'SELECT * FROM ieum_post WHERE owner=? AND content_id=?', owner, content.id);
-  post = (await contentRefresh(env, owner, post, content.job_id)) || post;
+  const db = env.DB, now = stamp(), body = JSON.parse(content.body), writer = contentWriter(content);
+  // 그사이 고쳐 달라고 해서 새 업무로 이어졌으면 넘기지 않는다. 이 뒤에 이어지면 글 번호가 올라 아래 저장이 걸러진다.
+  let post = await first(db, `SELECT p.* FROM ieum_post p JOIN ieum_content c ON c.id=p.content_id WHERE p.owner=? AND c.id=? AND c.job_id=? AND c.cancelled_at IS NULL`, owner, content.id, content.job_id);
+  if (!post) return;
+  const { post: fresh, later } = await contentRefresh(env, owner, post, content.job_id, writer);
+  post = fresh || post;
   let why = null;
   if (body.mode === 'auto') {
-    why = !content.muse ? '뮤즈가 빠져 마지막 글을 다시 보지 못했습니다.' : post.author === 'submitted' ? '뮤즈가 글만 제출해 확인이 필요합니다.'
+    why = !content.written ? contentWho(writer) + ' 빠져 마지막 글을 다시 보지 못했습니다.' : post.author === 'submitted' ? contentWho(writer) + ' 글만 제출해 확인이 필요합니다.'
+      : later ? '아직 읽지 못한 사진이 있어 확인이 필요합니다.'
       : post.seen !== post.version ? '피클이 마지막 글과 사진을 보지 않고 보고해 확인이 필요합니다.'
         : body.publish_at && body.publish_at < now - contentDay ? '정한 시각이 하루 넘게 지났습니다.' : null;
     const images = why ? [] : await contentImages(db, post.id), seen = why ? [] : await contentPool(db, { owner, role: 'pickle' }, content.job_id);
@@ -482,14 +551,15 @@ async function contentReview(env, owner, content) {
     why ??= await contentReady(db, owner, post, images, true);
     if (!why) return contentSchedule(db, owner, post, Math.max(now, body.publish_at || 0), 'pickle');
     why = '저절로 올리지 않았습니다. ' + why;
-  } else if (!content.muse) why = '뮤즈가 빠져 마지막 글을 다시 보지 못했습니다. 글을 확인하고 고치세요.';
-  await run(db, "UPDATE ieum_post SET status='review',note=coalesce(?,note),updated_at=? WHERE id=? AND version=? AND status='uploaded'", why, now, post.id, post.version);
+  } else if (!content.written) why = contentWho(writer) + ' 빠져 마지막 글을 다시 보지 못했습니다. 글을 확인하고 고치세요.';
+  // 못 읽은 사진이 있으면 시각을 옮기지 않는다. 내 승인을 기다리는 동안에도 다음 점검에서 붙는다(contentPhotos).
+  await run(db, "UPDATE ieum_post SET status='review',note=coalesce(?,note),updated_at=CASE WHEN ? THEN updated_at ELSE ? END WHERE id=? AND version=? AND status='uploaded'", why, Number(later), now, post.id, post.version);
 }
 // 피클이 ieum_post로 글을 읽은 버전을 적는다. 그 뒤에 바뀌지 않은 글만 저절로 올라갈 수 있다.
 const contentLooked = (db, post) => (post.seen === post.version ? null : run(db, 'UPDATE ieum_post SET seen=version WHERE id=? AND version=?', post.id, post.version));
 // 피클의 전용 화면(브라우저)에는 올라온 글이 있는 업무, 버전, 올리는 방식만 알린다. 글은 피클이 단추를 누를 때 ieum_post로 읽는다.
 const contentPosts = (db, owner) => contentSafe(async () => Object.fromEntries((await all(db, `SELECT c.job_id,p.version,json_extract(c.body,'$.mode') AS mode FROM ieum_post p JOIN ieum_content c ON c.id=p.content_id
-  JOIN ieum_job j ON j.owner=c.owner AND j.id=c.job_id WHERE p.owner=? AND p.status='uploaded' AND p.author<>'draft' AND c.cancelled_at IS NULL AND j.muse IS NOT NULL
+  JOIN ieum_job j ON j.owner=c.owner AND j.id=c.job_id WHERE p.owner=? AND p.status='uploaded' AND p.author<>'draft' AND c.cancelled_at IS NULL AND ${contentWriterSql('j')} IS NOT NULL
   AND j.final IS NULL AND j.closed_at IS NULL ORDER BY p.id DESC LIMIT 10`, owner)).map((p) => [p.job_id, { version: p.version, mode: p.mode }])), {});
 // 게시할 수 있으면 null, 아니면 고칠 것을 한 문장으로
 async function contentReady(db, owner, post, images, auto = false) {
@@ -611,20 +681,31 @@ async function contentPublicImage(env, req, name) {
 
 // ── 5분 점검과 요청 뒤 점검 ─────────────────────────────────────
 const contentSeen = new Map();
+// 시작하지 못한 이유(problem)의 머리말. 예) 12. 28. (월) 09:00 게시분: 뮤즈가 꺼져 있습니다. …
+const contentMissed = (slot) => contentKst(slot) + ' 게시분: ';
+const contentRetryUntil = 3 * 3600;
 async function contentRepeat(env, owner) {
   const db = env.DB, now = stamp(), rule = await contentRule(db, owner);
   if (!rule?.repeat || !rule.next_at || rule.next_at - rule.repeat.lead * 3600 > now) return;
   const slot = rule.next_at, next = contentSlot(rule.repeat, Math.max(slot, now));
+  // 앞에서 시작하지 못한 글은 게시 3시간 전까지만 다시 해 보고, 그 뒤에는 이유를 남긴 채 다음 차례로 넘어간다.
+  const late = !!rule.problem?.startsWith(contentMissed(slot)) && slot - now < contentRetryUntil;
   // 다음 차례로 먼저 넘긴 쪽만 만든다.
-  const mine = await first(db, 'UPDATE ieum_content_rule SET next_at=?,problem=NULL WHERE owner=? AND next_at=? RETURNING owner', next, owner, slot);
-  if (!mine || slot <= now) return;
+  const mine = await first(db, `UPDATE ieum_content_rule SET next_at=?${late ? '' : ',problem=NULL'} WHERE owner=? AND next_at=? RETURNING body`, next, owner, slot);
+  if (!mine || late || slot <= now) return;
   const busy = await first(db, `SELECT count(*) AS n FROM ieum_content c LEFT JOIN ieum_post p ON p.content_id=c.id LEFT JOIN ieum_job j ON j.id=c.job_id
     WHERE c.owner=? AND c.cancelled_at IS NULL AND j.closed_at IS NULL AND coalesce(p.status,'uploaded') IN ('uploaded','review')`, owner);
+  const request = 'content-' + slot;
   try {
-    ensure(busy.n < 3, 409, '확인을 기다리는 콘텐츠가 3건이라 새로 만들지 않았습니다. 먼저 승인하거나 취소하세요.');
-    await contentStart(env, owner, { request_id: 'content-' + slot, publish_at: slot });
+    // 배정 요청까지 보내고 끊긴 이번 글은 새 글이 아니다. 기다리는 글 수에 넣지 않고 그대로 이어 간다.
+    ensure(busy.n < 3 || (await first(db, 'SELECT 1 AS y FROM ieum_content WHERE owner=? AND request_id=?', owner, request)), 409,
+      '확인을 기다리는 콘텐츠가 3건이라 새로 만들지 않았습니다. 먼저 승인하거나 취소하세요.');
+    await contentStart(env, owner, { request_id: request, publish_at: slot });
   } catch (e) {
-    await run(db, 'UPDATE ieum_content_rule SET problem=? WHERE owner=?', contentKst(slot) + ' 게시분: ' + (e instanceof Issue ? e.message : '만들지 못했습니다.'), owner);
+    // 게시 3시간 전까지는 이번 차례로 되돌려 다음 점검에서 다시 한다(요청 번호가 같아 두 벌은 안 생긴다). 그사이 내가 요일·시각을 바꿨으면 바꾼 설정을 따른다.
+    // 다른 점검이 더 앞선 글로 이미 되돌려 놓았으면 그대로 둔다. 거기서부터 차례로 다시 한다.
+    await run(db, "UPDATE ieum_content_rule SET problem=?,next_at=CASE WHEN ? THEN ? ELSE next_at END WHERE owner=? AND next_at>? AND json_extract(body,'$.repeat')=json_extract(?,'$.repeat')",
+      contentMissed(slot) + (e instanceof Issue ? e.message : '만들지 못했습니다.'), Number(slot - now > contentRetryUntil), slot, owner, slot, mine.body);
   }
 }
 async function contentReact(env, owner) {
@@ -662,6 +743,7 @@ async function contentTick(env, owner, force = false) {
 async function contentPush(env, owner) {
   const db = env.DB, now = stamp(), hour = Math.floor(((now + 32400) % contentDay) / 3600);
   if (hour < 9 || hour >= 21 || !(await first(db, 'SELECT 1 AS y FROM ieum_push_sub WHERE owner=? AND fails<5', owner))) return;
+  if (await contentPushStart(db, owner)) return; // 알림 내용은 한 칸뿐이라 잇달아 보내면 앞의 것이 덮인다. 나머지는 다음 점검에서 보낸다.
   // 연결은 끊길 때마다 한 번: 다시 연결하면 connected_at이 바뀐다.
   const rows = await all(db, `SELECT 'content:link:'||channel||':'||account_id||':'||coalesce(connected_at,0) AS k,'게시 계정 연결이 끊겼습니다' AS title,channel AS name FROM ieum_social
       WHERE owner=? AND problem IS NOT NULL
@@ -674,6 +756,17 @@ async function contentPush(env, owner) {
     const same = news.filter((r) => r.title === news[0].title), rest = news.length - Math.min(same.length, 3);
     return (await ownerPush(db, owner, '이음 · ' + news[0].title, same.slice(0, 3).map((r) => socialKinds[r.name]?.name ?? r.name).join(', ') + (rest ? ' 외 ' + rest + '건' : '') + '. 콘텐츠에서 확인하세요.')) ? [] : news;
   });
+}
+// 정한 요일의 글을 시작하지 못한 이유. 글 하나에 한 번만 알린다. 보냈으면 true.
+async function contentPushStart(db, owner) {
+  const rule = await first(db, 'SELECT problem,next_at FROM ieum_content_rule WHERE owner=? AND problem IS NOT NULL', owner);
+  let told = false;
+  if (rule) await pushOnce(db, owner, [rule], (r) => 'content:start:' + r.problem.split(' 게시분: ')[0], async (news) => {
+    told = true;
+    const again = !!rule.next_at && rule.problem.startsWith(contentMissed(rule.next_at));
+    return (await ownerPush(db, owner, '이음 · 글을 시작하지 못했습니다', rule.problem + (again ? ' 풀리면 저절로 다시 시작합니다.' : ' 이번 글은 만들지 않습니다.'))) ? [] : news;
+  });
+  return told;
 }
 async function contentCron(env) {
   const db = env.DB;
@@ -688,11 +781,11 @@ async function contentCron(env) {
 // ── 소유자 화면 ───────────────────────────────────────────────
 function contentSteps(c) {
   if (!c.flow) return [{ role: 'pickle', state: c.plan_cancelled ? 'stopped' : 'now', label: '배정' }];
-  const flow = JSON.parse(c.flow), at = flow.active ? flow.sequence.indexOf(flow.active) : flow.sequence.length;
+  const flow = JSON.parse(c.flow), writer = contentWriter({ flow }), at = flow.active ? flow.sequence.indexOf(flow.active) : flow.sequence.length;
   return [{ role: 'pickle', state: 'done', label: '배정' }, ...flow.sequence.map((role, i) => ({
     role,
     state: i < at ? 'done' : i > at ? 'next' : flow.blocked ? 'blocked' : 'now',
-    label: role === 'pickle' ? '확인' : role === 'muse' ? '글 업로드' : '조사·기획',
+    label: role === 'pickle' ? '확인' : role === writer ? '글 업로드' : '조사·기획',
   }))];
 }
 async function contentOverview(env, owner) {
@@ -713,7 +806,7 @@ async function contentOverview(env, owner) {
     key_ready: driveHasKey(senv),
     limits: Object.fromEntries(socialChannels.map((c) => [c, { text: contentLimits[c].text, hint: contentLimits[c].hint }])),
     rule,
-    missing: ['pickle', 'muse'].filter((r) => !reach.includes(r) || off.includes(r)),
+    missing: ['pickle', contentWriter()].filter((r) => !reach.includes(r) || off.includes(r)),
     contents: contents.filter((c) => !c.closed_at && !['scheduled', 'done', 'failed', 'cancelled', 'review'].includes(c.post_status)).map((c) => {
       const body = JSON.parse(c.body);
       return { id: c.id, title: c.title, job_id: c.job_id, channels: body.channels, mode: body.mode, publish_at: body.publish_at, created_at: c.created_at,
@@ -738,19 +831,15 @@ async function contentSave(env, owner, data) {
     return { ok: true, id: made.id, version: made.version };
   }
   const post = await contentPostRow(db, owner, data.id), images = await contentImages(db, post.id);
-  // 내가 사진을 뺐으면 지금까지 온 사진은 본 것이다.
   // images: 남길 사진을 올릴 순서대로 [{ id, alt }]
   const keep = data.images === undefined ? images.map(({ id, alt }) => ({ id, alt })) : data.images;
   ensure(Array.isArray(keep) && keep.length <= 10 && new Set(keep.map((x) => x?.id)).size === keep.length && keep.every((x) => images.some((i) => i.id === x?.id)), 400, '사진 목록을 확인하세요.');
-  const saved = await first(db, `UPDATE ieum_post SET texts=?,channels=?,ai_label=?,version=version+1,updated_at=? WHERE id=? AND version=? AND status='review' RETURNING id,version`,
-    JSON.stringify(texts), JSON.stringify(channels), Number(data.ai_label), keep.length < images.length ? now + 1 : now, post.id, data.version);
+  const list = keep.map((x) => ({ ...images.find((i) => i.id === x.id), alt: contentLine(x.alt, 1000, '사진 설명') || null })), gone = images.filter((x) => !keep.some((k) => k.id === x.id));
+  // 내가 사진을 뺐으면 지금까지 온 사진은 본 것이다. 글만 고쳤으면 시각을 옮기지 않아, 아직 못 붙인 사진이 다음 점검에서 붙는다.
+  const saved = await contentImagesSave(db, owner, post, data.version, list, { texts: JSON.stringify(texts), channels: JSON.stringify(channels), ai_label: Number(data.ai_label),
+    ...(gone.length ? { updated_at: now + 1 } : {}) }, { when: "status='review'" });
   ensure(saved, 409, '그사이 글이 바뀌었습니다. 새로고침한 뒤 다시 고치세요.');
-  const gone = images.filter((x) => !keep.some((k) => k.id === x.id));
-  await db.batch([
-    ...gone.map((x) => q(db, 'DELETE FROM ieum_post_image WHERE id=?', x.id)),
-    ...keep.map((x, i) => q(db, 'UPDATE ieum_post_image SET position=?,alt=? WHERE id=?', i, contentLine(x.alt, 1000, '사진 설명') || null, x.id)),
-  ].concat(gone.length || keep.length ? [] : [q(db, 'SELECT 1')]));
-  if (gone.length) await contentForget(env, gone);
+  await contentForget(env, gone);
   return { ok: true, id: saved.id, version: saved.version };
 }
 async function contentAction(env, req, owner, data) {
@@ -770,11 +859,16 @@ async function contentAction(env, req, owner, data) {
     // 만드는 중인 콘텐츠 그만두기. 배정 전이면 요청을 거두고, 진행 중이면 업무를 닫는다.
     ensure(Number.isSafeInteger(data.id) && data.id > 0, 400);
     // 화면을 보는 사이 피클이 예약했을 수도 있다. 예약은 함께 거두고, 이미 올리는 중이면 그만두지 않는다.
-    const made = await first(db, `UPDATE ieum_post SET status='cancelled',updated_at=? WHERE owner=? AND content_id=? AND status IN ('uploaded','review','scheduled','failed') AND NOT EXISTS (${contentBusy}) RETURNING id`, now, owner, data.id);
-    ensure(made || !(await first(db, "SELECT 1 AS y FROM ieum_post WHERE owner=? AND content_id=? AND status<>'cancelled'", owner, data.id)), 409, '이미 올리고 있거나 올린 글입니다. 새로고침한 뒤 확인하세요.');
-    const c = await first(db, 'UPDATE ieum_content SET cancelled_at=? WHERE owner=? AND id=? AND cancelled_at IS NULL RETURNING *', now, owner, data.id);
+    // 배정 요청·콘텐츠·글을 한 번에 거둔다. 그사이 피클이 배정했거나 내가 고쳐 달라고 했으면 콘텐츠에 그 업무 번호(job_id)가 있어 아래에서 닫는다.
+    const open = `owner=? AND id=? AND cancelled_at IS NULL AND NOT EXISTS (SELECT 1 FROM ieum_post WHERE content_id=ieum_content.id AND status<>'cancelled'
+      AND (status NOT IN ('uploaded','review','scheduled','failed') OR EXISTS (${contentBusy})))`;
+    const [, { results: [c] }] = await db.batch([
+      q(db, `UPDATE ieum_plan_request SET cancelled_at=? WHERE owner=? AND request_id=(SELECT request_id FROM ieum_content WHERE ${open}) AND job_id IS NULL AND cancelled_at IS NULL`, now, owner, owner, data.id),
+      q(db, `UPDATE ieum_content SET cancelled_at=? WHERE ${open} RETURNING *`, now, owner, data.id),
+      q(db, `UPDATE ieum_post SET status='cancelled',updated_at=? WHERE owner=? AND content_id=? AND status IN ('uploaded','review','scheduled','failed') AND NOT EXISTS (${contentBusy})`, now, owner, data.id),
+    ]);
+    ensure(c || !(await first(db, "SELECT 1 AS y FROM ieum_post WHERE owner=? AND content_id=? AND status<>'cancelled'", owner, data.id)), 409, '이미 올리고 있거나 올린 글입니다. 새로고침한 뒤 확인하세요.');
     ensure(c, 404, '이미 그만둔 콘텐츠입니다.');
-    await run(db, 'UPDATE ieum_plan_request SET cancelled_at=? WHERE owner=? AND request_id=? AND job_id IS NULL AND cancelled_at IS NULL', now, owner, c.request_id);
     if (c.job_id) await careClose(db, owner, c.job_id, true).catch(() => {});
     return { ok: true };
   }
@@ -819,18 +913,19 @@ async function contentAction(env, req, owner, data) {
     return { ok: true };
   }
   if (action === 'revise') {
-    // 뮤즈에게 고쳐 달라고 한다. 원래 결과는 두고 이어지는 업무를 만든다.
+    // 글 담당에게 고쳐 달라고 한다. 원래 결과는 두고 이어지는 업무를 만든다.
     ensure(post.content_id, 409, '직접 쓴 글은 화면에서 고치세요.');
     ensure(post.status === 'review' && post.version === data.version, 409, '승인을 기다리는 글만 수정을 요청할 수 있습니다. 새로고침하세요.');
     const content = await first(db, 'SELECT * FROM ieum_content WHERE id=?', post.content_id);
-    await ensureRolesOn(db, owner, ['muse']);
+    const writer = contentWriter(await first(db, 'SELECT flow FROM ieum_job WHERE owner=? AND id=?', owner, content.job_id));
+    await ensureRolesOn(db, owner, [writer]);
     const feedback = contentLine(data.feedback, 1000, '고칠 점');
     ensure(feedback, 400, '고칠 점을 적어 주세요. 예: 첫 문장을 더 짧게');
     await contentMine(db, post);
-    // 업무함에서 완료를 확정했더라도 이어서 고칠 수 있게 다시 연다.
-    await run(db, 'UPDATE ieum_job SET closed_at=NULL WHERE owner=? AND id=? AND final IS NOT NULL', owner, content.job_id);
-    const made = await reviewFinal(db, user, { id: content.job_id, action: 'followup', roles: ['muse'], workflow: 'sequential',
-      feedback: '고칠 점: ' + feedback + '\n\n지금 올라온 글과 사진은 ieum_post {"op":"get","id":이 업무번호}로 보고, 고친 글을 ieum_post {"op":"upload"}로 다시 올린 뒤 ieum_submit으로 제출하세요. 게시는 이음 서버가 합니다.' });
+    // 업무함에서 완료를 확정했더라도 이어서 고칠 수 있게 다시 연다. 그사이 버린 글의 업무는 닫힌 채로 둔다.
+    await run(db, `UPDATE ieum_job SET closed_at=NULL WHERE owner=? AND id=? AND final IS NOT NULL AND EXISTS (${contentOpenSql})`, owner, content.job_id, owner, content.job_id);
+    const made = await reviewFinal(db, user, { id: content.job_id, action: 'followup', roles: [writer], workflow: 'sequential',
+      feedback: '고칠 점: ' + feedback + '\n\n지금 올라온 글과 사진은 ieum_post {"op":"get","id":이 업무번호}로 보고, 고친 글을 ieum_post {"op":"upload"}로 다시 올린 뒤 ieum_submit으로 제출하세요. 게시는 이음 서버가 합니다.' }, true);
     return { ok: true, job_id: made.followup_id };
   }
   if (action === 'retry' || action === 'resolve') {
@@ -850,32 +945,31 @@ async function contentAction(env, req, owner, data) {
   }
   throw new Issue(400, '요청을 확인하세요.');
 }
-// 올리지 않기로 한 글과 그 콘텐츠·업무를 끝낸다.
+// 올리지 않기로 한 글과 그 콘텐츠·업무를 한 번에 끝낸다. 그 사이에 고쳐 달라고 해도 주인 없는 업무가 남지 않는다.
 async function contentCancel(db, owner, post) {
-  const now = stamp();
-  const ended = await first(db, `UPDATE ieum_post SET status='cancelled',updated_at=? WHERE id=? AND status IN ('review','scheduled','failed') AND NOT EXISTS (${contentBusy}) RETURNING id`, now, post.id);
+  const now = stamp(), open = `SELECT content_id FROM ieum_post WHERE id=? AND status IN ('review','scheduled','failed') AND NOT EXISTS (${contentBusy})`;
+  const ended = (await db.batch([
+    q(db, `UPDATE ieum_job SET closed_at=? WHERE owner=? AND id=(SELECT job_id FROM ieum_content WHERE id=(${open})) AND closed_at IS NULL`, now, owner, post.id),
+    q(db, `UPDATE ieum_content SET cancelled_at=? WHERE id=(${open}) AND cancelled_at IS NULL`, now, post.id),
+    q(db, `UPDATE ieum_post SET status='cancelled',updated_at=? WHERE id=? AND status IN ('review','scheduled','failed') AND NOT EXISTS (${contentBusy}) RETURNING id`, now, post.id),
+  ])).at(-1).results[0];
   ensure(ended, 409, '이미 올리고 있거나 끝난 글입니다. 새로고침하세요.');
-  if (!post.content_id) return;
-  await run(db, 'UPDATE ieum_content SET cancelled_at=? WHERE id=? AND cancelled_at IS NULL', now, post.content_id);
-  await run(db, 'UPDATE ieum_job SET closed_at=? WHERE owner=? AND id=(SELECT job_id FROM ieum_content WHERE id=?) AND closed_at IS NULL', now, owner, post.content_id);
 }
 // 예약을 푼다. 올린 곳의 기록은 남긴다.
 const contentUnschedule = (db, post) => run(db, "DELETE FROM ieum_post_target WHERE post_id=? AND status IN ('wait','failed')", post);
 // 내가 손댄 글은 끝까지 내가 확인한다(승인 없이 올리기를 켜 두었어도).
 const contentMine = (db, post) => run(db, "UPDATE ieum_content SET body=json_set(body,'$.mode','review') WHERE id=?", post.content_id ?? 0);
 const contentStarted = (db, post) => first(db, `SELECT 1 AS y FROM ieum_post WHERE id=? AND EXISTS (${contentBusy})`, post);
-// 수정 요청으로 이어진 새 업무를 콘텐츠에 잇고, 발행안을 다시 '피클 확인 전'으로 둔다(업무함에서 요청해도 같다).
-async function contentRelink(db, owner, job, child) {
-  await contentSafe(async () => {
-    const c = await contentOfJob(db, owner, job);
-    if (!c) return;
-    const post = await first(db, 'SELECT id FROM ieum_post WHERE content_id=?', c.id);
-    // 올리는 중이거나 올린 글은 되돌릴 수 없다. 새 업무는 콘텐츠와 따로 이어진다.
-    if (post && !(await contentReturned(db, owner, job))) return;
-    await contentMine(db, { content_id: c.id });
-    await run(db, 'UPDATE ieum_content SET job_id=? WHERE id=? AND job_id=?', child, c.id, job);
-  }, null);
-}
+// 수정 요청으로 이어진 새 업무를 콘텐츠에 잇고, 발행안을 다시 '피클 확인 전'으로 두는 문장들(업무함에서 요청해도 같다).
+// 새 업무를 넣는 문장과 한 묶음으로 실행한다(reviewFinal). 새 업무가 없거나, 올리는 중이거나 올린 글이면 아무것도 바꾸지 않는다.
+const contentRelink = (db, owner, job) => {
+  const child = '(SELECT id FROM ieum_job WHERE owner=? AND parent_id=?)';
+  return [
+    ...contentReturned(db, owner, job, 'EXISTS ' + child, [owner, job]),
+    q(db, `UPDATE ieum_content SET job_id=${child},body=json_set(body,'$.mode','review') WHERE owner=? AND job_id=? AND cancelled_at IS NULL AND EXISTS ${child}
+      AND NOT EXISTS (SELECT 1 FROM ieum_post WHERE content_id=ieum_content.id AND NOT (status='uploaded' AND author='draft'))`, owner, job, owner, job, owner, job),
+  ];
+};
 // GET /api/content/image?id=… 미리보기 · POST /api/content/image?post=…&version=…[&replace=…] 내 사진 올리기(본문이 파일)
 async function contentImageEndpoint(req, env, url) {
   const { owner } = viewer(req), db = env.DB, p = url.searchParams, bucket = libraryStorage(env);
@@ -896,15 +990,13 @@ async function contentImageEndpoint(req, env, url) {
   ensure(info && ['image/jpeg', 'image/png'].includes(info.mime), 415, 'jpg나 png 사진만 올릴 수 있습니다.');
   const key = 'content/' + random() + random();
   await bucket.put(key, bytes);
-  const saved = await first(db, "UPDATE ieum_post SET version=version+1,updated_at=? WHERE id=? AND version=? AND status='review' RETURNING version", stamp(), post.id, post.version);
+  // 바꿔 넣기(replace)는 승인할 때 화면이 형식과 비율을 맞춘 것이다. 업무 사진이면 번호를 이어, 내가 넣은 사진과 섞이지 않게 한다.
+  const row = { file_id: old?.file_id, object_key: key, size: bytes.length, ...info, alt: old?.alt ?? null };
+  const saved = await contentImagesSave(db, owner, post, post.version, old ? images.map((x) => (x === old ? row : x)) : [...images, row], { updated_at: stamp() }, { when: "status='review'" });
   if (!saved) {
     await libraryCleanup(bucket, [key]);
     throw new Issue(409, '그사이 글이 바뀌었습니다. 새로고침한 뒤 다시 하세요.');
   }
-  // 바꿔 넣기(replace)는 승인할 때 화면이 형식과 비율을 맞춘 것이다. 업무 사진이면 번호를 이어, 내가 넣은 사진과 섞이지 않게 한다.
-  const row = { file_id: old?.file_id, object_key: key, size: bytes.length, ...info, alt: old?.alt ?? null };
-  await db.batch([...(old ? [q(db, 'DELETE FROM ieum_post_image WHERE id=?', old.id)] : []),
-    contentImageAdd(db, owner, post.id, row, old ? old.position : images.length ? images.at(-1).position + 1 : 0)]);
   if (old) await contentForget(env, [old]);
   return json({ ok: true, version: saved.version });
 }

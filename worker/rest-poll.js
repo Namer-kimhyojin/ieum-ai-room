@@ -173,6 +173,7 @@ async function restRead(db, req, role, scheduled) {
         digest,
       );
   if (!recorded) return rejected();
+  if (scheduled) await testArrived(db, owner, role, 'tracking', via, now);
   return json({ ...signal, scheduled });
 }
 // 쉬는 방식에 주는 답. 예: 듀엣을 서버가 맡으면 PC에는 {needs_attention:false, runner:'server'}
@@ -267,6 +268,7 @@ async function restNative(db, owner, role, scheduled, condition, bindings) {
     ...bindings(stamp()),
   );
   ensure(recorded, 401, '기존 업무 연결을 확인하세요.');
+  if (scheduled) await testArrived(db, owner, role, 'tracking', 'app', at);
   return json({ ...signal, scheduled });
 }
 async function restPickle(db, req, scheduled) {
@@ -286,6 +288,7 @@ async function restPickle(db, req, scheduled) {
   ensure(actor, 401, '승인된 피클 전용 브라우저에서만 조회하세요.');
   // Polling counts as use, so an open Pickle browser does not reach the 60-day limit.
   await run(db, "UPDATE ieum_link SET seen=? WHERE session=? AND role='pickle'", stamp(), digest);
+  await testArrived(db, actor.owner, 'pickle', 'access');
   return restNative(db, actor.owner, 'pickle', scheduled, condition + ' AND owner=?', () => [
     digest,
     policyChange,

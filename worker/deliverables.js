@@ -162,18 +162,26 @@ async function reportSweep(env, owner) {
   for (const { id } of rows) await reportFinish(env, owner, id).catch(() => console.warn('Report document pending'));
 }
 // 끈 비서가 맡은 정리는 피클이 이어받는다.
-async function reportHandBack(db, owner, role) {
+async function reportHandBack(db, owner, role, tries = 3) {
   const rows = await all(db, `SELECT j.id,j.deliverables,d.id AS item,d.position FROM ieum_job j JOIN ieum_deliverable d ON d.owner=j.owner AND d.job_id=j.id
     WHERE j.owner=? AND j.final IS NULL AND j.closed_at IS NULL AND d.role=? AND d.status IN ${reportOpen} AND ${reportFlag('j', 'd')}`, owner, role);
+  let again = false;
   for (const r of rows) {
     const spec = JSON.parse(r.deliverables);
     spec[r.position].role = 'pickle';
-    await db.batch([
-      q(db, 'UPDATE ieum_job SET deliverables=? WHERE owner=? AND id=? AND final IS NULL', JSON.stringify(spec), owner, r.id),
-      q(db, `UPDATE ieum_deliverable SET role='pickle',status='requested',eta=NULL,updated_at=? WHERE owner=? AND id=? AND status IN ${reportOpen}`,
-        stamp(), owner, r.item),
+    // 상태 줄을 먼저, 업무의 목록을 나중에 바꾼다. 둘 다 읽은 목록 그대로일 때만 바뀌어 담당이 갈라지지 않는다.
+    const [, saved] = await db.batch([
+      q(db, `UPDATE ieum_deliverable SET role='pickle',status='requested',eta=NULL,updated_at=? WHERE owner=? AND id=? AND role=? AND status IN ${reportOpen}
+        AND EXISTS (SELECT 1 FROM ieum_job j WHERE j.owner=ieum_deliverable.owner AND j.id=ieum_deliverable.job_id AND j.final IS NULL AND j.deliverables=?)`,
+      stamp(), owner, r.item, role, r.deliverables),
+      q(db, `UPDATE ieum_job SET deliverables=? WHERE owner=? AND id=? AND final IS NULL AND deliverables=?
+        AND EXISTS (SELECT 1 FROM ieum_deliverable d WHERE d.owner=ieum_job.owner AND d.id=? AND d.role='pickle') RETURNING id`,
+      JSON.stringify(spec), owner, r.id, r.deliverables, r.item),
     ]);
+    again ||= !saved.results.length;
   }
+  // 그사이 목록이 바뀐 업무는 다시 읽어 넘긴다.
+  if (again && tries > 1) await reportHandBack(db, owner, role, tries - 1);
 }
 // 새 업무의 결과물 목록에 결과보고 문서를 더한다. 사용자가 보고서를 직접 지정했거나 자리가 없으면 그대로 둔다.
 // ask: 업무별로 고른 정리 담당과 형식(reportChoice). 고른 비서는 배정하지 않았어도 맡고, 자동 추천할 비서가 없으면 피클이 정리한다.
@@ -452,14 +460,15 @@ async function deliverableMark(db, owner, d, { file_id = null, text = null, note
   const saved = await first(
     db,
     `UPDATE ieum_deliverable SET status='submitted',file_id=?,fallback_text=?,note=?,uploaded_by=?,updated_at=?
-     WHERE owner=? AND id=? AND status IN (${allowed.map(() => '?').join(',')})
+     WHERE owner=? AND id=? AND role=? AND status IN (${allowed.map(() => '?').join(',')})
      AND EXISTS(SELECT 1 FROM ieum_job j WHERE j.owner=ieum_deliverable.owner AND j.id=ieum_deliverable.job_id AND j.closed_at IS NULL)
      RETURNING *`,
-    file_id, text, note, by, t, owner, d.id, ...allowed,
+    file_id, text, note, by, t, owner, d.id, d.role, ...allowed,
   );
   if (saved) return saved;
   const now = await first(db, 'SELECT * FROM ieum_deliverable WHERE owner=? AND id=?', owner, d.id);
   if (now?.status === 'submitted' && now.uploaded_by === by && now.file_id === file_id && now.fallback_text === text) return now;
+  ensure(now?.role === d.role, 409, sorryStale);
   throw new Issue(409, now?.status === 'confirmed' ? '확인이 끝난 결과물입니다.' :
     now?.status === 'submitted' ? '이미 제출한 결과물입니다. 수정 요청을 기다리세요.' : '완료된 업무이거나 상태가 바뀌었습니다. 새로고침하세요.');
 }
@@ -519,8 +528,9 @@ async function deliverableAction(env, user, data) {
     // 결과보고 문서는 기한을 앞당기지 않는다(피클이 문서 없이 먼저 보고하지 않게).
     const eta = deliverableFromRow(job, d).report ? 'max(coalesce(?,0),coalesce(eta,0))' : 'coalesce(?,eta)';
     const saved = await first(db, `UPDATE ieum_deliverable SET status='accepted',eta=nullif(${eta},0),updated_at=?
-      WHERE owner=? AND id=? AND status IN ('requested','accepted','revision') RETURNING *`,
-    minutes === undefined ? null : t + minutes * 60, t, user.owner, d.id);
+      WHERE owner=? AND id=? AND role=? AND status IN ('requested','accepted','revision') RETURNING *`,
+    minutes === undefined ? null : t + minutes * 60, t, user.owner, d.id, d.role);
+    ensure(saved || (await first(db, 'SELECT 1 AS y FROM ieum_deliverable WHERE owner=? AND id=? AND role=?', user.owner, d.id, d.role)), 409, sorryStale);
     ensure(saved, 409, d.status === 'confirmed' ? '확인이 끝난 결과물입니다.' : '이미 제출한 결과물입니다. 수정 요청을 기다리세요.');
     return view(saved);
   }
@@ -689,7 +699,7 @@ async function deliverableUpload(env, req, u) {
   }
   if (keyed) {
     try {
-      await touchBridge(db, req);
+      await touchBridge(db, req, user);
     } catch {
       console.warn('Could not record MCP activity time');
     }

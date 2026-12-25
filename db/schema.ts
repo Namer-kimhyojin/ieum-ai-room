@@ -553,6 +553,24 @@ export const roomPause = sqliteTable('ieum_room_pause', {
   since: integer('since').notNull(),
   until: integer('until'),
 });
+// 연결·자동 실행 테스트(0052). 비서·종류마다 한 줄, 기다리는 일과 판정은 worker/automation.js.
+export const routeTest = sqliteTable(
+  'ieum_route_test',
+  {
+    owner: text('owner').notNull(),
+    role: text('role').notNull(),
+    route: text('route').notNull(),
+    startedAt: integer('started_at').notNull(),
+    untilAt: integer('until_at').notNull(),
+    way: text('way').notNull(),
+    minutes: integer('minutes').notNull(),
+    state: text('state').notNull().default('wait'),
+    arrivedAt: integer('arrived_at'),
+    result: text('result'),
+    seenAt: integer('seen_at'),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.role, t.route] })],
+);
 // 휴대폰 웹 알림(0045): 발신 키 · 기기별 구독 · 이미 알린 요청 · 마지막 알림 문구.
 export const pushKey = sqliteTable('ieum_push_key', {
   id: integer('id').primaryKey(),

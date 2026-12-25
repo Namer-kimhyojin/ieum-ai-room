@@ -15,6 +15,9 @@ function newFlow(assigned, data, actor, now) {
     updated_at: now,
     delay_minutes: delay,
     due_at: now + delay * 60,
+    // 이음이 정한 단계별 담당표와 마감. 예) team { plan:'dots', write:'duet', check:'muse' }. 없으면 칸을 만들지 않는다.
+    ...(data.team ? { team: data.team } : {}),
+    ...(data.deadline ? { deadline: data.deadline } : {}),
     auto_assign: data.auto_assign === true,
     attempts: 0,
     blocked: false,
@@ -122,9 +125,13 @@ function clearFlowProblem(f) {
   f.problem = null;
   f.retry_at = null;
 }
-const sorryStale = '업무 단계가 변경됐습니다. 최신 업무를 다시 확인하세요.';
-async function commitStep(db, row, f, changes, event, receipt) {
-  const seen = f.version;
+// 읽고 저장하는 사이 담당·차례가 바뀌었거나 업무가 닫혔을 때 쓰는 하나뿐인 문구
+const sorryStale = '그사이 담당이나 차례가 바뀌었습니다. 다시 확인하세요.';
+// also: 이 단계가 저장될 때만 함께 저장할 문장들을 만드는 함수 (조건, 값) → 문장 목록
+async function commitStep(db, row, f, changes, event, receipt, also = null) {
+  // 단계 번호와 함께 담당 목록도 본다. 뒤 차례 비서를 끄면 번호는 그대로여서, 번호만 보면 끈 비서가 순서에 되살아난다.
+  const open = "owner=? AND id=? AND final IS NULL AND closed_at IS NULL AND roles=? AND json_extract(flow,'$.version')=?",
+    seen = [row.owner, row.id, row.roles, f.version];
   nextDue(f, event.at);
   f.history = [...f.history, event].slice(-100);
   f.last_receipt = receipt;
@@ -157,16 +164,8 @@ async function commitStep(db, row, f, changes, event, receipt) {
     fields.push(key + '=?');
     values.push(value);
   }
-  const saved = await first(
-    db,
-    'UPDATE ieum_job SET ' +
-      fields.join(',') +
-      " WHERE owner=? AND id=? AND final IS NULL AND json_extract(flow,'$.version')=? RETURNING id",
-    ...values,
-    row.owner,
-    row.id,
-    seen,
-  );
+  const step = q(db, 'UPDATE ieum_job SET ' + fields.join(',') + ' WHERE ' + open + ' RETURNING id', ...values, ...seen);
+  const saved = also ? (await db.batch([...also('EXISTS (SELECT 1 FROM ieum_job WHERE ' + open + ')', seen), step])).at(-1).results[0] : await step.first();
   if (!saved) {
     const already = await first(
       db,
@@ -304,9 +303,10 @@ async function changeStep(db, user, row, data, action, systemRetry = false, file
     f.feedback = null;
     clearFlowProblem(f);
   }
-  const saved=await commitStep(db,row,f,changes,event,receipt);
+  // 되돌리면 올라온 콘텐츠 글도 같은 순간에 ‘다시 쓸 글’로 바꾼다.
+  const content=action==='return' && await contentOfJob(db,user.owner,row.id);
+  const saved=await commitStep(db,row,f,changes,event,receipt,content?(when,args)=>contentReturned(db,user.owner,row.id,when,args):null);
   if(action==='return' && row.deliverables)await reportReopen(db,user.owner,row.id);
-  if(action==='return')await contentReturned(db,user.owner,row.id);
   if(action==='return')await trackProgress(db,user.owner,'job',row.id,data.target,'returned',user.role==='owner'?'owner':checkVia(user));
   return saved;
 }
@@ -359,7 +359,7 @@ async function findNext(db, user, requestedId) {
   if (lead) {
     const pending = await first(
       db,
-      `SELECT * FROM ieum_job WHERE owner=? AND automatic=1 AND final IS NULL ORDER BY CASE WHEN json_extract(flow,'$.blocked')=1 THEN 0 WHEN json_extract(flow,'$.due_at')<=? THEN 1 ELSE 2 END,id ASC LIMIT 1`,
+      `SELECT * FROM ieum_job WHERE owner=? AND automatic=1 AND final IS NULL AND closed_at IS NULL AND test_until IS NULL ORDER BY CASE WHEN json_extract(flow,'$.blocked')=1 THEN 0 WHEN json_extract(flow,'$.due_at')<=? THEN 1 ELSE 2 END,id ASC LIMIT 1`,
       owner,
       stamp(),
     );

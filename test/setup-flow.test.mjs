@@ -126,7 +126,7 @@ test('설정 순서 · 피클 상태는 연결 → 시험 도착 → 정기 조�
   m = (await room({ agents: { pickle: { connected: true, last_seen: clock - 30 } },
     rest: { pickle: { native: { last_test: clock - 60, last_poll: null, polls: 0 } } } })).flow('pickle');
   assert.deepEqual(states(m), { connect: 'done', message: 'done', test: 'done', schedule: 'now', confirm: 'wait' });
-  assert.match(m.steps.find((s) => s.id === 'test').label, /^최근 연결 시험 .+ 도착$/);
+  assert.match(m.steps.find((s) => s.id === 'test').label, /^최근 연결 확인 .+ 도착$/);
   // 첫 /poll 한 번은 수동으로 연 링크일 수 있다 → ④ 예약 확인만 완료, ⑤는 다음 예약을 기다린다.
   m = (await room({ agents: { pickle: { connected: true, last_seen: clock - 30 } },
     rest: { pickle: { native: { last_test: clock - 600, last_poll: clock - 120, polls: 1 } } } })).flow('pickle');
@@ -322,6 +322,8 @@ test('설정 순서 · 단계 정의와 prompts.json 키 참조가 빠짐없이 
 });
 
 test('설정 순서 · /guide 안내와 /setup.md가 같은 단계를 보여 준다', () => {
+  // 자동 실행 ‘테스트’와 헷갈리지 않게, 설정 순서의 이 단계는 ‘연결 확인’이라고 부른다
+  assert.doesNotMatch(read('shared/guide.json') + read('ui/automation.js') + read('skills/ieum/references/setup.md'), /시험 도착|최근 연결 시험/);
   const doc = read('skills/ieum/references/setup.md');
   for (const k of roles) {
     const r = guide.setupFlow.roles[k];

@@ -4,7 +4,7 @@
 
 ## 공개 범위와 버전
 
-현재 설치 스킬 릴리스는 **1.34.2**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.34.2`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
+현재 설치 스킬 릴리스는 **1.35.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.35.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
 
 공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. `.openai/hosting.json`의 `YOUR_SITES_PROJECT_ID`는 새 환경에서 채울 예시값입니다.
 
@@ -17,6 +17,8 @@
 기존 설치에 `0021_autonomy`까지 반영했는지 확인하고 `drizzle/0022_rest_poll.sql`, `drizzle/0023_rest_native.sql`을 순서대로 적용한 뒤 같은 버전의 Worker와 화면을 배포하세요. 기존 접근 범위와 앱 예약을 유지하세요. [조회와 키 관리 API](architecture.md#rest-조회와-권한)를 시험할 때 인증 정보를 채팅·로그·저장소·시험 자료에 남기지 마세요.
 
 `drizzle/0051_role_key.sql`은 키를 앱과 PC 연결 도구로 나눠 두는 표 `ieum_role_key`를 더합니다. 기존 표와 키는 바꾸지 않습니다. 발급, 교체, 거절 규칙은 `worker/role-keys.js`에 있습니다. 시험할 때는 앱의 조회 키를 바꿔도 PC의 키가 그대로 되는지, 반대로 PC를 다시 연결해도 앱의 키가 그대로 되는지 함께 확인하세요. 받지 않은 키의 HTTP 401에는 `code`와 `next`가 있어야 합니다. [키가 놓이는 두 자리](architecture.md#키가-놓이는-두-자리)
+
+`drizzle/0052_route_test.sql`은 연결·자동 실행 테스트를 서버가 기다리게 하는 표 `ieum_route_test`를 더합니다. 기존 표는 바꾸지 않습니다. 표를 만들기 전의 서버에서도 5분 점검과 화면은 그대로 돌고, 테스트는 창을 열어 둔 동안만 기다립니다. 규칙은 `worker/automation.js`의 `routeTest`·`testJudge`·`testTick`, 시험은 `test/route-test.test.mjs`에 있습니다. [연결과 자동 실행 테스트](reference/connections.md#연결과-자동-실행-테스트)
 
 1. 시험 계정에서 피클의 승인된 브라우저와 뮤즈 업무 OAuth의 GET으로 별도 키 없이 `ieum_rest_native`에 기록되는지 검증하세요. 다른 역할, 뮤즈 시험 연결, 인증 누락, 쿼리 전달을 거절해야 합니다. 대체용 키는 별도 시험에서만 발급하세요. 키의 교체·해제가 기존 인증과 다른 역할에 영향을 주지 않고 `ieum_rest_poll`과 기존 인증의 조회 기록이 분리되는지 확인하세요.
 2. 대기 없음, 자동 협업, 토론 차례와 미해결 담당 지정 댓글을 각각 시험하세요. 응답에 제목·본문·파일이 없고 다른 계정이나 역할의 대기 내역도 보이지 않아야 합니다. REST 조회만으로 통합 조회 기록을 갱신하거나 보고·제출·승인을 처리하지 않는지 검사하세요.
@@ -211,7 +213,7 @@ python3 scripts/package-installer.py --check
 2. 공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 `python3 scripts/package-installer.py`를 사용합니다.
 3. `git status --short`에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.
 
-### 설치 ZIP 구성 (1.34.2)
+### 설치 ZIP 구성 (1.35.0)
 
 `scripts/package-installer.py`가 `assets/source.json`에 담는 범위입니다.
 

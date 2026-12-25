@@ -549,6 +549,7 @@ function createMuseOAuth(work) {
               ...(column === 'seen' ? [] : [t]),
               ...match(),
             );
+            await testArrived(db, grant.owner, 'muse', 'access', null, t);
           } catch {
             console.warn('Could not record Muse activity time');
           }

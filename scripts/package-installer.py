@@ -63,7 +63,7 @@ FILES = (
     'test/project-continuity.test.mjs', 'test/project-list.test.mjs', 'test/projects.test.mjs',
     'test/pulse.test.mjs', 'test/rehearsal.test.mjs', 'test/rest-native.test.mjs', 'test/rest-poll.test.mjs', 'test/rest-v2.test.mjs', 'test/role-keys.test.mjs',
     'test/rest-ui.test.mjs', 'test/roundtrip.test.mjs', 'test/security.test.mjs', 'test/security-ui.test.mjs', 'test/setup-flow.test.mjs', 'test/steps.test.mjs', 'test/thread.test.mjs',
-    'test/workflow.test.mjs', 'test/devices.test.mjs', 'test/autorun.test.mjs', 'test/runner.test.mjs', 'test/ui-server-contract.test.mjs',
+    'test/workflow.test.mjs', 'test/devices.test.mjs', 'test/autorun.test.mjs', 'test/runner.test.mjs', 'test/route-test.test.mjs', 'test/ui-server-contract.test.mjs',
     'test/deliverables.test.mjs', 'test/result-maker.test.mjs', 'test/capabilities.test.mjs', 'test/role-switch.test.mjs', 'test/pause.test.mjs', 'test/care.test.mjs', 'test/debate-pass.test.mjs', 'test/gemini.test.mjs', 'test/grok.test.mjs', 'test/guide-page.test.mjs',
     'test/room-ui.test.mjs',
 )

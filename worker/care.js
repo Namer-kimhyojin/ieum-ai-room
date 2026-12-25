@@ -49,9 +49,14 @@ async function carePush(env) {
   }
 }
 // 휴대폰 알림 한 건. 내용은 이음에 두고, 알림 회사에는 '새 알림이 있다'는 신호만 보낸다. 잠깐의 오류로 어느 기기에도 닿지 못했으면 false.
+// 문구 자리는 소유자마다 하나이고 휴대폰도 뒤의 알림이 앞의 것을 덮는다. 한 번만 알리는 테스트 결과가 같은 점검의 다른 알림과 겹치면 이어 적는다.
+// 예) '이음 · 멈춘 업무 1건' 뒤에 '이음 · 테스트 결과' → '이음 · 멈춘 업무 1건 · 테스트 결과'
 async function ownerPush(db, owner, title, body) {
-  await run(db, `INSERT INTO ieum_push_note(owner,title,body,at) VALUES(?,?,?,?)
-    ON CONFLICT(owner) DO UPDATE SET title=excluded.title,body=excluded.body,at=excluded.at`, owner, title, body, stamp());
+  const now = stamp(), before = now - 120, alone = "at<? OR instr(title||excluded.title,' · 테스트')=0";
+  await run(db, `INSERT INTO ieum_push_note(owner,title,body,at) VALUES(?,?,?,?) ON CONFLICT(owner) DO UPDATE SET at=excluded.at,
+    title=CASE WHEN ${alone} THEN excluded.title WHEN instr(body,excluded.body)>0 THEN title ELSE title||substr(excluded.title,3) END,
+    body=CASE WHEN ${alone} THEN excluded.body WHEN instr(body,excluded.body)>0 THEN body ELSE body||' '||excluded.body END`,
+  owner, title, body, now, before, before);
   const key = await pushKey(db);
   if (!key) return true;
   const subs = await all(db, 'SELECT * FROM ieum_push_sub WHERE owner=? AND fails<5', owner);

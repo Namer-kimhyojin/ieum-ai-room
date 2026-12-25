@@ -56,7 +56,9 @@ function mcpRefused(db, req) {
     return keyRefused(db, req, 'mcp');
   return new URL(req.url).pathname === '/mcp' ? connectChallenge(req) : bridgeChallenge(req);
 }
-async function touchBridge(db, req) {
+async function touchBridge(db, req, user) {
+  // 닷츠의 연결 테스트는 ChatGPT 계정 연결만 본다(worker/index.js의 계정 활동 기록).
+  if (user.role !== 'dots') await testArrived(db, user.owner, user.role, 'access');
   const key = req.headers.get('x-ieum-key') || req.headers.get('authorization').slice(7);
   if (key.startsWith('iga_'))
     return run(db, 'UPDATE ieum_connect_grant SET seen=? WHERE access_hash=?', stamp(), await hash(key));
@@ -323,11 +325,11 @@ async function callRoleTool(db, req, user, name, args, env) {
         : await invokeRole(db, user, name, args, env);
   } catch (e) {
     // 일시정지 중이거나 비서를 꺼 둔 동안의 호출도 사용한 것으로 남겨, 오래 멈춰도 연결이 만료되지 않게 한다.
-    if (e?.paused || e?.role_off) await touchBridge(db, req).catch(() => {});
+    if (e?.paused || e?.role_off) await touchBridge(db, req, user).catch(() => {});
     throw e;
   }
   try {
-    await touchBridge(db, req);
+    await touchBridge(db, req, user);
   } catch {
     console.warn('Could not record MCP activity time');
   }

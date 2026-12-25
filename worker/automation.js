@@ -68,6 +68,9 @@ async function checkHistory(db, user, kind, ready, scheduled = false) {
   // D1 batches are atomic. The in-memory SQLite test doubles can lack batch().
   if (typeof db.batch === 'function') await db.batch(writes);
   else for (const write of writes) await write.run();
+  // 앱 예약이 앱 연결(/mcp)로 온 것. 닷츠는 ChatGPT 계정 경로만, 피클·뮤즈의 예약은 REST 조회가 적는다(worker/rest-poll.js).
+  if (kind === 'integrated' && scheduled && (role === 'dots' ? checkVia(user) === 'account' : appRoles.includes(role)))
+    await testArrived(db, owner, role, 'tracking', 'app', at);
   return at;
 }
 async function legacyHistory(db, user, kind, found) {
@@ -165,6 +168,7 @@ async function automationOverview(env, user) {
   const now = stamp();
   return {
     now,
+    tests: await testList(env, user.owner).catch(() => []),
     ...queue,
     progress, cycle,
     recovery,
@@ -316,7 +320,7 @@ async function automationAction(env, user, a) {
   const { action, ...params } = a;
   if (action === 'check') return automationCheck(db, user, params);
   if (user.role !== 'owner') throw permission();
-  if (action === 'route_probe') return routeProbe(env,user,params);
+  if (action === 'route_probe') return Object.hasOwn(params,'op') ? routeTest(env,user,params) : routeProbe(env,user,params);
   if (action === 'overview') {
     ensure(!Object.keys(params).length);
     return automationOverview(env, user);
@@ -347,7 +351,8 @@ async function automationAction(env, user, a) {
 // A dashboard read must never impersonate a role, acknowledge work or count as a poll.
 // 앱 연결(/mcp)과 PC 연결 도구로만 일하는 비서. 이음이 깨울 호출 주소나 알림 구독이 없다.
 const appRoles=['gemini','grok'];
-async function routeProbe(env,user,{role,route,send=false}) {
+// strict: 시험 신호를 보낼 수 있는지만 본다(옛 조회 기록을 준비된 것으로 치지 않음) · begin: 신호를 보내기 직전에 부른다
+async function routeProbe(env,user,{role,route,send=false},{strict=false,begin}={}) {
   const db=env.DB, owner=user.owner, now=stamp();
   ensure(roles.includes(role) && ['access','tracking'].includes(route) && typeof send==='boolean');
   if(route==='access'){
@@ -371,20 +376,26 @@ async function routeProbe(env,user,{role,route,send=false}) {
     return {now,ready:true,at:Math.max(row?.last_poll||0,app||0)||null};
   }
   // Dots: an active MCP Events subscription (or an explicit test send) keeps the event probe; otherwise REST poll.
+  // 구독이 켜져 있어도 예약 조회(at)와 클라우드 기록은 함께 준다. 빼면 제때 온 예약을 오지 않은 것으로 안다.
+  let seen={};
   const dotsPush=role==='dots' && (send || (dotsEventsReady(env) && !!await first(db,`SELECT 1 FROM ieum_dots_subscription s
       WHERE s.owner=? AND s.binding='account' AND ${dotsEventActive} LIMIT 1`,owner,now)));
-  if(restRoles.includes(role) && !dotsPush){
+  if(restRoles.includes(role) && !(dotsPush && send)){
     ensure(!send);
     const row=(await restOverview(db,owner)).find(r=>r.role===role);
     // 닷츠 기본 방식은 ChatGPT 예약이 앱 연결로 ieum_checkin_dots({scheduled:true})를 부르는 것: 그 예약 조회도 추적 증거다.
     // ChatGPT 계정 경로(via='account')만: 닷츠 클라우드 실행(via='mcp')의 scheduled 조회는 ChatGPT 예약의 증거가 아니다.
     const app=role==='dots'?(await first(db,"SELECT max(at) at FROM ieum_checkin WHERE owner=? AND role='dots' AND kind='integrated' AND scheduled=1 AND via='account'",owner))?.at:0;
-    return {now,ready:true,at:Math.max(row.last_poll||0,role==='dots'?0:row.native?.last_poll||0,app||0)||null};
+    const cloud=role==='dots'?{cloud:dotsCloudView(await dotsCloudRow(db,owner),env,await runnerRow(db,owner,'dots'))}:{};
+    seen={at:Math.max(row.last_poll||0,role==='dots'?0:row.native?.last_poll||0,app||0)||null,...cloud};
+    if(!dotsPush) return {now,ready:true,...seen};
   }
+  let polled=role==='dots' && !send;
   if(role==='duet' && !send){
-    // The unified PC connector polls with a duet key; a recent poll proves tracking.
+    // PC 연결 도구는 듀엣 키로 조회한다. 보낸 시험 신호(test)도 함께 준다: 며칠 전 조회 기록이 방금 보낸 신호를 가리지 않게.
     const row=(await restOverview(db,owner)).find(r=>r.role==='duet');
-    if(row?.revision && row.last_poll) return {now,ready:true,at:row.last_poll};
+    if(row?.revision && row.last_poll) seen={at:row.last_poll};
+    polled=!!row?.revision && !strict && (!!row.last_poll || (await routeWay(env,owner,role)).way==='pc');
   }
   const enabled=(await autoSettings(db,owner)).policy.enabled;
   const duet=role==='duet';
@@ -396,14 +407,15 @@ async function routeProbe(env,user,{role,route,send=false}) {
   if(send){
     await ensureRoomRuns(db,owner);
     ensure(ready,409,'협업 운영 > 운영 설정의 자율 협업 사용과 해당 앱의 업무용 호출 설정을 확인하세요.');
-    ensure(!(await liveSources(db,owner,role)).length,409,'처리할 요청이나 진행 중인 시험이 있습니다. 종료 후 시험하세요.');
+    ensure(!(await liveSources(db,owner,role)).length,409,'처리할 요청이나 진행 중인 테스트가 있습니다. 끝난 뒤 다시 테스트하세요.');
     // A single conditional insert also protects against simultaneous clicks in different tabs.
     const inserted=await first(db,`INSERT INTO ieum_job(owner,request_id,title,source,created_at,roles,automatic,created_via,test_until)
       SELECT ?,?,?,?,?,?,0,'관리자 · 연결 시험',? WHERE NOT EXISTS
       (SELECT 1 FROM ieum_job WHERE owner=? AND roles=? AND test_until>?) RETURNING id`,
       owner,'route-probe-'+random(),'자동 실행 전달 시험','연결 확인 전용입니다. 결과 제출이나 외부 작업을 하지 마세요.',
       now,assigned,now+300,owner,assigned,now);
-    ensure(inserted,409,'이미 전달 시험을 진행 중입니다.');
+    ensure(inserted,409,'이미 테스트를 진행 중입니다. 5분 뒤 다시 하세요.');
+    await begin?.(now,now+300);
     const signal=(await liveSync(db,owner)).filter(e=>e.scope==='job' && e.role===role && e.id===inserted.id);
     if(signal.length)await (duet?deliverClaudeWake:deliverDotsEvents)(env,owner,signal);
   }
@@ -418,5 +430,148 @@ async function routeProbe(env,user,{role,route,send=false}) {
   if(duet && row?.outcome==='invalid_response'){
     row.status=row.seen>=row.updated && row.seen<=row.updated+300?'matched':'unverified';
   }
-  return {now:stamp(),ready,enabled,test:row||null};
+  return {now:stamp(),ready:ready||polled,enabled,test:row||null,...seen};
+}
+// ---- 테스트 기다리기(drizzle/0052) · 창이나 브라우저를 닫아도 서버가 기다린다 ----
+// 예) 피클 매일 08:01 시작 → 다음 날 00:06 도착 → 5분 점검이 '됐습니다'로 한 번 정하고 휴대폰에 한 번 알림
+// 5분 점검이 없는 설치본(ChatGPT Sites)에서는 화면을 볼 때 같은 함수로 판정한다.
+// 표를 아직 만들지 않은 서버에서는 없는 것으로 본다. 그때는 창을 열어 둔 동안만 화면이 스스로 판정한다.
+async function testTable(work,none=null) {
+  try { return await work(); }
+  catch(e) { if(/no such table/i.test(String(e?.message))) return none; throw e; }
+}
+// 시작 뒤 처음 온 때만 적는다. 마지막 조회 시각만으로는 늦게 판정할 때 제때 왔는지 알 수 없다.
+// 누르기 전에 시작된 클라우드 실행처럼 테스트보다 앞선 것은 세지 않는다.
+// way: 그 방식으로 기다리는 테스트에만. 적지 못해도 조회와 제출은 그대로 된다.
+async function testArrived(db,owner,role,route,way=null,at=stamp()) {
+  try {
+    await run(db,`UPDATE ieum_route_test SET arrived_at=? WHERE owner=? AND role=? AND route=? AND state='wait'
+      AND arrived_at IS NULL AND started_at<=? AND way=coalesce(?,way)`,at,owner,role,route,at,way);
+  } catch {}
+}
+// 기다리는 시간(초). 앱 예약은 몇 분씩 밀리므로 화면의 ‘조회 지연’(ui/automation.js appPollLimit)만큼 여유를 둔다.
+// 뮤즈는 5분이 안 되면 더 긴 간격도 쓰므로 15분 예약까지 본다. PC와 클라우드는 정한 주기 + 1분.
+const testLimit=(role,route,way,minutes)=>route==='tracking' && way==='app' ? {dots:3900,muse:1200}[role]||93600 : minutes*60+60;
+// PC 연결 도구는 업무를 처리하는 동안 조회하지 않는다. 처리 중이라고 보고할 때마다(최대 5분 간격) 끝난 뒤의 첫 조회까지 기한을 미룬다.
+async function testHold(db,owner,busy) {
+  try {
+    await run(db,`UPDATE ieum_route_test SET until_at=max(until_at,?+60*minutes) WHERE owner=? AND route='tracking' AND way='pc'
+      AND state='wait' AND arrived_at IS NULL AND role IN (SELECT value FROM json_each(?))`,stamp()+360,owner,JSON.stringify(busy));
+  } catch {}
+}
+// 이 비서를 맡았다고 15분 안에 보고한 PC가 있는가
+async function pcHolds(db,owner,role) {
+  const rows=await all(db,'SELECT roles,status FROM ieum_connect_device WHERE owner=? AND last_seen>?',owner,stamp()-900);
+  return rows.some(d=>{
+    const status=deviceJson(d.status,null);
+    return deviceJson(d.roles,[]).includes(role) && (!status || ['ok','busy','hold','paused'].includes(status[role]?.state));
+  });
+}
+// 지금 그 비서를 움직이는 방식과 주기(분). 화면의 cadence()(ui/automation.js)와 같은 규칙. picked: 사용자가 정한 것
+async function routeWay(env,owner,role) {
+  const db=env.DB, lane=await runnerRow(db,owner,role), pick=lane?.runner||null;
+  const as=(way,minutes)=>({way,minutes,picked:!!pick||way==='cloud'});
+  if(role==='dots' && (pick?pick==='server':dotsCloudView(await dotsCloudRow(db,owner),env,lane).enabled))
+    return as('cloud',(lane?.server_interval||300)/60);
+  if(pick?pick==='pc':await pcHolds(db,owner,role)) return as('pc',(lane?.pc_interval||runnerPcDefault(role))/60);
+  if(role==='duet') return as(pick==='app'?'self':'routine',0);
+  return as('app',{dots:60,muse:5}[role]||1440);
+}
+// 듀엣은 이음이 시험 신호를 보내고 답을 기다린다. PC가 맡으면 PC의 조회를 기다린다.
+const testSignal=(route,way)=>route==='tracking' && ['routine','self'].includes(way);
+const testView=({owner:_,seen_at,...row})=>row;
+const testRow=(db,owner,role,route)=>first(db,'SELECT * FROM ieum_route_test WHERE owner=? AND role=? AND route=?',owner,role,route);
+async function testJudge(env,row) {
+  const db=env.DB, now=stamp(), waiting=()=>row.state==='wait' && !row.seen_at;
+  if(!waiting()) return row;
+  // 기한이 지났으면 일시정지부터 본다. 정한 시각이 지난 일시정지는 여기서 풀리며 기한이 뒤로 가므로(worker/pause.js) 줄을 다시 읽는다.
+  const paused=now>row.until_at ? await roomPause(db,row.owner) : null;
+  if(now>row.until_at && !paused) row=await testRow(db,row.owner,row.role,row.route)||row;
+  if(!waiting()) return row;
+  const {owner,role,route,way,started_at,until_at}=row, signal=testSignal(route,way);
+  let at=row.arrived_at, fault='';
+  const probe=signal || route==='access' && !at ? await routeProbe(env,{owner},{role,route}) : null;
+  if(signal){
+    const sent=probe.test?.started===started_at ? probe.test : null;
+    at=sent?.seen||null;
+    if(!at && sent?.status==='failed' && sent.outcome!=='invalid_response') fault='전달하지 못했습니다';
+  } else if(probe?.at>started_at) at=probe.at;
+  let cloud=null;
+  if(route==='tracking' && way==='cloud'){
+    cloud=dotsCloudView(await dotsCloudRow(db,owner),env);
+    if(cloud.last_ok===false && (cloud.last_run>=started_at || cloud.retry_at || cloud.paused_until>now) && (at || now>until_at && !paused)) fault='클라우드 실행이 실패했습니다';
+  }
+  if(!fault && !(at && at<=until_at)){
+    // 고르지 않은 비서도 PC가 맡기 시작했으면 알린다. 그대로 두면 PC가 종일 와도 하루 뒤에야 실패로 나온다.
+    const next=route==='tracking' ? await routeWay(env,owner,role) : null;
+    if(next && (next.picked || way==='cloud' || way==='app' && next.way==='pc') && (next.way!==way || next.minutes>row.minutes && !signal)) fault='방식이 바뀌어 다시 테스트해야 합니다';
+    else {
+      // 멈춘 동안에는 시간이 다 됐다고 보지 않는다. 다시 시작하면 멈춘 만큼 미룬다(worker/pause.js).
+      if(now<=until_at || paused) return row;
+      // 클라우드가 제때 보러 와서 아직 AI의 답을 기다리는 중
+      if(cloud?.last_check>started_at && cloud.last_check<=until_at && now<=until_at+600) return row;
+      fault=signal ? '시간 안에 확인되지 않았습니다' : '시간 안에 오지 않았습니다';
+    }
+  }
+  // 한 번만 정한다. 다른 점검이 먼저 정했거나 새로 시작했으면 그 줄을 그대로 쓴다.
+  return await first(db,`UPDATE ieum_route_test SET state=?,result=?,arrived_at=? WHERE owner=? AND role=? AND route=?
+      AND started_at=? AND state='wait' RETURNING *`,fault?'bad':'ok',fault||'됐습니다',at,owner,role,route,started_at)
+    || await testRow(db,owner,role,route) || row;
+}
+// 기다리는 테스트와 아직 보지 않은 결과
+async function testList(env,owner) {
+  const rows=await testTable(()=>all(env.DB,'SELECT * FROM ieum_route_test WHERE owner=? AND seen_at IS NULL ORDER BY started_at,role',owner),[]);
+  return Promise.all(rows.map(async row=>testView(await testJudge(env,row).catch(()=>row))));
+}
+// start 시작(send: 듀엣의 시험 신호) · view 지금 판정 · stop 그만두기 · undo 되돌리기 · seen 결과를 봤음
+// started: 화면이 보고 있던 테스트의 시작한 때. 다른 탭에서 새로 시작한 테스트를 건드리지 않는다.
+async function routeTest(env,user,{op,started,send=false,...what}) {
+  const db=env.DB, owner=user.owner, {role,route}=what, mine='owner=? AND role=? AND route=?', key=[owner,role,route];
+  const change={stop:"state='wait' AND seen_at IS NULL",undo:"state='wait'",seen:"state<>'wait' AND seen_at IS NULL"}[op];
+  ensure(Object.keys(what).length===2 && roles.includes(role) && ['access','tracking'].includes(route) && typeof send==='boolean'
+    && (change ? Number.isSafeInteger(started) : ['start','view'].includes(op)));
+  const find=async()=>{
+    const row=await testTable(()=>testRow(db,...key));
+    return row && testJudge(env,row);
+  };
+  const reply=async(probe,row)=>{
+    row&&=await testJudge(env,row);
+    return {...probe,run:row && !row.seen_at ? testView(row) : null,tests:await testList(env,owner)};
+  };
+  if(change){
+    const now=stamp();
+    await testTable(()=>run(db,`UPDATE ieum_route_test SET seen_at=? WHERE ${mine} AND started_at=? AND ${change}`,op==='undo'?null:now,...key,started));
+    return reply({now},await find());
+  }
+  let row=await find();
+  if(op==='view' || row?.state==='wait' && !row.seen_at) return reply(await routeProbe(env,user,what),row);
+  const {way,minutes}=await routeWay(env,owner,role), signal=testSignal(route,way), gap=route==='access' ? 5 : minutes||5, limit=testLimit(role,route,way,gap);
+  const save=async(from,until)=>{
+    row=await testTable(async()=>await first(db,`INSERT INTO ieum_route_test(owner,role,route,started_at,until_at,way,minutes) VALUES(?,?,?,?,?,?,?)
+      ON CONFLICT(owner,role,route) DO UPDATE SET started_at=excluded.started_at,until_at=excluded.until_at,way=excluded.way,
+        minutes=excluded.minutes,state='wait',arrived_at=NULL,result=NULL,seen_at=NULL
+      WHERE state<>'wait' OR seen_at IS NOT NULL RETURNING *`,...key,from,until,way,gap) || find());
+  };
+  let probe=await routeProbe(env,user,what,{strict:signal});
+  row=null;
+  if(!signal){
+    // 듀엣을 PC로 바꾼 뒤 옛 결과 창에서 신호 보내기(send)를 눌러도 신호 없이 PC의 조회를 기다린다.
+    if(probe.ready) await save(probe.now,probe.now+limit);
+  } else if(probe.test?.until_at>probe.now && !probe.test.seen && probe.test.status!=='failed'){
+    await save(probe.test.started,probe.test.until_at); // 이미 보낸 신호가 있으면 또 보내지 않고 이어서 기다린다
+  } else if(send) probe=await routeProbe(env,user,{...what,send},{begin:save});
+  return {...await reply(probe,row),way,minutes:gap,limit};
+}
+// 5분 점검: 기다리는 테스트를 판정하고, 새로 정해진 결과를 휴대폰에 한 번 알린다(켜 둔 사람만, 여러 건은 한 번에).
+// cloud: 닷츠 클라우드를 기다리는 것만(그 실행이 끝난 뒤에 부른다) · 나머지는 그 실행을 기다리지 않는다
+async function testTick(env,cloud) {
+  const db=env.DB;
+  for(const row of await testTable(()=>all(db,"SELECT * FROM ieum_route_test WHERE state='wait' AND seen_at IS NULL AND (route='tracking' AND way='cloud')=?",Number(cloud)),[]))
+    await testJudge(env,row).catch(()=>console.warn('Could not judge a route test'));
+  const done=await testTable(()=>all(db,`SELECT * FROM ieum_route_test t WHERE state<>'wait' AND seen_at IS NULL AND until_at>?
+    AND EXISTS(SELECT 1 FROM ieum_push_sub s WHERE s.owner=t.owner AND s.fails<5)`,stamp()-86400),[]);
+  for(const owner of new Set(done.map(r=>r.owner)))
+    await pushOnce(db,owner,done.filter(r=>r.owner===owner),r=>['test',r.role,r.route,r.started_at].join(':'),async(rows)=>
+      (await ownerPush(db,owner,'이음 · 테스트 '+(rows.length>1?rows.length+'건이 끝났습니다':'결과'),
+        rows.map(r=>roleNames[r.role]+(r.route==='access'?' 이음 연결 테스트 · ':' 자동 실행 테스트 · ')+r.result).join(', ')+'. 눌러서 결과를 보세요.')) ? [] : rows);
 }

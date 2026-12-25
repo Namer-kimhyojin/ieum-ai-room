@@ -1,7 +1,7 @@
 // 피클 배정: 사용자 요청 우선, 소유자 고정 항목 보호, 역할별 지시 전달.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { account, fixture, owner } from './project-fixture.mjs';
+import { account, everyStep, fixture, owner } from './project-fixture.mjs';
 
 const plan = (changes = {}) => ({
   action: 'create',
@@ -188,4 +188,19 @@ test('피클 배정 · 사용자가 정한 참여자는 피클이 바꿀 수 없
   const view = await f.api('/role-api/debate', { action: 'get', id: r.id }, pickle);
   const version = (view.room || view).version ?? view.version;
   await f.denied('/role-api/debate', { action: 'moderate', id: r.id, version, request_id: crypto.randomUUID(), text: '시작', participants: ['pickle', 'duet'] }, pickle, 400);
+});
+
+test('피클 배정 · 배정하는 순간 요청을 취소하면 업무가 생기지 않거나 취소되지 않은 것으로 남는다', async (t) => {
+  const f = fixture(t), pickle = await f.browser('pickle');
+  const { plan: p } = await f.api('/api/pickleplan', plan());
+  const make = () => f.api('/role-api/jobs', { plan_id: p.id, request_id: p.request_id, title: p.title, source: p.source, roles: ['dots'] }, pickle);
+  const cancel = () => f.api('/api/pickleplan', { action: 'cancel', id: p.id });
+  const check = ({ act, other }) => {
+    const row = f.sql.prepare('SELECT job_id,cancelled_at FROM ieum_plan_request').get(), jobs = f.sql.prepare('SELECT id FROM ieum_job').all();
+    const made = [act, other].find((x) => x.id), refused = [act, other].find((x) => x instanceof Error);
+    if (refused) assert.match(refused.message, /취소한 배정 요청/);
+    assert.deepEqual([jobs.map((j) => j.id), row.job_id, !!row.cancelled_at], refused ? [[], null, true] : [[made.id], made.id, false]);
+  };
+  assert.ok(await everyStep(f, make, cancel, check) > 3);
+  assert.ok(await everyStep(f, cancel, make, check) > 0);
 });

@@ -62,6 +62,9 @@ test('닷츠 클라우드 실행 · 끄면 아무 것도 하지 않고, 켜면 �
 
   const overview = await f.api('/api/automation', { action: 'overview' });
   assert.equal(overview.dots_cloud.enabled, true);
+  // 협업 운영을 열지 않은 화면도 자동 실행 테스트를 판정할 수 있게 같은 기록을 준다.
+  const probe = await f.api('/api/automation', { action: 'route_probe', role: 'dots', route: 'tracking' });
+  assert.deepEqual(probe.cloud, overview.dots_cloud);
   assert.equal((await f.api('/api/dotscloud', { action: 'set', enabled: false })).enabled, false);
 });
 
