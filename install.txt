@@ -1,4 +1,4 @@
-# 이음 협업실 설치 1.34.1 · 내 Cloudflare 계정에 만듭니다
+# 이음 협업실 설치 1.34.2 · 내 Cloudflare 계정에 만듭니다
 # 사용법: irm https://namer-kimhyojin.github.io/ieum-ai-room/install.txt | iex
 & {
   if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
@@ -71,7 +71,7 @@ function Add-IeumUserPath([string[]]$dirs, [string]$at = 'Environment') {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
   try {
-    Write-Host '이음 협업실 설치 1.34.1'
+    Write-Host '이음 협업실 설치 1.34.2'
     Write-Host '준비물을 확인합니다. 처음이면 2~3분 걸립니다.'
     $programs = Join-Path $env:LOCALAPPDATA 'Programs'
     $arm = ($env:PROCESSOR_ARCHITEW6432 + $env:PROCESSOR_ARCHITECTURE) -match 'ARM64'
@@ -84,11 +84,11 @@ function Add-IeumUserPath([string[]]$dirs, [string]$at = 'Environment') {
       $node = Join-Path $own 'node.exe'
     }
     $root = Join-Path $env:USERPROFILE 'ieum'
-    $dir = Join-Path $root '1.34.1'
+    $dir = Join-Path $root '1.34.2'
     if (-not (Test-Path -LiteralPath (Join-Path $dir 'scripts\install-cloudflare.mjs'))) {
       if (Test-Path -LiteralPath $dir) { throw ('같은 이름의 다른 폴더가 있습니다. 이름을 바꾸고 다시 여세요: ' + $dir) }
-      Write-Host '  이음 1.34.1 내려받는 중'
-      $work = Join-Path $root 'new-1.34.1'
+      Write-Host '  이음 1.34.2 내려받는 중'
+      $work = Join-Path $root 'new-1.34.2'
       if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
       $null = New-Item -ItemType Directory -Force -Path $work
       try {
@@ -96,15 +96,15 @@ function Add-IeumUserPath([string[]]$dirs, [string]$at = 'Environment') {
         $got = $false
         foreach ($wait in 0, 2, 5) {
           if ($wait) { Start-Sleep -Seconds $wait }
-          try { (New-Object Net.WebClient).DownloadFile('https://github.com/Namer-kimhyojin/ieum-ai-room/archive/refs/tags/v1.34.1.zip', (Join-Path $work 'source.zip')); $got = $true; break } catch { }
+          try { (New-Object Net.WebClient).DownloadFile('https://github.com/Namer-kimhyojin/ieum-ai-room/archive/refs/tags/v1.34.2.zip', (Join-Path $work 'source.zip')); $got = $true; break } catch { }
         }
         if (-not $got) { throw '이음을 내려받지 못했습니다. 인터넷 연결을 확인하세요.' }
         # 한글 사용자 이름이 든 경로를 tar에 넘기지 않도록 폴더로 들어가서 푼다
         Push-Location -LiteralPath $work
         try { & (Join-Path $env:SystemRoot 'System32\tar.exe') -xf source.zip } finally { Pop-Location }
-        $new = Join-Path $work 'ieum-ai-room-1.34.1'
+        $new = Join-Path $work 'ieum-ai-room-1.34.2'
         if (-not (Test-Path -LiteralPath (Join-Path $new 'scripts\install-cloudflare.mjs')) -or
-          ([IO.File]::ReadAllText((Join-Path $new 'package.json')) | ConvertFrom-Json).version -ne '1.34.1') { throw '내려받은 파일이 온전하지 않습니다.' }
+          ([IO.File]::ReadAllText((Join-Path $new 'package.json')) | ConvertFrom-Json).version -ne '1.34.2') { throw '내려받은 파일이 온전하지 않습니다.' }
         Move-Item -LiteralPath $new -Destination $dir
       } finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
     }
