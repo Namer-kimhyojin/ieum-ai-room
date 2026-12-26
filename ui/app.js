@@ -519,6 +519,7 @@ function resetDebate() {
 }
 function requireLogin() {
   if (lockedDraft) return;
+  clearSiteTools();
   dropJobDrafts();
   if (!agentView && !DEMO && isOwner() && state?.compose_workspace && composer.suspend()) {
     resetDebate();
@@ -558,6 +559,7 @@ async function resumeCompose() {
   history.replaceState(null, '', '/room#compose');
   composer.resume();
   render();
+  offerSiteTools();
   toast('작성 내용을 복구했습니다. 변경 사항을 확인한 뒤 직접 저장하세요.');
 }
 // Sensitive owner work (key issue, PC approval, invite, sign-out everywhere…) answers
@@ -706,6 +708,7 @@ async function api(path, body, retried = false) {
 // 서버가 말한 까닭(status)과 본인 확인을 취소한 것(cancelled)은 그대로 보여 준다
 const whyNot = (e) => (e?.status || e?.cancelled ? e.message : '인터넷 연결을 확인하고 다시 누르세요');
 function login() {
+  clearSiteTools();
   resetDebate();
   dropJobDrafts();
   if (role) composer.reset();
@@ -874,30 +877,84 @@ async function load() {
   if (mode === 'operations') await enterOperations();
   if (mode === 'automation') await automationCenter.enter();
 }
-// 화면 도구(WebMCP): ChatGPT 데스크톱 앱의 내장 브라우저에서 이 화면을 열면, 플러그인 없이 이음 도구를 쓸 수 있다.
-// 지원하지 않는 브라우저에서는 아무 일도 하지 않는다. 등록하지 못해도 화면은 그대로 쓴다.
+// WebMCP tools belong to this signed-in room tab.
 let siteTools = null;
-async function offerSiteTools() {
+let siteToolsStatus = 'idle';
+function siteToolsLabel() {
+  return {
+    idle: '화면 도구 연결 확인 중',
+    loading: '화면 도구 등록 중',
+    ready: '이 탭에서 화면 도구 사용 가능',
+    unsupported: '이 브라우저는 화면 도구를 제공하지 않습니다',
+    failed: '화면 도구를 등록하지 못했습니다',
+  }[siteToolsStatus];
+}
+function updateSiteToolsStatus(status) {
+  siteToolsStatus = status;
+  const label = $('#chatgpt-site-screen-status');
+  if (label) label.textContent = siteToolsLabel();
+  const retry = $('#chatgpt-site-screen-retry');
+  if (retry) retry.hidden = status !== 'failed';
+}
+function clearSiteTools() {
+  const page = siteTools;
+  siteTools = null;
+  page?.controller.abort();
+  siteToolsStatus = 'idle';
+}
+async function offerSiteTools(retry = false) {
+  const workspace = state?.compose_workspace;
+  if (!personalSite || !isOwner() || location.pathname !== '/room' || !workspace) {
+    clearSiteTools();
+    return;
+  }
   const registry = document.modelContext;
-  if (!personalSite || DEMO || siteTools || !isOwner() || typeof registry?.registerTool !== 'function') return;
-  const page = (siteTools = new AbortController());
+  if (typeof registry?.registerTool !== 'function') {
+    clearSiteTools();
+    updateSiteToolsStatus('unsupported');
+    return;
+  }
+  if (siteTools?.workspace === workspace) return;
+  if (siteToolsStatus === 'failed' && !retry) return;
+  clearSiteTools();
+  const page = (siteTools = { controller: new AbortController(), workspace });
+  const current = () => siteTools === page && !page.controller.signal.aborted && isOwner() &&
+    state?.compose_workspace === workspace && location.pathname === '/room';
+  updateSiteToolsStatus('loading');
   try {
-    const { tools } = await api('sitetools', {});
-    for (const t of tools)
+    const result = await api('sitetools', {});
+    if (!current()) return;
+    if (!Array.isArray(result?.tools) || !result.tools.length) throw Error('화면 도구 목록을 확인할 수 없습니다.');
+    for (const t of result.tools) {
+      if (!current()) return;
       await registry.registerTool({
         name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema,
         annotations: { readOnlyHint: t.read, untrustedContentHint: true },
         async execute(args) {
-          const out = await api('sitetools', { name: t.name, args: args ?? {} });
+          if (!current()) throw Error('이음 협업실을 열고 같은 계정으로 로그인하세요.');
+          const input = args === undefined ? {} : args;
+          if (!input || typeof input !== 'object' || Array.isArray(input))
+            throw Error('도구 입력은 객체여야 합니다.');
+          const out = await api('sitetools', { name: t.name, args: input });
+          if (!current()) throw Error('이음 로그인 상태가 바뀌었습니다.');
           if (!out?.ok) throw Error(out?.text || '로그인 상태를 확인하세요.');
           if (!t.read) await syncOpenBoard();
+          if (!current()) throw Error('이음 로그인 상태가 바뀌었습니다.');
           return out.text;
         },
-      }, { signal: page.signal });
+      }, { signal: page.controller.signal });
+    }
+    if (current()) updateSiteToolsStatus('ready');
   } catch {
-    page.abort();
+    if (siteTools !== page) return;
+    clearSiteTools();
+    updateSiteToolsStatus('failed');
   }
 }
+window.addEventListener?.('pagehide', clearSiteTools);
+window.addEventListener?.('pageshow', (event) => {
+  if (event.persisted) offerSiteTools();
+});
 // Refresh an open board only when its data changed. This makes no requests to an AI provider.
 // 소유자 화면을 10분 넘게 만지지 않으면 자동 조회를 멈춘다(무료 DB 하루 읽기 한도 보호).
 // 예: 협업 운영 탭을 밤새 열어 두면 예전엔 하루 약 1만 9천 번 조회 → 이제 10분 뒤 멈추고, 다시 만지면 바로 이어서 조회.
@@ -964,6 +1021,7 @@ async function syncOpenBoard() {
       role = data.role;
       if (typeof automationCenter !== 'undefined') automationCenter.sync?.(data.tests);
       render();
+      offerSiteTools();
     }
   } catch {
     toast('자동으로 갱신하지 못했습니다. 새로고침해 주세요.');
@@ -2837,6 +2895,8 @@ async function click(btn) {
   switch (a) {
     case 'resume-compose':
       return resumeCompose();
+    case 'sitetools-retry':
+      return offerSiteTools(true);
     case 'files':
       await handleFileAction(btn);
       break;

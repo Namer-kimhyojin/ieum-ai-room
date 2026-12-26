@@ -13,7 +13,7 @@ const automationCenter = (() => {
     final: '보고 완료',
   };
   const kind = { manual: '일반 업무', parallel: '병렬 협업', sequential: '순차 협업', debate: '토론' };
-  const channel = { browser: '브라우저', mcp: 'MCP', account: '앱 연결(/mcp)', oauth: 'OAuth' };
+  const channel = { browser: '브라우저', mcp: 'MCP', account: '앱 연결(/mcp)', oauth: 'OAuth', webmcp: 'ChatGPT 화면 도구' };
   const checks = { integrated: '통합', job: '업무', debate: '토론' };
   // 소유자는 '보고 등록'(자율 협업 기준 보고 등록됨)으로, 비서는 '피클 보고'(보고 대기)로 거른다.
   // 예: 소유자 → 전체 · 처리할 일 · 보고 등록 · 확인·후속 · 지연·중단 · 종료
@@ -427,7 +427,7 @@ const automationCenter = (() => {
   // 앱 예약이 남긴 통합 조회(scheduled=true). 예: 닷츠 ChatGPT 예약의 ieum_checkin_dots({scheduled:true}) → 13:00
   const latest = (...v) => Math.max(0, ...v.map((x) => (Number.isFinite(x) ? x : 0))) || null;
   // 앱 연결(/mcp)로 부르는 비서만: 닷츠는 ChatGPT 계정 경로(via='account'), 제미나이·그록은 앱 연결 승인(via='oauth').
-  // 닷츠 클라우드 실행·PC 도구(via='mcp')와 전용 브라우저(via='browser')의 기록은 앱 설정의 근거가 아니다.
+  // PC·클라우드 실행(mcp), 전용 브라우저(browser), 열린 화면 도구(webmcp)는 앱 설정의 근거로 세지 않는다.
   const appVia = { dots: 'account', gemini: 'oauth', grok: 'oauth' };
   const askable = (k) => appVia[k] === 'oauth'; // 예약 없이 대화로 직접 요청해도 되는 비서
   const appChecks = (k, scheduled) => (panel(k)?.activity?.history || [])
@@ -1558,7 +1558,10 @@ const automationCenter = (() => {
       ${step(g.chat, g.chat.examples.map((x, i) => copy('“' + x + '” 복사', 'say-' + i, x)).join(''))}
       ${step(g.schedule, copy('예약 부탁 문구 복사', 'schedule-ask', g.schedule.ask) + copy('직접 만들 때 넣을 문구 복사', 'schedule', g.schedule.text))}
       ${step(g.events, PROMPTS.dots?.events ? copy('이벤트 설정 문구 복사', 'events', PROMPTS.dots.events) : '')}
-      ${step(g.screen, copy('“' + g.screen.say + '” 복사', 'screen', g.screen.say))}
+      ${step(g.screen, `<span id="chatgpt-site-screen-status" role="status">${typeof siteToolsLabel === 'function' ? h(siteToolsLabel()) : ''}</span>
+        ${action('화면 도구 다시 등록', 'sitetools-retry', 'refresh', 'light', 'id="chatgpt-site-screen-retry"' +
+          (typeof siteToolsStatus !== 'undefined' && siteToolsStatus === 'failed' ? '' : ' hidden'))}
+        ${copy('“' + g.screen.say + '” 복사', 'screen', g.screen.say)}`)}
       </ol><p><b>안 되는 것</b></p><ul>${g.limits.map((x) => `<li>${h(x)}</li>`).join('')}</ul></div>`;
   }
   // ChatGPT가 이음 플러그인으로 닷츠의 일을 한 번이라도 확인한 시각. 없으면 연결을 확인하지 못한 것이다.
@@ -1568,7 +1571,7 @@ const automationCenter = (() => {
   }
   function chatgptWay(way) {
     const at = chatgptSeen();
-    return way('chatgpt', GUIDE.chatgptSite.title, '대화 안 현황판 · 파일 바로 올리기 · 사이트 예약 · 알림',
+    return way('chatgpt', GUIDE.chatgptSite.title, '대화 안 현황판 · 화면 도구 · 사이트 예약 · 알림',
       at ? '연결됨 · ' + stamp(at) : '연결 확인 필요', at ? 'ac-good' : 'ac-bad', chatgptPanel(), wayOpen('ops-way-chatgpt', !at));
   }
   let waysHtml = '';

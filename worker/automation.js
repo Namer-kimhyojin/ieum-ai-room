@@ -15,6 +15,7 @@ function checkinTool(account = false) {
 }
 
 function checkVia(user) {
+  if (user.webMcp) return 'webmcp';
   if (user.channel === 'ChatGPT') return 'account';
   if (user.oauth) return 'oauth';
   return user.channel === 'MCP' ? 'mcp' : 'browser';
@@ -232,7 +233,7 @@ async function automationCheck(db, user, params = {}) {
       Object.keys(params).every((k) => k === 'scheduled') &&
       typeof (params.scheduled === undefined ? false : params.scheduled) === 'boolean',
   );
-  const scheduled = params.scheduled === true;
+  const scheduled = !user.webMcp && params.scheduled === true;
   const queue = await automationQueue(db, user);
   const live = await liveInbox(db, user);
   if(role==='dots' && user.channel==='ChatGPT') {

@@ -1384,7 +1384,7 @@ async function recordDotsSubmit(db, owner) {
     console.warn('Could not record account submission time');
   }
 }
-async function mcp(db, req, r, env) {
+async function mcp(db, req, r, env, fromScreen = false) {
   const base = { jsonrpc: '2.0', id: r.id ?? null };
   const info = { name: 'ieum', version: '2.0.0' },
     capabilities = { tools: {}, resources: {}, ...(dotsEventsReady(env)?{events:{}}:{}) };
@@ -1428,12 +1428,13 @@ async function mcp(db, req, r, env) {
     case 'tools/call': {
       const name=r.params?.name,args=r.params?.arguments??{};
       try {
-        let out=await invoke(db, req, name, args, env);
         const current=viewer(req);
+        const actor = { ...current, channel: 'ChatGPT', ...(fromScreen ? { webMcp: true } : {}) };
+        let out=await invoke(db, req, name, args, env, actor);
         await usageNote(db,current.owner,name?.endsWith('_dots')?'dots':current.role,name,args);
         if(liveMutation(name,args)) env.liveOwner=current.owner;
         if(name==='ieum_checkin_dots')env.retryOwner=current.owner;
-        if(name?.endsWith('_dots'))out=await withGuidance(db,{...current,role:'dots',channel:'ChatGPT'},name,args,out);
+        if(name?.endsWith('_dots'))out=await withGuidance(db,{...actor,role:'dots'},name,args,out);
         result = name === 'ieum_board'
           ? { structuredContent: out, content: [{ type: 'text', text: chatgptBoardText(out) }] }
           : { content: mcpResultContent(out) };
