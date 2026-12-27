@@ -8,7 +8,7 @@
 <body id="top"><a class="skip" href="#content">본문 바로가기</a>
 <header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음</a>
 <nav aria-label="설명서"><a href="cloudflare.html">설치</a><a href="connections.html">연결</a><a href="user-guide.html">사용</a><a href="troubleshooting.html">문제 해결</a><a href="more.html" aria-current="page">자세한 문서</a></nav><a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room">GitHub</a></div></header>
-<main class="wrap" id="content"><div class="reader short"><aside><b>이 문서에서</b><a data-section="내-계정에서-되는지-먼저-확인하기" href="#내-계정에서-되는지-먼저-확인하기">내 계정에서 되는지 먼저 확인하기</a><a data-section="cloudflare-설치와-다른-점" href="#cloudflare-설치와-다른-점">Cloudflare 설치와 다른 점</a><a data-section="설치할-때-주의할-점" href="#설치할-때-주의할-점">설치할 때 주의할 점</a><a data-section="chatgpt-전용-기능-켜기" href="#chatgpt-전용-기능-켜기">ChatGPT 전용 기능 켜기</a><a data-section="새-버전으로-바꾸기" href="#새-버전으로-바꾸기">새 버전으로 바꾸기</a><a data-section="설치가-안-될-때" href="#설치가-안-될-때">설치가 안 될 때</a></aside><article><h1 id="chatgpt-설치-자세히">ChatGPT 설치 자세히</h1><p class="back">꼭 알아 둘 것만 모았습니다.<br>처음이라면 <a href="installation.html">쉬운 설명</a>부터 보세요.</p>
+<main class="wrap" id="content"><div class="reader short"><aside><b>이 문서에서</b><a data-section="내-계정에서-되는지-먼저-확인하기" href="#내-계정에서-되는지-먼저-확인하기">내 계정에서 되는지 먼저 확인하기</a><a data-section="cloudflare-설치와-다른-점" href="#cloudflare-설치와-다른-점">Cloudflare 설치와 다른 점</a><a data-section="설치할-때-주의할-점" href="#설치할-때-주의할-점">설치할 때 주의할 점</a><a data-section="chatgpt에서-이음-시작하기" href="#chatgpt에서-이음-시작하기">ChatGPT에서 이음 시작하기</a><a data-section="새-버전으로-바꾸기" href="#새-버전으로-바꾸기">새 버전으로 바꾸기</a><a data-section="설치가-안-될-때" href="#설치가-안-될-때">설치가 안 될 때</a></aside><article><h1 id="chatgpt-설치-자세히">ChatGPT 설치 자세히</h1><p class="back">꼭 알아 둘 것만 모았습니다.<br>처음이라면 <a href="installation.html">쉬운 설명</a>부터 보세요.</p>
 <h2 id="내-계정에서-되는지-먼저-확인하기">내 계정에서 되는지 먼저 확인하기</h2>
 <div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
 <thead>
@@ -95,8 +95,8 @@
 <li>주소는 <code>ieum</code> 한 단어로 만듭니다.<br>이미 쓰는 이름이면 <code>haru</code>처럼 다른 한 단어를 씁니다.<br>이미 만든 사이트의 주소는 바뀌지 않습니다.</li>
 <li>끝나면 받은 주소를 저장해 두세요.<br>비서를 연결할 때 이 주소를 씁니다.</li>
 </ul>
-<h2 id="chatgpt-전용-기능-켜기">ChatGPT 전용 기능 켜기</h2>
-<p>주소, 키, 로그인 설정은 따로 넣지 않습니다.<br>ChatGPT가 대신합니다.<br>설치한 AI가 연결을 먼저 시험하고, 안 될 때만 설치 단추를 띄웁니다.<br>복사할 문구는 협업실의 <strong>협업 운영 → 자세한 설정·기록 → 비서별 자동 실행 → ChatGPT 전용 기능</strong>에 있습니다.</p>
+<h2 id="chatgpt에서-이음-시작하기">ChatGPT에서 이음 시작하기</h2>
+<p>협업실을 만든 ChatGPT 계정으로 로그인하세요.<br>서버 주소나 API 키 입력 없이 ChatGPT에서 이음을 쓸 수 있습니다.<br>업무함이 비어 있으면 <strong>이음 시작하기</strong>에서 연결 문구를 복사하거나 <strong>첫 업무 쓰기</strong>를 누르세요.<br>업무가 있는 협업실에서는 <strong>협업 운영 → 자세한 설정·기록 → 비서별 자동 실행 → ChatGPT 전용 기능</strong>에서 같은 문구를 복사할 수 있습니다.</p>
 <div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table class="wide">
 <thead>
 <tr>
@@ -109,51 +109,37 @@
 <tr>
 <td data-label="
 
-순서">1. 플러그인 확인</td>
-<td data-label="할 일">새 대화에서 “이음 업무 현황 보여 줘”</td>
-<td data-label="이렇게 됩니다">대화 안에 현황판이 뜨면 끝입니다.</td>
+순서">1. 연결 확인</td>
+<td data-label="할 일">새 대화에서 <strong>@이음</strong>을 선택하고 복사한 연결 확인 문구 보내기</td>
+<td data-label="이렇게 됩니다">대상 협업실과 닷츠 계정이 연결됐는지 확인합니다.<br>업무는 열지 않습니다.</td>
 </tr>
 <tr>
 <td data-label="
 
 순서"></td>
-<td data-label="할 일">안 되면 플러그인 → Personal → Created by you → 이음 → Install → Connect</td>
-<td data-label="이렇게 됩니다">새 대화에서 <strong>@이음</strong>을 고를 수 있습니다.</td>
+<td data-label="할 일">@이음이 안 보이면 플러그인 → Personal → Created by you → 이음 → Install → Connect</td>
+<td data-label="이렇게 됩니다">연결한 뒤 새 대화에서 <strong>@이음</strong>을 고릅니다.</td>
 </tr>
 <tr>
 <td data-label="
 
 순서">2. 대화에서 쓰기</td>
-<td data-label="할 일">“이 파일을 이음 업무 12번 자료로 올리고 닷츠에게 보여 줘”</td>
-<td data-label="이렇게 됩니다">내려받지 않고 바로 올라갑니다.<br>(8MiB까지)</td>
+<td data-label="할 일">“이음 업무 현황 보여 줘” 또는 “이 파일을 이음 업무 12번 자료로 올려 줘”</td>
+<td data-label="이렇게 됩니다">대화 안에 현황판이 뜹니다.<br>이 대화에 첨부한 파일은 내려받지 않고 바로 올릴 수 있습니다.<br>파일 하나에 8MiB까지입니다.</td>
 </tr>
 <tr>
 <td data-label="
 
-순서">3. 새 업무 알림</td>
-<td data-label="할 일">설치한 AI가 연결을 확인하면서 켭니다.<br>안 켜졌으면 협업 운영 → <strong>닷츠</strong> → <strong>메시지 복사</strong> → ChatGPT에 보내기</td>
-<td data-label="이렇게 됩니다">새 업무가 생기면 닷츠가 바로 압니다.</td>
-</tr>
-<tr>
-<td data-label="
-
-순서">4. 사이트 예약</td>
-<td data-label="할 일">설치가 끝날 때 나오는 제안을 수락하거나 “이음 사이트 예약을 만들어 줘”</td>
-<td data-label="이렇게 됩니다">닷츠가 1시간마다 할 일을 확인합니다.</td>
-</tr>
-<tr>
-<td data-label="
-
-순서">5. 화면 열어 두고 쓰기</td>
-<td data-label="할 일">ChatGPT 데스크톱 앱의 내장 브라우저로 협업실 열기</td>
-<td data-label="이렇게 됩니다">플러그인 없이 이음 도구를 씁니다.<br>화면을 닫으면 끝납니다.</td>
+순서">3. 열린 화면에서 확인</td>
+<td data-label="할 일">ChatGPT 내장 브라우저로 협업실을 열고 <strong>ChatGPT 전용 기능</strong>에서 화면 도구 등록 상태 확인</td>
+<td data-label="이렇게 됩니다">화면 도구가 <strong>사용 가능</strong>이면 <strong>닷츠 구독 상태 확인</strong>을 바로 호출할 수 있습니다.</td>
 </tr>
 </tbody>
 </table></div>
+<p>화면 도구(WebMCP)는 로그인해 열어 둔 탭에서 실행됩니다.<br>새 업무 알림은 새로 설치할 때 ChatGPT가 기본으로 켜므로, 탭을 닫아도 새 업무가 생기면 닷츠가 바로 압니다.<br>계정에 따라 안 켜질 수 있습니다.<br>알림이 꺼져 있거나 정해진 때마다 확인하게 하려면 <strong>예약과 새 업무 알림</strong>을 펼쳐 문구를 보내세요.<br>활성 구독과 첫 실행은 협업 운영의 닷츠 기록에서 각각 확인하세요.</p>
 <ul>
 <li><a href="user-guide-full.html#구글-드라이브원드라이브-연결하기">구글 드라이브와 원드라이브</a>를 쓸 때만 비밀값이 필요합니다.<br><code>python -c "import secrets; print(secrets.token_hex(32))"</code>로 만들어 사이트의 More actions → Settings에 <code>IEUM_EVENTS_KEY</code>로 넣고 다시 게시하세요.<br>대화에는 쓰지 마세요.</li>
 <li>ChatGPT가 방금 만든 그림이 바로 안 올라가면, 내려받아 대화에 첨부한 뒤 다시 말하세요.</li>
-<li>실제 ChatGPT 계정에서는 아직 시험하지 않았습니다.<br>첫 예약이 돌았는지 협업 운영의 닷츠 기록에서 꼭 확인하세요.</li>
 </ul>
 <h2 id="새-버전으로-바꾸기">새 버전으로 바꾸기</h2>
 <p>방법은 <strong>협업 운영 → 업데이트</strong> 탭에도 있습니다.<br>협업실 맨 위의 새 버전 알림에서 <strong>업데이트 문구 복사</strong>를 눌러 ChatGPT에 붙여 넣거나, 이렇게 말하세요.</p>
@@ -194,5 +180,5 @@
 </table></div>
 <pre class="text"><code>$ieum-install 내가 만든 이음 설치를 찾아 줘. 끝났으면 주소를 알려 주고, 멈췄으면 업무를 그대로 두고 이어서 진행해 줘.</code></pre>
 </article></div></main>
-<footer><div class="wrap"><span>이음 1.36.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.37.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>
