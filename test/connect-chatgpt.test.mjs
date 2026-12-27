@@ -195,6 +195,10 @@ test('ChatGPT 감지 · 역할을 빼고 승인하면 닷츠, 소유자가 뮤�
   assert.ok(!names.includes('ieum_board') && !names.includes('ieum_upload'));
   const call = await rpc(dots.token, 'tools/call', { name: 'ieum_next_dots', arguments: {} });
   assert.equal(call.body.result.isError, undefined, JSON.stringify(call.body));
+  // 콘텐츠의 글과 사진을 앱에서도 다룬다. 이 연결의 닷츠로 실행되어, 맡지 않은 업무는 열리지 않는다.
+  assert.ok(names.includes('ieum_post'));
+  const none = await rpc(dots.token, 'tools/call', { name: 'ieum_post', arguments: { op: 'get', id: 999 } });
+  assert.match(JSON.stringify(none.body), /업무를 찾을 수 없습니다/);
   // Explicit owner choice wins over the preset.
   const muse = await connect({ client_id: reg.client_id, redirect_uri: chatgpt, role: 'muse' });
   assert.equal(muse.consent, 303);

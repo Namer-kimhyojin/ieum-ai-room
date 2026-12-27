@@ -122,7 +122,7 @@ async function roleHealth(db, user, now) {
     first(db, 'SELECT * FROM ieum_monitor WHERE owner=? AND role=?', owner, role),
     all(
       db,
-      'SELECT at,kind,scheduled FROM ieum_checkin WHERE owner=? AND role=? ORDER BY at DESC,id DESC',
+      "SELECT at,kind,scheduled FROM ieum_checkin WHERE owner=? AND role=? AND via<>'webmcp' ORDER BY at DESC,id DESC",
       owner,
       role,
     ),

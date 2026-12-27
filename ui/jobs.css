@@ -3,16 +3,20 @@
 
 /* 지금 할 일 · 피클이 비서를 정하는 중: 같은 줄 모양 */
 .board-top > section { margin-bottom: 32px; }
-.todo-band > h2, .plan-queue > h2 { margin: 0; font-size: 1.0625rem; line-height: 1.5; font-weight: 700; letter-spacing: -0.03em; }
+.todo-band > h2, .managed-band > h2, .plan-queue > h2 { margin: 0; font-size: 1.0625rem; line-height: 1.5; font-weight: 700; letter-spacing: -0.03em; }
 .todo-band h2 small, .plan-queue h2 small { margin-left: 4px; color: var(--primary); font-size: inherit; font-weight: 700; }
 .todo-band { padding: 16px 20px 4px; border-radius: 14px; background: var(--shade); }
-.todo-band ul, .plan-queue ul { margin: 0; padding: 0; list-style: none; }
+.todo-band ul, .managed-band ul, .plan-queue ul { margin: 0; padding: 0; list-style: none; }
 ul.todo-band { margin: 0 0 16px; padding-top: 4px; list-style: none; }
 .todo-band .todo { display: flex; align-items: center; gap: 12px 20px; min-height: 64px; padding: 12px 0; }
 .todo-band .todo + li, .todo-more .todo { border-top: 1px solid #dcdcf4; }
 .todo-text { flex: 1 1 260px; min-width: 0; }
 .todo-text b, .plan-text > b { font-size: 1rem; font-weight: 650; }
 .todo-text span { display: block; margin-top: 2px; color: #4c566a; font-size: 0.9375rem; line-height: 1.5; }
+.care-sign { display: block; margin-top: 2px; color: #4c566a; font-size: 0.875rem; line-height: 1.5; }
+.jb-next .care-sign { margin-top: 6px; color: inherit; font-size: 0.9375rem; }
+.jb-next .care-sign + .todo-go { min-height: 44px; margin-top: 10px; padding: 0 16px; }
+b.held, .report-note b.held { color: #7a4a05; font-weight: 650; }
 .todo-text > small { color: #4c566a; font-size: 0.875rem; }
 button.todo-text { display: block; min-height: 0; padding: 0; border-radius: 6px; text-align: left; font-weight: 400; line-height: 1.5; }
 button.todo-text:hover { background: none; }
@@ -24,7 +28,11 @@ button.todo-text:hover b { text-decoration: underline; text-underline-offset: 3p
 .todo-go:hover { border-color: var(--primary); }
 .todo-more summary { min-height: 44px; padding: 10px 0; color: var(--primary); font-size: 0.9375rem; font-weight: 600; }
 .plan-queue > p { margin: 0; font-size: 0.9375rem; }
-.plan-queue ul { margin-top: 8px; border-block: 1px solid var(--line); }
+.managed-band ul, .plan-queue ul { margin-top: 8px; border-block: 1px solid var(--line); }
+/* 이음이 챙긴 일: 이미 한 일이라 ‘지금 할 일’보다 옅게 둔다 */
+.managed-item { display: flex; align-items: center; gap: 12px 16px; min-height: 60px; padding: 10px 0; }
+.managed-item + .managed-item { border-top: 1px solid var(--line); }
+.managed-item .todo-text b { font-weight: 500; }
 .plan-item + .plan-item { border-top: 1px solid var(--line); }
 /* 제목·부탁한 말 옆에 단추, 펼친 글은 그 아래 전체 폭 */
 .plan-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; padding: 12px 0 4px; }
@@ -185,6 +193,8 @@ button.todo-text:hover b { text-decoration: underline; text-underline-offset: 3p
 #job-page > .page-head { padding-top: 4px; }
 .jb-new { display: grid; grid-template-columns: minmax(0, 640px) minmax(240px, 1fr); align-items: start; gap: 24px 56px; }
 #new { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+#new > .jb-usual, #job-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+#job-content select { min-height: 48px; padding: 0 36px 0 14px; border: 1px solid #c6cdd9; border-radius: 10px; font-size: 1rem; }
 #new label, #new .tip { margin: 0; }
 #new .tip { font-size: 0.9375rem; line-height: 1.6; }
 #new .error:empty { display: none; }
@@ -306,6 +316,8 @@ button.todo-text:hover b { text-decoration: underline; text-underline-offset: 3p
   .todo-band .todo > .todo-actions:has(> :only-child) { width: auto; }
   .todo-band .todo:has(> .todo-actions > :only-child) > .todo-text { flex-basis: 0; }
   .todo-actions button, .todo-go { flex: 1; min-height: 44px; }
+  .managed-item > .todo-text { flex-basis: 0; }
+  .managed-item > .todo-actions { width: auto; }
   .search { flex-basis: 100%; }
   #tabs { width: 100%; justify-content: space-between; gap: 0; }
   .stage-btn { min-height: 44px; padding: 0 10px; }

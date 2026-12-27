@@ -783,21 +783,9 @@ const composer = (() => {
   }
   function diffNotice(before, after) {
     if (before === after) return `<div class="cp-paper">${h(after || '추가 문안 없음')}</div>`;
-    const a = [...(before || '')],
-      b = [...(after || '')];
-    let start = 0,
-      end = 0;
-    while (start < Math.min(a.length, b.length) && a[start] === b[start]) start++;
-    while (end < Math.min(a.length, b.length) - start && a[a.length - end - 1] === b[b.length - end - 1])
-      end++;
-    const mark = (x) =>
-      h(x.slice(0, start).join('')) +
-      '<mark>' +
-      h(x.slice(start, x.length - end).join('')) +
-      '</mark>' +
-      h(x.slice(x.length - end).join(''));
-    return `<div class="cp-compare"><div><b>이전 문안</b><div class="cp-paper">${mark(a) || '없음'}</div></div>
-      <div><b>확인할 문안</b><div class="cp-paper">${mark(b) || '없음'}</div></div></div>`;
+    const [old, now] = markChanges(before, after);
+    return `<div class="cp-compare"><div><b>이전 문안</b><div class="cp-paper">${old || '없음'}</div></div>
+      <div><b>확인할 문안</b><div class="cp-paper">${now || '없음'}</div></div></div>`;
   }
   function noticeCompare(d, before, includeAll = true) {
     const changed = before && facts.filter((k) => before[k] !== d[k]);

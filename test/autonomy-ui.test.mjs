@@ -121,7 +121,7 @@ test('자동 보고는 직접 허용한 설정을 저장한 뒤에만 적용한�
   await f.click('settings');
   assert.match(f.modal.innerHTML,/이음이 대신 보고[\s\S]{0,40}자동 취합 보고/);
   // 스위치마다 '켜면 어떻게 되는지' 한 줄.
-  for(const k of ['enabled','compile','documents','escalate','auto_finalize'])
+  for(const k of ['enabled','compile','documents','escalate','manage','auto_finalize'])
     assert.match(f.modal.innerHTML,new RegExp('<small>켜면 [^<]+</small></span>\\s*<input type="checkbox" class="od-switch" role="switch" id="au-'+k+'"'),k);
   assert.match(f.modal.innerHTML,/<select id="au-job_maker"><option value="agent" selected>다른 비서 \(자동 추천\)/);
   // 자주 바꾸는 것부터: 켜고 끄는 항목 → 담당 → 늦을 때 보고 순서로 묶고, 긴 설명은 접어 둔다. 저장 단추는 아래에 붙어 있다.
@@ -129,7 +129,10 @@ test('자동 보고는 직접 허용한 설정을 저장한 뒤에만 적용한�
   assert.match(f.modal.innerHTML,/<details class="fold od-more">/);
   assert.match(f.modal.innerHTML,/<select id="au-debate_maker"><option value="pickle" selected>피클이 직접/);
   assert.doesNotMatch(f.modal.innerHTML,/id="au-auto_finalize" checked/);
-  for(const k of ['enabled','documents','escalate','auto_finalize']) f.node('#au-'+k).checked=true;
+  // 늦은 일 챙기기는 값을 모르는 서버에서도 켜진 것으로 보인다.
+  assert.match(f.modal.innerHTML,/늦은 일을 이음이 챙기기[\s\S]*id="au-manage" checked/);
+  assert.match(f.modal.innerHTML,/피클이 1시간 안에 나누지 않은 업무도 대신 맡깁니다/);
+  for(const k of ['enabled','documents','escalate','manage','auto_finalize']) f.node('#au-'+k).checked=true;
   f.node('#au-delay').value='30';
   await f.click('save');
   assert.match(f.diags.at(-1),/결과 모으기/);
@@ -142,7 +145,7 @@ test('자동 보고는 직접 허용한 설정을 저장한 뒤에만 적용한�
   await f.click('save');
   assert.deepEqual(f.calls[1],{
     action:'policy',confirm:true,
-    policy:{enabled:true,compile:true,documents:true,escalate:true,auto_finalize:true,delay:60,job_maker:'dots',debate_maker:'pickle'},
+    policy:{enabled:true,compile:true,documents:true,escalate:true,auto_finalize:true,delay:60,job_maker:'dots',debate_maker:'pickle',manage:true},
   });
   // 결과물 담당: 업무함은 다른 비서, 토론방은 피클이 기본값. 저장하면 요약 줄에 나온다.
   assert.match(f.html(),/결과물 담당 · 업무함 닷츠 · 토론방 피클이 직접/);

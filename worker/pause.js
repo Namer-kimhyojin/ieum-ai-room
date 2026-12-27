@@ -33,13 +33,15 @@ const roomPauseView = (p) => (p ? { paused: true, since: p.since, until: p.until
 // 이미 하던 일의 저장. 멈춘 뒤에도 받아야 쓴 토큰을 버리지 않는다.
 function roomPauseSaves(name, a) {
   const op = String(name || '').replace(/^ieum_/, '').replace(/_dots$/, '');
-  if (['submit', 'finalize', 'debate_speak', 'result', 'final'].includes(op)) return true;
+  // 독려와 넘기기는 비서를 새로 부르는 일이라 쉬는 동안에는 받지 않는다(worker/manager.js).
+  if (['finalize', 'final'].includes(op)) return !['nudge', 'hand'].includes(a?.action);
+  if (['submit', 'debate_speak', 'result'].includes(op)) return true;
   if (op === 'debate') return ['speak', 'vote', 'conclude'].includes(a?.action);
   // 맡은 결과 파일은 올리기를 시작하는 것부터 받는다. 담당·차례는 파일 도구가 확인하고, 멈춘 동안에는 업무를 새로 읽을 수 없어
   // 여기까지 온 것은 멈추기 전에 만든 것뿐이다. 다른 비서와 나누는 자료(source)는 새 일이라 받지 않는다.
   if (op === 'files') return ['submit', 'chunk', 'finish'].includes(a?.op) || (['begin', 'write'].includes(a?.op) && ['result', 'final'].includes(a?.kind));
   if (name === 'ieum_upload_dots') return true; // 닷츠가 대화에서 만든 결과 파일
-  if (op === 'post') return a?.op === 'upload';
+  if (op === 'post') return ['upload', 'look'].includes(a?.op);
   return ['deliverable', 'deliverables'].includes(op) && a?.action === 'submit';
 }
 async function ensureRoomOpen(db, owner, name = null, args = null) {
@@ -53,9 +55,13 @@ async function ensureRoomRuns(db, owner) {
 }
 // 다시 시작. 멈춘 시간만큼 아직 남아 있던 기한을 미뤄, 멈춘 사이 담당이 바뀌거나 자동으로 확정되지 않게 한다.
 async function roomResume(db, owner, req, at = null) {
+  const end = at ?? stamp();
+  // 쉰 구간을 먼저 적는다. 풀린 것을 본 점검은 언제나 이 구간도 본다(worker/manager.js).
+  const was = await first(db, 'SELECT since FROM ieum_room_pause WHERE owner=?', owner);
+  if (was) await manageWait(db, owner, was.since, Math.max(was.since, end));
   const row = await first(db, 'DELETE FROM ieum_room_pause WHERE owner=? RETURNING since', owner);
   if (!row) return false;
-  const end = at ?? stamp(), gap = Math.max(0, end - row.since);
+  const gap = Math.max(0, end - row.since);
   await db.batch([
     // 순차 업무의 지연 기준, 결과보고 문서 기한, 자동 확정 대기 시간, 비서 정기 확인의 지연 기준
     q(db, `UPDATE ieum_job SET flow=json_set(flow,'$.due_at',json_extract(flow,'$.due_at')+?)

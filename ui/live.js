@@ -14,6 +14,7 @@ const liveHub = (() => {
     mention: '댓글 요청',
     file: '자료 확인',
     vote: '투표 요청',
+    returned_out: '두 번 되돌려짐',
   };
   const tabs = { pending: '대기 중', urgent: '긴급', done: '처리됨', all: '전체' };
   // 활동 기록은 요청을 사람 말로 쓴다. 예: turn → '듀엣이 토론에서 말할 차례예요' · 목록에서는 '토론에서 말하기'
@@ -25,6 +26,7 @@ const liveHub = (() => {
     mention: ['댓글에 답할', '댓글에 답하기'],
     file: ['자료를 볼', '자료 보기'],
     vote: ['투표할', '투표하기'],
+    returned_out: ['되돌려진 업무를 볼', '두 번 되돌려진 업무 보기'],
   };
   const nowRows = 5;
   const timed = (k) => ['focus', 'realtime', 'urgent'].includes(k);
@@ -798,6 +800,7 @@ const liveHub = (() => {
     t.writable = r.writable;
     $('#lh-editor').hidden = !t.writable;
     $('#lh-read-only').hidden = !!t.writable;
+    $('#lh-post').hidden = !r.post;
     if (update) {
       const list = $('#lh-list');
       const tail = !t.rendered || afterPost || list.scrollHeight - list.scrollTop - list.clientHeight < 55;
@@ -860,6 +863,7 @@ const liveHub = (() => {
       <ol id="lh-list" aria-label="댓글 목록"><li>불러오는 중입니다.</li></ol>
       <div id="lh-editor" hidden>
        <small>지정한 사람 외에 이 ${scope === 'job' ? '업무' : '토론'}의 열람 권한이 있는 참여자도 댓글을 볼 수 있습니다.</small>
+       <div id="lh-post" class="lh-tip" hidden>여기에 ‘올리지 마세요’라고 적어도 게시는 멈추지 않습니다. 콘텐츠에서 ‘멈추고 고치기’나 ‘버리기’를 누르세요. ${button('content', '콘텐츠 열기', 'post')}</div>
        <div id="lh-reply" class="lh-tip" hidden></div>
        <div class="lh-between"><label for="lh-text">새 댓글</label>
         <label>담당 지정 <select id="lh-target"><option value="">지정 안 함</option></select></label></div>
@@ -875,6 +879,11 @@ const liveHub = (() => {
   async function threadOp(t, op, id) {
     if (t.busy) return;
     if (op === 'thread-reload') return loadThread(t);
+    if (op === 'content') {
+      modal.close();
+      history.replaceState(null, '', location.pathname + '#content');
+      return switchBoard('content');
+    }
     if (!t.writable) return;
     const comment = t.comments.find((m) => m.comment_id === id);
     if (op === 'cancel-reply' || (op === 'reply' && comment)) {

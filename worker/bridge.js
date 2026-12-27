@@ -125,16 +125,18 @@ function roleTools(role, workOAuth = false) {
     ),
   ];
   if (primary) {
+    const make = tools.find((t) => t.name === 'ieum_create');
     defs.push(
       {
-        ...tools.find((t) => t.name === 'ieum_create'),
+        ...make,
+        inputSchema: { ...make.inputSchema, properties: { ...make.inputSchema.properties, content: contentAskSchema() } },
         description:
-          '자동 협업을 등록합니다. 담당은 roles로 지정하고 미지정 시 제목과 원문에서 추천 배정합니다. 순차 협업은 workflow=sequential을 지정하세요. 다른 앱은 자동으로 실행되지 않습니다. 재시도할 때는 같은 request_id를 쓰세요.',
+          '자동 협업을 등록합니다. 담당은 roles로 지정하고 미지정 시 제목과 원문에서 추천 배정합니다. 순차 협업은 workflow=sequential을 지정하세요. 다른 앱은 자동으로 실행되지 않습니다. 재시도할 때는 같은 request_id를 쓰세요. SNS 글과 카드뉴스는 content를 넣어 콘텐츠로 등록하세요.',
       },
       {
         ...tools.find((t) => t.name === 'ieum_finalize'),
         description:
-          '원문과 담당별 결과를 대조해 최종 보고를 이음에 한 번 저장하고 피클 대화에도 보여 주세요. 외부 발송은 하지 않습니다. 순차 협업은 최신 version이 필요합니다. 반려는 action=return과 target, 중단은 action=issue로 지정하고 사유는 text에 적으세요. 재시도는 action=retry입니다.',
+          '원문과 담당별 결과를 대조해 최종 보고를 이음에 한 번 저장하고 피클 대화에도 보여 주세요. 외부 발송은 하지 않습니다. 순차 협업은 최신 version이 필요합니다. 반려는 action=return과 target, 중단은 action=issue로 지정하고 사유는 text에 적으세요. 재시도는 action=retry입니다. 결과가 늦은 비서는 action=nudge로 다시 부르고 action=hand로 다른 비서에게 넘기세요(target 늦은 비서, to 받을 비서).',
       },
     );
   } else {
@@ -168,7 +170,7 @@ function roleTools(role, workOAuth = false) {
       ),
     );
   }
-  if (primary || muse) defs.push(contentTool());
+  defs.push(contentTool());
   return defs.map((t) => ({ ...t, inputSchema: { ...t.inputSchema, additionalProperties: false } }));
 }
 function summaryFor(j, role) {
@@ -209,9 +211,12 @@ async function nextFor(db, user, requestedId) {
   const result = await findNext(db, user, requestedId);
   result.skill = roleSkills[user.role];
   result.automation_hint = integratedHint(user);
+  if (result.job) result.job = await withRevised(db, user, result.job);
   try {
     await autoNext(db,user,result);
-    await recordCheck(db, user);
+    // 열린 화면에서 사람이 본 것(webMcp)은 비서가 다녀간 것으로 적지 않는다.
+    if (!user.webMcp) await recordCheck(db, user);
+    if (result.job && !user.webMcp) await liveOpened(db, user, result.job.id);
     await legacyHistory(db, user, 'job', result.job);
     if (user.role === 'pickle') {
       const overdue = await overdueChecks(db, user.owner);
@@ -301,8 +306,9 @@ async function roleOperation(db, user, name, args, env) {
         (role==='pickle'?job.report:!job.results[role])) {
       await trackProgress(db,user.owner,'job',job.id,role,'accepted',checkVia(user));
       await trackProgress(db,user.owner,'job',job.id,role,'working',checkVia(user));
+      await liveOpened(db,user,job.id);
     }
-    return job;
+    return withRevised(db, user, job);
   }
   if (name === 'ieum_create') return create(db, user, args);
   if (name === 'ieum_post') return contentToolRun(env, user, args);

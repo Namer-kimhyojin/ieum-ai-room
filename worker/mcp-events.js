@@ -1,5 +1,7 @@
 // OpenAI MCP Events, webhook delivery only. A trusted account/role creates
 // its own subscription. No user content, credentials or URLs enter the event.
+// 한 번 보면 되는 신호(worker/live.js liveOnce)를 이미 봤는가. 닷츠·휴대폰·조회가 함께 쓴다.
+const liveSeenOnce = (e) => e.seen != null && ['file', 'returned_out'].includes(e.kind);
 const dotsEventKinds = ['turn', 'job', 'report', 'mention', 'file', 'vote'];
 const dotsEventScopes = ['job', 'debate'];
 const dotsEventName = 'ieum.attention';
@@ -685,9 +687,10 @@ async function deliverDotsEvents(env, owner, pending) {
     for (const s of receivers) {
       if (item.at < s.created || (s.scope && s.scope !== item.scope) || (s.target && s.target !== item.id))
         continue;
+      if (liveSeenOnce(item)) continue; // 이미 본 자료로는 다시 부르지 않는다
       const prev = receipts.get(JSON.stringify([s.id, item.event_id]));
       if (prev?.status==='accepted' && prev.updated<=now-600 && item.scope==='job' &&
-          item.kind==='job' && s.binding==='account' && !receipts.has(JSON.stringify([s.id,item.event_id+':reminder'])))
+          item.kind==='job' && !item.nudged && s.binding==='account' && !receipts.has(JSON.stringify([s.id,item.event_id+':reminder'])))
         reminders.set(item.event_id,{s,item});
       if (prev && (prev.due == null || prev.due > now)) continue;
       if (prev?.attempts >= 4) {

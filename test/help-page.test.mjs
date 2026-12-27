@@ -128,7 +128,7 @@ test('자세한 안내 · 주제마다 질문, 한 줄 답, 그림, 바로 가�
 test('자세한 안내 · 글 올리기: 순서, 세 곳의 다른 점, 꼭 알 일을 그림과 짧은 글로 보여 준다', async () => {
   const f = await open('#content');
   const html = f.topic('content'), seen = visible(html);
-  const order = ['주제 적기', '일 나누기', '조사와 사진', '기획', '글 완성', '확인', '승인', '올리기'];
+  const order = ['주제 적기', '일 나누기', '기획', '글 쓰기', '검수', '확인', '승인', '올리기'];
   let at = html.indexOf('class="thread"');
   for (const t of order) { const next = html.indexOf(t, at); assert.ok(next > at, t + ' 순서'); at = next; }
   assert.equal((html.match(/class="hp-phone"/g) || []).length, 3, '휴대폰 그림 셋');
@@ -263,7 +263,7 @@ test('자세한 안내 · 바뀐 단추 이름을 쓴다', async () => {
   let all = f.html;
   for (const k of ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok']) { f.go('#' + k); if (k !== 'muse') all += f.node('#prompts').innerHTML; }
   assert.doesNotMatch(all, /연결 한눈에 보기|뮤즈 요청 복사|→ MCP 설정|역할 배분해 등록/);
-  assert.ok(f.topic('content').includes('승인하고 올리기') && f.topic('content').includes('뮤즈에게 고쳐 달라기'));
+  assert.ok(f.topic('content').includes('승인하고 올리기') && f.topic('content').includes('비서에게 고쳐 달라기'));
   assert.match(GUIDE.roles.muse.purpose, /안내문과 홍보 글 쓰기/);
   if (!personal) assert.doesNotMatch(read('shared/guide.json'), /연결 한눈에 보기|뮤즈 요청 복사|→ MCP 설정|발언 방식|라운드|소유자/);
 });
@@ -321,4 +321,13 @@ test('자세한 안내 · ‘자세한 설정·기록’ 안에 있는 것은 �
   // 협업 운영은 ‘자세한 설정·기록’을 접어 둔 채 열린다. 비서별 세부 설정과 PC 연결·관리는 그 안에 있다.
   assert.match(read('ui/automation.js'), /class="ops-more[^]*?<b>자세한 설정·기록<\/b>/);
   assert.doesNotMatch(read('shared/guide.json'), /협업 운영 → (비서 카드|해당 비서|[^→‘’."]{1,10} 세부 설정·기록|PC 연결·관리)/);
+});
+
+test('자세한 안내 · 그림을 만들고 검수하는 것은 비서이고, 이음이 했다고 적지 않는다', async () => {
+  const f = await open('#content'), topic = text(f.topic('content'));
+  for (const name of ['ui/content.js', 'ui/care.js', 'ui/help.js', 'shared/guide.json', 'docs/user-guide.md'].filter((p) => existsSync(p)))
+    assert.doesNotMatch(read(name), /이음 검수|이음이 (?:직접 )?(?:검수|사진을 (?:만들|그)|그림을 (?:만들|그))/, name);
+  assert.match(topic, /기획\/구성[^]*작성\/검수[^]*피드백\/수정[^]*게재/);
+  assert.match(topic, /검수를 통과했거나 피클이 확인한 글만/);
+  assert.doesNotMatch(topic, /뮤즈에게 (?:다시 부탁|고쳐)|뮤즈가 글을 완성/);
 });

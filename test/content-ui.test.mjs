@@ -8,7 +8,7 @@ const now = 1766534400;
 const limits = { instagram: { text: 2200, hint: '사진 1~10장' }, threads: { text: 500, hint: '글 500자 이하' }, facebook: { text: 5000, hint: '글 5,000자 이하' } };
 const names = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', owner: '관리자' };
 const account = (channel, extra = {}) => ({ channel, name: { instagram: '인스타그램', threads: '쓰레드', facebook: '페이스북 페이지' }[channel], account: 'bakery', connected: true, problem: null,
-  choose: false, pick: channel === 'facebook', pending: false, client: true, paste: channel !== 'facebook', token: true, redirect_uri: 'https://room.example/api/social/' + channel + '/callback', ...extra });
+  choose: false, pick: channel === 'facebook', pending: false, client: true, paste: channel !== 'facebook', token: true, redirect_uri: 'https://room.example/api/social/' + channel + '/callback', ...(channel === 'facebook' ? { page: '555' } : {}), ...extra });
 const good = { problems: [], convert: false };
 const post = (extra = {}) => ({ id: 5, content_id: 2, job_id: 9, title: '콘텐츠 · 소금빵', status: 'review', author: 'muse', version: 3, texts: { all: '오늘 구운 소금빵' }, channels: ['instagram', 'threads'],
   images: [{ id: 71, mime: 'image/jpeg', size: 1000, width: 1080, height: 1350, alt: null }], ai_label: true, note: null, checked: '확인했습니다.',
@@ -27,7 +27,7 @@ function screen(v, { hash = '#content', replies = {}, state = {}, owner = true, 
   const localStorage = box(memo ? { 'ieum-connect': JSON.stringify({ t: now, ...memo }) } : {}, blocked);
   const ctx = {
     DEMO: false, mode: 'content', state, names, console, Intl, Date, Math, Number, URLSearchParams, TextEncoder, crypto: { randomUUID: () => 'req-1' },
-    location: { hash, pathname: '/room', search: '', assign: (u) => went.push(u) }, history: { replaceState() {} },
+    location: { origin: 'https://room.example', hash, pathname: '/room', search: '', assign: (u) => went.push(u) }, history: { replaceState() {} },
     isOwner: () => owner, now: () => now, icon: (n) => `<svg data-icon="${n}"></svg>`, avatar: (r) => `<i class="avatar ${r}"></i>`,
     h: (s) => String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
     api: async (path, body) => {
@@ -39,9 +39,9 @@ function screen(v, { hash = '#content', replies = {}, state = {}, owner = true, 
     toast: (s) => toasts.push(s), error: (s) => errors.push(s), localStorage, navigator: { clipboard: { writeText: async (x) => { copied.push(x); } } }, setTimeout: () => 0, clearTimeout() {}, fetch: async () => ({ ok: true, json: async () => ({ ok: true }) }),
     document: { hidden: false, activeElement: null, addEventListener: (k, f) => { (on[k] ??= []).push(f); }, getElementById: () => null, querySelector: () => null },
   };
-  runInNewContext(shared + readFileSync('ui/rich.js', 'utf8') + readFileSync('ui/content.js', 'utf8') + `\nthis.ui={contentPage,contentPaint,contentHint,contentGuide,contentClick,contentApprove,contentDraft,contentLength,contentLoad,contentStamp,contentLocal,contentWait,contentInput,contentFiles,contentSubmit,contentPost,contentSay,contentUploaded,contentUnsaved,contentEnter,contentPath,contentSteps,contentKind,contentWrong,contentMe,contentMemo};
+  runInNewContext(shared + readFileSync('ui/rich.js', 'utf8') + readFileSync('ui/content.js', 'utf8') + `\nthis.ui={contentPage,contentPaint,contentHint,contentGuide,contentClick,contentApprove,contentDraft,contentLength,contentLoad,contentStamp,contentLocal,contentWait,contentInput,contentFiles,contentSubmit,contentPost,contentSay,contentUploaded,contentPhotoFor,contentUnsaved,contentEnter,contentPath,contentSteps,contentKind,contentWrong,contentMe,contentMemo};
     contentJpeg = async (blob) => blob;
-    this.set=(v)=>{contentView=v};this.at=()=>contentWalk;`, ctx);
+    this.ui.contentRuleTry=(x)=>{contentRuleDraft=x};this.set=(v)=>{contentView=v};this.setPhotos=(x)=>{contentPhotos=x};this.at=()=>contentWalk;`, ctx);
   ctx.set(v);
   const press = (what, data = {}) => ctx.ui.contentClick(button(what, data));
   const send = (fields, dataset = { ctForm: 'walk' }) => {
@@ -55,7 +55,7 @@ const button = (what, data = {}, id = 5) => ({ dataset: { ct: what, ...data }, t
 
 test('콘텐츠 화면 · 준비가 덜 되면 할 일만 보여 주고, 끝나면 맡기기 칸을 보여 준다', () => {
   const first = screen(view({ accounts: ['instagram', 'threads', 'facebook'].map((c) => account(c, { connected: false })), rule: null, missing: ['muse'] })).page();
-  assert.match(first, /시작 준비[\s\S]*올릴 계정 연결하기[\s\S]*#content-accounts[\s\S]*소개 적기[\s\S]*#content-rule[\s\S]*뮤즈 연결하기[\s\S]*#operations-muse/);
+  assert.match(first, /시작 준비[\s\S]*올릴 계정 연결하기[\s\S]*#content-accounts[\s\S]*소개 적기[\s\S]*#content-rule[\s\S]*뮤즈 연결하기[\s\S]*#connect-muse/);
   assert.doesNotMatch(first, /피클에게 맡기기/);
   const ready = screen(view()).page();
   assert.doesNotMatch(ready, /시작 준비/);
@@ -317,6 +317,13 @@ test('콘텐츠 화면 · 끊긴 연결은 다시 로그인하고, 저장하지 
   assert.doesNotMatch(html, /아직 저장하지 않았습니다|새로 쓴 소개/);
 });
 
+test('콘텐츠 화면 · 승인할 글에서 검수 결과 전문을 접어 두고 보여 주며, 글자는 그대로 막는다', () => {
+  const html = screen(view({ posts: [post({ proof_by: 'dots', proof: '합격\n<img src=x onerror=alert(1)> | 미확인 | 원문에 없음' })] })).page();
+  assert.match(html, /닷츠의 검수 결과/);
+  assert.match(html, /기획·검수 보기/);
+  assert.ok(!html.includes('<img src=x'));
+  assert.ok(!screen(view({ posts: [post()] })).page().includes('검수 결과</summary>'));
+});
 test('콘텐츠 화면 · 피클의 확인은 표와 목록을 모양대로, 길면 잘렸다고 보여 준다', () => {
   const html = screen(view({ posts: [post({ checked: '## 확인 결과\n- **가격** 확인\n' + '가'.repeat(700) })] })).page();
   assert.match(html, /<h4>확인 결과<\/h4><ul><li><b>가격<\/b> 확인<\/li><\/ul>/);
@@ -343,7 +350,7 @@ test('피클 전용 화면 · 업무를 열면 뮤즈가 올린 글을 서버에
   await s.contentClick(button('post-see', { id: '9' }));
   const html = s.contentUploaded({ id: 9 });
   assert.deepEqual(asked, [['ieum_post', 'get', 9]], '같은 글은 한 번만 읽는다');
-  assert.match(html, /뮤즈가 올린 글[\s\S]*인스타그램[\s\S]*기본 글[\s\S]*쓰레드[\s\S]*&lt;b&gt;짧은&lt;\/b&gt; 글[\s\S]*글이 600자입니다/);
+  assert.match(html, /올라온 글[\s\S]*인스타그램[\s\S]*기본 글[\s\S]*쓰레드[\s\S]*&lt;b&gt;짧은&lt;\/b&gt; 글[\s\S]*글이 600자입니다/);
   assert.match(html, /data-ct="photo-see"[^>]*data-image="31"[\s\S]*관리자가 직접 넣은 사진[\s\S]*사진 3: 볼 수 없는 사진\(공유하지 않았거나 1MB 초과\)/);
   assert.doesNotMatch(html, /class="error"/, '고칠 것은 단추를 눌러도 지워지지 않는 자리에 적는다');
   assert.match(html, /가격 확인 필요/);
@@ -649,7 +656,7 @@ const heading = (html) => /<h3[^>]*>([^<]*)</.exec(html)?.[1];
 
 test('계정 연결 · 단계 문구는 짧고 갈 곳이 있다', () => {
   const { contentPath, contentSteps } = screen(view()), all = Object.keys(contentSteps);
-  assert.equal(all.length, 18);
+  assert.equal(all.length, 21);
   for (const [name, s] of Object.entries(contentSteps)) {
     assert.ok(s.title.length <= 20 && s.do.length <= 3 && s.next && s.ok && s.mock.length, name);
     for (const t of [...s.do, s.note, s.stop, s.ok, ...s.help.map((x) => x[1])].filter(Boolean)) assert.ok(t.length <= 75, name + ' · ' + t);
@@ -1064,7 +1071,8 @@ test('계정 연결 · 점검 결과마다 맞는 말과 단추를 보여 준다
   for (const reply of [{ ok: true, why: 'busy', left: null }, { ok: true }, () => { throw TypeError('Failed to fetch'); }])
     assert.match((await done('threads', reply)).page(), /지금은 확인하지 못했습니다[\s\S]*class="primary" data-ct="walk-check"[^>]*>다시 확인/);
   html = (await done('facebook', { ok: true, why: null, left: null })).page();
-  assert.match(html, new RegExp(`>my_shop 연결 끝![\\s\\S]*나에게만 보일 수 있습니다[\\s\\S]*href="https://developers\\.facebook\\.com/apps/${APP}/go_live/"`));
+  assert.match(html, />my_shop 연결 끝![\s\S]*다른 사람에게도 보이나요\?[\s\S]*나에게만 보일 수 있습니다[\s\S]*data-ct="fb-hidden"/);
+  assert.doesNotMatch(html, /앱 아이콘/);
   // 기다리는 동안에도 확인 중이라고 말한다.
   let free;
   const w = screen(view({ accounts: [account('threads')] }), { hash: '#content-accounts', replies: { check: () => new Promise((r) => { free = r; }) } });
@@ -1189,8 +1197,8 @@ test('계정 연결 · 다시 그려도 적던 값·펼친 도움말·오류·�
   assert.ok(!JSON.stringify(s.ctx.localStorage.data).includes(SECRET));
   const src = readFileSync('ui/content.js', 'utf8');
   for (const k of ['data-step', 'data-page', 'data-copy']) assert.match(src.match(/function contentKey[^]*?\n}/)[0], new RegExp(`'${k}'`));
-  // 기기에 남기는 곳은 한 군데이고 정해 둔 것만 담는다.
-  assert.equal(src.match(/localStorage\.setItem/g).length, 1);
+  // 기기에 남기는 것은 하던 연결과, 보인다고 답한 페이지 번호뿐이다.
+  assert.deepEqual(src.match(/localStorage\.setItem\('[\w-]+', [^;]+;/g), ["localStorage.setItem('ieum-connect', JSON.stringify(x));", "localStorage.setItem('ieum-fb-seen', page);"]);
 });
 
 // ── 새 모습: 무엇을 먼저 보여 주고 무엇을 접는지 ─────────────────
@@ -1223,7 +1231,7 @@ test('콘텐츠 화면 · 할 일 → 만드는 중 → 맡기기 → 예약 →
 test('콘텐츠 화면 · 만드는 중에 멈추거나 취소되면 그렇게 말하고, 나누기 전에도 다음 차례를 보여 준다', () => {
   const html = (extra) => screen(view({ contents: [making(extra)] })).page();
   assert.match(html({ steps: [{ role: 'pickle', state: 'now', label: '배정' }], job_id: null }), /class="state is-now">피클이 일을 나누는 중</);
-  assert.match(html({ steps: [{ role: 'pickle', state: 'now', label: '배정' }], job_id: null }), /<b>뮤즈<\/b><small>글 쓰기[^]*<b>나<\/b>/);
+  assert.match(html({ steps: [{ role: 'pickle', state: 'now', label: '배정' }], job_id: null }), /<b>피클<\/b><small>마지막 확인[^]*<b>나<\/b>/);
   assert.match(html({ steps: [{ role: 'pickle', state: 'stopped', label: '배정' }] }), /class="state is-bad">취소됨/);
   assert.match(html({ steps: [{ role: 'pickle', state: 'done', label: '배정' }, { role: 'duet', state: 'blocked', label: '조사·기획' }] }), /class="state is-bad">듀엣 차례에서 멈춤/);
   assert.match(html({ mode: 'auto' }), /<b>나<\/b><small>올라간 글 보기/);
@@ -1323,7 +1331,300 @@ test('계정 연결 · 몇 곳이 연결됐는지 먼저 말하고, 연결된 �
 test('콘텐츠 화면 · 어려운 말(발행·게시·배정)이 보이지 않고, 서버가 말하는 메뉴 이름도 같다', () => {
   const posts = [post(), post({ id: 6, status: 'scheduled', publish_at: now + 7200, targets: [target('threads', 'wait', { next_at: now + 7200 })] }), post({ id: 8, status: 'failed', targets: [target('threads', 'failed')] })];
   for (const hash of ['#content', '#content-rule', '#content-accounts']) for (const mode of ['review', 'auto'])
-    assert.doesNotMatch(screen(view({ posts, contents: [making()], rule: { ...rule, mode, repeat: { days: [1], time: '09:00', lead: 24 }, next_at: now + 9000 } }), { hash }).page(), /발행|게시|배정|업로드/, hash);
+    assert.doesNotMatch(screen(view({ posts, contents: [staged()], rule: { ...rule, mode, repeat: { days: [1], time: '09:00', lead: 24 }, next_at: now + 9000 } }), { hash }).page(), /발행|게시|배정|업로드/, hash);
   assert.doesNotMatch(readFileSync('worker/social.js', 'utf8'), /‘발행’/);
   assert.match(screen(view()).contentGuide(), /계정 연결에서 ‘연결하기’를 누르면/);
+});
+
+// ── 네 단계 콘텐츠 ─────────────────────────────────────────────
+const staged = (extra = {}) => ({ id: 2, title: '콘텐츠 · 식빵', job_id: 9, channels: ['instagram'], mode: 'auto', publish_at: now + 3000, stopped: false,
+  steps: [{ role: 'pickle', state: 'done', label: '배정' }, { role: 'duet', state: 'done', label: '기획' }, { role: 'muse', state: 'done', label: '글' }, { role: 'dots', state: 'now', label: '검수' }, { role: 'pickle', state: 'next', label: '확인' }], ...extra });
+
+test('콘텐츠 화면 · 기획·글·검수·확인 차례를 쉬운 말로 보여 준다', () => {
+  const html = screen(view({ contents: [staged()] })).page();
+  assert.match(html, /닷츠가 검수하는 중/);
+  assert.match(html, /기획 · 끝남[^]*글 쓰기 · 끝남[^]*검수 · 하는 중[^]*마지막 확인/);
+  const at = (label) => screen(view({ contents: [staged({ steps: [{ role: 'duet', state: 'now', label }] })] })).page();
+  assert.match(at('수정'), /듀엣이 글 고치는 중/);
+  assert.match(at('기획·글'), /듀엣이 기획하고 글 쓰는 중/);
+  assert.match(at('기획'), /듀엣이 기획하는 중/);
+});
+
+test('콘텐츠 화면 · 네 단계 가운데 어디인지와 실제 담당을 보여 주고, 맡지 않은 비서 이름은 나오지 않는다', () => {
+  const steps = (write, check) => [{ role: 'pickle', state: 'done', label: '배정' }, { role: 'dots', state: 'done', label: '기획' }, { role: 'duet', state: write, label: '글' }, { role: 'dots', state: check, label: '검수' }, { role: 'pickle', state: 'next', label: '확인' }];
+  const page = (extra, more) => screen(view({ contents: [staged({ steps: steps('now', 'next'), stage: 'write', fixed: false, ...extra })], ...more })).page();
+  const html = page();
+  assert.match(html, /class="state is-now">작성\/검수 · 듀엣이 글 쓰는 중</);
+  assert.match(html, /class="ct-stages"[^]*<li class="is-done">[^]*기획\/구성[^]*<li class="is-now" aria-current="step">[^]*작성\/검수[^]*<li>[^]*피드백\/수정[^]*<li>[^]*게재/);
+  assert.match(page({ stage: 'fix', fixed: true, steps: [{ role: 'duet', state: 'now', label: '수정' }] }), /피드백\/수정 · 듀엣이 글 고치는 중/);
+  assert.match(page({ stage: 'post' }), /피드백\/수정<small>고칠 것 없었음/);
+  assert.match(page({ steps: steps('blocked', 'next'), why: '원문에 <가격>이 없습니다' }), /듀엣 차례에서 멈춤[^]*멈춘 까닭: 원문에 &lt;가격&gt;이 없습니다/);
+  // 앞 버전에서 시작한 콘텐츠에는 네 단계 줄이 없다.
+  assert.doesNotMatch(screen(view({ contents: [staged()] })).page(), /ct-stages/);
+  const written = post({ author: 'duet', team: { write: 'duet', check: 'dots', passed: true } }), all = html + screen(view({ posts: [written] })).page();
+  assert.doesNotMatch(all, /뮤즈/, '글 담당이 듀엣이면 뮤즈라고 적지 않는다');
+  assert.match(all, /듀엣이 쓰고 닷츠가 검수함/);
+  assert.match(screen(view({ posts: [post({ team: { write: 'duet', check: 'dots', passed: false } })] })).page(), /닷츠의 검수에서 확인할 것이 남았습니다/);
+  assert.match(screen(view({ posts: [post({ team: { write: 'duet', check: null, passed: false } })] })).page(), /듀엣이 씀 · 검수한 비서 없음/);
+});
+
+test('콘텐츠 화면 · 사진 부탁은 올릴 자리와 구상을 보여 주고, 올린 사진을 담당 대신 붙인다', async () => {
+  const photo = { id: 33, cut: 1, role: 'pickle', status: 'requested', ask: true, line: '', shot: '' }, plan = { photo_plan: '창가의 <b>소금빵</b>' };
+  const s = screen(view({ contents: [staged({ photos: [photo], ...plan })] })), html = s.page(), sent = [];
+  assert.match(html, /사진 1장이 필요합니다/);
+  assert.match(html, /<details[^>]*>[^]*사진 구상[^]*창가의 &lt;b&gt;소금빵/);
+  assert.match(html, /type="file" accept="image\/\*" data-ct-photo data-id="9" data-deliverable="33"/);
+  // 피클이 보고한 뒤에도 올라가도록 자료실을 거치지 않고 결과물 자리에 바로 올린다
+  s.ctx.fetch = async (url, opts) => { sent.push([opts.method, url]); return { ok: true, json: async () => ({ ok: true }) }; };
+  await s.contentPhotoFor({ dataset: { id: '9', deliverable: '33' }, files: [new Blob(['123456'])] });
+  assert.deepEqual(sent, [['POST', '/api/v1/files/upload?' + new URLSearchParams({ deliverable: 33, id: 9, name: '올릴 사진.jpg' })]]);
+  assert.deepEqual(s.calls.filter((c) => c.action !== 'overview'), []);
+  // 비서가 만드는 중이면 조르지 않는다
+  const busy = screen(view({ contents: [staged({ photos: [{ ...photo, role: 'dots', ask: false }], ...plan })] })).page();
+  assert.doesNotMatch(busy, /사진 1장이 필요합니다|data-ct-photo/);
+  assert.match(busy, /사진은 닷츠가 만드는 중/);
+});
+
+test('콘텐츠 화면 · 사진 여러 장을 부탁하면 번호와 들어갈 글, 장면을 적고 한 장씩 올릴 자리를 준다', () => {
+  const cell = (cut, extra) => ({ id: 30 + cut, cut, role: 'pickle', status: 'requested', ask: true, line: '', shot: '자른 <단면>', ...extra });
+  const html = screen(view({ contents: [staged({ photos: [cell(1, { status: 'submitted', ask: false }), cell(2, { line: '매일 9시' }), cell(3)], photo_plan: '기획' })] })).page();
+  assert.match(html, /사진 2장이 필요합니다[^]*한 장만 올려도 이어 갑니다/);
+  assert.match(html, /2번 사진[^]*자른 &lt;단면&gt;[^]*들어갈 글: 매일 9시[^]*data-deliverable="32"[^]*3번 사진[^]*data-deliverable="33"/);
+  assert.doesNotMatch(html, /들어갈 글: 없음/);
+  assert.doesNotMatch(html, /1번 사진|data-deliverable="31"/, '이미 온 사진은 다시 부탁하지 않는다');
+  const busy = screen(view({ contents: [staged({ photos: [cell(1, { role: 'dots', status: 'submitted', ask: false }), cell(2, { role: 'dots', ask: false }), cell(3, { role: 'dots', ask: false })] })] })).page();
+  assert.match(busy, /사진은 닷츠가 만드는 중\(3장 중 1장 도착\)/);
+});
+
+test('콘텐츠 화면 · 승인할 때 비서가 사진에서 본 것을 보여 주고, 한 장만 다시 그려 달라고 할 수 있다', async () => {
+  const image = (id, extra) => ({ id, mime: 'image/jpeg', size: 1000, width: 1080, height: 1350, alt: null, by: 'dots', ...extra });
+  const images = [image(71, { seen: '쟁반 위 <소금빵> 3개', seen_by: 'duet', again: true }), image(72, { redo: 'dots' }), image(73, { by: 'owner' }), image(74, { seen: '글자가 깨짐', seen_by: 'duet', fix: true })];
+  const s = screen(view({ posts: [post({ images })] })), html = s.page();
+  assert.match(html, /사진 1[^]*쟁반 위 &lt;소금빵&gt; 3개[^]*듀엣이 봄[^]*data-ct="photo-ask"[^>]*data-image="71"/);
+  assert.match(html, /사진 2[^]*닷츠가 다시 그리는 중/);
+  assert.match(html, /사진 3[^]*내가 넣은 사진/);
+  assert.match(html, /사진 4[^]*고칠 점: 글자가 깨짐/);
+  assert.equal(html.match(/data-ct="photo-ask"/g).length, 1, '다시 부탁할 수 있는 사진에만 단추를 준다');
+  await s.press('photo-ask', { image: '71' });
+  assert.match(s.page(), /data-ct-field="redo"[^]*data-ct="photo-redo"[^>]*data-image="71"/);
+  await assert.rejects(s.press('photo-redo', { image: '71' }), /고칠 점을 적어 주세요/);
+  s.contentInput({ value: '더 밝게', dataset: { ctField: 'redo' }, closest: () => ({ dataset: { post: '5' } }) });
+  await s.press('photo-redo', { image: '71' });
+  assert.deepEqual(s.calls.find((c) => c.action === 'photo'), { action: 'photo', id: 5, image: 71, feedback: '더 밝게' });
+  assert.match(s.toasts.join(), /사진 1장을 다시 부탁했습니다/);
+  assert.doesNotMatch(screen(view({ posts: [post()] })).page(), /비서가 본 사진/, '적을 것이 없으면 자리도 없다');
+});
+
+test('콘텐츠 화면 · 글이 없는 채 게시 시각이 다가오면 직접 쓰기와 그만두기를 준다', async () => {
+  const s = screen(view({ contents: [staged({ late: true })] }), { replies: { write: { ok: true, id: 12 } } });
+  assert.match(s.page(), /글이 아직 없습니다[^]*직접 쓰기[^]*그만두기/);
+  await s.press('take', { id: '2' });
+  assert.deepEqual(s.calls[0], { action: 'write', id: 2 });
+  assert.doesNotMatch(screen(view({ contents: [staged()] })).page(), /data-ct="take"/);
+});
+
+test('콘텐츠 화면 · 고치기 전 사진이 남아 있으면 승인할 때 한 번 더 묻고, 그릴 비서가 없는 사진은 그 자리에 올리게 한다', async () => {
+  const image = (id, extra) => ({ id, mime: 'image/jpeg', size: 1000, width: 1080, height: 1350, alt: null, by: 'dots', ...extra });
+  const s = screen(view({ posts: [post({ images: [image(71), image(72, { redo: 'dots' }), image(73, { alone: true })] })] })), html = s.page();
+  assert.match(html, /사진 2, 3번은 아직 고치기 전 사진입니다\.[^]*data-ct="approve"[^>]*data-sure="고치기 전 사진으로 올리기"/);
+  assert.match(html, /사진 3<\/b>\s*<span class="is-bad">다시 그릴 비서가 없습니다\. 새 사진을 올려 주세요<\/span>/);
+  assert.match(html, /data-image="73" aria-label="사진 3 바꿔 올리기" data-ct-file/);
+  await s.press('approve');
+  assert.equal(s.calls.find((c) => c.action === 'approve').as_is, true);
+  const fine = screen(view({ posts: [post({ images: [image(71)] })] }));
+  assert.doesNotMatch(fine.page(), /고치기 전 사진/);
+  await fine.press('approve');
+  assert.equal('as_is' in fine.calls.find((c) => c.action === 'approve'), false);
+  // 고른 사진 한 장만 그 자리에 바꿔 넣는다
+  const r = room({ first: post({ images: [{ id: 71, mime: 'image/jpeg', size: 1000, width: 1080, height: 1350 }, { id: 72, mime: 'image/jpeg', size: 1000, width: 1080, height: 1350 }] }) });
+  await r.contentFiles({ dataset: { image: '71' }, files: ['가', '나'], closest: () => ({ dataset: { post: '5' }, querySelector: () => ({}), querySelectorAll: () => [] }) });
+  assert.deepEqual([r.server.post.images.length, r.server.post.images[1].id, r.server.post.images[0].id === 71], [2, 72, false]);
+});
+
+test('콘텐츠 화면 · 피클 없이 이음이 올린 글은 그렇다고 적고, 맡기기 칸은 언제 올라가는지 알려 준다', () => {
+  const html = (approved_by) => screen(view({ posts: [post({ status: 'done', approved_by, targets: [target('threads', 'done')] })] })).page();
+  assert.match(html('ieum'), /승인 없이 올림 · 피클 확인 없음/);
+  assert.doesNotMatch(html('pickle'), /피클 확인 없음/);
+  const auto = { rule: { ...rule, mode: 'auto' } };
+  assert.match(screen(view(auto)).page(), /검수를 통과했거나 피클이 확인한 글은 정한 시각에 올라갑니다/);
+  assert.match(screen(view(auto), { hash: '#content-rule' }).page(), /고칠 것이 남았거나 소식·사실이 모자란 글은 나에게 먼저 묻습니다/);
+  assert.match(screen(view({}), { state: { content_waiting: { review: 0, problem: 0, ask: 2 } } }).contentHint(), /사진이나 글이 필요한 콘텐츠 2건/);
+});
+
+// ── 수준 기준과 그림 순서 ───────────────────────────────────────
+const cells = (extra) => [1, 2].map((cut) => ({ id: 30 + cut, cut, role: 'dots', status: 'requested', ask: false, line: '제목', shot: '빵집', prompt: `${cut}번 지시문 <b>`, ...extra }));
+const drawn = (extra = {}) => staged({ stage: 'photo', draws: true, fixed: false, steps: [{ role: 'dots', state: 'done', label: '검수' }, { role: 'pickle', state: 'now', label: '확인' }], ...extra });
+
+test('콘텐츠 화면 · 새 기준의 글은 게재 앞에 그림 단계가 있고, 완성된 그림 지시문을 펼쳐 복사한다', async () => {
+  const s = screen(view({ contents: [drawn({ photos: cells() })] })), html = s.page();
+  assert.match(html, /피드백\/수정[^]*<li class="is-now" aria-current="step">[^]*그림[^]*<li>[^]*게재/);
+  assert.match(html, /class="state is-now">그림 · 닷츠가 그리는 중</);
+  assert.match(html, /그림을 기다리는 중/);
+  assert.match(html, /<details[^>]*><summary>그림 지시문 2개 보기[^]*1번 지시문 &lt;b&gt;[^]*data-ct="copy-prompt"[^]*2번 지시문/);
+  await s.contentClick({ dataset: { ct: 'copy-prompt' }, closest: (x) => (x === '.ct-prompt' ? { querySelector: () => ({ textContent: '1번 지시문' }) } : null) });
+  assert.deepEqual(s.copied, ['1번 지시문']);
+  // 옛 순서로 만들던 글에는 그림 단계가 없다.
+  assert.doesNotMatch(screen(view({ contents: [drawn({ draws: undefined, stage: 'write' })] })).page(), /<span>그림<\/span>/);
+});
+
+test('콘텐츠 화면 · 그릴 비서가 없으면 지시문을 복사해 다른 그림 앱에서 그린 뒤 올리게 하고, 모두 올려야 이어 간다고 말한다', () => {
+  const html = screen(view({ contents: [drawn({ photos: cells({ ask: true, role: 'pickle' }) })] })).page();
+  assert.match(html, /사진 2장이 필요합니다[^]*지시문을 복사해[^]*모두 올리면 저절로 이어 갑니다/);
+  assert.match(html, /1번 지시문[^]*data-ct="copy-prompt"/);
+  assert.match(html, /그림 · 사진이 필요합니다/);
+  assert.doesNotMatch(html, /한 장만 올려도|들어갈 글: 제목/);
+});
+
+test('콘텐츠 화면 · 승인 화면에서 소식의 날짜와 원문, 기준마다 맞는지, 그림 지시문을 볼 수 있다', () => {
+  const level = { news: { date: '2026-12-25', url: 'https://example.com/a?x=1&y=2', what: '예약 <기능>' }, rows: [{ name: '구체적인 사실', ok: true }, { name: '비교나 판단', ok: false }, { name: '바로 해 볼 것', ok: null }] };
+  const html = screen(view({ posts: [post({ level, prompts: [{ cut: 1, prompt: '그림 지시문 하나' }], note: '저절로 올리지 않았습니다. 소식이 3일보다 오래됐습니다.' })] })).page();
+  assert.match(html, /소식이 3일보다 오래됐습니다/);
+  assert.match(html, /12월 25일 소식<\/b> 예약 &lt;기능&gt;[^]*href="https:\/\/example\.com\/a\?x=1&amp;y=2"[^>]*rel="noopener noreferrer"/);
+  assert.match(html, /구체적인 사실<\/span>[^]*?있음[^]*비교나 판단<\/span>[^]*?모자람[^]*바로 해 볼 것<\/span>[^]*?답 없음/);
+  assert.match(html, /그림 지시문 보기[^]*그림 지시문 하나/);
+  assert.doesNotMatch(screen(view({ posts: [post({ level: { news: { ...level.news, url: 'javascript:alert(1)' }, rows: [] } })] })).page(), /javascript:/);
+  assert.doesNotMatch(screen(view({ posts: [post()] })).page(), /글의 수준|그림 지시문/);
+});
+
+test('콘텐츠 화면 · 그림이 아직 없는 글은 이 글로 그리게 하고, 그리는 중이면 몇 장 왔는지 알린다', async () => {
+  const p = post({ images: [], undrawn: true, level: { rows: [] } }), s = screen(view({ posts: [p] })), html = s.page();
+  assert.match(html, /그림은 글이 확정된 뒤에 그립니다[^]*data-ct="save"[^>]*>이 글로 그림 그리기/);
+  await s.press('save');
+  assert.equal(s.calls[0].action, 'save');
+  assert.doesNotMatch(screen(view({ posts: [post({ undrawn: true, level: { rows: [] } })] })).page(), /이 글로 그림 그리기/, '내가 사진을 넣었으면 묻지 않는다');
+  assert.match(screen(view({ posts: [post({ prompts: [1, 2, 3].map((cut) => ({ cut, prompt: 'x' })) })] })).page(), /그림 3장 가운데 1장이 왔습니다/);
+});
+
+test('콘텐츠 화면 · 자동 설정에서 소식 나이와 사진 화풍을 고르고, 고르지 않았으면 지금 값을 보여 준다', async () => {
+  const at = (extra) => screen(view({ rule: { ...rule, news: null, style: '', news_now: 3, news_auto: 3, ...extra } }), { hash: '#content-rule' });
+  const html = at().page();
+  assert.match(html, /name="news"[^]*<option value="" selected>주제에 맞추기 \(지금은 최근 3일\)[^]*<option value="3" >최근 3일[^]*최근 7일[^]*최근 30일[^]*<option value="0" >상관없음/);
+  assert.match(at({ news_now: 0, news_auto: 0 }).page(), /주제에 맞추기 \(지금은 상관없음\)/);
+  const typing = at();
+  typing.ctx.ui.contentRuleTry({ topics: '동네 꽃 이야기' });
+  assert.match(typing.page(), />주제에 맞추기</, '주제를 고치는 중이면 저장하기 전의 값을 단정하지 않는다');
+  assert.match(at({ news: 7, news_now: 7 }).page(), /<option value="7" selected>/);
+  assert.match(html, /name="look"[^]*<option value="" selected>비서에게 맡기기[^]*종이 공예[^]*그림책 수채[^]*잡지 삽화[^]*직접 적기/);
+  assert.match(at({ style: '파란 색연필' }).page(), /<option value="own" selected>[^]*name="style"[^>]*value="파란 색연필"/);
+  assert.match(at({ style: '종이 공예' }).page(), /<option value="종이 공예" selected>/);
+  const s = at(), send = async (news, look, style) => { s.calls.length = 0; s.ctx.FormData = class { get(k) { return { news, look, style, mode: 'auto', time: '09:00', lead: '24' }[k] ?? null; } getAll() { return []; } }; await s.contentSubmit({ dataset: { ctForm: 'rule' } }); return s.calls.find((x) => x.action === 'rule'); };
+  assert.deepEqual(((x) => [x.news, x.style])(await send('', '', '남은 글')), [null, '']);
+  assert.deepEqual(((x) => [x.news, x.style])(await send('0', '종이 공예', '')), [0, '종이 공예']);
+  assert.deepEqual(((x) => [x.news, x.style])(await send('7', 'own', ' 파란 색연필 ')), [7, ' 파란 색연필 ']);
+});
+
+// ── 페이스북 페이지와 앱 공개 ───────────────────────────────────
+const fbView = (extra = {}, more = {}) => view({ accounts: [account('instagram'), account('threads'), account('facebook', { account: '동네 <빵집>', page: '100200300', connected_at: now - 9000, ...extra })], ...more });
+const cardOf = (s) => s.page().split('data-account="facebook"')[1];
+
+test('페이스북 · 카드에 개인 프로필이 아니라 어느 페이지에 올라가는지와 페이지 여는 길이 있고, 보인다고 답하면 다시 묻지 않는다', async () => {
+  const s = screen(fbView(), { hash: '#content-accounts', memo: { app: APP } }), html = cardOf(s);
+  assert.match(html, /개인 프로필이 아니라 페이지 ‘동네 &lt;빵집&gt;’에 올라갑니다[^]*href="https:\/\/www\.facebook\.com\/100200300" target="_blank" rel="noopener noreferrer"[^>]*>페이지 열기/);
+  assert.match(html, /다른 사람에게도 보이나요\?[^]*나에게만 보일 수 있습니다[^]*data-ct="fb-seen"[^>]*>보여요[^]*data-ct="fb-hidden"[^>]*>안 보여요/);
+  assert.equal(s.page().split('다른 사람에게도 보이나요?').length, 2, '페이스북에만 묻는다');
+  await s.press('fb-seen');
+  assert.doesNotMatch(cardOf(s), /다른 사람에게도/);
+  assert.match(cardOf(s), /페이지 열기/);
+  // 다른 페이지로 바꾸면 다시 묻고, 저장소를 못 써도 이 화면에서는 기억한다.
+  s.ctx.set(fbView({ page: '999' }));
+  assert.match(cardOf(s), /다른 사람에게도 보이나요/);
+  const no = screen(fbView(), { hash: '#content-accounts', blocked: true });
+  await no.press('fb-seen');
+  assert.doesNotMatch(cardOf(no), /다른 사람에게도/);
+  // 연결 전이거나 페이지 번호가 이상하면 주소를 만들지 않는다.
+  for (const page of [null, undefined, '1/../x', 'javascript:1']) assert.doesNotMatch(cardOf(screen(fbView({ page }), { hash: '#content-accounts' })), /페이지 열기/);
+});
+
+test('페이스북 · 가장 최근에 올린 페이스북 글 하나에만 어느 페이지인지와 보이는지 묻는 줄이 있다', async () => {
+  const sent = (id, channel, done_at = now - 60) => post({ id, title: '콘텐츠 · ' + id, status: 'done', channels: [channel], targets: [target(channel, 'done', { url: 'https://example.com/' + id, done_at })] });
+  const s = screen(fbView({}, { posts: [sent(3, 'facebook'), sent(2, 'facebook', now - 4000), sent(1, 'threads')] })), html = s.page();
+  assert.equal(html.split('다른 사람에게도 보이나요?').length, 2);
+  assert.match(html.split('data-post="3"')[1].split('data-post="2"')[0], /페이지 ‘동네 &lt;빵집&gt;’에 올라갔습니다[^]*페이지 열기[^]*다른 사람에게도/);
+  // 그 뒤에 페이지를 바꿨으면 이름을 단정하지 않는다.
+  assert.doesNotMatch(screen(fbView({ connected_at: now - 10 }, { posts: [sent(3, 'facebook')] })).page(), /동네 &lt;빵집&gt;’에 올라갔습니다/);
+  assert.doesNotMatch(screen(fbView({}, { posts: [sent(1, 'threads')] })).page(), /다른 사람에게도/);
+  await s.press('fb-seen');
+  assert.doesNotMatch(s.page(), /다른 사람에게도/);
+});
+
+test('페이스북 · 안 보인다고 하면 앱을 공개하는 길을 한 단계씩 보여 주고, 메타에 넣을 주소와 앱 그림을 준다', async () => {
+  const s = screen(fbView(), { hash: '#content-accounts', memo: { app: APP } });
+  await s.press('fb-hidden');
+  let html = s.page();
+  assert.equal(heading(html), '메타에 안내 주소 넣기');
+  assert.match(html, /aria-label="3단계 중 1단계"/);
+  assert.match(html, new RegExp(`href="https://developers\\.facebook\\.com/apps/${APP}/settings/basic/"`));
+  assert.match(html, /개인정보처리방침 URL[^]*<code>https:\/\/room\.example\/privacy<\/code>[^]*데이터 삭제 안내 URL[^]*<code>https:\/\/room\.example\/privacy#erase<\/code>/);
+  assert.match(html, /꼭 필요한 것은[^<]*하나/);
+  assert.match(html, /시크릿 코드[^<]*‘보기’는 누르지 마세요/);
+  assert.match(html, /Save changes[^]*변경 저장됨/);
+  assert.match(html, /data-ct="fb-icon"[^>]*>앱 그림 내려받기/);
+  assert.equal(filled(html), 1);
+  await s.press('walk-copy', { copy: 'mine0' });
+  await s.press('walk-copy', { copy: 'mine1' });
+  assert.deepEqual(s.copied, ['https://room.example/privacy', 'https://room.example/privacy#erase']);
+  await s.press('walk-copy', { copy: 'ask' });
+  assert.doesNotMatch(s.copied[2], /room\.example|100200300/);
+  await s.send({});
+  html = s.page();
+  assert.equal(heading(html), '메타 앱 게시하기');
+  assert.match(html, new RegExp(`href="https://developers\\.facebook\\.com/apps/${APP}/go_live/"`));
+  for (const x of ['모든 필수 앱 설정이 완료되었습니다', '게시', '앱이 게시되었습니다', '완료', '모드: 라이브됨', '게시 취소']) assert.ok(html.includes(x), x);
+  await s.press('walk-back');
+  assert.equal(heading(s.page()), '메타에 안내 주소 넣기');
+  await s.send({});
+  await s.send({});
+  assert.equal(heading(s.page()), '다른 사람에게도 보이는지 보기');
+  assert.match(s.page(), /href="https:\/\/www\.facebook\.com\/100200300"/);
+  assert.deepEqual(s.memory().at ?? {}, {}, '연결하던 단계로 남기지 않는다');
+  await s.send({});
+  assert.match(cardOf(s), /페이지 열기/);
+  assert.doesNotMatch(cardOf(s), /다른 사람에게도/);
+  assert.ok(s.calls.every((x) => x.action !== 'account' || x.op === 'app'), '메타에는 아무것도 보내지 않는다');
+});
+
+test('페이스북 · 앱 번호를 모르면 주소부터 받고, 로그인해야 열리는 협업실이면 메타가 주소를 못 읽을 수 있다고 알린다', async () => {
+  const s = screen(fbView(), { hash: '#content-accounts', replies: { app: { ok: true, app: null } } });
+  await s.press('fb-hidden');
+  assert.equal(heading(s.page()), '앱 주소 붙여 넣기');
+  await s.send({ app: APP });
+  assert.equal(heading(s.page()), '메타에 안내 주소 넣기');
+  assert.doesNotMatch(s.page(), /로그인한 사람만/);
+  s.ctx.setPhotos(false);
+  assert.match(s.page(), /로그인한 사람만 열 수 있어[^<]*메타가 이 주소를 읽지 못할 수 있습니다/);
+});
+
+test('초안 · 승인 대기와 따로 묶고, 승인 단추 대신 [올리기 준비]만 있다', async () => {
+  const draft = post({ id: 6, draft: true, title: '콘텐츠 · 초안 글' }), s = screen(view({ posts: [draft, post()], contents: [] })), html = s.page();
+  const at = (x) => { const i = html.indexOf(x); assert.ok(i >= 0, x); return i; };
+  assert.ok(at('승인 기다리는 글') < at('data-post="5"') && at('data-post="5"') < at('>초안 ') && at('>초안 ') < at('data-post="6"'));
+  const own = html.slice(at('data-post="6"'));
+  assert.match(own, /data-ct="ready"[^>]*>올리기 준비/);
+  assert.doesNotMatch(own, /data-ct="approve"|올릴 시각/);
+  assert.match(own, /승인하기 전에는 올라가지 않습니다/);
+  const one = screen(view({ posts: [post({ draft: true })] }));
+  await one.press('ready');
+  assert.deepEqual(one.calls.filter((c) => c.action === 'ready'), [{ action: 'ready', id: 5 }]);
+  assert.match(one.toasts.join(), /승인 기다리는 글로 옮겼습니다/);
+});
+test('새 콘텐츠 맡기기 · 초안만과 카드뉴스를 고를 수 있고, 고르지 않으면 보내는 것이 전과 같다', async () => {
+  const s = screen(view()), html = s.page();
+  assert.match(html, /name="goal" value="post" checked[^]*name="goal" value="draft" (?!checked)[^]*name="shape" value="one" checked/);
+  assert.match(html, /class="ct-if-cards" hidden>사진 1장에 소식 1건/);
+  const start = async (fields) => {
+    s.ctx.FormData = class { get(k) { return fields[k] ?? null; } getAll() { return ['threads']; } };
+    await s.contentSubmit({ dataset: { ctForm: 'start' } });
+    return s.calls.filter((c) => c.action === 'start').at(-1);
+  };
+  const same = { action: 'start', request_id: 'req-1', topic: '소금빵', channels: ['threads'] };
+  assert.deepEqual(await start({ topic: '소금빵', goal: 'post', shape: 'one', cards: '5' }), same);
+  assert.deepEqual(await start({ topic: '소금빵', goal: 'draft', shape: 'cards', cards: '7' }), { ...same, draft: true, cards: 7 });
+  assert.match(s.toasts.at(-1), /‘초안’에 남습니다/);
+});
+test('카드뉴스 · 만드는 중에는 장수와 초안인지 보이고, 글의 수준에는 소식이 건마다 한 줄이다', () => {
+  assert.match(screen(view({ contents: [making({ cards: 5, draft: true })] })).page(), /카드뉴스 5장 · 초안만/);
+  const list = [{ date: '2026-12-25', url: 'https://example.com/1', what: '첫째 <소식>' }, { date: '2026-12-26', url: 'https://example.com/2', what: '둘째 소식' }];
+  const html = screen(view({ posts: [post({ level: { news: { ...list[0], list }, rows: [], why: '사진 줄이 모자랐습니다.' } })] })).page();
+  assert.match(html, /1\. 12월 25일 소식<\/b> 첫째 &lt;소식&gt;[^]*2\. 12월 26일 소식<\/b> 둘째 소식/);
+  assert.match(html, /사진 줄이 모자랐습니다/);
 });

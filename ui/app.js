@@ -1017,6 +1017,7 @@ async function syncOpenBoard() {
         (sitesFirstRun(previous) !== sitesFirstRun(data) || chatgptSetupAt(previous) !== chatgptSetupAt(data))) ||
       JSON.stringify(previous.jobs) !== JSON.stringify(data.jobs) ||
       JSON.stringify(previous.tests) !== JSON.stringify(data.tests) ||
+      JSON.stringify([previous.late, previous.managed]) !== JSON.stringify([data.late, data.managed]) ||
       warnings(previous) !== warnings(data)
     ) {
       state = data;
@@ -1072,6 +1073,8 @@ function roleSkill(k, skill) {
     </div>
   </details>`;
 }
+// 초안만 만드는 콘텐츠인지. 원문의 첫 줄(worker/content.js contentStart)로 알아본다.
+const contentDraftOnly = (source) => /^\[만들 것\] [^\n]*초안만\(올리지 않음\)/.test(source || '');
 // 받침에 맞춘 조사. 예) 듀엣이 · 뮤즈가
 const whoDoes = (k) => names[k] + ((names[k].charCodeAt(names[k].length - 1) - 0xac00) % 28 ? '이' : '가');
 // 콘텐츠 업무는 비서용 고정 지시문(worker/content.js)이나 원문의 첫 줄로 알아본다. 예) 인스타그램·쓰레드·페이스북
@@ -1138,7 +1141,7 @@ function boardHeading() {
     : isOwner() ? ['맡긴 일이 어디까지 왔는지 봅니다', sitesFirstRun() ? '' : action('새 업무', 'handoff', 'plus', 'primary')]
     : [canPost() ? '비서들에게 나눠 맡기고, 모인 결과를 보고합니다' : names[role] + '에게 맡겨진 일입니다',
       (agentView ? action('다음 업무', 'next', 'box', canPost() ? 'light' : 'primary') : '') + (canPost() ? action('자료 등록', 'new', 'plus', 'primary') : '')];
-  return `<div class="board-top">${pageHead('업무함', note, actions)}${canPost() ? todoBand() + planList() : ''}</div>`;
+  return `<div class="board-top">${pageHead('업무함', note, actions)}${canPost() ? todoBand() + (typeof manageBand === 'function' ? manageBand() : '') + planList() : ''}</div>`;
 }
 function chatgptStartPrompt() {
   return '대상 협업실 ' + location.origin + '/room\n' + GUIDE.chatgptSite.plugin.say;
@@ -1403,13 +1406,17 @@ function connectionWarning(a) {
 const forOwner = (plain, name) => (isOwner() ? plain : name);
 const returnName = () => forOwner('앞 비서에게 돌려보내기', '이전 단계로 반려');
 // 순차 업무에서 내가 누를 수 있는 것. 다시 시도만 눈에 띄게, 나머지는 가볍게 보인다.
-const flowControls = (j) => [['retry', '다시 시도', 'refresh', 'primary'], ['return', returnName(), null, 'flat'], ['issue', '문제 알리기', null, 'flat']]
-  .filter(([event]) => flowActionAllowed(j, event))
-  .map(([event, title, symbol, cls]) => action(title, event, symbol, cls)).join('');
+// 이음이 챙기는 업무가 늦어졌으면 다시 시도 대신 다시 부르기(ui/care.js): 단계 번호가 그대로라 일하던 비서가 그대로 낼 수 있다.
+const flowControls = (j) => {
+  const call = typeof careNudge === 'function' ? careNudge(j) : '';
+  return call + [['retry', '다시 시도', 'refresh', 'primary'], ['return', returnName(), null, 'flat'], ['issue', '문제 알리기', null, 'flat']]
+    .filter(([event]) => flowActionAllowed(j, event) && !(call && event === 'retry'))
+    .map(([event, title, symbol, cls]) => action(title, event, symbol, cls)).join('');
+};
 // 순차 업무의 문제·다시 볼 이유·연결 상태(다음에 할 일 안에 붙는다)
 function flowMore(j) {
   const f = j.flow;
-  const connection = isOwner() && !DEMO ? connectionWarning(state.agents.find((a) => a.role === f.active)) : '';
+  const connection = isOwner() && !DEMO && !(typeof careSigns === 'function' && careSigns(j.id)) ? connectionWarning(state.agents.find((a) => a.role === f.active)) : '';
   return (f.problem ? '<div class="prose">' + h(f.problem) + '</div>' : '') +
     (connection ? '<p>' + names[f.active] + ' · ' + connection + ' <a class="inline-link" href="/room#operations">비서 연결 보기</a></p>' : '') +
     (f.feedback && (role === f.active || canPost()) ? '<p><b>다시 볼 이유</b></p><div class="prose">' + h(f.feedback) + '</div>' : '');
@@ -1423,10 +1430,10 @@ function nextStep(j) {
     if (j.lifecycle === 'closed') return { ...wait('완료한 업무입니다', j.closed_at ? time(j.closed_at) + '에 완료를 확정했습니다.' : ''), tone: 'is-ok' };
     if (j.lifecycle === 'followup') return wait('고쳐 달라고 했습니다', '새 업무 #' + j.followup_id + '에서 이어집니다.', relatedJob(j.followup_id, '새 업무'));
     if (canReview(j)) {
-      const props = 'data-id="' + j.id + '" data-value=', post = contentGoal(j.brief?.request, j.source) && state.content_waiting?.review;
+      const props = 'data-id="' + j.id + '" data-value=', only = contentDraftOnly(j.source), post = contentGoal(j.brief?.request, j.source) && (only || state.content_waiting?.review);
       const both = action('수정 요청', 'reportreview', null, 'light', props + '"followup"') +
         action('완료 확정', 'reportreview', 'check', post ? 'light' : 'primary', props + '"confirm"');
-      return post ? todo('올릴 글을 확인하고 승인하세요', '글과 사진은 콘텐츠 화면에서 보고 승인합니다.', '<a class="todo-go" href="#content">콘텐츠 열기</a>' + both)
+      return post ? todo(only ? '초안이 나왔습니다' : '올릴 글을 확인하고 승인하세요', only ? '콘텐츠 화면의 ‘초안’에서 보세요. 저절로 올라가지 않습니다.' : '글과 사진은 콘텐츠 화면에서 보고 승인합니다.', '<a class="todo-go" href="#content">콘텐츠 열기</a>' + both)
         : todo('피클의 보고를 확인하세요', '괜찮으면 완료를 확정하고, 바꿀 곳이 있으면 수정을 요청하세요.', both);
     }
     return j.lifecycle === 'awaiting_review' ? wait('관리자가 보고를 확인하는 중') : { ...wait('피클이 보고를 마쳤습니다'), tone: 'is-ok' };
@@ -1466,7 +1473,7 @@ function nextStep(j) {
 }
 function stepHtml(j) {
   const s = nextStep(j);
-  return `<section class="band jb-next ${s.tone}" aria-label="${s.head}"><div class="jb-next-text"><small>${s.head}</small><h3>${s.title}</h3>${s.note ? '<p>' + s.note + '</p>' : ''}${s.more}</div>${s.actions ? '<div class="actions">' + s.actions + '</div>' : ''}</section>`;
+  return `<section class="band jb-next ${s.tone}" aria-label="${s.head}"><div class="jb-next-text"><small>${s.head}</small><h3>${s.title}</h3>${s.note ? '<p>' + s.note + '</p>' : ''}${typeof careSigns === 'function' ? careSigns(j.id) : ''}${s.more}</div>${s.actions ? '<div class="actions">' + s.actions + '</div>' : ''}</section>`;
 }
 // 누가 어디까지 했는지. 차례대로 하는 업무는 순서대로, 따로 하는 업무는 비서끼리 선을 잇지 않는다.
 function jobLine(j) {
@@ -1510,7 +1517,7 @@ function flowInputs(j) {
 function flowRecords(j) {
   if (DEMO) return '';
   const f = j.flow;
-  const title = { created: '등록', submit: '결과 제출', return: '돌려보냄', issue: '문제 알림', retry: '다시 시도', final: '최종 보고 저장' };
+  const title = { created: '등록', submit: '결과 제출', return: '돌려보냄', issue: '문제 알림', retry: '다시 시도', final: '최종 보고 저장', hand: '넘김', skip: '건너뜀', undo: '되돌림' };
   const events = [...(f?.history || [])].reverse().map((e) => {
     const label = [names[e.role], e.target && '→ ' + names[e.target], e.automatic && '자동', title[e.action]].filter(Boolean).join(' ');
     return `<li><time>${time(e.at)}</time><div><b>${h(label)}</b>${e.reason ? '<div class="prose">' + h(e.reason) + '</div>' : ''}</div></li>`;
@@ -1615,6 +1622,8 @@ function reportLineOf(j) {
   return names[d.role] + ' · ' + (reportFormats[d.format] || d.format) + ' · ' + status +
     (d.format === 'html' && d.file_id ? '<br><small>공동 자료실에서 내려받아 열면 A4 종이 모양에서 바로 고치고 인쇄할 수 있습니다.</small>' : '');
 }
+// 원문을 직접 확인하지 못하고 발췌로만 대조한 결과(서버 worker/workflow.js flowHeld). 확인된 것처럼 보이지 않게 보고 위에 적는다.
+const heldNote = (j) => (j.held?.length ? '<p class="report-note"><b class="held">외부 원문 확인 보류</b>' + j.held.map((k) => names[k]).join('·') + ' 결과는 발췌로만 대조했습니다. 원문은 직접 확인해 주세요.</p>' : '');
 // 업무 자세히: 제목 → 다음에 할 일 → 이음 줄 → 보고와 결과 → 접어 둔 자료와 기록
 function details(j) {
   const id = 'job-' + j.id, done = !!j.final && canPost();
@@ -1625,13 +1634,13 @@ function details(j) {
     const help = !value && k === 'muse' && isOwner() && !careShut(j) && flowCanWrite(j, k) ? museTask(j) : '';
     if (!value && !help) return '';
     return jbFold(id + '-' + k + (done ? '-end' : value ? '' : '-help'), avatar(k) + '<b>' + names[k] + '</b>', value ? richBox(value) + resultFileLink(j, k) : help,
-      { now: '<small>' + (value ? duties[k] : '글을 대신 올리기') + '</small>', first: !!value && !done, cls: 'jb-result' });
+      { now: '<small>' + (value ? (j.held?.includes(k) ? '<b class="held">외부 원문 확인 보류</b>' : duties[k]) : '글을 대신 올리기') + '</small>', first: !!value && !done, cls: 'jb-result' });
   }).join('');
   const n = assigned.filter((k) => j.results[k]).length;
   const final = done ? `<section class="jb-final"><div class="row"><h3>피클의 최종 보고</h3>${action('보고 복사', 'copy', 'copy', 'light', 'data-target="summary"')}</div>
-    ${richBox(j.final, 'summary')}${resultFileLink(j, 'final')}${reportLineOf(j) ? '<p class="report-note"><b>결과 문서</b> ' + reportLineOf(j) + '</p>' : ''}</section>` : '';
+    ${heldNote(j)}${richBox(j.final, 'summary')}${resultFileLink(j, 'final')}${reportLineOf(j) ? '<p class="report-note"><b>결과 문서</b> ' + reportLineOf(j) + '</p>' : ''}</section>` : '';
   const digest = j.report && canPost() ? jbFold(id + '-digest', '비서 결과를 한데 모은 글',
-    '<p>피클이 최종 보고를 쓸 때 보는 글입니다. 아직 검토하지 않은 내용입니다.</p>' + richBox(j.report, 'digest') + action('모은 글 복사', 'copy', 'copy', 'light', 'data-target="digest"'),
+    '<p>피클이 최종 보고를 쓸 때 보는 글입니다. 아직 검토하지 않은 내용입니다.</p>' + heldNote(j) + richBox(j.report, 'digest') + action('모은 글 복사', 'copy', 'copy', 'light', 'data-target="digest"'),
     { first: role === 'pickle' && !j.final, cls: 'auto-report' }) : '';
   const own = ownWords(j.brief?.request);
   const asked = jbFold(id + '-ask', '부탁한 내용', (own ? '<div class="row"><b>요청 사항</b></div><div class="prose">' + h(own) + '</div>' : '') +
@@ -2223,6 +2232,7 @@ function manualCard(k) {
         <a class="inline-link" href="/skills/ieum-${k}.zip" download>스킬 받기 · ZIP</a>
         <a class="inline-link" href="#operations-${k}">연결 설정</a></div>
       <p class="man-note">지침은 비서가 이음에 들어올 때 저절로 받습니다. 복사해서 보낼 일은 거의 없습니다. 복사해 보내도 연결과 예약은 바뀌지 않습니다.</p>
+      ${skill.changes?.length ? `<div class="man-new"><b>${h(skill.version)}에서 바뀐 점</b><ul>${skill.changes.map((x) => `<li>${h(x)}</li>`).join('')}</ul></div>` : ''}
       <p class="man-note">버전 ${h(skill.version)} · ${guidanceDate(skill.updated_at)}에 고침</p>
       <div hidden id="manual-text-${k}">${h(skill.instructions)}</div>
       ${roleSkill(k, skill)}
@@ -2512,6 +2522,7 @@ if (agentView) {
 }
 function refreshAssignment(form = $('#new')) {
   if (!form || DEMO) return;
+  contentWishShow(form);
   reportLine(form);
   jobChoices(form);
   const selected = [...form.querySelectorAll('[name="roles"]:checked')].map((el) => el.value);
@@ -2773,6 +2784,25 @@ function jobPerson(k, note, input = '') {
 }
 // 서버가 조사 결과물을 더 받아 주는 배정인지(worker/plan.js): 콘텐츠 업무이거나, 관리자가 결과물을 정하지 않은 업무
 const canResearch = (plan) => plan.content || !plan.deliverables?.length;
+// 피클 전용 ‘자료 등록’에서 SNS 글과 카드뉴스를 콘텐츠로 맡기기(worker/content.js contentCreate). 고르면 담당과 순서는 이음이 맞춘다.
+function contentWish() {
+  return `<fieldset class="jb-field"><legend><b>무엇으로 맡길까요</b></legend>${jobChips('content_goal', [['', '보통 업무'], ['draft', '콘텐츠 초안만'], ['post', '콘텐츠 게시까지']], '')}</fieldset>
+    <div id="job-content" hidden><p class="tip" id="job-content-note"></p>
+      <fieldset class="jb-field"><legend><b>모양</b></legend>${jobChips('content_shape', [['', '보통 글'], ['cards', '카드뉴스']], '')}</fieldset>
+      <label class="jb-field" id="job-cards" hidden><b>소식 수 <small>사진 1장에 소식 1건</small></b><select name="content_cards">${Array.from({ length: 9 }, (_, i) => `<option value="${i + 2}"${i === 3 ? ' selected' : ''}>${i + 2}건</option>`).join('')}</select></label>
+      <fieldset class="jb-field"><legend><b>올릴 곳 <small>고르지 않으면 자동 설정대로</small></b></legend><div class="jb-chips">${Object.entries(contentShort).map(([k, name]) => `<label><input type="checkbox" name="content_channels" value="${k}"><span>${name}</span></label>`).join('')}</div></fieldset>
+      <label class="jb-field" id="job-content-at"><b>올릴 시각 <small>한국 시간 · 비워 두면 승인할 때 정합니다</small></b><input type="datetime-local" name="content_at"></label>
+      <label class="jb-field"><b>주제 <small>사용자가 정했을 때만</small></b><input type="text" name="content_topic" maxlength="500" placeholder="예: 이번 주 새로 나온 소금빵"></label></div>`;
+}
+function contentWishShow(f) {
+  const goal = f.elements.content_goal?.value;
+  if (goal === undefined) return;
+  $('#job-content').hidden = !goal;
+  f.querySelector('.jb-usual').hidden = !!goal;
+  $('#job-cards').hidden = f.elements.content_shape.value !== 'cards';
+  $('#job-content-at').hidden = goal !== 'post';
+  $('#job-content-note').textContent = goal === 'draft' ? '초안만 만듭니다. 저절로 올라가지 않습니다.' : '다 되면 사용자가 콘텐츠 화면에서 승인해야 올라갑니다.';
+}
 function jobPage() {
   const { handoff, plan, req } = jobForm;
   const owner = isOwner() && !DEMO && !plan;
@@ -2812,14 +2842,15 @@ function jobPage() {
         : field('요청 사항', '<textarea name="directive" rows="2" maxlength="2000" placeholder="예: 표로 정리해 줘. 닷츠는 숫자만 확인해 줘"></textarea>', '안 적어도 됩니다')}
       ${owner ? `<fieldset class="jb-who"><legend>누가 맡을까요</legend>${[['pickle', '피클에게 맡기기 <em>추천</em>', '알맞은 비서와 순서를 피클이 정합니다'], ['owner', '내가 고르기', '비서와 순서를 직접 정합니다']]
         .map(([value, name, text]) => `<label><input type="radio" name="assign_mode" value="${value}"${value === (handoff ? 'pickle' : 'owner') ? ' checked' : ''}><span><b>${name}</b><small>${text}</small></span></label>`).join('')}</fieldset>` : ''}
-      ${handoff ? '' : crew}
+      ${auto ? contentWish() : ''}
+      <div class="jb-usual">${handoff ? '' : crew}
       <div class="jb-picks">${handoff ? crew : ''}
         ${DEMO ? '' : handoff ? planOptions() : plan?.workflow ? planFlow : flowSetup()}
         ${owner ? reportSetup() : plan?.report ? `<p class="tip">결과 문서: ${plan.report.role === 'agent' ? '추천 비서' : names[plan.report.role]} · ${reportFormats[plan.report.format]} (관리자가 정함)</p>` : ''}
         ${!DEMO && (role === 'pickle' || (owner && !handoff)) ? taskFields(candidates, plan) : ''}
         ${plan && canResearch(plan) ? `<fieldset class="jb-field" id="job-research"><legend><b>웹 조사 맡기기 <small>인터넷에서 찾아야 할 때만</small></b></legend>${jobChips('research', [['', '안 함'], ...candidates.map((k) => [k, names[k]])], '')}
           <p class="tip">고른 비서만 인터넷을 찾아보고 출처를 적습니다. 다른 비서는 찾지 않습니다.</p></fieldset>` : ''}</div>
-      ${note}
+      ${note}</div>
       <div class="error" role="alert"></div>
       <button class="primary jb-send">${icon('send')}${handoff ? '피클에게 맡기기' : plan ? '비서에게 나눠 맡기기' : DEMO ? '업무함에 등록' : owner ? '비서에게 맡기기' : '업무함에 등록'}</button>
     </form>
@@ -3530,7 +3561,8 @@ document.addEventListener('change', async (e) => {
         const d = out.dropped || {};
         const it = names[k] + ((names[k].charCodeAt(names[k].length - 1) - 0xac00) % 28 ? '을' : '를');
         toast(on ? it + ' 켰습니다. 새 업무·토론부터 다시 배정됩니다. 이미 빠진 업무·토론에는 돌아가지 않습니다.'
-          : it + ' 껐습니다. 진행 중 업무 ' + (d.jobs || 0) + '건·토론 ' + (d.debates || 0) + '건에서 빠지고 다음 차례로 넘어갔습니다.');
+          : it + ' 껐습니다.' + (d.handed ? ' 진행 중 업무 ' + d.handed + '건은 다른 비서에게 넘겼습니다.' : '') +
+            (d.jobs || d.debates || !d.handed ? ' 진행 중 업무 ' + (d.jobs || 0) + '건·토론 ' + (d.debates || 0) + '건에서 빠지고 다음 차례로 넘어갔습니다.' : ''));
         await load();
       } else e.target.checked = !on;
     } finally { e.target.disabled = false; }
@@ -3547,6 +3579,7 @@ document.addEventListener('change', async (e) => {
     $('#new [name="assign_mode"]:checked')?.focus();
     return;
   }
+  if (form?.id === 'new' && ['content_goal', 'content_shape'].includes(e.target.name)) return contentWishShow(form);
   if (form?.id === 'new' && ['report_role', 'report_format'].includes(e.target.name)) return reportLine(form);
   if (!DEMO && form?.id === 'new' && ['workflow', 'roles', 'auto_assign'].includes(e.target.name)) {
     if (e.target.name === 'auto_assign' && e.target.checked) return recommendAssignment(form, true);
@@ -3658,6 +3691,15 @@ document.addEventListener('submit', async (e) => {
         body.deliverables = [...(plan.deliverables || []).map((d) => ({ kind: d.kind, format: d.format })), { kind: 'research', format: 'md', role: get('research') }];
       }
       res = await api('jobs', body);
+      pick = res?.id || null;
+      filter = '전체';
+      term = '';
+      mobileDetail = true;
+    } else if (f.id === 'new' && !DEMO && get('content_goal')) {
+      if (!get('source') || !get('title')) throw Error('제목과 내용을 적으세요.');
+      const goal = get('content_goal'), at = goal === 'post' ? get('content_at') : '', to = data.getAll('content_channels');
+      res = await api('jobs', { source: get('source'), title: get('title'), request_id: f.dataset.req, ...(get('directive') ? { directive: get('directive') } : {}),
+        content: { goal, ...(get('content_shape') ? { cards: Number(get('content_cards')) } : {}), ...(to.length ? { channels: to } : {}), ...(at ? { publish_at: at } : {}), ...(get('content_topic') ? { topic: get('content_topic') } : {}) } });
       pick = res?.id || null;
       filter = '전체';
       term = '';
@@ -3795,7 +3837,7 @@ document.addEventListener('submit', async (e) => {
           : DEMO
             ? '체험판에 반영했습니다.'
             : '업무를 등록했습니다.';
-      toast(res.receipt || message);
+      toast(res.message || res.receipt || message); // message: 피클이 뒤늦게 배정한 요청. 예) 이미 나눠 맡겼습니다(#41)
       return;
     }
     if (manualDraft) {

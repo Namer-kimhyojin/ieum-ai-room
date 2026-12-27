@@ -52,7 +52,8 @@ async function checkHistory(db, user, kind, ready, scheduled = false) {
       kind,
     ),
   ];
-  if (kind === 'integrated')
+  // 열린 화면에서 사람이 본 것은 조회 기록에만 남기고, 비서의 정기 조회로 세지 않는다.
+  if (kind === 'integrated' && !user.webMcp)
     writes.push(
       q(
         db,
@@ -65,7 +66,7 @@ async function checkHistory(db, user, kind, ready, scheduled = false) {
         revision,
       ),
     );
-  writes.push(...windowWrites(db,owner,role,at,kind==='integrated'?(scheduled?3:2):1));
+  if (!user.webMcp) writes.push(...windowWrites(db,owner,role,at,kind==='integrated'?(scheduled?3:2):1));
   // D1 batches are atomic. The in-memory SQLite test doubles can lack batch().
   if (typeof db.batch === 'function') await db.batch(writes);
   else for (const write of writes) await write.run();
@@ -194,7 +195,7 @@ async function automationOverview(env, user) {
         const history = rows
           .filter((r) => r.role === role)
           .map(({ role, ...e }) => ({ ...e, scheduled: !!e.scheduled }));
-        const last = (k) => history.find((h) => h.kind === k)?.at ?? null;
+        const own = history.filter((h) => h.via !== 'webmcp'), last = (k) => own.find((h) => h.kind === k)?.at ?? null;
         // Do not pass pairing tickets or browser secrets through the dashboard.
         return {
           role,
@@ -214,8 +215,8 @@ async function automationOverview(env, user) {
             last_integrated: last('integrated'),
             last_debate: last('debate'),
             last_job: last('job'),
-            health: recoveryHealth(role,monitor,history,evidence,now,true),
-            cadence: checkCadence(monitor, history, now),
+            health: recoveryHealth(role,monitor,own,evidence,now,true),
+            cadence: checkCadence(monitor, own, now),
             history,
           },
         };
@@ -285,6 +286,9 @@ async function automationCheck(db, user, params = {}) {
   const now = await checkHistory(db, user, 'integrated', ready, scheduled);
   const health = await roleHealth(db,user,now).catch(()=>({state:'unknown',windows:[]}));
   const overdue = role === 'pickle' ? (await overdueChecks(db, owner)).map((o) => o.role) : [];
+  // 피클에게만 늦은 일을 함께 보여 준다. 이음도 스스로 챙기므로 할 일 수(ready)에는 넣지 않는다(worker/manager.js).
+  const late = role === 'pickle' ? await manageList(db, owner) : [];
+  const backs = live.events.filter((e) => e.kind === 'returned_out').map((e) => e.id), returned = backs.length ? await flowReturnedList(db, owner, backs) : [];
   return {
     role,
     now,
@@ -297,6 +301,8 @@ async function automationCheck(db, user, params = {}) {
     ...(role === 'duet' ? { duet_reviews: reviews } : {}),
     ...(role === 'pickle' ? { plans } : {}),
     ...(plans.length ? { capabilities: capabilitySummary() } : {}),
+    ...(late.length ? { late } : {}),
+    ...(returned.length ? { returned_out: returned } : {}),
     ...(made.length ? { deliverables: made } : {}),
     overdue,
     ...queue,
@@ -313,7 +319,9 @@ async function automationCheck(db, user, params = {}) {
       (role === 'duet' ? ' ready=0 또는 suggested_next=null이어도 duet_reviews를 확인하세요. 발언 차례와 별개로 brief_args로 미확인 자료를 확인하고 미투표 시 근거를 갖춘 첫 투표를 제출하세요. 미확인 자료가 남으면 투표를 보류하세요.' : '') +
       ' 업무와 토론에서 배정된 결과·파일·댓글·발언·투표·보고는 권한과 차례, 근거와 저장 여부를 확인한 뒤 문안별 사용자 확인 없이 즉시 이음 내부에 한 번만 등록하세요. 저장 여부가 불확실하면 먼저 조회하세요. 외부 발송·공개 게시·결제와 소유자 전용 결정은 제외합니다.' +
       (role === 'pickle'
-        ? ' 반려·지연과 미결 사항을 확인하세요. 최종 보고는 이음에서 저장을 확인한 뒤 피클 대화에만 한 번 전하세요.'
+        ? (late.length && !legacyBrowser ? ' late는 결과가 늦은 업무입니다. 필요하면 ieum_finalize({id,action,target})로 지시하세요. action=nudge는 그 비서(role)를 다시 부르고, action=hand는 다른 비서에게 넘깁니다(to를 비우면 이음이 고름). 때가 되면 이음도 스스로 챙깁니다. note는 그 비서의 마지막 접속과 까닭입니다.' : '') +
+          (returned.length ? ' returned_out은 같은 담당이 같은 앞 담당에게 두 번 되돌린 업무입니다. 까닭(reason)을 읽고, 더 되돌리게 하지 말고 지금 자료로 판정해 내게 하거나 사용자에게 물어보세요.' : '') +
+          ' 반려·지연과 미결 사항을 확인하세요. 최종 보고는 이음에서 저장을 확인한 뒤 피클 대화에만 한 번 전하세요.'
         : ''),
   };
 }
@@ -469,13 +477,12 @@ async function testHold(db,owner,busy) {
   } catch {}
 }
 // 이 비서를 맡았다고 15분 안에 보고한 PC가 있는가
-async function pcHolds(db,owner,role) {
-  const rows=await all(db,'SELECT roles,status FROM ieum_connect_device WHERE owner=? AND last_seen>?',owner,stamp()-900);
-  return rows.some(d=>{
-    const status=deviceJson(d.status,null);
-    return deviceJson(d.roles,[]).includes(role) && (!status || ['ok','busy','hold','paused'].includes(status[role]?.state));
-  });
-}
+const pcDevices=(db,owner)=>all(db,'SELECT roles,status FROM ieum_connect_device WHERE owner=? AND last_seen>?',owner,stamp()-900);
+const pcHeld=(rows,role)=>rows.some(d=>{
+  const status=deviceJson(d.status,null);
+  return deviceJson(d.roles,[]).includes(role) && (!status || ['ok','busy','hold','paused'].includes(status[role]?.state));
+});
+const pcHolds=async(db,owner,role)=>pcHeld(await pcDevices(db,owner),role);
 // 지금 그 비서를 움직이는 방식과 주기(분). 화면의 cadence()(ui/automation.js)와 같은 규칙. picked: 사용자가 정한 것
 async function routeWay(env,owner,role) {
   const db=env.DB, lane=await runnerRow(db,owner,role), pick=lane?.runner||null;

@@ -1,7 +1,7 @@
 // 비서 켜기·끄기: 끈 비서는 후보에서 빠지고(배정·토론 거절), 이음 접근이 막히며, 다시 켜면 바로 쓴다. 피클은 끌 수 없다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { everyStep, fixture, origin, overlap, worker } from './project-fixture.mjs';
+import { everyStep, fixture, origin, overlap, owner, worker } from './project-fixture.mjs';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
@@ -257,4 +257,101 @@ test('비서 끄기 · 배정하는 순간 꺼도 꺼진 비서를 기다리는 
   overlap(f.env.DB, /^INSERT INTO ieum_job/, () => off(f, 'dots'));
   assert.match(await f.denied('/api/review', { id, action: 'followup', roles: ['dots'], feedback: '표를 더하세요' }, undefined, 409), /닷츠는 꺼져 있습니다/);
   assert.deepEqual(open().map((j) => j.id), [id]);
+});
+
+// ── 이음이 챙기는 업무(worker/manager.js)는 빼는 대신 다른 비서에게 넘긴다 ──
+// 휴대폰으로 부를 수 있고 연결도 된 비서들. 넘길 후보가 된다. 화면을 한 번 열어 기준 번호를 남긴 뒤의 업무부터 챙긴다.
+async function managed(f, roles) {
+  await f.api('/api/state');
+  await f.api('/api/push', { action: 'key' });
+  await f.api('/api/push', { action: 'subscribe', endpoint: 'https://fcm.googleapis.com/fcm/send/phone-000000000001', roles });
+  const tool = {};
+  for (const role of ['pickle', ...roles]) {
+    const { key } = await f.api('/api/key', { role });
+    tool[role] = (name, args) => f.client(role, '/bridge', name, { Authorization: 'Bearer ' + key })(args);
+  }
+  const hands = () => f.sql.prepare("SELECT role,target,body FROM ieum_manage WHERE kind='hand' ORDER BY id").all().map((r) => [r.role, r.target, JSON.parse(r.body).mode, JSON.parse(r.body).cause]);
+  const row = (id) => { const j = f.sql.prepare('SELECT * FROM ieum_job WHERE id=?').get(id); return { ...j, roles: JSON.parse(j.roles), flow: j.flow && JSON.parse(j.flow) }; };
+  const make = async (list) => (await tool.pickle('ieum_create', { ...job(), roles: list, workflow: 'sequential', order: list })).id;
+  return { tool, hands, row, make };
+}
+
+test('비서 끄기 · 챙기는 업무는 비어 있던 비서가 바로 이어받고, 뒤 차례를 넘겨도 지금 비서는 받아 간 번호로 낸다', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 201 }));
+  const f = fixture(t), { tool, hands, row, make } = await managed(f, ['muse', 'dots', 'duet', 'gemini']);
+  const id = await make(['muse', 'dots']);
+  const out = await off(f, 'dots');
+  assert.deepEqual(out.dropped, { jobs: 0, debates: 0, handed: 1 });
+  let j = row(id);
+  assert.deepEqual([j.roles, j.flow.sequence, j.flow.active, j.flow.version], [['duet', 'muse'], ['muse', 'duet', 'pickle'], 'muse', 1]);
+  await tool.muse('ieum_submit', { id, version: 1, text: '뮤즈 글', handoff: '뮤즈 글' });
+  // 차례인 비서를 끄면 번호가 오르고 새 담당을 바로 부른다. 닷츠를 다시 켜도 한 번 빠진 업무는 다시 맡기지 않는다
+  await f.api('/api/roleswitch', { action: 'set', role: 'dots', enabled: true });
+  await off(f, 'duet');
+  j = row(id);
+  assert.deepEqual([j.flow.active, j.flow.version, j.flow.sequence], ['gemini', 3, ['muse', 'gemini', 'pickle']]);
+  assert.deepEqual(hands(), [['dots', 'duet', 'swap', 'off'], ['duet', 'gemini', 'swap', 'off']]);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM ieum_attention WHERE role='gemini' AND item_id=? AND done IS NULL").get(id).n, 1);
+});
+
+test('비서 끄기 · 내가 고른 담당이어도 묻지 않고 넘긴다. 맡을 비서가 없으면 지금처럼 순서에서 뺀다', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 201 }));
+  const f = fixture(t), { hands, row } = await managed(f, ['dots', 'duet']);
+  const one = (await f.api('/api/jobs', job({ roles: ['dots'], workflow: 'sequential' }))).id, both = (await f.api('/api/jobs', job({ roles: ['dots', 'muse'], dispatch: true }))).id;
+  assert.deepEqual((await off(f, 'dots')).dropped, { jobs: 0, debates: 0, handed: 2 });
+  assert.deepEqual([row(one).roles, row(both).roles], [['duet'], ['duet', 'muse']]);
+  // 남은 비서 가운데 부를 수 있는 비서가 없다
+  assert.deepEqual((await off(f, 'duet')).dropped, { jobs: 2, debates: 0 });
+  assert.deepEqual([row(one).roles, row(one).flow.active, row(both).roles, hands().length], [[], 'pickle', ['muse'], 2]);
+});
+
+test('비서 끄기 · v가 없는 콘텐츠와 이미 있던 업무는 지금처럼 순서에서만 뺀다', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 201 }));
+  const f = fixture(t), early = (await f.api('/api/jobs', job({ roles: ['muse', 'dots'], workflow: 'sequential', order: ['muse', 'dots'] }))).id;
+  const { hands, row, make } = await managed(f, ['muse', 'dots', 'duet']), old = await make(['muse', 'dots']);
+  f.sql.prepare("INSERT INTO ieum_content(owner,request_id,title,body,created_at,job_id) VALUES(?,'c1','콘텐츠','{\"channels\":[\"threads\"]}',1,?)").run(owner, old);
+  const out = await off(f, 'muse');
+  assert.deepEqual(out.dropped, { jobs: 2, debates: 0 });
+  assert.deepEqual(hands(), []);
+  for (const id of [early, old]) {
+    const { roles, flow } = row(id);
+    assert.deepEqual([roles, flow.sequence, flow.active, flow.version], [['dots'], ['dots', 'pickle'], 'dots', 2]);
+    const { action, role, reason } = flow.history.at(-1);
+    assert.deepEqual([action, role, reason], ['skip', 'muse', '비서 꺼짐']);
+  }
+});
+
+test('비서 끄기 · 이미 낸 뮤즈를 끈 뒤 뮤즈에게 되돌리면 바로 다른 비서로 넘어간다', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 201 }));
+  const f = fixture(t), { tool, hands, row, make } = await managed(f, ['muse', 'dots', 'duet']);
+  const id = await make(['muse', 'dots']);
+  await tool.muse('ieum_submit', { id, version: 1, text: '뮤즈 글', handoff: '뮤즈 글' });
+  assert.deepEqual((await off(f, 'muse')).dropped, { jobs: 0, debates: 0 });
+  assert.equal(row(id).muse, '뮤즈 글');
+  const out = await tool.dots('ieum_submit', { id, version: 2, action: 'return', target: 'muse', text: '시간을 고치세요' });
+  const j = row(id);
+  assert.deepEqual([out.ok, out.active, out.version], [true, 'duet', j.flow.version]);
+  assert.match(out.message, /뮤즈는 꺼져 있어 듀엣에게 넘겼습니다/);
+  assert.deepEqual([j.muse, j.duet, j.roles, j.flow.sequence, j.flow.active, j.flow.feedback], [null, null, ['duet', 'dots'], ['duet', 'dots', 'pickle'], 'duet', '시간을 고치세요']);
+  assert.deepEqual(j.flow.archive.map((a) => [a.role, a.text]), [['muse', '뮤즈 글']]);
+  assert.deepEqual(hands(), [['muse', 'duet', 'swap', 'off']]);
+  // 새 담당은 고칠 까닭도 함께 받는다
+  assert.match(JSON.stringify(await tool.duet('ieum_get', { id })), /시간을 고치세요/);
+});
+
+test('비서 끄기 · 끄는 순간 그 비서가 내면 낸 글이 남고 넘기지 않는다', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 201 }));
+  const f = fixture(t), { tool, hands, row, make } = await managed(f, ['muse', 'dots', 'duet']);
+  const id = await make(['muse', 'dots']), send = () => tool.muse('ieum_submit', { id, version: 1, text: '뮤즈 글', handoff: '뮤즈 글' });
+  const seen = new Set();
+  const check = (r) => {
+    const j = row(id), won = j.muse === '뮤즈 글';
+    seen.add(won);
+    if (won) assert.deepEqual([hands().length, j.flow.active, j.roles], [0, 'dots', ['muse', 'dots']]);
+    else assert.deepEqual([hands().length, j.flow.active, j.roles], [1, 'duet', ['duet', 'dots']], r.at);
+  };
+  // 끄기 전에 들어온 제출이 저장되는 사이에 끈 것과, 끄는 사이에 들어온 제출
+  assert.ok(await everyStep(f, send, () => off(f, 'muse'), (r) => { done(r.other); check(r); }) > 3);
+  assert.ok(await everyStep(f, () => off(f, 'muse'), send, (r) => { done(r.act); check(r); }) > 3);
+  assert.equal(seen.size, 2);
 });

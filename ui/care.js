@@ -11,31 +11,90 @@ const careText = {
   report: (c) => '결과는 모두 모였고 피클의 최종 보고가 없음' + careDays(c),
   collect: () => '결과가 모두 모임 · 피클에게 보고를 요청하세요',
   review: () => '최종 보고 도착 · 확인하고 완료해 주세요',
+  returned: (c) => careBack(c.returned),
 };
+// 같은 비서가 같은 앞 비서에게 두 번 되돌린 업무(서버 worker/workflow.js flowReturned). 예: '두 번 되돌려짐 · 닷츠 → 제미나이 · 까닭: 원문을 볼 수 없음'
+const careBack = (p) => (p.count > 2 ? p.count + '번' : '두 번') + ' 되돌려짐 · ' + names[p.from] + ' → ' + names[p.target] + (p.reason ? ' · 까닭: ' + (p.reason.length > 80 ? p.reason.slice(0, 80) + '…' : p.reason) : '');
+// 늦은 비서의 마지막 접속과 까닭 한 줄(서버 worker/care.js careSigns). 예: '제미나이 · 마지막 접속 오늘 09:14 · 연결이 끊김'
+const careSmall = (text) => `<small class="care-sign">${h(text)}</small>`;
+const careNotes = (c) => (c?.returned && c.kind !== 'returned' ? careSmall(careBack(c.returned)) : '') + (c?.signs || []).map((s) => careSmall(s.note)).join('');
+// 끊긴 비서는 그 자리에서 다시 연결한다. 피클은 피클 부르기 단추가 따로 있다.
+const careFix = (c) => (isOwner() ? (c?.signs || []).filter((s) => s.why === 'cut' && s.role !== 'pickle').slice(0, 1)
+  .map((s) => `<a class="todo-go" href="#connect-${s.role}" aria-label="#${c.id} ${names[s.role]} 다시 연결">${names[s.role]} 다시 연결</a>`).join('') : '');
+// 업무 자세히의 ‘확인 필요’ 칸에 붙는 같은 글(ui/app.js stepHtml)
+function careSigns(id) {
+  const list = typeof state === 'undefined' || DEMO ? [] : isOwner() ? state?.care : state?.late, c = Array.isArray(list) && list.find((x) => x.id === id);
+  if (!c) return '';
+  return isOwner() ? (c.kind === 'returned' ? careSmall(careBack(c.returned)) : careNotes(c)) + careFix(c) : c.note ? careSmall(c.note) : '';
+}
 // [단추 이름, 하는 일, 강조]
+// 이음이 챙기는 업무(managed)는 [다시 부르기]: 단계 번호를 바꾸지 않아 일하던 비서가 그대로 낼 수 있다.
+const careAgain = ['다시 부르기', 'nudge', true];
 const careButtons = {
-  waiting: (c) => [[c.asked ? '다시 맡기기' : '자동으로 맡기기', 'ask', true], ['닫기', 'close']],
-  late: () => [['다시 맡기기', 'retry', true], ['닫기', 'close']],
+  waiting: (c) => c.managed ? [careAgain, ['닫기', 'close']] : [[c.asked ? '다시 맡기기' : '자동으로 맡기기', 'ask', true], ['닫기', 'close']],
+  late: (c) => [c.managed ? careAgain : ['다시 맡기기', 'retry', true], ['닫기', 'close']],
   blocked: () => [['다시 맡기기', 'retry', true], ['닫기', 'close']],
   report: () => [['업무 열기', 'open'], ['닫기', 'close']],
   collect: () => [['보고 요청', 'collect', true], ['닫기', 'close']],
   review: () => [['보고 확인', 'open', true]],
+  returned: () => [['업무 열기', 'open'], ['닫기', 'close']],
 };
+// 다른 비서에게 넘길지 나에게 묻는 줄(서버 worker/manager.js). 답이 없으면 그대로 기다린다.
+// 한 업무에 늦은 비서가 둘이면 한 줄로 묻고, 단추 하나로 모두 처리한다(careClick이 그 업무의 물음을 모두 찾는다).
+// 예: '#4 안내문 · 뮤즈·닷츠의 결과가 오지 않음(내가 고른 담당). 듀엣에게 넘길까요? [듀엣에게 넘기기] [계속 기다리기]'
+const askWhy = { mine: '(내가 고른 담당)', twice: '(이미 두 번 넘김)' };
+const askNames = (list) => [...new Set(list)].map((k) => names[k]).join('·');
+const askTo = (list) => askNames(list.map((m) => m.target).filter(Boolean));
+const askOf = (id) => (state?.managed || []).filter((m) => m.kind === 'ask' && m.id === id && names[m.role]);
+const askText = (list) => {
+  const why = new Set(list.map((m) => m.why)), to = askTo(list), slow = askNames(list.filter((m) => m.why === 'slow').map((m) => m.target).filter(Boolean));
+  return askNames(list.map((m) => m.role)) + '의 결과가 오지 않음' + ((why.size === 1 && askWhy[list[0].why]) || '') + (to ? '. ' + to + '에게 넘길까요?' : ' · 대신 맡을 비서가 없음') + (slow ? ' ' + slow + '도 최근에 답이 없었습니다' : '');
+};
+function askRow(list) {
+  const [m] = list, to = askTo(list), c = (Array.isArray(state?.care) ? state.care : []).find((x) => x.id === m.id);
+  const act = (label, what, main) => `<button type="button" class="${main ? 'light' : 'flat'}" data-care="${what}" data-id="${m.id}" aria-label="#${m.id} ${label}">${label}</button>`;
+  return `<li class="todo care-ask"><button type="button" class="todo-text" data-care="open" data-id="${m.id}"><small>#${String(m.id).padStart(3, '0')}</small> <b>${h(m.title)}</b>
+      <span>${h(askText(list))}</span>${careNotes(c)}</button>
+    <div class="todo-actions">${careFix(c)}${to ? act(to + '에게 넘기기', 'hand', true) : ''}${act('계속 기다리기', 'wait')}</div></li>`;
+}
 function careRow(c) {
   const known = careText[c.kind];
   if (!known) return '';
   return `<li class="todo care-${c.kind}"><button type="button" class="todo-text" data-care="open" data-id="${c.id}"><small>#${String(c.id).padStart(3, '0')}</small> <b>${h(c.title)}</b>
-      <span>${h(known(c))}</span></button>
-    <div class="todo-actions">${careCall(c)}${careButtons[c.kind](c).map(([label, what, main]) =>
+      <span>${h(known(c))}</span>${careNotes(c)}</button>
+    <div class="todo-actions">${careFix(c)}${careCall(c)}${careButtons[c.kind](c).map(([label, what, main]) =>
       `<button type="button" class="${main ? 'light' : 'flat'}" data-care="${what}" data-id="${c.id}" aria-label="#${c.id} ${label}">${label}</button>`).join('')}</div></li>`;
+}
+// 피클이 오지 않아 이음이 대신 맡기려 했지만 맡기지 못한 배정 요청(서버 worker/manager.js). 풀리면 이음이 이어서 맡긴다.
+// 예: '강연 안내문 · 정한 담당 닷츠가 꺼져 있거나 연결되지 않아 기다립니다. … [닷츠 다시 연결]'
+const planWhy = {
+  off: (m) => '정한 담당 ' + m.roles.slice(0, -1).map((k) => names[k] + '·').join('') + manageEnds(m.roles.at(-1), '이', '가') + ' 꺼져 있거나 연결되지 않아 기다립니다. 켜거나, 맡기기를 취소하고 다시 맡기세요',
+  none: () => '맡을 비서가 없어 기다립니다. 비서를 연결하거나 켜면 이음이 나눠 맡깁니다',
+  stuck: () => '이음이 나눠 맡기지 못했습니다. 피클을 부르면 피클이 나눕니다',
+};
+// 단추는 까닭을 바로 푸는 곳으로 간다: 끊긴 비서는 그 비서의 다시 연결, 맡기지 못했으면 피클 부르기, 그 밖에는 비서 연결
+function planAsk(m) {
+  const off = m.why === 'off' && m.roles?.length, why = off ? 'off' : m.why === 'none' ? 'none' : 'stuck';
+  const cut = off && typeof automationCenter !== 'undefined' && m.roles.find((k) => !(state.role_off || []).includes(k) && (state.agents || []).some((a) => a.role === k && automationCenter.ended?.(a)));
+  const go = why === 'stuck' ? pickleGo() : `<a class="todo-go" href="#${cut ? 'connect-' + cut : 'operations'}">${cut ? names[cut] + ' 다시 연결' : '비서 연결 보기'}</a>`;
+  return `<li class="todo care-ask"><div class="todo-text"><b>${h(m.title)}</b><span>${h(planWhy[why](m))}</span></div>
+    <div class="todo-actions">${go}</div></li>`;
+}
+// 피클 화면의 늦은 일(서버 worker/manager.js manageList). 단추는 최종 보고와 같은 길로 보낸다. 읽기 전용으로 승인된 옛 브라우저에는 단추가 없다.
+// 예: '#41 안내문 · 뮤즈의 결과가 늦음 · 1번 부름 [독려] [넘기기]'
+function lateRow(m) {
+  const act = (label, what, main) => `<button type="button" class="${main ? 'light' : 'flat'}" data-care="${what}" data-id="${m.id}" data-role="${m.role}" aria-label="#${m.id} ${names[m.role]} ${label}">${label}</button>`;
+  return `<li class="todo care-late"><button type="button" class="todo-text" data-care="open" data-id="${m.id}"><small>#${String(m.id).padStart(3, '0')}</small> <b>${h(m.title)}</b>
+      <span>${h(names[m.role] + '의 결과가 늦음' + (m.nudges ? ' · ' + m.nudges + '번 부름' : '') + (state.legacy_browser ? ' · 이 브라우저는 읽기만 됩니다' : ''))}</span>${m.note ? careSmall(m.note) : ''}</button>
+    <div class="todo-actions">${state.legacy_browser ? '<span class="care-again">다시 연결하세요</span>' : act('독려', 'nudge', true) + act('넘기기', 'hand')}</div></li>`;
 }
 // 피클 차례에서 멈춘 업무에는 피클을 부르는 길을 함께 둔다. 연결하지 않았으면 같은 주소가 연결 화면을 연다(ui/automation.js fromPc)
 // ChatGPT Sites에서는 부르는 화면이 없고 같은 주소가 피클 고치기를 연다. 단추에도 그렇게 적는다
-const careCall = (c) => {
-  if (c.kind === 'review' || !(c.kind === 'report' || c.roles?.includes('pickle'))) return '';
+const pickleGo = (id) => {
   const text = typeof personalSite !== 'undefined' && personalSite ? '피클 고치기' : '피클 부르기';
-  return `<a class="todo-go" href="#connect-pickle-wake" aria-label="#${c.id} ${text}">${text}</a>`;
+  return `<a class="todo-go" href="#connect-pickle-wake"${id ? ` aria-label="#${id} ${text}"` : ''}>${text}</a>`;
 };
+const careCall = (c) => (c.kind !== 'review' && (c.kind === 'report' || c.roles?.includes('pickle')) ? pickleGo(c.id) : '');
 // 업무함에서 바로 고치는 비서 연결. 급한 것 두 줄까지: 번호를 기다림 → 끊김 → 60일 쉬어 끊긴 피클. 누르면 그 단계가 바로 열린다
 function careLinks() {
   if (DEMO || !isOwner()) return '';
@@ -53,11 +112,61 @@ function careLinks() {
 }
 // ‘지금 할 일’(app.js todoBand)에 들어가는 줄들. 세 건이 넘으면 나머지는 접는다.
 function careBand() {
-  const list = !DEMO && isOwner() && Array.isArray(state?.care) ? state.care : [];
+  if (DEMO) return '';
+  // 늦은 일(late)은 서버가 피클에게만 준다.
+  if (!isOwner()) return canPost() ? careFold((Array.isArray(state?.late) ? state.late : []).filter((m) => names[m.role]).map(lateRow)) : '';
+  // 묻는 줄이 먼저다. 같은 업무의 늦음 줄은 접는다.
+  const asks = (state?.managed || []).filter((m) => m.kind === 'ask' && (m.plan || names[m.role])), asked = new Set(asks.map((m) => m.id).filter(Boolean));
+  return careFold([...asks.filter((m) => m.plan).map(planAsk), ...[...asked].map((id) => askRow(askOf(id))), ...(Array.isArray(state?.care) ? state.care : []).filter((c) => !(asked.has(c.id) && ['late', 'waiting'].includes(c.kind))).map(careRow)]);
+}
+function careFold(rows) {
+  const more = rows.slice(careShown);
+  return rows.slice(0, careShown).join('') +
+    (more.length ? `<li class="todo-more"><details><summary>${more.length}건 더 보기</summary><ul>${more.join('')}</ul></details></li>` : '');
+}
+// 업무 자세히의 단추. 챙기는 업무가 늦어졌을 때만 [다시 시도] 자리에 놓는다(ui/app.js flowControls).
+function careNudge(j) {
+  const late = isOwner() && state?.care?.some?.((c) => c.id === j.id && c.managed && c.kind === 'late');
+  return late ? `<button type="button" class="primary" data-care="nudge" data-id="${j.id}">다시 부르기</button>` : '';
+}
+// 이음이 늦은 비서를 다시 부르거나 다른 비서에게 넘긴 일. 최근 세 줄만 보인다(서버 worker/manager.js).
+// 예) #041 안내문 · 닷츠가 늦어 듀엣에게 넘겼습니다 · 14:20 [되돌리기]
+const manageEnds = (k, some, none) => names[k] + ((names[k].charCodeAt(names[k].length - 1) - 0xac00) % 28 ? some : none);
+const manageWhom = (k) => manageEnds(k, '을', '를');
+const manageWhy = {
+  late: (k) => manageEnds(k, '이', '가') + ' 늦어 ',
+  off: (k) => manageEnds(k, '이', '가') + ' 꺼져 있어 ',
+  quota: (k) => names[k] + '의 오늘 무료 사용량이 끝나 ',
+  owner: (k) => '내가 ' + names[k] + '의 일을 ',
+  pickle: (k) => '피클이 ' + names[k] + '의 일을 ',
+};
+const manageWho = { owner: '내가 ', pickle: '피클이 ' };
+const assignWhy = { off: ['꺼져 있고', '꺼져 있어'], link: ['연결되지 않고', '연결되지 않아'], slow: ['답이 없고', '답이 없어'] };
+const manageText = {
+  // 피클이 오지 않아 이음이 대신 나눠 맡긴 업무
+  // out은 내가 고른 후보 가운데 자리를 내준 비서와 까닭. 예) '피클이 오지 않고 뮤즈가 연결되지 않아 듀엣에게 맡겼습니다'
+  assign: (m) => {
+    const out = (m.out || []).filter((x) => names[x.role] && assignWhy[x.why]), who = askNames(m.roles);
+    return out.length ? '피클이 오지 않고 ' + out.map((x, i) => manageEnds(x.role, '이', '가') + ' ' + assignWhy[x.why][Number(i === out.length - 1)]).join(' ') + ' ' + who + '에게 맡겼습니다'
+      : '피클이 오지 않아 ' + who + '에게 나눠 맡겼습니다';
+  },
+  nudge: (m) => (manageWho[m.actor] || '') + manageWhom(m.role) + ' ' + (m.count > 1 ? m.count + '번 ' : '') + '다시 불렀습니다',
+  hand: (m) => m.used ? names[m.target] + '에게 넘겼다가 ' + manageEnds(m.role, '이', '가') + ' 늦게 보낸 글을 썼습니다'
+    : m.late ? (m.target ? names[m.target] + '에게' : '다음 단계로') + ' 넘긴 뒤 ' + names[m.role] + '의 글이 늦게 왔습니다' + (m.said ? '. “' + m.said + '”' : '')
+    : m.undone ? (m.target ? names[m.target] + '에게 ' : '다음 단계로 ') + '넘겼다가 ' + names[m.role] + '에게 되돌렸습니다'
+    : (manageWhy[m.why] || manageWhy.late)(m.role) + (m.target ? names[m.target] + '에게' : '다음 단계로') + ' 넘겼습니다',
+};
+// [되돌리기]는 새 담당이 아직 안 냈을 때만 온다(undo). 옛 담당의 글이 늦게 와 있으면 되돌리면서 그 글을 결과로 쓴다.
+function manageButton(m) {
+  const [label, what, id] = m.kind === 'hand' ? (m.undo ? [m.late ? '이 글 쓰기' : '되돌리기', 'undo', m.record] : []) : m.waiting ? ['다시 부르기', 'nudge', m.id] : [];
+  return what ? `<div class="todo-actions"><button type="button" class="flat" data-care="${what}" data-id="${id}" data-role="${m.role}" aria-label="#${m.id} ${names[m.role]} ${label}">${label}</button></div>` : '';
+}
+function manageBand() {
+  const list = !DEMO && isOwner() && Array.isArray(state?.managed) ? state.managed.filter((m) => manageText[m.kind]) : [];
   if (!list.length) return '';
-  const more = list.slice(careShown);
-  return list.slice(0, careShown).map(careRow).join('') +
-    (more.length ? `<li class="todo-more"><details><summary>${more.length}건 더 보기</summary><ul>${more.map(careRow).join('')}</ul></details></li>` : '');
+  return `<section class="managed-band" aria-label="이음이 챙긴 일"><h2>이음이 챙긴 일</h2><ul>${list.slice(0, 3).map((m) => `<li class="managed-item"><button type="button" class="todo-text" data-care="open" data-id="${m.id}"><small>#${String(m.id).padStart(3, '0')}</small> <b>${h(m.title)}</b>
+      <span>${h(manageText[m.kind](m) + (m.reason ? ' · ' + m.reason : '') + ' · ' + time(m.at).replaceAll(' ', '\u00a0'))}</span></button>
+    ${manageButton(m)}</li>`).join('')}</ul></section>`;
 }
 // 끝내지 않고 닫은 업무의 안내와 다시 열기, 진행 중인 업무의 닫기 단추(업무 상세).
 function careDetail(j) {
@@ -68,7 +177,8 @@ function careDetail(j) {
       <div class="actions"><button type="button" class="light" data-care="reopen" data-id="${j.id}">다시 열기</button></div></section>`
     : `<div class="care-close"><button type="button" class="flat" data-care="close" data-id="${j.id}">끝내지 않고 닫기</button></div>`;
 }
-async function careClick(what, id) {
+// id는 업무 번호. 되돌리기(undo)만 챙긴 일의 기록 번호다. 묻는 줄의 넘기기와 계속 기다리기는 그 업무의 물음을 모두 처리한다.
+async function careClick(what, id, target) {
   const c = (state.care || []).find((x) => x.id === id);
   if (what === 'open') {
     pick = id;
@@ -79,9 +189,14 @@ async function careClick(what, id) {
     document.getElementById('detail')?.scrollIntoView?.({ block: 'start' });
     return;
   }
+  // 피클 화면은 최종 보고와 같은 길로만 보낸다(ui/app.js api).
+  const send = (action, more = {}) => [isOwner() ? 'manage' : 'final', { action, id, ...(target ? { target } : {}), ...more }];
   const calls = {
     ask: () => ['dispatch', { id, previous: c.previous, confirm: true }],
     retry: () => ['flow', { id, action: 'retry', version: c.version }],
+    nudge: () => send('nudge'),
+    hand: () => send('hand'),
+    undo: () => ['manage', { action: 'undo', id }],
     collect: () => ['reportrequest', { id, requested: true }],
     close: () => ['review', { id, action: 'close' }],
     reopen: () => ['review', { id, action: 'reopen' }],
@@ -93,9 +208,21 @@ async function careClick(what, id) {
     close: () => '#' + id + ' 업무를 닫았습니다. 업무를 열면 다시 열 수 있습니다.',
     reopen: () => '#' + id + ' 업무를 다시 열었습니다.',
   };
+  const asks = isOwner() && ['hand', 'wait'].includes(what) ? askOf(id).filter((m) => what === 'wait' || m.target) : [];
+  if (asks.length) {
+    const said = [];
+    try {
+      for (const m of asks) said.push((await api('manage', what === 'wait' ? { action: 'wait', id: m.record } : { action: 'hand', id, target: m.role, to: m.target }))?.message);
+    } finally {
+      await load();
+    }
+    toast([...new Set(said.filter(Boolean))].join(' '));
+    return;
+  }
   if (!calls[what] || (['ask', 'retry', 'collect'].includes(what) && !c)) throw Error('업무 상태가 바뀌었습니다. 새로고침하세요.');
-  if (!(await api(...calls[what]()))) return;
-  const text = done[what]();
+  const out = await api(...calls[what]());
+  if (!out) return;
+  const text = done[what]?.() ?? out.message;
   await load();
   toast(text);
 }
@@ -106,7 +233,7 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
     e.preventDefault();
     b.disabled = true;
     try {
-      await careClick(b.dataset.care, Number(b.dataset.id));
+      await careClick(b.dataset.care, Number(b.dataset.id), b.dataset.role);
     } catch (err) {
       error(err.message);
     } finally {

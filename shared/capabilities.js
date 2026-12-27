@@ -111,8 +111,9 @@ function capabilityAsk(item) {
     .map(([key, value]) => (k.options[key]?.label || key) + ' ' + (k.options[key]?.type === 'text' ? "'" + value + "'" : value));
   return [k.label, item.format, ...opts].join(' · ') +
     (item.options?.detail ? ' | 요청: ' + item.options.detail : '') +
+    (item.shot ? ' | ' + item.cut + '번 사진 · 장면: ' + item.shot + ' · 들어갈 글: ' + (item.line || '없음') : '') +
     ' | 품질: ' + k.quality +
-    ' | 못 만들면: ' + k.fallback;
+    ' | 못 만들면: ' + (item.photo ? '못 만든다고 알리기(다른 비서에게 맡깁니다)' : k.fallback);
 }
 // 피클에게 주는 역량표 요약: 결과물별 1·2순위와 비서별 수준.
 function capabilitySummary() {

@@ -122,6 +122,13 @@ test('일시정지 · 피클 전용 브라우저에서 쓰던 최종 보고를 �
     assert.equal((await rpc(name, args)).status, 403, name);
   // 도구 이름을 붙여도 실행이 아니면 멈춘다.
   assert.equal((await f.request('/role-api/rpc', { jsonrpc: '2.0', id: 1, method: 'initialize', params: { name: 'ieum_finalize' } }, pickle)).status, 403);
+  // 독려와 넘기기는 비서를 새로 부르는 일이라 쉬는 동안에는 막는다(worker/manager.js).
+  for (const action of ['nudge', 'hand']) {
+    assert.equal((await rpc('ieum_finalize', { id: made.id, action })).status, 403, action);
+    assert.equal((await f.request('/role-api/final', { id: made.id, action }, pickle)).status, 403, action);
+    assert.match(await f.denied('/api/final', { id: made.id, action }, undefined, 409), /일시정지/);
+  }
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM ieum_manage WHERE kind IN ('nudge','hand')").get().n, 0);
   const sent = await rpc('ieum_finalize', { id: made.id, text: '최종 보고' });
   assert.equal(sent.status, 200);
   assert.ok(!(await sent.json()).result.isError);

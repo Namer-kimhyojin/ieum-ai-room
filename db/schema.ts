@@ -718,3 +718,22 @@ export const postTarget = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.postId, t.channel] }), index('ieum_post_target_due').on(t.status, t.next)],
 );
+export const manage = sqliteTable(
+  'ieum_manage',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }).notNull(),
+    owner: text('owner').notNull(),
+    scope: text('scope').notNull(),
+    itemId: integer('item_id').notNull(),
+    kind: text('kind').notNull(),
+    role: text('role'),
+    target: text('target'),
+    actor: text('actor').notNull(),
+    reason: text('reason'),
+    body: text('body'),
+    eventKey: text('event_key').notNull(),
+    at: integer('at').notNull(),
+    undone: integer('undone_at'),
+  },
+  (t) => [uniqueIndex('ieum_manage_event').on(t.owner, t.eventKey), index('ieum_manage_item').on(t.owner, t.scope, t.itemId, t.at)],
+);

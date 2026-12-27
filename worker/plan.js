@@ -40,9 +40,9 @@ const planReportRule = (report) => '결과 문서 정리는 사용자가 ' +
   (report.role === 'agent' ? '배정한 비서 중 자동 추천으로 정했습니다' : roleNames[report.role] + '에게 맡겼습니다') + '(' + report.format +
   '). 그대로 적용되니 바꾸지 말고, 정리만 맡은 비서는 roles에 넣지 마세요.';
 // connected: 연결된 역할(deliverableReach). 결과물마다 추천 담당·대체 여부·요청문을 함께 보냅니다.
-function planView(r, connected = null, content = false) {
+function planView(r, connected = null, content = null) {
   const candidates = JSON.parse(r.roles);
-  const allowed = [...candidates, 'pickle'];
+  const allowed = deliverableHands(candidates, connected);
   const fixed = r.deliverables ? JSON.parse(r.deliverables) : [];
   // 사용자가 결과물을 고르지 않았으면 제목·원문·요청 사항에서 찾은 단서로 제안합니다(피클이 확인).
   const hinted = fixed.length ? [] : ieumDeliverableHints(r.title, [r.directive || '', r.source].join(' '))
@@ -70,7 +70,7 @@ function planView(r, connected = null, content = false) {
     job_id: r.job_id ?? null,
     status: r.cancelled_at ? 'cancelled' : r.job_id ? 'assigned' : 'pending',
     rules: [
-      ...(content ? [contentPlanRule] : []),
+      ...(content ? [content.v === 2 ? contentStageRule : contentPlanRule] : []),
       '사용자 요청 사항(directive)을 가장 먼저 반영하세요.',
       r.roles_locked ? '담당은 사용자가 고정했습니다. roles를 그대로 사용하세요.' : '담당은 후보(roles) 안에서 업무에 맞게 고르세요.',
       r.workflow ? '진행 방식은 사용자가 ' + (r.workflow === 'sequential' ? '순차' : '병렬') + '로 정했습니다.' : '진행 방식(parallel·sequential)은 피클이 정하세요.',
@@ -84,11 +84,12 @@ function planView(r, connected = null, content = false) {
             : '')
         :'결과물(deliverables)이 필요하면 suggested_deliverables를 참고해 ieum_create에 넣으세요. 필요 없으면 빼세요.',
       ...(r.report ? [planReportRule(JSON.parse(r.report))] : []),
-      '결과물 담당은 역량표 1순위, 연결 안 된 비서는 2순위로 정하세요. 둘 다 없으면 대체 결과로 받으세요. 예) 이미지 → 생성 프롬프트 3안.',
+      '결과물 담당은 역량표 1순위, 연결 안 된 비서는 2순위로 정하세요. 둘 다 없으면 대체 결과로 받으세요.' + (content?.v === 2 ? '' : ' 예) 이미지 → 생성 프롬프트 3안.') + ' 피클은 연결된 담당이 있으면 결과물을 맡지 않습니다.',
       '담당별 요청문 틀: ' + planRequestTemplate + '. 세부 사양은 deliverables에 두고 tasks는 600자 안에서 핵심만 쓰세요.',
-      '외부 검색은 조사(research) 결과물을 맡은 담당에게만 허용하고 출처 URL·확인일을 요구하세요. 다른 담당과 피클은 검색하지 않고 출처만 확인합니다. 발송·게시·결제는 금지입니다.',
+      '외부 검색은 조사(research) 결과물을 맡은 담당에게만 허용하고 출처 URL·확인일을 요구하세요. 다른 담당과 피클은 검색하지 않고 출처만 확인합니다. 콘텐츠의 기획과 검수를 맡은 담당은 예외로, 공개된 웹에서 원문을 열고 주소를 적습니다. 발송·게시·결제는 금지입니다.',
     ],
-    deliverables: fixed.map((item) => advise(item, true)),
+    // 콘텐츠 사진은 이음이 담당을 정하므로 추천을 붙이지 않는다.
+    deliverables: fixed.map((item) => (content?.v === 2 && item.kind === 'image' ? { ...item, locked: true, request: capabilityAsk({ ...item, photo: true }) } : advise(item, true))),
     ...(hinted.length ? { suggested_deliverables: hinted.map((item) => advise(item, false)) } : {}),
     request_template: planRequestTemplate,
   };
@@ -97,7 +98,7 @@ function planView(r, connected = null, content = false) {
 async function planViews(db, owner, rows) {
   const connected = rows.length ? await deliverableReach(db, owner) : null;
   const contents = await contentRequests(db, owner, rows.map((r) => r.request_id));
-  return rows.map((r) => planView(r, connected, contents.has(r.request_id)));
+  return rows.map((r) => planView(r, connected, contents.get(r.request_id) ?? null));
 }
 async function pendingPlans(db, owner) {
   return all(db, 'SELECT * FROM ieum_plan_request WHERE owner=? AND job_id IS NULL AND cancelled_at IS NULL ORDER BY id', owner);
@@ -154,14 +155,17 @@ async function planAction(db, user, data) {
 }
 // Pickle registers a delegated plan through ieum_create / 자료 등록 with plan_id.
 // Owner locks win over Pickle's choices; the owner's directive always travels with the job.
-async function planMerge(db, user, data) {
+// ours: 이음이 대신 맡길 때 고른 비서를 후보로 둔 배정 요청(worker/manager.js manageAssign). done: 이음이 이미 맡긴 요청이면 그 답
+async function planMerge(db, user, data, ours = null) {
   ensure(user.role === 'pickle', 403, '배정 요청은 피클만 등록합니다.');
   ensure(Number.isSafeInteger(data.plan_id) && data.plan_id > 0, 400);
-  const p = await first(db, 'SELECT * FROM ieum_plan_request WHERE owner=? AND id=?', user.owner, data.plan_id);
+  const p = ours || await first(db, 'SELECT * FROM ieum_plan_request WHERE owner=? AND id=?', user.owner, data.plan_id);
   ensure(p, 404, '배정 요청을 찾을 수 없습니다.');
+  const done = !ours && p.job_id ? await manageAssigned(db, user, p) : null;
+  if (done) return { done };
   ensure(!p.cancelled_at, 409, '사용자가 취소한 배정 요청입니다.');
   const candidates = JSON.parse(p.roles);
-  const roles = data.roles === undefined ? candidates : data.roles;
+  let roles = data.roles === undefined ? candidates : data.roles;
   ensure(Array.isArray(roles) && roles.length && roles.every((r) => candidates.includes(r)), 409, '후보 담당 안에서 고르세요.');
   if (p.roles_locked) ensure(roles.length === candidates.length, 409, '사용자가 고정한 담당을 바꿀 수 없습니다.');
   const workflow = p.workflow || data.workflow || 'parallel';
@@ -173,10 +177,23 @@ async function planMerge(db, user, data) {
     if (order !== undefined) ensure(Array.isArray(order) && order.join() === fixed.join(), 409, '사용자가 정한 처리 순서를 바꿀 수 없습니다.');
     order = fixed;
   }
-  const content = (await contentRequests(db, user.owner, [p.request_id])).has(p.request_id);
+  const content = (await contentRequests(db, user.owner, [p.request_id])).get(p.request_id);
   // 콘텐츠는 이음이 순서를 확인한다. 담당표(team)와 마감(deadline)도 정해지면 업무에 함께 적는다(create → newFlow). 지금은 순서만 정한다.
-  let team, deadline;
-  if (content) ({ order, team, deadline } = contentOrder(roles, order));
+  let team, deadline, delay, photo, std, tail;
+  if (content?.v === 2) {
+    std = content.std ? JSON.parse(content.std) : undefined;
+    // 글이 확정된 뒤에 그리고 보는 두 단계의 시간을 남겨 둔다.
+    tail = std && p.deliverables && JSON.parse(p.deliverables).some((d) => d.kind === 'image') ? 2 : undefined;
+    const view = { ...(await contentView(db, null, user.owner)), web: !!std?.news }, line = Array.isArray(order) && order.every((r) => roles.includes(r)) ? order : null;
+    const seats = contentOrderFit(view, roles, line);
+    ensure(seats.write, 409, seats.why);
+    ({ order } = seats);
+    roles = workers.filter((r) => order.includes(r));
+    team = { plan: seats.plan, write: seats.write, check: seats.check };
+    deadline = content.at ? content.at - contentLead : null;
+    delay = Math.round(contentSpan(stamp(), deadline, order.length + (tail ?? 0)) / 60);
+    photo = { view, team };
+  } else if (content) ({ order, team, deadline } = contentOrder(roles, order));
   // 소유자가 정한 결과물: 종류·형식·정한 옵션·정한 담당은 고정, 피클은 빈 옵션과 담당만 채웁니다.
   const fixed = p.deliverables ? JSON.parse(p.deliverables) : [];
   let deliverables = data.deliverables;
@@ -209,16 +226,18 @@ async function planMerge(db, user, data) {
       '사용자가 정한 결과 문서 담당과 형식을 바꿀 수 없습니다.');
   return {
     plan: p,
-    content,
+    content: !!content,
+    ...(photo ? { photo } : {}),
     data: {
       request_id: p.request_id,
       title: p.title,
       source: p.source,
       roles,
       workflow,
-      ...(workflow === 'sequential' ? { delay_minutes: p.delay_minutes ?? data.delay_minutes ?? 120, ...(order ? { order } : {}), team, deadline } : {}),
+      ...(workflow === 'sequential' ? { delay_minutes: delay ?? p.delay_minutes ?? data.delay_minutes ?? 120, ...(order ? { order } : {}), team, deadline, std, tail } : {}),
       directive: p.directive,
-      tasks: data.tasks,
+      // 콘텐츠의 담당은 이음이 맞추므로, 빠진 비서에게 적은 지시는 버린다.
+      tasks: photo && data.tasks && typeof data.tasks === 'object' ? Object.fromEntries(Object.entries(data.tasks).filter(([k]) => roles.includes(k))) : data.tasks,
       ...(deliverables !== undefined ? { deliverables } : {}),
       ...(report || data.report !== undefined ? { report: report || data.report } : {}),
       dispatch: !!p.dispatch,

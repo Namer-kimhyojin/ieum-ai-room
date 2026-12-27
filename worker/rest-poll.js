@@ -194,43 +194,69 @@ const restResting = (role, runner) => ({
 const restOff = (role) => json({ error: roleOffMessage(role), role_off: true }, 403);
 // 협업실이 일시정지 중일 때의 답(worker/pause.js).
 const restPaused = (role, pause) => ({ ...restResting(role, null), runner: undefined, ...roomPauseView(pause), note: roomPauseText(pause) });
+// 켠 까닭으로 적는 낱말의 차례. 배정(assign)은 맨 앞, 결과물(deliverable)과 지침(guidance)은 맨 뒤에 붙는다.
+const restWhy = ['report', 'job', 'turn', 'vote', 'returned_out', 'mention', 'file'];
+const restMentionGap = 3000; // 한 시간에 한 번. 한 시간마다 오는 비서가 조회한 몇 분 뒤에 열어 봐도 다음 조회에서 켜지게 10분 덜 센다
+// 신호나 업무 상태가 마지막으로 바뀐 때. 업무는 최근 50건의 등록·제출·되돌림·닫기를 본다. 시간만 흘러 늦어진 것은 바뀐 것이 아니다.
+const restChanged = async (db, owner, role) => {
+  const jobs = `(SELECT owner,id,created_at,closed_at,flow FROM ieum_job WHERE owner=?1 AND test_until IS NULL AND (?2='pickle' OR instr(roles,'"'||?2||'"')>0) ORDER BY id DESC LIMIT 50)`;
+  const row = await first(db, `SELECT (SELECT max(at) FROM ieum_attention WHERE owner=?1 AND role=?2 AND scope!='guidance') AS came,
+    (SELECT max(done) FROM ieum_attention WHERE owner=?1 AND role=?2 AND scope!='guidance') AS gone,
+    (SELECT max(max(j.created_at,coalesce(j.closed_at,0),coalesce(json_extract(j.flow,'$.updated_at'),0))) FROM ${jobs} j) AS job,
+    (SELECT max(p.at) FROM ${jobs} j JOIN ieum_progress p ON p.owner=j.owner AND p.scope='job' AND p.item_id=j.id AND p.stage IN ('submitted','returned')) AS moved`, owner, role);
+  return Math.max(...Object.values(row).map((at) => at || 0));
+};
 // cloud: 닷츠 클라우드 실행(worker/dots-cloud.js)이 묻는 것. 거기에는 파일 도구가 없어, 업무 파일을 만들거나 읽는 일은 빼고
 // 그런 일이 남은 업무 번호만 file_jobs로 준다.
 async function restSignals(db, owner, role, scheduled, cloud = false) {
   // Reconstruct today's requests without marking events as seen, performing
   // a full check-in, restarting work or triggering a downstream delivery.
-  const [found, urgent, previous] = await Promise.all([
+  const [found, open, previous] = await Promise.all([
     liveSources(db, owner, role),
     all(
       db,
-      'SELECT event_id FROM ieum_attention WHERE owner=? AND role=? AND done IS NULL AND urgent=1',
+      'SELECT event_id,seen,urgent FROM ieum_attention WHERE owner=? AND role=? AND done IS NULL',
       owner,
       role,
     ),
     scheduled ? first(db,`SELECT coalesce(
-      (SELECT revision FROM ieum_checkin WHERE owner=? AND role=? AND kind='integrated' ORDER BY id DESC LIMIT 1),
-      (SELECT revision FROM ieum_guidance WHERE owner=? AND role=? ORDER BY sent_at DESC LIMIT 1)
+      (SELECT revision FROM ieum_checkin WHERE owner=? AND role=? AND kind='integrated' AND via<>'webmcp' ORDER BY id DESC LIMIT 1),
+      (SELECT revision FROM ieum_guidance WHERE owner=? AND role=? AND via<>'webmcp' ORDER BY sent_at DESC LIMIT 1)
     ) AS revision WHERE coalesce((SELECT json_extract(settings,'$.enabled')
       FROM ieum_policy WHERE owner=?),1)=1`,owner,role,owner,role,owner) : null,
   ]);
   const byFile = (e) => cloud && e.scope === 'job' && (e.kind === 'file' || (e.kind === 'job' && !!e.ref));
   const events = found.filter((e) => !byFile(e));
   const refresh = !!previous?.revision && previous.revision !== roleSkills[role].revision;
-  const priorities = new Set(urgent.map((row) => row.event_id));
+  const priorities = new Set(open.filter((row) => row.urgent).map((row) => row.event_id));
+  const seen = new Map(open.map((row) => [row.event_id, row.seen]));
+  const now = stamp(), seenAt = (e) => e.seen ?? seen.get(e.event_id) ?? null;
+  // 답하지 않은 지목 질문은 마지막으로 본 뒤 한 시간이 지나면 다시 켠다. 본 때는 처음 한 번만 적히므로 마지막 통합 조회도 함께 본다.
+  const looked = events.some((e) => e.kind === 'mention' && seenAt(e)) ? (await first(db,
+    "SELECT at FROM ieum_checkin WHERE owner=? AND role=? AND kind='integrated' AND via<>'webmcp' ORDER BY id DESC LIMIT 1", owner, role))?.at || 0 : 0;
+  // 쉬는 신호: 한 번 본 자료와 알림, 한 시간 안에 본 지목 질문. 세는 칸(signals·mentions)과 목록에는 그대로 남고, 비서를 깨우지만 않는다.
+  // 업무·보고·토론 차례·투표는 끝날 때까지 쉬지 않는다.
+  const rests = (e) => liveSeenOnce({ ...e, seen: seenAt(e) }) || (e.kind === 'mention' && !!seenAt(e) && now - Math.max(seenAt(e), looked) < restMentionGap);
+  const lit = events.filter((e) => !rests(e));
   const isTask = (e) => ['job', 'report', 'turn'].includes(e.kind);
   const report = e => role==='pickle' && e?.scope==='job' && e.kind==='report';
-  const rank = (e) => (priorities.has(e.event_id) ? 0 : 4) + (report(e) ? 0 : e.kind === 'mention' ? 1 : isTask(e) ? 2 : 3);
+  const rank = (e) => (rests(e) ? 8 : 0) + (priorities.has(e.event_id) ? 0 : 4) + (report(e) ? 0 : e.kind === 'mention' ? 1 : isTask(e) ? 2 : 3);
   const firstEvent = events.sort((a, b) => rank(a) - rank(b) || a.at - b.at || a.id - b.id)[0];
   const ready = events.filter(isTask).length;
   const plans = role === 'pickle' ? await pendingPlans(db, owner) : [];
   // 결과물: 새 요청·수정 요청만 알립니다(접수한 건은 진행 중이라 다시 깨우지 않음). 처리는 통합 조회·ieum_files로.
   const made = (await deliverableQueue(db, owner, role)).filter((d) => d.status !== 'accepted');
-  const now = stamp();
+  // 켠 까닭(앞에 적은 것부터 처리)과 마지막으로 바뀐 때, 늦은 업무 수. 늦은 것만으로는 켜지 않는다.
+  const why = [...(plans.length ? ['assign'] : []), ...restWhy.filter((k) => lit.some((e) => e.kind === k)), ...(!cloud && made.length ? ['deliverable'] : []), ...(refresh ? ['guidance'] : [])];
+  const [changed, late] = cloud ? [] : await Promise.all([restChanged(db, owner, role), manageLateRows(db, owner)]);
   return {
     role,
     checked_at: now,
     poll_after_seconds: role === 'dots' ? 3600 : 300,
-    needs_attention: !!firstEvent || refresh || plans.length > 0 || (!cloud && made.length > 0),
+    needs_attention: why.length > 0,
+    why,
+    ...(cloud ? {} : { changed_at: Math.max(changed || 0, ...plans.map((p) => p.created_at || 0), ...made.map((d) => d.updated_at || 0)) || null,
+      late: new Set(late.filter((r) => role === 'pickle' || r.role === role).map((r) => r.id)).size }),
     ...(plans.length ? { plans: plans.length } : {}),
     ...(made.length ? { deliverables: made.length, deliverable_next: { id: made[0].id, job_id: made[0].job_id, status: made[0].status } } : {}),
     ...(refresh ? {guidance_update:true} : {}),
@@ -241,7 +267,7 @@ async function restSignals(db, owner, role, scheduled, cloud = false) {
     ...(plans.length ? { action: 'assign' } : report(firstEvent) ? {action:'finalize'} : {}),
     next: plans.length ? { scope: 'plan', id: plans[0].id } : firstEvent ? { scope: firstEvent.scope, id: firstEvent.id } : null,
     revision: roleSkills[role].revision,
-    ...(cloud ? { file_jobs: [...new Set([...found.filter(byFile), ...made].map((x) => x.job_id ?? x.id))], newest: Math.max(0, ...events.map((e) => e.at)) } : {}),
+    ...(cloud ? { file_jobs: [...new Set([...found.filter(byFile), ...made].map((x) => x.job_id ?? x.id))], newest: Math.max(0, ...lit.map((e) => e.at)) } : {}),
   };
 }
 

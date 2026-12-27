@@ -9,7 +9,7 @@ import { compileFunction } from 'node:vm';
 const source = (name) => readFileSync('worker/' + name, 'utf8');
 const endpoint = compileFunction(
   source('index.js').split('const cookie =')[0] + '\n' + source('oauth.js') + '\n' +
-    ['workflow.js', 'extract.js', 'files.js', 'debate-files.js', 'drive.js'].map(source).join('\n') +
+    ['workflow.js', 'extract.js', 'files.js', 'debate-files.js', 'drive.js', 'manager.js', 'content-stages.js'].map(source).join('\n') +
     '\nreturn {driveEndpoint,driveLinked,libraryStatusForSetup,Issue,oauthIssuer};',
   ['claudeDocument', 'fetch'],
 );

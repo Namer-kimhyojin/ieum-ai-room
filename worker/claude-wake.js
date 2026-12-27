@@ -225,9 +225,10 @@ async function claudeWakeConfig(env, user, a) {
 
 // Check the live source again at the atomic claim, including the current
 // audience. An old queue snapshot cannot reopen a closed task or a cast vote.
-// 결과보고 문서 요청: ref가 결과물 번호다(worker/live.js).
-const duetReportDue = `(a.kind='job' AND EXISTS (SELECT 1 FROM ieum_deliverable rd WHERE rd.owner=a.owner AND rd.id=a.ref
-  AND rd.job_id=j.id AND rd.role='duet' AND rd.status IN ('requested','accepted','revision')))`;
+// 결과보고 문서 요청: ref가 결과물 번호다(worker/live.js). 콘텐츠 사진을 보는 요청은 파일 번호다(worker/content-stages.js).
+const duetReportDue = `((a.kind='job' AND EXISTS (SELECT 1 FROM ieum_deliverable rd WHERE rd.owner=a.owner AND rd.id=a.ref
+  AND rd.job_id=j.id AND rd.role='duet' AND rd.status IN ('requested','accepted','revision')))
+  OR (a.kind='job' AND a.ref IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(j.deliverables) x WHERE json_extract(x.value,'$.look')='duet')))`;
 const claudeWakeEligible = () => `a.role='duet' AND a.done IS NULL AND a.seen IS NULL
   AND (a.kind!='mention' OR EXISTS (SELECT 1 FROM ieum_comment c
     WHERE c.owner=a.owner AND c.comment_id=a.ref AND c.scope=a.scope AND c.item_id=a.item_id

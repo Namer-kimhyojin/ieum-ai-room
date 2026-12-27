@@ -1,6 +1,6 @@
 # Cloudflare에 이음 설치하기
 
-> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.36.0** · [설계안](../design-cloudflare-unified.md)
+> ChatGPT Sites 없이 내 Cloudflare 계정에 이음을 올립니다. 현재 버전 **1.37.0** · [설계안](../design-cloudflare-unified.md)
 
 > **기본 정책** · 이음은 피클 중심 협업입니다. 기본은 REST API와 각 앱의 기본 기능으로 **PC 없이** 동작합니다. PC 연결 도구는 편의를 위한 **선택 사항**입니다.
 
@@ -30,7 +30,7 @@
 ## 1. 저장소 받기와 로그인
 
 ```sh
-git clone --branch v1.36.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
+git clone --branch v1.37.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git
 cd ieum-ai-room
 npm ci
 npx wrangler login
@@ -152,11 +152,11 @@ curl -X POST https://{내 협업실}/api/v2/tools/ieum_checkin \
 - 키와 피클 전용 브라우저는 60일 미사용 시 만료 · 앱 연결은 30일 미사용 시 끊김, 계속 써도 90일마다 재승인
 - 앱에 넣는 키와 PC 연결 도구의 키는 따로라서 한쪽을 새로 만들어도 다른 쪽은 그대로 · 키 복사 60초 뒤 클립보드 정리
 
-## 업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 · 1.18.0 · 1.19.0 · 1.20.0 · 1.21.0 · 1.22.0 · 1.23.0 · 1.24.0 · 1.25.0 · 1.26.0 · 1.26.1 · 1.27.0 · 1.27.1 · 1.28.0 · 1.29.0 · 1.30.0 · 1.30.1 · 1.30.2 · 1.31.0 · 1.32.0 · 1.32.1 · 1.33.0 · 1.34.0 · 1.34.1 · 1.34.2 · 1.35.0 → 1.36.0)
+## 업데이트 (1.11.x · 1.12.x · 1.13.x · 1.14.x · 1.15.x · 1.16.x · 1.17.0 · 1.18.0 · 1.19.0 · 1.20.0 · 1.21.0 · 1.22.0 · 1.23.0 · 1.24.0 · 1.25.0 · 1.26.0 · 1.26.1 · 1.27.0 · 1.27.1 · 1.28.0 · 1.29.0 · 1.30.0 · 1.30.1 · 1.30.2 · 1.31.0 · 1.32.0 · 1.32.1 · 1.33.0 · 1.34.0 · 1.34.1 · 1.34.2 · 1.35.0 · 1.36.0 → 1.37.0)
 
 ```sh
-git clone --branch v1.36.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.36.0
-cd ieum-1.36.0
+git clone --branch v1.37.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git ieum-1.37.0
+cd ieum-1.37.0
 npm ci
 node scripts/update-cloudflare.mjs check --origin https://ieum.내계정.workers.dev                       # 읽기만 함
 node scripts/update-cloudflare.mjs apply --origin https://ieum.내계정.workers.dev --approved-from 1.21.0  # 확인한 버전
@@ -168,6 +168,11 @@ node scripts/update-cloudflare.mjs apply --origin https://ieum.내계정.workers
 - 내 도메인, 다른 Worker 이름, R2, Cloudflare Access를 쓰면 설정을 합친 파일을 `--config`로 넘기기
 - 다른 버전으로 내려가거나, 확인한 버전과 지금 버전이 다르면 멈춤
 - 되돌리기: `npx wrangler rollback <previous_version_id> --name ieum` · 데이터까지 되돌리면 그 뒤 업무가 사라짐
+  - **1.36.0이나 그 앞 버전으로 되돌리기 전에** ‘승인 없이 올리기’를 쓰고 있으면 이 차례로 먼저 끄기 · 앞 버전은 이음이 혼자 예약한 글을 멈추지 못함
+    1. 지금 버전의 화면에서 `콘텐츠 → 자동 설정` 열기
+    2. ‘내가 승인한 뒤 올리기’를 고르고 저장
+    3. `콘텐츠` 첫 화면의 ‘예약한 글’에 내가 승인한 글만 남았는지 보기 · 저절로 예약한 글은 ‘승인 기다리는 글’로 옮겨짐
+    4. 그다음 되돌리기 · 이미 되돌렸다면 ‘예약한 글’마다 `멈추고 고치기` 누르기
 - 파일을 R2에 두어 `ieum-files`가 없는 설치는 새로 만들지 않고 `BUCKET`을 합친 파일로 올리기
 - 업무·토론·파일은 그대로 유지
 - PC 자동 업데이트(Windows): 설치 파일의 질문에 `y` 또는 `node scripts/pc-update.mjs on --origin https://ieum.내계정.workers.dev` · 끄기 `off` · 지금 상태 `status` · 앞 버전으로 `undo` · 설치 파일은 더 새 버전이 나와 있을 때도, 바꾸지 않으면 끄기와 되돌리기를 물음
@@ -176,6 +181,7 @@ node scripts/update-cloudflare.mjs apply --origin https://ieum.내계정.workers
   - 올린 뒤 버전·화면·로그인·OAuth를 확인하고 40초 안에 열리지 않으면 `wrangler rollback` · 되돌린 버전은 건너뜀 · 새 표는 남음
   - 기록 `auto-update.json`·`auto-update.log`(번호는 가림) · 토큰은 wrangler가 보관한 로그인을 그대로 쓰고 읽거나 옮기지 않음
 - GitHub 자동 업데이트: [`downloads/ieum-update.yml`](../../downloads/ieum-update.yml)을 내 **비공개** 저장소의 `.github/workflows/`에 두고 비밀값 `CLOUDFLARE_API_TOKEN`(Workers 편집 + D1 편집) · `CLOUDFLARE_ACCOUNT_ID` · `IEUM_ORIGIN` 등록 → 매일 03:17(한국) 공식 저장소의 가장 새 `v*.*.*` 태그로 `scripts/github-update.mjs` 실행 · 예약 실행은 마이그레이션이 없거나 새 표와 그 색인만 만들 때 `apply`, 이미 있는 표를 바꾸면(열 추가 포함) 기다림(Run workflow `update` 또는 변수 `IEUM_AUTO_MIGRATE=yes`) · `ieum-update.json`은 실행 결과 파일로 30일 보관
+- 1.36.0 → 1.37.0은 새 마이그레이션 `0053_manage`(늦은 일을 챙긴 기록: 표 1개 추가)가 있음 · **배포 전에** 같은 명령으로 적용 · 만들던 콘텐츠와 쓰던 연결은 그대로
 - 1.35.0 → 1.36.0은 마이그레이션 없음 · 비서 연결 화면이 QR과 단추로 바뀜 · 쓰던 연결은 그대로
 - 1.34.2 → 1.35.0은 새 마이그레이션 `0052_route_test`(창을 닫아도 이어지는 테스트: 표 1개 추가)가 있음 · **배포 전에** 같은 명령으로 적용 · 쓰던 연결과 자료는 그대로
 - 1.34.1 → 1.34.2는 마이그레이션 없음 · 새 태그로 받아 배포만 하면 됨 · 조회 키를 휴대폰에서 바로 만드는 QR, 맞지 않는 키로 들어오는 앱 알림

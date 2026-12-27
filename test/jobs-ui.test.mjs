@@ -240,3 +240,15 @@ test('비서 화면 · 비서 지침이 부르는 이름은 그대로 두고, �
   assert.match(lead(), /피클 배정 대기/);
   assert.match((await screen(f)).html(), /피클이 비서를 정하는 중/);
 });
+
+test('자료 등록 · 피클 화면에서는 콘텐츠 초안만·게시까지를 고를 수 있고, 내 화면에는 없다', async (t) => {
+  const f = fixture(t), lead = await screen(f, { path: '/agent', headers: await f.browser('pickle') });
+  await lead.click('new');
+  const html = lead.html();
+  assert.match(html, /무엇으로 맡길까요[^]*보통 업무[^]*콘텐츠 초안만[^]*콘텐츠 게시까지/);
+  assert.match(html, /name="content_goal" value="" checked/);
+  assert.match(html, /id="job-content" hidden/);
+  const mine = await screen(f);
+  await mine.click('new');
+  assert.doesNotMatch(mine.html(), /content_goal/);
+});

@@ -141,6 +141,7 @@ function socialView(channel, row) {
     name: socialKinds[channel].name,
     connected: !!row?.token_box && !!row?.account_id,
     account: row?.account_name ?? null,
+    ...(channel === 'facebook' && row?.token_box && row.account_id ? { page: row.account_id } : {}), // 페이지를 여는 주소에 쓴다. 관리자 화면에만 간다
     choose: !!row?.token_box && !row?.account_id,
     // 확인 전이면 늘 고르고, 그 뒤에는 올릴 곳을 바꿀 수 있는 연결(페이스북 페이지, 새 방식의 인스타그램)만. 예전 인스타그램 열쇠에는 만료일이 있다.
     pick: !!row?.token_box && (!row.account_id || (channel !== 'threads' && !row.expires_at)),

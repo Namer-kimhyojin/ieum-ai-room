@@ -85,7 +85,9 @@ const job = {
 };
 function assertSkill(skill, role) {
   assert.equal(skill.role, role);
-  assert.equal(skill.version, JSON.parse(fs.readFileSync('package.json', 'utf8')).version);
+  // 지침의 번호는 이음의 판이 아니라 지침이 마지막으로 바뀐 판이다.
+  assert.match(skill.version, /^\d+\.\d+\.\d+$/);
+  assert.ok(skill.changes.length >= 1 && skill.changes.length <= 3);
   assert.match(skill.revision, /^[a-f0-9]{12}$/);
   for (const key of ['name', 'summary', 'instructions']) assert.ok(skill[key].trim(), key);
 }
@@ -835,7 +837,7 @@ test('external MCP discovery keeps keys out of job data, browser state, and the 
   assert.ok(initialized.instructions.trim());
   assert.deepEqual(
     (await invoke('tools/list')).tools.map((x) => x.name).sort(),
-    ['ieum_checkin', 'ieum_debate', 'ieum_files', 'ieum_get', 'ieum_list', 'ieum_next', 'ieum_project', 'ieum_read', 'ieum_skill', 'ieum_status', 'ieum_submit', 'ieum_thread'],
+    ['ieum_checkin', 'ieum_debate', 'ieum_files', 'ieum_get', 'ieum_list', 'ieum_next', 'ieum_post', 'ieum_project', 'ieum_read', 'ieum_skill', 'ieum_status', 'ieum_submit', 'ieum_thread'],
   );
   const text = JSON.stringify([
     await call('/api/connections', {}, 'a'),

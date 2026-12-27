@@ -35,43 +35,54 @@ const rolesOnSql = 'NOT EXISTS (SELECT 1 FROM ieum_role_switch WHERE owner=? AND
 // 끈 비서를 진행 중인 업무·토론에서 뺍니다. 이미 제출한 업무와 끝난 토론은 그대로 둡니다.
 // 예) 닷츠를 끔 → 결과 대기 중인 업무 #12의 담당에서 닷츠 제외 → 남은 결과가 모두 있으면 피클 최종 보고 차례.
 //     순차 업무에서 닷츠 차례였다면 다음 담당(또는 피클)으로 넘어갑니다. 토론은 다음 차례로 진행합니다.
+// 이음이 챙기는 업무(worker/manager.js)는 빼기 전에 다른 비서에게 넘깁니다. 예) 닷츠를 끔 → 비어 있던 듀엣이 이어받음. 맡을 비서가 없으면 위와 같습니다.
 async function roleDropFromWork(db, owner, role) {
   ensure(roleSwitchable().includes(role), 400);
   const now = stamp();
-  const mine = `SELECT id,roles,flow FROM ieum_job WHERE owner=? AND final IS NULL AND closed_at IS NULL
+  const mine = `SELECT id,roles,flow,deliverables FROM ieum_job WHERE owner=? AND final IS NULL AND closed_at IS NULL
     AND ${role} IS NULL AND EXISTS (SELECT 1 FROM json_each(roles) a WHERE a.value=?)`;
   let jobCount = 0;
   // 읽은 뒤 바뀐 업무(예: 그사이 듀엣이 제출)에는 저장하지 않고, 다시 읽어 3번까지 해 본다.
   const drop = async (j, tries) => {
     if (!j) return;
     const list = JSON.parse(j.roles).filter((r) => r !== role);
-    let flow = j.flow;
+    let flow = j.flow, back = [];
+    const same = `owner=? AND id=? AND final IS NULL AND ${role} IS NULL AND roles=? AND flow IS ?`, seen = [owner, j.id, j.roles, j.flow];
     if (flow) {
       const f = JSON.parse(flow);
       const at = f.sequence.indexOf(role);
       if (at >= 0) {
-        const next = f.sequence[at + 1] || 'pickle', turn = f.active === role, { version } = f;
+        const next = f.sequence[at + 1] || 'pickle', turn = f.active === role;
         f.sequence = f.sequence.filter((r) => r !== role);
         if (turn) {
-          f.active = next;
+          turnTo(f, next, now);
           f.attempts = 0;
           f.feedback = null;
           clearFlowProblem(f);
         }
         delete f.packets?.[role];
+        if (contentStaged(f)) {
+          const wrote = f.team.write;
+          contentSeatDrop(f, role, view, contentPhoto(j));
+          if (f.team.write !== wrote) back = contentRewrite(db, owner, j.id, `EXISTS (SELECT 1 FROM ieum_job WHERE ${same})`, seen);
+        }
         f.history = [...(f.history || []), { action: 'skip', role, at: now, reason: '비서 꺼짐' }].slice(-100);
-        nextDue(f, now);
         // 차례인 비서가 그대로면 단계 번호도 그대로다. 그 비서가 이미 받아 간 번호로 제출할 수 있다(겹치면 commitStep이 담당 목록으로 가른다).
-        if (!turn) f.version = version;
+        nextDue(f, now, turn ? 1 : 0);
         flow = JSON.stringify(f);
       }
     }
-    const saved = await first(db, `UPDATE ieum_job SET roles=?,flow=? WHERE owner=? AND id=? AND final IS NULL AND ${role} IS NULL AND roles=? AND flow IS ? RETURNING id`,
-      JSON.stringify(list), flow, owner, j.id, j.roles, j.flow);
+    const saved = (await db.batch([...back, q(db, `UPDATE ieum_job SET roles=?,flow=? WHERE ${same} RETURNING id`, JSON.stringify(list), flow, ...seen)])).at(-1).results[0];
     if (saved) jobCount++;
     else if (tries > 1) await drop(await first(db, mine + ' AND id=?', owner, role, j.id), tries - 1);
   };
-  for (const j of await all(db, mine, owner, role)) await drop(j, 3);
+  const waiting = await all(db, mine, owner, role), view = waiting.length ? await manageView(db, null, owner) : null;
+  let handed = 0;
+  for (const j of waiting) {
+    if (await manageAway(db, owner, j.id, role, view)) handed++;
+    // 넘기지 않은 업무만 지금처럼 뺀다. 그사이 낸 업무는 아래에서도 건드리지 않는다.
+    else await drop(await first(db, mine + ' AND id=?', owner, role, j.id), 3);
+  }
   await reportHandBack(db, owner, role);
   await run(db, "UPDATE ieum_attention SET done=? WHERE owner=? AND role=? AND done IS NULL", now, owner, role);
   const seated = `SELECT id,body,version FROM ieum_debate WHERE owner=? AND status IN ('open','paused','report')
@@ -89,7 +100,7 @@ async function roleDropFromWork(db, owner, role) {
     else if (tries > 1) await leave(await first(db, seated + ' AND id=?', owner, role, row.id), tries - 1);
   };
   for (const row of await all(db, seated, owner, role)) await leave(row, 3);
-  return { jobs: jobCount, debates: debateCount };
+  return { jobs: jobCount, debates: debateCount, ...(handed ? { handed } : {}) };
 }
 async function roleSwitchAction(db, req, owner, data) {
   ensure(data && typeof data === 'object', 400);

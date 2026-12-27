@@ -8,7 +8,7 @@ async function liveMode(db, owner) {
 async function liveSources(db, owner, targetRole = null) {
   // Avoid loading the full transcript, job results and file contents into a
   // background task, even when one of those documents is particularly large.
-  const [jobs, debates, jobFiles, shared, mentions] = await Promise.all([
+  const [jobs, debates, jobFiles, shared, mentions, called, photos] = await Promise.all([
     all(
       db,
       `SELECT j.id,j.roles,j.automatic,j.auto_started,j.test_until,j.report_requested,j.created_at,
@@ -16,6 +16,8 @@ async function liveSources(db, owner, targetRole = null) {
       json_extract(j.flow,'$.version') AS version,json_extract(j.flow,'$.active') AS active,
       json_extract(j.flow,'$.blocked') AS blocked,json_extract(j.flow,'$.retry_at') AS retry_at,
       json_extract(j.flow,'$.updated_at') AS updated,
+      CASE WHEN json_extract(j.flow,'$.returns')>1 AND json_extract(j.flow,'$.team.write') IS NULL THEN
+        (SELECT json_group_array(json(h.value)) FROM json_each(j.flow,'$.history') h WHERE json_extract(h.value,'$.action')='return') END AS backs,
       (${reportWaitSql('rd.id')}) AS report_id,(${reportWaitSql('rd.role')}) AS report_role
       FROM ieum_job j WHERE owner=? AND ${threadActiveJob}`,
       owner,
@@ -47,12 +49,20 @@ async function liveSources(db, owner, targetRole = null) {
       owner,
     ),
     openMentions(db, { role: 'owner', owner }),
+    manageCalled(db, owner),
+    contentCalls(db, owner),
   ]);
   const next = [];
-  function add(role, scope, id, kind, ref = null, phase = 0, at = 0) {
+  // 자료 신호와 ‘두 번 되돌려짐’은 같은 것이면 요청 번호도 하나다. 앞 버전이 단계마다 새로 만든 줄이 남아 있으면 본 줄을 이어 써,
+  // 이미 본 자료를 새 자료로 여기거나 업데이트 순간 다시 부르지 않는다. 고친 판은 파일 번호(ref)가 달라 새 신호가 된다.
+  const kept = jobFiles.length || shared.length || jobs.some((j) => j.backs)
+    ? await all(db, `SELECT event_id,scope,item_id AS id,kind,ref,role,seen FROM ieum_attention WHERE owner=? AND kind IN ${liveOnce} ORDER BY seen IS NULL,done IS NOT NULL,rowid DESC`, owner) : [];
+  const keyOf = (e) => [e.role, e.scope, e.id, e.kind, e.ref].join(':'), was = new Map();
+  for (const e of kept) if (!was.has(keyOf(e))) was.set(keyOf(e), e);
+  function add(role, scope, id, kind, ref = null, phase = 0, at = 0, nudged = null) {
     if (targetRole && targetRole !== role) return;
     if (!roles.includes(role) && role !== 'owner') return;
-    next.push({ role, scope, id, kind, ref, phase, at: at || stamp() });
+    next.push({ role, scope, id, kind, ref, phase, at: at || stamp(), ...(nudged ? { nudged } : {}) });
   }
   const tasks = new Map(),
     rooms = new Map();
@@ -65,6 +75,9 @@ async function liveSources(db, owner, targetRole = null) {
         if (k === 'dots' || k === 'duet') add(k, 'job', j.id, 'job', null, 0, j.created_at);
       continue;
     }
+    // 같은 담당이 같은 앞 담당에게 두 번 되돌린 업무. 피클에게 한 번 알린다(피클이 되돌린 것은 피클이 안다).
+    const back = j.backs && flowReturned(j, JSON.parse(j.backs));
+    if (back && back.from !== 'pickle') add('pickle', 'job', j.id, 'returned_out', back.first, 0, back.first);
     const todo = j.version ? [j.active] : participants.filter((k) => !j[k]);
     if (!todo.length) todo.push('pickle');
     // 담당 결과가 모두 모였고 결과보고 문서를 기다리는 중이면 피클 대신 문서 담당을 부른다.
@@ -74,17 +87,25 @@ async function liveSources(db, owner, targetRole = null) {
     }
     if (j.blocked && (!j.retry_at || j.retry_at > stamp())) continue;
     for (const role of todo)
-      if (roles.includes(role) && (j.automatic || (role === 'pickle' && j.report_requested)))
+      if (roles.includes(role) && (j.automatic || (role === 'pickle' && j.report_requested))) {
+        // 이음이 다시 부르거나 넘긴 요청은 횟수를 붙여 새 요청으로 보낸다(worker/manager.js). 예) 단계 3 → '3#1'. 없으면 번호가 그대로라 다시 불리지 않는다.
+        const again = called.get(j.id + ':' + role),
+          phase = j.version || j.auto_started || 0,
+          at = j.updated || (role !== 'pickle' ? j.auto_started || j.created_at : 0);
         add(
           role,
           'job',
           j.id,
           role === 'pickle' ? 'report' : 'job',
           null,
-          j.version || j.auto_started || 0,
-          j.updated || (role !== 'pickle' ? j.auto_started || j.created_at : 0),
+          again ? phase + '#' + again.n : phase,
+          again ? Math.max(at, again.at) : at,
+          again?.kind,
         );
+      }
   }
+  // 콘텐츠 사진을 그리거나 볼 비서. 차례와 상관없이 부르고, 다시 부르면 횟수가 붙어 새 요청이 된다. ref는 결과물(그리기)이나 파일(보기) 번호다. 여러 장이어도 한 비서에게 한 번만 부탁한다.
+  for (const p of contentAsks(photos)) add(p.role, 'job', p.id, 'job', p.ref, p.what + ':' + p.revision + '#' + p.n, p.last ?? p.since, p.last ? 'nudge' : p.handed ? 'hand' : null);
   for (const d of debates) {
     const invited = JSON.parse(d.invited || '[]');
     const people = JSON.parse(d.participants).filter((k) => roles.includes(k) && invited.includes(k));
@@ -108,7 +129,7 @@ async function liveSources(db, owner, targetRole = null) {
     for (const k of JSON.parse(f.roles)) {
       if (!roles.includes(k) || f.author === k || (f.received || '').split(',').includes(k)) continue;
       if (k !== 'pickle' && (!j.participants.includes(k) || (j.version && !j[k] && k !== j.active))) continue;
-      add(k, 'job', f.job_id, 'file', f.file_id, j.version || 0, f.created_at);
+      add(k, 'job', f.job_id, 'file', f.file_id, 0, f.created_at);
     }
   }
   for (const m of mentions) add(m.target, m.scope, m.id, 'mention', m.ref, 0, m.at);
@@ -117,10 +138,13 @@ async function liveSources(db, owner, targetRole = null) {
       ...e,
       ...(e.scope==='job' && tasks.get(e.id)?.test_until?{delivery_test:true}:{}),
       ...(e.scope==="job" && e.role==="dots" && tasks.get(e.id)?.test_until && tasks.get(e.id).participants.length===1?{account_probe:true}:{}),
-      event_id: await hash(JSON.stringify([owner, e.role, e.scope, e.id, e.kind, e.ref, phase])),
+      event_id: was.get(keyOf(e))?.event_id ?? await hash(JSON.stringify([owner, e.role, e.scope, e.id, e.kind, e.ref, phase])),
+      ...(was.get(keyOf(e))?.seen ? { seen: was.get(keyOf(e)).seen } : {}),
     })),
   );
 }
+// 한 번 보면 되는 신호. 닫혔다 다시 열려도 본 때와 온 때를 그대로 두어 다시 부르지 않는다.
+const liveOnce = "('file','returned_out')";
 const liveColumns = 'event_id,scope,item_id AS id,kind,ref,role,at,seen,done,urgent';
 async function liveSync(db, owner) {
   const old = await all(db, "SELECT event_id FROM ieum_attention WHERE owner=? AND scope!='guidance' AND done IS NULL", owner);
@@ -152,7 +176,8 @@ async function liveSync(db, owner) {
       SELECT ?,json_extract(value,'$.event_id'),json_extract(value,'$.scope'),json_extract(value,'$.id'),
       json_extract(value,'$.kind'),json_extract(value,'$.ref'),json_extract(value,'$.role'),json_extract(value,'$.at')
       FROM json_each(?) WHERE 1
-      ON CONFLICT(owner,event_id) DO UPDATE SET done=NULL,seen=NULL,at=?,urgent=0 WHERE ieum_attention.done IS NOT NULL`,
+      ON CONFLICT(owner,event_id) DO UPDATE SET done=NULL,seen=CASE WHEN kind IN ${liveOnce} THEN seen END,
+        at=CASE WHEN kind IN ${liveOnce} THEN at ELSE ? END,urgent=0 WHERE ieum_attention.done IS NOT NULL`,
         owner,
         JSON.stringify(inserted.slice(i, i + 200)),
         now,
@@ -163,7 +188,9 @@ async function liveSync(db, owner) {
       q(
         db,
         `DELETE FROM ieum_attention WHERE owner=? AND done IS NOT NULL AND event_id IN
-      (SELECT event_id FROM ieum_attention WHERE owner=? AND done IS NOT NULL ORDER BY done DESC,rowid DESC LIMIT -1 OFFSET 300)`,
+      (SELECT event_id FROM ieum_attention WHERE owner=? AND done IS NOT NULL
+        AND NOT (kind IN ${liveOnce} AND scope='job' AND EXISTS (SELECT 1 FROM ieum_job j WHERE j.owner=ieum_attention.owner AND j.id=ieum_attention.item_id AND ${threadActiveJob}))
+        ORDER BY done DESC,rowid DESC LIMIT -1 OFFSET 300)`,
         owner,
         owner,
       ),
@@ -194,7 +221,10 @@ async function liveSync(db, owner) {
     owner,
   );
   const tests=new Map(current.filter(e=>e.delivery_test).map(e=>[e.event_id,e]));
+  // 다시 부른 요청이라는 표시(nudge 독려 · hand 넘김 · undo 되돌림). 보내는 쪽(닷츠 알림·휴대폰)만 쓰고 비서와 화면에는 보내지 않는다.
+  const nudged=new Map(current.filter(e=>e.nudged).map(e=>[e.event_id,e.nudged]));
   return active.filter((x) => wanted.has(x.event_id)).map((x) => ({ ...x, urgent: !!x.urgent,
+    ...(nudged.has(x.event_id)?{nudged:nudged.get(x.event_id)}:{}),
     ...(tests.has(x.event_id)?{delivery_test:true}:{}),
     ...(tests.get(x.event_id)?.account_probe?{account_probe:true}:{}) }));
 }
@@ -230,12 +260,12 @@ async function liveOverview(env, user) {
     admin ? liveDotsStatus(env, owner) : null,
     all(
       db,
-      'SELECT role,max(at) AS checked FROM ieum_checkin WHERE owner=? AND kind=? GROUP BY role',
+      "SELECT role,max(at) AS checked FROM ieum_checkin WHERE owner=? AND kind=? AND via<>'webmcp' GROUP BY role",
       owner,
       'integrated',
     ),
   ]);
-  const list = current.filter(e=>!e.delivery_test && (admin || e.role===role));
+  const list = current.filter(e=>!e.delivery_test && (admin || e.role===role)).map(({ nudged: _, ...e }) => e);
   const agents = (admin ? roles : [role]).map((k) => {
     const complete = recent.filter((e) => e.role === k);
     return {
@@ -345,10 +375,10 @@ function liveMutation(name, a) {
   if (!name || !a) return false;
   const op = name.replace(/^ieum_/, '').replace(/_dots$/, '');
   if (['debate', 'read'].includes(op))
-    return !['list', 'get', 'next', 'file_list', 'file_begin', 'file_chunk'].includes(a.action);
+    return !['list', 'get', 'next', 'file_list', 'file_diff', 'file_begin', 'file_chunk'].includes(a.action);
   if (op === 'thread') return ['post', 'resolve'].includes(a.action);
-  if (op === 'files') return !['list', 'begin', 'chunk'].includes(a.op);
-  if (op === 'post') return a.op === 'upload';
+  if (op === 'files') return !['list', 'diff', 'begin', 'chunk'].includes(a.op);
+  if (op === 'post') return ['upload', 'look'].includes(a.op);
   return [
     'debate_brief',
     'debate_speak',
@@ -369,6 +399,7 @@ function liveMutation(name, a) {
   ].includes(op);
 }
 async function pumpLive(env, owner, sync) {
+  await manageTick(env, owner);
   try {
     await runAutonomy(env,owner,sync?'event':'request');
   } catch {
@@ -420,6 +451,9 @@ async function fileSeen(db, user, row, start = 0, end = row.size) {
     console.warn('Shared file receipt unavailable');
   }
 }
+// 업무를 번호로 열거나 다음 업무로 받아도 그 요청을 본 것으로 적는다.
+const liveOpened = (db, user, id) => run(db, `UPDATE ieum_attention SET seen=? WHERE owner=? AND role=? AND scope='job' AND item_id=? AND kind IN ('job','report')
+  AND done IS NULL AND seen IS NULL`, stamp(), user.owner, user.role, id);
 async function liveInbox(db, user) {
   const mode = await liveMode(db, user.owner);
   const debateOnly = isLegacyPickleBrowser(user);
@@ -429,7 +463,8 @@ async function liveInbox(db, user) {
   const at = stamp();
   // Mark only the requests actually returned by this check-in.
   const top = current.slice(0, 100);
-  const ids = top.filter((e) => e.seen == null).map((e) => e.event_id);
+  // 열린 ChatGPT 화면에서 사람이 본 것(webMcp)은 닷츠 앱이 본 것이 아니다. 적으면 앱에 갈 알림이 꺼진다.
+  const ids = user.webMcp ? [] : top.filter((e) => e.seen == null).map((e) => e.event_id);
   if (ids.length)
     await run(
       db,
@@ -441,7 +476,7 @@ async function liveInbox(db, user) {
     );
   return {
     ...mode,
-    events: top.map((e) => ({ ...e, seen: e.seen ?? at })),
+    events: top.map(({ nudged: _, ...e }) => ({ ...e, seen: e.seen ?? (user.webMcp ? null : at) })),
     more: current.length > top.length,
   };
 }

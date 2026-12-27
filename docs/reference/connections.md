@@ -719,7 +719,7 @@ MCP Events를 지원하는 닷츠에서 새 요청이 도착했을 때 작업을
 
 ## 역할별 파일 공유와 제출
 
-공동 자료실을 읽을 때는 `ieum_read` 또는 닷츠 계정의 `ieum_read_dots`에 `scope="job_files"`, `action="file_list"`, 업무 번호 `id`를 지정하세요. 파일 내용은 같은 범위에서 `file_id`와 `file_image`, `file_text`, `file_read`를 사용하세요. 작성과 제출은 기존 도구에서 진행합니다.
+공동 자료실을 읽을 때는 `ieum_read` 또는 닷츠 계정의 `ieum_read_dots`에 `scope="job_files"`, `action="file_list"`, 업무 번호 `id`를 지정하세요. 파일 내용은 같은 범위에서 `file_id`와 `file_image`, `file_text`, `file_read`를 사용하세요. 고쳐 낸 자료는 `file_diff`로 앞 판과 달라진 줄만 봅니다. 작성과 제출은 기존 도구에서 진행합니다.
 
 업무를 연 뒤 요청에 필요한 파일만 확인하세요. [공동 자료실 실습](user-guide.md)에서 웹 화면을 따라 할 수 있습니다. MCP로 처리하는 앱에는 아래 문구를 업무 지침에 추가할 수 있습니다.
 

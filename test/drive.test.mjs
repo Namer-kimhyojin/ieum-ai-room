@@ -12,7 +12,7 @@ const endpoint = compileFunction(
     '\n' +
     source('oauth.js') +
     '\n' +
-    ['workflow.js', 'extract.js', 'files.js', 'debate-files.js', 'drive.js'].map(source).join('\n') +
+    ['workflow.js', 'extract.js', 'files.js', 'debate-files.js', 'drive.js', 'manager.js', 'content-stages.js'].map(source).join('\n') +
     '\nreturn {driveEndpoint,driveJson,Issue,oauthIssuer};',
   ['claudeDocument', 'fetch'],
 );

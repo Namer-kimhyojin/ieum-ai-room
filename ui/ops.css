@@ -109,8 +109,9 @@
 .man-how > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 4px 12px; }
 .man-how dt { color: var(--muted); font-size: 0.9375rem; font-weight: 500; }
 .man-how dd { margin: 0; }
-.man-taken { padding: 14px 16px; border-radius: 12px; background: var(--soft); line-height: 1.6; }
-.man-taken b { font-weight: 600; }
+.man-taken, .man-new { padding: 14px 16px; border-radius: 12px; background: var(--soft); line-height: 1.6; }
+.man-taken b, .man-new b { font-weight: 600; }
+.man-new ul { margin: 4px 0 0; padding: 0 0 0 1.2em; }
 .man-taken ul { margin: 4px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
 .man-body .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px 20px; margin: 0; }
 .man-body .actions button { min-height: 44px; }

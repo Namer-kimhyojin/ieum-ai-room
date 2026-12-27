@@ -11,6 +11,8 @@ const autoDefaults = Object.freeze({
   // 'agent' = 다른 비서(역량표 자동 추천) · 'pickle' = 피클이 직접 · 비서 이름 = 그 비서
   job_maker: 'agent',
   debate_maker: 'pickle',
+  // 늦은 일을 이음이 챙기기(worker/manager.js)
+  manage: true,
 });
 const autoFormats = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -242,7 +244,7 @@ async function autoSaveIfDue(db, owner, d, row, settings) {
   const saved = await first(
     db,
     `UPDATE ieum_job AS j SET final=?,final_via='이음 자동 취합'
-    WHERE j.owner=? AND j.id=? AND ${autoSafeSql} AND ${autoReadySql()}
+    WHERE j.owner=? AND j.id=? AND ${autoSafeSql} AND ${autoReadySql()} AND json_extract(j.flow,'$.team.write') IS NULL
     AND EXISTS(SELECT 1 FROM ieum_policy p WHERE p.owner=j.owner AND p.revision=?)
     AND EXISTS(SELECT 1 FROM ieum_auto_output o WHERE o.owner=j.owner AND o.scope='job' AND o.item_id=j.id AND o.digest=?)
     RETURNING id`,
@@ -588,10 +590,10 @@ async function autoAction(env, user, a) {
   }
   if (a.action === 'policy') {
     fields('policy', 'confirm');
-    // 결과물 담당을 모르는 이전 화면에서 저장해도 지금 담당 설정을 유지한다.
-    const { job_maker, debate_maker } = (await autoSettings(db, owner)).policy;
+    // 결과물 담당이나 늦은 일 챙기기를 모르는 이전 화면에서 저장해도 지금 설정을 유지한다.
+    const { job_maker, debate_maker, manage } = (await autoSettings(db, owner)).policy;
     const policy = a.policy && typeof a.policy === 'object' && !Array.isArray(a.policy)
-      ? { job_maker, debate_maker, ...a.policy } : null;
+      ? { job_maker, debate_maker, manage, ...a.policy } : null;
     ensure(a.confirm === true && autoPolicyValid(policy), 400, '자동화 설정을 확인하세요.');
     const settings = JSON.stringify(
       Object.fromEntries(Object.keys(autoDefaults).map((k) => [k, policy[k]])),

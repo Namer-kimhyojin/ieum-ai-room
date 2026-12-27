@@ -10,7 +10,7 @@ import { accounts, app, config_id, metaServer } from './meta-fixture.mjs';
 const source = (name) => readFileSync('worker/' + name, 'utf8');
 const build = compileFunction(
   source('index.js').split('const cookie =')[0] + '\n' + source('oauth.js') + '\n' +
-    ['workflow.js', 'extract.js', 'files.js', 'debate-files.js', 'drive.js', 'social.js'].map(source).join('\n') +
+    ['workflow.js', 'extract.js', 'files.js', 'debate-files.js', 'drive.js', 'content-stages.js', 'social.js'].map(source).join('\n') +
     '\nconst securityLog = async () => {}; /* 보안 기록은 test/content.test.mjs에서 본다 */\nreturn {driveBox,socialEnv,socialAction,socialEndpoint,socialSenders,socialKinds,socialAccount,socialRefresh,socialReaction,socialList,socialRow,socialTiming,SocialIssue,Issue,oauthIssuer};',
   ['claudeDocument', 'fetch'],
 );

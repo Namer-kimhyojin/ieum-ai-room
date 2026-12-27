@@ -167,6 +167,7 @@
 |---|---|---|
 | 파일 목록 | `{op:'list',id}` | `files`, 선택 가능한 `roles`, 업로드 허용 여부 `can_upload` |
 | 문서 내용 | `{op:'text',file_id}` | `text`, 잘림 여부 `truncated`, 안내 `notice` |
+| 앞 판과 달라진 곳 | `{op:'diff',file_id}` · 다른 앞 자료는 `against` | 더함 `added`, 뺌 `removed`, 바뀜 `changed`, 달라진 줄 `changes`. 두 자료를 모두 볼 수 있을 때만 견주고, 아니면 `comparable:false`. 읽은 표시는 남기지 않음 |
 | 원본 읽기 | `{op:'read',file_id,offset:0}` | `file`, base64 형식의 `data`, 이어 읽을 위치 `next_offset` |
 | 텍스트 파일 저장 | `{op:'write',id,name,kind,roles,text}` | 배정된 수신자에게만 공유하는 UTF-8 텍스트 문서 |
 | 전송 시작 | `{op:'begin',id,name,size,kind,roles}` | 바이트 단위의 `size`를 보냅니다. `upload_id`와 `chunk_size`를 받습니다. |
@@ -214,6 +215,7 @@ ieum_files({op:'submit',id,file_id,text:'좌석 수와 남은 준비 사항을 �
 | `ieum_rest_poll` | PC 연결 도구가 쓰는 조회 키의 해시와 조회 기록. 소유자·역할마다 하나 |
 | `ieum_role_key` | 앱에 넣는 조회 키와 PC 연결 도구의 연결 키 해시, 조회 기록. 멈춘 키는 이유와 시각. 살아 있는 키는 소유자·역할·종류마다 하나 |
 | `ieum_route_test` | 비서·종류(연결, 자동 실행)마다 테스트 한 줄. 시작한 때, 기한, 시작할 때의 방식과 주기, 처음 도착한 때, 결과, 본 때. 5분 점검이 한 번만 확정(`testTick`) |
+| `ieum_manage` | 늦은 비서를 다시 부른 기록, 다른 비서에게 넘기거나 되돌린 기록, 나에게 물은 것, 피클 대신 나눠 맡긴 기록, 넘어간 뒤 늦게 온 글, 챙기기를 시작한 기준 업무 번호, 협업실을 쉰 구간. `owner`와 `event_key` 조합은 고유라 점검이 겹쳐도 한 줄. 90일 뒤 지움(기준 번호는 남김) |
 | `ieum_dots_activity` | 계정별 닷츠 도구의 최근 조회 시각, 조회 시 업무 유무와 최근 제출 시각 |
 | `ieum_duet_oauth` | 듀엣 승인 요청, 일회성 코드와 토큰의 해시, 만료 및 사용 시각 |
 | `ieum_muse_client`, `ieum_muse_trial` | 뮤즈 상태 조회 시험용 클라이언트 등록과 승인 |

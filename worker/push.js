@@ -82,6 +82,22 @@ async function pushOnce(db, owner, items, keyOf, send) {
   await run(db, 'INSERT OR IGNORE INTO ieum_push_sent(owner,event_key,at) SELECT ?,value,? FROM json_each(?)', owner, stamp(), JSON.stringify(missed.map((x) => count(x) + '>' + keyOf(x))));
   await run(db, 'DELETE FROM ieum_push_sent WHERE owner=? AND event_key IN (SELECT value FROM json_each(?))', owner, JSON.stringify(missed.map(keyOf)));
 }
+// 알림 문구. 늦어서 다시 부르거나 넘긴 요청은 새 요청과 다르게 적어, 놓친 일이 있다는 것과 어느 업무인지 알린다.
+// 예) '이음 · 뮤즈가 늦습니다' / '#41 안내문 · 뮤즈 앱에서 “이음 업무 확인해줘”라고 보내세요.'  섞이면 '이음 · 새 요청 1건 · 늦은 일 2건'
+async function pushWords(db, owner, news) {
+  const say = '앱에서 “이음 업무 확인해줘”라고 보내세요.', kinds = [...new Set(news.map((e) => e.nudged || 'new'))];
+  const who = [...new Set(news.map((e) => e.role))].map((r) => roleNames[r]).join('·'), mark = topicMark(who) === '은' ? '이' : '가';
+  if (kinds.length === 1 && kinds[0] !== 'new') {
+    const ids = [...new Set(news.map((e) => e.id))], shown = ids.slice(0, 3);
+    const rows = await all(db, 'SELECT id,title FROM ieum_job WHERE owner=? AND id IN (SELECT value FROM json_each(?))', owner, JSON.stringify(shown));
+    return { title: '이음 · ' + who + mark + ({ nudge: ' 늦습니다', hand: ' 대신 맡았습니다' }[kinds[0]] || ' 다시 맡았습니다'),
+      body: shown.map((id) => '#' + id + ' ' + [...(rows.find((r) => r.id === id)?.title || '')].slice(0, 24).join('')).join(', ') +
+        (ids.length > 3 ? ' 외 ' + (ids.length - 3) + '건' : '') + ' · ' + who + ' ' + say };
+  }
+  const by = [...new Set(news.map((e) => e.role))].map((r) => roleNames[r] + ' ' + news.filter((e) => e.role === r).length + '건').join(', ');
+  const fresh = news.filter((e) => !e.nudged).length, late = news.length - fresh;
+  return { title: '이음 · ' + [fresh && '새 요청 ' + fresh + '건', late && '늦은 일 ' + late + '건'].filter(Boolean).join(' · '), body: by + ' · 해당 ' + say };
+}
 // 새 요청(liveSync 대기열)에서 구독한 비서 몫만 골라, 아직 알리지 않은 것을 묶어 한 번 보낸다.
 // 구독 이전에 생긴 요청은 알리지 않는다.
 async function deliverPush(env, owner, queue) {
@@ -90,16 +106,21 @@ async function deliverPush(env, owner, queue) {
   if (await roomPause(db, owner)) return;
   const subs = await all(db, 'SELECT * FROM ieum_push_sub WHERE owner=? AND fails<5', owner);
   if (!subs.length || !Array.isArray(queue) || !queue.length) return;
+  // 이음이 다시 부르거나 대신 맡긴 요청은 낮에만 울린다. 밤에는 알린 것으로 적지 않아, 아침 점검(pushTick)이 묶어서 한 번 보낸다.
+  if (!manageDay()) {
+    const quiet = await manageQuiet(db, owner);
+    queue = queue.filter((e) => !e.nudged && !(e.kind === 'job' && e.at <= quiet.get(e.id) + 60));
+    if (!queue.length) return;
+  }
   const wanted = new Set(subs.flatMap((s) => JSON.parse(s.roles || '[]')));
   const since = Math.min(...subs.map((s) => s.created));
-  const fresh = queue.filter((e) => wanted.has(e.role) && typeof e.event_id === 'string' && Number.isSafeInteger(e.at) && e.at >= since);
+  const fresh = queue.filter((e) => wanted.has(e.role) && !liveSeenOnce(e) && e.kind !== 'returned_out' && typeof e.event_id === 'string' && Number.isSafeInteger(e.at) && e.at >= since);
   await pushOnce(db, owner, fresh, (e) => e.event_id, async (news) => {
-    const by = {};
+    const by = {}, { title, body } = await pushWords(db, owner, news);
     for (const e of news) by[e.role] = (by[e.role] || 0) + 1;
-    const body = Object.entries(by).map(([r, n]) => roleNames[r] + ' ' + n + '건').join(', ');
     await run(db, `INSERT INTO ieum_push_note(owner,title,body,at) VALUES(?,?,?,?)
       ON CONFLICT(owner) DO UPDATE SET title=excluded.title,body=excluded.body,at=excluded.at`,
-      owner, '이음 · 새 요청 ' + news.length + '건', body + ' · 해당 앱에서 “이음 업무 확인해줘”라고 보내세요.', stamp());
+      owner, title, body, stamp());
     const key = await pushKey(db);
     if (!key) return [];
     const got = await Promise.all(subs.map((s) => ({ sub: s, roles: JSON.parse(s.roles || '[]') })).filter((x) => x.roles.some((r) => by[r]))
@@ -107,11 +128,17 @@ async function deliverPush(env, owner, queue) {
     return news.filter((e) => pushMissed(got.filter((x) => x.roles.includes(e.role)).map((x) => x.result)));
   });
 }
-// 5분 점검: 새 요청 알림은 요청이 생길 때 보내므로, 조금 전에 닿지 못한 것이 있는 협업실만 여기서 다시 본다.
+// 5분 점검: 새 요청 알림은 요청이 생길 때 보내므로, 조금 전에 닿지 못한 것이 있거나 밤사이 다시 부른 요청이 남은 협업실만 여기서 다시 본다.
 async function pushTick(env) {
-  for (const { owner } of await all(env.DB, `SELECT DISTINCT s.owner FROM ieum_push_sub s WHERE s.fails<5 AND EXISTS (SELECT 1 FROM ieum_push_sent
-      WHERE owner=s.owner AND at>? AND (event_key BETWEEN '1>' AND '1?' OR event_key BETWEEN '2>' AND '2?'))`, stamp() - 3600))
-    await deliverPush(env, owner, await all(env.DB, "SELECT event_id,role,at FROM ieum_attention WHERE owner=? AND done IS NULL AND scope<>'guidance'", owner));
+  const db = env.DB, now = stamp();
+  const missed = await all(db, `SELECT DISTINCT s.owner FROM ieum_push_sub s WHERE s.fails<5 AND EXISTS (SELECT 1 FROM ieum_push_sent
+      WHERE owner=s.owner AND at>? AND (event_key BETWEEN '1>' AND '1?' OR event_key BETWEEN '2>' AND '2?'))`, now - 3600);
+  const night = manageDay(now) ? await manageSafe(() => all(db, `SELECT DISTINCT s.owner FROM ieum_push_sub s JOIN (
+        SELECT owner,item_id,coalesce(target,role) AS role,at FROM ieum_manage WHERE scope='job' AND (kind IN ${manageCalls} OR kind IN ('image_call','look_call') OR (kind IN ('image','look') AND target IS NOT NULL)) AND at>?1
+        UNION ALL SELECT g.owner,p.job_id,NULL,g.at FROM ieum_manage g JOIN ieum_plan_request p ON p.owner=g.owner AND p.id=g.item_id WHERE g.scope='plan' AND g.kind='assign' AND g.at>?1) m ON m.owner=s.owner
+      JOIN ieum_attention a ON a.owner=m.owner AND a.scope='job' AND a.item_id=m.item_id AND a.kind='job' AND a.role=coalesce(m.role,a.role) AND a.done IS NULL AND a.at>=max(m.at,s.created)
+      WHERE s.fails<5 AND EXISTS (SELECT 1 FROM json_each(s.roles) r WHERE r.value=a.role) AND NOT EXISTS (SELECT 1 FROM ieum_push_sent p WHERE p.owner=a.owner AND p.event_key=a.event_id)`, now - 86400), []) : [];
+  for (const owner of new Set([...missed, ...night].map((r) => r.owner))) await deliverPush(env, owner, await liveSync(db, owner));
 }
 // 소유자 화면: key(발신 키) · subscribe · unsubscribe · remove(다른 기기 알림 끄기) · list · test
 async function pushAction(db, owner, data, ua = '') {

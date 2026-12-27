@@ -238,5 +238,7 @@ async function threadAction(db, user, a) {
       reply_targets: targets.filter((r) => readers.includes(r)),
     };
   });
-  return { scope, id, role, targets, writable, comments, ...receipt };
+  // 콘텐츠의 업무에서는 댓글이 게시를 멈추지 않는다는 말을 보여 준다(ui/live.js).
+  const post = role === 'owner' && scope === 'job' && writable && !!(await contentOfJob(db, owner, id));
+  return { scope, id, role, targets, writable, ...(post ? { post } : {}), comments, ...receipt };
 }

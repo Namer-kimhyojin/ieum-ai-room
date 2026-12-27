@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { guidanceHash } from './guidance-edition.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { roomSkills } from './room-skills.mjs';
@@ -74,11 +75,14 @@ for (const role of ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok']) {
   const summary = JSON.parse(parts[2]);
   const instructions = parts[3].trim().replace(/^#{1,6} +/gm, '');
   assert.ok(summary.trim() && summary.length <= 90 && instructions, 'Invalid skill content for ' + name);
-  const revision = createHash('sha256').update(source).update(version).digest('hex').slice(0, 12);
+  // 지침의 번호와 바뀐 점은 지침 글에 적힌 것을 쓴다. 이음의 판이 올라도 지침이 그대로면 번호가 그대로라, 비서가 다시 읽지 않는다.
+  const news = /^이번 지침에서 바뀐 점 · (\d+\.\d+\.\d+)\n\n((?:- .+\n){1,3})\n/m.exec(instructions);
+  assert.ok(news, 'Missing guidance edition for ' + name);
+  const revision = guidanceHash(source);
   // Authored revision time stays stable across rebuilds and independent installations.
   const meta = /^지침 개정 · (\S+)\n- 업무 · (.+)\n- 토론 · (.+)$/m.exec(instructions);
   assert.ok(meta && Number.isFinite(Date.parse(meta[1])), 'Missing automation scope for ' + name);
-  roleSkills[role] = { role, name, version, revision, summary, instructions,
+  roleSkills[role] = { role, name, version: news[1], revision, changes: news[2].trim().split('\n').map((x) => x.slice(2)), summary, instructions,
     updated_at: Date.parse(meta[1]) / 1000, automation: { job: meta[2], debate: meta[3] } };
   skillZips['/skills/' + name + '.zip'] = (mySkills?.[name] || fs.readFileSync('downloads/' + name + '.zip')).toString('base64');
 }
@@ -224,7 +228,7 @@ let result =
   '\n' +
   read('worker/extract.js') +
   '\n' +
-  read('worker/drive.js') + '\n' + read('worker/social.js') + '\n' + read('worker/content.js') +
+  read('worker/drive.js') + '\n' + read('worker/social.js') + '\n' + read('worker/content.js') + '\n' + read('worker/content-stages.js') + '\n' + read('worker/content-level.js') +
   '\n' +
   read('worker/recovery.js')+'\n'+read('worker/guidance.js')+'\n'+read('worker/live.js')+'\n'+read('worker/thread.js')+'\n'+read('worker/mcp-events.js')+'\nconst NODE_INSTALL='+JSON.stringify(read('shared/node-install.ps1'))+';\n'+read('worker/rest-poll.js')+'\n'+read('worker/automation.js')+'\n'+read('worker/automation-queue.js')+'\n'+read('worker/debate.js')+'\n'+read('worker/debate-files.js')+'\n'+read('worker/debate-delivery.js')+'\n'+read('worker/duet-debate.js')+'\n'+read('worker/bridge.js') +
   '\nconst claudeDocument=' +
@@ -232,7 +236,7 @@ let result =
   ';\n' +
   read('worker/oauth.js') +
   '\n' +
-  read('worker/muse.js')+'\n'+read('worker/metrics.js')+'\n'+read('worker/claude-wake.js')+'\n'+read('worker/autonomy.js')+'\n'+read('worker/access-auth.js')+'\n'+read('worker/d1-bucket.js')+'\n'+read('worker/passkey.js')+'\n'+read('worker/security.js')+'\n'+read('worker/lockdown.js')+'\n'+read('worker/login-page.js')+'\n'+read('worker/connect.js')+'\n'+read('worker/rest-v2.js')+'\n'+read('worker/dots-cloud.js')+'\n'+read('worker/plan.js')+'\n'+read('worker/deliverables.js')+'\n'+read('worker/devices.js')+'\n'+read('worker/runner.js')+'\n'+read('worker/autorun.js')+'\n'+read('worker/role-switch.js')+'\n'+read('worker/pause.js')+'\n'+read('worker/care.js')+'\n'+read('worker/maintenance.js')+'\n'+read('worker/release.js')+'\n'+read('worker/push.js')+'\n'+read('worker/usage.js')+
+  read('worker/muse.js')+'\n'+read('worker/metrics.js')+'\n'+read('worker/claude-wake.js')+'\n'+read('worker/autonomy.js')+'\n'+read('worker/access-auth.js')+'\n'+read('worker/d1-bucket.js')+'\n'+read('worker/passkey.js')+'\n'+read('worker/security.js')+'\n'+read('worker/lockdown.js')+'\n'+read('worker/login-page.js')+'\n'+read('worker/connect.js')+'\n'+read('worker/rest-v2.js')+'\n'+read('worker/dots-cloud.js')+'\n'+read('worker/plan.js')+'\n'+read('worker/deliverables.js')+'\n'+read('worker/devices.js')+'\n'+read('worker/runner.js')+'\n'+read('worker/autorun.js')+'\n'+read('worker/role-switch.js')+'\n'+read('worker/pause.js')+'\n'+read('worker/care.js')+'\n'+read('worker/manager.js')+'\n'+read('worker/maintenance.js')+'\n'+read('worker/release.js')+'\n'+read('worker/push.js')+'\n'+read('worker/usage.js')+
   '\nconst releaseVersion=' + JSON.stringify(version) + ';' +
   '\nconst dbMigrations=' + JSON.stringify(fs.readdirSync('drizzle').filter((n) => /^\d{4}_[a-z0-9_]+\.sql$/.test(n)).sort()) + ';\n';
 // Cloudflare builds receive the deployed origin at build time, as install.py does for Sites installs.

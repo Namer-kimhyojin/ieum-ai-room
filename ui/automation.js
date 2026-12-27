@@ -1561,7 +1561,7 @@ const automationCenter = (() => {
           (typeof siteToolsStatus !== 'undefined' && siteToolsStatus === 'failed' ? '' : ' hidden'))}
         ${copy('“' + g.screen.say + '” 복사', 'screen', g.screen.say)}`)}
       </ol><details class="fold" data-panel="chatgpt-background" ${expandedPanels.has('chatgpt-background') ? 'open' : ''}>
-        <summary>필요할 때 · 예약과 새 업무 알림</summary>
+        <summary>예약과 새 업무 알림</summary>
         <ul class="chatgpt-steps">
           ${step(g.schedule, copy('예약 부탁 문구 복사', 'schedule-ask', g.schedule.ask) + copy('직접 만들 때 넣을 문구 복사', 'schedule', g.schedule.text))}
           ${step(g.events, PROMPTS.dots?.events ? copy('이벤트 설정 문구 복사', 'events', PROMPTS.dots.events) : '')}
@@ -2555,7 +2555,7 @@ const automationCenter = (() => {
       const toggle = roleToggle(k, off);
       if (off) return { k, next: null, steps, off, html: `<article class="ops-agent is-off" id="ac-agent-${k}" tabindex="-1">
         <div class="ops-agent-head">${avatar(k)}<h3>${name(k)}</h3>${toggle}</div>
-        <div class="ops-next off"><p><b>꺼 둔 비서입니다</b> 업무와 토론에서 빠지고 자동 실행도 멈췄습니다. 하던 일은 다음 차례로 넘어갔습니다. 연결 정보는 그대로라 켜면 바로 이어서 씁니다.</p></div>
+        <div class="ops-next off"><p><b>꺼 둔 비서입니다</b> 업무와 토론에서 빠지고 자동 실행도 멈췄습니다. 하던 일은 다른 비서나 다음 차례로 넘어갔습니다. 연결 정보는 그대로라 켜면 바로 이어서 씁니다.</p></div>
       </article>` };
       const target = 'op-instruction-' + k;
       const detail = expanded.has(k);

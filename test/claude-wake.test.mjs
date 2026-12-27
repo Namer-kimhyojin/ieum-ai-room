@@ -13,7 +13,7 @@ const build = compileFunction(
     source('index').match(/const linkIdle = .*\n/)[0] +
     source('oauth').match(/const accessLifetime[^]*?(?=const protectedPath)/)[0] +
     '\n' +
-    ['thread', 'drive', 'duet-debate', 'deliverables', 'live', 'role-keys', 'mcp-events', 'runner', 'pause', 'claude-wake'].map(source).join('\n') +
+    ['thread', 'drive', 'duet-debate', 'deliverables', 'live', 'role-keys', 'mcp-events', 'runner', 'pause', 'manager', 'content-stages', 'claude-wake'].map(source).join('\n') +
     '\nreturn {claudeWakeConfig,deliverClaudeWake,liveSync};',
   ['fetch', 'oauthIssuer', 'Date'],
 );

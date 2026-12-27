@@ -61,6 +61,16 @@ test('개인정보 안내 · 보관 기간이 실제 코드와 같다', () => {
   // 알림은 빈 본문으로 보낸다.
   assert.match(read('worker/push.js'), /'Content-Length': '0'/);
   assert.match(html, /업무 내용은 넣지 않습니다/);
+  // SNS 연결: 저장하는 것, 보내는 것, 끊는 법이 실제 동작과 같다.
+  assert.match(html, /인스타그램·쓰레드·페이스북 연결[^]*계정 이름과 잠근 접속 열쇠[^]*연결을 해제할 때까지/);
+  assert.match(html, /메타 \(인스타그램·쓰레드·페이스북\) 직접 연결했을 때만/);
+  assert.match(html, /인스타그램·쓰레드·페이스북 끊기 ‘콘텐츠 → 계정 연결’에서 ‘연결 해제’를 두 번[^]*저장한 앱 지우기[^]*이미 올라간 글은 남습니다/);
+  assert.match(read('worker/social.js'), /UPDATE ieum_social SET token_box=NULL,account_id=NULL,account_name=NULL[^]*client_box=NULL/);
+  assert.match(read('ui/content.js'), /'연결 해제', 'off'[^]*data-sure="한 번 더 누르면 해제"/);
+  assert.match(read('ui/content.js'), /'저장한 앱 지우기', 'off'/);
+  // 메타의 ‘데이터 삭제 안내’에 넣는 주소가 이 자리다.
+  assert.match(pages().privacy(), /<section id="erase"/);
+  assert.match(read('ui/content.js'), /'\/privacy#erase'/);
   // 지울 수 없는 것을 숨기지 않는다. 업무를 지우는 기능이 생기면 이 안내도 고친다.
   assert.doesNotMatch(read('worker/index.js') + read('worker/workflow.js') + read('worker/projects.js'), /DELETE FROM ieum_job\b/);
   assert.match(html, /업무 글과 업무 파일 지우기 아직 화면에 지우는 버튼이 없습니다/);
@@ -80,6 +90,10 @@ test('쉬운 안내 · 화면에 있는 이름 그대로 부르고, 끊는 길�
   assert.ok(easy.includes('‘모든 비서 연결 끊기’') && easy.includes('패스키도 삭제'));
   assert.match(mine, /AI 하나만 끊기 ‘협업 운영 → 보안’에서 그 비서의 ‘끊기’를 두 번/);
   assert.match(mine, /AI 연결을 모두 끊기 ‘협업 운영 → 보안’에서 ‘모든 비서 연결 끊기’/);
+  // 사진 주소가 잠시 열리는 것과, 연결을 끊은 뒤에도 남을 수 있는 것을 숨기지 않는다.
+  assert.match(mine, /사진 주소가 두 시간쯤 열립니다/);
+  assert.match(mine, /그 글의 안내에는 계정 이름이 남을 수 있습니다/);
+  assert.match(readFileSync('worker/content.js', 'utf8'), /until = stamp\(\) \+ 7200/);
   // 앱·서버·PC를 고르는 곳으로 바로 간다.
   assert.ok(g.easy().includes('href="/room#operations-ways"') && easy.includes('‘자세한 설정·기록’'));
   for (const t of ['앱 · AI 앱이 스스로', '서버 · 이음이 대신', 'PC · 내 컴퓨터가']) assert.ok(easy.includes(t), t);

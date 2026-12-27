@@ -245,6 +245,26 @@ test('결과물 · 피클 배정: 역량표·요청문 틀, 미연결 대체, �
   assert.match(dotsJob.brief.deliverable_guide.search, /출처 URL과 확인일/);
 });
 
+test('결과물 · 피클은 관리자라, 업무의 다른 비서가 연결돼 있으면 결과물을 맡지 않는다. 내가 정한 것은 그대로다', async (t) => {
+  const f = fixture(t), pickle = await f.browser('pickle');
+  await f.browser('muse');
+  const make = (more) => f.api('/api/pickleplan', { action: 'create', request_id: crypto.randomUUID(), title: '강연 홍보', source: '12월 20일', roles: ['muse', 'dots'], ...more });
+  // 그림 1순위 닷츠는 연결 전. 예전에는 2순위 피클에게 갔다
+  const open = (await make({ deliverables: [{ kind: 'image' }] })).plan;
+  assert.deepEqual([open.deliverables[0].suggested_role, open.deliverables[0].fallback], ['muse', true]);
+  const create = (p, items) => f.api('/role-api/jobs', { plan_id: p.id, request_id: p.request_id, title: p.title, source: p.source, roles: ['muse', 'dots'], ...(items ? { deliverables: items } : {}) }, pickle);
+  assert.equal((await create(open)).deliverables[0].role, 'muse');
+  // 피클이 스스로를 적어도 이음이 다시 고른다
+  const self = (await make({ deliverables: [{ kind: 'image' }] })).plan;
+  assert.equal((await create(self, [{ kind: 'image', role: 'pickle' }])).deliverables[0].role, 'muse');
+  assert.equal((await f.api('/role-api/jobs', { ...job({ roles: ['muse'], dispatch: undefined }), deliverables: [{ kind: 'image', role: 'pickle' }] }, pickle)).deliverables[0].role, 'muse');
+  // 내가 피클로 정한 것은 그대로
+  const mine = (await make({ deliverables: [{ kind: 'image', role: 'pickle' }] })).plan;
+  assert.equal(mine.deliverables[0].suggested_role, 'pickle');
+  assert.equal((await create(mine)).deliverables[0].role, 'pickle');
+  assert.equal((await f.api('/api/jobs', job({ roles: ['muse'], deliverables: [{ kind: 'image', role: 'pickle' }] }))).deliverables[0].role, 'pickle');
+});
+
 // 검토 회귀: 한글 md 4KiB 초과 제출, 읽기 전용 브라우저, 예약 표기, 검색 허용 범위, 대신 올리기 순서, 매직 바이트.
 test('결과물 · 검토 회귀(md 경계·읽기 전용 브라우저·대신 올림 표기·검색 범위·형식 검사)', async (t) => {
   const { f, files, upload, bearer } = await setup(t);

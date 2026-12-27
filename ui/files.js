@@ -128,19 +128,20 @@ function accessLabel(author, recipients) {
   return people.length === 1 ? '관리자만' : people.map((k) => names[k]).join(' · ');
 }
 function libraryItem(room, file) {
-  const n = Number(file.file_id);
+  const n = Number(file.file_id), again = Number(file.version) > 1;
   const ref = '파일 #' + n + ' · ' + file.name + ' · 버전 ' + file.version;
   const link = !!file.drive_url;
   const canVersion = room.canUpload && (isOwner() || file.author === role) &&
     !room.files.some((item) => item.previous_id === n);
   const description = [
     names[file.author], time(file.created_at), link ? 'Google Drive 링크' : fileSize(file.size),
-    file.previous_id ? '이전 버전 #' + file.previous_id : '',
+    file.previous_id ? '앞 판 #' + file.previous_id : '',
   ].filter(Boolean).join(' · ');
   return `<article class="library-item">
     <div class="library-heading">
       <span class="library-kind">${h(link ? '링크' : fileKinds[file.kind] || '파일')}</span>
-      <h4>${h(file.name)}</h4><small>#${n} · 버전 ${h(file.version)}</small>
+      ${again ? '<span class="library-kind library-again">' + h(file.version) + '판</span>' : ''}
+      <h4>${h(file.name)}</h4><small>#${n}${again ? '' : ' · 버전 ' + h(file.version)}</small>
     </div>
     <p class="library-meta">${h(description)}</p>
     <p class="library-access">${icon('lock')}<span>${h(accessLabel(file.author, file.roles || []))}</span></p>
@@ -149,6 +150,7 @@ function libraryItem(room, file) {
     <div class="library-actions">
       ${link ? driveAnchor(file.drive_url, 'Drive에서 열기') : fileButton('다운로드', 'download', n, 'download')}
       ${!link && imageTypes.includes(file.mime) ? fileButton('이미지 보기', 'image', n) : ''}
+      ${file.diff_hint ? fileButton('달라진 곳', 'diff', n) : ''}
       ${!link && file.has_text ? fileButton('추출 텍스트', 'text', n) : ''}
       ${action('번호·이름 복사', 'clip', 'copy', 'light', 'data-target="file-ref-' + n + '"')}
       ${canSubmitFile(room, file, job()) ? fileButton('이 파일로 제출', 'submit', n, 'check', 'primary') : ''}
@@ -337,6 +339,56 @@ async function filePreview(room, item, op) {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(address), 60000);
   libraryStatus('다운로드를 요청했습니다. 브라우저의 다운로드 목록을 확인하세요.');
+}
+
+// 바뀐 글자만 표시한 앞뒤 두 글. 안내 문안 견주기(ui/compose.js)와 자료의 달라진 곳이 함께 쓴다.
+function markChanges(before, after) {
+  const a = [...(before || '')], b = [...(after || '')];
+  let start = 0, end = 0;
+  while (start < Math.min(a.length, b.length) && a[start] === b[start]) start++;
+  while (end < Math.min(a.length, b.length) - start && a[a.length - end - 1] === b[b.length - end - 1]) end++;
+  return [a, b].map((x) => h(x.slice(0, start).join('')) + '<mark>' + h(x.slice(start, x.length - end).join('')) + '</mark>' + h(x.slice(x.length - end).join('')));
+}
+// 서버가 준 줄 앞의 두 글자: '- ' 뺌, '+ ' 더함, '  ' 그대로. 바뀐 줄은 뺌 바로 뒤에 더함이 온다.
+function changedLines(lines) {
+  const shown = lines.map((x) => h(x.slice(2)));
+  lines.forEach((x, i) => {
+    const next = lines[i + 1];
+    if (x[0] !== '-' || next?.[0] !== '+') return;
+    const [old, now] = [x.slice(2), next.slice(2)], marked = markChanges(old, now);
+    // 거의 다 다르면 글자마다 칠하지 않는다.
+    if (marked[1].replace(/<mark>[\s\S]*<\/mark>/, '').length * 3 >= h(now).length) [shown[i], shown[i + 1]] = marked;
+  });
+  return lines.map((x, i) => {
+    const kind = { '+': 'more', '-': 'less' }[x[0]] || '';
+    return `<div class="fc-line ${kind}">${kind ? '<b>' + (kind === 'more' ? '더함' : '뺌') + '</b>' : '<b></b>'}<span>${shown[i] || (kind ? '<i>빈 줄</i>' : '')}</span></div>`;
+  }).join('');
+}
+function changesBody(r) {
+  const fold = (n) => (n > 0 ? '<p class="fc-fold">같은 줄 ' + n + '개는 접었습니다</p>' : '');
+  let seen = 0;
+  const parts = r.changes.map((c) => {
+    const skipped = fold(c.after - 1 - seen);
+    seen = c.after - 1 + c.lines.filter((x) => x[0] !== '-').length;
+    return skipped + changedLines(c.lines);
+  });
+  return '<div class="file-changes">' + parts.join('') + (r.truncated ? '' : fold(r.lines.after - seen)) + '</div>';
+}
+async function showChanges(room, item, against) {
+  const r = await libraryApi(room, { op: 'diff', file_id: item.file_id, ...(against ? { against } : {}) });
+  if (!r) return;
+  // 앞 판이 여럿이면 고를 수 있게 한다. 예) 3판을 열면 2판, 1판
+  const older = [];
+  for (let f = item; (f = room.files.find((x) => x.file_id === f.previous_id)) && older.length < 20; ) if (f.has_text) older.push(f);
+  const picked = r.against?.file_id;
+  const choose = older.length > 1 ? '<div class="library-actions" role="group" aria-label="견줄 앞 판">' + older.map((f) =>
+    action(h(f.version) + '판과 견주기', 'files', null, 'light', 'data-value="diff" data-id="' + Number(item.file_id) + '" data-against="' + Number(f.file_id) + '" aria-pressed="' + (f.file_id === picked) + '"')).join('') + '</div>' : '';
+  const counts = r.comparable && r.changes.length ? '<p class="fc-count">' + [['더함', r.added], ['뺌', r.removed], ['바뀜', r.changed]].filter(([, n]) => n).map(([k, n]) => k + ' ' + n + '줄').join(' · ') + '</p>' : '';
+  libraryScreen(room, item.name, `<div class="row"><b>달라진 곳 · ${r.against ? h(r.against.version) + '판 → ' : ''}${h(item.version)}판</b>
+    ${item.has_text ? fileButton('전체 글', 'text', item.file_id) : ''}</div>
+    ${choose}${counts}
+    ${r.notice ? '<p class="file-warning">' + h(r.notice) + '</p>' : ''}
+    ${r.comparable && r.changes.length ? changesBody(r) : ''}`);
 }
 
 function canSubmitFile(room, item, j) {
@@ -854,6 +906,7 @@ async function handleFileAction(button) {
       case 'text':
       case 'image':
       case 'download': return await filePreview(room, item, op);
+      case 'diff': return await showChanges(room, item, Number(button.dataset.against) || null);
       default: return await driveOperation(room, op, id, item);
     }
   } catch (e) {

@@ -8,7 +8,7 @@
 
 ```sh
 work=$(mktemp -d)
-git clone --quiet --branch v1.36.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
+git clone --quiet --branch v1.37.0 --depth 1 https://github.com/Namer-kimhyojin/ieum-ai-room.git "$work/ieum"
 python3 -m zipfile -e "$work/ieum/downloads/ieum-install.zip" "$work/package"
 cd "$work/package/ieum-install" && sha256sum -c assets/SHA256SUMS && pwd
 ```
@@ -74,7 +74,7 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
 2. **안 보일 때만 설치 화면 띄우기** · `result.plugin_id`로 `plugin_management.suggest_plugins`를 `{"plugin_ids": ["<result.plugin_id>"]}`로 부릅니다. `connection`이 `offered`면 이미 띄웠으므로 다시 띄우지 않습니다. Install과 Connect는 사용자가 누릅니다.
    - ‘Already installed’가 나오면 새 대화에서 다시 시험합니다.
    - 이 도구가 없으면 플러그인 → Personal → Created by you → 이음 → Install → Connect를 안내합니다.
-3. **새 업무 알림 켜기** · 사용자가 요청했고 연결이 확인된 경우에 진행합니다. 연결만 확인하려면 협업실의 ‘연결 확인 문구’를 보내세요.
+3. **새 업무 알림 켜기 (기본)** · 새로 설치할 때 연결을 확인한 대화에서 이어서 합니다. 사용자가 따로 부탁하지 않아도 설치의 한 단계로 하고, 켰다고 한 줄로 알립니다. 싫다고 하면 하지 않습니다. 협업실의 ‘연결 확인 문구’만 받은 대화에서는 연결만 확인합니다.
    - `ieum_setup({role:"dots"})`의 `chatgpt.events.ready`가 `true`인지 봅니다.
    - 이 대화가 MCP Events 구독을 지원하면 닷츠 대상 `ieum.attention`을 `ttlMs=null`로 한 번 구독합니다. 이미 활성 구독이 있으면 그대로 씁니다. 결과가 불명확하면 다시 만들지 않습니다.
    - 구독 도구가 이 대화에 없으면 `/room#operations`에서 **닷츠**를 누르고 **메시지 복사** → ChatGPT 새 대화에서 @이음을 고른 뒤 보내라고 안내합니다. 켜졌다고 말하지 않습니다.

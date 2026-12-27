@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { account, fixture, other, owner, sha } from './project-fixture.mjs';
 
 const rows = (f, who = owner) =>
@@ -241,4 +242,21 @@ test('비서별 비서 지침과 새 요청 감지는 별개로 표시되며 설
   }
   assert.deepEqual(rows(f),[]);
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ieum_checkin').get().n,0);
+});
+
+test('비서 지침 · 여섯 지침의 개정 때가 같고, 피클은 업무와 콘텐츠에서 직접 쓰지 않으며, 콘텐츠는 맡은 일만 한다', () => {
+  const all = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'], skill = Object.fromEntries(all.map((r) => [r, readFileSync('skills/ieum-' + r + '/SKILL.md', 'utf8')]));
+  const at = all.map((r) => /^지침 개정 · (\S+)$/m.exec(skill[r])[1]);
+  assert.equal(new Set(at).size, 1, at.join());
+  const { pickle, ...rest } = skill;
+  assert.match(pickle, /업무와 콘텐츠에서는 지시·독려·넘기기·확인만[^]*직접 쓰지 않습니다/);
+  assert.match(pickle, /## AI 토론방/);
+  assert.doesNotMatch(pickle, /마지막을 muse로|마지막 글은 뮤즈가|target=muse와/);
+  for (const [role, body] of Object.entries(rest)) {
+    const part = body.split(/^(?=## )/m).find((x) => x.startsWith('## 콘텐츠 업무'));
+    assert.ok(part, role);
+    for (const word of ['기획', '글', '검수', '사진 만들기', '사진 보기', 'brief.task', '사진 | 1 |', '합격', 'op":"look"', '직접 게시하지 마세요']) assert.ok(part.includes(word), role + ' · ' + word);
+    assert.match(part, /기획과 검수를 맡았을 때만[^\n]*웹/, role);
+  }
+  assert.doesNotMatch(rest.muse, /마지막 글 완성/);
 });

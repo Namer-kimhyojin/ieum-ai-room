@@ -23,7 +23,8 @@ function deliverableSpec(list) {
 }
 // 결과물 비교용 고정 표현(담당·추천 사유 제외). 같은 요청 번호로 다른 결과물을 보내면 거절합니다.
 // 이음이 붙인 결과보고 문서(report)는 설정·연결 상태에 따라 달라지므로 비교하지 않고, 사용자가 직접 고른 담당(want)과 형식만 비교합니다.
-const deliverableKey = (list) => JSON.stringify((list || []).filter((d) => !d.report || d.want).map((d) => [d.kind, d.format, d.want || d.options]));
+// 기획이 나온 뒤에 더한 콘텐츠 사진 칸(cut 2번부터)도 비교하지 않는다.
+const deliverableKey = (list) => JSON.stringify((list || []).filter((d) => (!d.report || d.want) && !(d.cut > 1)).map((d) => [d.kind, d.format, d.want || d.options]));
 
 // 연결된 역할: 브라우저·연결 키·앱 연결·OAuth·REST 조회 키·ChatGPT 계정(닷츠) 중 하나라도 살아 있으면 연결로 봅니다.
 // 앱 연결·OAuth는 토큰이 유효하거나 갱신할 수 있을 때만(projectConnections와 같은 기준) 연결로 봅니다.
@@ -49,13 +50,17 @@ async function deliverableReach(db, owner) {
   return roles.filter((r) => rows.some((x) => x.role === r));
 }
 // 결과물마다 담당을 정합니다: 사용자 지정 > 역량표 1순위 > (미연결이면) 2순위 > 대체 결과.
-// jobRoles: 업무 담당(듀엣·뮤즈·닷츠·제미나이 중). 피클은 언제나 후보입니다(예: 이미지 2순위).
+// jobRoles: 업무 담당(듀엣·뮤즈·닷츠·제미나이 중).
+// 피클은 관리자라, 업무 담당 가운데 연결된 비서가 있으면 후보에서 뺍니다. 사용자가 피클로 정한 결과물은 그대로 둡니다.
+// 예) 이미지 · 닷츠 미연결 · 뮤즈 연결됨 → 뮤즈가 대체 결과(프롬프트). 담당이 모두 미연결이면 전처럼 피클(이미지 2순위)
+const deliverableHands = (jobRoles, connected) => [...workers.filter((r) => jobRoles.includes(r)),
+  ...(connected && jobRoles.some((r) => connected.includes(r)) ? [] : ['pickle'])];
 async function deliverablePlan(db, owner, items, jobRoles) {
   if (!items.length) return [];
   const connected = await deliverableReach(db, owner);
-  const allowed = [...workers.filter((r) => jobRoles.includes(r)), 'pickle'];
+  const allowed = deliverableHands(jobRoles, connected);
   return items.map((item) => {
-    ensure(!item.role || allowed.includes(item.role), 409, '결과물 담당은 이 업무의 담당이나 피클로 정하세요.');
+    ensure(!item.role || item.role === 'pickle' || allowed.includes(item.role), 409, '결과물 담당은 이 업무의 담당이나 피클로 정하세요.');
     const pick = capabilityPick(item.kind, { allowed, connected, fixed: item.role || null });
     ensure(pick, 400, '결과물 담당을 정할 수 없습니다.');
     return { kind: item.kind, format: item.format, options: item.options, role: pick.role, fixed: !!item.role,
@@ -126,8 +131,9 @@ function reportReader(row, role) {
   return JSON.parse(row.deliverables).some((d) => d.report && d.role === role) && reportOthersIn(row, role);
 }
 // 정리 담당이 낸 본문(또는 피클의 최종 보고 글)을 고른 형식의 파일로 만들어 자료실에 둔다.
+// 원문을 확인하지 못한 결과로 쓴 글이면 누가 정리했든 문서에도 그 사실을 남긴다.
 async function reportFile(env, user, job, d, text) {
-  const bytes = tidyDocument({ title: job.title, label: '업무 #' + job.id + ' · 결과보고', text }, d.format);
+  const bytes = tidyDocument({ title: job.title, label: '업무 #' + job.id + ' · 결과보고', text: flowHeldDoc(job, text) }, d.format);
   const title = job.title.replace(/[\\/\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069:*?"<>|.]+/g, ' ').trim().slice(0, 80).trim();
   return deliverableStore(env, user, job, d, '결과보고_' + job.id + '_' + title + '.' + d.format, bytes);
 }
@@ -149,7 +155,9 @@ async function reportFinish(env, owner, jobId) {
   else await reportDiscard(env, owner, made);
 }
 // 최종 보고는 이미 저장됐으므로 파일 만들기에 실패해도 보고를 되돌리지 않는다. 서버 점검이 다시 만든다(reportSweep).
+// 피클의 독려와 넘기기도 이 길로 온다(worker/manager.js). 피클 화면이 보내는 길을 늘리지 않으려고 최종 보고 도구에 얹었다.
 async function saveFinal(env, user, data) {
+  if (['nudge', 'hand'].includes(data?.action)) return manageAction(env, user, data);
   const saved = await save(env.DB, user, data, true);
   await reportFinish(env, user.owner, data.id).catch(() => console.warn('Report document pending'));
   return saved;
@@ -248,15 +256,14 @@ async function reportGate(db, user, job) {
   const d = reportItem(row);
   return d && ['submitted', 'confirmed'].includes(d.status) ? d.file_id ?? null : null;
 }
-// 업무 행에 적힌 결과물 요청으로 상태 행을 만듭니다. 이미 있으면 그대로 둡니다(재시도 안전).
+// 업무 행에 적힌 결과물 요청으로 상태 행을 만드는 문장. 이미 있으면 그대로 둡니다(재시도 안전).
+// 업무를 넣는 문장 바로 뒤에 묶어 한 번에 저장합니다. 따로 저장하면 그사이 비서를 껐을 때 결과물이 꺼진 비서에게 남습니다.
+// column: 업무를 찾는 칸. 예) request_id · parent_id · id
+const deliverableRows = (db, owner, column, value, t = stamp()) => q(db, `INSERT INTO ieum_deliverable(owner,job_id,position,kind,format,options,role,created_at,updated_at)
+  SELECT j.owner,j.id,d.key,json_extract(d.value,'$.kind'),json_extract(d.value,'$.format'),coalesce(json_extract(d.value,'$.options'),'{}'),json_extract(d.value,'$.role'),?,?
+  FROM ieum_job j, json_each(j.deliverables) d WHERE j.owner=? AND j.${column}=? ON CONFLICT(owner,job_id,position) DO NOTHING`, t, t, owner, value);
 async function deliverableEnsure(db, owner, job) {
-  if (!job?.deliverables) return;
-  const list = JSON.parse(job.deliverables);
-  if (!list.length) return;
-  const t = stamp();
-  await db.batch(list.map((d, i) => q(db, `INSERT INTO ieum_deliverable(owner,job_id,position,kind,format,options,role,created_at,updated_at)
-    VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,job_id,position) DO NOTHING`,
-  owner, job.id, i, d.kind, d.format, JSON.stringify(d.options || {}), d.role, t, t)));
+  if (job?.deliverables) await deliverableRows(db, owner, 'id', job.id).run();
 }
 // 업무 행 → 결과물 목록(상태 포함). 상태 열이 없으면 요청 목록만 보여 줍니다.
 function deliverableItems(row) {
@@ -298,6 +305,7 @@ function deliverableView(d, role) {
     revision: d.revision ?? 0,
     expects_fallback: !!d.fallback,
     ...(d.report ? { report: true } : {}),
+    ...(d.photo ? { photo: true, cut: d.cut ?? 1, ...(d.shot ? { line: d.line, shot: d.shot } : {}) } : {}),
     ...(d.missed ? { missed: true } : {}),
     ...(d.reason ? { reason: d.reason } : {}),
     request: capabilityAsk(d),
@@ -306,7 +314,7 @@ function deliverableView(d, role) {
 }
 // 업무 응답(present)에 붙는 결과물 요약. 결과물이 없는 업무는 기존 응답 그대로입니다.
 function deliverablePresent(row, role) {
-  const items = deliverableItems(row).filter((d) => isLeadRole(role) || d.role === role)
+  const items = deliverableItems(row).filter((d) => (isLeadRole(role) || d.role === role) && !(d.photo && (role === 'pickle' ? d.role === 'pickle' : role !== 'owner' && !contentHelper(row, role))))
     // 문서가 오기 전에 최종 보고했으면 '정리 없이 보고'로 표시한다.
     .map((d) => (d.report && d.role !== 'pickle' && row.final && deliverableOpen.includes(d.status) ? { ...d, missed: true } : d));
   if (!items.length) return {};
@@ -337,7 +345,8 @@ function deliverableBrief(items, role, jobId) {
       ' "' + oauthIssuer + CAPABILITIES.upload.direct_path + '?deliverable=' + did + '&name=' + file + '"',
     upload_mcp: '앱·OAuth로 연결했거나 키가 없으면: ieum_files begin(id, name, size, kind="result", deliverable_id) → chunk → finish → submit',
     submit: '파일 제출: ieum_files {"op":"submit","id":' + jobId + ',"deliverable_id":' + did + ',"file_id":<파일 번호>}' }),
-    fallback: '못 만들면 대체 결과: ieum_files {"op":"submit","id":' + jobId + ',"deliverable_id":' + did +
+    fallback: example.photo ? '못 만들면 바로 알리기: ieum_files {"op":"submit","id":' + jobId + ',"deliverable_id":' + did + ',"fallback_text":"못 만듭니다","reason":"…"} · 이음이 다른 비서에게 맡깁니다. 그림 설명이나 프롬프트는 받지 않습니다.'
+      : '못 만들면 대체 결과: ieum_files {"op":"submit","id":' + jobId + ',"deliverable_id":' + did +
       ',"fallback_text":"…","reason":"…"} 예) 이미지 → 생성 프롬프트 3안, 음성 → 화자별 대본 + 낭독 지시',
     ...(mine.some((d) => d.report)
       ? { report_text: '결과보고 문서는 본문만 내면 이음이 ' + mine.find((d) => d.report).format + ' 파일로 만듭니다: ieum_files {"op":"submit","id":' + jobId +
@@ -362,15 +371,17 @@ function deliverableBrief(items, role, jobId) {
 // 수정 요청으로 새 업무가 이어진 업무는 빼서, 남은 결과물이 REST 조회(needs_attention)를 계속 깨우지 않게 합니다.
 async function deliverableQueue(db, owner, role) {
   ensure(roles.includes(role), 403);
+  // 콘텐츠 사진은 기획이 나온 뒤(photo_at) 차례와 상관없이 보인다. 나에게 부탁한 사진은 피클의 할 일이 아니다(worker/content-stages.js).
+  const photo = "coalesce(json_extract(j.deliverables,'$['||d.position||'].photo'),0)=1", asked = "json_extract(j.flow,'$.photo_at') IS NOT NULL";
   const visible = workers.includes(role)
-    ? ` AND (j.flow IS NULL OR json_extract(j.flow,'$.active')='${role}' OR j.${role} IS NOT NULL OR instr(j.roles,'"${role}"')=0)`
-    : ` AND coalesce(${reportFlag('j', 'd')},0)=0`; // 피클의 결과보고 문서는 최종 보고를 저장할 때 이음이 만든다.
+    ? ` AND (NOT ${photo} OR (${asked} AND NOT ${contentSettled('j')})) AND ((${photo} AND ${asked}) OR j.flow IS NULL OR json_extract(j.flow,'$.active')='${role}' OR j.${role} IS NOT NULL OR instr(j.roles,'"${role}"')=0)`
+    : ` AND coalesce(${reportFlag('j', 'd')},0)=0 AND NOT ${photo}`; // 피클의 결과보고 문서는 최종 보고를 저장할 때 이음이 만든다.
   const rows = await all(
     db,
     `SELECT d.*, j.deliverables AS spec FROM ieum_deliverable d JOIN ieum_job j ON j.owner=d.owner AND j.id=d.job_id
      WHERE d.owner=? AND d.role=? AND d.status IN ('requested','accepted','revision')
        AND j.closed_at IS NULL AND j.test_until IS NULL${visible}
-       AND NOT EXISTS (SELECT 1 FROM ieum_job c WHERE c.owner=j.owner AND c.parent_id=j.id)
+       AND (${photo} OR NOT EXISTS (SELECT 1 FROM ieum_job c WHERE c.owner=j.owner AND c.parent_id=j.id))
        AND (coalesce(${reportFlag('j', 'd')},0)=0 OR ((j.final IS NULL OR d.status='revision') AND ${reportOthersSql(role)}))
      ORDER BY d.status='revision' DESC, d.status='requested' DESC, d.id LIMIT 20`,
     owner,
@@ -380,7 +391,7 @@ async function deliverableQueue(db, owner, role) {
     const d = deliverableFromRow({ deliverables: spec }, row);
     return { id: d.id, job_id: d.job_id, kind: d.kind, label: CAPABILITIES.kinds[d.kind]?.label || d.kind, format: d.format,
       status: d.status, revision: d.revision, note: d.note ?? null, eta: d.eta ?? null,
-      request: capabilityAsk(d), expects_fallback: !!d.fallback, ...(d.report ? { report: true } : {}) };
+      request: capabilityAsk(d), expects_fallback: !!d.fallback, ...(d.report ? { report: true } : {}), ...(d.photo ? { photo: true, cut: d.cut ?? 1 } : {}) };
   });
 }
 // 결과물 한 건과 그 업무. 소유자·피클은 모두, 담당은 자기 결과물만 봅니다.
@@ -454,17 +465,37 @@ function deliverableName(value, format) {
   return name;
 }
 // 담당이 낸 파일 또는 대체 결과를 '제출됨'으로 기록합니다. 같은 제출을 다시 보내면 그대로 성공합니다.
+// 콘텐츠의 저절로 한 예약을 같은 묶음에서 푸는 문장들(worker/content-stages.js). 사진 칸이 읽은 그대로일 때만 푼다.
+//   고쳐 달라고 함 → 그 사진이 글에 붙어 있을 때 · mine 내 사진을 올림 → 아직 안 온 칸이어도. 예) 1·2번으로 예약된 뒤 내가 3번을 올림 → 승인을 기다림
+async function deliverableFree(db, d, why, mine = false) {
+  if ((!mine && !d.file_id) || !(await contentOfJob(db, d.owner, d.job_id))) return [];
+  const note = '저절로 올리지 않았습니다. ' + why;
+  return contentToMeSql(db, d.owner, d.job_id, note, { stop: note, only: true, when: `(? OR EXISTS (SELECT 1 FROM ieum_post p JOIN ieum_post_image i ON i.post_id=p.id WHERE p.content_id=c.id AND i.file_id=?))
+    AND EXISTS (SELECT 1 FROM ieum_deliverable d JOIN ieum_job j ON j.owner=d.owner AND j.id=d.job_id WHERE d.owner=c.owner AND d.id=? AND d.file_id IS ? AND d.status=? AND d.kind='image' AND j.closed_at IS NULL)`,
+  args: [Number(mine), d.file_id, d.id, d.file_id, d.status] });
+}
+// 내가 승인해 예약한 글이나 올리기 시작한 글에는 사진이 더 들어가지 않는다. 올렸다고만 답하지 않고 바로 알린다.
+// busy: 올리기 시작한 글이어도 되는가(고쳐 달라고 하면 남은 곳을 멈춘다)
+async function deliverableLate(db, d, busy = false) {
+  const post = d.kind === 'image' && await first(db, `SELECT ieum_post.approved_by,EXISTS (${contentBusy}) AS busy FROM ieum_post JOIN ieum_content c ON c.id=ieum_post.content_id WHERE c.owner=? AND c.job_id=? AND c.cancelled_at IS NULL AND ieum_post.status='scheduled'`, d.owner, d.job_id);
+  ensure(!post || (post.busy ? busy : post.approved_by !== 'owner'), 409, post?.busy ? '이미 올리기 시작한 글이라 사진을 바꿀 수 없습니다.' : '이미 예약한 글이라 사진이 바뀌지 않습니다. 콘텐츠에서 ‘멈추고 고치기’를 누른 뒤 다시 하세요.');
+}
+// 비서의 사진이 예약한 뒤에 왔으면 들어가지 않는다고 함께 답한다.
+const deliverableMissed = async (db, job, d) => (deliverableFromRow(job, d).photo && await contentBooked(db, job.owner, job.id)
+  ? { message: '사진은 받았지만, 글이 이미 예약돼 이 사진은 들어가지 않습니다. 다시 보내지 마세요.' } : {});
 async function deliverableMark(db, owner, d, { file_id = null, text = null, note = null, by }) {
   const t = stamp();
   const allowed = by === 'owner' ? ['requested', 'accepted', 'revision', 'submitted'] : deliverableOpen;
-  const saved = await first(
+  if (by === 'owner') await deliverableLate(db, d);
+  const free = by === 'owner' && d.file_id !== file_id ? await deliverableFree(db, d, (d.file_id ? '사진을 내 사진으로 바꿨습니다.' : '내 사진을 올렸습니다.') + ' 글과 사진을 보고 승인하세요.', true) : [];
+  const saved = (await db.batch([...free, q(
     db,
     `UPDATE ieum_deliverable SET status='submitted',file_id=?,fallback_text=?,note=?,uploaded_by=?,updated_at=?
      WHERE owner=? AND id=? AND role=? AND status IN (${allowed.map(() => '?').join(',')})
      AND EXISTS(SELECT 1 FROM ieum_job j WHERE j.owner=ieum_deliverable.owner AND j.id=ieum_deliverable.job_id AND j.closed_at IS NULL)
      RETURNING *`,
     file_id, text, note, by, t, owner, d.id, d.role, ...allowed,
-  );
+  )])).at(-1).results[0];
   if (saved) return saved;
   const now = await first(db, 'SELECT * FROM ieum_deliverable WHERE owner=? AND id=?', owner, d.id);
   if (now?.status === 'submitted' && now.uploaded_by === by && now.file_id === file_id && now.fallback_text === text) return now;
@@ -476,8 +507,13 @@ async function deliverableMark(db, owner, d, { file_id = null, text = null, note
 function reportUploadable(d) {
   ensure(d.format !== 'html', 400, '웹 문서(html)는 파일 대신 본문(text)으로 내세요. 예: {"op":"submit","deliverable_id":' + d.id + ',"text":"# 제목…"}');
 }
+// 비서가 낸 콘텐츠 사진은 받을 때 모양을 본다. 내가 올린 사진은 화면이 맞춘다(worker/content-stages.js contentPhotoFit).
+function deliverablePhoto(user, photo, bytes) {
+  const why = photo && user.role !== 'owner' ? contentPhotoFit(contentImageInfo(bytes), bytes.length) : null;
+  ensure(!why, 400, why);
+}
 // 자료실 파일을 결과물로 쓸 수 있는지 확인합니다(같은 업무, 원본 보관, 형식 일치).
-async function deliverableFile(env, user, d, fileId) {
+async function deliverableFile(env, user, d, fileId, photo = false) {
   reportUploadable(d);
   const { row } = await libraryRow(env.DB, user, fileId);
   ensure(row.job_id === d.job_id && row.object_key, 400, '이 업무 자료실에 올린 파일을 고르세요.');
@@ -487,6 +523,7 @@ async function deliverableFile(env, user, d, fileId) {
   ensure(row.size <= CAPABILITIES.upload.max_bytes, 413, '파일은 8MiB 이하만 결과물로 낼 수 있습니다.');
   const bytes = await libraryBytes(libraryStorage(env), row.object_key, 0, 0);
   ensure(deliverableSignature(d.format, bytes), 415, '파일 내용이 ' + d.format + ' 형식이 아닙니다.');
+  deliverablePhoto(user, photo, bytes);
   return row;
 }
 // 담당만 접수·제출합니다. 쓰기가 허용된 비서 브라우저(browser_write=1)는 업무 결과 제출(/role-api/result)과
@@ -507,7 +544,10 @@ const deliverableInputs = {
   proxy: ['id', 'deliverable_id', 'file_id'],
 };
 // POST /api/deliverables (소유자), /role-api/deliverables (비서 브라우저), ieum_files accept·submit(MCP·REST v2).
-async function deliverableAction(env, user, data) {
+// 넘어간 결과물에 온 접수·제출은 보관하거나 안내한다(worker/manager.js).
+const deliverableAction = (env, user, data) => manageOrLate(() => deliverableWork(env, user, data),
+  () => (['accept', 'submit'].includes(data?.action) ? manageLateItem(env.DB, user, data) : null));
+async function deliverableWork(env, user, data) {
   const db = env.DB;
   ensure(data && typeof data === 'object' && !Array.isArray(data), 400);
   const action = data.action ?? 'list';
@@ -561,8 +601,16 @@ async function deliverableAction(env, user, data) {
     };
     if (hasFile) {
       const note = data.reason === undefined ? null : reasonOf(data.reason);
-      const row = await deliverableFile(env, user, d, data.file_id);
-      return view(await deliverableMark(db, user.owner, d, { file_id: row.file_id, note, by: user.role }));
+      const row = await deliverableFile(env, user, d, data.file_id, !!deliverableFromRow(job, d).photo);
+      return { ...view(await deliverableMark(db, user.owner, d, { file_id: row.file_id, note, by: user.role })), ...(await deliverableMissed(db, job, d)) };
+    }
+    // 콘텐츠 사진 칸은 글을 받지 않는다. 그림 설명이나 ‘못 만듭니다’가 오면 바로 다음 비서에게 맡긴다.
+    if (deliverableFromRow(job, d).photo) {
+      ensure(deliverableOpen.includes(d.status), 409, '이미 제출한 결과물입니다. 수정 요청을 기다리세요.');
+      const passed = await contentPass(db, user.owner, job.id, 'image', user.role, '사진 대신 글이 옴');
+      ensure(passed, 409, sorryStale);
+      env.liveOwner = user.owner;
+      return { ok: true, passed: true, message: (passed.to ? '사진은 ' + roleNames[passed.to] + '에게 맡겼습니다.' : '사진은 사용자에게 부탁했습니다.') + ' 글이나 프롬프트는 보내지 않아도 됩니다.' };
     }
     const text = valid(data.fallback_text, deliverableTextMax, '대체 결과(fallback_text)');
     ensure(typeof data.reason === 'string' && data.reason.trim(), 400, '대체 결과에는 이유(reason)를 적어 주세요. 예: 이미지 생성 기능 없음');
@@ -577,9 +625,10 @@ async function deliverableAction(env, user, data) {
   }
   if (action === 'revise') {
     const reason = valid(data.reason ?? '', 1000, '수정할 내용(reason)');
-    const saved = await first(db, `UPDATE ieum_deliverable SET status='revision',note=?,eta=?,revision=revision+1,updated_at=?
+    await deliverableLate(db, d, true);
+    const saved = (await db.batch([...(await deliverableFree(db, d, '사진을 고쳐 달라고 했습니다: ' + reason)), q(db, `UPDATE ieum_deliverable SET status='revision',note=?,eta=?,revision=revision+1,updated_at=?
       WHERE owner=? AND id=? AND status IN ('submitted','confirmed') RETURNING *`, reason,
-    deliverableFromRow(job, d).report ? t + reportWindow : null, t, user.owner, d.id);
+    deliverableFromRow(job, d).report ? t + reportWindow : null, t, user.owner, d.id)])).at(-1).results[0];
     ensure(saved, 409, '제출된 결과물에만 수정 요청을 할 수 있습니다.');
     return view(saved);
   }
@@ -673,7 +722,9 @@ async function deliverableUpload(env, req, u) {
   await run(db, 'INSERT INTO ieum_deliverable_upload(owner,actor,at) VALUES(?,?,?)', user.owner, actor, t);
   const raw = u.searchParams.get('deliverable');
   ensure(/^[1-9]\d{0,15}$/.test(raw || ''), 400, '결과물 번호(deliverable)를 확인하세요. 예: ?deliverable=3&name=podcast.mp3');
-  const { d, job } = await deliverableRow(db, user, Number(raw));
+  const found = await manageOrLate(() => deliverableRow(db, user, Number(raw)), () => manageLateItem(db, user, { deliverable_id: Number(raw) }));
+  if (!found.d) return json(found);
+  const { d, job } = found;
   if (u.searchParams.has('id')) ensure(u.searchParams.get('id') === String(d.job_id), 409, '다른 업무의 결과물입니다.');
   if (actor !== 'owner') deliverableWrite(user, d);
   ensure(!job.closed_at, 409, '완료된 업무입니다.');
@@ -687,11 +738,18 @@ async function deliverableUpload(env, req, u) {
   const bytes = await deliverableBody(req, max);
   ensure(bytes.length > 0, 400, '빈 파일입니다. --data-binary @파일 로 보내세요.');
   ensure(deliverableSignature(d.format, bytes), 415, '파일 내용이 ' + d.format + ' 형식이 아닙니다.');
+  deliverablePhoto(user, !!deliverableFromRow(job, d).photo, bytes);
   const { file, objects } = await deliverableStore(env, user, job, d, name, bytes);
   let saved;
   try {
     saved = await deliverableMark(db, user.owner, d, { file_id: file.file_id, note: actor === 'owner' ? '사용자가 대신 올림' : null, by: actor });
   } catch (error) {
+    // 올리는 사이 다른 비서에게 넘어갔으면 파일을 지우지 않고 보관했다고 알립니다(worker/manager.js). 파일은 피클과 소유자만 봅니다.
+    const kept = error instanceof Issue && error.code === 409 ? await manageLateItem(db, user, { action: 'submit', deliverable_id: d.id, file_id: file.file_id }) : null;
+    if (kept?.kept) {
+      await run(db, `UPDATE ieum_file SET roles='["pickle"]' WHERE owner=? AND file_id=?`, user.owner, file.file_id);
+      return json(kept);
+    }
     // 동시에 온 다른 제출이 먼저 끝났으면(409) 방금 저장한 파일을 지워 결과물에 안 붙은 파일이 남지 않게 합니다.
     await run(db, 'DELETE FROM ieum_file WHERE owner=? AND file_id=?', user.owner, file.file_id);
     await libraryCleanup(libraryStorage(env), objects);
@@ -705,7 +763,7 @@ async function deliverableUpload(env, req, u) {
     }
   }
   env.liveOwner = user.owner;
-  return json({ ok: true, deliverable: deliverableView(deliverableFromRow(job, saved), actor), file });
+  return json({ ok: true, deliverable: deliverableView(deliverableFromRow(job, saved), actor), file, ...(await deliverableMissed(db, job, d)) });
 }
 // 자료실에 결과 파일로 저장합니다. 받는 사람: 피클과 그 담당(소유자는 언제나 볼 수 있음).
 async function deliverableStore(env, user, job, d, name, bytes) {
