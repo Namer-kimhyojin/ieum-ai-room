@@ -229,15 +229,52 @@ async function chatgptUpload(env, user, args, dots) {
 // 권한은 /mcp와 같다. 보고 검토처럼 소유자가 정할 일은 화면에서 직접 누르도록 뺀다.
 const chatgptPageTools = ['ieum_board', 'ieum_create', 'ieum_get', 'ieum_checkin_dots', 'ieum_next_dots', 'ieum_read_dots', 'ieum_files_dots',
   'ieum_thread_dots', 'ieum_submit_dots', 'ieum_debate_dots', 'ieum_project_dots'];
+const dotsScreenStatusTool = 'ieum_dots_screen_status';
+const dotsScreenStatusTitle = '닷츠 구독 상태 확인';
+const screenNoArgs = { type: 'object', properties: {}, additionalProperties: false };
 async function chatgptPage(db, req, data, env) {
+  const { owner } = viewer(req);
+  const workspace = req.headers.get('X-Ieum-Workspace');
+  if (workspace !== null)
+    ensure(workspace === await hash('ieum-compose-v1/' + new URL(req.url).origin + '/' + owner),
+      401, '이 협업실을 열었던 계정으로 다시 로그인하세요.');
   if (data.name === undefined) {
-    viewer(req);
-    return json({ tools: tools.filter((t) => chatgptPageTools.includes(t.name)).map((t) => ({
-      name: t.name, title: chatgptLabels[t.name][0], description: t.description, inputSchema: t.inputSchema, read: t.annotations.readOnlyHint === true })) });
+    const pageTools = tools.filter((t) => chatgptPageTools.includes(t.name)).map((t) => ({
+      name: t.name, title: chatgptLabels[t.name][0],
+      description: t.name === 'ieum_checkin_dots'
+        ? '열린 이음 화면에서 닷츠의 현재 업무와 토론 차례를 수동으로 확인합니다. 빈 입력으로 호출하세요. 앱 예약이나 이벤트 수신으로 기록되지 않습니다.'
+        : t.description,
+      inputSchema: t.name === 'ieum_checkin_dots' ? screenNoArgs : t.inputSchema,
+      read: t.annotations.readOnlyHint === true,
+    }));
+    pageTools.push({ name: dotsScreenStatusTool, title: dotsScreenStatusTitle, read: true, inputSchema: screenNoArgs,
+      description: '열린 이음 화면에서 닷츠의 MCP Events 등록·전달 상태를 확인합니다. 업무를 읽거나 실행하지 않으며 구독과 예약을 바꾸지 않습니다.' });
+    return json({ tools: pageTools });
+  }
+  const args = data.args === undefined ? {} : data.args;
+  ensure(args && typeof args === 'object' && !Array.isArray(args), 400, '도구 입력은 객체여야 합니다.');
+  if (data.name === dotsScreenStatusTool || data.name === 'ieum_checkin_dots')
+    ensure(Object.keys(args).length === 0, 400, '화면에서 닷츠를 확인할 때는 입력 항목을 넣지 마세요.');
+  if (data.name === dotsScreenStatusTool) {
+    const [dots, check] = await Promise.all([
+      liveDotsStatus(env, owner),
+      first(db, "SELECT max(at) AS at FROM ieum_checkin WHERE owner=? AND role='dots' AND kind='integrated' AND via='webmcp'", owner),
+    ]);
+    const latest = dots.attempts?.find(a => a.channel === 'account' && a.operation === 'subscribe');
+    return json({ ok: true, text: JSON.stringify({
+      channel: 'webmcp',
+      event: 'ieum.attention',
+      server_ready: dots.ready,
+      active_account_subscriptions: dots.account.active,
+      last_registration: latest ? { at_ms: latest.at_ms, reason: latest.reason, code: latest.code } : null,
+      last_delivery_accepted_at: dots.account.last_accepted,
+      last_screen_check_at: check?.at ?? null,
+      note: '구독과 전달 접수만으로 앱의 자동 실행을 확인할 수 없습니다. 실제 실행은 닷츠 앱 기록을 확인하세요.',
+    }) });
   }
   ensure(chatgptPageTools.includes(data.name), 400, '이 화면에서 쓸 수 없는 도구입니다.');
-  const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: data.name, arguments: data.args ?? {} } };
-  const { result } = await (await mcp(db, req, call, env)).json();
+  const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: data.name, arguments: args } };
+  const { result } = await (await mcp(db, req, call, env, true)).json();
   const text = result.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
   return json({ ok: !result.isError, text: result.content.some((c) => c.type === 'image') ? text + '\n그림은 협업실 화면에서 확인하세요.' : text });
 }

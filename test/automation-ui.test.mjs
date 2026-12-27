@@ -468,7 +468,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
         addEventListener(k, fn) { handlers[k] = fn; (f.on[k] ??= []).push(fn); },
         ...(registry ? { modelContext: registry } : {}),
       },
-      window: { addEventListener() {} },
+      window: { addEventListener(k, fn) { (f.on[k] ??= []).push(fn); } },
       ...(touch ? { addEventListener(k, fn) { (f.on[k] ??= []).push(fn); } } : {}), // 화면을 다시 만졌는지 보는 곳(ui/app.js lastTouch)
       history: { replaceState(_, __, url) { f.replaced.push(url); ctx.location = new URL(url, ctx.location); } },
       ...(clockwork ? { Date: Object.assign(function (...a) { return new Date(...a); }, { now: clockwork, parse: Date.parse, UTC: Date.UTC, prototype: Date.prototype }) } : {}),
@@ -493,7 +493,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
         if (['/api/runnerset', '/api/autorunset', '/api/autorunnow', '/api/devicecommand', '/api/devicedelete', '/api/approve', '/api/deny'].includes(url))
           return Response.json({ ok: true, id: 'cmd1', ...f.answer?.[url] });
         if (url === '/api/connections') return Response.json({ agents });
-        if (url === '/api/sitetools' && siteTools) return Response.json(siteTools(body));
+        if (url === '/api/sitetools' && siteTools) return Response.json(await siteTools(body));
         throw Error('unexpected ' + url);
       },
     };
@@ -600,6 +600,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.deepEqual({ ...board.tool.annotations }, { readOnlyHint: true, untrustedContentHint: true });
     assert.equal(create.tool.annotations.readOnlyHint, false);
     assert.equal(board.options.signal.aborted, false);
+    assert.match(f.node('#chatgpt-site-screen-status').textContent, /사용 가능/);
     assert.equal(await board.tool.execute({}), '진행 1');
     assert.deepEqual(f.calls.at(-1), { path: '/api/sitetools', name: 'ieum_board', args: {} });
     await assert.rejects(create.tool.execute({ title: '' }), /제목을 확인하세요/);
@@ -610,10 +611,23 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     for (const options of [{ sites: false, registry }, { sites: true }, { sites: true, registry: {} }])
       assert.ok(!(await room(options)).calls.some((c) => c.path === '/api/sitetools'));
     assert.equal(added.length, 2);
+    f.on.pagehide[0]();
+    assert.equal(board.options.signal.aborted, true);
+    await assert.rejects(board.tool.execute({}), /로그인하세요/);
+    f.on.pageshow[0]({ persisted: true });
+    await f.settle();
+    assert.equal(added.length, 4, '뒤로 가기로 화면을 복원하면 한 번 다시 등록한다');
     // 등록에 실패해도 화면은 그대로 쓸 수 있다.
-    const bad = await room({ sites: true, siteTools, registry: { registerTool() { throw Error('no'); } } });
+    let fail = true;
+    const bad = await room({ sites: true, siteTools, registry: { registerTool() { if (fail) throw Error('no'); } } });
     await new Promise((r) => setTimeout(r, 0));
     assert.match(bad.html(), /ops-ways/);
+    assert.match(bad.node('#chatgpt-site-screen-status').textContent, /등록하지 못했습니다/);
+    assert.equal(bad.node('#chatgpt-site-screen-retry').hidden, false);
+    fail = false;
+    await bad.ctx.click({ dataset: { action: 'sitetools-retry' } });
+    assert.match(bad.node('#chatgpt-site-screen-status').textContent, /사용 가능/);
+    assert.equal(bad.node('#chatgpt-site-screen-retry').hidden, true);
   });
 
   test('새 버전 알림 · 바뀐 점과 업데이트 문구를 보여 주고, 설치한 곳에 맞는 앱을 알려 준다', async () => {

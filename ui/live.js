@@ -149,7 +149,7 @@ const liveHub = (() => {
     return { rows, state: !rows.length ? 'none' : rows.some((c) => c.fresh) ? 'fresh' : 'old' };
   }
   const recordOf = (k) => snapshot?.agents.find((a) => a.role === k)?.instructions;
-  const takenBy = { browser: '브라우저', account: '앱 연결', mcp: '연결 키', oauth: '앱에서 승인한 연결' };
+  const takenBy = { browser: '브라우저', account: '앱 연결', mcp: '연결 키', oauth: '앱에서 승인한 연결', webmcp: 'ChatGPT 화면 도구' };
   function taken(record, k) {
     const { rows, state: now } = takenOf(record, k);
     const line = { fresh: '새 지침을 받아 갔습니다.', old: '아직 예전 지침을 쓰고 있습니다. 다음에 들어올 때 새 지침을 받습니다.', none: '아직 받아 간 기록이 없습니다. 비서가 이음에 들어올 때 받습니다.' }[now];
@@ -171,7 +171,7 @@ const liveHub = (() => {
       : delivered
         ? chip('다음 접속 때 갱신', 'warn')
         : chip('전달 기록 없음');
-    const via = { browser: '브라우저', account: '앱 연결(/mcp)', mcp: 'MCP', oauth: 'OAuth' };
+    const via = { browser: '브라우저', account: '앱 연결(/mcp)', mcp: 'MCP', oauth: 'OAuth', webmcp: 'ChatGPT 화면 도구' };
     if (mode === 'operations') return taken(record, roleKey);
     return `<div class="lh-skill">
       <div class="lh-between">${badge}<small>v${h(record.version)}</small></div>

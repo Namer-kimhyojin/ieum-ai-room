@@ -48,10 +48,11 @@ function setup(t, bindings = {}) {
     }), { DB, BUCKET, ...bindings });
     return r.json();
   };
-  const page = async (body, { who = 'a', origin = site, env = {} } = {}) => {
+  const page = async (body, { who = 'a', origin = site, env = {}, workspace } = {}) => {
     const r = await worker.fetch(new Request(site + '/api/sitetools', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: origin, ...(who ? { 'oai-authenticated-user-id': who } : {}) },
+      headers: { 'Content-Type': 'application/json', Origin: origin, ...(who ? { 'oai-authenticated-user-id': who } : {}),
+        ...(workspace ? { 'X-Ieum-Workspace': workspace } : {}) },
       body: JSON.stringify(body),
     }), { DB, BUCKET, ...bindings, ...env });
     return { status: r.status, ...(await r.json()) };
@@ -324,14 +325,44 @@ test('화면 도구: 플러그인과 같은 도구 가운데 업무 확인·처�
   const { page, rpc } = setup(t);
   const { status, tools } = await page({});
   assert.equal(status, 200);
-  assert.deepEqual(tools.map((x) => x.name).sort(), ['ieum_board', 'ieum_checkin_dots', 'ieum_create', 'ieum_debate_dots', 'ieum_files_dots',
+  assert.deepEqual(tools.map((x) => x.name).sort(), ['ieum_board', 'ieum_checkin_dots', 'ieum_create', 'ieum_debate_dots', 'ieum_dots_screen_status', 'ieum_files_dots',
     'ieum_get', 'ieum_next_dots', 'ieum_project_dots', 'ieum_read_dots', 'ieum_submit_dots', 'ieum_thread_dots']);
   const same = new Map((await rpc('tools/list')).result.tools.map((x) => [x.name, x]));
   for (const x of tools) {
-    assert.deepEqual(x.inputSchema, same.get(x.name).inputSchema, x.name);
     assert.match(x.title, /[가-힣]/);
+    if (x.name === 'ieum_dots_screen_status') {
+      assert.equal(same.has(x.name), false);
+      assert.equal(x.read, true);
+      assert.deepEqual(x.inputSchema, { type: 'object', properties: {}, additionalProperties: false });
+      continue;
+    }
+    if (x.name === 'ieum_checkin_dots') {
+      assert.deepEqual(x.inputSchema.properties, {});
+      assert.equal(same.get(x.name).inputSchema.properties.scheduled.type, 'boolean');
+    } else assert.deepEqual(x.inputSchema, same.get(x.name).inputSchema, x.name);
     assert.equal(x.read, same.get(x.name).annotations.readOnlyHint, x.name);
   }
+});
+
+test('화면 도구: 구독 상태는 읽기만 하고 화면 조회를 앱 예약으로 기록하지 않는다', async (t) => {
+  const { page, sql, calls, fetch } = setup(t);
+  const state = await (await fetch('/api/state', { headers: { 'oai-authenticated-user-id': 'a' } })).json();
+  assert.ok(state.compose_workspace);
+  const name = 'ieum_dots_screen_status';
+  assert.equal((await page({ name }, { who: 'b', workspace: state.compose_workspace })).status, 401);
+  assert.equal((await page({ name, args: { unused: true } })).status, 400);
+  assert.equal((await page({ name, args: [] })).status, 400);
+  const before = await page({ name }, { workspace: state.compose_workspace });
+  assert.equal(before.ok, true);
+  assert.equal(JSON.parse(before.text).active_account_subscriptions, 0);
+  assert.equal(JSON.parse(before.text).last_screen_check_at, null);
+  assert.equal(sql.prepare('SELECT count(*) n FROM ieum_checkin').get().n, 0);
+  assert.equal((await page({ name: 'ieum_checkin_dots', args: { scheduled: true } })).status, 400);
+  const check = await page({ name: 'ieum_checkin_dots' });
+  assert.equal(check.ok, true, check.text);
+  assert.deepEqual({ ...sql.prepare('SELECT via,scheduled FROM ieum_checkin').get() }, { via: 'webmcp', scheduled: 0 });
+  assert.ok(JSON.parse((await page({ name })).text).last_screen_check_at);
+  assert.equal(calls.length, 0);
 });
 
 test('화면 도구: 업무를 맡기고 현황을 보고, 오류는 그대로 알려 준다', async (t) => {
