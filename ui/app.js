@@ -1013,6 +1013,8 @@ async function syncOpenBoard() {
       previous.skill?.version !== data.skill?.version ||
       previous.next_id !== data.next_id ||
       changedSkills(previous.skills, data.skills) ||
+      (personalSite && isOwner() &&
+        (sitesFirstRun(previous) !== sitesFirstRun(data) || chatgptSetupAt(previous) !== chatgptSetupAt(data))) ||
       JSON.stringify(previous.jobs) !== JSON.stringify(data.jobs) ||
       JSON.stringify(previous.tests) !== JSON.stringify(data.tests) ||
       warnings(previous) !== warnings(data)
@@ -1102,7 +1104,7 @@ function checkNotice() {
 }
 // 비서가 하나도 연결되지 않은 새 협업실
 function connectHint() {
-  if (DEMO || !isOwner() || state.agents.some((a) => hasPath(a) || a.idle_at || a.pair?.waiting)) return '';
+  if (DEMO || !isOwner() || sitesFirstRun() || state.agents.some((a) => hasPath(a) || a.idle_at || a.pair?.waiting)) return '';
   return todoRow('비서를 먼저 연결하세요', '연결한 비서만 이음에서 일을 받습니다. 예: 피클과 듀엣부터', '<a class="todo-go" href="#operations">비서 연결하기</a>');
 }
 function todoBand() {
@@ -1133,14 +1135,48 @@ function planList() {
 // 업무함의 머리: 제목 → 지금 할 일 → 피클이 나누는 중. 휴대폰에서 업무 하나를 열면 숨는다.
 function boardHeading() {
   const [note, actions] = DEMO ? ['업무를 골라 비서들이 나눈 결과를 살펴보세요', canPost() ? action('새 업무', 'new', 'plus', 'primary') : '']
-    : isOwner() ? ['맡긴 일이 어디까지 왔는지 봅니다', action('새 업무', 'handoff', 'plus', 'primary')]
+    : isOwner() ? ['맡긴 일이 어디까지 왔는지 봅니다', sitesFirstRun() ? '' : action('새 업무', 'handoff', 'plus', 'primary')]
     : [canPost() ? '비서들에게 나눠 맡기고, 모인 결과를 보고합니다' : names[role] + '에게 맡겨진 일입니다',
       (agentView ? action('다음 업무', 'next', 'box', canPost() ? 'light' : 'primary') : '') + (canPost() ? action('자료 등록', 'new', 'plus', 'primary') : '')];
   return `<div class="board-top">${pageHead('업무함', note, actions)}${canPost() ? todoBand() + planList() : ''}</div>`;
 }
-// 맡긴 일이 하나도 없을 때: 무엇을 하면 어떻게 되는지 그림 한 줄로 보인다.
+function chatgptStartPrompt() {
+  return '대상 협업실 ' + location.origin + '/room\n' + GUIDE.chatgptSite.plugin.say;
+}
+function chatgptSetupAt(board = state) {
+  return board?.agents?.find((a) => a.role === 'dots')?.account_setup || 0;
+}
+function sitesFirstRun(board = state) {
+  return personalSite && !DEMO && isOwner() && !board.jobs.length && !board.plans?.some((p) => p.status === 'pending');
+}
 function emptyBoard() {
   if (!canPost()) return '<div class="board-empty"><h2>아직 맡은 일이 없습니다</h2><p>일이 오면 여기에 보입니다.</p></div>';
+  if (sitesFirstRun()) {
+    const connected = !!chatgptSetupAt();
+    const prompt = connected ? GUIDE.chatgptSite.chat.examples[0] : chatgptStartPrompt();
+    return `<section class="board-empty board-start" id="chatgpt-start" aria-labelledby="chatgpt-start-title">
+      <h2 id="chatgpt-start-title">이음 시작하기</h2>
+      <p>ChatGPT에서 현황을 보거나 여기서 첫 업무를 맡겨 보세요.</p>
+      <div class="board-start-options">
+        <div><h3>ChatGPT 대화에서 쓰기</h3>
+          <p>${connected ? '닷츠 계정 연결을 확인했습니다. 새 대화에서 @이음을 골라 현황판을 열어 보세요.' : '이 협업실을 만든 계정의 새 대화에서 @이음을 고르고 연결 확인 문구를 보내세요.'}</p>
+          <div class="board-start-actions">
+            ${action(connected ? '현황판 문구 복사' : '연결 확인 문구 복사', 'clip', 'copy', 'light', 'data-target="chatgpt-start-prompt"')}
+            <a class="inline-link" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT 열기</a>
+          </div>
+          ${connected
+            ? '<a class="inline-link" href="/room#operations-ways">ChatGPT 기능 더 보기</a>'
+            : `<details class="fold"><summary>@이음이 안 보일 때</summary><p>${h(GUIDE.chatgptSite.plugin.example)} → Install → Connect를 누르세요.</p>
+              <a class="inline-link" href="/room#operations-ways">연결 안내 더 보기</a></details>`}
+          <div class="prose" id="chatgpt-start-prompt" hidden>${h(prompt)}</div>
+        </div>
+        <div><h3>협업실에서 바로 맡기기</h3>
+          <p>부탁할 일과 비서가 알아야 할 내용을 적으세요. ‘내가 고르기’에서 담당 비서를 직접 고를 수 있습니다.</p>
+          <div class="board-start-actions">${action('첫 업무 쓰기', 'handoff', 'plus', 'primary')}</div>
+        </div>
+      </div>
+    </section>`;
+  }
   return `<section class="board-empty"><h2>아직 맡긴 일이 없습니다</h2>
     <p>한 줄만 적어도 됩니다. 예: 토요일 강연 안내문 만들어 줘 <a class="inline-link" href="/guide/detail#workflow">맡기는 방법 더 보기</a></p>${howItGoes(true)}</section>`;
 }
@@ -2337,6 +2373,7 @@ async function watchConnections() {
           a.pair,
           a.mcp_issued,
           a.mcp_seen,
+          a.account_setup,
           a.account,
           a.app,
           a.oauth,
@@ -3851,7 +3888,7 @@ function homeInstall() {
   const skill = `<details class="fold"><summary>사용 스킬 받기 · 없어도 됩니다</summary><p>Claude Code, Codex처럼 스킬을 따로 넣는 앱에서만 쓰세요. 스킬을 넣고 ‘이음 연결해 줘’라고 보내면 비서 연결까지 도와줍니다.</p>
     <div class="hi-acts"><a class="secondary" href="/skill.zip" download>사용 스킬 받기 · ZIP</a><a class="inline-link" href="/guide/detail#download">스킬 쓰는 방법</a></div></details>`;
   if (personalSite)
-    return `<h2>내 협업실이 설치되어 있습니다</h2><p>내 ChatGPT 계정으로 들어갑니다. 처음이라면 비서부터 연결하세요. 컴퓨터를 켜 두지 않아도 됩니다.</p>
+    return `<h2>내 협업실이 설치되어 있습니다</h2><p>협업실을 만든 ChatGPT 계정으로 들어가세요. 첫 업무를 맡기거나 ChatGPT에서 @이음을 골라 현황을 볼 수 있습니다.</p>
     <div class="hi-acts"><a class="cta" href="/room">내 협업실 열기</a><a class="secondary" href="/guide/detail#connect">비서 연결하는 방법</a><a class="inline-link" href="/guide/detail#install">설치 방법 자세히 보기</a></div>${skill}`;
   return `<h2>내 협업실 만들기</h2><p>협업실은 한 사람이 하나씩 만들어 씁니다. 둘 중 하나를 고르세요.</p>
    <div class="hi-ways">
@@ -3864,12 +3901,12 @@ function homeInstall() {
       <a class="secondary" href="/ieum-install.zip" download>설치 스킬 받기 · ZIP</a>
       ${say('install-request', '이음을 Cloudflare에 설치해 줘.', '설치 요청 문구 복사')}</details></article>
     <article><h3>ChatGPT Sites에 만들기 <span class="state">선택</span></h3>
-     <ul><li>내 ChatGPT 계정으로 로그인합니다.</li><li>비공개 사이트라서 다른 AI는 연결이 막힐 수 있습니다.</li></ul>
+     <ul><li>내 ChatGPT 계정으로 로그인하고 대화에서 @이음을 선택합니다.</li><li>대화 안에서 업무 현황판을 보고 첨부한 파일을 이음에 올릴 수 있습니다.</li></ul>
      <ol><li><b>설치 스킬을 받아 ChatGPT에 넣기</b><span>‘스킬 가져오기’ 메뉴가 있는 계정에서 됩니다.</span>
       <a class="secondary" href="/ieum-install.zip" download>설치 스킬 받기 · ZIP</a></li>
       <li><b>ChatGPT에 이 말 보내기</b>${say('install-request-sites', '이음을 내 ChatGPT Sites에 설치해 줘', '문구 복사')}</li></ol></article>
    </div>
-   <p class="hi-next">만든 다음에는 비서를 연결합니다. <a class="inline-link" href="/guide/detail#connect">비서 연결하는 방법</a> <a class="inline-link" href="/guide/detail#install">두 가지 자세히 비교하기</a></p>${skill}`;
+   <p class="hi-next">협업실을 만든 뒤 바로 업무를 작성할 수 있습니다. <a class="inline-link" href="/guide/detail#connect">비서 연결하는 방법</a> <a class="inline-link" href="/guide/detail#install">두 가지 자세히 비교하기</a></p>${skill}`;
 }
 // 휴대폰으로 처음 열 때의 로그인 안내. 첫 화면의 QR과 비서 연결 화면의 QR(ui/easy.js)이 함께 쓴다. passkey: 패스키 협업실에서 쓸 글
 function phoneLogin(passkey) {

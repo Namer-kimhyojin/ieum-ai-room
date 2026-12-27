@@ -264,6 +264,29 @@ test('연결 안내: 알림은 처음부터 준비되어 있고 사이트 예약
   assert.equal(own.objects.size, 0, '직접 넣은 비밀값이 있으면 따로 만들지 않는다');
 });
 
+test('연결 시험을 업무 조회나 이벤트 등록 없이 운영 화면에 표시한다', async (t) => {
+  const { fetch, ok, sql } = setup(t);
+  const overview = async (who) => {
+    const response = await fetch('/api/automation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: site, 'oai-authenticated-user-id': who },
+      body: JSON.stringify({ action: 'overview' }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).agents.find((a) => a.role === 'dots');
+  };
+  assert.equal((await overview('a')).account_setup, null);
+  const setupResult = await ok('ieum_setup', { role: 'dots' });
+  assert.equal(setupResult.guide, site + '/guide');
+  assert.ok(setupResult.access_status.account_seen > 0);
+  assert.equal(setupResult.execution_status.events.active, 0);
+  const dots = await overview('a');
+  assert.equal(dots.account_setup, setupResult.access_status.account_seen);
+  assert.deepEqual(dots.activity.history, []);
+  assert.equal((await overview('b')).account_setup, null);
+  assert.equal(sql.prepare('SELECT count(*) n FROM ieum_checkin').get().n, 0);
+});
+
 // ---- 로그인만으로 이어지는 연결 ----
 // ChatGPT Sites가 로그인을 대신 확인하므로, 별도 승인이 필요하다는 신호를 하나도 주지 않아야 한다.
 test('계정 연결: 별도 승인(OAuth)을 요구하는 신호가 없다', async (t) => {

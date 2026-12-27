@@ -1158,7 +1158,7 @@ const automationCenter = (() => {
       case 'connect':
         // ChatGPT Sites는 로그인이 곧 연결이다. 주소를 넣는 화면 대신 플러그인 연결을 부탁하는 문구를 준다.
         if (k === 'dots' && typeof personalSite !== 'undefined' && personalSite)
-          return `<div class="ac-line">${flowCopy(k, '연결 부탁 문구 복사', 'ops-flow-dots-link', GUIDE.chatgptSite.plugin.ask, lead ? 'primary' : 'light')}${flowCopy(k, '확인 문구 복사', 'ops-flow-dots-say', GUIDE.chatgptSite.plugin.say)}${refresh}</div>`;
+          return `<div class="ac-line">${flowCopy(k, '확인 문구 복사', 'ops-flow-dots-say', chatgptStartPrompt(), lead ? 'primary' : 'light')}${flowCopy(k, '연결 부탁 문구 복사', 'ops-flow-dots-link', GUIDE.chatgptSite.plugin.ask)}${refresh}</div>`;
         return `<div class="ac-line">${command('① 연결 화면 열기', 'access', 'link', lead ? 'primary' : 'flat', role)}${k === 'duet' ? flowCopy(k, '연결 확인 문구 복사', 'ops-flow-duet-check', p.checkMcp) : ''}</div>`;
       case 'key':
         return m.museOAuth ? '<p class="ops-flow-ok">‘이음 뮤즈 업무’ 승인이 있습니다 → 키 없이 진행하세요.</p>'
@@ -1554,24 +1554,29 @@ const automationCenter = (() => {
       `<div class="prose" id="chatgpt-site-${key}" hidden>${h(value)}</div>`;
     const step = (item, more = '') => `<li><b>${h(item.title)}</b> ${h(item.do)}${item.example ? `<br><small>${h(item.example)}</small>` : ''}${more ? `<div class="actions">${more}</div>` : ''}</li>`;
     return `<div class="chatgpt-box"><p>${h(g.intro)}</p><ol class="chatgpt-steps">
-      ${step(g.plugin, copy('확인 문구 복사', 'plugin-say', g.plugin.say) + copy('연결 부탁 문구 복사', 'plugin-ask', g.plugin.ask))}
+      ${step(g.plugin, copy('확인 문구 복사', 'plugin-say', chatgptStartPrompt()) + copy('연결 부탁 문구 복사', 'plugin-ask', g.plugin.ask))}
       ${step(g.chat, g.chat.examples.map((x, i) => copy('“' + x + '” 복사', 'say-' + i, x)).join(''))}
-      ${step(g.schedule, copy('예약 부탁 문구 복사', 'schedule-ask', g.schedule.ask) + copy('직접 만들 때 넣을 문구 복사', 'schedule', g.schedule.text))}
-      ${step(g.events, PROMPTS.dots?.events ? copy('이벤트 설정 문구 복사', 'events', PROMPTS.dots.events) : '')}
       ${step(g.screen, `<span id="chatgpt-site-screen-status" role="status">${typeof siteToolsLabel === 'function' ? h(siteToolsLabel()) : ''}</span>
         ${action('화면 도구 다시 등록', 'sitetools-retry', 'refresh', 'light', 'id="chatgpt-site-screen-retry"' +
           (typeof siteToolsStatus !== 'undefined' && siteToolsStatus === 'failed' ? '' : ' hidden'))}
         ${copy('“' + g.screen.say + '” 복사', 'screen', g.screen.say)}`)}
-      </ol><p><b>안 되는 것</b></p><ul>${g.limits.map((x) => `<li>${h(x)}</li>`).join('')}</ul></div>`;
+      </ol><details class="fold" data-panel="chatgpt-background" ${expandedPanels.has('chatgpt-background') ? 'open' : ''}>
+        <summary>필요할 때 · 예약과 새 업무 알림</summary>
+        <ul class="chatgpt-steps">
+          ${step(g.schedule, copy('예약 부탁 문구 복사', 'schedule-ask', g.schedule.ask) + copy('직접 만들 때 넣을 문구 복사', 'schedule', g.schedule.text))}
+          ${step(g.events, PROMPTS.dots?.events ? copy('이벤트 설정 문구 복사', 'events', PROMPTS.dots.events) : '')}
+        </ul><ul>${g.limits.map((x) => `<li>${h(x)}</li>`).join('')}</ul>
+      </details></div>`;
   }
-  // ChatGPT가 이음 플러그인으로 닷츠의 일을 한 번이라도 확인한 시각. 없으면 연결을 확인하지 못한 것이다.
+  // 연결 시험과 계정 조회 시각만 본다. 화면 도구와 실제 예약 실행은 각각의 기록에서 확인한다.
   function chatgptSeen() {
-    const seen = (panel('dots')?.activity?.history || []).filter((x) => !x.via || x.via === 'account');
-    return Math.max(0, ...seen.map((x) => x.at || 0));
+    const dots = panel('dots');
+    const seen = (dots?.activity?.history || []).filter((x) => x.via === 'account');
+    return Math.max(chatgptSetupAt(), dots?.account_setup || 0, ...seen.map((x) => x.at || 0));
   }
   function chatgptWay(way) {
     const at = chatgptSeen();
-    return way('chatgpt', GUIDE.chatgptSite.title, '대화 안 현황판 · 화면 도구 · 사이트 예약 · 알림',
+    return way('chatgpt', GUIDE.chatgptSite.title, '대화 안 현황판 · 열린 화면 도구',
       at ? '연결됨 · ' + stamp(at) : '연결 확인 필요', at ? 'ac-good' : 'ac-bad', chatgptPanel(), wayOpen('ops-way-chatgpt', !at));
   }
   let waysHtml = '';
