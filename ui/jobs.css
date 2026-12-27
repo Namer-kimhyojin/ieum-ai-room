@@ -169,6 +169,14 @@ button.todo-text:hover b { text-decoration: underline; text-underline-offset: 3p
 .board-empty h2 { font-size: 1.25rem; }
 .board-empty p { margin: 4px 0 32px; }
 .board-empty p:last-child { margin-bottom: 0; }
+.board-start { padding: clamp(16px, 4vw, 32px); }
+.board-start p { margin: 4px 0 16px; }
+.board-start-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
+.board-start-options > div { padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.board-start-options h3 { margin: 0; font-size: 1rem; }
+.board-start-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.board-start-actions + a, .board-start-actions + details { margin-top: 12px; }
+.board-start-actions + a { display: inline-block; }
 
 /* 새 업무: 부탁할 말이 먼저, 고르는 것은 접어 둔다 */
 .room #job-page { max-width: none; padding: 0; font-size: 1rem; }

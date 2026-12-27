@@ -540,12 +540,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.doesNotMatch(bare.slice(0, bare.indexOf('id="ops-ways"')), /PC 연결 도구 · /);
   });
 
-  test('ChatGPT 전용 기능 · Sites 설치본에서만 다섯 단계와 복사 문구를 보여 준다', async () => {
+  test('ChatGPT 전용 기능 · Sites에서 대화와 화면 도구를 먼저, 자동 실행은 접어서 보여 준다', async () => {
     assert.doesNotMatch((await room()).html(), /ops-way-chatgpt/);
     const f = await room({ sites: true });
     const html = f.html(), g = JSON.parse(read('shared/guide.json')).chatgptSite;
     const box = html.slice(html.indexOf('id="ops-way-chatgpt"'), html.indexOf('id="ops-way-app"'));
     for (const k of ['plugin', 'chat', 'schedule', 'events', 'screen']) assert.ok(box.includes('<b>' + g[k].title + '</b>'), k);
+    const background = box.indexOf('data-panel="chatgpt-background"');
+    assert.ok(box.indexOf('<b>' + g.screen.title + '</b>') < background &&
+      background < box.indexOf('<b>' + g.schedule.title + '</b>'));
+    assert.match(box, /data-panel="chatgpt-background"\s*>/);
     assert.ok(box.includes(g.schedule.text));
     assert.ok(box.includes(g.schedule.ask), '예약은 말 한마디로 부탁할 수 있다');
     assert.doesNotMatch(box, /IEUM_EVENTS_KEY|키 만드는/, '알림은 비밀값 없이 켜져 있다');
@@ -554,6 +558,9 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     // 복사 단추마다 복사할 글이 있다.
     for (const [, id] of box.matchAll(/data-target="([\w-]+)"/g)) assert.ok(box.includes('id="' + id + '"'), id);
   });
+
+  const startPrompt = '대상 협업실 https://example.test/room\n' +
+    JSON.parse(read('shared/guide.json')).chatgptSite.plugin.say.replaceAll('"', '&quot;');
 
   test('닷츠 설정 순서 · Sites에서는 주소를 넣는 화면 대신 플러그인 연결 문구를 준다', async () => {
     const step = async (sites) => {
@@ -564,24 +571,40 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     };
     const g = JSON.parse(read('shared/guide.json')).chatgptSite;
     const site = await step(true);
-    assert.ok(site.includes(g.plugin.ask) && site.includes(g.plugin.say));
+    assert.ok(site.includes(g.plugin.ask) && site.includes(startPrompt));
     assert.doesNotMatch(site, /연결 화면 열기/);
     assert.match(await step(false), /연결 화면 열기/);
   });
 
-  test('ChatGPT 전용 기능 · 연결을 확인하기 전에는 펼쳐 두고 확인 문구부터, 닷츠가 한 번 확인하면 접는다', async () => {
+  test('ChatGPT 전용 기능 · 화면 도구 호출과 계정 연결 확인을 구분한다', async () => {
     const g = JSON.parse(read('shared/guide.json')).chatgptSite;
     const way = (html) => html.match(/<details[^>]*id="ops-way-chatgpt"[^>]*>[\s\S]*?<\/summary>/)[0];
     const f = await room({ sites: true }), html = f.html();
     assert.match(way(html), /id="ops-way-chatgpt" open/);
     assert.match(way(html), /ac-bad">연결 확인 필요</);
-    assert.ok(html.includes('id="chatgpt-site-plugin-say" hidden>' + g.plugin.say + '<'));
+    assert.ok(html.includes('id="chatgpt-site-plugin-say" hidden>' + startPrompt + '<'));
     assert.ok(html.includes('id="chatgpt-site-plugin-ask" hidden>' + g.plugin.ask + '<'));
     const at = clock - 120;
-    const done = (await room({ sites: true, agents: { dots: { activity: { last_integrated: null, last_job: null, last_debate: null,
-      cadence: { total: 0, matched: 0, started_at: clock }, history: [{ kind: 'integrated', at, scheduled: false }] } } } })).html();
+    const screen = (await room({ sites: true, agents: { dots: { activity: { last_integrated: at, last_job: null, last_debate: null,
+      cadence: { total: 0, matched: 0, started_at: clock }, history: [{ kind: 'integrated', at, scheduled: false, via: 'webmcp' }] } } } })).html();
+    assert.match(way(screen), /ac-bad">연결 확인 필요</);
+    const done = (await room({ sites: true, agents: { dots: { account_setup: at } } })).html();
     assert.doesNotMatch(way(done), /\bopen\b/);
     assert.match(way(done), /ac-good">연결됨 · /);
+  });
+
+  test('ChatGPT Sites 첫 업무함 · 연결을 확인한 뒤 바로 현황판을 열거나 첫 업무를 작성한다', async () => {
+    assert.doesNotMatch((await room({ path: '/room' })).html(), /id="chatgpt-start"/);
+    const f = await room({ path: '/room', sites: true });
+    assert.match(f.html(), /id="chatgpt-start"/);
+    assert.ok(f.html().includes('id="chatgpt-start-prompt" hidden>' + startPrompt + '<'));
+    assert.match(f.html().split('id="chatgpt-start"')[1], /data-action="handoff"[^>]*>(?:(?!<\/button>)[\s\S])*?첫 업무 쓰기<\/button>/);
+    assert.doesNotMatch(f.html(), /비서를 먼저 연결하세요|이벤트 설정 문구 복사|예약 부탁 문구 복사/);
+    f.state.agents.find((a) => a.role === 'dots').account_setup = clock;
+    await f.ctx.syncOpenBoard();
+    assert.match(f.html(), /닷츠 계정 연결을 확인했습니다/);
+    assert.match(f.html(), /id="chatgpt-start-prompt" hidden>이음 업무 현황 보여 줘</);
+    assert.deepEqual(f.calls, []);
   });
 
   test('화면 도구(WebMCP) · Sites 화면을 열면 ChatGPT가 쓸 도구를 한 번 등록하고, 결과와 오류를 돌려준다', async () => {

@@ -1,11 +1,12 @@
 // 업무함 화면: 무엇이 먼저 보이고 무엇이 접혀 있는지. 묶은 화면 코드(/app.js)를 브라우저 없이 돌려 글자로 확인한다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { fixture, worker, account, owner } from './project-fixture.mjs';
 
 const site = 'https://projects.example';
+const personal = existsSync('ieum-install.json');
 const job = { request_id: 'j1', title: '시민 강연 안내문', source: '1월 14일 14시, 가온홀 2층', roles: ['duet', 'dots'] };
 // 콘텐츠 업무가 비서에게 보내는 고정 지시문. 서버 코드에서 그대로 꺼내, 문구가 바뀌면 이 시험이 먼저 알린다.
 const directive = new Function('contentNames', readFileSync('worker/content.js', 'utf8').match(/const contentDirective = [\s\S]*?\.join\('\\n'\);/)[0] +
@@ -88,17 +89,26 @@ test('지금 할 일 · 승인할 글, 챙길 업무, 늦는 비서를 한 묶�
 
 test('지금 할 일 · 파일 보관함 안내는 ‘나중에’를 누르면 줄이 사라지고, 다른 할 일은 남는다', async (t) => {
   const f = fixture(t), ui = await screen(f);
-  assert.match(ui.html(), /지금 할 일 <small>2<\/small>[\s\S]*<li class="todo storage-hint">/);
+  assert.match(ui.html(), personal ? /지금 할 일 <small>1<\/small>/ : /지금 할 일 <small>2<\/small>/);
+  assert.match(ui.html(), /<li class="todo storage-hint">/);
   const saved = new Map();
   ui.ctx.localStorage = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v) };
   await ui.ctx.storageClick('later');
-  assert.match(ui.html(), /지금 할 일 <small>1<\/small>/);
+  if (personal) assert.doesNotMatch(ui.html(), /aria-label="지금 할 일"/);
+  else assert.match(ui.html(), /지금 할 일 <small>1<\/small>/);
   assert.doesNotMatch(ui.html(), /storage-hint/);
 });
 
-test('비서가 하나도 연결되지 않은 새 협업실은 연결부터 알려 준다', async (t) => {
+test('비서가 하나도 연결되지 않은 새 협업실은 설치 방식에 맞는 시작 화면을 보여 준다', async (t) => {
   const f = fixture(t);
   const html = (await screen(f)).html();
+  if (personal) {
+    assert.match(html, /id="chatgpt-start"/);
+    assert.match(html, /data-target="chatgpt-start-prompt"/);
+    assert.match(words(html), /연결 확인 문구 복사[\s\S]*첫 업무 쓰기/);
+    assert.doesNotMatch(words(html), /비서를 먼저 연결하세요/);
+    return;
+  }
   assert.match(html, /지금 할 일[\s\S]*<li class="todo[^"]*">[\s\S]*비서[\s\S]*href="#operations"/);
   assert.match(words(html), /아직 맡긴 일이 없습니다/);
   assert.match(html, /class="thread"/);

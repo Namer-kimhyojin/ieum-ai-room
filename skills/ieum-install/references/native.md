@@ -74,16 +74,16 @@ text({mode:result.mode,room:result.room,guide:result.guide,agents:result.agents,
 2. **안 보일 때만 설치 화면 띄우기** · `result.plugin_id`로 `plugin_management.suggest_plugins`를 `{"plugin_ids": ["<result.plugin_id>"]}`로 부릅니다. `connection`이 `offered`면 이미 띄웠으므로 다시 띄우지 않습니다. Install과 Connect는 사용자가 누릅니다.
    - ‘Already installed’가 나오면 새 대화에서 다시 시험합니다.
    - 이 도구가 없으면 플러그인 → Personal → Created by you → 이음 → Install → Connect를 안내합니다.
-3. **새 업무 알림 켜기 (기본)** · 연결을 확인한 대화에서 이어서 합니다. 사용자가 따로 부탁하지 않아도 설치의 한 단계로 하고, 켰다고 한 줄로 알립니다. 싫다고 하면 하지 않습니다.
+3. **새 업무 알림 켜기** · 사용자가 요청했고 연결이 확인된 경우에 진행합니다. 연결만 확인하려면 협업실의 ‘연결 확인 문구’를 보내세요.
    - `ieum_setup({role:"dots"})`의 `chatgpt.events.ready`가 `true`인지 봅니다.
    - 이 대화가 MCP Events 구독을 지원하면 닷츠 대상 `ieum.attention`을 `ttlMs=null`로 한 번 구독합니다. 이미 활성 구독이 있으면 그대로 씁니다. 결과가 불명확하면 다시 만들지 않습니다.
    - 구독 도구가 이 대화에 없으면 `/room#operations`에서 **닷츠**를 누르고 **메시지 복사** → ChatGPT 새 대화에서 @이음을 고른 뒤 보내라고 안내합니다. 켜졌다고 말하지 않습니다.
    - 구독만 합니다. 업무를 열거나 제출하지 않습니다.
-4. **예약 제안하기** · 1번이나 2번으로 연결을 확인한 뒤에만 합니다. `get_site`로 이 사이트의 `automations`를 봅니다.
+4. **사이트 예약** · 사용자가 예약이나 예약 제안을 요청했고 연결이 확인된 경우에 진행합니다. `get_site`로 이 사이트의 `automations`를 봅니다.
    - 값이 없거나 `null`이면 겹치는지 알 수 없으므로 만들지도 제안하지도 않습니다.
    - 같은 일을 하는 예약이 있으면 그대로 둡니다. 멈춰 있어도 사용자가 부탁하기 전에는 다시 켜지 않습니다.
-   - 빈 목록이면 `offer_site_schedule`로 **한 번만** 제안합니다. 문구는 `ieum_setup`의 `chatgpt.schedule.text`를 그대로, 간격은 1시간, 시간대는 사용자의 것으로 합니다. 사용자가 단추로 수락하면 예약이 생기므로 `create_schedule`을 또 부르지 않습니다.
-   - 사용자가 처음부터 예약을 부탁했으면 `create_schedule`을 씁니다. 부르기 직전에 `automations`를 다시 확인합니다.
+   - 빈 목록이고 사용자가 제안을 요청했다면 `offer_site_schedule`로 **한 번만** 제안합니다. 문구는 `ieum_setup`의 `chatgpt.schedule.text`를 그대로, 간격은 1시간, 시간대는 사용자의 것으로 합니다. 사용자가 단추로 수락하면 예약이 생기므로 `create_schedule`을 또 부르지 않습니다.
+   - 빈 목록이고 사용자가 예약 생성을 요청했다면 `create_schedule`을 씁니다. 부르기 직전에 `automations`를 다시 확인합니다.
    - 예약이 저장된 것과 실제로 돈 것은 다릅니다. 첫 실행 뒤 `/room#operations`의 닷츠 기록을 보라고 알립니다.
 
 나머지 순서와 문구는 [Sites 설치 안내](sites.md)의 ‘ChatGPT 전용 기능 켜기’를 따르세요. 새 업무 알림에 쓰는 열쇠는 이음이 스스로 만들므로 따로 넣지 않습니다. 비밀값은 `.openai/hosting.json`이나 소스에 넣지 마세요.
