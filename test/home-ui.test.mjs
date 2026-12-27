@@ -159,6 +159,8 @@ test('첫 화면 · 내 협업실 만들기: Cloudflare와 ChatGPT Sites, 받을
   // 지어낸 약속이 없다: 무료 요금제와 카드, 다른 AI 연결 제한은 안내서와 같은 사실
   assert.match(text(install), /무료 요금제[\s\S]*카드/);
   assert.match(text(install), /다른 AI[\s\S]*막힐 수/);
+  assert.match(text(install), /@이음을 선택합니다/);
+  assert.match(text(install), /대화 안에서 업무 현황판을 보고 첨부한 파일을 이음에 올릴 수 있습니다/);
 });
 
 test('첫 화면 · ChatGPT Sites 설치본은 설치 안내 대신 내 협업실로 이끈다', async () => {

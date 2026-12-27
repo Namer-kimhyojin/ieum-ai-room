@@ -1147,7 +1147,8 @@ function chatgptSetupAt(board = state) {
   return board?.agents?.find((a) => a.role === 'dots')?.account_setup || 0;
 }
 function sitesFirstRun(board = state) {
-  return personalSite && !DEMO && isOwner() && !board.jobs.length && !board.plans?.some((p) => p.status === 'pending');
+  return personalSite && !!GUIDE.chatgptSite && !DEMO && isOwner() && !board.jobs.length &&
+    !board.plans?.some((p) => p.status === 'pending');
 }
 function emptyBoard() {
   if (!canPost()) return '<div class="board-empty"><h2>아직 맡은 일이 없습니다</h2><p>일이 오면 여기에 보입니다.</p></div>';
@@ -1172,7 +1173,10 @@ function emptyBoard() {
         </div>
         <div><h3>협업실에서 바로 맡기기</h3>
           <p>부탁할 일과 비서가 알아야 할 내용을 적으세요. ‘내가 고르기’에서 담당 비서를 직접 고를 수 있습니다.</p>
-          <div class="board-start-actions">${action('첫 업무 쓰기', 'handoff', 'plus', 'primary')}</div>
+          <div class="board-start-actions">
+            ${action('첫 업무 쓰기', 'handoff', 'plus', 'primary')}
+            <a class="inline-link" href="/guide/detail#workflow">맡기는 방법 더 보기</a>
+          </div>
         </div>
       </div>
     </section>`;
@@ -3901,7 +3905,7 @@ function homeInstall() {
       <a class="secondary" href="/ieum-install.zip" download>설치 스킬 받기 · ZIP</a>
       ${say('install-request', '이음을 Cloudflare에 설치해 줘.', '설치 요청 문구 복사')}</details></article>
     <article><h3>ChatGPT Sites에 만들기 <span class="state">선택</span></h3>
-     <ul><li>내 ChatGPT 계정으로 로그인하고 대화에서 @이음을 선택합니다.</li><li>대화 안에서 업무 현황판을 보고 첨부한 파일을 이음에 올릴 수 있습니다.</li></ul>
+     <ul><li>내 ChatGPT 계정으로 로그인하고 대화에서 @이음을 선택합니다.</li><li>대화 안에서 업무 현황판을 보고 첨부한 파일을 이음에 올릴 수 있습니다.</li><li>비공개 사이트라서 다른 AI 앱의 연결은 막힐 수 있습니다.</li></ul>
      <ol><li><b>설치 스킬을 받아 ChatGPT에 넣기</b><span>‘스킬 가져오기’ 메뉴가 있는 계정에서 됩니다.</span>
       <a class="secondary" href="/ieum-install.zip" download>설치 스킬 받기 · ZIP</a></li>
       <li><b>ChatGPT에 이 말 보내기</b>${say('install-request-sites', '이음을 내 ChatGPT Sites에 설치해 줘', '문구 복사')}</li></ol></article>

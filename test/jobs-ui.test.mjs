@@ -1,7 +1,7 @@
 // 업무함 화면: 무엇이 먼저 보이고 무엇이 접혀 있는지. 묶은 화면 코드(/app.js)를 브라우저 없이 돌려 글자로 확인한다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { fixture, worker, account, owner } from './project-fixture.mjs';
 
@@ -96,9 +96,16 @@ test('지금 할 일 · 파일 보관함 안내는 ‘나중에’를 누르면 
   assert.doesNotMatch(ui.html(), /storage-hint/);
 });
 
-test('비서가 하나도 연결되지 않은 새 협업실은 연결부터 알려 준다', async (t) => {
+test('비서가 하나도 연결되지 않은 새 협업실은 설치 방식에 맞는 시작 화면을 보여 준다', async (t) => {
   const f = fixture(t);
   const html = (await screen(f)).html();
+  if (existsSync('ieum-install.json')) {
+    assert.match(html, /id="chatgpt-start"/);
+    assert.match(html, /data-target="chatgpt-start-prompt"/);
+    assert.match(words(html), /연결 확인 문구 복사[\s\S]*첫 업무 쓰기/);
+    assert.doesNotMatch(words(html), /비서를 먼저 연결하세요/);
+    return;
+  }
   assert.match(html, /지금 할 일[\s\S]*<li class="todo[^"]*">[\s\S]*비서[\s\S]*href="#operations"/);
   assert.match(words(html), /아직 맡긴 일이 없습니다/);
   assert.match(html, /class="thread"/);
