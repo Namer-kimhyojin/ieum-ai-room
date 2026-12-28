@@ -1,5 +1,5 @@
 // 업무함에서 글 속까지 찾기, 이어진 업무, 옵시디언으로 보내기, 전체 받기.
-// 글은 shared/vault-note.js가 만들고, 화면에 없는 것(정리한 문서의 원문, 파일 이름, 올린 글)은 서버 worker/vault.js가 준다.
+// 글은 shared/vault-note.js가, 분야와 첫 화면은 shared/vault-shape.js가 만들고, 화면에 없는 것(정리한 문서의 원문, 파일 이름, 올린 글)은 서버 worker/vault.js가 준다.
 // 단추는 data-vault 속성만 쓴다(ui/care.js와 같은 방식).
 
 // ── 찾기 ──
@@ -63,7 +63,8 @@ function vaultOpen(jobs) {
 // ── 옵시디언으로 보내기 ──
 const vaultRoom = () => (personalSite ? 'S' : 'C');
 const vaultCan = () => isOwner() && !DEMO && !agentView;
-const vaultMake = (j, extra) => vaultNote(j, { room: vaultRoom(), origin: location.origin, jobs: state.jobs, ask: ownWords(j.brief?.request), extra });
+const vaultPick = () => state.note_fields || {}; // 내가 고른 분야
+const vaultMake = (j, extra) => vaultNote(j, { room: vaultRoom(), origin: location.origin, jobs: state.jobs, fields: vaultPick(), ask: ownWords(j.brief?.request), extra });
 async function vaultLoad(ids) {
   const got = await api('vault', { ids });
   if (!got) throw Error(''); // 로그인이 풀렸다. 로그인 화면이 이미 떴으니 말을 더하지 않는다
@@ -79,13 +80,55 @@ function vaultSent(id, add) {
   try { localStorage.setItem(vaultKey, JSON.stringify([...new Set(list.concat(id))])); } catch {}
 }
 let vaultShown = null; // 보낸 뒤 도움말을 보일 업무 번호
-const vaultButton = (label, what, id, cls = 'light') => `<button type="button" class="${cls}" data-vault="${what}"${id ? ` data-id="${id}"` : ''}>${label}</button>`;
-const vaultSend = (j) => (vaultCan() ? vaultButton('옵시디언으로 보내기', 'send', j.id) : '');
+const vaultButton = (label, what, id, cls = 'light', note = '') => `<button type="button" class="${cls}" data-vault="${what}"${id ? ` data-id="${id}"` : ''}${note ? ` data-note="${h(note)}"` : ''}>${label}</button>`;
+const vaultSend = (j) => (vaultCan() && !vaultAuto(j) ? vaultButton('옵시디언으로 보내기', 'send', j.id) : '');
 function vaultHelp(j) {
   if (!vaultCan() || vaultShown !== j.id) return '';
   return `<section class="vault-help" role="status"><p><b>옵시디언이 열리면 새 글로 들어갑니다.</b> 열리지 않으면 아래 단추로 옮기세요.</p>
     <div class="row">${vaultButton('글 복사', 'copy', j.id)}${vaultButton('파일로 받기', 'file', j.id)}</div>
+    ${vaultLack(shapeField(j, vaultPick()))}
+    ${vaultDiskCan() && vaultDisk === 'off' ? `<p class="vault-lack">이 컴퓨터에서는 폴더를 한 번만 연결하면 누르지 않아도 들어갑니다.</p><div class="row">${vaultButton('옵시디언 폴더 연결', 'link')}</div>` : ''}
     <small>다른 기기에서 이미 보낸 업무라면 옵시디언에 같은 글이 하나 더 생길 수 있습니다.</small></section>`;
+}
+// ── 분야 고르기 ──
+// 피클이 최종 보고에 적은 분야(없으면 제목으로 짐작한 것)가 먼저 골라져 있다. 바꾸면 내가 고른 것이 앞선다.
+function vaultField(j) {
+  if (!vaultCan()) return '';
+  const now = shapeField(j, vaultPick()), list = [...new Set([...shapeFields, ...shapeUsed(state.jobs, vaultPick())])];
+  return `<p class="vault-field"><label>옵시디언 분야 <select data-vault-field="${j.id}">${list.map((f) => `<option${f === now ? ' selected' : ''}>${h(f)}</option>`).join('')}<option value="+">직접 적기…</option>${vaultPick()[j.id] ? '<option value="-">피클이 정한 대로</option>' : ''}</select></label>${vaultAuto(j) ? '<span>옵시디언 폴더에 저절로 들어갑니다</span>' : ''}</p>`;
+}
+async function vaultFieldSet(id, name) {
+  if (name === '+') return dialog('분야 직접 적기', `<label class="jb-field"><b>분야 이름</b><input id="vault-field-name" maxlength="20" placeholder="예) 독서 모임"></label>
+    <p class="vault-note">옵시디언에 이 이름의 모음 글이 생깁니다. 20자까지 적을 수 있습니다.</p>
+    <div class="actions">${closeText('그만두기')}${vaultButton('이 분야로 정하기', 'field', id, 'primary')}</div>`);
+  const got = await api('vault', { field: { id, name: name === '-' ? '' : name } });
+  if (!got) return;
+  state.note_fields = got.note_fields;
+  if (modal.open) modal.close();
+  if (mode === 'jobs' && !jobForm) draw();
+  toast('분야를 ‘' + shapeField(state.jobs.find((x) => x.id === id), vaultPick()) + '’로 정했습니다.' + (vaultDisk === 'on' ? '' : vaultSent(id) ? ' 옵시디언에도 바꾸려면 다시 보내세요.' : ''));
+  vaultDiskSync();
+}
+// ── 첫 화면과 분야 모음 ──
+// 한 번만 보내면 표는 옵시디언이 채운다. 이 기기에서 보낸 것을 적어 두고, 아직 없는 것만 업무를 보낸 뒤에 권한다.
+const vaultHubKey = 'ieum-vault-hub', vaultHomeName = '이음 홈';
+function vaultHubs(add = []) {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(vaultHubKey)) || []; } catch {}
+  if (add.length) try { localStorage.setItem(vaultHubKey, JSON.stringify([...new Set(list.concat(add))])); } catch {}
+  return list;
+}
+function vaultLack(field) {
+  const had = vaultHubs(), lack = [vaultHomeName, field].filter((x) => !had.includes(x));
+  return lack.length ? `<p class="vault-lack">처음 한 번만 보내면 업무가 저절로 모이는 글입니다.</p><div class="row">${lack.map((x) => vaultButton(h(x === vaultHomeName ? x : x + ' 모음') + ' 보내기', 'home-send', 0, 'light', x)).join('')}</div>` : '';
+}
+function vaultHomeDialog() {
+  const { hubs } = shapeHome(state.jobs, vaultPick()), had = vaultHubs();
+  const row = (x, what) => `<li><span>${h(x)}<small>${what}${had.includes(x) ? ' · 이 기기에서 보냄' : ''}</small></span>${vaultButton('보내기', 'home-send', 0, 'light', x)}</li>`;
+  dialog('옵시디언 첫 화면', `<p>한 번만 보내 두면 됩니다. 그 뒤로 보내는 업무는 옵시디언이 표에 저절로 모읍니다.</p>
+    <ul class="vault-notes">${row(vaultHomeName, '모든 업무와 확인이 필요한 것')}${hubs.map((x) => row(x.field, '이 분야의 업무와 지식 노트')).join('')}</ul>
+    <p class="vault-note">표는 옵시디언 최신판에서 보입니다. 이 글들에 직접 적은 메모는 다시 보내면 지워집니다.</p>
+    <div class="actions">${closeText('닫기')}${vaultButton('압축 파일로 모두 받기', 'home-zip', 0, 'primary')}</div>`);
 }
 // 누른 바로 그때 복사를 시작해야 한다. 글은 서버에서 받는 중이라도 된다(아이폰은 기다렸다 복사하면 막는다).
 async function vaultCopy(making) {
@@ -129,9 +172,8 @@ function vaultPicked(range, now = Date.now()) {
   const day = 86400, t = now / 1000, from = { month: t - 31 * day, quarter: t - 92 * day, year: Date.UTC(new Date(now + 9 * 3600_000).getUTCFullYear(), 0, 1) / 1000 - 9 * 3600 }[range] ?? 0;
   return state.jobs.filter((j) => j.created_at >= from);
 }
-const vaultFoot = () => (vaultCan() && state.jobs.length ? `<p class="board-foot">지난 업무를 옵시디언에 한꺼번에 옮길 수 있습니다. ${vaultButton('전체 받기', 'all')}</p>` : '');
 function vaultDialog() {
-  dialog('업무 전체 받기', `<p>업무마다 글 하나로 만들어 압축 파일 하나로 받습니다. 압축을 풀어 나온 <b>이음</b> 폴더를 옵시디언 보관함에 넣으세요. 컴퓨터에서 하는 것이 쉽습니다.</p>
+  dialog('업무 전체 받기', `<p>업무마다 글 하나, 첫 화면과 분야 모음을 압축 파일 하나로 받습니다. 압축을 풀어 나온 <b>이음</b> 폴더를 옵시디언 보관함에 넣으세요. 컴퓨터에서 하는 것이 쉽습니다.</p>
     <label class="jb-field"><b>기간</b><select id="vault-range">${Object.entries(vaultRanges).map(([k, label]) => `<option value="${k}">${label} · ${vaultPicked(k).length}건</option>`).join('')}</select></label>
     <p class="vault-note">같은 이름의 글이 있으면 바꿔 넣을 때 옵시디언에서 고친 내용이 지워집니다. 첨부 파일은 이름만 들어갑니다.</p>
     <div class="actions">${vaultButton('압축 파일 받기', 'zip', 0, 'primary')}</div>`);
@@ -149,6 +191,8 @@ async function vaultZip(range, say) {
       if (knowledgeJob(j)) { const k = vaultStudy(j); notes.push(k.index, ...k.notes); }
     }
   }
+  const { home, hubs } = shapeHome(state.jobs, vaultPick());
+  notes.push(home, ...hubs);
   const encoder = new TextEncoder(), today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
   return { name: '이음-업무-' + vaultRoom() + '-' + today + '.zip', ids: jobs.map((j) => j.id), data: makeZip(notes.map(({ path, text }) => ({ name: path, data: encoder.encode(text) }))) };
 }
@@ -159,10 +203,37 @@ async function vaultClick(b) {
     const made = await vaultZip($('#vault-range').value, (s) => (b.textContent = s));
     vaultSave(made.name, made.data, 'application/zip');
     vaultSent(made.ids, true);
+    vaultHubs([vaultHomeName, ...shapeUsed(state.jobs, vaultPick())]);
     modal.close();
     return toast(made.ids.length + '건을 압축 파일로 받았습니다.');
   }
+  if (what === 'link' || what === 'link-sure') return vaultDiskPick(what === 'link-sure');
+  if (what === 'relink') return vaultDiskAllow();
+  if (what === 'unlink') return vaultDiskOff();
+  if (what === 'home') return vaultHomeDialog();
+  if (what === 'home-send') {
+    const made = shapeHome(state.jobs, vaultPick()), note = b.dataset.note === vaultHomeName ? made.home : made.hubs.find((x) => x.field === b.dataset.note);
+    if (!note) throw Error('그 글을 찾을 수 없습니다. 새로고침하세요.');
+    try { await vaultCopy(Promise.resolve(note)); } catch { return toast('글을 복사하지 못했습니다. 업무함 아래 ‘옵시디언 첫 화면’에서 압축 파일로 받아 주세요.'); }
+    vaultHubs([b.dataset.note]);
+    location.href = vaultLink(note.path, true);
+    if (modal.open) vaultHomeDialog(); else if (mode === 'jobs' && !jobForm) draw();
+    return;
+  }
+  if (what === 'home-zip') {
+    const { home, hubs } = shapeHome(state.jobs, vaultPick()), encoder = new TextEncoder();
+    vaultSave('이음-첫 화면.zip', makeZip([home, ...hubs].map(({ path, text }) => ({ name: path, data: encoder.encode(text) }))), 'application/zip');
+    vaultHubs([vaultHomeName, ...hubs.map((x) => x.field)]);
+    if (modal.open) modal.close();
+    if (mode === 'jobs' && !jobForm) draw();
+    return toast('글 ' + (hubs.length + 1) + '개를 압축 파일로 받았습니다. 압축을 풀어 나온 이음 폴더를 옵시디언 보관함에 넣으세요.');
+  }
   if (!j) throw Error('업무를 찾을 수 없습니다. 새로고침하세요.');
+  if (what === 'field') {
+    const name = $('#vault-field-name').value.trim();
+    if (!name) throw Error('분야 이름을 적어 주세요.');
+    return vaultFieldSet(j.id, name);
+  }
   if (what === 'know') return knowledgeDialog(j);
   if (what === 'know-send') {
     const made = vaultStudy(j), note = b.dataset.note === 'index' ? made.index : made.notes.find((n) => n.role === b.dataset.note);
@@ -194,9 +265,157 @@ async function vaultClick(b) {
     toast('파일로 받았습니다. 옵시디언 보관함에 넣으세요.');
   }
 }
+// ── 옵시디언 폴더에 저절로 넣기 ──
+// 컴퓨터의 크롬·엣지에서 보관함 폴더를 한 번 고르면, 이 화면이 열려 있는 동안 최종 보고가 나온 업무와 그 지식 노트, 첫 화면, 분야 모음을 그 폴더에 넣는다.
+// 고른 폴더와 넣은 글의 지문은 이 브라우저에만 남는다(IndexedDB). 서버로 가지 않는다. 휴대폰과 다른 브라우저는 위의 단추를 그대로 쓴다.
+// 읽기: vaultKeep(key) · 쓰기: vaultKeep(key, value) · 지우기: vaultKeep(key, null)
+const vaultKeep = (key, value) => new Promise((ok, no) => {
+  const open = indexedDB.open('ieum-vault', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('kv');
+  open.onerror = () => no(open.error);
+  open.onsuccess = () => {
+    const db = open.result, t = db.transaction('kv', value === undefined ? 'readonly' : 'readwrite'), s = t.objectStore('kv');
+    const r = value === undefined ? s.get(key) : value === null ? s.delete(key) : s.put(value, key);
+    t.oncomplete = () => { db.close(); ok(r.result); };
+    t.onerror = t.onabort = () => { db.close(); no(t.error); };
+  };
+});
+// off: 연결 안 함 · on: 넣는 중 · ask: 브라우저의 허락이 풀림
+let vaultDisk = 'off', vaultDir = null, vaultDirAsked = null, vaultDone = {}, vaultDiskRun = null, vaultDiskLook = null, vaultDiskSaid = '';
+const vaultAside = '바꾸기 전 글 (이음)'; // 이음 폴더 밖에 둔다. 안에 두면 옵시디언 표에 한 번 더 나온다
+const vaultDiskCan = () => vaultCan() && typeof showDirectoryPicker === 'function' && typeof indexedDB !== 'undefined';
+const vaultAuto = (j) => vaultDisk === 'on' && Boolean(j.final || j.closed_at);
+// 아래쪽 안내 줄은 목록과 따로 그린다.
+function vaultRedraw() {
+  const foot = document.querySelector('#vault-foot');
+  if (foot) foot.innerHTML = vaultFootText();
+  if (mode === 'jobs' && !jobForm) draw();
+}
+function vaultMark(s) {
+  let a = 5381, b = 52711;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = (a * 33) ^ c; b = (b * 33) ^ c; }
+  return (a >>> 0).toString(36) + '.' + (b >>> 0).toString(36) + '.' + s.length.toString(36);
+}
+async function vaultSpot(path, make) {
+  const parts = path.split('/');
+  let dir = vaultDir;
+  for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p, { create: make });
+  return [dir, parts.at(-1)];
+}
+// 없으면 null
+async function vaultRead(path) {
+  try { const [dir, name] = await vaultSpot(path, false); return await (await (await dir.getFileHandle(name)).getFile()).text(); } catch (x) { if (x.name === 'NotFoundError') return null; throw x; }
+}
+async function vaultWrite(path, text) {
+  const [dir, name] = await vaultSpot(path, true), w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+  await w.write(text);
+  await w.close();
+}
+async function vaultDiskDo() {
+  let wrote = 0, kept = 0;
+  try {
+    const jobs = state.jobs.filter((j) => j.final || j.closed_at), notes = [];
+    // 화면에 있는 것만으로 만든 글이 그대로면 서버에 묻지 않는다.
+    const stale = jobs.map((j) => ({ j, sig: vaultMark(vaultMake(j).text) })).filter((x) => vaultDone['job-' + x.j.id]?.sig !== x.sig);
+    for (let i = 0; i < stale.length; i += 10) {
+      const some = stale.slice(i, i + 10), extra = await vaultLoad(some.map((x) => x.j.id));
+      for (const { j, sig } of some) notes.push({ key: 'job-' + j.id, sig, ...vaultMake(j, extra.get(j.id)) });
+    }
+    for (const j of jobs.filter(knowledgeJob)) { const k = vaultStudy(j); notes.push({ key: 'know-' + j.id, ...k.index }, ...k.notes.map((n) => ({ key: 'know-' + j.id + '-' + n.role, ...n }))); }
+    const { home, hubs } = shapeHome(jobs, vaultPick()); // 넣은 업무의 분야만
+    notes.push({ key: 'home', ...home }, ...hubs.map((x) => ({ key: 'hub-' + x.field, ...x })));
+    const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+    for (const n of notes) {
+      const was = vaultDone[n.key], mark = vaultMark(n.text);
+      if (was?.mark === mark && was.path === n.path) { if (n.sig) was.sig = n.sig; continue; }
+      const old = await vaultRead(n.path);
+      // 우리가 넣은 그대로가 아니면 옵시디언에서 고친 글이다. 지우지 않고 따로 둔다.
+      if (old !== null && old !== n.text && (!was || was.path !== n.path || vaultMark(old) !== was.mark)) {
+        await vaultWrite(vaultAside + '/' + n.path.split('/').at(-1).replace(/\.md$/, '') + ' · ' + today + '.md', old);
+        kept++;
+      }
+      if (old !== n.text) { await vaultWrite(n.path, n.text); wrote++; }
+      // 제목이 바뀌어 이름이 달라졌으면, 우리가 넣은 그대로인 옛 글만 지운다.
+      if (was && was.path !== n.path) try { if (vaultMark((await vaultRead(was.path)) ?? '') === was.mark) { const [dir, name] = await vaultSpot(was.path, false); await dir.removeEntry(name); } } catch {}
+      vaultDone[n.key] = { path: n.path, mark, ...(n.sig ? { sig: n.sig } : {}) };
+    }
+    vaultDiskSaid = '';
+    if (wrote) toast('옵시디언 폴더에 글 ' + wrote + '개를 넣었습니다.' + (kept ? ' 옵시디언에서 고친 글 ' + kept + '개는 ‘' + vaultAside + '’ 폴더에 따로 두었습니다.' : ''));
+  } catch (x) {
+    if (x.name === 'NotAllowedError' || x.name === 'SecurityError') { vaultDisk = 'ask'; vaultRedraw(); }
+    else if (x.message && x.message !== vaultDiskSaid) toast('옵시디언 폴더에 넣지 못했습니다. ' + (x.name === 'NotFoundError' ? '폴더를 찾을 수 없습니다. 연결을 끊고 다시 연결해 주세요.' : x.name === 'TypeError' ? whyNot(x) : x.message));
+    vaultDiskSaid = x.message || '';
+  }
+  if (vaultDir) await vaultKeep('done', vaultDone).catch(() => {});
+  return wrote;
+}
+// 넣는 중이면 그 일이 끝나기를 함께 기다린다.
+function vaultDiskSync() {
+  if (vaultDisk !== 'on' || !vaultCan()) return Promise.resolve(0);
+  return (vaultDiskRun ||= vaultDiskDo().finally(() => { vaultDiskRun = null; }));
+}
+// 화면이 자료를 새로 받을 때마다 부른다. 처음 한 번은 지난번에 고른 폴더를 찾는다.
+async function vaultDiskWake() {
+  try {
+    if (vaultDiskCan()) await (vaultDiskLook ||= (async () => {
+      const dir = await vaultKeep('dir');
+      if (!dir || vaultDisk !== 'off') return;
+      const done = (await vaultKeep('done')) || {}, allowed = (await dir.queryPermission({ mode: 'readwrite' })) === 'granted';
+      if (vaultDisk !== 'off') return; // 기다리는 사이에 새로 연결했다
+      vaultDir = dir;
+      vaultDone = done;
+      vaultDisk = allowed ? 'on' : 'ask';
+      vaultRedraw();
+    })());
+    await vaultDiskSync();
+  } catch {}
+}
+async function vaultDiskPick(sure) {
+  let dir = sure ? vaultDirAsked : null;
+  if (!dir) {
+    try { dir = await showDirectoryPicker({ id: 'ieum-vault', mode: 'readwrite' }); } catch (x) { if (x.name === 'AbortError') return; throw x; }
+    if (!(await dir.getDirectoryHandle('.obsidian').then(() => true, () => false))) {
+      vaultDirAsked = dir;
+      return dialog('옵시디언 보관함이 맞나요?', `<p>고른 폴더 <b>${h(dir.name)}</b>에는 옵시디언 설정이 보이지 않습니다. 옵시디언에서 한 번도 열지 않은 폴더일 수 있습니다.</p>
+        <p class="vault-note">그대로 두면 이 폴더 안에 <b>이음</b> 폴더를 만들어 글을 넣습니다.</p>
+        <div class="actions">${vaultButton('다시 고르기', 'link')}${vaultButton('이 폴더에 넣기', 'link-sure', 0, 'primary')}</div>`);
+    }
+  }
+  vaultDirAsked = null;
+  vaultDir = dir;
+  vaultDone = {};
+  vaultDisk = 'on';
+  await vaultKeep('dir', dir);
+  await vaultKeep('done', {});
+  if (modal.open) modal.close();
+  vaultRedraw();
+  if (!(await vaultDiskSync()) && vaultDisk === 'on' && !vaultDiskSaid) toast('연결했습니다. 최종 보고가 나온 업무부터 저절로 들어갑니다.');
+}
+async function vaultDiskAllow() {
+  if ((await vaultDir.requestPermission({ mode: 'readwrite' })) !== 'granted') return toast('허락하지 않아 그대로 두었습니다.');
+  vaultDisk = 'on';
+  vaultRedraw();
+  await vaultDiskSync();
+}
+async function vaultDiskOff() {
+  vaultDisk = 'off';
+  vaultDir = null;
+  vaultDone = {};
+  await vaultKeep('dir', null);
+  await vaultKeep('done', null);
+  vaultRedraw();
+  toast('연결을 끊었습니다. 옵시디언에 넣은 글은 그대로 있습니다.');
+}
+const vaultFoot = () => `<div id="vault-foot">${vaultFootText()}</div>`;
+function vaultFootText() {
+  if (!vaultCan() || !state.jobs.length) return '';
+  if (vaultDisk === 'on') return `<p class="board-foot"><b>옵시디언 폴더 ‘${h(vaultDir.name)}’에 저절로 넣고 있습니다.</b> 최종 보고가 나온 업무와 첫 화면, 분야 모음이 들어갑니다. ${vaultButton('연결 끊기', 'unlink')}</p>`;
+  if (vaultDisk === 'ask') return `<p class="board-foot"><b>옵시디언 폴더 연결을 다시 허락해 주세요.</b> 브라우저가 물으면 ‘방문할 때마다 허용’ 쪽을 고르세요. 다음부터 묻지 않습니다. ${vaultButton('다시 잇기', 'relink', 0, 'primary')} ${vaultButton('연결 끊기', 'unlink')}</p>`;
+  return `<p class="board-foot">${vaultDiskCan() ? `옵시디언 보관함 폴더를 한 번만 고르면, 최종 보고가 나온 업무가 저절로 들어갑니다. ${vaultButton('옵시디언 폴더 연결', 'link', 0, 'primary')} ` : '지난 업무를 옵시디언에 한꺼번에 옮길 수 있습니다. '}${vaultButton('전체 받기', 'all')} ${vaultButton('옵시디언 첫 화면', 'home')}</p>`;
+}
 // ── 지식 노트 ──
 // 만들기: 문서 제작 화면에서 주제 한 줄 → 피클에게 나눠 맡기는 요청. 받기: 업무에서 비서마다의 글과 목차를 옵시디언으로(shared/vault-note.js vaultKnowledge)
-const vaultStudy = (j) => vaultKnowledge(j, { room: vaultRoom(), origin: location.origin });
+const vaultStudy = (j) => vaultKnowledge(j, { room: vaultRoom(), origin: location.origin, jobs: state.jobs, fields: vaultPick() });
 const vaultKnow = (j) => (vaultCan() && knowledgeJob(j) ? vaultButton('지식 노트 받기', 'know', j.id) : '');
 function knowledgeDialog(j) {
   const { notes } = vaultStudy(j);
@@ -233,6 +452,12 @@ async function knowledgeStart(topic, note) {
   switchBoard('jobs');
   toast('피클에게 맡겼습니다. 피클이 다음 확인 때 비서마다 영역을 나눠 맡깁니다.');
 }
+document.addEventListener('change', async (e) => {
+  const s = e.target.closest?.('[data-vault-field]');
+  if (!s) return;
+  const id = Number(s.dataset.vaultField), name = s.value;
+  try { if (name === '+' && mode === 'jobs' && !jobForm) draw(); await vaultFieldSet(id, name); } catch (x) { draw(); if (x.message) error(x.name === 'TypeError' ? whyNot(x) : x.message); }
+});
 const closeText = (label) => `<button type="button" class="light" data-action="close">${label}</button>`;
 document.addEventListener('click', async (e) => {
   const b = e.target.closest?.('[data-vault]');

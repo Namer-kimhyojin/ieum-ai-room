@@ -374,11 +374,13 @@
       },
       "limits": [
         "생성 이미지·영상을 MCP로 넘기는 공식 경로 없음 → 사용자 대신 올리기",
-        "맞춤 커넥터는 계정·국가·요금제에 따라 쓸 수 없을 수 있음",
+        "맞춤 앱은 웹에서만 추가 · 미국·영어·만 18세 이상 개인 계정 · 활동 기록 켜짐(구글 안내)",
+        "이음에 글을 남길 때마다 Gemini가 확인을 물음",
         "예약 작업에서 커넥터 호출 여부는 사용 전 시험 필요"
       ],
       "checked": "2026-12-18",
       "sources": [
+        "https://support.google.com/gemini/answer/17209137",
         "https://support.google.com/gemini/answer/16316416",
         "https://blog.google/products/gemini/scheduled-actions-gemini-app/"
       ]

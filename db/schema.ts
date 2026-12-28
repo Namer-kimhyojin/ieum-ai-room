@@ -718,6 +718,16 @@ export const postTarget = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.postId, t.channel] }), index('ieum_post_target_due').on(t.status, t.next)],
 );
+export const noteField = sqliteTable(
+  'ieum_note_field',
+  {
+    owner: text('owner').notNull(),
+    jobId: integer('job_id').notNull(),
+    field: text('field').notNull(),
+    at: integer('at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.jobId] })],
+);
 export const manage = sqliteTable(
   'ieum_manage',
   {

@@ -149,7 +149,8 @@ async function reportFinish(env, owner, jobId) {
     AND j.final_file IS NULL AND j.closed_at IS NULL AND j.deliverables IS NOT NULL`, owner, jobId);
   const d = job && reportItem(job);
   if (!d?.id || d.role !== 'pickle' || !deliverableOpen.includes(d.status)) return;
-  const made = await reportFile(env, { owner, role: 'pickle' }, job, d, job.final);
+  // 끝의 분야·꼬리표 줄은 옵시디언 정리에만 쓴다(shared/vault-shape.js). 문서에는 넣지 않는다.
+  const made = await reportFile(env, { owner, role: 'pickle' }, job, d, job.final.replace(/(?:\n[ \t]*(?:분야|꼬리표)[ \t]*:[^\n]*)+\s*$/, ''));
   const saved = await first(db, 'UPDATE ieum_job SET final_file=? WHERE owner=? AND id=? AND final_file IS NULL RETURNING id',
     made.file.file_id, owner, jobId);
   if (saved) await deliverableMark(db, owner, d, { file_id: made.file.file_id, by: 'pickle' });

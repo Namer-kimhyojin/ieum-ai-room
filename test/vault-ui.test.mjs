@@ -7,7 +7,7 @@ import { fixture, worker, account, owner } from './project-fixture.mjs';
 
 const site = 'https://projects.example';
 const sign = existsSync('ieum-install.json') ? 'S' : 'C';
-async function screen(f, { path = '/room', headers = account(owner), clipboard = 'item' } = {}) {
+async function screen(f, { path = '/room', headers = account(owner), clipboard = 'item', globals = {} } = {}) {
   const js = await (await worker.fetch(new Request(site + '/app.js'), {})).text();
   let heard;
   const nodes = new Map(), saved = new Map(), log = { copied: [], opened: [], files: [], toasts: [], replaced: [], calls: [] }, blobs = [];
@@ -29,9 +29,12 @@ async function screen(f, { path = '/room', headers = account(owner), clipboard =
       writeText: async (s) => { if (blocked) throw Error('막힘'); log.copied.push(s); },
     } },
     window: { addEventListener() {}, scrollTo() {} }, history: { replaceState: (a, b, to) => log.replaced.push(to) },
+    ...globals,
     fetch: (url, o) => { log.calls.push(url); return worker.fetch(new Request(site + url, { ...o, headers: { ...o.headers, Origin: site, ...headers } }), f.env); },
   };
   await runInNewContext('this.look=(id)=>{pick=id;mobileDetail=true;draw();};this.find=(s)=>{term=s;draw();};this.now=()=>({pick,mode,mobileDetail});this.go=(m)=>{mode=m;draw();};' + js, ctx);
+  const said = ctx.toast;
+  ctx.toast = (s) => { log.toasts.push(s); said(s); };
   const html = (s = '#root') => querySelector(s).innerHTML;
   const press = async (what, id) => { const b = { dataset: { vault: what, id }, innerHTML: '' }; await ctx.vaultClick(b); };
   const tap = (what, id) => { const b = { dataset: { vault: what, id }, innerHTML: '' }; return heard({ target: { closest: (s) => (s === '[data-vault]' ? b : null) } }); };
@@ -103,7 +106,7 @@ test('보내기 · 누르는 즉시 복사를 시작하고, 복사가 끝난 뒤
   assert.match(ui.html('#detail'), /data-vault="send"[^>]*>옵시디언으로 보내기/);
   await ui.press('send', id);
   assert.equal(ui.log.copied.length, 1);
-  assert.match(ui.log.copied[0], new RegExp('^---\n번호: ' + id + '\n[\\s\\S]*## 처음 맡긴 글\n\n12월 20일 14시, 가온홀 2층\n$'));
+  assert.match(ui.log.copied[0], new RegExp('^---\n번호: ' + id + '\n[\\s\\S]*처음 맡긴 글\n> 12월 20일 14시, 가온홀 2층\n$'));
   const [to] = ui.log.opened;
   assert.equal(decodeURIComponent(to), 'obsidian://new?file=이음/업무/' + sign + '-업무-' + String(id).padStart(4, '0') + ' 시민 강연 정리&clipboard=true');
   assert.match(ui.html('#detail'), /class="vault-help"[\s\S]*data-vault="copy"[\s\S]*data-vault="file"/);
@@ -156,8 +159,162 @@ test('전체 받기 · 업무마다 글 하나로 압축 파일 하나를 만들
   assert.equal(ui.log.calls.filter((x) => x === '/api/vault').length, 2);
   const [{ name, blob }] = ui.log.files, bytes = Buffer.from(await blob.arrayBuffer());
   assert.match(name, new RegExp('^이음-업무-' + sign + '-\\d{4}-\\d\\d-\\d\\d\\.zip$'));
-  assert.equal(bytes.readUInt16LE(bytes.length - 12), 12);
+  assert.equal(bytes.readUInt16LE(bytes.length - 12), 14, '업무 열둘 + 첫 화면 + 분야 모음');
+  assert.ok(bytes.includes(Buffer.from('이음/이음 홈.md')));
   assert.ok(bytes.includes(Buffer.from('이음/업무/' + sign + '-업무-0012 ')));
+});
+
+test('분야 · 피클이 적은 분야가 골라져 있고, 내가 바꾸면 그대로 남아 글에 들어간다', async (t) => {
+  const f = fixture(t), { id } = await add(f), ui = await screen(f);
+  ui.ctx.look(id);
+  assert.match(ui.html('#detail'), /data-vault-field="\d+">[\s\S]*<option selected>행사·강연<\/option>[\s\S]*직접 적기/);
+  await ui.ctx.vaultFieldSet(id, '+');
+  assert.match(ui.html('#modal'), /id="vault-field-name"[\s\S]*data-vault="field"/);
+  ui.node('#vault-field-name').value = ' 독서 모임 ';
+  await ui.press('field', id);
+  assert.match(ui.html('#detail'), /<option selected>독서 모임<\/option>[\s\S]*피클이 정한 대로/);
+  await ui.press('send', id);
+  assert.match(ui.log.copied[0], /\n분야: "독서 모임"\n[\s\S]*\[\[이음\/분야\/독서 모임\|독서 모임\]\]/);
+  const again = await screen(f);
+  again.ctx.look(id);
+  assert.match(again.html('#detail'), /<option selected>독서 모임/, '다른 기기에서도 같다');
+  await again.ctx.vaultFieldSet(id, '-');
+  assert.match(again.html('#detail'), /<option selected>행사·강연/);
+});
+
+test('첫 화면 · 이음 홈과 분야 모음을 하나씩 보내거나 한꺼번에 받고, 업무를 보낸 뒤 아직 없는 것만 권한다', async (t) => {
+  const f = fixture(t), { id } = await add(f), ui = await screen(f);
+  assert.match(ui.html(), /data-vault="home"[^>]*>옵시디언 첫 화면/);
+  ui.ctx.look(id);
+  await ui.press('send', id);
+  assert.match(ui.html('#detail'), /data-note="이음 홈"[\s\S]*data-note="행사·강연"[^>]*>행사·강연 모음 보내기/);
+  await ui.ctx.vaultClick({ dataset: { vault: 'home-send', note: '이음 홈' }, innerHTML: '' });
+  assert.equal(decodeURIComponent(ui.log.opened.at(-1)), 'obsidian://new?file=이음/이음 홈&clipboard=true&overwrite=true');
+  assert.match(ui.log.copied.at(-1), /# 이음 홈[\s\S]*```base/);
+  assert.doesNotMatch(ui.html('#detail'), /data-note="이음 홈"/);
+  await ui.press('home');
+  assert.match(ui.html('#modal'), /이음 홈<small>[^<]*이 기기에서 보냄[\s\S]*행사·강연<small>[\s\S]*data-vault="home-zip"/);
+  await ui.press('home-zip');
+  const bytes = Buffer.from(await ui.log.files.at(-1).blob.arrayBuffer());
+  assert.equal(bytes.readUInt16LE(bytes.length - 12), 2);
+  assert.ok(bytes.includes(Buffer.from('이음/분야/행사·강연.md')));
+  assert.doesNotMatch(ui.html('#detail').split('vault-help')[1] ?? '', /모음 보내기/);
+});
+
+// ── 옵시디언 폴더에 저절로 넣기 ──
+// 브라우저의 폴더와 저장소를 흉내 낸다. tree의 글자는 파일, 객체는 폴더다.
+function folder(name = '내 보관함', tree = { '.obsidian': {} }) {
+  const log = { writes: [] }, gone = (n) => Object.assign(Error(n + ' 없음'), { name: 'NotFoundError' });
+  const dir = (name, node, at) => ({ kind: 'directory', name,
+    async getDirectoryHandle(n, o = {}) { if (typeof node[n] === 'string') throw Object.assign(Error('파일임'), { name: 'TypeMismatchError' }); if (!node[n]) { if (!o.create) throw gone(n); node[n] = {}; } return dir(n, node[n], at + n + '/'); },
+    async getFileHandle(n, o = {}) {
+      if (typeof node[n] !== 'string') { if (!o.create || node[n]) throw gone(n); node[n] = ''; }
+      return { getFile: async () => ({ text: async () => node[n] }), createWritable: async () => { let s = ''; return { write: async (x) => { s += x; }, close: async () => { node[n] = s; log.writes.push(at + n); } }; } };
+    },
+    async removeEntry(n) { if (!(n in node)) throw gone(n); delete node[n]; },
+  });
+  const root = Object.assign(dir(name, tree, ''), { state: 'granted', queryPermission: async () => root.state, requestPermission: async () => (root.state = root.answer ?? 'granted') });
+  const flat = (node = tree, at = '') => Object.entries(node).flatMap(([k, v]) => (typeof v === 'string' ? [at + k] : flat(v, at + k + '/')));
+  return { root, tree, log, files: () => flat().sort(), read: (p) => p.split('/').reduce((n, k) => n?.[k], tree), put: (p, text) => { const parts = p.split('/'); parts.slice(0, -1).reduce((n, k) => n[k], tree)[parts.at(-1)] = text; } };
+}
+function browserStore(kv = new Map()) {
+  const later = (r, name) => queueMicrotask(() => r[name]?.());
+  return { kv, open() {
+    const open = { result: { close() {}, transaction() { const t = { objectStore: () => ({ get: (k) => ({ result: kv.get(k) }), put: (v, k) => (kv.set(k, v), {}), delete: (k) => (kv.delete(k), {}) }) }; later(t, 'oncomplete'); return t; } } };
+    later(open, 'onsuccess');
+    return open;
+  } };
+}
+const disk = (pc, store = browserStore()) => ({ globals: { showDirectoryPicker: async () => pc.root, indexedDB: store } });
+const done = async (f, id, text = '### 결론\n좌석 40석\n분야: 행사·강연\n꼬리표: 강연') => { await f.api('/api/result', { id, role: 'duet', text: '듀엣 결과' }); return f.api('/api/final', { id, text }); };
+
+test('폴더 연결 · 폴더를 한 번 고르면 최종 보고가 나온 업무와 첫 화면, 분야 모음이 저절로 들어가고 다음에 열어도 이어진다', async (t) => {
+  const f = fixture(t), one = await add(f), two = await add(f, { title: '예산 점검' }), pc = folder(), store = browserStore();
+  await done(f, one.id);
+  assert.doesNotMatch((await screen(f)).html(), /data-vault="link"/, '폴더를 고를 수 없는 브라우저에는 단추가 없다');
+  const ui = await screen(f, disk(pc, store));
+  assert.match(ui.html(), /data-vault="link"[^>]*>옵시디언 폴더 연결/);
+  await ui.press('link');
+  const first = `이음/업무/${sign}-업무-0001 시민 강연 정리.md`;
+  assert.deepEqual(pc.files(), ['이음/분야/행사·강연.md', first, '이음/이음 홈.md'], '보고가 없는 업무는 넣지 않는다');
+  assert.match(pc.read(first), /\n분야: "행사·강연"\n[\s\S]*## 결론\n\n좌석 40석/);
+  assert.match(ui.html('#vault-foot'), /내 보관함[^<]*에 저절로 넣고 있습니다[\s\S]*data-vault="unlink"/);
+  assert.match(ui.log.toasts.at(-1), /글 3개/);
+  ui.ctx.look(one.id);
+  assert.doesNotMatch(ui.html('#detail'), /data-vault="send"/);
+  assert.match(ui.html('#detail'), /저절로 들어갑니다/);
+  ui.ctx.look(two.id);
+  assert.match(ui.html('#detail'), /data-vault="send"/, '진행 중인 업무는 손으로 보낼 수 있다');
+  // 보고가 나오면 누르지 않아도 들어간다
+  await done(f, two.id, '### 결론\n예산 맞음\n분야: 기타');
+  await ui.ctx.load();
+  await ui.ctx.vaultDiskSync();
+  assert.ok(pc.files().includes(`이음/업무/${sign}-업무-0002 예산 점검.md`));
+  assert.ok(pc.files().includes('이음/분야/기타.md'));
+  // 바뀐 것이 없으면 다시 쓰지 않는다
+  const wrote = pc.log.writes.length;
+  await ui.ctx.load();
+  await ui.ctx.vaultDiskSync();
+  assert.equal(pc.log.writes.length, wrote);
+  // 다음에 열어도 이어진다
+  const again = await screen(f, disk(pc, store));
+  await again.ctx.vaultDiskWake();
+  assert.match(again.html('#vault-foot'), /에 저절로 넣고 있습니다/);
+  assert.equal(pc.log.writes.length, wrote);
+});
+
+test('폴더 연결 · 옵시디언에서 고친 글은 따로 두고 바꾸고, 분야를 바꾸면 글도 따라 바뀐다', async (t) => {
+  const f = fixture(t), { id } = await add(f), pc = folder(), ui = await screen(f, disk(pc));
+  await done(f, id);
+  await ui.ctx.load();
+  await ui.press('link');
+  const path = `이음/업무/${sign}-업무-0001 시민 강연 정리.md`;
+  pc.put(path, pc.read(path) + '\n내가 적은 메모\n');
+  await ui.ctx.vaultFieldSet(id, 'AI 기술');
+  await ui.ctx.vaultDiskSync();
+  assert.match(pc.read(path), /\n분야: "AI 기술"\n/);
+  assert.doesNotMatch(pc.read(path), /내가 적은 메모/);
+  const kept = pc.files().filter((p) => p.startsWith('바꾸기 전 글 (이음)/'));
+  assert.equal(kept.length, 1);
+  assert.match(pc.read(kept[0]), /내가 적은 메모/);
+  assert.match(ui.log.toasts.join('\n'), /고친 글 1개는[^\n]*바꾸기 전 글/);
+  assert.ok(pc.files().includes('이음/분야/AI 기술.md'));
+  // 고치지 않은 글은 따로 두지 않는다
+  await ui.ctx.vaultFieldSet(id, '기타');
+  await ui.ctx.vaultDiskSync();
+  assert.equal(pc.files().filter((p) => p.startsWith('바꾸기 전 글 (이음)/')).length, 1);
+  assert.match(pc.read(path), /\n분야: "기타"\n/);
+});
+
+test('폴더 연결 · 허락이 풀리면 한 번 눌러 다시 잇고, 보관함이 아닌 폴더는 먼저 묻고, 끊으면 넣지 않는다', async (t) => {
+  const f = fixture(t), { id } = await add(f), plain = folder('문서', {}), store = browserStore(), ui = await screen(f, disk(plain, store));
+  await done(f, id);
+  await ui.ctx.load();
+  await ui.press('link');
+  assert.match(ui.html('#modal'), /문서[\s\S]*옵시디언 설정이 보이지 않습니다[\s\S]*data-vault="link-sure"/);
+  assert.deepEqual(plain.files(), []);
+  await ui.press('link-sure');
+  assert.equal(plain.files().length, 3);
+  // 다음에 열었더니 허락이 풀려 있다
+  plain.root.state = 'prompt';
+  const again = await screen(f, disk(plain, store));
+  await again.ctx.vaultDiskWake();
+  assert.match(again.html('#vault-foot'), /다시 허락해 주세요[\s\S]*data-vault="relink"/);
+  plain.root.answer = 'denied';
+  await again.press('relink');
+  assert.match(again.html('#vault-foot'), /data-vault="relink"/);
+  plain.root.answer = 'granted';
+  await again.press('relink');
+  assert.match(again.html('#vault-foot'), /에 저절로 넣고 있습니다/);
+  // 끊으면 글은 남고 더 넣지 않는다
+  await again.press('unlink');
+  assert.match(again.html('#vault-foot'), /data-vault="link"/);
+  assert.equal(plain.files().length, 3);
+  assert.equal(store.kv.get('dir'), undefined);
+  const wrote = plain.log.writes.length;
+  await again.ctx.vaultFieldSet(id, '기타');
+  await again.ctx.vaultDiskSync();
+  assert.equal(plain.log.writes.length, wrote);
 });
 
 // ── 지식 노트 만들기 ──
@@ -220,6 +377,6 @@ test('지식 노트 · 전체 받기에도 비서별 글과 목차가 함께 들
   ui.node('#vault-range').value = 'all';
   await ui.press('zip');
   const bytes = Buffer.from(await ui.log.files.at(-1).blob.arrayBuffer()), no = String(id).padStart(4, '0');
-  assert.equal(bytes.readUInt16LE(bytes.length - 12), 3, '업무 글 하나 + 목차 + 비서 글');
+  assert.equal(bytes.readUInt16LE(bytes.length - 12), 5, '업무 글 하나 + 목차 + 비서 글 + 첫 화면 + 분야 모음');
   assert.ok(bytes.includes(Buffer.from('이음/지식/돌봄 정책/' + sign + '-지식-' + no + ' 듀엣 노인 돌봄.md')));
 });

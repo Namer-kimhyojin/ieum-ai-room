@@ -163,6 +163,13 @@ button.todo-text:hover b { text-decoration: underline; text-underline-offset: 3p
 .vault-help .row { justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
 .vault-help button { min-height: 44px; }
 .vault-help small { display: block; margin-top: 10px; color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
+.vault-lack { margin: 12px 0 8px !important; }
+.vault-field { margin: 12px 0 0; color: var(--muted); font-size: 0.9375rem; }
+.vault-field { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.vault-field label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.vault-field select { min-height: 44px; padding: 0 12px; border: 1px solid #cfd5df; border-radius: 10px; background: #fff; color: var(--text); font-size: 1rem; }
+#vault-field-name { width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid #cfd5df; border-radius: 10px; font-size: 1rem; }
+.vault-notes small { display: block; color: var(--muted); font-size: 0.875rem; }
 #vault-range { width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid #cfd5df; border-radius: 10px; background: #fff; color: var(--text); font-size: 1rem; }
 .vault-note { color: var(--muted); font-size: 0.9375rem; }
 /* 지식 노트: 받을 글 목록과 만드는 칸 */

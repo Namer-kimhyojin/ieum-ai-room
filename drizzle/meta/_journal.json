@@ -379,6 +379,13 @@
       "when": 1798250000000,
       "tag": "0053_manage",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "6",
+      "when": 1798530000000,
+      "tag": "0054_note_field",
+      "breakpoints": true
     }
   ]
 }

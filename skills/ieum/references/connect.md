@@ -44,7 +44,7 @@
 |---|---|---|
 | Claude (듀엣) | claude.ai/customize/connectors → Add → Add custom connector · 이름은 `이음` | `{내 협업실 주소}/bridge` |
 | ChatGPT (닷츠) | PC 브라우저에서 chatgpt.com/plugins → ＋ → Add custom MCP server · 인증 OAuth → Create as a plugin → 설치 | `{내 협업실 주소}/mcp` |
-| Gemini (제미나이) | 웹 gemini.google.com → 설정 → 커넥터 → + 맞춤 · 고급 설정은 비움 | `{내 협업실 주소}/mcp` |
+| Gemini (제미나이) | 웹 gemini.google.com → 설정 → 연결된 앱 → 맞춤 앱(+ Custom) · 고급 설정은 비움 | `{내 협업실 주소}/mcp` |
 | Grok (그록) | 커넥터 → 새 커넥터 → 맞춤(Custom) · 인증 OAuth | `{내 협업실 주소}/mcp` |
 | Meta AI (뮤즈) | 커넥터 추가 · 인증 OAuth | `{내 협업실 주소}/mcp` |
 | 피클 | 협업실의 협업 운영 → 피클 → 연결 시작 → 메시지 복사 → 피클 대화에 붙여넣기 → 피클 화면의 6자리 번호를 협업실에 입력 | 넣지 않음 |

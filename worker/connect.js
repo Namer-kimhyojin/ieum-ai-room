@@ -131,7 +131,7 @@ function connectKnownDestination(uri) {
     u.protocol === 'https:' &&
     (h === 'chatgpt.com' || h === 'chat.openai.com' || h.endsWith('.openai.com') ||
       h === 'claude.ai' || h.endsWith('.claude.ai') || h === 'claude.com' || h.endsWith('.claude.com') ||
-      connectHostIn(uri, [...connectAppHosts.grok, ...connectAppHosts.gemini]))
+      connectHostIn(uri, [...connectAppHosts.grok, ...connectAppHosts.gemini]) || connectGeminiRelay(uri) === 'live')
   );
 }
 // fixed: Claude's pinned client · document: app info published at an HTTPS address · dcr: self-registered.
@@ -143,6 +143,8 @@ async function connectUnfamiliar(db, owner, redirect) {
   if (connectKnownDestination(redirect)) return false;
   const host = new URL(redirect).host;
   const live = await all(db, 'SELECT redirect_uri FROM ieum_connect_grant WHERE owner=? AND issued IS NOT NULL', owner);
+  // 구글 중계 주소는 뒤에 붙은 이름에 따라 남의 프로젝트로도 간다. 전에 쓴 곳이라도 주소 전체가 같아야 아는 곳이다.
+  if (/(^|\.)googleusercontent\.com$/.test(host)) return !live.some((r) => r.redirect_uri === redirect);
   return !live.some((r) => {
     try {
       return new URL(r.redirect_uri).host === host;
@@ -361,7 +363,8 @@ async function connectRegister(db, body, req, env) {
     response_types: responses = ['code'],
     client_name: name = '',
   } = body;
-  if (!Array.isArray(uris) || !uris.length || uris.length > 5 || !uris.every(connectCallbackOk))
+  // Gemini 컴퓨터 앱은 돌아갈 주소를 여섯 개 보낸다. 모르는 방식이 섞여 있으면 거절하지 않고, 이음이 쓰는 방식만 답에 적는다(RFC 7591 3.2.1).
+  if (!Array.isArray(uris) || !uris.length || uris.length > 10 || !uris.every(connectCallbackOk))
     return bad('invalid_redirect_uri', 'Use HTTPS callback addresses without fragments.');
   const allowed = connectAllowedHosts(env);
   if (!uris.every((u) => connectHostAllowed(allowed, u)))
@@ -371,9 +374,8 @@ async function connectRegister(db, body, req, env) {
     !connectScopeOf(body.scope) ||
     !Array.isArray(grants) ||
     !grants.includes('authorization_code') ||
-    !grants.every((g) => ['authorization_code', 'refresh_token'].includes(g)) ||
     !Array.isArray(responses) ||
-    responses.some((r) => r !== 'code') ||
+    !responses.includes('code') ||
     typeof name !== 'string' ||
     name.length > 100
   )
@@ -504,6 +506,13 @@ function connectOpenAIAddress(value) {
 // 예: 돌아갈 곳이 grok.com → 그록 미리 선택. Claude는 듀엣·피클 모두 쓰므로 미리 고르지 않는다.
 const connectAppHosts = { grok: ['grok.com', 'x.ai'], gemini: ['gemini.google.com'], pickle: ['pickle.com'] };
 const connectPresetRole = { chatgpt: 'dots', codex: 'dots', grok: 'grok', gemini: 'gemini', pickle: 'pickle' };
+// Gemini 맞춤 앱이 돌아가는 구글 중계 주소. 'live' 실제 주소 · 'test' 구글의 시험용 주소 · null 아님
+// 중계는 /r/<이름>을 그 이름의 구글 프로젝트로 넘긴다. 프로젝트 이름에는 밑줄을 못 쓰므로 user_bound_custom-mcp-로 시작하는 자리는 Gemini뿐이다.
+// 예: https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-123-example_com → 'live'
+function connectGeminiRelay(value) {
+  const to = /^https:\/\/oauth-redirect(-sandbox|-test)?\.googleusercontent\.com\/[ar]\/user_bound_custom-mcp-[\w.-]+$/.exec(String(value));
+  return to ? (to[1] ? 'test' : 'live') : null;
+}
 function connectHostIn(value, hosts) {
   let u;
   try {
@@ -537,7 +546,7 @@ function connectClientKind(client) {
   if (web) return 'chatgpt';
   // Grok·Gemini·Pickle: every callback on that app's own web address (HTTPS). The name alone never counts.
   for (const [kind, hosts] of Object.entries(connectAppHosts))
-    if (uris.length > 0 && uris.every((r) => connectHostIn(r, hosts))) return kind;
+    if (uris.length > 0 && uris.every((r) => connectHostIn(r, hosts) || (kind === 'gemini' && connectGeminiRelay(r)))) return kind;
   return null;
 }
 // 제목에 쓰는 앱 이름. 돌아갈 주소로 확인된 앱만 부르고, 앱이 밝힌 이름만으로는 부르지 않는다. 예) Grok을 그록으로 연결할까요?

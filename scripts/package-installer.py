@@ -22,7 +22,7 @@ FILES = (
     # shared modules
     'shared/guide.json', 'shared/capabilities.json', 'shared/capabilities.js', 'shared/classify.js', 'shared/plan.js', 'shared/compose.js', 'shared/documents.js',
     'shared/notice.js', 'shared/hangul.js', 'shared/mece.js', 'shared/presentation.js', 'shared/poster.js', 'shared/debate.js',
-    'shared/auto-docs.js', 'shared/report-doc.js', 'shared/vault-note.js', 'shared/assignment.mjs', 'shared/pilot.mjs', 'shared/node-install.ps1', 'shared/connect-release.json',
+    'shared/auto-docs.js', 'shared/report-doc.js', 'shared/vault-note.js', 'shared/vault-shape.js', 'shared/assignment.mjs', 'shared/pilot.mjs', 'shared/node-install.ps1', 'shared/connect-release.json',
     # worker modules (same order as scripts/build.mjs)
     'worker/index.js', 'worker/role-keys.js', 'worker/projects.js', 'worker/steps.js', 'worker/workflow.js', 'worker/coordination.js',
     'worker/files.js', 'worker/chatgpt.js', 'worker/extract.js', 'worker/drive.js', 'worker/social.js', 'worker/content.js', 'worker/content-stages.js', 'worker/content-level.js', 'worker/recovery.js', 'worker/guidance.js',
@@ -64,7 +64,7 @@ FILES = (
     'test/pulse.test.mjs', 'test/rehearsal.test.mjs', 'test/rest-native.test.mjs', 'test/rest-poll.test.mjs', 'test/rest-v2.test.mjs', 'test/role-keys.test.mjs',
     'test/rest-ui.test.mjs', 'test/roundtrip.test.mjs', 'test/security.test.mjs', 'test/security-ui.test.mjs', 'test/setup-flow.test.mjs', 'test/steps.test.mjs', 'test/thread.test.mjs',
     'test/workflow.test.mjs', 'test/devices.test.mjs', 'test/autorun.test.mjs', 'test/runner.test.mjs', 'test/route-test.test.mjs', 'test/ui-server-contract.test.mjs',
-    'test/deliverables.test.mjs', 'test/result-maker.test.mjs', 'test/capabilities.test.mjs', 'test/role-switch.test.mjs', 'test/pause.test.mjs', 'test/care.test.mjs', 'test/vault.test.mjs', 'test/vault-note.test.mjs', 'test/vault-ui.test.mjs', 'test/manage.test.mjs', 'test/manage-edge.test.mjs', 'test/manage-final.test.mjs', 'test/manage-fixture.mjs', 'test/content-stages.test.mjs', 'test/content-guard.test.mjs', 'test/content-guard-fixture.mjs', 'test/content-photos.test.mjs', 'test/content-words.test.mjs', 'test/content-quality.test.mjs', 'test/content-answers.test.mjs', 'test/content-draft.test.mjs', 'test/content-robot.mjs', 'test/debate-pass.test.mjs', 'test/gemini.test.mjs', 'test/grok.test.mjs', 'test/guide-page.test.mjs',
+    'test/deliverables.test.mjs', 'test/result-maker.test.mjs', 'test/capabilities.test.mjs', 'test/role-switch.test.mjs', 'test/pause.test.mjs', 'test/care.test.mjs', 'test/vault.test.mjs', 'test/vault-note.test.mjs', 'test/vault-shape.test.mjs', 'test/vault-ui.test.mjs', 'test/manage.test.mjs', 'test/manage-edge.test.mjs', 'test/manage-final.test.mjs', 'test/manage-fixture.mjs', 'test/content-stages.test.mjs', 'test/content-guard.test.mjs', 'test/content-guard-fixture.mjs', 'test/content-photos.test.mjs', 'test/content-words.test.mjs', 'test/content-quality.test.mjs', 'test/content-answers.test.mjs', 'test/content-draft.test.mjs', 'test/content-robot.mjs', 'test/debate-pass.test.mjs', 'test/gemini.test.mjs', 'test/grok.test.mjs', 'test/guide-page.test.mjs',
     'test/pickle-signals.test.mjs',
     'test/room-ui.test.mjs',
 )

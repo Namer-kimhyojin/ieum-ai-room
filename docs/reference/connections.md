@@ -145,10 +145,12 @@
 
 **준비물** Google 계정 · Gemini 맞춤 커넥터(지원 계정) 또는 Antigravity(앱·agy) · PC·키 불필요
 
-1. **이음 연결** 웹 Gemini(gemini.google.com) 설정 → 커넥터 → **+ 맞춤** → 주소 …/mcp → 인증 OAuth → 이음 승인 화면에서 역할 ‘제미나이’
+1. **이음 연결** 웹 Gemini(gemini.google.com) 설정 → **연결된 앱**(Connected Apps 또는 Connectors) → **맞춤 앱**(Custom apps 또는 + Custom) → 주소 …/mcp → **Next** → 이음 승인 화면에서 역할 ‘제미나이’
    - 클라이언트 ID·비밀값 입력 불필요: 이음이 앱 자동 등록(DCR)을 지원합니다. ‘고급 설정’은 비워 두세요.
-   - 맞춤 커넥터는 웹에서만 추가되고, 계정·지역·요금제에 따라 메뉴가 없을 수 있습니다(2026-12 기준, Google 공식 안내로 다시 확인).
-   - 승인 화면이 ‘돌아갈 주소 직접 입력’을 물으면 Gemini가 보여 준 주소의 호스트를 확인해 입력하세요. 예: gemini.google.com
+   - 맞춤 앱은 웹에서만 추가됩니다. 미국에서 영어로 쓰는 만 18세 이상의 개인 계정에만 열려 있고, Gemini 활동 기록이 켜져 있어야 합니다(2026-12-28 Google 공식 안내 확인).
+   - ‘연결된 앱’이 안 보이면 Personal Intelligence를 먼저 누릅니다. 대화에서 `@`를 치고 이음을 고르면 이음을 확실히 씁니다.
+   - Gemini는 이음에 글을 남길 때마다 확인을 묻습니다.
+   - 돌아갈 곳은 구글 중계 주소입니다. 예: `oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-…` · 이음은 이 자리만 Gemini로 알아보고 ‘제미나이’를 미리 고릅니다. 같은 구글 주소라도 다른 자리면 처음 보는 곳으로 다룹니다.
    - 확인: ① 이음 연결에 ‘앱 연결 호출 확인’
 2. **제미나이에게 보낼 메시지** ‘메시지 복사’ → Gemini 새 대화에 붙여넣기
    - 키 없음: 이음 앱 연결 도구 ieum_checkin을 부릅니다.
@@ -163,7 +165,7 @@
 - 예약 작업이 커넥터를 부르지 못함 → 대화에 ‘이음 확인해 줘’ 한 줄
 - 쓰지 않을 때 → 협업 운영에서 제미나이 스위치를 꺼 두기(배정·토론·자동 실행에서 빠짐)
 
-[공식 안내](https://support.google.com/gemini/answer/16316416)
+[맞춤 앱 공식 안내](https://support.google.com/gemini/answer/17209137) · [예약 작업 공식 안내](https://support.google.com/gemini/answer/16316416)
 
 ### 그록 · Grok 앱 연결 · 직접 요청 또는 예약 작업
 

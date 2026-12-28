@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
 const ctx = {};
-runInNewContext(readFileSync('shared/vault-note.js', 'utf8') + '\nthis.v={vaultNote,vaultText,vaultName,vaultLinks,vaultMentions,vaultKnowledge,knowledgeJob,knowledgeDirective};', ctx);
+runInNewContext(readFileSync('shared/vault-note.js', 'utf8') + readFileSync('shared/vault-shape.js', 'utf8') + '\nthis.v={vaultNote,vaultText,vaultName,vaultLinks,vaultMentions,vaultKnowledge,knowledgeJob,knowledgeDirective};', ctx);
 const { vaultNote, vaultText, vaultName, vaultLinks, vaultMentions, vaultKnowledge, knowledgeJob, knowledgeDirective } = ctx.v;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const job = (more = {}) => ({
@@ -25,8 +25,8 @@ test('파일 이름 · 협업실 표시와 네 자리 번호 뒤에 제목을 �
 test('글의 머리 · 이음이 아는 값만 적고, 제목의 따옴표와 줄바꿈이 다른 칸을 만들지 못한다', () => {
   const { text } = note(job({ title: '그는 "됐다"고\n상태: 완료 \\ 끝', closed_at: 1798470000, lifecycle: 'closed' }));
   const head = text.split('\n---\n')[0].split('\n');
-  assert.deepEqual(head, ['---', '번호: 8', '종류: 업무', '협업실: "C"', '제목: "그는 \\"됐다\\"고 상태: 완료 \\\\ 끝"', '상태: 완료', '담당: ["듀엣", "뮤즈"]', '취합: "피클"',
-    '등록일: 2026-12-28', '완료일: 2026-12-29', '이음에서열기: "https://room.example/room#job-8"', '규약: 0']);
+  assert.deepEqual(head, ['---', '번호: 8', '종류: 업무', '협업실: "C"', '제목: "그는 \\"됐다\\"고 상태: 완료 \\\\ 끝"', '상태: 완료', '담당: ["듀엣", "뮤즈"]', '취합: "피클"', '분야: "기타"', '확인필요: false',
+    '등록일: 2026-12-28', '완료일: 2026-12-29', '이음에서열기: "https://room.example/room#job-8"', '규약: 1']);
 });
 
 test('상태 · 다섯 가지로 적는다', () => {
@@ -35,27 +35,27 @@ test('상태 · 다섯 가지로 적는다', () => {
     ['진행 중', '확인할 차례', '수정으로 이어짐', '완료', '중단']);
 });
 
-test('본문 · 최종 보고가 먼저이고 처음 맡긴 글이 마지막이며, 비서의 제목은 두 단계 내린다', () => {
+test('본문 · 결론이 먼저이고 처음 맡긴 글이 마지막이며, 비서의 제목은 두 단계 내린다', () => {
   const { text } = note(job(), { ask: '표로 정리', extra: { files: [{ file_id: 31, name: '일정.pdf' }], doc: { from: 'written', role: 'muse', file_id: 30, text: '# 정리\n| a | b |\n|---|---|\n| 1 | 2 |' } } });
-  const order = ['여기서 고친 내용은 이음에 반영되지 않고', '## 최종 보고', '#### 결론', '장소 확정', '## 결과 문서', '정리: 뮤즈', '### 정리', '| a | b |', '## 듀엣', '### 결론', '좌석 40석', '## 파일', '#31 일정.pdf', '## 처음 맡긴 글', '표로 정리', '12월 20일 14시'];
+  const order = ['여기서 고친 내용은 이음에 반영되지 않고', '## 결론', '장소 확정', '## 핵심 내용', '정리: 뮤즈', '### 정리', '| a | b |', '## 파일', '#31 일정.pdf', '## 원문', '듀엣 답 원문', '> ### 결론', '좌석 40석', '표로 정리', '처음 맡긴 글', '12월 20일 14시'];
   let at = -1;
   for (const s of order) { const n = text.indexOf(s, at + 1); assert.ok(n > at, s + '\n' + text); at = n; }
-  assert.doesNotMatch(text, /## 뮤즈/, '아직 내지 않은 비서는 칸을 만들지 않는다');
+  assert.doesNotMatch(text, /뮤즈 답 원문/, '아직 내지 않은 비서는 칸을 만들지 않는다');
   assert.equal(note().text, note().text);
 });
 
 test('본문 · 자동으로 모은 보고는 같은 글을 되풀이하지 않고, 뽑은 글과 뽑지 못한 문서는 그렇다고 적는다', () => {
   const auto = note(job({ final: '이음 자동 취합 · 좌석 40석', via: { final: '이음 자동 취합' } })).text;
-  assert.equal(auto.split('좌석 40석').length, 2);
+  assert.doesNotMatch(auto, /이음 자동 취합 · 좌석/);
   assert.match(auto, /^취합: "이음"$/m);
   assert.match(auto, /비서 결과를 그대로 모은 보고입니다/);
   assert.match(note(job(), { extra: { files: [], doc: { from: 'file', role: 'muse', file_id: 30, text: '정원 40명' } } }).text, /표 모양이 깨질 수 있습니다[\s\S]*정원 40명/);
-  assert.match(note(job(), { extra: { files: [], doc: { from: 'none', role: 'muse', file_id: 30 } } }).text, /## 결과 문서\n\n이음 파일 #30/);
+  assert.match(note(job(), { extra: { files: [], doc: { from: 'none', role: 'muse', file_id: 30 } } }).text, /## 핵심 내용\n\n이음 파일 #30/);
 });
 
 test('본문 · 원문을 확인하지 못한 결과는 옵시디언에서도 그렇게 보인다', () => {
   const { text } = note(job({ held: ['duet'] }));
-  assert.equal(text.match(/외부 원문 확인 보류/g).length, 2, '최종 보고와 그 비서 결과에');
+  assert.equal(text.match(/외부 원문 확인 보류/g).length, 2, '확인 필요와 그 비서의 원문에');
 });
 
 test('콘텐츠 · 글을 채널마다 글 상자에 넣고, 올렸는지를 적는다', () => {
@@ -140,7 +140,7 @@ test('이어진 업무 · 이전·고친 업무가 먼저이고, 글에 나온 �
   const jobs = [job({ id: 5, title: '이전' }), job({ id: 6, title: '참고 [가]' }), job({ id: 9, title: '고침' })];
   const j = job({ parent_id: 5, followup_id: 9, source: '업무 #6과 업무 #5, 업무 #77, 업무 #8 참고' });
   assert.deepEqual(plain(vaultLinks(j, [...jobs, j])).map((x) => [x.id, x.why]), [[5, '이전 업무'], [9, '고친 업무'], [6, '글에 나온 업무']]);
-  assert.match(note(j, { jobs: [...jobs, j] }).text, /## 이어진 글\n\n- 이전 업무: \[\[C-업무-0005 이전\|업무 5]]\n- 고친 업무: \[\[C-업무-0009 고침\|업무 9]]\n- 글에 나온 업무: \[\[C-업무-0006 참고 가\|업무 6]]/);
+  assert.match(note(j, { jobs: [...jobs, j] }).text, /- 첫 화면: .+\n- 이전 업무: \[\[C-업무-0005 이전\|업무 5]]\n- 고친 업무: \[\[C-업무-0009 고침\|업무 9]]\n- 글에 나온 업무: \[\[C-업무-0006 참고 가\|업무 6]]/);
 });
 
 test('긴 글 · 기호만 잔뜩 든 글도 금방 끝난다', () => {
@@ -168,14 +168,14 @@ test('지식 노트 · 비서마다 글 하나와 목차 글 하나가 한 폴�
   ]);
   assert.equal(index.path, '이음/지식/지역 축제 지원 제도/C-지식-0012 목차.md');
   const [duet, dots] = notes;
-  assert.match(duet.text, /^---\n번호: 12\n종류: 지식 노트\n협업실: "C"\n주제: "지역 축제 지원 제도"\n영역: "국비 지원 제도"\n비서: "듀엣"\ntags: \["지식노트", "축제", "국비-지원", "공모"\]\n등록일: \d{4}-\d\d-\d\d\n이음에서열기: "https:\/\/ieum\.example\/room#job-12"\n규약: 0\n---\n/);
+  assert.match(duet.text, /^---\n번호: 12\n종류: 지식 노트\n협업실: "C"\n주제: "지역 축제 지원 제도"\n영역: "국비 지원 제도"\n비서: "듀엣"\n분야: "행사·강연"\ntags: \["지식노트", "축제", "국비-지원", "공모"\]\n확인필요: true\n등록일: \d{4}-\d\d-\d\d\n이음에서열기: "https:\/\/ieum\.example\/room#job-12"\n규약: 1\n---\n/);
   // 비서 글은 한 단계 내려 넣고, 꼬리표 줄은 머리말로 옮긴다. 본문의 #은 꼬리표로 읽히지 않는다
   assert.match(duet.text, /\n# 국비 지원 제도\n\n## 요약\n\n국비는 문화체육관광부 공모가 중심입니다\.\n/);
   assert.match(duet.text, /### 핵심 내용\n- 공모는 1월에 납니다 \\#급함\n### 근거와 출처\n/);
   assert.doesNotMatch(duet.text, /꼬리표:/);
-  assert.match(duet.text, /## 이어진 글\n\n- 목차: \[\[C-지식-0012 목차\|지역 축제 지원 제도\]\]\n$/);
+  assert.match(duet.text, /## 이어진 글\n\n- 목차: \[\[C-지식-0012 목차\|지역 축제 지원 제도\]\]\n- 분야: \[\[이음\/분야\/행사·강연\|행사·강연\]\]\n$/);
   // 제목을 적지 않은 글은 피클이 맡긴 글의 첫 줄이 영역 이름이다
-  assert.match(dots.text, /\n영역: "지방비 지원 제도를 조사"\n비서: "닷츠"\ntags: \["지식노트"\]\n/);
+  assert.match(dots.text, /\n영역: "지방비 지원 제도를 조사"\n비서: "닷츠"\n분야: "행사·강연"\ntags: \["지식노트"\]\n/);
   assert.match(index.text, /^---\n번호: 12\n종류: 지식 노트 목차\n/);
   assert.match(index.text, /## 영역별 글\n\n- \[\[C-지식-0012 듀엣 국비 지원 제도\|듀엣 · 국비 지원 제도\]\] — 국비는 문화체육관광부 공모가 중심입니다\.\n- \[\[C-지식-0012 닷츠 지방비 지원 제도를 조사\|닷츠 · 지방비 지원 제도를 조사\]\] — 지방비는 도와 시가 나눠 냅니다\.\n/);
   assert.match(index.text, /## 피클의 정리\n\n영역 둘을 모았습니다/);

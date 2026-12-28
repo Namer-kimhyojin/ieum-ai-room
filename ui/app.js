@@ -872,6 +872,7 @@ async function load() {
   if (typeof automationCenter !== 'undefined') automationCenter.sync?.(data.tests);
   render();
   offerSiteTools();
+  if (typeof vaultDiskWake === 'function') vaultDiskWake();
   if (typeof resumeDriveDebate !== 'undefined' && resumeDriveDebate) return resumeDriveSource();
   if (mode === 'debate') await discussion.enter();
   if (mode === 'content') await contentEnter();
@@ -1026,6 +1027,7 @@ async function syncOpenBoard() {
       if (typeof automationCenter !== 'undefined') automationCenter.sync?.(data.tests);
       render();
       offerSiteTools();
+      if (typeof vaultDiskWake === 'function') vaultDiskWake();
     }
   } catch {
     toast('자동으로 갱신하지 못했습니다. 새로고침해 주세요.');
@@ -1656,7 +1658,7 @@ function details(j) {
     (DEMO ? '' : `<div class="job-actions">${action('공동 자료실 열기', 'files', 'folder', 'light', 'data-value="open" data-id="' + j.id + '"')}
       ${action('댓글', 'live-comments', 'chat', 'light', 'data-id="' + j.id + '"')}
       ${vaultSend(j)}${typeof vaultKnow === 'function' ? vaultKnow(j) : ''}
-      ${isOwner() && typeof autonomy !== 'undefined' ? autonomy.item('job', j.id) : ''}</div>` + vaultHelp(j)) +
+      ${isOwner() && typeof autonomy !== 'undefined' ? autonomy.item('job', j.id) : ''}</div>` + vaultField(j) + vaultHelp(j)) +
     '<div class="jb-folds">' + asked + flowInputs(j) + digest + jobBrief(j) + flowRecords(j) + '</div>' +
     (careShut(j) || typeof careDetail !== 'function' ? '' : careDetail(j));
 }

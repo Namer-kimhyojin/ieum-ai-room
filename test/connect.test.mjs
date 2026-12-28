@@ -916,3 +916,79 @@ test('본인 확인 · 승인·새 키·끊기는 여전히 본인 확인을 거
     assert.deepEqual([r.status, (await r.json()).error], [403, 'stepup_required'], path);
   }
 });
+
+// ---- 제미나이: Gemini 맞춤 앱 ----
+// Gemini는 구글의 중계 주소로 돌아온다. 예: https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-123-example_com
+const relay = (host, path, id = 'user_bound_custom-mcp-123-example_com') => `https://${host}.googleusercontent.com/${path}/${id}`;
+const geminiBack = relay('oauth-redirect', 'r');
+const geminiSix = ['oauth-redirect-sandbox', 'oauth-redirect-test', 'oauth-redirect'].flatMap((h) => [relay(h, 'r'), relay(h, 'a')]);
+
+test('제미나이 맞춤 앱 · 돌아갈 주소 여섯 개와 모르는 방식이 섞인 등록도 받고, 이음이 쓰는 방식만 돌려준다', async (t) => {
+  const { register } = setup(t);
+  const reg = await register({
+    client_name: 'Gemini', redirect_uris: geminiSix, token_endpoint_auth_method: 'client_secret_post',
+    grant_types: ['authorization_code', 'refresh_token', 'implicit'], response_types: ['code', 'token'],
+  });
+  assert.equal(reg.status, 201, JSON.stringify(reg.body));
+  assert.deepEqual(reg.body.redirect_uris, geminiSix);
+  assert.deepEqual(reg.body.grant_types, ['authorization_code', 'refresh_token']);
+  assert.deepEqual(reg.body.response_types, ['code']);
+  // 끝없이 받지는 않는다. 쓸 수 있는 방식이 하나도 없으면 거절한다
+  assert.equal((await register({ redirect_uris: Array.from({ length: 11 }, (_, i) => geminiBack + i) })).status, 400);
+  assert.equal((await register({ redirect_uris: [geminiBack], grant_types: ['implicit'] })).status, 400);
+  assert.equal((await register({ redirect_uris: [geminiBack], response_types: ['token'] })).status, 400);
+});
+
+test('제미나이 맞춤 앱 · 승인 화면이 Gemini로 알아보고, 주소를 적게 하지 않고, 승인하면 제미나이로 연결된다', async (t) => {
+  const f = setup(t);
+  for (const auth of ['post', 'basic']) {
+    // 인증 방식을 적지 않고 등록한 앱이 비밀값을 본문으로 보내도 받는다
+    const reg = (await f.register({ client_name: 'Gemini', redirect_uris: geminiSix })).body;
+    const { html } = await ask(f, reg.client_id, geminiBack);
+    assert.match(html, /Gemini를 제미나이로 연결할까요\?/);
+    assert.match(html, /돌아갈 곳 &nbsp; <b>oauth-redirect\.googleusercontent\.com<\/b> · 확인한 주소/);
+    assert.doesNotMatch(html, /oauth-warn|confirm_host/);
+    assert.deepEqual([...html.matchAll(/value="(\w+)"[^>]* checked/g)].map((m) => m[1]), ['gemini']);
+    const out = await f.connect({ client_id: reg.client_id, redirect_uri: geminiBack, secret: reg.client_secret, role: 'gemini', auth });
+    assert.equal(out.status, 200, JSON.stringify(out.body));
+    const list = await f.rpc('/mcp', out.body.access_token, 'tools/list');
+    assert.ok(list.body.result.tools.some((x) => x.name === 'ieum_checkin'));
+  }
+  // 중계 주소는 다시 다른 구글 주소로 넘긴다. 화면이 그 길을 막지 않는다
+  const reg = (await f.register({ client_name: 'Gemini', redirect_uris: [geminiBack], token_endpoint_auth_method: 'none' })).body;
+  const page = await f.send('/connect/authorize?' + new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: geminiBack, code_challenge_method: 'S256', code_challenge: 'z'.repeat(43) }), { owner: true });
+  assert.match(page.headers.get('content-security-policy'), /form-action 'self' https:\/\/oauth-redirect\.googleusercontent\.com https:;/);
+});
+
+test('제미나이 맞춤 앱 · 구글 중계 주소라도 Gemini 맞춤 앱의 자리가 아니면 처음 보는 곳으로 다룬다', async (t) => {
+  const f = setup(t);
+  for (const back of [
+    relay('oauth-redirect', 'r', 'someone-project'), // 남의 구글 프로젝트로 가는 자리
+    relay('oauth-redirect', 'x'),
+    relay('oauth-redirect', 'r', 'user_bound_custom-mcp-'),
+    relay('oauth-redirect', 'r', 'user_bound_custom-mcp-1%2F..%2Fsomeone'),
+    relay('oauth-redirect', 'r') + '?next=1',
+    relay('evil', 'r'),
+    'https://oauth-redirect.googleusercontent.com.evil.example/r/user_bound_custom-mcp-1',
+  ]) {
+    const reg = (await f.register({ client_name: 'Gemini', redirect_uris: [back], token_endpoint_auth_method: 'none' })).body;
+    const { html } = await ask(f, reg.client_id, back);
+    assert.match(html, /confirm_host/, back);
+    assert.doesNotMatch(html, /Gemini를 제미나이로/, back);
+  }
+  // Gemini를 이미 연결해 두었어도, 같은 중계 주소의 다른 자리는 여전히 처음 보는 곳이다
+  const mine = (await f.register({ client_name: 'Gemini', redirect_uris: [geminiBack], token_endpoint_auth_method: 'none' })).body;
+  assert.equal((await f.connect({ client_id: mine.client_id, redirect_uri: geminiBack, role: 'gemini' })).status, 200);
+  const other = relay('oauth-redirect', 'r', 'someone-project');
+  const reg = (await f.register({ client_name: 'Gemini', redirect_uris: [other], token_endpoint_auth_method: 'none' })).body;
+  assert.match((await ask(f, reg.client_id, other)).html, /confirm_host/);
+});
+
+test('제미나이 맞춤 앱 · 처음 살펴보는 HEAD 요청에도 승인이 필요하다고 답한다', async (t) => {
+  const { send } = setup(t);
+  const r = await send('/mcp', { method: 'HEAD' });
+  assert.equal(r.status, 401);
+  assert.ok(r.headers.get('www-authenticate').includes(`resource_metadata="${site}/.well-known/oauth-protected-resource/mcp"`));
+  assert.equal(await r.text(), '');
+  assert.equal((await send('/mcp')).status, 405);
+});

@@ -4,7 +4,7 @@
 
 ## 공개 범위와 버전
 
-현재 설치 스킬 릴리스는 **1.39.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.39.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
+현재 설치 스킬 릴리스는 **1.40.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.40.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
 
 공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. `.openai/hosting.json`의 `YOUR_SITES_PROJECT_ID`는 새 환경에서 채울 예시값입니다.
 
@@ -19,6 +19,8 @@
 `drizzle/0051_role_key.sql`은 키를 앱과 PC 연결 도구로 나눠 두는 표 `ieum_role_key`를 더합니다. 기존 표와 키는 바꾸지 않습니다. 발급, 교체, 거절 규칙은 `worker/role-keys.js`에 있습니다. 시험할 때는 앱의 조회 키를 바꿔도 PC의 키가 그대로 되는지, 반대로 PC를 다시 연결해도 앱의 키가 그대로 되는지 함께 확인하세요. 받지 않은 키의 HTTP 401에는 `code`와 `next`가 있어야 합니다. [키가 놓이는 두 자리](architecture.md#키가-놓이는-두-자리)
 
 `drizzle/0052_route_test.sql`은 연결·자동 실행 테스트를 서버가 기다리게 하는 표 `ieum_route_test`를 더합니다. 기존 표는 바꾸지 않습니다. 표를 만들기 전의 서버에서도 5분 점검과 화면은 그대로 돌고, 테스트는 창을 열어 둔 동안만 기다립니다. 규칙은 `worker/automation.js`의 `routeTest`·`testJudge`·`testTick`, 시험은 `test/route-test.test.mjs`에 있습니다. [연결과 자동 실행 테스트](reference/connections.md#연결과-자동-실행-테스트)
+
+`drizzle/0054_note_field.sql`은 옵시디언 글의 분야를 내가 고른 기록 `ieum_note_field`를 더합니다. 기존 표는 바꾸지 않습니다. 고르지 않은 업무는 행이 없고, 피클이 최종 보고 끝에 적은 `분야:` 줄을 읽습니다. 규칙은 `shared/vault-shape.js`와 `worker/vault.js`에 있습니다.
 
 `drizzle/0053_manage.sql`은 늦은 일을 챙긴 기록 `ieum_manage`를 더합니다. 기존 표는 바꾸지 않습니다. 규칙은 `worker/manager.js`, 시험은 `test/manage.test.mjs`와 `test/manage-edge.test.mjs`(겹침·앞 버전·늦게 온 글)에 있습니다.
 
@@ -173,7 +175,7 @@ python3 scripts/package-installer.py --check
 | 웹 화면, 공개 자료와 계정별 권한 | `node --test test/ieum.test.mjs` |
 | 듀엣 OAuth와 갱신 | `node --test test/duet-oauth.test.mjs` |
 | 공동 자료실, 전송과 버전 권한 | `node --test test/files.test.mjs` |
-| 찾기와 옵시디언으로 보내기 | `node --test test/vault.test.mjs test/vault-note.test.mjs test/vault-ui.test.mjs` |
+| 찾기와 옵시디언으로 보내기 | `node --test test/vault.test.mjs test/vault-note.test.mjs test/vault-shape.test.mjs test/vault-ui.test.mjs` |
 | 문서 내용 추출 | `node --test test/extract.test.mjs` |
 | Google Drive 연동 | `node --test test/drive.test.mjs` |
 | 뮤즈 시험·업무 연결 및 승인 범위 | `node --test test/muse-trial.test.mjs` |
@@ -205,7 +207,7 @@ python3 scripts/package-installer.py --check
 |---|---|
 | 웹 화면, 입력 폼과 협업 운영 | `ui/app.js`, `ui/style.css`, `ui/index.html` |
 | 공동 자료실 화면과 파일 처리 | `ui/files.js`, `worker/files.js` |
-| 글 속까지 찾기, 이어진 업무, 옵시디언으로 보내기, 전체 받기 | `ui/vault.js`, 글 모양은 `shared/vault-note.js`, 원문은 `worker/vault.js` |
+| 글 속까지 찾기, 이어진 업무, 옵시디언으로 보내기, 전체 받기 | `ui/vault.js`, 글 모양은 `shared/vault-note.js`, 분야·다섯 제목·연결·첫 화면은 `shared/vault-shape.js`, 고른 폴더에 저절로 넣기는 `ui/vault.js`(브라우저의 폴더 접근과 IndexedDB만 쓰고 서버는 그대로), 원문은 `worker/vault.js` |
 | 문서 내용 추출과 Google Drive·원드라이브 연동 | `worker/extract.js`, `worker/drive.js` |
 | 담당자 추천 규칙 | `shared/classify.js` |
 | 단계 변경, 검토 자료 공개 범위와 재시도 | `worker/workflow.js` |
@@ -250,7 +252,7 @@ python3 scripts/package-installer.py --check
 2. 공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 `python3 scripts/package-installer.py`를 사용합니다.
 3. `git status --short`에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.
 
-### 설치 ZIP 구성 (1.39.0)
+### 설치 ZIP 구성 (1.40.0)
 
 `scripts/package-installer.py`가 `assets/source.json`에 담는 범위입니다.
 
