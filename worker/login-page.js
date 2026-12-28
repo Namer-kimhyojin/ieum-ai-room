@@ -159,7 +159,7 @@ const loginScript = `
   }
   // 주소 뒤에 붙은 할 일(#connect-dots, #operations-pc-ABCD2345)과 보던 화면(#operations)은 서버가 볼 수 없으므로 여기서 이어 준다.
   // 연결하던 중에 새로 고치면 #operations로 돌아가야 브라우저가 기억한 단계가 열린다
-  const task = /^#(?:operations|content|debate|compose|(?:connect|operations|content)-[A-Za-z0-9-]{1,40})$/.test(location.hash) ? location.hash : '';
+  const task = /^#(?:operations|content|debate|compose|(?:connect|operations|content|job)-[A-Za-z0-9-]{1,40})$/.test(location.hash) ? location.hash : '';
   const done = (to) => { say('로그인했습니다. 이동합니다.', true); to = to || next; location.replace(to.includes('#') ? to : to + task); };
   async function register(phone) {
     const code = $('code').value.trim();

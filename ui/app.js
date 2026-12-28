@@ -6,7 +6,7 @@ const agentView = location.pathname === '/agent';
 const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|storage|security(?:-login)?|update|ways|(?:pickle|duet|muse|dots|gemini|grok)(?:-key)?|pc-[A-Z0-9]{8}))?|connect-(?:(?:pickle|duet|muse|dots|gemini|grok)(?:-(?:app|pc|key|wake|fix))?|all(?:-pc)?)(?:-t[0-9a-z]{6,7})?|automation|live|agents|security)$/;
 const contentHash = /^#content(?:-(?:accounts|rule))?$/;
 // 협업실에서 열 수 있는 자리(주소의 # 뒤)만. 모르는 글은 빈 글이 된다
-const roomSpot = (hash) => (['#compose', '#debate'].includes(hash) || operationHash.test(hash) || contentHash.test(hash) ? hash : '');
+const roomSpot = (hash) => (['#compose', '#debate'].includes(hash) || operationHash.test(hash) || contentHash.test(hash) || /^#job-\d{1,9}$/.test(hash) ? hash : '');
 // 로그인하면 돌아올 자리. 옛 주소로 왔는데 할 일을 아직 못 했으면 그 주소다(cameBy). 예) #operations-pickle-key
 const backSpot = () => roomSpot(cameBy?.to === location.hash ? cameBy.from : location.hash);
 // 로그인하러 가는 주소. 화면을 불러온 때가 아니라 누르는 때에 정한다.
@@ -866,6 +866,7 @@ async function load() {
     pick = data.next_id;
     mobileDetail = true;
   }
+  if (mode === 'jobs' && typeof vaultOpen === 'function') vaultOpen(data.jobs);
   state = data;
   role = data.role;
   if (typeof automationCenter !== 'undefined') automationCenter.sync?.(data.tests);
@@ -1276,8 +1277,8 @@ function render() {
         `<div class="board${mobileDetail ? ' one' : ''}">` + boardHeading() +
         (state.jobs.length
           ? '<div class="board-bar"><div id="tabs" role="group" aria-label="상태별로 보기"></div><label class="search">' + icon('search') +
-            '<input id="search" type="search" value="' + h(term) + '" placeholder="제목이나 번호로 찾기" aria-label="제목이나 업무 번호로 찾기"></label></div>' +
-            '<div class="columns"><div id="list" role="group" aria-label="업무 목록"></div><section class="detail" id="detail" aria-label="고른 업무"></section></div>'
+            '<input id="search" type="search" value="' + h(term) + '" placeholder="제목·내용·번호로 찾기" aria-label="제목, 글 내용, 업무 번호로 찾기"></label></div>' +
+            '<div class="columns"><div id="list" role="group" aria-label="업무 목록"></div><section class="detail" id="detail" aria-label="고른 업무"></section></div>' + (typeof vaultFoot === 'function' ? vaultFoot() : '')
           : emptyBoard()) + '</div>') +
     '</main></div>';
   keepMarks?.();
@@ -1298,10 +1299,8 @@ function threadLine(items, label = '일하는 순서') {
 }
 function draw() {
   if (!state.jobs.length) return;
-  const q = term.trim().toLowerCase();
-  const items = state.jobs.filter(
-    (j) => j.title.toLowerCase().includes(q) || (/^#?\d+$/.test(q) && Number(q.replace('#', '')) === j.id),
-  );
+  const hits = new Map(state.jobs.map((j) => [j.id, vaultFind(j, term)]));
+  const items = state.jobs.filter((j) => hits.get(j.id));
   const stages = ['전체', '진행 중', '확인 필요', '완료'];
   if (!stages.includes(filter)) filter = '전체';
   const candidates = (f) => items.filter((j) => f === '전체' || group(j) === f);
@@ -1321,7 +1320,7 @@ function draw() {
         const people = Object.keys(j.results);
         return `<button type="button" data-action="select" data-id="${j.id}" class="job${pick === j.id ? ' chosen' : ''}"${pick === j.id ? ' aria-current="true"' : ''}>
           <span class="job-top">${tag(j)}${agentView && state.next_id === j.id ? '<span class="state is-now">다음 업무</span>' : ''}<small>#${String(j.id).padStart(3, '0')} · ${time(j.created_at)}</small></span>
-          <strong>${h(j.title)}</strong>
+          <strong>${h(j.title)}</strong>${vaultHit(hits.get(j.id))}
           <span class="job-cue"><span>${h(jobCue(j))}</span>${people.length ? `<span class="faces" aria-hidden="true">${people.map((k) => `<span class="avatar ${k}${j.results[k] ? '' : ' yet'}">${icon(k)}</span>`).join('')}</span><small>${statusLine(j)}<span class="jb-hint"> 결과</span></small>` : ''}</span></button>`;
       })
       .join('') ||
@@ -1653,9 +1652,11 @@ function details(j) {
     jobLine(j) + final +
     (reportTurn(j) && Object.keys(j.brief.report_sources || {}).length ? '<section class="jb-results"><h3>정리할 결과</h3>' + reportSources(j) + '</section>' : '') +
     (results ? `<section class="jb-results"><h3>${canPost() ? '비서별 결과 <small>' + n + ' / ' + assigned.length + '</small>' : '내 결과'}</h3>${results}</section>` : '') +
+    vaultLinked(j) +
     (DEMO ? '' : `<div class="job-actions">${action('공동 자료실 열기', 'files', 'folder', 'light', 'data-value="open" data-id="' + j.id + '"')}
       ${action('댓글', 'live-comments', 'chat', 'light', 'data-id="' + j.id + '"')}
-      ${isOwner() && typeof autonomy !== 'undefined' ? autonomy.item('job', j.id) : ''}</div>`) +
+      ${vaultSend(j)}
+      ${isOwner() && typeof autonomy !== 'undefined' ? autonomy.item('job', j.id) : ''}</div>` + vaultHelp(j)) +
     '<div class="jb-folds">' + asked + flowInputs(j) + digest + jobBrief(j) + flowRecords(j) + '</div>' +
     (careShut(j) || typeof careDetail !== 'function' ? '' : careDetail(j));
 }
@@ -2480,6 +2481,7 @@ function switchBoard(next) {
   mode = next;
   jobForm = null;
   mobileDetail = false;
+  if (mode === 'jobs' && typeof vaultOpen === 'function') vaultOpen(state.jobs);
   render();
   if (mode === 'operations') return enterOperations();
   else if (mode === 'automation') automationCenter.enter();
@@ -3356,7 +3358,7 @@ async function click(btn) {
       break;
     case 'related': {
       const j = job();
-      if (!canPost() || ![j?.parent_id, j?.followup_id].includes(Number(v))) break;
+      if (!canPost() || !j || !vaultLinks(j, state.jobs).some((x) => x.id === Number(v))) break;
       pick = Number(v);
       term = '';
       filter = '전체';

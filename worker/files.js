@@ -690,7 +690,8 @@ async function libraryWork(env, user, data) {
   if (data.op === 'text') {
     if (!row.has_text)
       return { text: '', truncated: false, notice: row.notice || '본문 추출을 지원하지 않는 형식입니다.' };
-    const extracted = await libraryExtracted(bucket, row);
+    // source(이음이 문서로 만든 원문)는 비서가 읽는 글에 넣지 않는다. 예전과 같은 글만 준다.
+    const { source, ...extracted } = await libraryExtracted(bucket, row);
     if(extracted.text && !extracted.truncated)await fileSeen(db,user,row);
     return extracted;
   }

@@ -149,6 +149,24 @@ button.todo-text:hover b { text-decoration: underline; text-underline-offset: 3p
 .detail .result-file { margin-block: 12px 0; }
 .detail .avatar { width: 32px; height: 32px; border-radius: 50%; }
 .detail .avatar svg { width: 19px; height: 19px; }
+/* 글 속에서 찾은 자리 한 줄 */
+.job-hit { display: -webkit-box; overflow: hidden; color: #414c5f; font-size: 0.9375rem; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.job-hit b { font-weight: 600; }
+.job-hit mark { border-radius: 3px; background: #fdefd6; color: inherit; font-weight: 650; }
+.jb-links ul { margin: 8px 0 0; padding: 0; border-block: 1px solid var(--line); list-style: none; }
+.jb-links li + li { border-top: 1px solid var(--line); }
+.jb-links button { display: block; width: 100%; min-height: 48px; padding: 10px 4px; border-radius: 0; color: var(--text); text-align: left; font-weight: 400; line-height: 1.5; }
+.jb-links small { margin-right: 6px; color: var(--muted); font-size: 0.875rem; }
+.jb-links b { font-weight: 600; }
+.vault-help { padding: 16px; border-radius: 12px; background: var(--shade); }
+.vault-help p { margin: 0 0 12px; font-size: 0.9375rem; }
+.vault-help .row { justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
+.vault-help button { min-height: 44px; }
+.vault-help small { display: block; margin-top: 10px; color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
+#vault-range { width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid #cfd5df; border-radius: 10px; background: #fff; color: var(--text); font-size: 1rem; }
+.vault-note { color: var(--muted); font-size: 0.9375rem; }
+.board-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 24px 0 0; color: var(--muted); font-size: 0.9375rem; }
+.board-foot button { min-height: 44px; }
 .job-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .job-actions button { min-height: 40px; }
 :is(.detail, #new) details.fold > summary > small { margin-left: auto; font-size: 0.9375rem; text-align: right; }
@@ -284,7 +302,7 @@ button.todo-text:hover b { text-decoration: underline; text-underline-offset: 3p
 /* 한 번에 하나만: 목록을 보다가 업무를 누르면 자세히로 바뀐다 */
 @container room (max-width: 760px) {
   .columns { grid-template-columns: minmax(0, 1fr); }
-  .board:not(.one) .detail, .board.one :is(.board-top, .board-bar, #list) { display: none; }
+  .board:not(.one) .detail, .board.one :is(.board-top, .board-bar, #list, .board-foot) { display: none; }
   .detail { padding: 12px 0 0; border: 0; border-radius: 0; }
   .detail > .back { display: inline-flex; margin-bottom: -12px; }
   .job { padding-inline: 4px; }

@@ -133,9 +133,10 @@ function reportReader(row, role) {
 // 정리 담당이 낸 본문(또는 피클의 최종 보고 글)을 고른 형식의 파일로 만들어 자료실에 둔다.
 // 원문을 확인하지 못한 결과로 쓴 글이면 누가 정리했든 문서에도 그 사실을 남긴다.
 async function reportFile(env, user, job, d, text) {
+  // 파일로 만들면 표와 굵은 글씨의 기호가 사라진다. 쓴 원문은 뽑은 글 옆에 그대로 남긴다(worker/vault.js).
   const bytes = tidyDocument({ title: job.title, label: '업무 #' + job.id + ' · 결과보고', text: flowHeldDoc(job, text) }, d.format);
   const title = job.title.replace(/[\\/\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069:*?"<>|.]+/g, ' ').trim().slice(0, 80).trim();
-  return deliverableStore(env, user, job, d, '결과보고_' + job.id + '_' + title + '.' + d.format, bytes);
+  return deliverableStore(env, user, job, d, '결과보고_' + job.id + '_' + title + '.' + d.format, bytes, text);
 }
 async function reportDiscard(env, owner, { file, objects }) {
   await run(env.DB, 'DELETE FROM ieum_file WHERE owner=? AND file_id=?', owner, file.file_id);
@@ -766,7 +767,7 @@ async function deliverableUpload(env, req, u) {
   return json({ ok: true, deliverable: deliverableView(deliverableFromRow(job, saved), actor), file, ...(await deliverableMissed(db, job, d)) });
 }
 // 자료실에 결과 파일로 저장합니다. 받는 사람: 피클과 그 담당(소유자는 언제나 볼 수 있음).
-async function deliverableStore(env, user, job, d, name, bytes) {
+async function deliverableStore(env, user, job, d, name, bytes, source = '') {
   const bucket = libraryStorage(env);
   const digest = await libraryDigest(bytes);
   let extracted = { text: '', notice: '' };
@@ -780,7 +781,7 @@ async function deliverableStore(env, user, job, d, name, bytes) {
   await bucket.put(key, bytes);
   if (extracted.text) {
     try {
-      await bucket.put(key + '.text', new TextEncoder().encode(JSON.stringify(extracted)));
+      await bucket.put(key + '.text', new TextEncoder().encode(JSON.stringify(source ? { ...extracted, source } : extracted)));
       objects.push(key + '.text');
     } catch {
       extracted = { text: '', notice: '원본을 저장했지만 본문 미리보기를 저장하지 못했습니다.' };

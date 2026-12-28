@@ -22,7 +22,7 @@ FILES = (
     # shared modules
     'shared/guide.json', 'shared/capabilities.json', 'shared/capabilities.js', 'shared/classify.js', 'shared/plan.js', 'shared/compose.js', 'shared/documents.js',
     'shared/notice.js', 'shared/hangul.js', 'shared/mece.js', 'shared/presentation.js', 'shared/poster.js', 'shared/debate.js',
-    'shared/auto-docs.js', 'shared/report-doc.js', 'shared/assignment.mjs', 'shared/pilot.mjs', 'shared/node-install.ps1', 'shared/connect-release.json',
+    'shared/auto-docs.js', 'shared/report-doc.js', 'shared/vault-note.js', 'shared/assignment.mjs', 'shared/pilot.mjs', 'shared/node-install.ps1', 'shared/connect-release.json',
     # worker modules (same order as scripts/build.mjs)
     'worker/index.js', 'worker/role-keys.js', 'worker/projects.js', 'worker/steps.js', 'worker/workflow.js', 'worker/coordination.js',
     'worker/files.js', 'worker/chatgpt.js', 'worker/extract.js', 'worker/drive.js', 'worker/social.js', 'worker/content.js', 'worker/content-stages.js', 'worker/content-level.js', 'worker/recovery.js', 'worker/guidance.js',
@@ -31,13 +31,13 @@ FILES = (
     'worker/duet-debate.js', 'worker/bridge.js', 'worker/claude-client.json', 'worker/oauth.js', 'worker/muse.js',
     'worker/metrics.js', 'worker/claude-wake.js', 'worker/autonomy.js', 'worker/access-auth.js',
     'worker/d1-bucket.js', 'worker/passkey.js', 'worker/security.js', 'worker/lockdown.js', 'worker/login-page.js', 'worker/connect.js', 'worker/rest-v2.js',
-    'worker/dots-cloud.js', 'worker/plan.js', 'worker/deliverables.js', 'worker/devices.js', 'worker/runner.js', 'worker/autorun.js', 'worker/role-switch.js', 'worker/pause.js', 'worker/care.js', 'worker/manager.js', 'worker/maintenance.js', 'worker/release.js', 'worker/push.js', 'worker/usage.js', 'ui/push.js', 'ui/usage.js', 'ui/pause.js', 'ui/care.js', 'ui/storage.js', 'ui/push-sw.js', 'ui/guide.js', 'ui/guide.css',
+    'worker/dots-cloud.js', 'worker/plan.js', 'worker/deliverables.js', 'worker/devices.js', 'worker/runner.js', 'worker/autorun.js', 'worker/role-switch.js', 'worker/pause.js', 'worker/care.js', 'worker/manager.js', 'worker/vault.js', 'worker/maintenance.js', 'worker/release.js', 'worker/push.js', 'worker/usage.js', 'ui/push.js', 'ui/usage.js', 'ui/pause.js', 'ui/care.js', 'ui/storage.js', 'ui/push-sw.js', 'ui/guide.js', 'ui/guide.css',
     # web page
     'ui/index.html', 'ui/chatgpt-board.html', 'ui/prompts.json', 'ui/app.js', 'ui/compose.js', 'ui/pilot.js',
     'ui/assignment-check.js', 'ui/connection-check.js', 'ui/auto-download.js', 'ui/automation.js', 'ui/qr.js', 'ui/easy.js', 'ui/easy.css',
     'ui/autonomy.js', 'ui/live.js', 'ui/pulse.js', 'ui/debate.js', 'ui/debate-files.js', 'ui/debate-handoff.js',
     'ui/debate-report.js', 'ui/security.js', 'ui/style.css', 'ui/compose.css', 'ui/debate.css', 'ui/debate-files.css',
-    'ui/debate-report.css', 'ui/debate-sources.css', 'ui/automation.css', 'ui/autonomy.css', 'ui/live.css', 'ui/security.css', 'ui/rich.js', 'ui/content.js', 'ui/content.css', 'ui/shell.css', 'ui/jobs.css', 'ui/connect.css', 'ui/ops.css', 'ui/help.css', 'ui/help.js', 'ui/home.css',
+    'ui/debate-report.css', 'ui/debate-sources.css', 'ui/automation.css', 'ui/autonomy.css', 'ui/live.css', 'ui/security.css', 'ui/rich.js', 'ui/vault.js', 'ui/content.js', 'ui/content.css', 'ui/shell.css', 'ui/jobs.css', 'ui/connect.css', 'ui/ops.css', 'ui/help.css', 'ui/help.js', 'ui/home.css',
     # usage and role skills
     'skills/ieum/SKILL.md', 'skills/ieum/agents/openai.yaml', 'skills/ieum/references/connect.md',
     'skills/ieum-pickle/SKILL.md', 'skills/ieum-duet/SKILL.md', 'skills/ieum-muse/SKILL.md', 'skills/ieum-dots/SKILL.md', 'skills/ieum-gemini/SKILL.md', 'skills/ieum-grok/SKILL.md',
@@ -64,7 +64,7 @@ FILES = (
     'test/pulse.test.mjs', 'test/rehearsal.test.mjs', 'test/rest-native.test.mjs', 'test/rest-poll.test.mjs', 'test/rest-v2.test.mjs', 'test/role-keys.test.mjs',
     'test/rest-ui.test.mjs', 'test/roundtrip.test.mjs', 'test/security.test.mjs', 'test/security-ui.test.mjs', 'test/setup-flow.test.mjs', 'test/steps.test.mjs', 'test/thread.test.mjs',
     'test/workflow.test.mjs', 'test/devices.test.mjs', 'test/autorun.test.mjs', 'test/runner.test.mjs', 'test/route-test.test.mjs', 'test/ui-server-contract.test.mjs',
-    'test/deliverables.test.mjs', 'test/result-maker.test.mjs', 'test/capabilities.test.mjs', 'test/role-switch.test.mjs', 'test/pause.test.mjs', 'test/care.test.mjs', 'test/manage.test.mjs', 'test/manage-edge.test.mjs', 'test/manage-fixture.mjs', 'test/content-stages.test.mjs', 'test/content-guard.test.mjs', 'test/content-guard-fixture.mjs', 'test/content-photos.test.mjs', 'test/content-words.test.mjs', 'test/content-quality.test.mjs', 'test/content-answers.test.mjs', 'test/content-draft.test.mjs', 'test/content-robot.mjs', 'test/debate-pass.test.mjs', 'test/gemini.test.mjs', 'test/grok.test.mjs', 'test/guide-page.test.mjs',
+    'test/deliverables.test.mjs', 'test/result-maker.test.mjs', 'test/capabilities.test.mjs', 'test/role-switch.test.mjs', 'test/pause.test.mjs', 'test/care.test.mjs', 'test/vault.test.mjs', 'test/vault-note.test.mjs', 'test/vault-ui.test.mjs', 'test/manage.test.mjs', 'test/manage-edge.test.mjs', 'test/manage-fixture.mjs', 'test/content-stages.test.mjs', 'test/content-guard.test.mjs', 'test/content-guard-fixture.mjs', 'test/content-photos.test.mjs', 'test/content-words.test.mjs', 'test/content-quality.test.mjs', 'test/content-answers.test.mjs', 'test/content-draft.test.mjs', 'test/content-robot.mjs', 'test/debate-pass.test.mjs', 'test/gemini.test.mjs', 'test/grok.test.mjs', 'test/guide-page.test.mjs',
     'test/pickle-signals.test.mjs',
     'test/room-ui.test.mjs',
 )
