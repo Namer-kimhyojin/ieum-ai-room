@@ -15,6 +15,7 @@ function checkinTool(account = false) {
 }
 
 function checkVia(user) {
+  if (user.system) return 'system'; // 이음이 대신 낸 것은 그 비서가 한 일로 세지 않는다
   if (user.webMcp) return 'webmcp';
   if (user.channel === 'ChatGPT') return 'account';
   if (user.oauth) return 'oauth';
@@ -319,7 +320,7 @@ async function automationCheck(db, user, params = {}) {
       (role === 'duet' ? ' ready=0 또는 suggested_next=null이어도 duet_reviews를 확인하세요. 발언 차례와 별개로 brief_args로 미확인 자료를 확인하고 미투표 시 근거를 갖춘 첫 투표를 제출하세요. 미확인 자료가 남으면 투표를 보류하세요.' : '') +
       ' 업무와 토론에서 배정된 결과·파일·댓글·발언·투표·보고는 권한과 차례, 근거와 저장 여부를 확인한 뒤 문안별 사용자 확인 없이 즉시 이음 내부에 한 번만 등록하세요. 저장 여부가 불확실하면 먼저 조회하세요. 외부 발송·공개 게시·결제와 소유자 전용 결정은 제외합니다.' +
       (role === 'pickle'
-        ? (late.length && !legacyBrowser ? ' late는 결과가 늦은 업무입니다. 필요하면 ieum_finalize({id,action,target})로 지시하세요. action=nudge는 그 비서(role)를 다시 부르고, action=hand는 다른 비서에게 넘깁니다(to를 비우면 이음이 고름). 때가 되면 이음도 스스로 챙깁니다. note는 그 비서의 마지막 접속과 까닭입니다.' : '') +
+        ? (late.length && !legacyBrowser ? ' late는 맡은 비서의 결과가 늦은 단계입니다. 지침의 ‘늦은 비서 챙기기’ 표대로 지금 정해 ieum_finalize({id,action,target,text})로 지시하세요. why가 off·cut·quota·error·called·unknown이거나 nudges가 1 이상이면 action=hand로 다른 비서에게 넘기고(to를 비우면 이음이 고름), seen·came이고 nudges가 0이면 action=nudge로 한 번 부르세요. target은 늦은 비서(role), text는 까닭 한 줄입니다. 대신 써 주지 마세요.' : '') +
           (returned.length ? ' returned_out은 같은 담당이 같은 앞 담당에게 두 번 되돌린 업무입니다. 까닭(reason)을 읽고, 더 되돌리게 하지 말고 지금 자료로 판정해 내게 하거나 사용자에게 물어보세요.' : '') +
           ' 반려·지연과 미결 사항을 확인하세요. 최종 보고는 이음에서 저장을 확인한 뒤 피클 대화에만 한 번 전하세요.'
         : ''),

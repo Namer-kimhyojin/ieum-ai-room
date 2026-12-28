@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
 const ctx = {};
-runInNewContext(readFileSync('shared/vault-note.js', 'utf8') + '\nthis.v={vaultNote,vaultText,vaultName,vaultLinks,vaultMentions};', ctx);
-const { vaultNote, vaultText, vaultName, vaultLinks, vaultMentions } = ctx.v;
+runInNewContext(readFileSync('shared/vault-note.js', 'utf8') + '\nthis.v={vaultNote,vaultText,vaultName,vaultLinks,vaultMentions,vaultKnowledge,knowledgeJob,knowledgeDirective};', ctx);
+const { vaultNote, vaultText, vaultName, vaultLinks, vaultMentions, vaultKnowledge, knowledgeJob, knowledgeDirective } = ctx.v;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const job = (more = {}) => ({
   id: 8, title: '시민 강연 정리', source: '12월 20일 14시', created_at: 1798383600, closed_at: null, parent_id: null, followup_id: null, lifecycle: 'awaiting_review',
@@ -147,4 +147,54 @@ test('긴 글 · 기호만 잔뜩 든 글도 금방 끝난다', () => {
   const from = Date.now();
   for (const s of ['`'.repeat(60000), '['.repeat(60000), '[a]('.repeat(15000), '\\'.repeat(60000), '` '.repeat(30000), '<%'.repeat(30000), '![['.repeat(20000), '``a` '.repeat(12000), '> '.repeat(30000), '업무 '.repeat(20000), '# a' + ' '.repeat(60000) + 'x', '# a ' + '#'.repeat(60000) + 'x', 'a\n' + ' '.repeat(60000) + 'x', 'a|\n' + '- '.repeat(30000) + 'x', '<br>'.repeat(15000) + 'x']) { vaultText(s); vaultMentions(s); }
   assert.ok(Date.now() - from < 3000, String(Date.now() - from));
+});
+
+// ── 지식 노트 ──
+const study = (more = {}) => job({
+  id: 12, title: '지식 노트 · 지역 축제 지원 제도', source: '주제: 지역 축제 지원 제도', final: '영역 둘을 모았습니다. 빠진 영역: 민간 후원',
+  brief: { request: knowledgeDirective(), assignments: [{ role: 'duet', task: '국비 지원 제도를 조사' }, { role: 'dots', task: '지방비 지원 제도를 조사' }] },
+  results: {
+    duet: '### 요약\n국비는 문화체육관광부 공모가 중심입니다.\n\n# 국비 지원 제도\n## 핵심 내용\n- 공모는 1월에 납니다 #급함\n## 근거와 출처\n- https://example.com/a (2026-11-02)\n## 확인이 필요한 것\n- 2027년 예산\n\n꼬리표: 축제, 국비 지원, #공모',
+    dots: '지방비는 도와 시가 나눠 냅니다.',
+    muse: null,
+  }, ...more,
+});
+
+test('지식 노트 · 비서마다 글 하나와 목차 글 하나가 한 폴더에 생기고 서로 이어진다', () => {
+  const { index, notes } = vaultKnowledge(study(), { room: 'C', origin: 'https://ieum.example' });
+  assert.deepEqual(plain(notes.map((n) => [n.role, n.path])), [
+    ['duet', '이음/지식/지역 축제 지원 제도/C-지식-0012 듀엣 국비 지원 제도.md'],
+    ['dots', '이음/지식/지역 축제 지원 제도/C-지식-0012 닷츠 지방비 지원 제도를 조사.md'],
+  ]);
+  assert.equal(index.path, '이음/지식/지역 축제 지원 제도/C-지식-0012 목차.md');
+  const [duet, dots] = notes;
+  assert.match(duet.text, /^---\n번호: 12\n종류: 지식 노트\n협업실: "C"\n주제: "지역 축제 지원 제도"\n영역: "국비 지원 제도"\n비서: "듀엣"\ntags: \["지식노트", "축제", "국비-지원", "공모"\]\n등록일: \d{4}-\d\d-\d\d\n이음에서열기: "https:\/\/ieum\.example\/room#job-12"\n규약: 0\n---\n/);
+  // 비서 글은 한 단계 내려 넣고, 꼬리표 줄은 머리말로 옮긴다. 본문의 #은 꼬리표로 읽히지 않는다
+  assert.match(duet.text, /\n# 국비 지원 제도\n\n## 요약\n\n국비는 문화체육관광부 공모가 중심입니다\.\n/);
+  assert.match(duet.text, /### 핵심 내용\n- 공모는 1월에 납니다 \\#급함\n### 근거와 출처\n/);
+  assert.doesNotMatch(duet.text, /꼬리표:/);
+  assert.match(duet.text, /## 이어진 글\n\n- 목차: \[\[C-지식-0012 목차\|지역 축제 지원 제도\]\]\n$/);
+  // 제목을 적지 않은 글은 피클이 맡긴 글의 첫 줄이 영역 이름이다
+  assert.match(dots.text, /\n영역: "지방비 지원 제도를 조사"\n비서: "닷츠"\ntags: \["지식노트"\]\n/);
+  assert.match(index.text, /^---\n번호: 12\n종류: 지식 노트 목차\n/);
+  assert.match(index.text, /## 영역별 글\n\n- \[\[C-지식-0012 듀엣 국비 지원 제도\|듀엣 · 국비 지원 제도\]\] — 국비는 문화체육관광부 공모가 중심입니다\.\n- \[\[C-지식-0012 닷츠 지방비 지원 제도를 조사\|닷츠 · 지방비 지원 제도를 조사\]\] — 지방비는 도와 시가 나눠 냅니다\.\n/);
+  assert.match(index.text, /## 피클의 정리\n\n영역 둘을 모았습니다/);
+  assert.match(index.text, /## 처음 맡긴 글\n\n주제: 지역 축제 지원 제도\n$/);
+  // 같은 업무면 언제나 같은 글
+  assert.deepEqual(plain(vaultKnowledge(study(), { room: 'C', origin: 'https://ieum.example' })), plain({ index, notes }));
+});
+
+test('지식 노트 · 규칙이 붙은 업무만 지식 노트이고, 이름에 못 쓰는 글자와 접속 키는 빠진다', () => {
+  assert.equal(knowledgeJob(study()), true);
+  assert.equal(knowledgeJob(job()), false);
+  assert.equal(knowledgeJob(job({ brief: { request: '지식 노트처럼 써 주세요' } })), false);
+  assert.ok(knowledgeDirective().length <= 2000, '요청 사항은 2,000자까지');
+  const { index, notes } = vaultKnowledge(study({ title: '지식 노트 · 축제/지원: [[제도]] #1', results: { duet: '# 국비: 지원/제도 [[x]]\n키 ieum_' + 'a'.repeat(20) } }), { room: 'S', origin: 'https://ieum.example' });
+  assert.equal(index.path, '이음/지식/축제 지원 제도 1/S-지식-0012 목차.md');
+  assert.equal(notes[0].path, '이음/지식/축제 지원 제도 1/S-지식-0012 듀엣 국비 지원 제도 x.md');
+  assert.doesNotMatch(notes[0].text, /ieum_a/);
+  // 아직 아무도 내지 않았으면 목차만 있다
+  const none = vaultKnowledge(study({ results: { duet: null }, final: null }), { room: 'C', origin: 'https://ieum.example' });
+  assert.equal(none.notes.length, 0);
+  assert.match(none.index.text, /## 영역별 글\n\n아직 낸 글이 없습니다\./);
 });

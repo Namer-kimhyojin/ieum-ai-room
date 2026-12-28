@@ -143,7 +143,11 @@ async function vaultZip(range, say) {
   for (let i = 0; i < jobs.length; i += 10) {
     say(i + ' / ' + jobs.length + '건 만드는 중');
     const some = jobs.slice(i, i + 10), extra = await vaultLoad(some.map((j) => j.id));
-    for (const j of some) notes.push(vaultMake(j, extra.get(j.id)));
+    for (const j of some) {
+      notes.push(vaultMake(j, extra.get(j.id)));
+      // 지식 노트는 비서마다의 글과 목차도 함께 넣는다
+      if (knowledgeJob(j)) { const k = vaultStudy(j); notes.push(k.index, ...k.notes); }
+    }
   }
   const encoder = new TextEncoder(), today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
   return { name: '이음-업무-' + vaultRoom() + '-' + today + '.zip', ids: jobs.map((j) => j.id), data: makeZip(notes.map(({ path, text }) => ({ name: path, data: encoder.encode(text) }))) };
@@ -159,6 +163,21 @@ async function vaultClick(b) {
     return toast(made.ids.length + '건을 압축 파일로 받았습니다.');
   }
   if (!j) throw Error('업무를 찾을 수 없습니다. 새로고침하세요.');
+  if (what === 'know') return knowledgeDialog(j);
+  if (what === 'know-send') {
+    const made = vaultStudy(j), note = b.dataset.note === 'index' ? made.index : made.notes.find((n) => n.role === b.dataset.note);
+    if (!note) throw Error('그 글을 찾을 수 없습니다. 새로고침하세요.');
+    try { await vaultCopy(Promise.resolve(note)); } catch { return toast('글을 복사하지 못했습니다. ‘압축 파일로 모두 받기’를 눌러 주세요.'); }
+    // 같은 이름의 글은 새 글로 바꾼다. 이음의 글이 원본이다.
+    location.href = vaultLink(note.path, true);
+    return;
+  }
+  if (what === 'know-zip') {
+    const made = vaultStudy(j), encoder = new TextEncoder();
+    vaultSave('이음-지식-' + vaultRoom() + '-' + String(j.id).padStart(4, '0') + '.zip', makeZip([made.index, ...made.notes].map(({ path, text }) => ({ name: path, data: encoder.encode(text) }))), 'application/zip');
+    if (modal.open) modal.close();
+    return toast('글 ' + (made.notes.length + 1) + '개를 압축 파일로 받았습니다. 압축을 풀어 나온 이음 폴더를 옵시디언 보관함에 넣으세요.');
+  }
   if (what === 'send' && vaultSent(j.id)) {
     return dialog('다시 보낼까요?', `<p>이미 보냈거나 파일로 받은 업무입니다. 다시 보내면 <b>옵시디언에서 고친 내용이 지워집니다.</b></p>
       <div class="actions">${closeText('그만두기')}${vaultButton('다시 보내기', 'again', j.id, 'primary')}</div>`);
@@ -174,6 +193,45 @@ async function vaultClick(b) {
     vaultSent(j.id, true);
     toast('파일로 받았습니다. 옵시디언 보관함에 넣으세요.');
   }
+}
+// ── 지식 노트 ──
+// 만들기: 문서 제작 화면에서 주제 한 줄 → 피클에게 나눠 맡기는 요청. 받기: 업무에서 비서마다의 글과 목차를 옵시디언으로(shared/vault-note.js vaultKnowledge)
+const vaultStudy = (j) => vaultKnowledge(j, { room: vaultRoom(), origin: location.origin });
+const vaultKnow = (j) => (vaultCan() && knowledgeJob(j) ? vaultButton('지식 노트 받기', 'know', j.id) : '');
+function knowledgeDialog(j) {
+  const { notes } = vaultStudy(j);
+  const row = (label, key) => `<li><span>${h(label)}</span><button type="button" class="light" data-vault="know-send" data-id="${j.id}" data-note="${key}">옵시디언으로 보내기</button></li>`;
+  dialog('지식 노트 받기', `<p>비서마다 글 하나, 그 글들을 잇는 목차 글 하나입니다. 한꺼번에 옮기려면 압축 파일로 받아 <b>이음</b> 폴더를 옵시디언 보관함에 넣으세요.</p>
+    <ul class="vault-notes">${row('목차', 'index')}${notes.map((n) => row(names[n.role] + ' · ' + n.area, n.role)).join('')}</ul>
+    ${notes.length ? '' : '<p class="vault-note">아직 글을 낸 비서가 없습니다. 지금은 목차만 받을 수 있습니다.</p>'}
+    <p class="vault-note">옵시디언에 같은 이름의 글이 있으면 새 글로 바뀝니다.</p>
+    <div class="actions">${closeText('닫기')}<button type="button" class="primary" data-vault="know-zip" data-id="${j.id}">압축 파일로 모두 받기</button></div>`);
+}
+let knowledgeDraft = { topic: '', note: '' }, knowledgeReq = '';
+function knowledgeCard() {
+  if (!vaultCan()) return '';
+  return `<section class="pane kn-card" aria-labelledby="kn-title"><h2 id="kn-title">지식 노트 만들기</h2>
+    <p>주제를 한 줄 적으면 피클이 비서마다 조사할 영역을 나눠 맡기고, 비서마다 옵시디언 글을 하나씩 씁니다. 다 되면 업무에서 <b>지식 노트 받기</b>를 누르세요.</p>
+    <form id="knowledge"><label class="jb-field"><b>주제</b><input name="topic" maxlength="120" required placeholder="예) 2027년 지역 축제 지원 제도" value="${h(knowledgeDraft.topic)}"></label>
+      <label class="jb-field"><b>꼭 다룰 것 <small>선택</small></b><textarea name="note" rows="2" maxlength="2000" placeholder="예) 경북 위주로, 신청 기한과 지원 금액">${h(knowledgeDraft.note)}</textarea></label>
+      <div class="actions"><button type="submit" class="primary">지식 노트 만들기</button></div></form></section>`;
+}
+const knowledgeInput = (el) => { if (el.name in knowledgeDraft) knowledgeDraft[el.name] = el.value; };
+async function knowledgeStart(topic, note) {
+  topic = String(topic ?? '').replace(/\s+/g, ' ').trim();
+  note = String(note ?? '').trim();
+  if (!topic) throw Error('주제를 적어 주세요.');
+  const roles = workers.filter((k) => !(state.role_off || []).includes(k));
+  if (!roles.length) throw Error('켜 둔 비서가 없습니다. 협업 운영 → 비서 연결에서 비서를 켜 주세요.');
+  knowledgeReq ||= 'kn-' + (crypto.randomUUID?.() || String(Date.now()));
+  const res = await api('pickleplan', { action: 'create', request_id: knowledgeReq, title: '지식 노트 · ' + topic, source: '주제: ' + topic + (note ? '\n\n꼭 다룰 것:\n' + note : ''),
+    directive: knowledgeDirective(), roles, roles_locked: false, workflow: 'parallel', dispatch: true });
+  if (!res) return;
+  knowledgeDraft = { topic: '', note: '' };
+  knowledgeReq = '';
+  await load();
+  switchBoard('jobs');
+  toast('피클에게 맡겼습니다. 피클이 다음 확인 때 비서마다 영역을 나눠 맡깁니다.');
 }
 const closeText = (label) => `<button type="button" class="light" data-action="close">${label}</button>`;
 document.addEventListener('click', async (e) => {

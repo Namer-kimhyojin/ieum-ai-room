@@ -63,3 +63,35 @@ function rich(text) {
 }
 // 복사 단추(data-target)는 data-copy에 둔 원래 글을 복사한다.
 const richBox = (text, id = '') => `<div class="prose rich"${id ? ` id="${id}" data-copy="${h(text)}"` : ''}>${rich(text)}</div>`;
+
+// 긴 답(600자 넘음)은 방에 요약만 보인다. 전체는 공동 자료실의 ‘듀엣 답변.md’에 있다(worker/files.js answerKeep, 길이 기준이 같다).
+// 요약은 비서가 ‘요약’ 제목 아래에 적은 글이다(600자까지). 없으면 앞부분 300자를 보인다.
+// 예) answerBrief('### 요약\n비용 32,000원\n\n### 본문\n…') → { long: true, summary: '비용 32,000원', given: true }
+const answerLong = 600;
+function answerBrief(text) {
+  const s = String(text ?? '').replace(/\r\n?/g, '\n').trim(), cut = (x, n) => ([...x].length > n ? [...x].slice(0, n).join('').trimEnd() + '…' : x);
+  if ([...s].length <= answerLong) return { long: false, summary: s, given: false };
+  const lines = s.split('\n'), name = '\\s*(?:#{1,6}\\s*)?(?:\\*\\*)?\\s*(?:핵심\\s*)?요약\\s*(?:\\*\\*)?\\s*';
+  const head = new RegExp('^' + name + '[:：]?\\s*(?:\\*\\*)?\\s*$'), inline = new RegExp('^' + name + '[:：]\\s*(?:\\*\\*)?\\s*(\\S.*)$');
+  const title = (l) => /^\s*#{1,6}\s/.test(l) || /^\s*\*\*[^*]+\*\*\s*[:：]?\s*$/.test(l);
+  // 그록의 반응 조사 형식: ‘[요약] 한 줄 결론’ 한 줄만 요약이다.
+  const tagged = lines.map((l) => /^\s*\[요약\]\s*(\S.*)$/.exec(l)?.[1]).find(Boolean);
+  const at = tagged ? -1 : lines.findIndex((l) => head.test(l) || inline.test(l));
+  let found = tagged?.trim() || '';
+  if (at >= 0) {
+    const first = inline.exec(lines[at])?.[1], rest = lines.slice(at + 1);
+    const stop = rest.findIndex(title), part = stop < 0 ? rest : rest.slice(0, stop);
+    // 한 줄 요약과 뒤에 제목이 없는 요약은 첫 빈 줄에서 멈춘다. 본문까지 요약으로 읽지 않는다.
+    const paragraph = (x) => x.join('\n').replace(/^\n+/, '').split(/\n\s*\n/)[0];
+    const body = first !== undefined ? (part[0]?.trim() ? paragraph(part) : '') : stop < 0 ? paragraph(part) : part.join('\n');
+    found = [first, body].filter((x) => x?.trim()).join('\n').trim();
+  }
+  return found ? { long: true, summary: cut(found, answerLong), given: true } : { long: true, summary: cut(s, 300), given: false };
+}
+// 방에 보일 답. link: 공동 자료실의 그 파일을 여는 단추. 파일이 없으면 그 자리에서 펼쳐 본다.
+function answerBox(text, link = '') {
+  const brief = answerBrief(text);
+  if (!brief.long) return richBox(text);
+  return richBox(brief.summary) + '<p class="report-note answer-note">' + (brief.given ? '요약입니다.' : '앞부분입니다.') + (link ? ' 전체 글은 공동 자료실에 있습니다.' : '') + '</p>' +
+    (link || '<details class="jb-more"><summary>전체 글 펼치기</summary>' + richBox(text) + '</details>');
+}

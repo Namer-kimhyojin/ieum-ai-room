@@ -163,13 +163,50 @@ function libraryRecipients(job, roles) {
   );
   return libraryRoleSet(job).filter((k) => roles.includes(k));
 }
-function libraryReadable(row, user) {
+// 비서가 올린 자료는 그 업무를 맡은 비서 모두가 읽는다(job을 줄 때). 내가 올린 자료만 고른 비서에게 보인다.
+// roles는 알릴 사람이다. 읽을 수 있다고 모두를 깨우지 않는다(worker/live.js).
+function libraryReadable(row, user, job = null) {
   return (
     row &&
     row.owner === user.owner &&
-    (user.role === 'owner' || user.role === row.author || JSON.parse(row.roles).includes(user.role))
+    (user.role === 'owner' || user.role === row.author || JSON.parse(row.roles).includes(user.role) ||
+      (!!job && row.author !== 'owner' && libraryRoleSet(job).includes(user.role)))
   );
 }
+// 긴 결과 글은 공동 자료실에도 ‘듀엣 답변.md’로 남긴다. 방에는 요약만 보인다(ui/rich.js answerBrief).
+// 결과 칸은 그대로 두므로 최종 보고·결과 문서·옵시디언 글은 지금처럼 전체 글로 만든다.
+// 알릴 사람(roles)은 비워 아무도 깨우지 않는다. 다시 낸 답은 새 판으로 쌓고, 같은 글이면 그대로 둔다.
+// 파일로 낸 결과, 콘텐츠, 전달 시험에는 만들지 않는다. 예) 듀엣이 1,800자 결과 제출 → 파일 #12 ‘듀엣 답변.md’
+const answerLong = 600;
+const answerMark = "upload_id LIKE 'answer:%'";
+async function answerKeep(env, owner, id, role) {
+  const db = env.DB;
+  if (!workers.includes(role)) return null;
+  const job = await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND id=?', owner, id);
+  const text = job?.[role];
+  if (typeof text !== 'string' || [...text].length <= answerLong || job[role + '_file'] || job.test_until) return null;
+  if ((job.flow && JSON.parse(job.flow).team) || (await first(db, 'SELECT 1 AS y FROM ieum_content WHERE owner=? AND job_id=?', owner, id))) return null;
+  const name = roleNames[role] + ' 답변.md', bytes = new TextEncoder().encode(text), digest = await libraryDigest(bytes);
+  const last = await first(db, `SELECT file_id,version,sha256 FROM ieum_file f WHERE owner=? AND job_id=? AND author=? AND ${answerMark}
+    AND NOT EXISTS (SELECT 1 FROM ieum_file n WHERE n.owner=f.owner AND n.previous_id=f.file_id) ORDER BY file_id DESC LIMIT 1`, owner, id, role);
+  if (last?.sha256 === digest) return last.file_id;
+  const bucket = libraryStorage(env), key = 'files/' + random();
+  await bucket.put(key, bytes);
+  await bucket.put(key + '.text', new TextEncoder().encode(JSON.stringify({ text, notice: '' })));
+  const saved = await first(db, `INSERT INTO ieum_file(owner,job_id,author,name,mime,size,kind,version,previous_id,roles,created_at,sha256,object_key,upload_id,has_text)
+    VALUES(?,?,?,?,?,?,'result',?,?,'[]',?,?,?,?,1) ON CONFLICT DO NOTHING RETURNING file_id`,
+    owner, id, role, name, libraryTypes.md, bytes.byteLength, (last?.version || 0) + 1, last?.file_id ?? null, stamp(), digest, key, 'answer:' + id + ':' + role + ':' + digest.slice(0, 24))
+    .catch(() => null);
+  if (!saved) await libraryCleanup(bucket, [key, key + '.text']);
+  return saved?.file_id ?? null;
+}
+// 화면에 줄 답변 파일 번호: 업무 번호 → { 비서: 가장 새 판의 파일 번호 }
+const answerFiles = async (db, owner) => {
+  const out = new Map();
+  for (const r of await all(db, `SELECT job_id,author,max(file_id) AS file_id FROM ieum_file WHERE owner=? AND ${answerMark} GROUP BY job_id,author`, owner))
+    out.set(r.job_id, { ...out.get(r.job_id), [r.author]: r.file_id });
+  return out;
+};
 // 정리 담당은 담당이 결과로 낸 파일과, 담당에게 공유된 원문 파일을 함께 읽는다.
 function reportReadable(row, job, user) {
   return workers.includes(user.role) && reportReader(job, user.role) &&
@@ -178,7 +215,7 @@ function reportReadable(row, job, user) {
 // 볼 수 있는 파일 목록. 앞 판도 볼 수 있고 둘 다 글이 있으면 달라진 곳만 보는 방법(diff_hint)을 붙인다.
 async function libraryVisible(db, user, job) {
   const rows = (await all(db, 'SELECT * FROM ieum_file WHERE owner=? AND job_id=? ORDER BY file_id DESC', user.owner, job.id))
-    .filter((r) => libraryReadable(r, user) || reportReadable(r, job, user));
+    .filter((r) => libraryReadable(r, user, job) || reportReadable(r, job, user));
   const texts = new Set(rows.filter((r) => r.has_text && r.object_key).map((r) => r.file_id));
   return rows.map((r) => ({ ...libraryMeta(r), ...(texts.has(r.file_id) && texts.has(r.previous_id)
     ? { diff_hint: '앞 판과 달라진 곳만 보기: 지금 쓰는 파일 도구(ieum_files)에 {"op":"diff","file_id":' + r.file_id + '} · 조회 전용 도구(ieum_read)면 {"scope":"job_files","action":"file_diff","file_id":' + r.file_id + '}' } : {}) }));
@@ -202,7 +239,7 @@ async function libraryRow(db, user, fileId) {
   const row = await first(db, 'SELECT * FROM ieum_file WHERE owner=? AND file_id=?', user.owner, fileId);
   ensure(row, 404, '열 수 있는 파일이 없습니다.');
   const job = await libraryJob(db, user, row.job_id);
-  ensure(libraryReadable(row, user) || reportReadable(row, job, user), 404, '열 수 있는 파일이 없습니다.');
+  ensure(libraryReadable(row, user, job) || reportReadable(row, job, user), 404, '열 수 있는 파일이 없습니다.');
   return { row, job };
 }
 function mayUpload(job, user) {

@@ -130,7 +130,8 @@ test('달라진 곳 · 비서는 고친 판만 보고 앞 판과 견주며, 그�
 
 test('달라진 곳 · 앞 판을 볼 수 없으면 앞 판의 글도, 달라진 줄 수도 새지 않는다', async (t) => {
   const f = await room(t), duet = await f.as('duet'), dots = await f.as('dots');
-  const one = (await duet('ieum_files', { op: 'write', id: f.id, name: '비밀 이름.md', kind: 'result', roles: ['pickle'], text: '비밀 단가 7,777원\n공통' })).file;
+  // 내가 올린 자료만 고른 비서에게 보인다. 비서가 올린 자료는 같은 업무의 담당 모두가 읽는다.
+  const one = (await f.mine({ op: 'write', id: f.id, name: '비밀 이름.md', kind: 'result', roles: ['pickle'], text: '비밀 단가 7,777원\n공통' })).file;
   const two = (await f.mine({ op: 'write', id: f.id, name: '공개.md', kind: 'result', roles: ['dots'], text: '공통\n공개', previous_id: one.file_id })).file;
   const row = (await dots('ieum_files', { op: 'list', id: f.id })).files[0];
   assert.equal(row.file_id, two.file_id);

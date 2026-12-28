@@ -16,6 +16,12 @@ function resultFileLink(j, key) {
   if (!id || DEMO) return '';
   return '<div class="result-file">' + fileButton((key === 'final' ? '최종 파일 #' : '결과 파일 #') + id, 'locate-file', id, 'folder') + '</div>';
 }
+// 긴 답의 전체 글: 이음이 공동 자료실에 남긴 ‘듀엣 답변.md’를 여는 단추(서버 worker/files.js answerKeep)
+function answerLink(j, key) {
+  const id = j.answers?.[key];
+  if (!id || DEMO || j.result_files?.[key]) return '';
+  return '<div class="result-file">' + fileButton('전체 답변 · 파일 #' + id, 'locate-file', id, 'folder') + '</div>';
+}
 function fileSize(n) {
   if (n == null || !Number.isFinite(Number(n))) return '';
   if (n >= 1048576) return (n / 1048576).toFixed(2) + ' MiB';
@@ -123,7 +129,9 @@ function libraryScreen(room, title, body, main = false, note = '') {
     <div id="library-status" role="status" aria-live="polite">${h(note)}</div>${body}
   </section>`);
 }
+// 비서가 올린 자료는 그 업무의 비서 모두가 읽는다. 내가 올린 자료만 고른 비서에게 보인다(서버 worker/files.js libraryReadable).
 function accessLabel(author, recipients) {
+  if (author !== 'owner' && Object.hasOwn(names, author)) return '이 업무의 비서 모두';
   const people = [...new Set(['owner', author, ...recipients])].filter((k) => Object.hasOwn(names, k));
   return people.length === 1 ? '관리자만' : people.map((k) => names[k]).join(' · ');
 }
@@ -205,13 +213,15 @@ function libraryForm(room, op, item) {
     throw Error('새 버전을 올릴 권한이 없습니다.');
   const author = share ? item.author : role;
   const readers = room.roles.filter((k) => k !== author && (!version || isOwner() || item.roles.includes(k)));
-  const chosen = share ? item.roles || [] : [];
-  const title = { share: '공유 대상 변경', upload: '파일 올리기', write: '텍스트 파일 만들기', version: '새 버전 올리기', link: 'Drive 링크 추가' }[op];
+  // 비서가 올린 자료는 그 업무의 비서 모두가 읽으므로 고르는 것은 알릴 비서다. 내가 새로 올릴 때는 모두 고른 채로 시작한다.
+  const open = author !== 'owner';
+  const chosen = share ? item.roles || [] : isOwner() && !version ? readers : [];
+  const title = { share: open ? '알릴 비서 변경' : '공유 대상 변경', upload: '파일 올리기', write: '텍스트 파일 만들기', version: '새 버전 올리기', link: 'Drive 링크 추가' }[op];
   const submit = share ? '변경 저장' : op === 'write' ? '파일 저장' : title;
-  const fixed = author === 'owner' ? '관리자만' : '관리자와 작성자만';
+  const fixed = open ? '알리지 않기' : '관리자만';
   const access = `<fieldset class="library-access-form">
-    <legend>공유 대상</legend>
-    <p>관리자와 작성자는 항상 열람할 수 있습니다.${version ? ' 새 버전의 공유 대상은 다시 선택하세요. 이전 버전은 바뀌지 않습니다.' : ''}</p>
+    <legend>${open ? '알릴 비서' : '공유 대상'}</legend>
+    <p>${open ? '이 업무의 비서는 모두 읽을 수 있습니다. 고른 비서에게는 새 자료 알림도 갑니다.' : '관리자와 작성자는 항상 열람할 수 있습니다.'}${version ? ' 새 버전의 ' + (open ? '알릴 비서' : '공유 대상') + '는 다시 선택하세요. 이전 버전은 바뀌지 않습니다.' : ''}</p>
     <div class="library-actions">${readers.map((k) =>
       '<label class="choice"><input type="checkbox" name="roles" value="' + k + '"' +
       (chosen.includes(k) ? ' checked' : '') + '>' + avatar(k) + names[k] + '</label>').join('')}
@@ -409,7 +419,7 @@ function fileSubmission(room, item) {
       <p class="library-guide">파일 #${item.file_id} · ${h(item.name)} · 버전 ${item.version}</p>
       <p>이 파일로 <b>${title}</b>를 확정합니다. 파일 공유 권한은 그대로 유지됩니다.</p>
       <p class="library-access">${icon('lock')} 열람 가능 · ${h(accessLabel(item.author, item.roles || []))}</p>
-      ${role !== 'pickle' && !item.roles.includes('pickle') ? '<p class="file-warning">피클이 이 파일을 열 수 없습니다. 검토에 필요한 설명을 본문에 적거나 관리자에게 파일 공유를 요청하세요.</p>' : ''}
+      ${role !== 'pickle' && item.author === 'owner' && !item.roles.includes('pickle') ? '<p class="file-warning">피클이 이 파일을 열 수 없습니다. 검토에 필요한 설명을 본문에 적거나 관리자에게 파일 공유를 요청하세요.</p>' : ''}
       <label>${title} 설명${muse && next.length ? ' · 필수' : ' · 선택'}
         <textarea rows="5" maxlength="20000" name="text" ${muse && next.length ? 'required' : ''} placeholder="${muse && next.length ? '작성한 문안 전체를 그대로 적으세요.' : '생략하면 ' + (role === 'pickle' ? '최종' : '결과') + ' 파일 #' + item.file_id + '로 저장합니다.'}"></textarea>
       </label>

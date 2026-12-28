@@ -147,6 +147,17 @@ function fixture(t) {
     const { key } = await api('/api/key', { role }, identity(who));
     return fileClient('/bridge', { Authorization: 'Bearer ' + key }, 'ieum_files');
   }
+  // 한 비서의 키 하나로 파일 도구와 다른 도구를 함께 쓴다. 예) const duet = await agent('duet'); await duet.call('ieum_submit', { id, text })
+  async function agent(role, who = account) {
+    const { key } = await api('/api/key', { role }, identity(who));
+    const credentials = { Authorization: 'Bearer ' + key };
+    const call = async (name, args, denied = false) => {
+      const { result } = await api('/bridge', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, credentials);
+      assert.equal(!!result.isError, denied, name + ' ' + result.content?.[0]?.text);
+      return result.structuredContent ?? JSON.parse(result.content[0].text);
+    };
+    return { files: fileClient('/bridge', credentials, 'ieum_files'), call };
+  }
   async function browser(role) {
     const invite = await api('/api/invite', { role });
     const login = await request('/role-api/login', invite);
@@ -159,6 +170,8 @@ function fixture(t) {
     request,
     job,
     roleClient,
+    agent,
+    state: async () => (await worker.fetch(new Request(origin + '/api/state', { headers: identity(account) }), bindings)).json(),
     browser,
     owner: fileClient('/api/files', identity(account)),
     foreign: fileClient('/api/files', identity(other)),
@@ -257,7 +270,9 @@ test('a role browser, dedicated MCP and account Dots exchange original image and
   assert.equal(image.mime, 'image/png');
   assert.equal(image.author, 'pickle');
   assert.deepEqual(await download(duet, image.file_id), png);
-  await dots('read', { file_id: image.file_id }, true);
+  // 비서가 올린 자료는 받는 사람으로 고르지 않은 담당도 읽는다. 이 업무를 맡지 않은 비서는 못 읽는다.
+  assert.deepEqual(await download(dots, image.file_id), png);
+  await (await roleClient('muse'))('read', { file_id: image.file_id }, true);
   const report = Buffer.alloc(chunkBytes * 2 + 23, 65);
   const plan = await upload(duet, id, report, {
     name: '준비 사항.txt',
@@ -272,7 +287,7 @@ test('a role browser, dedicated MCP and account Dots exchange original image and
   const review = await upload(dots, id, '검산 완료', { name: '검토.txt', kind: 'result', roles: ['pickle'] });
   assert.equal(review.author, 'dots');
   assert.equal((await lead('text', { file_id: review.file_id })).text.trim(), '검산 완료');
-  await duet('read', { file_id: review.file_id }, true);
+  assert.equal((await duet('text', { file_id: review.file_id })).text.trim(), '검산 완료');
   await dots('begin', uploadSpec(id, { kind: 'final' }), true);
   await duet('begin', uploadSpec(id, { kind: 'source' }), true);
   await dots('share', { file_id: review.file_id, roles: ['duet'] }, true);
@@ -326,11 +341,11 @@ test('revision chains keep old bytes and separate ACLs, with author and job chec
   assert.equal(second.previous_id, previous_id);
   assert.equal(second.version, 2);
   assert.equal((await dots('text', { file_id: previous_id })).text.trim(), '초판');
-  await dots('read', { file_id: second.file_id }, true);
+  assert.equal((await dots('text', { file_id: second.file_id })).text.trim(), '개정판', '알릴 사람이 아니어도 같은 업무의 담당은 읽는다');
   assert.equal((await owner('text', { file_id: second.file_id })).text.trim(), '개정판');
   await owner('share', { file_id: second.file_id, roles: ['muse'] });
   assert.equal((await muse('text', { file_id: second.file_id })).text.trim(), '개정판');
-  await muse('read', { file_id: previous_id }, true);
+  assert.equal((await muse('text', { file_id: previous_id })).text.trim(), '초판');
 });
 
 test('sequential recipients need their current step, and Muse needs approval for every attachment', async (t) => {
@@ -359,7 +374,7 @@ test('sequential recipients need their current step, and Muse needs approval for
     reviewed: true,
   });
   assert.equal((await dots('text', { file_id: draft.file_id })).text.trim(), '승인된 문안');
-  await duet('read', { file_id: draft.file_id }, true);
+  assert.equal((await duet('text', { file_id: draft.file_id })).text.trim(), '승인된 문안', '앞 단계 담당도 뒤 담당의 자료를 읽는다');
 });
 
 test('unsupported types, out-of-range sizes, unsafe names and unassigned recipients are refused', async (t) => {
@@ -483,7 +498,7 @@ test('file submission applies current workflow version, approval, handoff and re
   await dots('read', { file_id: draft.file_id }, true);
 });
 
-test('direct text creation preserves Korean UTF-8, supports limited reads and keeps the file out of other roles', async (t) => {
+test('direct text creation preserves Korean UTF-8, supports limited reads and opens the file to the other assigned roles', async (t) => {
   const { job, roleClient, dots, owner } = fixture(t);
   const id = await job(['duet', 'muse', 'dots']);
   const duet = await roleClient('duet'),
@@ -499,7 +514,7 @@ test('direct text creation preserves Korean UTF-8, supports limited reads and ke
   assert.equal(part.next_offset, 9);
   assert.deepEqual(Buffer.from(part.data, 'base64'), Buffer.from(text).subarray(4, 9));
   await owner('read', { ...ref, offset: -1 }, true);
-  await dots('read', ref, true);
+  assert.equal((await dots('text', ref)).text.trim(), text);
   assert.equal((await owner('text', ref)).text.trim(), text);
 });
 
@@ -529,7 +544,7 @@ test('started uploads cannot finish after the sender loses their workflow step',
   assert.deepEqual((await owner('list', { id })).files, []);
 });
 
-test('8 MiB binary transfer round-trips 43 chunks without exposing bytes to an unselected peer', async (t) => {
+test('8 MiB binary transfer round-trips 43 chunks without exposing bytes to an unassigned role', async (t) => {
   const { job, roleClient, dots } = fixture(t);
   const id = await job(['duet', 'dots']);
   const duet = await roleClient('duet'),
@@ -539,7 +554,8 @@ test('8 MiB binary transfer round-trips 43 chunks without exposing bytes to an u
   const file = await upload(duet, id, bytes, { name: '원본 묶음.zip', kind: 'result', roles: ['dots'] });
   assert.equal(Math.ceil(file.size / chunkBytes), 43);
   assert.deepEqual(await download(dots, file.file_id), bytes);
-  await pickle('read', { file_id: file.file_id }, true);
+  assert.equal((await pickle('read', { file_id: file.file_id, offset: 0, limit: 16 })).next_offset, 16, '피클은 담당이 올린 자료를 언제나 읽는다');
+  await (await roleClient('muse'))('read', { file_id: file.file_id }, true);
 });
 
 test('MCP write supports 60,000 Korean characters and rejects longer text without a second file', async (t) => {
@@ -576,4 +592,70 @@ test('MCP returns an actual image block only for an allowed raster image', async
   assert.equal((await call(f.file_id)).isError, true);
   const wrong = await upload(owner, id, 'plain text', { name: 'wrong.jpg', roles: ['dots'] });
   assert.equal((await call(wrong.file_id)).isError, true);
+});
+
+// ── 공동 자료실을 참여 비서 모두가 보기 · 긴 답변은 자료실에, 방에는 요약 ──
+const longAnswer = (who) => '### 요약\n' + who + '의 핵심 두 줄입니다.\n- 비용은 32,000원\n\n### 본문\n' + '자세한 근거와 계산 과정을 적습니다. '.repeat(60).trim();
+const answers = (list) => list.filter((f) => / 답변\.md$/.test(f.name)).map((f) => [f.name, f.author, f.kind, f.version, f.roles]);
+
+test('공동 자료실 · 비서가 올린 자료는 받는 사람으로 고르지 않아도 그 업무의 비서 모두가 읽는다', async (t) => {
+  const f = fixture(t);
+  const id = await f.job(['duet', 'muse', 'dots']), alone = await f.job(['duet']);
+  const duet = await f.agent('duet'), muse = await f.agent('muse');
+  const { file } = await duet.files('write', { id, name: '듀엣 조사.md', kind: 'result', roles: ['pickle'], text: '조사한 내용' });
+  assert.deepEqual(file.roles, ['pickle'], '알릴 사람은 고른 그대로다');
+  const ref = { file_id: file.file_id };
+  assert.equal((await muse.files('text', ref)).text.trim(), '조사한 내용');
+  assert.equal((await f.dots('text', ref)).text.trim(), '조사한 내용');
+  assert.deepEqual((await muse.files('list', { id })).files.map((x) => x.file_id), [file.file_id]);
+  // 알림은 고른 사람에게만 간다. 읽을 수 있다고 모두를 깨우지 않는다.
+  await f.state();
+  assert.deepEqual(f.sql.prepare("SELECT role FROM ieum_attention WHERE kind='file' ORDER BY role").all().map((r) => r.role), ['pickle']);
+  // 그 업무를 맡지 않은 비서는 못 본다
+  const lone = await duet.files('write', { id: alone, name: '혼자.md', kind: 'result', roles: [], text: '혼자 쓴 글' });
+  await muse.files('text', { file_id: lone.file.file_id }, true);
+  await f.dots('text', { file_id: lone.file.file_id }, true);
+  // 내가(관리자가) 올린 자료는 지금처럼 고른 비서만 본다
+  const mine = await upload(f.owner, id, '내 자료', { roles: ['duet'] });
+  assert.equal((await duet.files('text', { file_id: mine.file_id })).text.trim(), '내 자료');
+  await muse.files('text', { file_id: mine.file_id }, true);
+});
+
+test('답변 자료 · 긴 결과는 공동 자료실에 ‘비서 답변.md’로 남고, 짧은 결과와 같은 글 다시 보내기는 파일을 늘리지 않는다', async (t) => {
+  const f = fixture(t);
+  const id = await f.job(['duet', 'muse', 'dots']);
+  const duet = await f.agent('duet'), muse = await f.agent('muse');
+  const text = longAnswer('듀엣');
+  assert.equal((await duet.call('ieum_submit', { id, text })).ok, true);
+  const { files } = await f.owner('list', { id });
+  assert.deepEqual(answers(files), [['듀엣 답변.md', 'duet', 'result', 1, []]]);
+  const ref = { file_id: files[0].file_id };
+  assert.equal((await f.owner('text', ref)).text, text);
+  assert.equal((await muse.files('text', ref)).text, text, '다른 담당도 읽는다');
+  // 방에 저장된 결과와 파일 제출 칸은 그대로다
+  const row = { ...f.sql.prepare('SELECT duet,duet_file FROM ieum_job WHERE id=?').get(id) };
+  assert.deepEqual(row, { duet: text, duet_file: null });
+  // 화면에는 그 파일 번호가 함께 온다
+  const { jobs } = await f.state();
+  assert.deepEqual(jobs.find((j) => j.id === id).answers, { duet: ref.file_id });
+  // 같은 글을 다시 보내면 성공이고 파일은 하나다
+  assert.equal((await duet.call('ieum_submit', { id, text })).ok, true);
+  assert.equal(answers((await f.owner('list', { id })).files).length, 1);
+  // 짧은 결과는 방에만 남는다
+  await muse.call('ieum_submit', { id, text: '짧은 답입니다.' });
+  assert.equal(answers((await f.owner('list', { id })).files).length, 1);
+  assert.deepEqual(f.sql.prepare("SELECT role FROM ieum_attention WHERE kind='file'").all(), [], '답변 자료로는 아무도 깨우지 않는다');
+});
+
+test('답변 자료 · 되돌려 받아 다시 낸 답은 같은 이름의 새 판으로 쌓인다', async (t) => {
+  const f = fixture(t);
+  const id = await f.job(['duet', 'muse'], 'sequential');
+  const duet = await f.agent('duet'), muse = await f.agent('muse');
+  const flow = async () => (await f.state()).jobs.find((j) => j.id === id).flow;
+  await duet.call('ieum_submit', { id, version: (await flow()).version, text: longAnswer('듀엣 1판'), handoff: '1판 인계' });
+  await muse.call('ieum_submit', { id, version: (await flow()).version, action: 'return', target: 'duet', text: '출처를 더 적어 주세요' });
+  await duet.call('ieum_submit', { id, version: (await flow()).version, text: longAnswer('듀엣 2판'), handoff: '2판 인계' });
+  const list = (await f.owner('list', { id })).files.filter((x) => x.name === '듀엣 답변.md').sort((a, b) => a.version - b.version);
+  assert.deepEqual(list.map((x) => [x.version, x.previous_id]), [[1, null], [2, list[0].file_id]]);
+  assert.match((await muse.files('text', { file_id: list[1].file_id })).text, /듀엣 2판/);
 });

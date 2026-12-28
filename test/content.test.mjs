@@ -222,6 +222,26 @@ test('콘텐츠 · 뮤즈가 글만 제출해도 이어지고, 되돌리면 새�
   assert.match(post.note, /뮤즈가 제출한 글/);
 });
 
+test('콘텐츠 · 긴 글을 내도 공동 자료실에 ‘답변.md’를 만들지 않는다. 올릴 글은 그대로다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] });
+  await s.content(start());
+  const { id } = await s.assign({ roles: ['muse'] });
+  const long = '포항 축제 소식을 자세히 전합니다. '.repeat(40).trim();
+  assert.ok([...long].length > 600);
+  await s.step('muse', id, { text: long });
+  assert.deepEqual(s.f.sql.prepare("SELECT name FROM ieum_file WHERE upload_id LIKE 'answer:%'").all(), []);
+  await s.check(id);
+  await s.tick();
+  assert.equal((await s.as('pickle', 'ieum_post')({ op: 'get', id })).post.texts.all, long);
+  // 앞 버전에서 시작한 콘텐츠(조사 → 기획 → 뮤즈)의 긴 조사 결과도 남기지 않는다
+  const o = await setup(t, { channels: ['threads'] });
+  await o.content(start());
+  const old = await o.assign({ old: true });
+  await o.step('dots', old.id, { text: long, handoff: '조사 요약' });
+  assert.equal(o.f.sql.prepare('SELECT dots FROM ieum_job WHERE id=?').get(old.id).dots, long);
+  assert.deepEqual(o.f.sql.prepare("SELECT name FROM ieum_file WHERE upload_id LIKE 'answer:%'").all(), []);
+});
+
 test('콘텐츠 · 고칠 점을 보내면 뮤즈가 다시 올리고 피클이 다시 확인한다', async (t) => {
   const s = await setup(t);
   await s.content(start());

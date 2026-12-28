@@ -471,6 +471,7 @@ async function state(db, user) {
     ...(single ? [role, role, role] : []),
   );
   const visible = rows.filter((row) => !row.test_until && visibleJob(row, role));
+  const answers = await answerFiles(db, owner);
   return {
     role,
     ...(role === 'owner'
@@ -488,7 +489,11 @@ async function state(db, user) {
     ...(role === 'pickle' ? { overdue: await overdueChecks(db, owner), content_posts: await contentPosts(db, owner), late: await manageList(db, owner), ...(isLegacyPickleBrowser(user) ? { legacy_browser: true } : {}) } : {}),
     ...(['owner', 'pickle'].includes(role) ? { plans: (await planAction(db, user, { action: 'list' })).plans } : {}),
     agents: role === 'owner' ? await connections(db, owner) : [],
-    jobs: visible.map((row) => present(row, role)),
+    jobs: visible.map((row) => {
+      const job = present(row, role), files = answers.get(row.id);
+      const mine = files && Object.fromEntries(Object.entries(files).filter(([k]) => Object.hasOwn(job.results, k)));
+      return mine && Object.keys(mine).length ? { ...job, answers: mine } : job;
+    }),
   };
 }
 // auto: 피클이 오지 않아 이음이 대신 맡길 때 { plan 고른 비서를 넣은 배정 요청, log 함께 저장할 기록 }(worker/manager.js)
@@ -644,8 +649,13 @@ function dotsEnvelope(text) {
   }
 }
 // 이미 다른 비서에게 넘긴 업무의 결과면 보관하고 정상으로 답한다(worker/manager.js).
-const save = (db, user, data, final = false, fileId = null) => final ? saveResult(db, user, data, true, fileId)
-  : manageOrLate(() => saveResult(db, user, data, false, fileId), () => {
+// env를 주면 긴 결과 글을 공동 자료실에도 남긴다(worker/files.js answerKeep). 남기지 못해도 결과 제출은 성공이다.
+const save = (db, user, data, final = false, fileId = null, env = null) => final ? saveResult(db, user, data, true, fileId)
+  : manageOrLate(async () => {
+    const out = await saveResult(db, user, data, false, fileId);
+    if (env && !fileId) await answerKeep(env, user.owner, data.id, user.role === 'owner' ? data.role : user.role).catch(() => console.warn('Answer file deferred'));
+    return out;
+  }, () => {
     const { text, action = 'submit', handoff } = (dotsPlain(user, data) && dotsEnvelope(data.text)) || data;
     return manageLate(db, user, data.id, text, action, { ...(typeof handoff === 'string' && handoff.trim() ? { handoff } : {}), ...(fileId ? { file_id: fileId } : {}) });
   });
@@ -822,7 +832,7 @@ async function route(db, req, agent, path, data, env) {
     return reply(out);
   }
   if (path === 'flow') return reply(await flowAction(db, user, data));
-  if (path === 'result' || path === 'final') return reply(path === 'final' ? await saveFinal(env, user, data) : await save(db, user, data));
+  if (path === 'result' || path === 'final') return reply(path === 'final' ? await saveFinal(env, user, data) : await save(db, user, data, false, null, env));
   if (role !== 'owner') throw permission();
   if (path === 'vault') return json(await vaultAction(env, owner, data));
   if (path === 'content') {
@@ -1220,12 +1230,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.38.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.39.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.38.0',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.39.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1234,11 +1244,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 비서 연결 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.38.0',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.39.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.38.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.39.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -1335,7 +1345,7 @@ async function invoke(db, req, name, a, env, as = null) {
   }
   if (name === 'ieum_create') return create(db, user, a);
   if (name === 'ieum_submit_dots') {
-    const saved = await save(db, { ...user, role: 'dots' }, { ...a, role: 'dots' });
+    const saved = await save(db, { ...user, role: 'dots' }, { ...a, role: 'dots' }, false, null, env);
     if (saved.action && saved.action !== 'submit') return saved;
     await recordDotsSubmit(db, user);
     return saved;

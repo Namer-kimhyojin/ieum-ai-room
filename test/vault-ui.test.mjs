@@ -31,7 +31,7 @@ async function screen(f, { path = '/room', headers = account(owner), clipboard =
     window: { addEventListener() {}, scrollTo() {} }, history: { replaceState: (a, b, to) => log.replaced.push(to) },
     fetch: (url, o) => { log.calls.push(url); return worker.fetch(new Request(site + url, { ...o, headers: { ...o.headers, Origin: site, ...headers } }), f.env); },
   };
-  await runInNewContext('this.look=(id)=>{pick=id;mobileDetail=true;draw();};this.find=(s)=>{term=s;draw();};this.now=()=>({pick,mode,mobileDetail});' + js, ctx);
+  await runInNewContext('this.look=(id)=>{pick=id;mobileDetail=true;draw();};this.find=(s)=>{term=s;draw();};this.now=()=>({pick,mode,mobileDetail});this.go=(m)=>{mode=m;draw();};' + js, ctx);
   const html = (s = '#root') => querySelector(s).innerHTML;
   const press = async (what, id) => { const b = { dataset: { vault: what, id }, innerHTML: '' }; await ctx.vaultClick(b); };
   const tap = (what, id) => { const b = { dataset: { vault: what, id }, innerHTML: '' }; return heard({ target: { closest: (s) => (s === '[data-vault]' ? b : null) } }); };
@@ -158,4 +158,68 @@ test('전체 받기 · 업무마다 글 하나로 압축 파일 하나를 만들
   assert.match(name, new RegExp('^이음-업무-' + sign + '-\\d{4}-\\d\\d-\\d\\d\\.zip$'));
   assert.equal(bytes.readUInt16LE(bytes.length - 12), 12);
   assert.ok(bytes.includes(Buffer.from('이음/업무/' + sign + '-업무-0012 ')));
+});
+
+// ── 지식 노트 만들기 ──
+test('지식 노트 · 문서 제작에서 주제 한 줄로 피클에게 나눠 맡기고, 꺼 둔 비서는 후보에서 뺀다', async (t) => {
+  const f = fixture(t);
+  await f.api('/api/roleswitch', { action: 'set', role: 'grok', enabled: false });
+  const ui = await screen(f);
+  assert.match(ui.ctx.knowledgeCard(), /<form id="knowledge"[\s\S]*name="topic"[\s\S]*name="note"[\s\S]*지식 노트 만들기<\/button>/);
+  await assert.rejects(ui.ctx.knowledgeStart(' ', ''), /주제를 적어 주세요/);
+  await ui.ctx.knowledgeStart('지역 축제 지원 제도', '경북 위주로');
+  const { plans } = await f.api('/api/pickleplan', { action: 'list' });
+  assert.equal(plans.length, 1);
+  const [p] = plans;
+  assert.equal(p.title, '지식 노트 · 지역 축제 지원 제도');
+  assert.equal(p.source, '주제: 지역 축제 지원 제도\n\n꼭 다룰 것:\n경북 위주로');
+  assert.equal(p.directive, ui.ctx.knowledgeDirective());
+  assert.deepEqual([...p.roles], ['duet', 'muse', 'dots', 'gemini']);
+  assert.equal(p.workflow, 'parallel');
+  assert.equal(ui.ctx.now().mode, 'jobs', '맡긴 뒤에는 업무함에서 기다리는 것이 보인다');
+  assert.match(ui.node('#notice').textContent, /피클에게 맡겼습니다/);
+  // 비서 화면에는 만드는 칸이 없다
+  const agent = await screen(f, { path: '/agent', headers: await f.browser('pickle') });
+  assert.equal(agent.ctx.knowledgeCard(), '');
+});
+
+test('지식 노트 · 업무에서 글을 하나씩 옵시디언으로 보내거나 압축 파일 하나로 받는다', async (t) => {
+  const f = fixture(t), rules = (await screen(f)).ctx.knowledgeDirective();
+  const { id } = await f.api('/api/jobs', { request_id: 'k1', title: '지식 노트 · 지역 축제 지원 제도', source: '주제: 지역 축제 지원 제도', roles: ['duet', 'dots'], directive: rules, tasks: { duet: '국비 지원 제도', dots: '지방비 지원 제도' } });
+  await f.api('/api/result', { id, role: 'duet', text: '### 요약\n국비는 공모가 중심입니다.\n\n# 국비 지원 제도\n## 핵심 내용\n- 공모는 1월\n\n꼬리표: 축제, 국비' });
+  await f.api('/api/result', { id, role: 'dots', text: '지방비는 도와 시가 나눠 냅니다.' });
+  const plain = await add(f), ui = await screen(f), no = String(id).padStart(4, '0');
+  ui.ctx.look(plain.id);
+  assert.doesNotMatch(ui.html('#detail'), /data-vault="know"/, '보통 업무에는 없다');
+  ui.ctx.look(id);
+  assert.match(ui.html('#detail'), /data-vault="know"[^>]*>지식 노트 받기/);
+  await ui.press('know', id);
+  const box = ui.html('#modal');
+  assert.match(box, /목차[\s\S]*data-vault="know-send" data-id="\d+" data-note="index"/);
+  assert.match(box, /듀엣 · 국비 지원 제도[\s\S]*data-note="duet"[\s\S]*닷츠 · 지방비 지원 제도[\s\S]*data-note="dots"/);
+  assert.match(box, /data-vault="know-zip"[^>]*>압축 파일로 모두 받기/);
+  // 하나씩 보내기
+  const b = { dataset: { vault: 'know-send', id, note: 'duet' }, innerHTML: '' };
+  await ui.ctx.vaultClick(b);
+  assert.match(ui.log.copied.at(-1), /^---\n번호: \d+\n종류: 지식 노트\n[\s\S]*영역: "국비 지원 제도"/);
+  assert.equal(decodeURIComponent(ui.log.opened.at(-1)), 'obsidian://new?file=이음/지식/지역 축제 지원 제도/' + sign + '-지식-' + no + ' 듀엣 국비 지원 제도&clipboard=true&overwrite=true');
+  // 한꺼번에 받기: 목차 하나와 비서 글 둘
+  await ui.press('know-zip', id);
+  const { name, blob } = ui.log.files.at(-1), bytes = Buffer.from(await blob.arrayBuffer());
+  assert.equal(name, '이음-지식-' + sign + '-' + no + '.zip');
+  assert.equal(bytes.readUInt16LE(bytes.length - 12), 3);
+  for (const part of ['목차', '듀엣 국비 지원 제도', '닷츠 지방비 지원 제도']) assert.ok(bytes.includes(Buffer.from('이음/지식/지역 축제 지원 제도/' + sign + '-지식-' + no + ' ' + part + '.md')), part);
+});
+
+test('지식 노트 · 전체 받기에도 비서별 글과 목차가 함께 들어간다', async (t) => {
+  const f = fixture(t), rules = (await screen(f)).ctx.knowledgeDirective();
+  const { id } = await f.api('/api/jobs', { request_id: 'k2', title: '지식 노트 · 돌봄 정책', source: '주제: 돌봄 정책', roles: ['duet'], directive: rules });
+  await f.api('/api/result', { id, role: 'duet', text: '# 노인 돌봄\n내용' });
+  const ui = await screen(f);
+  await ui.press('all');
+  ui.node('#vault-range').value = 'all';
+  await ui.press('zip');
+  const bytes = Buffer.from(await ui.log.files.at(-1).blob.arrayBuffer()), no = String(id).padStart(4, '0');
+  assert.equal(bytes.readUInt16LE(bytes.length - 12), 3, '업무 글 하나 + 목차 + 비서 글');
+  assert.ok(bytes.includes(Buffer.from('이음/지식/돌봄 정책/' + sign + '-지식-' + no + ' 듀엣 노인 돌봄.md')));
 });

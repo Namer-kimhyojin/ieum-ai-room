@@ -114,7 +114,7 @@ async function deliverPush(env, owner, queue) {
   }
   const wanted = new Set(subs.flatMap((s) => JSON.parse(s.roles || '[]')));
   const since = Math.min(...subs.map((s) => s.created));
-  const fresh = queue.filter((e) => wanted.has(e.role) && !liveSeenOnce(e) && e.kind !== 'returned_out' && typeof e.event_id === 'string' && Number.isSafeInteger(e.at) && e.at >= since);
+  const fresh = queue.filter((e) => wanted.has(e.role) && !liveSeenOnce(e) && !['returned_out', 'late'].includes(e.kind) && typeof e.event_id === 'string' && Number.isSafeInteger(e.at) && e.at >= since);
   await pushOnce(db, owner, fresh, (e) => e.event_id, async (news) => {
     const by = {}, { title, body } = await pushWords(db, owner, news);
     for (const e of news) by[e.role] = (by[e.role] || 0) + 1;

@@ -8,6 +8,7 @@ const rules = runInNewContext(read('shared/debate.js') + '; debateRules', { stru
 const src = [
   read('shared/debate.js'),
   'const GUIDE=' + read('shared/guide.json') + ', PROMPTS={};',
+  read('ui/rich.js'),
   read('ui/files.js'),
   read('ui/debate-files.js'),
   read('ui/debate.js'),
@@ -205,6 +206,18 @@ test('participants can vote out of turn, answer directed questions and see only 
   await f.click('speak');
   assert.equal(f.room.messages.at(-1).reply_to, 2);
   assert.equal(f.room.turn, 'duet');
+});
+
+test('긴 발언은 요약만 보이고 펼쳐 본다. 짧은 발언과 진행 글은 그대로다', async () => {
+  const f = await workspace('muse', initial());
+  const long = '### 요약\n가까운 장소가 좋습니다.\n\n### 근거\n' + '이동 시간과 비용을 따져 보았습니다. '.repeat(50);
+  f.room = post(f.room, 'owner', { action: 'note', target: 'muse', text: '왜 그런가요?' });
+  await f.click('refresh');
+  f.input('text', long);
+  await f.click('speak');
+  const said = f.html();
+  assert.match(said, /가까운 장소가 좋습니다\.<\/p><details class="jb-more"><summary>요약입니다\. 전체 발언 펼치기<\/summary>/);
+  assert.equal(said.split('<details class="jb-more">').length, 2, '짧은 질문은 접지 않는다');
 });
 
 test('Pickle finishes the discussion, minutes include dissent and handoffs are owner-only', async () => {

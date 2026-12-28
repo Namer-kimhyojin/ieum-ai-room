@@ -6,11 +6,9 @@ const vaultNames = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '�
 const vaultKeys = (s) => String(s ?? '').replace(/\b(?:ieum|irp|iga|igr|ia|imwa)_[A-Za-z0-9_-]{16,}/g, '(접속 키 지움)');
 
 // 이름: 파일 이름과 옵시디언 연결에 못 쓰는 글자를 뺀다. 점은 확장자로 읽힐 수 있어 가운뎃점으로 바꾼다.
-function vaultName(job, room) {
-  const title = vaultKeys(job.title).normalize('NFC').replace(/[\\/:*?"<>|#^[\]%\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+/g, ' ')
-    .replace(/\s+/g, ' ').replace(/^[ .]+|[ .]+$/g, '').replace(/\./g, '·');
-  return room + '-업무-' + String(job.id).padStart(4, '0') + ' ' + ([...title].slice(0, 40).join('').trim() || '제목 없음');
-}
+const vaultClean = (s, n = 40) => [...vaultKeys(s).normalize('NFC').replace(/[\\/:*?"<>|#^[\]%\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+/g, ' ')
+  .replace(/\s+/g, ' ').replace(/^[ .]+|[ .]+$/g, '').replace(/\./g, '·')].slice(0, n).join('').trim();
+const vaultName = (job, room) => room + '-업무-' + String(job.id).padStart(4, '0') + ' ' + (vaultClean(job.title) || '제목 없음');
 
 // ── 비서 글 다듬기 ──
 const vaultCode = (s) => s.replaceAll('<%', '< %');
@@ -141,4 +139,65 @@ function vaultNote(job, { room, origin, jobs = [], ask = '', extra = {} }) {
     ...part('처음 맡긴 글', ask && '**요청 사항**\n\n' + vaultText(ask, 2), job.feedback && '**고쳐 달라고 한 내용**\n\n' + vaultText(job.feedback, 2), vaultText(job.source, 2)),
   ];
   return { path: '이음/업무/' + vaultName(job, room) + '.md', text: '---\n' + head.join('\n') + '\n---\n\n' + body.join('\n\n') + '\n' };
+}
+
+// ── 지식 노트 ──
+// 주제 하나를 비서마다 영역을 나눠 조사하고, 비서마다 글 하나와 그 글들을 잇는 목차 글 하나로 옮긴다(옵시디언 지식 저장소).
+// 아래 규칙이 요청 사항으로 붙은 업무가 지식 노트다. 규칙은 업무와 함께 피클과 담당 비서에게 간다.
+// 예) vaultKnowledge(업무 12, { room: 'C' }) → { index: { path: '이음/지식/지역 축제 지원 제도/C-지식-0012 목차.md' }, notes: [{ role: 'duet', path: '…/C-지식-0012 듀엣 국비 지원 제도.md' }] }
+const knowledgeMark = '지식 노트 규칙 (ieum_knowledge)';
+function knowledgeDirective() {
+  return [knowledgeMark,
+    '- 피클: 주제를 겹치지 않는 조사 영역으로 나눠 비서마다 하나씩 맡깁니다(tasks에 영역 이름을 먼저 적습니다). 직접 조사하거나 대신 쓰지 않습니다.',
+    '- 담당 비서: 맡은 영역만 조사해 글 하나를 씁니다. `### 요약`(5줄 이내) → `# 영역 이름` → `## 핵심 내용` → `## 근거와 출처` → `## 확인이 필요한 것` 순서입니다.',
+    '- 사실마다 출처(주소와 발행일)를 답니다. 최신 자료를 먼저 쓰고, 직접 확인하지 못한 것은 ‘확인이 필요한 것’에 적습니다.',
+    '- 다른 영역의 내용은 쓰지 않습니다. 글 하나만 읽어도 뜻이 통하게 주어와 기간·단위를 빼지 않습니다.',
+    '- 마지막 줄에 `꼬리표: 낱말, 낱말`로 3~5개를 적습니다.',
+    '- 피클의 최종 보고: 영역마다 한 줄 요약과 빠진 영역만 적습니다. 본문을 다시 쓰지 않습니다.'].join('\n');
+}
+const knowledgeJob = (job) => String(job?.brief?.request ?? '').startsWith(knowledgeMark);
+const knowledgeTopic = (job) => String(job.title ?? '').replace(/^\s*지식 노트\s*[·:：-]\s*/, '').trim();
+const knowledgeTag = /^\s*꼬리표\s*[:：]\s*(.+)$/, knowledgeTitle = /^\s*#\s+(\S.*)$/, knowledgeHead = /^\s*#{1,6}\s/, knowledgeSum = /^\s*#{1,6}\s*(?:핵심\s*)?요약\s*#*\s*$/;
+// 비서 글 하나를 나눈다. title 영역 이름(첫 큰 제목) · summary 요약 · body 나머지 · tags 꼬리표
+function knowledgeSplit(text) {
+  let lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n'), tags = [], title = '', summary = '';
+  const last = lines.findLastIndex((l) => knowledgeTag.test(l));
+  if (last >= 0) {
+    tags = [...new Set(knowledgeTag.exec(lines[last])[1].split(/[,，、]/).map((t) => vaultKeys(t).normalize('NFC').replace(/^[\s#]+/, '').trim().replace(/\s+/g, '-').replace(/[^\p{L}\p{N}_-]/gu, '')).filter(Boolean))].slice(0, 5);
+    lines.splice(last, 1);
+  }
+  const at = lines.findIndex((l) => knowledgeSum.test(l));
+  if (at >= 0) {
+    const stop = lines.findIndex((l, i) => i > at && knowledgeHead.test(l)), end = stop < 0 ? lines.length : stop;
+    summary = lines.slice(at + 1, end).join('\n').trim();
+    lines.splice(at, end - at);
+  }
+  const head = lines.findIndex((l) => knowledgeTitle.test(l));
+  if (head >= 0) {
+    title = vaultHeading(knowledgeTitle.exec(lines[head])[1]).trim();
+    lines.splice(head, 1);
+  }
+  return { title, summary, body: lines.join('\n').trim(), tags };
+}
+function vaultKnowledge(job, { room, origin }) {
+  const said = (s) => JSON.stringify(vaultKeys(s).replace(/\s+/g, ' ').replaceAll('<%', '< %').replace(/\[(?=\[)/g, '[ ').trim()).replace(/[\u007f-\u009f\u2028\u2029]/g, ' ');
+  const topic = knowledgeTopic(job), folder = '이음/지식/' + (vaultClean(topic) || '제목 없음') + '/', stem = room + '-지식-' + String(job.id).padStart(4, '0') + ' ';
+  const info = '> [!info] 이음에서 보낸 글\n> 여기서 고친 내용은 이음에 반영되지 않고, 다시 보내면 지워집니다.';
+  const tail = ['등록일: ' + vaultDay(job.created_at), '이음에서열기: ' + said(origin + '/room#job-' + job.id), '규약: 0'], held = job.held || [];
+  const one = (s) => vaultLine([...vaultKeys(s).replace(/\s+/g, ' ').trim()].slice(0, 120).join(''));
+  const notes = Object.keys(job.results || {}).filter((k) => job.results[k]).map((k) => {
+    const part = knowledgeSplit(job.results[k]), given = String(job.brief?.assignments?.find((a) => a.role === k)?.task ?? '').split('\n')[0];
+    const area = [...(part.title || given.trim() || '조사')].slice(0, 60).join(''), name = stem + vaultNames[k] + ' ' + (vaultClean(area) || '조사');
+    const head = ['번호: ' + job.id, '종류: 지식 노트', '협업실: ' + said(room), '주제: ' + said(topic), '영역: ' + said(area), '비서: ' + said(vaultNames[k]),
+      'tags: [' + ['지식노트', ...part.tags.filter((t) => t !== '지식노트')].map(said).join(', ') + ']', ...tail];
+    const body = [info, held.includes(k) && vaultHeld([k]), '# ' + vaultLine(area), part.summary && '## 요약\n\n' + vaultText(part.summary, 2), part.body && vaultText(part.body, 1),
+      '## 이어진 글\n\n- 목차: [[' + stem + '목차|' + (vaultClean(topic) || '목차') + ']]'].filter(Boolean);
+    return { role: k, area: vaultClean(area) || '조사', name, path: folder + name + '.md', line: one((part.summary || part.body).split('\n').find((l) => l.trim()) || ''), text: '---\n' + head.join('\n') + '\n---\n\n' + body.join('\n\n') + '\n' };
+  });
+  const auto = job.via?.final === '이음 자동 취합';
+  const head = ['번호: ' + job.id, '종류: 지식 노트 목차', '협업실: ' + said(room), '주제: ' + said(topic), '상태: ' + vaultState(job), '담당: [' + notes.map((n) => said(vaultNames[n.role])).join(', ') + ']', 'tags: ["지식노트"]', ...tail];
+  const body = [info, '# ' + vaultLine(topic || '지식 노트'),
+    '## 영역별 글\n\n' + (notes.map((n) => '- [[' + n.name + '|' + vaultNames[n.role] + ' · ' + n.area + ']]' + (n.line ? ' — ' + n.line : '')).join('\n') || '아직 낸 글이 없습니다.'),
+    job.final && !auto && '## 피클의 정리\n\n' + vaultText(job.final, 2), job.source && '## 처음 맡긴 글\n\n' + vaultText(job.source, 2)].filter(Boolean);
+  return { index: { path: folder + stem + '목차.md', text: '---\n' + head.join('\n') + '\n---\n\n' + body.join('\n\n') + '\n' }, notes };
 }

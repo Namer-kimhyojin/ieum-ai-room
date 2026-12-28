@@ -51,6 +51,11 @@ const discussion = (() => {
   const member = (k) => labels.includes(k) || k === 'owner';
   const who = (k) => (member(k) ? names[k] : '이음');
   const say = (text) => (typeof rich === 'function' ? rich(text) : h(text));
+  // 긴 발언은 요약만 보이고 펼쳐 본다(ui/rich.js answerBrief). 진행 글·투표·알림은 그대로 둔다.
+  const words = (m) => {
+    const brief = ['speech', 'question', 'answer'].includes(m.kind) && typeof answerBrief === 'function' ? answerBrief(m.text) : null;
+    return brief?.long ? say(brief.summary) + '<details class="jb-more"><summary>' + (brief.given ? '요약입니다. ' : '앞부분입니다. ') + '전체 발언 펼치기</summary>' + say(m.text) + '</details>' : say(m.text);
+  };
   const face = (k) => (member(k) ? avatar(k) : '');
   const op = (title, value, symbol = '', style = 'light', extra = '') =>
     action(title, 'debate-op', symbol, style, `data-value="${value}" ${extra}`);
@@ -303,7 +308,7 @@ const discussion = (() => {
         ${hasEditor(d) && !answer(d) ? op('답글', 'reply', '', 'flat', `data-id="${h(m.id)}" aria-label="${h(m.id)}번에 답글"`) : ''}</div>
         ${m.reply_to ? quote(d, m.reply_to) : ''}
         ${m.kind === 'vote' ? `<strong>${h(voteName(d, m))}</strong>` : ''}
-        <div class="tk-text rich">${say(m.text)}</div></div></article>`
+        <div class="tk-text rich">${words(m)}</div></div></article>`
         );
       })
       .join('');

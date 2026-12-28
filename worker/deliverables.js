@@ -159,7 +159,9 @@ async function reportFinish(env, owner, jobId) {
 // 피클의 독려와 넘기기도 이 길로 온다(worker/manager.js). 피클 화면이 보내는 길을 늘리지 않으려고 최종 보고 도구에 얹었다.
 async function saveFinal(env, user, data) {
   if (['nudge', 'hand'].includes(data?.action)) return manageAction(env, user, data);
-  const saved = await save(env.DB, user, data, true);
+  // 이음이 이미 대신 마감한 업무면 오류 대신 그렇게 알린다(worker/manager.js manageClosed).
+  const saved = await manageOrLate(() => save(env.DB, user, data, true), () => manageClosed(env.DB, user, data?.id));
+  if (saved.closed) return saved;
   await reportFinish(env, user.owner, data.id).catch(() => console.warn('Report document pending'));
   return saved;
 }

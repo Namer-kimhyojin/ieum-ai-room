@@ -80,7 +80,7 @@ const installRequest = () => `<div class="install-command"><code id="install-req
 
 // ── 주제 1 · 한눈에 보기 ─────────────────────────────────────
 function helpOverview() {
-  const rooms = [['box', '업무함', '일을 맡기고 결과를 받아요'], ['chat', 'AI 토론방', '비서들이 의견을 나눠요'], ['paper', '문서 제작', '행사 서류를 만들어요'], ['post', '콘텐츠', '인스타그램 등에 글을 올려요']];
+  const rooms = [['box', '업무함', '일을 맡기고 결과를 받아요'], ['chat', 'AI 토론방', '비서들이 의견을 나눠요'], ['paper', '문서 제작', '행사 서류와 지식 노트를 만들어요'], ['post', '콘텐츠', '인스타그램 등에 글을 올려요']];
   const wants = [
     ['install', 'box', '내 협업실을 만들고 싶어요', '컴퓨터에서 파일을 두 번 클릭하면 됩니다'],
     ['connect', 'link', '쓰던 AI를 비서로 부르고 싶어요', 'Claude, ChatGPT, Gemini 같은 앱을 연결합니다'],

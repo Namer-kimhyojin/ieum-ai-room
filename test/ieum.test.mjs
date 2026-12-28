@@ -1761,7 +1761,9 @@ test('the on-demand file dialog separates owner options, Muse approval and safe 
     await ui.click('files', 'upload');
     assert.match(modal(), /name="upload"/);
     assert.match(modal(), /name="roles"/);
-    assert.doesNotMatch(modal(), /name="roles"[^>]+checked/);
+    // 내가 올릴 때는 비서를 모두 고른 채로 시작한다. 비서가 올릴 때 고르는 것은 알릴 비서라 비어 있다.
+    assert.equal(/name="roles"[^>]+checked/.test(modal()), isOwner);
+    assert.match(modal(), isOwner ? /<legend>공유 대상<\/legend>/ : /<legend>알릴 비서<\/legend>[^]*이 업무의 비서는 모두 읽을 수 있습니다/);
     assert.equal(modal().includes('name="reviewed"'), false);
     if (!isOwner) {
       await ui.click('files', 'submit', '22');

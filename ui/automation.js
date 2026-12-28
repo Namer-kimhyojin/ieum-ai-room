@@ -659,7 +659,16 @@ const automationCenter = (() => {
     // after보다 뒤에 온 오류만. 예) 승인하기 전의 ‘승인을 받으세요’는 이미 지난 말이다
     pcError: (k, after = 0) => { const r = pcRole(k); return r?.state === 'error' && r.d.last_seen > after ? r.text || '확인 필요' : ''; },
     // 컴퓨터가 마지막으로 알려 온 때 · 켜고 끄는 스위치(꺼 둔 비서 줄에 쓴다)
-    seen: (k) => pcRole(k)?.d.last_seen || 0, toggle: (k) => roleToggle(k, true),
+    seen: (k) => pcRole(k)?.d.last_seen || 0, toggle: (k) => roleToggle(k, (state?.role_off || []).includes(k)),
+    // 2단계 · 자동 실행: 비서 카드와 같은 판정(stepsOf)과 설정 순서의 지금 단계(flowModel). 아직 읽지 못했으면 null
+    auto: (k) => {
+      if (!snapshot) return null;
+      const [label, , tone] = accessPath(k, state?.agents?.find((a) => a.role === k) || {});
+      const t = stepsOf(k, { label, tone, note: '' }, preferredStatus(k))[1];
+      return { state: t.state, label: t.label, via: cadence(k).via, step: flowModel(k)?.current?.id || '' };
+    },
+    // 예약이 있다고 했다. 설정 순서의 ‘예약 등록을 확인했어요’와 같다
+    check: (k) => markFlow(k, 'schedule'),
     pcs: () => (Array.isArray(devices) ? devices : []).filter((d) => snapshot && snapshot.now - d.last_seen < 86400).map((d) => d.host || '이름 없는 컴퓨터'),
     notWindows: () => typeof navigator !== 'undefined' && !!navigator.userAgent && !/Windows/.test(navigator.userAgent),
     onPhone: () => onPhone(),
@@ -3772,6 +3781,8 @@ const automationCenter = (() => {
       box?.scrollIntoView?.({ block: 'center' });
       return;
     }
+    // 비서 카드의 ‘2단계 설정하기’는 연결 마법사의 2단계를 연다. 마법사에 길이 없는 경우(컴퓨터·서버가 맡음)만 자세한 설정으로 간다
+    if (op === 'tracking' && mode === 'operations' && isOwner() && easy?.autoLeft(k)) return openEasy(k);
     if (['access','tracking','flow'].includes(op) && mode === 'operations') {
       openRole(k);
       // ② 자동 실행 설정은 ‘설정 순서’ 한 곳에서 이어서 한다. 예: 닷츠 2단계 설정하기 → 설정 순서 4단계(지금 할 일) 펼침

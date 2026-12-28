@@ -15,6 +15,7 @@ const liveHub = (() => {
     file: '자료 확인',
     vote: '투표 요청',
     returned_out: '두 번 되돌려짐',
+    late: '늦은 업무',
   };
   const tabs = { pending: '대기 중', urgent: '긴급', done: '처리됨', all: '전체' };
   // 활동 기록은 요청을 사람 말로 쓴다. 예: turn → '듀엣이 토론에서 말할 차례예요' · 목록에서는 '토론에서 말하기'
@@ -27,6 +28,7 @@ const liveHub = (() => {
     file: ['자료를 볼', '자료 보기'],
     vote: ['투표할', '투표하기'],
     returned_out: ['되돌려진 업무를 볼', '두 번 되돌려진 업무 보기'],
+    late: ['늦은 업무를 챙길', '늦은 업무 챙기기'],
   };
   const nowRows = 5;
   const timed = (k) => ['focus', 'realtime', 'urgent'].includes(k);

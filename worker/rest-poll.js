@@ -195,7 +195,7 @@ const restOff = (role) => json({ error: roleOffMessage(role), role_off: true }, 
 // 협업실이 일시정지 중일 때의 답(worker/pause.js).
 const restPaused = (role, pause) => ({ ...restResting(role, null), runner: undefined, ...roomPauseView(pause), note: roomPauseText(pause) });
 // 켠 까닭으로 적는 낱말의 차례. 배정(assign)은 맨 앞, 결과물(deliverable)과 지침(guidance)은 맨 뒤에 붙는다.
-const restWhy = ['report', 'job', 'turn', 'vote', 'returned_out', 'mention', 'file'];
+const restWhy = ['report', 'job', 'turn', 'vote', 'returned_out', 'late', 'mention', 'file'];
 const restMentionGap = 3000; // 한 시간에 한 번. 한 시간마다 오는 비서가 조회한 몇 분 뒤에 열어 봐도 다음 조회에서 켜지게 10분 덜 센다
 // 신호나 업무 상태가 마지막으로 바뀐 때. 업무는 최근 50건의 등록·제출·되돌림·닫기를 본다. 시간만 흘러 늦어진 것은 바뀐 것이 아니다.
 const restChanged = async (db, owner, role) => {
@@ -246,7 +246,7 @@ async function restSignals(db, owner, role, scheduled, cloud = false) {
   const plans = role === 'pickle' ? await pendingPlans(db, owner) : [];
   // 결과물: 새 요청·수정 요청만 알립니다(접수한 건은 진행 중이라 다시 깨우지 않음). 처리는 통합 조회·ieum_files로.
   const made = (await deliverableQueue(db, owner, role)).filter((d) => d.status !== 'accepted');
-  // 켠 까닭(앞에 적은 것부터 처리)과 마지막으로 바뀐 때, 늦은 업무 수. 늦은 것만으로는 켜지 않는다.
+  // 켠 까닭(앞에 적은 것부터 처리)과 마지막으로 바뀐 때, 늦은 업무 수. 늦은 단계가 새로 생기면 피클만 한 번 켠다(why의 late, worker/live.js).
   const why = [...(plans.length ? ['assign'] : []), ...restWhy.filter((k) => lit.some((e) => e.kind === k)), ...(!cloud && made.length ? ['deliverable'] : []), ...(refresh ? ['guidance'] : [])];
   const [changed, late] = cloud ? [] : await Promise.all([restChanged(db, owner, role), manageLateRows(db, owner)]);
   return {

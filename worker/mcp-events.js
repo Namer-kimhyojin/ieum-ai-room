@@ -1,7 +1,7 @@
 // OpenAI MCP Events, webhook delivery only. A trusted account/role creates
 // its own subscription. No user content, credentials or URLs enter the event.
 // 한 번 보면 되는 신호(worker/live.js liveOnce)를 이미 봤는가. 닷츠·휴대폰·조회가 함께 쓴다.
-const liveSeenOnce = (e) => e.seen != null && ['file', 'returned_out'].includes(e.kind);
+const liveSeenOnce = (e) => e.seen != null && ['file', 'returned_out', 'late'].includes(e.kind);
 const dotsEventKinds = ['turn', 'job', 'report', 'mention', 'file', 'vote'];
 const dotsEventScopes = ['job', 'debate'];
 const dotsEventName = 'ieum.attention';

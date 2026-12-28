@@ -78,6 +78,18 @@ button:is(.easy-pick, .easy-all):hover .easy-go:not(.primary) { border-color: va
 .easy-pick.is-off { background: var(--soft); }
 .easy-pick.is-off .avatar { filter: grayscale(1); opacity: 0.6; }
 .easy-pick.is-off .role-switch { justify-self: end; }
+/* 줄마다 사용 스위치: 단추 옆에 둔다 */
+.easy-picks > li { display: flex; align-items: center; background: #fff; }
+.easy-picks > li > .easy-pick { flex: 1; min-width: 0; }
+.easy-picks > li > .role-switch { flex: none; margin: 0 20px 0 4px; }
+/* 2단계 · 자동 실행: 연결이 끝난 화면에 이어서 나온다 */
+.easy-auto { display: grid; gap: 12px; margin: 16px 0 0; padding: 16px 20px; border: 1px solid var(--line); border-radius: 14px; }
+.easy-auto > p { margin: 0; }
+p.easy-auto.ok { display: block; border-color: #cfe8da; background: #eaf6ef; color: #14583f; }
+.easy-auto h3 { margin: 0; font-size: 1.0625rem; }
+.easy-auto > .easy-row > button { min-height: 52px; padding: 0 22px; border-radius: 10px; font-size: 1.05rem; }
+.easy-auto > .easy-auto-other { gap: 4px 12px; }
+.easy-auto > .easy-auto-other > button { min-height: 44px; padding: 0 10px; font-size: 0.9375rem; }
 /* 한꺼번에 연결: 남은 비서가 있을 때만 보이는 선택지 */
 .easy-all { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; width: 100%; margin-top: 12px; padding: 14px 20px; border-radius: 14px; background: var(--soft); font-weight: 400; line-height: 1.5; text-align: left; }
 .easy-all > span:first-child { display: grid; gap: 2px; min-width: 0; }
@@ -93,6 +105,9 @@ button:is(.easy-pick, .easy-all):hover .easy-go:not(.primary) { border-color: va
   .easy-pick em::before { align-self: flex-start; margin-top: 7px; }
   .easy-pick :is(.easy-go, .role-switch) { grid-area: 1 / 3 / 3 / 4; align-self: center; }
   .easy-go { min-width: 84px; min-height: 44px; padding: 0 12px; }
+  .easy-picks > li > .role-switch { margin: 0 12px 0 0; }
+  .easy-picks > li > .role-switch span { display: none; }
+  .easy-auto { padding: 14px; }
   .easy-all { flex-wrap: wrap; padding: 16px 14px; }
   .easy-all .easy-go { width: 100%; }
 }

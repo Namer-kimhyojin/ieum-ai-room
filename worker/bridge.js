@@ -1,8 +1,9 @@
 // The Sites /mcp endpoint stays bound to the signed-in owner. This second,
 // stateless MCP surface derives the role exclusively from an approved credential.
 const roleNames = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', grok: '그록', owner: '관리자' };
+// system: 이음이 피클 대신 낸 것(worker/manager.js manageClose). 예) '이음 대신 마감 · 듀엣 정리'
 const originLabel = (user) =>
-  roleNames[user.role] + ' · ' + (user.oauth ? 'MCP OAuth' : user.channel || '웹');
+  user.system || roleNames[user.role] + ' · ' + (user.oauth ? 'MCP OAuth' : user.channel || '웹');
 async function manageKey(db, owner, path, data) {
   const { role } = data;
   ensure(roles.includes(role));
@@ -314,7 +315,7 @@ async function roleOperation(db, user, name, args, env) {
   if (name === 'ieum_post') return contentToolRun(env, user, args);
   if (name === 'ieum_finalize') return saveFinal(env, user, args);
   if (name === 'ieum_submit') {
-    return save(db, user, args);
+    return save(db, user, args, false, null, env);
   }
   throw permission();
 }

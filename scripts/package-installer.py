@@ -55,7 +55,7 @@ FILES = (
     'test/debate-library-ui.test.mjs', 'test/debate-moderation.test.mjs', 'test/debate-parallel.test.mjs',
     'test/debate-report.test.mjs', 'test/debate-rules.test.mjs', 'test/debate-ui.test.mjs',
     'test/documents.test.mjs', 'test/dots-cloud.test.mjs', 'test/drive.test.mjs', 'test/onedrive.test.mjs', 'test/meta-fixture.mjs', 'test/social.test.mjs', 'test/content.test.mjs', 'test/content-ui.test.mjs', 'test/rich.test.mjs', 'test/duet-auto.test.mjs',
-    'test/duet-oauth.test.mjs', 'test/extract.test.mjs', 'test/files-d1.test.mjs', 'test/files.test.mjs', 'test/file-changes.test.mjs',
+    'test/duet-oauth.test.mjs', 'test/extract.test.mjs', 'test/files-d1.test.mjs', 'test/files.test.mjs', 'test/file-changes.test.mjs', 'test/answer-brief.test.mjs',
     'test/guidance.test.mjs', 'test/hangul.test.mjs', 'test/ieum.test.mjs', 'test/jobs-ui.test.mjs', 'test/installation.test.mjs',
     'test/live-ui.test.mjs', 'test/live.test.mjs', 'test/lockdown.test.mjs', 'test/mcp-events.test.mjs', 'test/metrics.test.mjs',
     'test/muse-trial.test.mjs', 'test/notice.test.mjs', 'test/pilot.test.mjs',
@@ -64,7 +64,7 @@ FILES = (
     'test/pulse.test.mjs', 'test/rehearsal.test.mjs', 'test/rest-native.test.mjs', 'test/rest-poll.test.mjs', 'test/rest-v2.test.mjs', 'test/role-keys.test.mjs',
     'test/rest-ui.test.mjs', 'test/roundtrip.test.mjs', 'test/security.test.mjs', 'test/security-ui.test.mjs', 'test/setup-flow.test.mjs', 'test/steps.test.mjs', 'test/thread.test.mjs',
     'test/workflow.test.mjs', 'test/devices.test.mjs', 'test/autorun.test.mjs', 'test/runner.test.mjs', 'test/route-test.test.mjs', 'test/ui-server-contract.test.mjs',
-    'test/deliverables.test.mjs', 'test/result-maker.test.mjs', 'test/capabilities.test.mjs', 'test/role-switch.test.mjs', 'test/pause.test.mjs', 'test/care.test.mjs', 'test/vault.test.mjs', 'test/vault-note.test.mjs', 'test/vault-ui.test.mjs', 'test/manage.test.mjs', 'test/manage-edge.test.mjs', 'test/manage-fixture.mjs', 'test/content-stages.test.mjs', 'test/content-guard.test.mjs', 'test/content-guard-fixture.mjs', 'test/content-photos.test.mjs', 'test/content-words.test.mjs', 'test/content-quality.test.mjs', 'test/content-answers.test.mjs', 'test/content-draft.test.mjs', 'test/content-robot.mjs', 'test/debate-pass.test.mjs', 'test/gemini.test.mjs', 'test/grok.test.mjs', 'test/guide-page.test.mjs',
+    'test/deliverables.test.mjs', 'test/result-maker.test.mjs', 'test/capabilities.test.mjs', 'test/role-switch.test.mjs', 'test/pause.test.mjs', 'test/care.test.mjs', 'test/vault.test.mjs', 'test/vault-note.test.mjs', 'test/vault-ui.test.mjs', 'test/manage.test.mjs', 'test/manage-edge.test.mjs', 'test/manage-final.test.mjs', 'test/manage-fixture.mjs', 'test/content-stages.test.mjs', 'test/content-guard.test.mjs', 'test/content-guard-fixture.mjs', 'test/content-photos.test.mjs', 'test/content-words.test.mjs', 'test/content-quality.test.mjs', 'test/content-answers.test.mjs', 'test/content-draft.test.mjs', 'test/content-robot.mjs', 'test/debate-pass.test.mjs', 'test/gemini.test.mjs', 'test/grok.test.mjs', 'test/guide-page.test.mjs',
     'test/pickle-signals.test.mjs',
     'test/room-ui.test.mjs',
 )

@@ -156,7 +156,7 @@ test('조회 · 배정 요청과 지침 갱신은 끝날 때까지 켜고 까닭
   }
 });
 
-test('조회 · 늦은 업무 수는 알려 주되 켜지 않고, 바뀐 때는 실제로 바뀔 때만 움직인다', async (t) => {
+test('조회 · 늦은 업무가 생기면 피클만 켜고, 바뀐 때는 실제로 바뀔 때만 움직인다', async (t) => {
   const f = await start(t), id = await f.job2(), other = await f.job2({ roles: ['muse'], order: ['muse'] });
   const early = await f.poll();
   assert.deepEqual([early.late, early.changed_at], [0, f.now()]);
@@ -167,7 +167,7 @@ test('조회 · 늦은 업무 수는 알려 주되 켜지 않고, 바뀐 때는 
   assert.equal(moved.changed_at, f.now());
   f.at(125);
   const late = await f.poll();
-  assert.deepEqual([late.needs_attention, late.late, late.changed_at], [false, 1, moved.changed_at]);
+  assert.deepEqual([late.needs_attention, late.why, late.late, late.changed_at], [true, ['late'], 1, moved.changed_at]);
   assert.ok(other);
   assert.equal((await f.poll('muse')).late, 1);
   assert.equal((await f.poll('dots')).late, 0);
@@ -262,6 +262,63 @@ test('발췌 기준 대조 완료 · 받아 주되 확인된 것처럼 보이지
 });
 
 // ── 3. 늦은 비서의 까닭 ──
+const lates = (f) => f.sql.prepare("SELECT * FROM ieum_attention WHERE role='pickle' AND kind='late' ORDER BY rowid").all().map((r) => ({ ...r }));
+test('늦은 일 · 맡은 비서가 늦으면 피클을 한 번 켜고, 본 뒤에는 넘길 때까지 다시 켜지 않는다', async (t) => {
+  const f = await start(t);
+  await f.phone(['pickle', 'gemini', 'dots', 'duet']);
+  for (const role of ['gemini', 'dots', 'duet']) await f.tool(role);
+  // 피클이 만든 업무여야 피클이 넘길 수 있다(내가 고른 담당은 나에게 묻는다)
+  const id = (await (await f.tool('pickle'))('ieum_create', { request_id: crypto.randomUUID(), title: '뉴스 조사', source: '원문 주소와 발췌', roles: ['gemini', 'dots'], ...seq })).id;
+  f.at(119);
+  assert.deepEqual(on(await f.poll()), [false, []]);
+  f.at(120);
+  const p = await f.poll();
+  assert.deepEqual([...on(p), p.late, p.ready, p.next], [true, ['late'], 1, 0, { scope: 'job', id }]);
+  assert.deepEqual(on(await f.poll('dots')), [false, []], '다른 비서는 켜지 않는다');
+  await f.cron();
+  await f.api('/api/state');
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM ieum_push_sent s JOIN ieum_attention a ON a.owner=s.owner AND a.event_id=s.event_key WHERE a.kind='late'").get().n, 0, '휴대폰은 울리지 않는다');
+  const seen = await f.look();
+  assert.deepEqual(seen.live.events.filter((e) => e.kind === 'late').map((e) => e.id), [id]);
+  assert.deepEqual([seen.late[0].id, seen.late[0].role], [id, 'gemini']);
+  assert.match(seen.guide, /late.*hand/s);
+  f.go(5);
+  assert.deepEqual(on(await f.poll()), [false, []], '본 뒤에는 쉰다');
+  // 피클이 넘기면 그 신호는 끝나고, 새 담당이 또 늦으면 한 번 더 켠다
+  const out = await (await f.tool('pickle'))('ieum_finalize', { id, action: 'hand', target: 'gemini', text: '불러도 답이 없음' });
+  assert.equal(out.to, 'duet');
+  assert.deepEqual(on(await f.poll()), [false, []]);
+  assert.equal(lates(f).filter((r) => r.done === null).length, 0);
+  f.go(121);
+  assert.deepEqual(on(await f.poll()), [true, ['late']]);
+  await f.look();
+  assert.deepEqual(lates(f).map((r) => r.done === null), [false, true], '앞 단계의 신호는 닫히고 새 신호가 열린다');
+});
+
+test('늦은 일 · 챙기기를 껐거나 내가 계속 기다리기로 한 단계로는 피클을 켜지 않는다', async (t) => {
+  const f = await start(t);
+  await hands(f, ['gemini', 'dots', 'duet']);
+  const id = await f.job2();
+  const { policy } = (await f.api('/api/autonomy', { action: 'overview' }));
+  await f.api('/api/autonomy', { action: 'policy', confirm: true, policy: { ...policy, manage: false } });
+  f.at(125);
+  assert.deepEqual(on(await f.poll()), [false, []]);
+  await f.api('/api/autonomy', { action: 'policy', confirm: true, policy: { ...policy, manage: true } });
+  assert.deepEqual(on(await f.poll()), [true, ['late']]);
+  // 내가 고른 담당이라 이음이 물었고, 나는 계속 기다리기로 했다
+  const mine = await f.api('/api/jobs', { request_id: crypto.randomUUID(), title: '내가 고른 담당', source: '원문', roles: ['muse'], dispatch: true });
+  await f.tool('muse');
+  await f.look();
+  // 두 번 부른 뒤 넘길 때가 되면, 내가 고른 담당이라 넘기지 않고 나에게 묻는다
+  for (const minutes of [125, 35, 60]) { f.go(minutes); await f.cron(); }
+  const ask = (await f.api('/api/state')).managed.find((m) => m.kind === 'ask' && m.id === mine.id);
+  assert.ok(ask, '이음이 나에게 물었다');
+  await f.api('/api/manage', { action: 'wait', id: ask.record });
+  await f.look();
+  f.go(5);
+  assert.equal(lates(f).filter((r) => r.item_id === mine.id && r.done === null).length, 0);
+});
+
 const day = (f) => new Date((f.now() + 32400) * 1000).toISOString().slice(11, 16);
 test('늦은 비서 · 마지막 접속과 까닭을 한 줄로 알려 준다', async (t) => {
   const f = await start(t);

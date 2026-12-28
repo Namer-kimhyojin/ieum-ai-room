@@ -8,7 +8,7 @@ async function liveMode(db, owner) {
 async function liveSources(db, owner, targetRole = null) {
   // Avoid loading the full transcript, job results and file contents into a
   // background task, even when one of those documents is particularly large.
-  const [jobs, debates, jobFiles, shared, mentions, called, photos] = await Promise.all([
+  const [jobs, debates, jobFiles, shared, mentions, called, photos, lates] = await Promise.all([
     all(
       db,
       `SELECT j.id,j.roles,j.automatic,j.auto_started,j.test_until,j.report_requested,j.created_at,
@@ -51,11 +51,12 @@ async function liveSources(db, owner, targetRole = null) {
     openMentions(db, { role: 'owner', owner }),
     manageCalled(db, owner),
     contentCalls(db, owner),
+    !targetRole || targetRole === 'pickle' ? manageLateSignals(db, owner) : [],
   ]);
   const next = [];
   // 자료 신호와 ‘두 번 되돌려짐’은 같은 것이면 요청 번호도 하나다. 앞 버전이 단계마다 새로 만든 줄이 남아 있으면 본 줄을 이어 써,
   // 이미 본 자료를 새 자료로 여기거나 업데이트 순간 다시 부르지 않는다. 고친 판은 파일 번호(ref)가 달라 새 신호가 된다.
-  const kept = jobFiles.length || shared.length || jobs.some((j) => j.backs)
+  const kept = jobFiles.length || shared.length || lates.length || jobs.some((j) => j.backs)
     ? await all(db, `SELECT event_id,scope,item_id AS id,kind,ref,role,seen FROM ieum_attention WHERE owner=? AND kind IN ${liveOnce} ORDER BY seen IS NULL,done IS NOT NULL,rowid DESC`, owner) : [];
   const keyOf = (e) => [e.role, e.scope, e.id, e.kind, e.ref].join(':'), was = new Map();
   for (const e of kept) if (!was.has(keyOf(e))) was.set(keyOf(e), e);
@@ -104,6 +105,8 @@ async function liveSources(db, owner, targetRole = null) {
         );
       }
   }
+  // 맡은 비서의 결과가 늦은 단계. 피클에게 단계마다 한 번 알린다(ref는 그 단계를 맡은 때). 결과가 오거나 넘기면 닫히고, 새 담당이 또 늦으면 새 신호가 된다.
+  for (const r of lates) if (tasks.has(r.id)) add('pickle', 'job', r.id, 'late', r.since, 0, r.at);
   // 콘텐츠 사진을 그리거나 볼 비서. 차례와 상관없이 부르고, 다시 부르면 횟수가 붙어 새 요청이 된다. ref는 결과물(그리기)이나 파일(보기) 번호다. 여러 장이어도 한 비서에게 한 번만 부탁한다.
   for (const p of contentAsks(photos)) add(p.role, 'job', p.id, 'job', p.ref, p.what + ':' + p.revision + '#' + p.n, p.last ?? p.since, p.last ? 'nudge' : p.handed ? 'hand' : null);
   for (const d of debates) {
@@ -144,7 +147,7 @@ async function liveSources(db, owner, targetRole = null) {
   );
 }
 // 한 번 보면 되는 신호. 닫혔다 다시 열려도 본 때와 온 때를 그대로 두어 다시 부르지 않는다.
-const liveOnce = "('file','returned_out')";
+const liveOnce = "('file','returned_out','late')";
 const liveColumns = 'event_id,scope,item_id AS id,kind,ref,role,at,seen,done,urgent';
 async function liveSync(db, owner) {
   const old = await all(db, "SELECT event_id FROM ieum_attention WHERE owner=? AND scope!='guidance' AND done IS NULL", owner);

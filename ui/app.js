@@ -1268,7 +1268,7 @@ function render() {
       : mode === 'debate'
       ? discussion.page()
       : mode === 'compose'
-      ? composer.page()
+      ? (typeof knowledgeCard === 'function' && isOwner() ? knowledgeCard() : '') + composer.page()
       : mode === 'content'
       ? contentPage()
       : jobForm
@@ -1632,7 +1632,7 @@ function details(j) {
     const value = j.results[k];
     const help = !value && k === 'muse' && isOwner() && !careShut(j) && flowCanWrite(j, k) ? museTask(j) : '';
     if (!value && !help) return '';
-    return jbFold(id + '-' + k + (done ? '-end' : value ? '' : '-help'), avatar(k) + '<b>' + names[k] + '</b>', value ? richBox(value) + resultFileLink(j, k) : help,
+    return jbFold(id + '-' + k + (done ? '-end' : value ? '' : '-help'), avatar(k) + '<b>' + names[k] + '</b>', value ? answerBox(value, answerLink(j, k)) + resultFileLink(j, k) : help,
       { now: '<small>' + (value ? (j.held?.includes(k) ? '<b class="held">외부 원문 확인 보류</b>' : duties[k]) : '글을 대신 올리기') + '</small>', first: !!value && !done, cls: 'jb-result' });
   }).join('');
   const n = assigned.filter((k) => j.results[k]).length;
@@ -1655,7 +1655,7 @@ function details(j) {
     vaultLinked(j) +
     (DEMO ? '' : `<div class="job-actions">${action('공동 자료실 열기', 'files', 'folder', 'light', 'data-value="open" data-id="' + j.id + '"')}
       ${action('댓글', 'live-comments', 'chat', 'light', 'data-id="' + j.id + '"')}
-      ${vaultSend(j)}
+      ${vaultSend(j)}${typeof vaultKnow === 'function' ? vaultKnow(j) : ''}
       ${isOwner() && typeof autonomy !== 'undefined' ? autonomy.item('job', j.id) : ''}</div>` + vaultHelp(j)) +
     '<div class="jb-folds">' + asked + flowInputs(j) + digest + jobBrief(j) + flowRecords(j) + '</div>' +
     (careShut(j) || typeof careDetail !== 'function' ? '' : careDetail(j));
@@ -3536,6 +3536,7 @@ document.addEventListener('input', (e) => {
     return automationCenter.input(e.target, e);
   if (mode === 'debate' && e.target.closest?.('#debate-report')) return debateReport.input(e.target);
   if (mode === 'debate') return discussion.input(e.target);
+  if (mode === 'compose' && e.target.form?.id === 'knowledge') return knowledgeInput(e.target);
   if (mode === 'compose') return composer.input(e.target);
   if (e.target.id === 'search') {
     term = e.target.value;
@@ -3637,6 +3638,7 @@ document.addEventListener('submit', async (e) => {
   try {
     let res, manualDraft;
     if (f.id === 'library-form') return await submitFileForm(f, data);
+    if (f.id === 'knowledge') return await knowledgeStart(get('topic'), get('note'));
     if (f.id === 'login') res = await api('login', { code: get('code') });
     else if (f.id === 'review') {
       const j = job();

@@ -150,6 +150,9 @@ const manageText = {
     return out.length ? '피클이 오지 않고 ' + out.map((x, i) => manageEnds(x.role, '이', '가') + ' ' + assignWhy[x.why][Number(i === out.length - 1)]).join(' ') + ' ' + who + '에게 맡겼습니다'
       : '피클이 오지 않아 ' + who + '에게 나눠 맡겼습니다';
   },
+  // 피클이 최종 보고하러 오지 않아 이음이 정리를 맡기거나 그 문서로 마감한 업무(target은 정리한 비서)
+  stand: (m) => '피클이 오지 않아 ' + names[m.target] + '에게 정리를 맡김',
+  close: (m) => '피클 대신 마감 · ' + names[m.target] + ' 정리',
   nudge: (m) => (manageWho[m.actor] || '') + manageWhom(m.role) + ' ' + (m.count > 1 ? m.count + '번 ' : '') + '다시 불렀습니다',
   hand: (m) => m.used ? names[m.target] + '에게 넘겼다가 ' + manageEnds(m.role, '이', '가') + ' 늦게 보낸 글을 썼습니다'
     : m.late ? (m.target ? names[m.target] + '에게' : '다음 단계로') + ' 넘긴 뒤 ' + names[m.role] + '의 글이 늦게 왔습니다' + (m.said ? '. “' + m.said + '”' : '')

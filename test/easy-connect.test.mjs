@@ -132,7 +132,7 @@ test('첫 화면 · 비서 여섯을 고르는 단추만 먼저 보이고, 자�
   assert.ok(html.indexOf('ops-easy') < html.indexOf('ops-more'));
 });
 
-const row = (f, k) => new RegExp(`id="easy-pick-${k}"[\\s\\S]*?</(?:button|div)></li>`).exec(f.easy())?.[0].replaceAll('&nbsp;', ' ') || '';
+const row = (f, k) => new RegExp(`id="easy-pick-${k}"[\\s\\S]*?</li>`).exec(f.easy())?.[0].replaceAll('&nbsp;', ' ') || '';
 test('첫 화면 · 여섯 비서의 지금 상태와 할 일 단추 하나가 먼저, 한꺼번에 연결은 그 아래 선택 사항', async () => {
   const f = await room();
   for (const k of roles) assert.match(row(f, k), /연결 전[\s\S]*class="easy-go[^"]*">연결하기</, k);
@@ -152,7 +152,8 @@ test('첫 화면 · 연결된 비서는 언제 확인했는지, 문제가 있으
   f.agents[3].activity.history = [{ kind: 'integrated', via: 'account', at: clock - 7300 }];
   await f.refresh();
   assert.match(row(f, 'grok'), /연결됨 · 방금 확인[\s\S]*>보기</);
-  assert.match(row(f, 'dots'), /연결됨 · 2시간 전 확인/);
+  // 예약이 아직 없는 닷츠는 시각 대신 남은 일을 말한다
+  assert.match(row(f, 'dots'), /연결됨 · 2단계 남음[\s\S]*>2단계 설정</);
   assert.match(row(f, 'duet'), /끊겼습니다[\s\S]*easy-go primary">다시 연결</);
   // 진한 단추는 문제가 있는 비서 하나에만
   assert.equal(f.easy().split('easy-go primary').length, 2);
@@ -578,9 +579,10 @@ test('ChatGPT Sites · 꺼진 PC를 목록에서 지워도 PC의 조회 기록�
 
 test('PC 없이 연결 키로 직접 연결해 쓰는 비서 · ‘연결 전’이라고 하지 않고 쉬운 말로 적는다', async () => {
   const f = await room();
-  Object.assign(f.agents[2], { mcp_issued: clock - 9000, mcp_seen: clock - 60 });
+  // 제미나이는 예약이 선택이라 남은 단계가 없다
+  Object.assign(f.agents[4], { mcp_issued: clock - 9000, mcp_seen: clock - 60 });
   await f.refresh();
-  assert.match(row(f, 'muse'), /연결 키로 쓰는 중 · \S+( 전)? 확인/);
+  assert.match(row(f, 'gemini'), /연결 키로 쓰는 중 · \S+( 전)? 확인/);
   assert.doesNotMatch(f.easy(), /MCP/);
 });
 
@@ -645,7 +647,8 @@ test('앱 승인은 끝났지만 연결 키로 잘 쓰는 비서 · 띠는 이�
     Object.assign(agents[1], { mcp_issued: clock - 9000, mcp_seen: clock - 60, oauth: { authorized_at: clock - 90000, last_tool_call: clock - 80000, access_expired: true, refresh_available: false } });
   } });
   assert.match(strip(f), /이상 없음/);
-  assert.match(row(f, 'duet'), /연결 키로 쓰는 중/);
+  // 키로 잘 쓰고 있다. 남은 것은 스스로 일하게 하는 2단계뿐이다
+  assert.match(row(f, 'duet'), /키로 연결됨 · 2단계 남음/);
   assert.doesNotMatch(row(f, 'duet'), /다시 연결/);
 });
 
@@ -1433,7 +1436,7 @@ test('듀엣 다시 연결 · 전에 자동으로 부르던 듀엣에게만 Clau
     await f.refresh();
     assert.match(f.easy(), /듀엣 연결이 끝났습니다/);
     if (before) assert.match(f.easy(), /Claude 열쇠가 지워집니다[\s\S]*class="primary"[^>]*data-value="duet-key"[^>]*>[\s\S]*?Claude 열쇠 넣기</);
-    else { assert.doesNotMatch(f.easy(), /열쇠/); assert.match(f.easy(), /class="flat"[^>]*data-value="flow"[^>]*>혼자서도 일하게 하기/); }
+    else { assert.doesNotMatch(f.easy(), /열쇠|혼자서도 일하게 하기/); assert.match(f.easy(), /id="easy-auto"[\s\S]*data-value="method"[^>]*data-role="duet"[^>]*>[\s\S]*?호출 연결 창 열기/); }
   }
 });
 
@@ -1720,7 +1723,7 @@ test('저절로 시작 · 휴대폰에서 ‘연결하기’를 누른 때만 �
   assert.equal(again.sent('start').length, 0);
   // 이미 연결된 비서의 ‘보기’
   const done = await room({ ua: mobile, now: T, setup: seenPickle });
-  assert.match(row(done, 'pickle'), />보기</);
+  assert.match(row(done, 'pickle'), />2단계 설정</);
   await done.click('easy-pick', { role: 'pickle' });
   assert.equal(done.sent('start').length, 0);
   // 노트북은 QR만. 다른 비서의 ‘연결하기’도 만들지 않는다
@@ -2288,7 +2291,8 @@ test('다시 연결 · 승인만으로 연결됐다고 하지 않는다', async 
     f.agents[roles.indexOf(k)][slot].last_tool_call = T + 40;
     f.now = T + 50;
     await f.refresh();
-    assert.match(row(f, k), /연결됨 · 방금 확인/, k);
+    // 듀엣·뮤즈는 스스로 일하게 하는 2단계가 남았다고 알린다
+    assert.match(row(f, k), ['duet', 'muse'].includes(k) ? /연결됨 · 2단계 남음/ : /연결됨 · 방금 확인/, k);
     await f.click('easy-pick', { role: k });
     assert.match(f.easy(), /연결이 끝났습니다/, k);
   }
@@ -2758,4 +2762,147 @@ test('띠 · 피클의 키가 안 맞으면 언제나 피클 고치기 하나다
     await f.click('easy-fix', { role: 'pickle', fix: 'fix' });
     assert.match(f.easy(), /피클에게 고치기 부탁하기[\s\S]*data-fix="key"/, name);
   }
+});
+
+// ── 2단계 · 자동 실행 ──
+// 닷츠를 앱으로 연결해 둔 협업실. 예약은 아직 없다
+const dotsLinked = (agents) => { agents[3].app = { app: 'ChatGPT', authorized_at: clock - 600, last_tool_call: clock - 500 }; agents[3].activity.history = [{ kind: 'integrated', via: 'account', at: clock - 500 }]; };
+
+test('2단계 · 연결이 끝나면 같은 화면에서 자동 실행으로 이어지고, 예약이 이음을 확인하면 저절로 끝난다', async () => {
+  const f = await room();
+  await f.click('easy-pick', { role: 'dots' });
+  f.agents[3].app = { app: 'ChatGPT', authorized_at: clock, last_tool_call: clock };
+  f.agents[3].activity.history = [{ kind: 'integrated', via: 'account', at: clock }];
+  await f.refresh();
+  assert.match(f.easy(), /닷츠 연결이 끝났습니다/);
+  assert.match(f.easy(), /id="easy-auto"[\s\S]*2단계 · 자동 실행[\s\S]*ChatGPT에 ‘이음 닷츠 조회’ 예약이 있는지 보기/);
+  assert.match(f.easy(), /id="easy-auto-msg" hidden>이음 닷츠/, '예약을 부탁할 글');
+  assert.match(f.easy(), /id="easy-auto-next"[^>]*>[^<]*예약이 있어요/);
+  await f.click('easy-auto-next');
+  assert.match(f.easy(), /첫 예약 조회를 기다립니다/);
+  assert.doesNotMatch(f.easy(), /id="easy-auto-next"/, '확인했다고 한 뒤에는 기다리기만 한다');
+  f.agents[3].activity.history.push({ kind: 'integrated', via: 'account', at: clock + 3600, scheduled: true }); f.now = clock + 3610;
+  await f.refresh();
+  assert.match(f.easy(), /class="easy-auto ok" id="easy-auto"/);
+  assert.doesNotMatch(f.easy(), /예약 부탁하기|예약이 있어요/);
+});
+
+test('2단계 · 연결만 된 비서는 목록에서 ‘2단계 남음’과 단추 하나로 알리고, 나중에 하기로 하면 조르지 않는다', async () => {
+  const store = new Map(), f = await room({ setup: dotsLinked, store });
+  assert.match(f.easy(), /id="easy-pick-dots"[\s\S]*?연결됨 · 2단계(&nbsp;| )남음[\s\S]*?<span class="easy-go[^"]*">2단계 설정</);
+  await f.click('easy-pick', { role: 'dots' });
+  assert.match(f.easy(), /id="easy-auto-later"[^>]*>[^<]*나중에 하기/);
+  await f.click('easy-auto-later');
+  assert.match(f.easy(), /나중에 하기로 했습니다[\s\S]*id="easy-auto-on"[^>]*>[^<]*2단계 이어서 하기/);
+  assert.doesNotMatch(f.easy(), /예약이 있어요/);
+  await f.click('easy-home');
+  assert.match(f.easy(), /id="easy-pick-dots"[\s\S]*?<span class="easy-go[^"]*">보기</);
+  assert.doesNotMatch(f.easy(), /2단계(&nbsp;| )남음/);
+  // 새로 고쳐도 기억한다
+  const again = await room({ setup: dotsLinked, store });
+  assert.doesNotMatch(again.easy(), /2단계(&nbsp;| )남음/);
+  await again.click('easy-pick', { role: 'dots' });
+  assert.match(again.easy(), /id="easy-auto-on"/);
+  await again.click('easy-auto');
+  assert.match(again.easy(), /id="easy-auto-next"/);
+});
+
+test('2단계 · 비서마다 쉬운 방법 하나만 보이고, 피클에게는 컴퓨터를 권하지 않는다', async () => {
+  const f = await room({ now: T, setup: allSet });
+  await f.click('easy-pick', { role: 'pickle' });
+  assert.match(f.easy(), /id="easy-auto"[\s\S]*피클 앱에 ‘이음 조회’ 예약이 있는지 보기/);
+  assert.match(f.easy(), /id="easy-auto-msg" hidden>이음 피클 · 자동 조회 설정/);
+  assert.doesNotMatch(f.easy(), /data-way="pc"/);
+  await f.click('easy-home');
+  await f.click('easy-pick', { role: 'duet' });
+  assert.match(f.easy(), /id="easy-auto"[\s\S]*data-value="method"[^>]*data-role="duet"[^>]*>[\s\S]*?호출 연결 창 열기/);
+  assert.match(f.easy(), /data-value="easy-fresh"[^>]*data-way="pc"[^>]*>[^<]*컴퓨터에 맡기기/);
+  assert.doesNotMatch(f.easy(), /혼자서도 일하게 하기/);
+  await f.click('easy-home');
+  await f.click('easy-pick', { role: 'muse' });
+  assert.match(f.easy(), /id="easy-auto"[\s\S]*뮤즈 앱에 넣을 키 만들기[\s\S]*data-value="easy-fix"[^>]*data-fix="key"/);
+  f.rest[2].app = { revision: 'c'.repeat(40), issued_at: T + 10, last_test: T + 20, last_poll: null, grace: null, polls: 0 }; f.now = T + 30;
+  await f.refresh();
+  assert.match(f.easy(), /뮤즈 앱 ‘예정’에 반복 작업이 있는지 보기/);
+  assert.match(f.easy(), /id="easy-auto-msg" hidden>이음 뮤즈 · 자동 조회 설정/);
+  // 대화로 부르기만 해도 되는 비서는 처음 확인한 것으로 끝난 것이다
+  await f.click('easy-home');
+  assert.match(f.easy(), /id="easy-pick-gemini"[\s\S]*?<span class="easy-go[^"]*">보기</);
+  await f.click('easy-pick', { role: 'gemini' });
+  assert.match(f.easy(), /class="easy-auto ok" id="easy-auto"/);
+});
+
+test('2단계 · 직접 부르기로 정한 듀엣은 끝난 것으로 보고 조르지 않는다', async () => {
+  const f = await room({ runners: { duet: { runner: 'app' } }, setup: (agents) => { agents[1].oauth = { authorized_at: clock - 900, last_tool_call: clock - 60 }; } });
+  assert.doesNotMatch(f.easy(), /2단계(&nbsp;| )남음/);
+  await f.click('easy-pick', { role: 'duet' });
+  assert.match(f.easy(), /class="easy-auto ok" id="easy-auto"/);
+  assert.doesNotMatch(f.easy(), /호출 연결 창 열기/);
+});
+
+test('사용 스위치 · 목록의 비서마다 켜고 끄는 스위치가 있어 자세한 설정을 열지 않아도 된다', async () => {
+  const f = await room({ setup: dotsLinked });
+  for (const k of ['duet', 'muse', 'dots', 'gemini', 'grok'])
+    assert.match(f.easy(), new RegExp(`id="easy-pick-${k}"[\\s\\S]*?</button><label class="role-switch"[^>]*><input type="checkbox" role="switch" data-roleswitch="${k}" checked`), k);
+  assert.match(f.easy(), /id="easy-pick-pickle"[\s\S]*?<\/button><span class="role-switch fixed"/);
+  f.off(['grok']);
+  await f.refresh();
+  assert.match(f.easy(), /class="easy-pick is-off" id="easy-pick-grok"[\s\S]*?data-roleswitch="grok" +aria/);
+});
+
+test('비서 카드 · ‘2단계 설정하기’는 자세한 설정이 아니라 연결 마법사의 2단계를 연다', async () => {
+  const f = await room({ setup: dotsLinked });
+  await f.click('tracking', { role: 'dots' });
+  assert.match(f.easy(), /<h2 id="easy-title">닷츠/);
+  assert.match(f.easy(), /id="easy-auto-next"/);
+});
+
+test('안내 자료 · 2단계도 비서마다 할 일은 셋까지이고 다음으로 가는 길이 있다', () => {
+  const auto = guide.easy.auto;
+  for (const k of roles) {
+    const steps = auto.roles[k].steps;
+    assert.ok(steps.length >= 1 && steps.length <= 3, k);
+    for (const s of steps) {
+      assert.ok(s.ids.length && s.title && s.do.length <= 3, k + ' · ' + s.title);
+      assert.ok(s.send || s.next || s.dialog || s.fix || s.wait, s.title + ' · 다음으로 가는 길');
+      for (const t of s.do) assert.ok(t.length <= 75, t);
+    }
+  }
+  assert.equal(auto.roles.pickle.pc, false, '피클은 PC 도구를 권하지 않는다');
+  // 대화로 부르기만 해도 되는 비서에게는 2단계를 조르지 않는다
+  assert.deepEqual(roles.filter((k) => auto.roles[k].optional), ['gemini', 'grok']);
+});
+
+test('2단계 · 연결 키로 쓰는 비서도 2단계가 남았다고 알리고, 누르면 연결 단계가 아니라 2단계가 열린다', async () => {
+  const store = {};
+  const f = await room({ store });
+  Object.assign(f.agents[0], { mcp_issued: clock - 9000, mcp_seen: clock - 60 });
+  await f.refresh();
+  assert.match(row(f, 'pickle'), /키로 연결됨 · 2단계 남음[\s\S]*>2단계 설정</);
+  await f.click('easy-pick', { role: 'pickle' });
+  assert.match(f.easy(), /피클은 연결 키로 이음에 연결돼 있습니다/);
+  assert.match(f.easy(), /id="easy-auto-step">피클 앱에 ‘이음 조회’ 예약이 있는지 보기/);
+  assert.match(f.easy(), /id="easy-auto-next"/);
+  assert.doesNotMatch(f.easy(), /data-way="pc"/);
+  // 나중에 하기로 하면 목록은 예전처럼 ‘연결 바꾸기’만 보인다
+  await f.click('easy-auto-later');
+  assert.match(f.easy(), /나중에 하기로 했습니다/);
+  await f.click('easy-home');
+  assert.match(row(f, 'pickle'), /연결 키로 쓰는 중 · \S+( 전)? 확인[\s\S]*>연결 바꾸기</);
+  // 다시 열면 같은 화면이고, 앱 연결로 바꾸는 길은 단추 하나로 남아 있다
+  await f.click('easy-pick', { role: 'pickle' });
+  assert.match(f.easy(), /id="easy-auto-on"/);
+  assert.match(f.easy(), /id="easy-swap"[^>]*>앱 연결로 바꾸기</);
+  await f.click('easy-swap');
+  assert.doesNotMatch(f.easy(), /연결 키로 이음에 연결돼 있습니다|id="easy-auto"/);
+  assert.match(f.easy(), /<h2 id="easy-title">피클 연결하기/);
+});
+
+test('비서 카드 · 연결 키로 쓰는 비서의 ‘2단계 설정하기’도 마법사의 2단계를 연다', async () => {
+  const f = await room();
+  Object.assign(f.agents[3], { mcp_issued: clock - 9000, mcp_seen: clock - 60 });
+  await f.refresh();
+  await f.click('tracking', { role: 'dots' });
+  assert.match(f.easy(), /닷츠는 연결 키로 이음에 연결돼 있습니다/);
+  assert.match(f.easy(), /id="easy-auto-step">ChatGPT에 ‘이음 닷츠 조회’ 예약이 있는지 보기/);
 });

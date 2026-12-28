@@ -31,11 +31,12 @@ const handheld = () => typeof navigator !== 'undefined' && (/Android|iPhone|iPad
 const canShare = () => handheld() && typeof navigator.share === 'function';
 const sendShown = new Set(); // 복사가 막혀 펼쳐 둔 글. 다시 그려도 펼친 채로 둔다
 const sendHow = (where = '아래') => (handheld() ? '길게 눌러 복사하세요' : where + ' 글을 골라 Ctrl+C로 복사하세요');
-function sendButtons(id, text, { what = '메시지', app = '', url = '', to = '', label = to + '에게 보내기' } = {}) {
-  const shown = sendShown.has(id);
-  const main = url ? `<a class="easy-link primary" id="${id}-open" href="${h(url)}" target="_blank" rel="noopener noreferrer"${shown ? '' : ` data-send="open" data-target="${id}"`}>${shown ? '' : what + ' 복사하고 '}${h(app)} 열기 ↗</a>`
-    : to && canShare() ? `<button type="button" class="primary" id="${id}-share" data-send="share" data-target="${id}" data-to="${h(to)}">${h(label)}</button>` : '';
-  return main + (main ? action('복사', 'clip', 'copy', 'light', `id="${id}-btn" data-target="${id}" aria-label="${what} 복사"`) : action(what + ' 복사', 'clip', 'copy', 'primary', `id="${id}-btn" data-target="${id}"`)) +
+// quiet: 옆에 더 먼저 누를 단추가 있을 때. 옅게 그린다
+function sendButtons(id, text, { what = '메시지', app = '', url = '', to = '', label = to + '에게 보내기', quiet = false } = {}) {
+  const shown = sendShown.has(id), strong = quiet ? 'light' : 'primary';
+  const main = url ? `<a class="easy-link ${strong}" id="${id}-open" href="${h(url)}" target="_blank" rel="noopener noreferrer"${shown ? '' : ` data-send="open" data-target="${id}"`}>${shown ? '' : what + ' 복사하고 '}${h(app)} 열기 ↗</a>`
+    : to && canShare() ? `<button type="button" class="${strong}" id="${id}-share" data-send="share" data-target="${id}" data-to="${h(to)}">${h(label)}</button>` : '';
+  return main + (main ? action('복사', 'clip', 'copy', 'light', `id="${id}-btn" data-target="${id}" aria-label="${what} 복사"`) : action(what + ' 복사', 'clip', 'copy', strong, `id="${id}-btn" data-target="${id}"`)) +
     `<small class="send-how" id="${id}-how"${shown ? '' : ' hidden'}>${sendHow(text === null ? '위' : '아래')}</small>` +
     (text === null ? '' : `<span class="send-text" id="${id}"${shown ? '' : ' hidden'}>${h(text)}</span>`);
 }
@@ -91,7 +92,7 @@ function sendClick(e, b) {
 // 이미 연결한 비서를 고칠 때도 같은 화면을 쓴다(easy.fix). 새 키(key): 1 새 키 만들기 → 2 앱에 넣기 → 끝 · 부르기(wake): 한 단계
 // 피클 고치기(fix): 글 하나를 보내면 끝. 로그인이 풀려 있었을 때만 번호 승인이 끼어든다
 const connectEasy = (x) => {
-  const E = GUIDE.easy, store = 'ieum-easy';
+  const E = GUIDE.easy, A = E.auto, store = 'ieum-easy';
   // since: 이 뒤의 기록만 셈(다시 연결할 때), ended: 끝난 방법, who: 한꺼번에 연결한 비서들
   // local: 할 일이 다른 기기에 있는 단계를 이 기기에서 하기로 함, unread: 서버 기록을 읽지 못해 시작하지 못함, added: 방금 휴대폰을 등록함
   let k = null, way = null, passed = {}, since = 0, code = '', ended = '', who = [], local = false, unread = false, added = false;
@@ -104,6 +105,10 @@ const connectEasy = (x) => {
   // key: 이 기기에서 다룬 새 키 { at: 만든 시각, how: 'shown' 보여 줌 | 'copied' 복사함 | 'put' 앱에 넣었다고 함 }. 키는 기억하지 않는다
   // keyRev: 방금 만든 키의 판 번호(기억 칸에는 적지 않음). 다시 읽으면 짐작한 시각을 서버가 적은 시각으로 맞춘다
   let key = null, keyRev = '';
+  // later: 2단계(자동 실행)를 나중에 하기로 한 비서와 그때. 다시 누를 때까지 조르지 않는다
+  let later = {};
+  // swap: 연결 키로 쓰는 비서의 2단계 화면에서 ‘앱 연결로 바꾸기’를 누른 비서. 그때부터는 연결 단계를 보여 준다
+  let swap = '';
   // 다른 창에 다녀오거나 새로 고쳐도 하던 단계에서 이어 간다(하루). 끝난 비서는 첫 화면으로 돌아간다.
   let restored = false;
   function restore() {
@@ -114,8 +119,9 @@ const connectEasy = (x) => {
       wrote = s.wrote || null;
       lost = s.lost || 0;
       key = s.key || null;
+      later = s.later || {};
       if (!known(s.k) || x.now() - s.at > 86400) return;
-      ({ k, way = null, passed = {}, since = 0, ended = '', who = [], local = false, re = 0 } = s);
+      ({ k, way = null, passed = {}, since = 0, ended = '', who = [], local = false, re = 0, swap = '' } = s);
       if (shut() || over()) home();
     } catch {}
   }
@@ -127,7 +133,7 @@ const connectEasy = (x) => {
   // 새 키·부르기는 연결 방법(waysOf)이 아니다. 넣으면 ‘연결됨’ 판정이 흐려진다
   const wayNow = () => (waysOf(k).includes(way) || E.fix[way] ? way : waysOf(k)[0]);
   const stepsOf = (r, w) => (w === 'pc' ? E.pc.steps : E.fix[w]?.steps || spec(r).steps);
-  const save = () => { try { localStorage.setItem(store, JSON.stringify({ k, way, passed, since, ended, who, local, re, wrote, lost, key, at: x.now() })); } catch {} };
+  const save = () => { try { localStorage.setItem(store, JSON.stringify({ k, way, passed, since, ended, who, local, re, wrote, lost, key, later, swap, at: x.now() })); } catch {} };
   const newest = (...t) => Math.max(0, ...t.map((v) => v || 0));
 
   const pairOf = (r) => { const p = x.pair(); return p && (r === 'all' || p.roles.includes(r)) ? p : null; };
@@ -237,7 +243,7 @@ const connectEasy = (x) => {
   }
   const relinks = (s) => re === 1 && s.id === 'connect' && !s.pair;
   const fresh = () => { passed = {}; ended = ''; who = []; };
-  const home = () => { k = null; code = why = ''; since = re = 0; local = unread = added = false; sendShown.clear(); fresh(); };
+  const home = () => { k = null; code = why = swap = ''; since = re = 0; local = unread = added = false; sendShown.clear(); fresh(); };
   // 마지막으로 이음에 들어온 때. 예) 방금 확인 · 20분 전 확인 · 3일 전 확인
   function seen(r, last = 0) {
     const at = newest(last, x.seen(r), called(r));
@@ -247,9 +253,10 @@ const connectEasy = (x) => {
   // 한 줄 상태 · 색 · 단추 이름. 단추 이름이 비면 누를 것이 없는 줄이다
   function status(r) {
     if (x.off(r)) return ['꺼 둠', '', ''];
-    if (waysOf(r).some((w) => allDone(r, w, 0))) return ['연결됨' + seen(r), 'ok', '보기'];
+    // 연결은 됐지만 스스로 일하게 하는 2단계가 남았으면 그것을 알린다. 예) 닷츠 · 연결됨 · 2단계 남음 → [2단계 설정]
+    if (waysOf(r).some((w) => allDone(r, w, 0))) return autoLeft(r) ? [A.left, 'ok', A.go] : ['연결됨' + seen(r), 'ok', '보기'];
     // 앱 승인이 끝났어도 연결 키로 잘 쓰고 있으면 고칠 것이 없다
-    if (x.byKey(r)) return ['연결 키로 쓰는 중' + seen(r, x.keySeen(r)), 'by-key', '연결 바꾸기'];
+    if (x.byKey(r)) return autoLeft(r) ? [A.keyLeft, 'by-key', A.go] : ['연결 키로 쓰는 중' + seen(r, x.keySeen(r)), 'by-key', '연결 바꾸기'];
     if (x.facts(r).access.bad) return ['끊겼습니다', 'bad', '다시 연결'];
     if (x.pcAway(r)) return ['컴퓨터가 꺼져 있어요', 'mid', '방법 보기'];
     if (x.pcError(r)) return ['컴퓨터에서 확인해 주세요', 'bad', '방법 보기'];
@@ -436,19 +443,55 @@ const connectEasy = (x) => {
       <ul class="easy-picks">${rows.map(([r, text, tone, act]) => {
         // 좁은 화면에서 ‘13시간 전 확인’은 한 덩어리로 다음 줄에 간다
         const who = `${avatar(r)}<span class="easy-who"><b>${name(r)}</b><small>${h(spec(r).app)}</small></span><em>${text.replace(/ · .+$/, (at) => ' · ' + at.slice(3).replaceAll(' ', '&nbsp;'))}</em>`;
+        // 켜고 끄는 스위치는 줄마다 단추 옆에 둔다. 자세한 설정을 열지 않아도 된다
         return '<li>' + (x.off(r) ? `<div class="easy-pick is-off" id="easy-pick-${r}">${who}${x.toggle(r)}</div>`
-          : !act ? `<div class="easy-pick" id="easy-pick-${r}">${who}</div>`
+          : (!act ? `<div class="easy-pick" id="easy-pick-${r}">${who}</div>`
           : `<button type="button" class="easy-pick ${tone}" id="easy-pick-${r}" data-action="automation-op" data-value="easy-pick" data-role="${r}">
-          ${who}<span class="easy-go${r === first ? ' primary' : ''}">${act}</span></button>`) + '</li>';
+          ${who}<span class="easy-go${r === first ? ' primary' : ''}">${act}</span></button>`) + x.toggle(r)) + '</li>';
       }).join('')}</ul>
       ${on === used.length || !sure ? '' : `<button type="button" class="easy-all" id="easy-pick-all" data-action="automation-op" data-value="easy-pick" data-role="all">
         <span><b>${h(E.all.title)}</b><small>${site() ? '' : '선택 · '}${h(E.all.note)}</small></span><span class="easy-go">방법 보기</span></button>`}`;
+  }
+  // ── 2단계 · 자동 실행 ──
+  // 1단계(이음 연결)가 끝난 화면에 이어서 나온다. 끝은 비서 카드의 ‘자동 실행’과 같은 기록으로 가린다(ui/automation.js의 auto)
+  // 예) 닷츠: ‘예약이 있어요’ → ChatGPT 예약이 처음 이음을 확인하면 ✓ · 듀엣: ‘호출 연결 창 열기’ → 연결되면 ✓
+  const autoNow = (r) => (r && r !== 'all' && A?.roles[r] && x.auto?.(r)) || null;
+  // 컴퓨터나 이음 서버가 맡았으면 2단계는 그쪽 일이다. 꺼 둔 비서와 나중에 하기로 한 비서도 조르지 않는다
+  // 대화로 부르기만 해도 되는 비서(제미나이·그록)는 예약이 멈췄을 때만 알린다
+  const autoOpen = (r) => { const a = autoNow(r); return !!a && (a.state === 'bad' || (a.state !== 'done' && !A.roles[r].optional)) && !['pc', 'cloud'].includes(a.via) && !x.off(r); };
+  const autoLeft = (r) => autoOpen(r) && !later[r];
+  // 연결 키로 쓰는 비서는 연결 단계를 다시 밟지 않는다. 남은 2단계만 보여 주고, 앱 연결로 바꾸는 길은 단추 하나로 둔다
+  const keyed = () => !!k && k !== 'all' && !way && !since && swap !== k && x.byKey(k) && !waysOf(k).some((w) => allDone(k, w, 0)) && autoOpen(k);
+  const keyDone = () => `<div class="easy-done" role="status"><span class="easy-check" aria-hidden="true">✓</span><h3>${x.withTopic(k)} ${h(A.keyed)}</h3></div>
+      ${autoBox()}<div class="easy-row">${command(A.swap, 'easy-swap', '', 'flat', 'id="easy-swap"')}${command('자세한 설정', 'toggle', '', 'flat', `data-role="${k}"`)}</div>`;
+  // 지금 할 단계: 예약이 멈췄으면 예약을 보는 단계, 아니면 설정 순서의 지금 단계에 맞는 것
+  const autoStep = (r, a) => { const list = A.roles[r].steps; return (a.state === 'bad' && list.find((s) => s.send && !s.quiet)) || list.find((s) => s.ids.includes(a.step)) || list.at(-1); };
+  function autoBox() {
+    const a = autoNow(k);
+    if (!a || ['pc', 'cloud'].includes(a.via) || x.roomPaused()) return '';
+    const head = `<b>${h(A.name)}</b>`;
+    if (a.state === 'done') return `<p class="easy-auto ok" id="easy-auto">✓ ${head} ${h(a.label)}</p>`;
+    if (a.state !== 'bad' && A.roles[k].optional) return '';
+    if (later[k]) return `<div class="easy-auto" id="easy-auto"><p>${head} ${h(A.skipped)}</p><div class="easy-row">${command(A.resume, 'easy-auto', '', 'light', 'id="easy-auto-on"')}</div></div>`;
+    const s = autoStep(k, a), text = PROMPTS[k]?.easy || PROMPTS[k]?.recommended || E.say;
+    const row = (s.dialog ? command(s.dialog, 'method', 'link', 'primary', `id="easy-auto-open" data-role="${k}"`) : '')
+      + (s.fix ? command(s.button, 'easy-fix', '', 'primary', `id="easy-auto-key" data-role="${k}" data-fix="${s.fix}"`) : '')
+      + (s.next ? command(s.next, 'easy-auto-next', '', 'primary', 'id="easy-auto-next"') : '')
+      + (s.send ? sendButtons('easy-auto-msg', text, { what: A.ask, app: appName(), url: spec(k).chat, to: name(k), label: name(k) + '에게 예약 부탁하기', quiet: !!(s.next || s.quiet) }) : '');
+    const other = (A.roles[k].pc !== false && waysOf(k).includes('pc') ? command(A.pc, 'easy-fresh', '', 'flat', `id="easy-auto-pc" data-way="pc" title="${h(A.pcNote)}"`) : '')
+      + command(A.later, 'easy-auto-later', '', 'flat', 'id="easy-auto-later"');
+    return `<div class="easy-auto" id="easy-auto"><p>${head} ${h(fill(A.lead))}</p>
+      ${a.state === 'bad' ? `<p class="easy-alert">${h(A.stopped)}</p>` : ''}
+      <h3 id="easy-auto-step">${h(fill(s.title))}</h3>
+      <ol class="easy-do">${s.do.map((t) => `<li>${h(fill(t))}</li>`).join('')}</ol>
+      <div class="easy-row">${row}</div>${s.wait ? `<p class="easy-wait" role="status">${h(fill(s.wait))}</p>` : ''}
+      <div class="easy-row easy-auto-other">${other}</div></div>`;
   }
   function finish() {
     const fixed = E.fix[ended];
     // 고치기의 끝. 들어온 기록의 시각까지만 말하고, 예약이 고쳐졌다고 하지 않는다
     if (fixed) return `<div class="easy-done" role="status"><span class="easy-check" aria-hidden="true">✓</span><h3>${h(fill(fixed.done))} · ${when(ended === 'key' ? byNewKey(k) : ended === 'fix' ? x.facts(k).row.native?.last_test : visited(k))}</h3><p>${h(ended === 'key' && keyRests() ? E.rests : fixed.later || E.later)}</p></div>
-      <div class="easy-row">${back('비서 목록 보기')}${command('자세한 설정', 'toggle', '', 'flat', `data-role="${k}"`)}${fixed.again ? again(fixed.again, ended, 'flat') : ''}</div>${ended === 'fix' ? onlyKey() : ''}`;
+      <div class="easy-row">${autoLeft(k) ? command(A.resume, 'easy-auto', '', 'primary', 'id="easy-auto-on"') : ''}${back('비서 목록 보기')}${command('자세한 설정', 'toggle', '', 'flat', `data-role="${k}"`)}${fixed.again ? again(fixed.again, ended, 'flat') : ''}</div>${ended === 'fix' ? onlyKey() : ''}`;
     // 고른 방법이 아니라 실제로 끝난 방법의 안내를 보여 준다
     const pc = ended === 'pc', rest = pc && (k === 'all' ? who : [k]).every(x.resting);
     const alerts = k === 'dots' && !pc ? x.alerts() : null, deaf = k === 'duet' && !pc && x.duetRefused();
@@ -459,9 +502,9 @@ const connectEasy = (x) => {
       <p>${x.roomPaused() ? (pc ? '지금은 협업실이 일시정지 중이라 컴퓨터도 쉽니다. 다시 시작하면 일합니다.' : '지금은 협업실이 일시정지 중입니다. 다시 시작하면 일합니다.') : rest ? '자동 실행은 지금 고른 방식(앱·서버)이 맡고 컴퓨터는 쉽니다. 바꾸려면 아래 ‘자세한 설정·기록 → 비서별 자동 실행’에서 PC를 고르세요.' : pc ? `업무를 맡기면 컴퓨터가 알아서 처리합니다. 컴퓨터가 켜져 있어야 합니다.` : `${h(spec(k).app)} 대화에 “${h(E.say)}”라고 보내면 맡은 일을 합니다.`}</p>
       ${alerts?.ready ? `<p class="easy-alert ${alerts.active ? 'ok' : ''}">${alerts.active ? '✓ 새 업무 알림이 켜져 있습니다. 업무가 생기면 닷츠가 바로 시작합니다.'
         : '새 업무 알림이 아직 꺼져 있습니다. 메시지를 한 번 더 보내 보세요.<br>계정에 따라 안 켜질 수 있습니다. 안 켜져도 메시지를 보내면 일합니다.'}</p>` : ''}${asleep ? `<p class="easy-alert">${h(E.relink.wake)}</p>` : ''}${deaf ? '<p class="easy-alert"><b>혼자 일하지 않아요</b><br>Claude가 듀엣 열쇠를 거절했습니다. 열쇠를 새로 넣으면 다시 저절로 부릅니다.</p>' : ''}</div>
-      <div class="easy-row">${x.roomPaused() ? resume('primary') : alerts?.ready && !alerts.active ? send('message') : ''}
-        ${asleep ? command('Claude 열쇠 넣기', 'duet-key', 'lock', x.roomPaused() ? 'light' : 'primary', 'data-role="duet"') : ''}${deaf ? command('Claude 열쇠 넣기', 'duet-key', 'lock', x.roomPaused() ? 'light' : 'primary', 'data-role="duet"') : ''}${back('다른 비서 연결하기')}${!asleep && !deaf && !pc && ['duet', 'muse'].includes(k) ? command('혼자서도 일하게 하기 (선택)', 'flow', '', 'flat', `data-role="${k}"`) : ''}
-        ${k === 'all' ? '' : command('자세한 설정', 'toggle', '', 'flat', `data-role="${k}"`)}</div>${mend(pc)}`;
+      <div class="easy-row">${x.roomPaused() ? resume('primary') : alerts?.ready && !alerts.active && !autoLeft(k) ? send('message') : ''}
+        ${asleep ? command('Claude 열쇠 넣기', 'duet-key', 'lock', x.roomPaused() ? 'light' : 'primary', 'data-role="duet"') : ''}${deaf ? command('Claude 열쇠 넣기', 'duet-key', 'lock', x.roomPaused() ? 'light' : 'primary', 'data-role="duet"') : ''}${back('다른 비서 연결하기')}
+        ${k === 'all' ? '' : command('자세한 설정', 'toggle', '', 'flat', `data-role="${k}"`)}</div>${k === 'all' || pc || asleep || deaf ? '' : autoBox()}${mend(pc)}`;
   }
   // 이음에는 연결돼 있는데 앱에서 안 될 때 누르는 단추. 까닭을 고르게 하지 않고 겪은 일로 적는다
   function mend(pc) {
@@ -497,6 +540,7 @@ const connectEasy = (x) => {
     const head = `<div class="easy-head">${k === 'all' ? '' : avatar(k)}<h2 id="easy-title">${fix || re ? h(fill((fix || E.relink).title)) : name(k) + ' 연결하기'}</h2>${at < 0 && !unread ? '' : back('다른 비서 고르기')}</div>`;
     if (unread) return head + `<p class="easy-alert" role="alert">${h(E.unread)}</p><div class="easy-row">${again('다시 누르기', w, 'primary')}</div>`;
     if (off) return head + `<p class="easy-alert" role="status"><b>${x.withTopic(k)} 꺼 두었습니다</b><br>켜면 이 자리에서 이어서 합니다.</p><div class="easy-row">${command(name(k) + ' 켜기', 'easy-on', '', 'primary', `id="easy-on" data-role="${k}"`)}</div>${why ? `<p class="easy-alert" role="alert">${h(why)}</p>` : ''}`;
+    if (keyed()) return head + keyDone();
     if (at < 0) return head + finish();
     const stuck = at === 0 && !fix && !pairOf(k) && pcCard();
     if (stuck) return head + stuck;
@@ -597,6 +641,11 @@ const connectEasy = (x) => {
       if (at) key = { at, how: 'put' };
     }
     else if (op === 'easy-next') { passed[w + ':' + step] = x.now(); expandedPanels.delete('easy-help'); }
+    // 2단계: 예약이 있다고 했다(끝은 예약이 이음을 확인한 기록이다) · 나중에 하기 · 이어서 하기
+    else if (op === 'easy-auto-next') x.check(k);
+    else if (op === 'easy-auto-later') later[k] = x.now();
+    else if (op === 'easy-swap') swap = k;
+    else if (op === 'easy-auto') { delete later[k]; if (E.fix[w]) { way = null; ended = ''; since = re = 0; } }
     else if (op === 'easy-back') {
       // 이미 기록으로 끝난 단계로 돌아가면 그 뒤의 기록만 센다
       delete passed[w + ':' + step];
@@ -614,6 +663,8 @@ const connectEasy = (x) => {
   }
   return {
     page, repaint, click, open, wayFor, trouble, away: offPc,
+    // 연결은 끝났고 2단계(자동 실행)가 남은 비서인가. 비서 카드의 ‘2단계 설정하기’가 이 화면을 연다
+    autoLeft: (r) => (restore(), autoLeft(r) && (waysOf(r).some((w) => allDone(r, w, 0)) || x.byKey(r))),
     fixing: (w) => !!E.fix[w],
     // 새 키·부르기를 시작하려는데 서버 기록을 읽지 못했다. 아무것도 시작하지 않고 다시 누르게 한다.
     // 기억해 두지도 않는다: 새로 고치면 기준 시각이 없어 옛 기록으로 끝났다고 할 수 있다

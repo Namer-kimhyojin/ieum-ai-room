@@ -573,7 +573,7 @@ var autonomy = (() => {
       <h3>진행 기록</h3>
       ${rows.length ? `<ol class="au-ledger">${rows.map(r=>`<li>
         <time>${date(r.at)}</time>
-        <b>${r.via==='system'?'이음 자동 취합':label(r.role)} · ${Object.hasOwn(phases,r.stage) ? phases[r.stage] : '상태 변경'}</b>
+        <b>${r.via==='system'?(r.role==='pickle'?'이음 대신 마감':'이음 자동 취합'):label(r.role)} · ${Object.hasOwn(phases,r.stage) ? phases[r.stage] : '상태 변경'}</b>
         <span>${source(r.via)}</span></li>`).join('')}</ol>` : '<small>진행 기록이 없습니다.</small>'}
       <small>한국 시간 기준입니다. 이음 자동 취합은 서버에서 모은 결과입니다.</small>
     </div>`;

@@ -165,6 +165,20 @@ button.todo-text:hover b { text-decoration: underline; text-underline-offset: 3p
 .vault-help small { display: block; margin-top: 10px; color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
 #vault-range { width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid #cfd5df; border-radius: 10px; background: #fff; color: var(--text); font-size: 1rem; }
 .vault-note { color: var(--muted); font-size: 0.9375rem; }
+/* 지식 노트: 받을 글 목록과 만드는 칸 */
+.vault-notes { display: grid; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.vault-notes li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 16px; border: 1px solid var(--line); border-radius: 12px; }
+.vault-notes span { min-width: 0; overflow-wrap: anywhere; }
+.vault-notes button { flex: none; min-height: 44px; }
+.kn-card { display: grid; gap: 12px; margin: 16px 0 32px; padding: 24px; }
+.kn-card h2 { margin: 0; font-size: 1.25rem; }
+.kn-card > p { margin: 0; color: var(--muted); }
+.kn-card form { display: grid; gap: 12px; max-width: 720px; }
+.kn-card .actions { justify-content: flex-start; }
+@media (max-width: 700px) {
+  .kn-card { padding: 20px 16px; }
+  .vault-notes li { flex-direction: column; align-items: stretch; padding: 12px; }
+}
 .board-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 24px 0 0; color: var(--muted); font-size: 0.9375rem; }
 .board-foot button { min-height: 44px; }
 .job-actions { display: flex; flex-wrap: wrap; gap: 8px; }
