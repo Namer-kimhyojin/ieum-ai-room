@@ -68,6 +68,8 @@ function officeReact(before, after, heard, said) {
   }
   return out;
 }
+// 모두 부르기: 문 밖에 있거나 연결이 끊긴 비서. 꺼 둔 비서는 부르지 않는다. 예) 듀엣 끊김, 그록 문 밖 → ['duet', 'grok']
+const officeCall = (rows) => rows.filter((r) => r.mood === 'out' || r.mood === 'lost').map((r) => r.k);
 // 대답: 누른 비서가 말풍선으로 하는 말
 const officeHail = (r) => ({ idle: '네, 부르셨어요?', work: '지금 하는 중이에요', talk: '제가 말할 차례예요', listen: '듣고 있어요', rest: '쿨쿨… 깨워 주세요', out: '아직 밖이에요', lost: '연결이 끊겼어요' })[r.mood] || '';
 // 함께 의논하기: 진행자 없이 모두 같은 자격으로 한꺼번에 말하고(parallel), 합의한 것과 남은 차이를 찾는다(consensus).
@@ -80,7 +82,7 @@ function officeTalk({ title, goal, roles, rounds }) {
     mode: 'consensus', rounds: [1, 2, 3].includes(rounds) ? rounds : 2, moderated: false, parallel: true, consent: true };
 }
 const office = (() => {
-  let rooms = [], said = [], picked = null, turn = 0, timer = null, beat = null, seen = false;
+  let rooms = [], said = [], picked = null, turn = 0, timer = null, beat = null, seen = false, called = null;
   const col = { pickle: ['#43b092', '#2c8f75'], duet: ['#ee8c66', '#c9633c'], muse: ['#b583e2', '#8f55c2'], dots: ['#66a1ea', '#3f7fcf'], gemini: ['#edc64f', '#b98f14'], grok: ['#66758a', '#475366'] };
   const eyes = (y, c = '#1a2436', d = 10) => `<g class="of-lid" fill="${c}"><ellipse cx="${-d}" cy="${y}" rx="3.4" ry="4.4"/><ellipse cx="${d}" cy="${y}" rx="3.4" ry="4.4"/></g>` +
     `<path class="of-shut" d="M${-d - 5} ${y}q5 4 10 0M${d - 5} ${y}q5 4 10 0" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>` +
@@ -120,6 +122,13 @@ const office = (() => {
   const zone = (cls, title, rows, empty, extra = '') => `<section class="${cls} of-zone" aria-label="${title}"><h2>${title}</h2>${extra}` +
     `${rows.length ? `<div class="of-row">${rows.map(seat).join('')}</div>` : `<p class="of-none">${empty}</p>`}</section>`;
   const liveRoom = () => rooms.filter((d) => d.status === 'open' || d.status === 'report').sort((a, b) => b.id - a.id)[0];
+  // 문 밖의 ‘모두 부르기’: 누르면 밖에 있는 비서를 차례로 연결한다(ui/easy.js). 한 명뿐이면 그 비서 이름으로
+  function callBox(rows) {
+    const list = officeCall(rows);
+    if (!list.length) return '';
+    return `<div class="of-call">${op(list.length > 1 ? '모두 부르기' : names[list[0]] + ' 부르기', 'call', '', 'primary')}` +
+      `<p>${list.length > 1 ? list.length + '명을 차례로 연결합니다. 한 명이 들어오면 저절로 다음으로 넘어갑니다' : '연결 화면을 엽니다. 들어오면 작업대로 옵니다'}</p></div>`;
+  }
   // 모임 탁자 위: 지금 의논하는 주제와 오간 말
   function chat() {
     const d = liveRoom();
@@ -167,7 +176,7 @@ const office = (() => {
       zone('of-meet', '모임 탁자', at('meet'), liveRoom() ? '부른 비서가 오면 여기 모입니다' : '의논이 열리면 비서들이 여기로 모입니다', chat()) +
       zone('of-bench', '작업대', at('bench'), '비서를 연결하면 여기서 일합니다') + knowledge.card() +
       zone('of-rest', '쉬는 자리', at('rest'), '쉬는 비서가 없습니다') +
-      zone('of-door', '문 밖', at('door'), '모두 들어와 있습니다') + `</div>` +
+      zone('of-door', '문 밖', at('door'), '모두 들어와 있습니다', callBox(rows)) + `</div>` +
       `<div class="of-side">${sel ? card(sel) : ''}${top()}</div></div></div>`;
   }
   // 게임처럼 움직이기. 움직임을 줄여 달라고 한 기기에서는 하지 않는다.
@@ -243,8 +252,12 @@ const office = (() => {
   async function enter() {
     watch();
     play();
+    const before = called;
+    called = null;
     await Promise.all([refresh(), knowledge.load()]);
     if (here() && !modal.open) render();
+    // 모두 부르기에서 돌아왔으면 그사이 들어온 비서가 인사한다. 다 그린 뒤에 해야 지워지지 않는다
+    if (before && here()) for (const [k, act] of Object.entries(officeReact(before, view(), [], []))) if (act === 'hi') perform(seatOf(k), 'hi', 2600);
   }
   function talkForm(only) {
     const rows = view(), off = state.role_off || [];
@@ -298,6 +311,13 @@ const office = (() => {
     else if (value === 'rest' || value === 'wake') return power(id, value === 'wake');
     else if (value === 'talk') return talkForm(id);
     else if (value === 'connect') return void (location.hash = '#connect-' + id);
+    else if (value === 'call') {
+      const rows = view(), roles = officeCall(rows);
+      if (!roles.length) return;
+      // 돌아왔을 때 새로 들어온 비서가 인사하도록 부르기 전 모습을 적어 둔다
+      called = rows;
+      return void (location.hash = '#connect-' + ((typeof automationCenter !== 'undefined' && automationCenter.call?.(roles)) || roles[0]));
+    }
     else if (value === 'room') return go('debate', '#debate');
     else if (value === 'open') {
       pick = Number(id);

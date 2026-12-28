@@ -727,6 +727,17 @@ const automationCenter = (() => {
     $('#easy-step')?.focus?.({ preventScroll: true });
     poll(); // 이제 도착을 기다린다. 앞에 잡아 둔 1분 뒤를 기다리지 않고 8초 뒤에 읽는다
   }
+  // 모두 부르기(ui/easy.js): 다음 비서의 연결 화면을 연다. 남은 비서가 없으면(end) 비서 목록으로 돌아간다
+  // 예) 듀엣이 들어옴 → ‘듀엣이 들어왔습니다. 다음은 닷츠’ → 닷츠 연결 화면
+  async function callTo(to, came = '') {
+    if (!to) return;
+    if (came) toast(withSubject(came) + ' 들어왔습니다' + (to === 'end' ? '' : '. 다음은 ' + names[to]));
+    if (to === 'end') return draw();
+    await openEasy(to);
+    if (onPhone()) await writeFirst(to);
+  }
+  // 새로 읽을 때마다 본다: 지금 연결하던 비서가 들어왔으면 다음 비서로 넘어간다
+  const callOn = () => { const next = easy?.callNext(); return next ? callTo(next[0], next[1]).catch(() => {}) : undefined; };
   // 새 키를 만들겠다고 온 곳: 401 안내의 주소와 1.34.2의 휴대폰 QR(#operations-pickle-key).
   // 일부러 끊은 키면 새로 만들지 먼저 정해야 하므로 키 칸만 연다. 듀엣·제미나이는 키 칸과 만들기 창으로 간다
   async function newKey(k) {
@@ -3030,7 +3041,7 @@ const automationCenter = (() => {
         state.agents = state.agents.map((a) => ({ ...a, monitor: panel(a.role)?.monitor || a.monitor }));
       if (quiet && detailOpen()) repaintStatus();
       else draw();
-
+      callOn();
     } catch (e) {
       if (!live() || token !== generation || (quiet && !idle() && !detailOpen())) return;
       failures = Math.min(failures + 1, backoff.length - 1);
@@ -3649,6 +3660,14 @@ const automationCenter = (() => {
     if (isOwner() && easy && op?.startsWith('easy-')) {
       // 연결 안내를 만지면 열어 둔 비서의 자세한 설정은 닫는다. 화면에는 한 번에 한 비서 일만 둔다
       if (expanded.size) { expanded.clear(); draw(); }
+      // 모두 부르기: 건너뛰기·이어서 부르기는 다음 비서의 연결 화면을 열고, 그만하기는 줄만 없앤다
+      if (op === 'easy-call-skip' || op === 'easy-call-go') return callTo(easy.callMove(op === 'easy-call-skip'));
+      if (op === 'easy-call-stop') { easy.callStop(); return draw(); }
+      if (op === 'easy-call-office') {
+        easy.callStop();
+        globalThis.history?.replaceState(null, '', location.pathname + location.search + '#office'); // 이 파일의 history는 활동 기록이다
+        return switchBoard('office');
+      }
       if (op === 'easy-issue') return labels.includes(k) ? makeKey(k) : undefined;
       if (op === 'easy-pc') return openEasy(labels.includes(k) ? k : 'all', 'pc');
       if (op === 'easy-on') return turnOn(k);
@@ -3830,5 +3849,7 @@ const automationCenter = (() => {
   return { page, enter, reset, sync, closed, testHint, input, refresh, click, openRole, newKey, keyCopied, keyByHand, keyClosed, keyEasy: () => keyStep, workAsked, repaintStatus, marking: (k) => !!easy?.marking(k), pairing: (k) => !!easy?.pairing(k), waiting, wake: () => poll(400), phoneAdded: () => easy?.phoneAdded(), accessHelp: k => routes[k][1], reachWarning, connectUse, needTable, setupFlow: flowModel, flowCopied,
     redraw: draw, autorunLog, issues, titleOf, ended: (a) => accessPath(a.role, a)[2] === 'ac-bad',
     // 작업실(ui/office.js): 한 번이라도 이어진 비서인가
-    linked: (a) => accessPath(a.role, a)[2] === 'ac-good' || !!a.connected };
+    linked: (a) => accessPath(a.role, a)[2] === 'ac-good' || !!a.connected,
+    // 작업실의 ‘모두 부르기’: 부를 비서를 적어 두고 첫 비서를 돌려준다
+    call: (roles) => easy?.callStart(roles) || '' };
 })();

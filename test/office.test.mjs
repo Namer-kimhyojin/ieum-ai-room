@@ -10,7 +10,7 @@ const names = { owner: '관리자', pickle: '피클', duet: '듀엣', muse: '뮤
 const labels = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const pure = () => {
   const ctx = { names, labels, workers: labels.slice(1) };
-  runInNewContext(readFileSync('ui/office.js', 'utf8') + ';this.view=officeView;this.talk=officeTalk;this.chat=officeChat;this.act=officeAct;this.react=officeReact;this.hail=officeHail;', ctx);
+  runInNewContext(readFileSync('ui/office.js', 'utf8') + ';this.view=officeView;this.talk=officeTalk;this.chat=officeChat;this.act=officeAct;this.react=officeReact;this.hail=officeHail;this.call=officeCall;', ctx);
   return ctx;
 };
 const agents = (on) => labels.map((role) => ({ role, on: on.includes(role) }));
@@ -72,6 +72,15 @@ test('작업실 · 의논 중이면 말할 차례인 비서가 먼저 보이고,
     [{ id: 9, title: '표어 정하기', status: 'open', participants: ['pickle', 'duet', 'dots'], parallel: true, pending: ['dots'], turn: 'duet' }], probe);
   assert.equal(seat(together, 'dots').mood, 'talk', '함께 말하는 의논은 아직 말하지 않은 비서가 차례다');
   assert.equal(seat(together, 'duet').mood, 'listen');
+});
+
+test('모두 부르기 · 문 밖에 있거나 끊긴 비서만 차례대로 부르고, 꺼 둔 비서와 들어와 있는 비서는 부르지 않는다', () => {
+  const { view, call } = pure();
+  const list = agents(['pickle', 'duet', 'dots']);
+  list[1].broken = true;
+  const rows = view({ agents: list, role_off: ['gemini'], jobs: [] }, [], probe);
+  assert.deepEqual([...call(rows)], ['duet', 'muse', 'grok'], '끊긴 듀엣, 문 밖의 뮤즈와 그록');
+  assert.deepEqual([...call(view({ agents: agents(labels), role_off: [], jobs: [] }, [], probe))], [], '모두 들어와 있으면 부를 비서가 없다');
 });
 
 test('몸짓 · 가만히 있는 비서는 모습에 맞는 몸짓을 번갈아 하고, 말하는 중이거나 끊긴 비서는 하지 않는다', () => {
@@ -220,4 +229,18 @@ test('작업실 화면 · 함께 의논하기를 누르면 주제만 적는 창�
   await ui.ctx.refresh();
   await ui.settle(() => ui.html().includes('of-chat'));
   assert.match(part(ui.html(), 'of-meet'), /<ol class="of-chat"[^>]*><li class="of-l"><span class="avatar duet">.*?<p><b>듀엣<\/b>토요일 오후가 좋습니다\. 가족 단위가 오기 쉽습니다\.<\/p><\/li>/s);
+});
+
+test('작업실 화면 · 문 밖에 비서가 있으면 모두 부르기 단추가 나오고, 누르면 첫 비서의 연결 화면으로 간다', async (t) => {
+  const f = fixture(t);
+  await f.api('/api/roleswitch', { action: 'set', role: 'muse', enabled: false });
+  const ui = await screen(f), door = part(ui.html(), 'of-door');
+  assert.match(door, /data-value="call"[^>]*>모두 부르기</, '문 밖에 여럿이면 모두 부르기');
+  assert.match(door, /5명을 차례로 연결합니다/, '꺼 둔 뮤즈는 세지 않는다');
+  assert.doesNotMatch(ui.html(), / style="/);
+  await ui.click('call');
+  assert.equal(ui.ctx.location.hash, '#connect-pickle', '첫 비서의 연결 화면을 연다');
+  const kept = JSON.parse(ui.ctx.localStorage.getItem('ieum-call'));
+  assert.deepEqual(kept.roles, ['pickle', 'duet', 'dots', 'gemini', 'grok'], '부를 비서를 차례대로 적어 둔다');
+  assert.deepEqual(kept.skip, []);
 });

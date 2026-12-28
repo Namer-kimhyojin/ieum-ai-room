@@ -109,6 +109,11 @@ const connectEasy = (x) => {
   let later = {};
   // swap: 연결 키로 쓰는 비서의 2단계 화면에서 ‘앱 연결로 바꾸기’를 누른 비서. 그때부터는 연결 단계를 보여 준다
   let swap = '';
+  // 모두 부르기: 작업실(ui/office.js)에서 시작해 밖에 있는 비서를 차례로 연결한다. 한 명이 들어오면 다음 비서의 화면으로 저절로 넘어간다.
+  // call: { roles: 부를 비서(차례대로), skip: 건너뛴 비서, at: 시작한 때, end: 끝난 때 }. 하루가 지나면 버린다
+  // 예) 듀엣·닷츠·그록을 부름 → 듀엣 연결 화면 → 듀엣이 들어옴 → 닷츠 연결 화면 → … → ‘모두 들어왔습니다’
+  let call = null, callRead = false;
+  const callKey = 'ieum-call';
   // 다른 창에 다녀오거나 새로 고쳐도 하던 단계에서 이어 간다(하루). 끝난 비서는 첫 화면으로 돌아간다.
   let restored = false;
   function restore() {
@@ -562,7 +567,42 @@ const connectEasy = (x) => {
       ${row ? `<div class="easy-row">${row}</div>` : ''}${far ? '' : remake(s)}${why ? `<p class="easy-alert" role="alert">${h(why)}</p>` : ''}
       ${wait ? `<p class="easy-wait" role="status">${h(x.asleep() ? E.asleep : fill(wait))}</p>` : ''}${far ? '' : elsewhere(s, w)}${helpBox(s)}${w === 'fix' ? onlyKey() : ''}`;
   }
-  const html = () => `<section class="easy ${k ? 'pane' : 'is-list'}" id="ops-easy" aria-labelledby="easy-title">${k ? wizard() : picker()}</section>`;
+  // ── 모두 부르기 ──
+  const callSave = () => { try { if (call) localStorage.setItem(callKey, JSON.stringify(call)); else localStorage.removeItem(callKey); } catch {} };
+  // 새로 고쳐도 이어 간다. 서버 시각을 알기 전에는 읽지 않는다(하루가 지났는지 알 수 없다)
+  function callLoad() {
+    if (callRead || !x.ready()) return;
+    callRead = true;
+    try {
+      const c = JSON.parse(localStorage.getItem(callKey));
+      const list = Array.isArray(c?.roles) ? labels.filter((r) => c.roles.includes(r)) : [];
+      if (list.length && x.now() - c.at < 86400) call = { roles: list, skip: labels.filter((r) => (c.skip || []).includes(r)), at: c.at, end: c.end || 0 };
+    } catch {}
+  }
+  // 이미 들어와 있는 비서. 지금 연결하는 비서는 이번 연결이 끝나야 들어온 것이다.
+  // 새로 연결하는 중(since)이 아니면 연결 키 같은 다른 길로 들어온 것도 센다
+  const callIn = (r) => (r === k && (since || over()) ? !!over() : ['ok', 'by-key'].includes(status(r)[1]));
+  // 아직 부를 비서. 건너뛴 비서와 꺼 둔 비서는 뺀다
+  const callLeft = () => call.roles.filter((r) => !call.skip.includes(r) && !x.off(r) && !callIn(r));
+  const callEnd = () => { call.end = x.now(); callSave(); if (k) home(); save(); return 'end'; };
+  // 연결 화면 맨 위의 줄: 부른 비서들이 차례로 서 있고, 들어온 비서·지금 연결하는 비서·기다리는 비서를 가린다
+  function callStrip() {
+    callLoad();
+    if (!call) return '';
+    const left = call.end ? [] : callLeft(), now = k && left.includes(k) ? k : '';
+    const row = (r) => (call.skip.includes(r) ? ['is-skip', '건너뜀'] : x.off(r) ? ['is-skip', '꺼 둠'] : callIn(r) ? ['is-in', '들어옴'] : r === now ? ['is-now', '연결하는 중'] : ['', '기다리는 중']);
+    const rows = call.roles.map((r) => [r, ...row(r)]), all = rows.length, came = rows.filter((v) => v[1] === 'is-in').length;
+    const stop = (text) => command(text, 'easy-call-stop', '', 'flat', 'id="easy-call-stop"');
+    const [say, acts] = call.end
+      ? [came === all ? '모두 들어왔습니다' : `${all}명 중 ${came}명이 들어왔습니다. 남은 비서는 아래 목록에서 연결할 수 있습니다`,
+        command('작업실로 가기', 'easy-call-office', '', 'primary', 'id="easy-call-office"') + stop('닫기')]
+      : now ? [`${x.withSubject(now)} 들어오면 저절로 다음 비서로 넘어갑니다`, command('건너뛰기', 'easy-call-skip', '', 'flat', 'id="easy-call-skip"') + stop('그만하기')]
+        : ['잠시 멈췄습니다. 이어서 부르면 남은 비서의 연결 화면이 열립니다', command('이어서 부르기', 'easy-call-go', '', 'primary', 'id="easy-call-go"') + stop('그만하기')];
+    return `<div class="easy-call" id="easy-call" role="group" aria-label="모두 부르기"><p class="easy-call-head"><b>모두 부르기</b>${call.end ? '' : `<span>${all}명 중 ${came}명 들어옴</span>`}</p>
+      <ol class="easy-call-line">${rows.map(([r, cls, text]) => `<li${cls ? ` class="${cls}"` : ''}${r === now ? ' aria-current="step"' : ''}>${avatar(r)}<b>${name(r)}</b><em>${text}</em></li>`).join('')}</ol>
+      <div class="easy-call-foot"><p role="status">${say}</p><div class="easy-row">${acts}</div></div></div>`;
+  }
+  const html = () => `<section class="easy ${k ? 'pane' : 'is-list'}" id="ops-easy" aria-labelledby="easy-title">${callStrip()}${k ? wizard() : picker()}</section>`;
 
   let drawn = '';
   const page = () => (restore(), (drawn = html()));
@@ -666,6 +706,33 @@ const connectEasy = (x) => {
     // 연결은 끝났고 2단계(자동 실행)가 남은 비서인가. 비서 카드의 ‘2단계 설정하기’가 이 화면을 연다
     autoLeft: (r) => (restore(), autoLeft(r) && (waysOf(r).some((w) => allDone(r, w, 0)) || x.byKey(r))),
     fixing: (w) => !!E.fix[w],
+    // 모두 부르기를 시작한다. 부를 첫 비서를 돌려준다(없으면 빈 글)
+    callStart(roles) {
+      const list = labels.filter((r) => roles.includes(r) && !x.off(r));
+      callRead = true;
+      call = list.length ? { roles: list, skip: [], at: x.now(), end: 0 } : null;
+      callSave();
+      return list[0] || '';
+    },
+    // 새로 읽은 뒤: 지금 연결하던 비서가 들어왔으면 [다음 비서, 들어온 비서], 남은 비서가 없으면 ['end', 들어온 비서]. 그대로면 null
+    callNext() {
+      callLoad();
+      if (!call || call.end || !x.checked() || !k || !call.roles.includes(k) || !callIn(k)) return null;
+      const came = k, left = callLeft();
+      return [left[0] || callEnd(), came];
+    },
+    // 건너뛰기(skip)·이어서 부르기: 다음에 열 비서. 남은 비서가 없으면 'end'
+    callMove(skip) {
+      callLoad();
+      if (!call || call.end) return '';
+      const cur = k && call.roles.includes(k) ? k : callLeft()[0];
+      if (skip && cur && !call.skip.includes(cur)) call.skip.push(cur);
+      const left = callLeft();
+      if (!left.length) return callEnd();
+      callSave();
+      return left[0];
+    },
+    callStop() { callRead = true; call = null; callSave(); },
     // 새 키·부르기를 시작하려는데 서버 기록을 읽지 못했다. 아무것도 시작하지 않고 다시 누르게 한다.
     // 기억해 두지도 않는다: 새로 고치면 기준 시각이 없어 옛 기록으로 끝났다고 할 수 있다
     stop(r, w, at = 0) { home(); restored = true; save(); k = r; way = w; since = at; unread = true; },

@@ -10,7 +10,7 @@ const guide = JSON.parse(read('shared/guide.json')), prompts = JSON.parse(read('
 const roles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const src = (site, access) => [
   'const GUIDE=' + read('shared/guide.json') + ',PROMPTS=' + read('ui/prompts.json') + (site ? ',PERSONAL_INSTALL=true' : '') + (access ? ',ACCESS_LOGIN=true' : '') + ';',
-  'const liveHub = { reset() {}, page: () => "", enter() {}, dotsControls: () => "", guidanceControls: () => "" }; const autonomy = { panel: () => "", enter() {}, reset() {}, duetControls: () => "", openDuet() {} }; const composer = { suspend: () => false, reset() {} };',
+  'const liveHub = { reset() {}, page: () => "", enter() {}, dotsControls: () => "", guidanceControls: () => "" }; const autonomy = { panel: () => "", enter() {}, reset() {}, duetControls: () => "", openDuet() {} }; const composer = { suspend: () => false, reset() {} }; const office = { enter() {}, page: () => "", reset() {} };',
   read('ui/qr.js'), read('ui/easy.js'), read('ui/automation.js'), 'globalThis.automationCenter = automationCenter;', read('ui/connection-check.js'), read('ui/app.js'),
 ].join('\n;\n');
 const clock = 100_000;
@@ -2905,4 +2905,88 @@ test('비서 카드 · 연결 키로 쓰는 비서의 ‘2단계 설정하기’
   await f.click('tracking', { role: 'dots' });
   assert.match(f.easy(), /닷츠는 연결 키로 이음에 연결돼 있습니다/);
   assert.match(f.easy(), /id="easy-auto-step">ChatGPT에 ‘이음 닷츠 조회’ 예약이 있는지 보기/);
+});
+
+// ── 모두 부르기: 작업실(ui/office.js)에서 시작해 밖에 있는 비서를 차례로 연결한다 ──
+const callStrip = (f) => /<div class="easy-call"[\s\S]*?<\/div>\s*<\/div>/.exec(f.easy())?.[0] || '';
+const arrive = (f, role) => {
+  const a = f.agents[roles.indexOf(role)];
+  // 앱이 승인을 받아 가고(10초 뒤), 비서가 그 승인으로 이음에 들어왔다(30초 뒤)
+  a.app = { app: 'x', authorized_at: f.now + 10, last_tool_call: null };
+  a.activity.history = [{ kind: 'integrated', via: role === 'dots' ? 'account' : 'oauth', at: f.now + 30 }];
+  f.now += 31;
+};
+
+test('모두 부르기 · 한 비서가 들어오면 저절로 다음 비서의 연결 화면으로 넘어가고, 모두 들어오면 작업실로 가는 단추가 나온다', async () => {
+  const f = await room();
+  assert.equal(callStrip(f), '', '부르기 전에는 줄이 없다');
+  assert.equal(f.ctx.automationCenter.call(['grok', 'dots', 'nobody']), 'dots', '비서 순서대로 첫 비서를 돌려준다');
+  await f.link('#connect-dots');
+  assert.equal(f.step(), 'ChatGPT에 이음 넣기');
+  assert.match(callStrip(f), /모두 부르기/);
+  assert.match(callStrip(f), /2명 중 0명 들어옴/);
+  assert.match(callStrip(f), /class="is-now"[^>]*>(?:(?!<\/li>)[\s\S])*닷츠(?:(?!<\/li>)[\s\S])*연결하는 중/);
+  assert.match(callStrip(f), /<li>(?:(?!<\/li>)[\s\S])*그록(?:(?!<\/li>)[\s\S])*기다리는 중/);
+  assert.match(callStrip(f), /닷츠가 들어오면 저절로 다음 비서로 넘어갑니다/);
+  assert.doesNotMatch(f.easy(), / style="/, '꾸밈은 CSS로만 한다');
+  arrive(f, 'dots');
+  await f.refresh();
+  assert.equal(f.step(), 'Grok에 이음 넣기', '닷츠가 들어오자 그록 차례로 넘어간다');
+  assert.match(callStrip(f), /2명 중 1명 들어옴/);
+  assert.match(callStrip(f), /class="is-in"[^>]*>(?:(?!<\/li>)[\s\S])*닷츠(?:(?!<\/li>)[\s\S])*들어옴/);
+  assert.match(f.said(), /닷츠가 들어왔습니다/);
+  arrive(f, 'grok');
+  await f.refresh();
+  assert.match(callStrip(f), /모두 들어왔습니다/);
+  assert.match(callStrip(f), /data-value="easy-call-office"[^>]*>작업실로 가기</);
+  assert.match(f.easy(), /id="easy-pick-grok"/, '끝나면 비서 목록으로 돌아온다');
+  await f.click('easy-call-office');
+  assert.equal(f.ctx.localStorage.getItem('ieum-call'), null, '끝난 부르기는 지운다');
+  assert.equal(f.url, '/room#office');
+});
+
+test('모두 부르기 · 건너뛰면 다음 비서로 가고, 그만하면 줄이 사라지며 하던 연결은 그대로 둔다', async () => {
+  const f = await room();
+  f.ctx.automationCenter.call(['duet', 'dots', 'grok']);
+  await f.link('#connect-duet');
+  assert.match(callStrip(f), /data-value="easy-call-skip"[^>]*>건너뛰기</);
+  await f.click('easy-call-skip');
+  assert.equal(f.step(), 'ChatGPT에 이음 넣기', '듀엣을 건너뛰고 닷츠로');
+  assert.match(callStrip(f), /class="is-skip"[^>]*>(?:(?!<\/li>)[\s\S])*듀엣(?:(?!<\/li>)[\s\S])*건너뜀/);
+  await f.click('easy-home');
+  assert.match(callStrip(f), /data-value="easy-call-go"[^>]*>이어서 부르기</, '목록으로 나가면 이어서 부르기가 나온다');
+  await f.click('easy-call-go');
+  assert.equal(f.step(), 'ChatGPT에 이음 넣기');
+  await f.click('easy-call-stop');
+  assert.equal(callStrip(f), '');
+  assert.equal(f.step(), 'ChatGPT에 이음 넣기', '하던 연결 화면은 그대로');
+  assert.equal(f.ctx.localStorage.getItem('ieum-call'), null);
+});
+
+test('모두 부르기 · 새로 고쳐도 이어지고, 건너뛴 비서가 있으면 몇 명이 들어왔는지와 남은 일을 알린다', async () => {
+  const store = new Map();
+  const f = await room({ store });
+  f.ctx.automationCenter.call(['dots', 'grok']);
+  await f.link('#connect-dots');
+  const again = await room({ store, hash: '#connect-dots' });
+  assert.match(callStrip(again), /2명 중 0명 들어옴/, '새로 고친 화면에도 줄이 있다');
+  arrive(again, 'dots');
+  await again.refresh();
+  assert.equal(again.step(), 'Grok에 이음 넣기');
+  await again.click('easy-call-skip');
+  assert.match(callStrip(again), /2명 중 1명이 들어왔습니다/);
+  assert.match(callStrip(again), /남은 비서는 아래 목록에서 연결할 수 있습니다/);
+  const words = callStrip(again).replace(/<[^>]+>/g, ' ');
+  assert.doesNotMatch(words, /REST|MCP|OAuth|API|폴링|트리거|토큰|커넥터|CLI|D1|Worker|엔드포인트|배정|취합|조회|HTTP|JSON/, '쉬운 말만 쓴다');
+});
+
+test('모두 부르기 · 지금 비서가 연결 키 같은 다른 길로 들어와도 다음 비서로 넘어간다', async () => {
+  const f = await room();
+  f.ctx.automationCenter.call(['dots', 'grok']);
+  await f.link('#connect-dots');
+  assert.equal(f.step(), 'ChatGPT에 이음 넣기');
+  f.agents[3].mcp_seen = f.now;
+  await f.refresh();
+  assert.equal(f.step(), 'Grok에 이음 넣기', '닷츠가 연결 키로 들어왔으니 그록 차례');
+  assert.match(callStrip(f), /2명 중 1명 들어옴/);
 });

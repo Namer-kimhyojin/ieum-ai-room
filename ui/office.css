@@ -210,3 +210,6 @@
   .kn-list li { grid-template-columns: auto minmax(0, 1fr) auto; }
   .kn-list li > button { grid-column: span 1; }
 }
+/* 문 밖의 모두 부르기 */
+.of-call { display: grid; gap: 8px; justify-items: start; margin-bottom: 12px; }
+.of-call p { margin: 0; color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
