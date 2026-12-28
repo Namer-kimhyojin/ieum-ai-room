@@ -78,6 +78,7 @@ const paths = {
   gemini: '<path stroke-width="2.2" d="M12 3c.8 4.6 4.4 8.2 9 9-4.6.8-8.2 4.4-9 9-.8-4.6-4.4-8.2-9-9 4.6-.8 8.2-4.4 9-9Z"/>',
   grok: '<path stroke-width="2.2" d="M4 12h3l2-6 4 12 2-6h5"/>',
   post: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/>',
+  table: '<ellipse cx="12" cy="9" rx="9" ry="4.5"/><path d="M12 13.5V20m-4 0h8"/>',
   team: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0M16 4.8a3.5 3.5 0 0 1 0 6.4M17.5 14.4A6 6 0 0 1 21 20"/>',
   guide: '<path d="M12 6c-2-1.6-4.6-2-8-2v14c3.4 0 6 .4 8 2 2-1.6 4.6-2 8-2V4c-3.4 0-6 .4-8 2Zm0 0v14"/>',
   note: '<path d="M5 4h14v11l-5 5H5Z"/><path d="M19 15h-5v5M8.5 8.5h7M8.5 12h4"/>',
@@ -878,6 +879,7 @@ async function load() {
   if (mode === 'content') await contentEnter();
   if (mode === 'operations') await enterOperations();
   if (mode === 'automation') await automationCenter.enter();
+  if (mode === 'office') await office.enter();
 }
 // WebMCP tools belong to this signed-in room tab.
 let siteTools = null;
@@ -1251,6 +1253,7 @@ function render() {
     '<div class="room' + (DEMO ? ' is-demo' : '') + '" data-mode="' + (mode === 'automation' ? 'operations' : mode) + '"><header><div class="wrap bar room-bar">' +
     brand +
     '<nav class="room-nav" aria-label="협업실 메뉴">' +
+    (!DEMO && isOwner() ? tab('office', '원탁', 'table') : '') +
     tab('jobs', '업무함', 'box') +
     (DEMO ? '' : tab('debate', 'AI 토론방', 'chat') + tab('compose', '문서 제작', 'paper') + (isOwner() ? tab('content', '콘텐츠', 'post') : '') +
       tab('operations', '협업 운영<span class="live-count" id="live-count" hidden></span>', 'team')) +
@@ -1263,7 +1266,9 @@ function render() {
     '</div></div></header>' +
     '<main class="wrap">' +
     dbPendingBanner() + (typeof pauseBanner === 'function' ? pauseBanner() : '') + releaseBanner() +
-    (mode === 'operations'
+    (mode === 'office'
+      ? office.page()
+      : mode === 'operations'
       ? operations()
       : mode === 'automation'
       ? automationCenter.page()
@@ -2489,6 +2494,7 @@ function switchBoard(next) {
   else if (mode === 'automation') automationCenter.enter();
   else if (mode === 'debate') discussion.enter({ list: true });
   else if (mode === 'content') contentEnter().catch((e) => error(e.message));
+  else if (mode === 'office') office.enter();
   else if (!DEMO) syncOpenBoard();
 }
 // 받지 않는 꼬리가 붙은 연결 주소는 그 비서의 첫 단계로, 비서를 모르면 협업 운영으로. 예) #connect-grok-abc → #connect-grok, #connect-all-key → #operations
@@ -2505,6 +2511,7 @@ function boardForUrl() {
   }
   if (!DEMO && location.hash === '#debate') return 'debate';
   if (!DEMO && !agentView && contentHash.test(location.hash)) return 'content';
+  if (!DEMO && !agentView && location.hash === '#office') return 'office';
   if (location.hash === '#compose') return 'compose';
   return 'jobs';
 }
@@ -3248,12 +3255,16 @@ async function click(btn) {
     case 'compose-op':
       if (!DEMO && role && mode === 'compose') await composer.click(btn);
       break;
+    case 'office-op':
+      if (!DEMO && isOwner() && mode === 'office') await office.click(btn);
+      break;
+    case 'office':
     case 'compose':
     case 'debate':
     case 'operations':
     case 'content':
     case 'jobs':
-      if (DEMO && ['compose','debate','operations','content'].includes(a)) break;
+      if (DEMO && ['office','compose','debate','operations','content'].includes(a)) break;
       if (mode === 'debate' && discussion.holdTransfer()) return;
       if (!DEMO) history.replaceState(null, '', location.pathname + (a === 'jobs' ? '' : '#' + a));
       switchBoard(a);
@@ -3264,6 +3275,7 @@ async function click(btn) {
       if (mode === 'debate') return discussion.refresh();
       if (mode === 'compose') return composer.refresh();
       if (mode === 'content') return contentLoad();
+      if (mode === 'office') return office.refresh();
       await load();
       if (role) toast('새로고침했습니다.');
       break;
@@ -3631,6 +3643,7 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target;
   if (f.id === 'drive-client') return await storeDriveClient(f);
+  if (f.id === 'office-talk') return await office.submit(f);
   const data = new FormData(f),
     get = (k) => String(data.get(k) || '').trim(),
     submit = f.querySelector('button:not([type=button])');

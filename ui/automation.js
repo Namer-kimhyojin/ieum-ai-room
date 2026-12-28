@@ -3828,5 +3828,7 @@ const automationCenter = (() => {
     return connectorOrder.flatMap((k) => (autorun?.roles?.[k]?.log || []).map((e) => ({ ...e, role: k })));
   }
   return { page, enter, reset, sync, closed, testHint, input, refresh, click, openRole, newKey, keyCopied, keyByHand, keyClosed, keyEasy: () => keyStep, workAsked, repaintStatus, marking: (k) => !!easy?.marking(k), pairing: (k) => !!easy?.pairing(k), waiting, wake: () => poll(400), phoneAdded: () => easy?.phoneAdded(), accessHelp: k => routes[k][1], reachWarning, connectUse, needTable, setupFlow: flowModel, flowCopied,
-    redraw: draw, autorunLog, issues, titleOf, ended: (a) => accessPath(a.role, a)[2] === 'ac-bad' };
+    redraw: draw, autorunLog, issues, titleOf, ended: (a) => accessPath(a.role, a)[2] === 'ac-bad',
+    // 원탁(ui/office.js): 한 번이라도 이어진 비서인가
+    linked: (a) => accessPath(a.role, a)[2] === 'ac-good' || !!a.connected };
 })();
