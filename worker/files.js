@@ -221,7 +221,12 @@ async function libraryVisible(db, user, job) {
     ? { diff_hint: '앞 판과 달라진 곳만 보기: 지금 쓰는 파일 도구(ieum_files)에 {"op":"diff","file_id":' + r.file_id + '} · 조회 전용 도구(ieum_read)면 {"scope":"job_files","action":"file_diff","file_id":' + r.file_id + '}' } : {}) }));
 }
 // 업무를 열 때 함께 주는 고친 자료: 내가 볼 수 있는 것 가운데 가장 새 판만. 예) 근거표 1판 → 2판 → 3판이면 3판
+// 비서가 업무를 열 때 덧붙이는 것: 지식 창고의 가까운 글(끝나지 않은 업무만, worker/knowledge.js)과 고친 자료.
 async function withRevised(db, user, job) {
+  const known = job?.id && !job.final ? await knowledgeForJob(db, user.owner, job).catch(() => null) : null;
+  return revisedFiles(db, user, known ? { ...job, knowledge: known } : job);
+}
+async function revisedFiles(db, user, job) {
   if (!job?.id || !(await first(db, 'SELECT 1 AS y FROM ieum_file WHERE owner=? AND job_id=? AND previous_id IS NOT NULL', user.owner, job.id))) return job;
   const files = await libraryVisible(db, user, await libraryJob(db, user, job.id)), old = new Set(files.map((f) => f.previous_id));
   const revised = files.filter((f) => f.diff_hint && !old.has(f.file_id)).slice(0, 10)

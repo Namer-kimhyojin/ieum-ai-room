@@ -4,7 +4,7 @@
 
 ## 공개 범위와 버전
 
-현재 설치 스킬 릴리스는 **1.41.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.41.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
+현재 설치 스킬 릴리스는 **1.42.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.42.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
 
 공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. `.openai/hosting.json`의 `YOUR_SITES_PROJECT_ID`는 새 환경에서 채울 예시값입니다.
 
@@ -21,6 +21,8 @@
 `drizzle/0052_route_test.sql`은 연결·자동 실행 테스트를 서버가 기다리게 하는 표 `ieum_route_test`를 더합니다. 기존 표는 바꾸지 않습니다. 표를 만들기 전의 서버에서도 5분 점검과 화면은 그대로 돌고, 테스트는 창을 열어 둔 동안만 기다립니다. 규칙은 `worker/automation.js`의 `routeTest`·`testJudge`·`testTick`, 시험은 `test/route-test.test.mjs`에 있습니다. [연결과 자동 실행 테스트](reference/connections.md#연결과-자동-실행-테스트)
 
 `drizzle/0054_note_field.sql`은 옵시디언 글의 분야를 내가 고른 기록 `ieum_note_field`를 더합니다. 기존 표는 바꾸지 않습니다. 고르지 않은 업무는 행이 없고, 피클이 최종 보고 끝에 적은 `분야:` 줄을 읽습니다. 규칙은 `shared/vault-shape.js`와 `worker/vault.js`에 있습니다.
+
+`drizzle/0055_knowledge.sql`은 지식 창고 표 `ieum_knowledge`(끝난 업무의 최종 보고와 고른 옵시디언 글)와 `ieum_knowledge_use`(새 업무에 붙인 글)를 더합니다. 기존 표는 바꾸지 않습니다. 표를 만들기 전의 서버에서도 업무는 그대로 돌고 지식 창고만 비어 보입니다. 낱말로 찾으며 바깥 서비스를 부르지 않습니다. 규칙은 `worker/knowledge.js`, 화면은 `ui/knowledge.js`, 시험은 `test/knowledge.test.mjs`와 `test/knowledge-ui.test.mjs`에 있습니다.
 
 `drizzle/0053_manage.sql`은 늦은 일을 챙긴 기록 `ieum_manage`를 더합니다. 기존 표는 바꾸지 않습니다. 규칙은 `worker/manager.js`, 시험은 `test/manage.test.mjs`와 `test/manage-edge.test.mjs`(겹침·앞 버전·늦게 온 글)에 있습니다.
 
@@ -252,7 +254,7 @@ python3 scripts/package-installer.py --check
 2. 공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 `python3 scripts/package-installer.py`를 사용합니다.
 3. `git status --short`에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.
 
-### 설치 ZIP 구성 (1.41.0)
+### 설치 ZIP 구성 (1.42.0)
 
 `scripts/package-installer.py`가 `assets/source.json`에 담는 범위입니다.
 

@@ -1,7 +1,8 @@
-// 원탁: 비서들이 한 탁자에 둘러앉아 일하고 의논하는 모습을 실제 기록으로 그린다.
-// 자리 — table: 탁자에 앉음 · rest: 꺼 두어 쉬는 중 · door: 아직 연결하지 않음
+// 작업실: 비서들이 한 방에서 일하고 의논하는 모습을 실제 기록으로 그린다.
+// 자리 — meet: 모임 탁자(의논 중) · bench: 작업대 · rest: 꺼 두어 쉬는 중 · door: 아직 연결하지 않음
 // 모습 — talk: 말할 차례 · work: 맡은 일 하는 중 · listen: 의논 듣는 중 · idle: 기다림 · lost: 연결 끊김 · rest · out
-// 예) 듀엣이 의논 ‘봄 행사 날짜’에서 말할 차례 → { k: 'duet', place: 'table', mood: 'talk', say: '말할 차례 · 봄 행사 날짜' }
+// tag는 이름 아래 짧은 말, note는 말풍선에 넣을 말(하는 일이나 의논 주제)
+// 예) 듀엣이 의논 ‘봄 행사 날짜’에서 말할 차례 → { k: 'duet', place: 'meet', mood: 'talk', say: '말할 차례 · 봄 행사 날짜', tag: '말할 차례', note: '봄 행사 날짜' }
 function officeView(board, rooms, probe) {
   const off = board?.role_off || [];
   const jobs = (board?.jobs || []).filter((j) => !j.final);
@@ -19,17 +20,56 @@ function officeView(board, rooms, probe) {
     const turn = open.find((d) => d.participants.includes(k) && (d.parallel ? (d.pending || []).includes(k) : d.turn === k));
     const heard = open.find((d) => d.participants.includes(k));
     const wrap = k === 'pickle' ? closing[0] : null;
-    const row = (place, mood, say) => ({ k, place, mood, say, jobs: mine.length, job: mine[0]?.id ?? null, room: (turn || heard || wrap)?.id ?? null });
-    if (off.includes(k)) return row('rest', 'rest', '쉬는 중');
-    if (probe.lost(a)) return row('table', 'lost', '연결이 끊겼어요');
-    if (!probe.linked(a)) return row('door', 'out', turn || mine.length ? '불렀지만 아직 안 왔어요' : '아직 안 왔어요');
-    if (turn) return row('table', 'talk', '말할 차례 · ' + turn.title);
-    if (mine.length) return row('table', 'work', mine[0].title + (k === 'pickle' ? ' 보고 정리 중' : ' 하는 중'));
-    if (wrap) return row('table', 'work', wrap.title + ' 의논 정리 중');
-    if (heard) return row('table', 'listen', '의견 듣는 중 · ' + heard.title);
-    return row('table', 'idle', '기다리는 중');
+    const row = (place, mood, say, tag, note = '') => ({ k, place, mood, say, tag, note, jobs: mine.length, job: mine[0]?.id ?? null, room: (turn || heard || wrap)?.id ?? null });
+    if (off.includes(k)) return row('rest', 'rest', '쉬는 중', '쉬는 중');
+    if (probe.lost(a)) return row('bench', 'lost', '연결이 끊겼어요', '연결 끊김', '도와주세요');
+    if (!probe.linked(a)) return row('door', 'out', turn || mine.length ? '불렀지만 아직 안 왔어요' : '아직 안 왔어요', '아직 안 옴');
+    if (turn) return row('meet', 'talk', '말할 차례 · ' + turn.title, '말할 차례', turn.title);
+    if (mine.length) return row('bench', 'work', mine[0].title + (k === 'pickle' ? ' 보고 정리 중' : ' 하는 중'), k === 'pickle' ? '정리하는 중' : '일하는 중', mine[0].title);
+    if (wrap) return row('meet', 'work', wrap.title + ' 의논 정리 중', '정리하는 중', wrap.title);
+    if (heard) return row('meet', 'listen', '의견 듣는 중 · ' + heard.title, '듣는 중', heard.title);
+    return row('bench', 'idle', '기다리는 중', '기다리는 중');
   });
 }
+// 말풍선: 의논에서 오간 말을 최근 네 마디까지 짧게 보인다. 알림 글은 빼고, 말하는 비서가 바뀔 때마다 좌우를 바꾼다.
+// 예) 듀엣 → 닷츠 → 닷츠 → 그록 = 왼쪽, 오른쪽, 오른쪽, 왼쪽
+function officeChat(room, max = 4) {
+  const said = (room?.messages || []).filter((m) => labels.includes(m.role) && m.kind !== 'system' && String(m.text || '').trim()).slice(-max);
+  let side = 'r', last = null;
+  return said.map((m) => {
+    if (m.role !== last) side = side === 'l' ? 'r' : 'l';
+    last = m.role;
+    const text = [...String(m.text).replace(/[*`_~]+/g, '').replace(/[#>|]+/g, ' ').replace(/\s+/g, ' ').trim()];
+    return { id: m.id, k: m.role, side, text: text.length > 90 ? text.slice(0, 90).join('') + '…' : text.join('') };
+  });
+}
+// 몸짓: 가만히 있는 비서가 가끔 하는 동작. 모습마다 할 수 있는 동작이 다르고, 말하는 중이거나 끊긴 비서는 하지 않는다.
+// 예) officeAct('idle', 0) → 'hop', officeAct('rest', 5) → 'turn', officeAct('talk', 1) → null
+const officeActs = { idle: ['hop', 'wave', 'look', 'stretch', 'note', 'spin'], listen: ['nodding', 'look', 'note'], work: ['think', 'spark', 'look'], rest: ['turn'], out: ['peek'] };
+function officeAct(mood, roll) {
+  const list = officeActs[mood];
+  return list ? list[roll % list.length] : null;
+}
+// 반응: 새로 읽은 기록이 앞과 달라졌을 때 그 비서가 하는 동작.
+// hi 문 밖에서 들어옴 · stretch 쉬다가 깨어남 · done 맡은 일이 줄어듦 · new 맡은 일이 늘어남 · speak 의논에서 새로 말함
+function officeReact(before, after, heard, said) {
+  const out = {}, old = new Map((before || []).map((r) => [r.k, r])), known = new Set((heard || []).map((m) => m.id));
+  if (!old.size) return out;
+  const spoke = new Set((said || []).filter((m) => !known.has(m.id) && m.kind !== 'system').map((m) => m.role));
+  for (const a of after) {
+    const b = old.get(a.k);
+    if (!b) continue;
+    const act = b.place === 'door' && ['bench', 'meet'].includes(a.place) ? 'hi'
+      : b.mood === 'rest' && a.mood !== 'rest' ? 'stretch'
+        : a.jobs < b.jobs && !['lost', 'rest', 'out'].includes(a.mood) ? 'done'
+          : a.jobs > b.jobs ? 'new'
+            : spoke.has(a.k) ? 'speak' : null;
+    if (act) out[a.k] = act;
+  }
+  return out;
+}
+// 대답: 누른 비서가 말풍선으로 하는 말
+const officeHail = (r) => ({ idle: '네, 부르셨어요?', work: '지금 하는 중이에요', talk: '제가 말할 차례예요', listen: '듣고 있어요', rest: '쿨쿨… 깨워 주세요', out: '아직 밖이에요', lost: '연결이 끊겼어요' })[r.mood] || '';
 // 함께 의논하기: 진행자 없이 모두 같은 자격으로 한꺼번에 말하고(parallel), 합의한 것과 남은 차이를 찾는다(consensus).
 // 피클은 말하는 차례 없이 기록과 보고를 맡는다. 예) roles ['dots','duet'], rounds 2 → participants ['pickle','duet','dots']
 function officeTalk({ title, goal, roles, rounds }) {
@@ -40,7 +80,7 @@ function officeTalk({ title, goal, roles, rounds }) {
     mode: 'consensus', rounds: [1, 2, 3].includes(rounds) ? rounds : 2, moderated: false, parallel: true, consent: true };
 }
 const office = (() => {
-  let rooms = [], picked = null, turn = 0, timer = null;
+  let rooms = [], said = [], picked = null, turn = 0, timer = null, beat = null, seen = false;
   const col = { pickle: ['#43b092', '#2c8f75'], duet: ['#ee8c66', '#c9633c'], muse: ['#b583e2', '#8f55c2'], dots: ['#66a1ea', '#3f7fcf'], gemini: ['#edc64f', '#b98f14'], grok: ['#66758a', '#475366'] };
   const eyes = (y, c = '#1a2436', d = 10) => `<g class="of-lid" fill="${c}"><ellipse cx="${-d}" cy="${y}" rx="3.4" ry="4.4"/><ellipse cx="${d}" cy="${y}" rx="3.4" ry="4.4"/></g>` +
     `<path class="of-shut" d="M${-d - 5} ${y}q5 4 10 0M${d - 5} ${y}q5 4 10 0" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>` +
@@ -58,6 +98,7 @@ const office = (() => {
     const c = col[k];
     return `<svg class="of-fig" viewBox="-48 -116 96 120" aria-hidden="true" focusable="false"><g class="of-body">` +
       `<g stroke="${c[1]}" stroke-width="7" stroke-linecap="round" fill="none"><path class="of-arm of-l" d="M-27-40l-7 14"/><path class="of-arm of-r" d="M27-40l7 14"/></g>${shape[k](c)}</g>` +
+      `<g class="of-spark" fill="#edc64f"><circle cx="-34" cy="-30" r="3"/><circle cx="36" cy="-34" r="2.4"/><circle cx="-30" cy="-52" r="2"/></g>` +
       `<g class="of-zz" fill="#637083" font-size="17" font-weight="700"><text x="26" y="-84">z</text><text x="34" y="-96">z</text></g>` +
       `<g class="of-mark"><circle cx="32" cy="-98" r="13" fill="#c8372d"/><text x="32" y="-92" text-anchor="middle" font-size="17" font-weight="800" fill="#fff">!</text></g></svg>`;
   };
@@ -70,15 +111,30 @@ const office = (() => {
   };
   const view = () => officeView(state, rooms, probe);
   const op = (label, value, id = '', cls = 'light') => `<button type="button" class="${cls}" data-action="office-op" data-value="${value}"${id === '' ? '' : ` data-id="${id}"`}>${label}</button>`;
-  const seat = (r, n = 0, i = 0) => `<button type="button" class="of-seat of-${r.mood}${r.place === 'table' ? ` of-n${n} of-i${i}` : ''}" data-action="office-op" data-value="pick" data-id="${r.k}"` +
-    ` aria-label="${names[r.k]}, ${h(r.say)}" aria-pressed="${picked === r.k}">${figure(r.k)}<b>${names[r.k]}${r.k === 'pickle' ? '<small>기록</small>' : ''}</b><span class="of-say">${h(r.say)}</span></button>`;
-  const side = (cls, title, rows, empty) => `<section class="${cls}" aria-label="${title}"><h2>${title}</h2>${rows.length ? `<div class="of-row">${rows.map((r) => seat(r)).join('')}</div>` : `<p class="of-none">${empty}</p>`}</section>`;
+  // 말풍선: 말할 차례면 점 세 개, 일하는 중이면 하는 일
+  const bubble = (r) => (picked === r.k ? `<span class="of-bub of-hail"><span>${officeHail(r)}</span></span>`
+    : r.mood === 'talk' ? '<span class="of-bub of-dots" aria-hidden="true"><i></i><i></i><i></i></span>'
+    : r.note && ['work', 'lost'].includes(r.mood) ? `<span class="of-bub"><span>${h(r.note)}</span></span>` : '');
+  const seat = (r) => `<button type="button" class="of-seat of-${r.mood}" data-action="office-op" data-value="pick" data-id="${r.k}"` +
+    ` aria-label="${names[r.k]}, ${h(r.say)}" aria-pressed="${picked === r.k}">${bubble(r)}<span class="of-emote" aria-hidden="true"></span>${figure(r.k)}<b>${names[r.k]}${r.k === 'pickle' ? '<small>기록</small>' : ''}</b><span class="of-say">${h(r.tag)}</span></button>`;
+  const zone = (cls, title, rows, empty, extra = '') => `<section class="${cls} of-zone" aria-label="${title}"><h2>${title}</h2>${extra}` +
+    `${rows.length ? `<div class="of-row">${rows.map(seat).join('')}</div>` : `<p class="of-none">${empty}</p>`}</section>`;
+  const liveRoom = () => rooms.filter((d) => d.status === 'open' || d.status === 'report').sort((a, b) => b.id - a.id)[0];
+  // 모임 탁자 위: 지금 의논하는 주제와 오간 말
+  function chat() {
+    const d = liveRoom();
+    if (!d) return '';
+    const lines = officeChat({ messages: said });
+    return `<p class="of-topic"><span class="of-kind">${d.status === 'report' ? '정리' : '의논'}</span><b>${h(d.title)}</b>${op('열기', 'room', '', 'flat')}</p>` +
+      (lines.length ? `<ol class="of-chat" aria-label="오간 말">${lines.map((x) => `<li class="of-${x.side}">${avatar(x.k)}<p><b>${names[x.k]}</b>${h(x.text)}</p></li>`).join('')}</ol>`
+        : '<p class="of-none">아직 나온 의견이 없습니다. 비서들이 차례가 오면 의견을 냅니다</p>');
+  }
   function card(r) {
     const k = r.k, acts = [];
     if (r.mood === 'out') acts.push(op('연결하기', 'connect', k, 'primary'));
     if (r.mood === 'lost') acts.push(op('다시 잇기', 'connect', k, 'primary'));
     if (r.mood === 'rest') acts.push(op('깨우기', 'wake', k, 'primary'));
-    if (r.place === 'table' && k !== 'pickle') acts.push(op('일 맡기기', 'job', k, r.mood === 'lost' ? 'light' : 'primary'), op('불러서 의논하기', 'talk', k));
+    if (['bench', 'meet'].includes(r.place) && k !== 'pickle') acts.push(op('일 맡기기', 'job', k, r.mood === 'lost' ? 'light' : 'primary'), op('불러서 의논하기', 'talk', k));
     if (r.room) acts.push(op('의논 보기', 'room'));
     if (r.job) acts.push(op('맡은 일 보기', 'open', r.job));
     if (r.mood !== 'rest' && state.role_switchable?.includes(k)) acts.push(op('쉬게 하기', 'rest', k));
@@ -87,12 +143,12 @@ const office = (() => {
       (k === 'pickle' ? '<p class="of-tip">피클은 기록과 보고를 맡아 늘 자리를 지킵니다</p>' : '') +
       `<div class="of-acts">${acts.join('')}</div></aside>`;
   }
-  // 탁자 위: 지금 의논하는 주제와 하고 있는 일
+  // 지금 하는 일: 의논하는 주제와 하고 있는 일
   function top() {
     const live = rooms.filter((d) => d.status === 'open' || d.status === 'report');
     const jobs = (state.jobs || []).filter((j) => !j.final);
     const line = (kind, title, who, value, id) => `<li><span class="of-kind">${kind}</span><b>${h(title)}</b><span class="of-who">${who.map((k) => avatar(k)).join('')}</span>${op('열기', value, id, 'flat')}</li>`;
-    return `<section class="of-top" aria-label="탁자 위"><h2>탁자 위</h2>` +
+    return `<section class="of-top" aria-label="지금 하는 일"><h2>지금 하는 일</h2>` +
       (live.length || jobs.length
         ? `<ul>${live.slice(0, 4).map((d) => line(d.status === 'report' ? '정리' : '의논', d.title, d.participants, 'room', '')).join('')}` +
           `${jobs.slice(0, 4).map((j) => line('일', j.title, Object.keys(j.results || {}), 'open', j.id)).join('')}</ul>` +
@@ -101,18 +157,54 @@ const office = (() => {
   }
   function page() {
     if (!state?.agents) return '';
-    const rows = view(), at = rows.filter((r) => r.place === 'table'), sel = rows.find((r) => r.k === picked);
-    const count = (m) => at.filter((r) => r.mood === m).length;
+    const rows = view(), at = (place) => rows.filter((r) => r.place === place), sel = rows.find((r) => r.k === picked);
+    const count = (m) => rows.filter((r) => r.mood === m).length;
     const live = rooms.filter((d) => d.status === 'open').length;
-    const note = `둘러앉은 비서 ${at.length}명 · 일하는 중 ${count('work')}명 · 의논 ${live}건` + (count('lost') ? ` · 도움 필요 ${count('lost')}명` : '');
+    const note = `일하는 중 ${count('work')}명 · 의논 ${live}건 · 쉬는 중 ${count('rest')}명` + (count('lost') ? ` · 도움 필요 ${count('lost')}명` : '');
     return `<div class="of-page" id="office">` +
-      pageHead('원탁', note, op('함께 의논하기', 'talk', '', 'primary') + op('일 맡기기', 'job', '', 'light')) +
-      `<div class="of-wrap"><div class="of-stage${live ? ' of-live' : ''}" role="group" aria-label="원탁에 둘러앉은 비서">` +
-      `<div class="of-table"><b>${live ? '의논 ' + live + '건' : at.length ? '원탁' : '빈 자리'}</b><span>${live ? '서로 의견을 주고받는 중' : at.length ? '모두 같은 자격으로 앉습니다' : '비서를 연결하면 여기 앉습니다'}</span></div>` +
-      at.map((r, i) => seat(r, at.length, i)).join('') + `</div>` +
-      `<div class="of-side">${sel ? card(sel) : ''}${top()}` +
-      side('of-rest', '쉬는 자리', rows.filter((r) => r.place === 'rest'), '쉬는 비서가 없습니다') +
-      side('of-door', '문 밖', rows.filter((r) => r.place === 'door'), '모두 들어와 있습니다') + `</div></div></div>`;
+      pageHead('작업실', note, op('함께 의논하기', 'talk', '', 'primary') + op('일 맡기기', 'job', '', 'light')) +
+      `<div class="of-wrap"><div class="of-stage${live ? ' of-live' : ''}" role="group" aria-label="비서들의 작업실">` +
+      zone('of-meet', '모임 탁자', at('meet'), liveRoom() ? '부른 비서가 오면 여기 모입니다' : '의논이 열리면 비서들이 여기로 모입니다', chat()) +
+      zone('of-bench', '작업대', at('bench'), '비서를 연결하면 여기서 일합니다') + knowledge.card() +
+      zone('of-rest', '쉬는 자리', at('rest'), '쉬는 비서가 없습니다') +
+      zone('of-door', '문 밖', at('door'), '모두 들어와 있습니다') + `</div>` +
+      `<div class="of-side">${sel ? card(sel) : ''}${top()}</div></div></div>`;
+  }
+  // 게임처럼 움직이기. 움직임을 줄여 달라고 한 기기에서는 하지 않는다.
+  const calm = () => typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const seatOf = (k) => document.querySelector('.of-stage .of-seat[data-id="' + k + '"]');
+  function perform(el, act, ms = 1600) {
+    if (!el?.classList || !act) return;
+    el.classList.add('of-do-' + act);
+    setTimeout(() => el.classList.remove('of-do-' + act), ms);
+  }
+  // 자리가 바뀐 비서는 새 자리까지 걸어간다(지원하는 브라우저에서만). 다 그린 뒤에 끝난다.
+  function redraw(walk, draw = render) {
+    if (!walk || calm() || typeof document.startViewTransition !== 'function') return Promise.resolve(draw());
+    const root = document.documentElement, done = () => root.classList.remove('of-moving');
+    root.classList.add('of-moving');
+    try {
+      const move = document.startViewTransition(() => draw());
+      move.finished.then(done, done);
+      return move.updateCallbackDone.catch(() => {});
+    } catch {
+      done();
+      return Promise.resolve(draw());
+    }
+  }
+  // 1.4초마다 한 비서가 몸짓을 한다.
+  function play() {
+    clearTimeout(beat);
+    if (calm()) return;
+    beat = setTimeout(() => {
+      if (!here()) return;
+      if (!document.hidden && !modal.open) {
+        const seats = [...document.querySelectorAll('.of-stage .of-seat')].filter((el) => !/of-do-/.test(el.className));
+        const el = seats[Math.floor(Math.random() * seats.length)];
+        perform(el, officeAct(/of-(idle|work|listen|rest|out)( |$)/.exec(el?.className || '')?.[1], Math.floor(Math.random() * 12)));
+      }
+      play();
+    }, 1400);
   }
   const here = () => mode === 'office' && isOwner() && !DEMO;
   async function refresh(quiet = false) {
@@ -121,13 +213,23 @@ const office = (() => {
     try {
       const [board, list] = await Promise.all([quiet ? api('state') : null, api('debate', { action: 'list' })]);
       if (n !== turn || !here()) return;
-      const before = JSON.stringify([view(), rooms.length]);
+      const was = view(), heard = said, before = JSON.stringify([was, rooms.length, said.length]);
       if (board?.role === 'owner') state = board;
       if (list?.rooms) rooms = list.rooms;
+      // 말풍선: 지금 열린 의논에서 오간 말
+      const d = liveRoom(), got = d ? await api('debate', { action: 'get', id: d.id }).catch(() => null) : null;
+      if (n !== turn || !here()) return;
+      said = got?.messages || [];
       // 창을 열어 둔 동안이나 달라진 것이 없을 때는 다시 그리지 않는다
-      if (!(quiet && (modal.open || before === JSON.stringify([view(), rooms.length])))) render();
+      const now = view();
+      if (quiet && (modal.open || before === JSON.stringify([now, rooms.length, said.length]))) return;
+      // 처음 그릴 때는 걸어가거나 반응하지 않는다
+      const acts = seen ? officeReact(was, now, heard, said) : {};
+      await redraw(seen && was.some((r, i) => r.place !== now[i].place));
+      seen = true;
+      for (const [k, act] of Object.entries(acts)) perform(seatOf(k), act, 2600);
     } catch (e) {
-      if (!quiet) toast('원탁을 새로 읽지 못했습니다. ' + e.message);
+      if (!quiet) toast('작업실을 새로 읽지 못했습니다. ' + e.message);
     }
   }
   function watch() {
@@ -140,19 +242,21 @@ const office = (() => {
   }
   async function enter() {
     watch();
-    await refresh();
+    play();
+    await Promise.all([refresh(), knowledge.load()]);
+    if (here() && !modal.open) render();
   }
   function talkForm(only) {
     const rows = view(), off = state.role_off || [];
-    const seated = rows.filter((r) => r.place === 'table' && r.k !== 'pickle').map((r) => r.k);
+    const seated = rows.filter((r) => ['bench', 'meet'].includes(r.place) && r.k !== 'pickle').map((r) => r.k);
     // 자리에 있는 비서 모두와, 불러서 의논하려고 고른 비서
     const on = only ? [...seated, only] : seated;
     dialog('함께 의논하기', `<form id="office-talk">
       <p class="of-how">진행자 없이 모두 같은 자격으로 말합니다. 먼저 저마다 의견을 내고, 서로의 의견을 보고 고친 뒤, 뜻이 모인 것과 남은 차이를 피클이 정리해 알려 드립니다.</p>
       <label>무엇을 의논할까요<input type="text" name="title" required maxlength="120" placeholder="예: 봄 행사를 평일 저녁에 할까, 토요일 오후에 할까"></label>
       <label>비서가 알아야 할 내용 <small>안 적어도 됩니다</small><textarea name="goal" rows="3" maxlength="2000" placeholder="예: 직장인과 학생이 많이 오게 하고 싶습니다"></textarea></label>
-      <fieldset><legend>둘러앉을 비서</legend>${workers.map((k) => `<label class="choice"><input type="checkbox" name="roles" value="${k}"${on.includes(k) && !off.includes(k) ? ' checked' : ''}${off.includes(k) ? ' disabled' : ''}>${avatar(k)}<b>${names[k]}</b>` +
-        `<small>${off.includes(k) ? '쉬는 중' : seated.includes(k) ? '자리에 있음' : '아직 안 옴'}</small></label>`).join('')}</fieldset>
+      <fieldset><legend>함께 의논할 비서</legend>${workers.map((k) => `<label class="choice"><input type="checkbox" name="roles" value="${k}"${on.includes(k) && !off.includes(k) ? ' checked' : ''}${off.includes(k) ? ' disabled' : ''}>${avatar(k)}<b>${names[k]}</b>` +
+        `<small>${off.includes(k) ? '쉬는 중' : seated.includes(k) ? '작업실에 있음' : '아직 안 옴'}</small></label>`).join('')}</fieldset>
       <fieldset class="of-rounds"><legend>의견을 주고받는 횟수</legend>${[1, 2, 3].map((n) => `<label class="choice"><input type="radio" name="rounds" value="${n}"${n === 2 ? ' checked' : ''}>${n}번</label>`).join('')}</fieldset>
       <p class="of-how">고른 비서들이 적은 내용을 함께 봅니다.</p>
       <div class="actions"><button class="primary">의논 시작</button></div></form>`);
@@ -179,7 +283,9 @@ const office = (() => {
     toast(on ? it + ' 깨웠습니다. 새 일과 새 의논부터 다시 함께합니다.'
       : it + ' 쉬게 했습니다.' + (d.handed ? ' 하던 일 ' + d.handed + '건은 다른 비서에게 넘겼습니다.' : ''));
     picked = null;
-    await load();
+    // 쉬는 자리로 걸어가거나, 깨어나 기지개를 켜며 돌아온다
+    await redraw(true, load);
+    if (on) perform(seatOf(k), 'stretch', 2600);
   }
   const go = (to, hash) => {
     history.replaceState(null, '', location.pathname + hash);
@@ -208,7 +314,10 @@ const office = (() => {
   }
   function reset() {
     clearTimeout(timer);
+    clearTimeout(beat);
+    seen = false;
     rooms = [];
+    said = [];
     picked = null;
     turn++;
   }

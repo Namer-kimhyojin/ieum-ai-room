@@ -386,6 +386,13 @@
       "when": 1798530000000,
       "tag": "0054_note_field",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "6",
+      "when": 1798560000000,
+      "tag": "0055_knowledge",
+      "breakpoints": true
     }
   ]
 }

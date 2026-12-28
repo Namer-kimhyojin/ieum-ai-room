@@ -728,6 +728,31 @@ export const noteField = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.owner, t.jobId] })],
 );
+export const knowledge = sqliteTable(
+  'ieum_knowledge',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    owner: text('owner').notNull(),
+    source: text('source').notNull(),
+    ref: text('ref').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    off: integer('off').notNull().default(0),
+    at: integer('at').notNull(),
+  },
+  (t) => [uniqueIndex('ieum_knowledge_ref').on(t.owner, t.source, t.ref)],
+);
+export const knowledgeUse = sqliteTable(
+  'ieum_knowledge_use',
+  {
+    owner: text('owner').notNull(),
+    jobId: integer('job_id').notNull(),
+    noteId: integer('note_id').notNull(),
+    part: integer('part').notNull().default(0),
+    at: integer('at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.owner, t.jobId, t.noteId] })],
+);
 export const manage = sqliteTable(
   'ieum_manage',
   {

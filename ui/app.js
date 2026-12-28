@@ -1253,7 +1253,7 @@ function render() {
     '<div class="room' + (DEMO ? ' is-demo' : '') + '" data-mode="' + (mode === 'automation' ? 'operations' : mode) + '"><header><div class="wrap bar room-bar">' +
     brand +
     '<nav class="room-nav" aria-label="협업실 메뉴">' +
-    (!DEMO && isOwner() ? tab('office', '원탁', 'table') : '') +
+    (!DEMO && isOwner() ? tab('office', '작업실', 'table') : '') +
     tab('jobs', '업무함', 'box') +
     (DEMO ? '' : tab('debate', 'AI 토론방', 'chat') + tab('compose', '문서 제작', 'paper') + (isOwner() ? tab('content', '콘텐츠', 'post') : '') +
       tab('operations', '협업 운영<span class="live-count" id="live-count" hidden></span>', 'team')) +
@@ -3258,6 +3258,9 @@ async function click(btn) {
     case 'office-op':
       if (!DEMO && isOwner() && mode === 'office') await office.click(btn);
       break;
+    case 'knowledge-op':
+      if (!DEMO && isOwner()) await knowledge.click(btn);
+      break;
     case 'office':
     case 'compose':
     case 'debate':
@@ -3644,6 +3647,7 @@ document.addEventListener('submit', async (e) => {
   const f = e.target;
   if (f.id === 'drive-client') return await storeDriveClient(f);
   if (f.id === 'office-talk') return await office.submit(f);
+  if (f.id === 'know-find' || f.id === 'know-import') return await knowledge.submit(f);
   const data = new FormData(f),
     get = (k) => String(data.get(k) || '').trim(),
     submit = f.querySelector('button:not([type=button])');

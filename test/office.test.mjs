@@ -1,4 +1,4 @@
-// 원탁: 비서들이 한 탁자에 둘러앉은 화면(ui/office.js). 누가 일하고, 말할 차례이고, 쉬는지를 실제 기록으로 보인다.
+// 작업실: 비서들이 한 방에서 일하고 의논하는 화면(ui/office.js). 누가 일하고, 말할 차례이고, 쉬는지를 실제 기록으로 보인다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -10,14 +10,14 @@ const names = { owner: '관리자', pickle: '피클', duet: '듀엣', muse: '뮤
 const labels = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const pure = () => {
   const ctx = { names, labels, workers: labels.slice(1) };
-  runInNewContext(readFileSync('ui/office.js', 'utf8') + ';this.view=officeView;this.talk=officeTalk;', ctx);
+  runInNewContext(readFileSync('ui/office.js', 'utf8') + ';this.view=officeView;this.talk=officeTalk;this.chat=officeChat;this.act=officeAct;this.react=officeReact;this.hail=officeHail;', ctx);
   return ctx;
 };
 const agents = (on) => labels.map((role) => ({ role, on: on.includes(role) }));
 const probe = { linked: (a) => a.on, lost: (a) => !!a.broken };
 const seat = (rows, k) => rows.find((r) => r.k === k);
 
-test('원탁 · 꺼 둔 비서는 쉬는 자리, 연결한 적 없는 비서는 문 밖, 나머지는 탁자에 앉는다', () => {
+test('작업실 · 꺼 둔 비서는 쉬는 자리, 연결한 적 없는 비서는 문 밖, 나머지는 작업대에 있다', () => {
   const { view } = pure();
   const rows = view({ agents: agents(['pickle', 'duet', 'muse', 'dots']), role_off: ['muse'], jobs: [] }, [], probe);
   assert.deepEqual([...rows].map((r) => r.k), labels, '비서 순서는 늘 같다');
@@ -25,18 +25,19 @@ test('원탁 · 꺼 둔 비서는 쉬는 자리, 연결한 적 없는 비서는 
   assert.deepEqual([seat(rows, 'grok').place, seat(rows, 'grok').mood, seat(rows, 'grok').say], ['door', 'out', '아직 안 왔어요']);
   const called = view({ agents: agents(['pickle']), role_off: [], jobs: [{ id: 1, title: '조사', results: { grok: null }, final: null }] }, [], probe);
   assert.deepEqual([seat(called, 'grok').place, seat(called, 'grok').say], ['door', '불렀지만 아직 안 왔어요'], '일을 받았는데 연결 전이면 그 사실을 알린다');
-  assert.deepEqual([seat(rows, 'duet').place, seat(rows, 'duet').mood, seat(rows, 'duet').say], ['table', 'idle', '기다리는 중']);
+  assert.deepEqual([seat(rows, 'duet').place, seat(rows, 'duet').mood, seat(rows, 'duet').say], ['bench', 'idle', '기다리는 중']);
+  assert.equal(seat(rows, 'duet').tag, '기다리는 중');
 });
 
-test('원탁 · 끊긴 비서는 탁자에 앉은 채 도움이 필요하다고 알린다', () => {
+test('작업실 · 끊긴 비서는 작업대에 남아 도움이 필요하다고 알린다', () => {
   const { view } = pure();
   const list = agents(['pickle', 'duet']);
   list[1].broken = true;
   const duet = seat(view({ agents: list, role_off: [], jobs: [] }, [], probe), 'duet');
-  assert.deepEqual([duet.place, duet.mood, duet.say], ['table', 'lost', '연결이 끊겼어요']);
+  assert.deepEqual([duet.place, duet.mood, duet.say], ['bench', 'lost', '연결이 끊겼어요']);
 });
 
-test('원탁 · 맡은 일이 있으면 일하는 중이고, 차례대로 하는 일은 지금 차례인 비서만 일한다', () => {
+test('작업실 · 맡은 일이 있으면 일하는 중이고, 차례대로 하는 일은 지금 차례인 비서만 일한다', () => {
   const { view } = pure();
   const jobs = [
     { id: 1, title: '행사 안내문', results: { duet: null, dots: '끝' }, final: null },
@@ -51,7 +52,7 @@ test('원탁 · 맡은 일이 있으면 일하는 중이고, 차례대로 하는
   assert.deepEqual([seat(rows, 'pickle').mood, seat(rows, 'pickle').say], ['work', '모은 글 보고 정리 중'], '모두 낸 일은 피클이 정리한다');
 });
 
-test('원탁 · 의논 중이면 말할 차례인 비서가 먼저 보이고, 나머지는 듣는 중이다', () => {
+test('작업실 · 의논 중이면 말할 차례인 비서가 먼저 보이고, 나머지는 듣는 중이다', () => {
   const { view } = pure();
   const jobs = [{ id: 1, title: '행사 안내문', results: { duet: null, dots: null }, final: null }];
   const rooms = [
@@ -62,6 +63,10 @@ test('원탁 · 의논 중이면 말할 차례인 비서가 먼저 보이고, �
   assert.deepEqual([seat(rows, 'duet').mood, seat(rows, 'duet').say], ['talk', '말할 차례 · 봄 행사 날짜'], '말할 차례가 맡은 일보다 먼저다');
   assert.deepEqual([seat(rows, 'dots').mood, seat(rows, 'dots').say], ['work', '행사 안내문 하는 중'], '차례가 아니면 맡은 일을 한다');
   assert.deepEqual([seat(rows, 'grok').mood, seat(rows, 'grok').say], ['listen', '의견 듣는 중 · 봄 행사 날짜']);
+  // 의논하는 비서는 모임 탁자로 모이고, 일하는 비서는 작업대에 남는다. 말풍선에는 짧은 말만 쓴다.
+  assert.deepEqual([seat(rows, 'duet').place, seat(rows, 'grok').place, seat(rows, 'dots').place, seat(rows, 'muse').place], ['meet', 'meet', 'bench', 'bench']);
+  assert.deepEqual([seat(rows, 'duet').tag, seat(rows, 'grok').tag, seat(rows, 'dots').tag], ['말할 차례', '듣는 중', '일하는 중']);
+  assert.deepEqual([seat(rows, 'duet').note, seat(rows, 'dots').note], ['봄 행사 날짜', '행사 안내문']);
   assert.equal(seat(rows, 'muse').mood, 'idle', '끝난 의논은 세지 않는다');
   const together = view({ agents: agents(labels), role_off: [], jobs: [] },
     [{ id: 9, title: '표어 정하기', status: 'open', participants: ['pickle', 'duet', 'dots'], parallel: true, pending: ['dots'], turn: 'duet' }], probe);
@@ -69,7 +74,52 @@ test('원탁 · 의논 중이면 말할 차례인 비서가 먼저 보이고, �
   assert.equal(seat(together, 'duet').mood, 'listen');
 });
 
-test('원탁 · 함께 의논하기는 진행자 없이 모두 같은 자격으로 말하고 합의를 찾는 방식으로 연다', async (t) => {
+test('몸짓 · 가만히 있는 비서는 모습에 맞는 몸짓을 번갈아 하고, 말하는 중이거나 끊긴 비서는 하지 않는다', () => {
+  const { act } = pure();
+  const all = (mood) => [...new Set(Array.from({ length: 24 }, (_, n) => act(mood, n)))];
+  assert.deepEqual(all('idle').sort(), ['hop', 'look', 'note', 'spin', 'stretch', 'wave']);
+  assert.deepEqual(all('listen').sort(), ['look', 'nodding', 'note']);
+  assert.deepEqual(all('work').sort(), ['look', 'spark', 'think']);
+  assert.deepEqual(all('rest'), ['turn']);
+  assert.deepEqual(all('out'), ['peek']);
+  for (const mood of ['talk', 'lost', undefined]) assert.deepEqual(all(mood), [null], String(mood));
+});
+
+test('반응 · 새로 온 비서는 인사하고, 일을 받으면 놀라고, 끝내면 기뻐하고, 의견을 내면 말한다', () => {
+  const { react } = pure();
+  const row = (k, place, mood, jobs = 0) => ({ k, place, mood, jobs });
+  const before = [row('pickle', 'bench', 'idle'), row('duet', 'door', 'out'), row('muse', 'bench', 'work', 2), row('dots', 'bench', 'idle'), row('gemini', 'rest', 'rest'), row('grok', 'bench', 'idle')];
+  const after = [row('pickle', 'bench', 'idle'), row('duet', 'bench', 'idle'), row('muse', 'bench', 'work', 1), row('dots', 'bench', 'work', 1), row('gemini', 'bench', 'idle'), row('grok', 'meet', 'listen')];
+  const said = [{ id: 1, role: 'owner', kind: 'system', text: '시작' }, { id: 2, role: 'grok', kind: 'speech', text: '의견' }];
+  assert.deepEqual({ ...react(before, after, [said[0]], said) }, { duet: 'hi', muse: 'done', dots: 'new', gemini: 'stretch', grok: 'speak' });
+  assert.deepEqual({ ...react(after, after, said, said) }, {}, '달라진 것이 없으면 반응도 없다');
+  assert.deepEqual({ ...react([], after, [], said) }, {}, '처음 그릴 때는 반응하지 않는다');
+  const broke = after.map((r) => (r.k === 'muse' ? row('muse', 'bench', 'lost', 0) : r));
+  assert.equal(react(after, broke, said, said).muse, undefined, '끊겨서 일이 줄어든 것은 기뻐할 일이 아니다');
+});
+
+test('대답 · 누른 비서는 지금 모습에 맞는 말로 대답한다', () => {
+  const { hail } = pure();
+  assert.deepEqual(['idle', 'work', 'talk', 'listen', 'rest', 'out', 'lost'].map((mood) => hail({ mood })),
+    ['네, 부르셨어요?', '지금 하는 중이에요', '제가 말할 차례예요', '듣고 있어요', '쿨쿨… 깨워 주세요', '아직 밖이에요', '연결이 끊겼어요']);
+});
+
+test('말풍선 · 의논에서 오간 말을 최근 네 마디까지 짧게 보이고, 말하는 비서가 바뀔 때마다 좌우로 번갈아 놓는다', () => {
+  const { chat } = pure();
+  const say = (id, role, text, kind = 'speech') => ({ id, role, kind, text, round: 1 });
+  const room = { id: 7, title: '봄 행사 날짜', messages: [say(1, 'owner', '의논을 시작합니다', 'system'), say(2, 'duet', '## 의견\n\n**토요일 오후**가 좋습니다. 가족 단위가 오기 쉽습니다.'),
+    say(3, 'dots', '평일 저녁은 직장인이 오기 쉽습니다.'), say(4, 'dots', '다만 준비 시간이 짧습니다.'), say(5, 'duet', '가'.repeat(200)), say(6, 'grok', '둘 다 열어 보는 방법도 있습니다.', 'question')] };
+  const lines = [...chat(room)].map((x) => ({ ...x }));
+  assert.deepEqual(lines.map((x) => x.k), ['dots', 'dots', 'duet', 'grok'], '알림 글은 빼고 최근 네 마디');
+  assert.deepEqual(lines.map((x) => x.side), ['l', 'l', 'r', 'l'], '같은 비서가 이어 말하면 같은 쪽');
+  assert.equal(lines[0].text, '평일 저녁은 직장인이 오기 쉽습니다.');
+  assert.equal(lines[2].text, '가'.repeat(90) + '…');
+  assert.equal([...chat({ ...room, messages: room.messages.slice(0, 2) })][0].text, '의견 토요일 오후가 좋습니다. 가족 단위가 오기 쉽습니다.', '꾸밈 기호는 뺀다');
+  assert.deepEqual([...chat({ messages: [] })], []);
+  assert.deepEqual([...chat(null)], []);
+});
+
+test('작업실 · 함께 의논하기는 진행자 없이 모두 같은 자격으로 말하고 합의를 찾는 방식으로 연다', async (t) => {
   const { talk } = pure();
   const body = talk({ title: '봄 행사 날짜', goal: '평일 저녁과 토요일 오후 중 고릅니다', roles: ['dots', 'duet'], rounds: 2 });
   assert.deepEqual(JSON.parse(JSON.stringify(body)), { action: 'create', title: '봄 행사 날짜', goal: '평일 저녁과 토요일 오후 중 고릅니다',
@@ -109,12 +159,16 @@ async function screen(f, hash = '#office') {
 }
 const part = (html, cls) => html.split('class="' + cls)[1]?.split('</section>')[0] || '';
 
-test('원탁 화면 · 메뉴에 원탁이 있고, 연결 안 된 비서는 문 밖에, 꺼 둔 비서는 쉬는 자리에 그린다', async (t) => {
+test('작업실 화면 · 메뉴에 작업실이 있고, 연결 안 된 비서는 문 밖에, 꺼 둔 비서는 쉬는 자리에 그린다', async (t) => {
   const f = fixture(t);
   await f.api('/api/roleswitch', { action: 'set', role: 'muse', enabled: false });
   const ui = await screen(f), html = ui.html();
   assert.equal(ui.ctx.now().mode, 'office');
-  assert.match(html, /data-action="office"[^>]*aria-current="page"[^>]*>.*?원탁/s, '메뉴에서 지금 화면으로 표시한다');
+  assert.match(html, /data-action="office"[^>]*aria-current="page"[^>]*>.*?작업실/s, '메뉴에서 지금 화면으로 표시한다');
+  for (const zone of ['of-meet', 'of-bench', 'of-rest', 'of-door']) assert.match(html, new RegExp('<section class="' + zone + ' of-zone"'), zone);
+  assert.match(part(html, 'of-bench'), /비서를 연결하면 여기서 일합니다/, '아무도 연결하지 않은 작업대는 비어 있다');
+  assert.doesNotMatch(html, / style="/, '꾸밈은 CSS로만 한다');
+  assert.equal(html.split('<span class="of-emote" aria-hidden="true"></span>').length - 1, 6, '비서마다 몸짓 표시 자리가 있다');
   assert.match(part(html, 'of-rest'), /data-id="muse"/, '꺼 둔 뮤즈는 쉬는 자리');
   assert.match(part(html, 'of-door'), /data-id="duet"/, '연결한 적 없는 듀엣은 문 밖');
   assert.doesNotMatch(part(html, 'of-door'), /data-id="muse"/);
@@ -123,10 +177,12 @@ test('원탁 화면 · 메뉴에 원탁이 있고, 연결 안 된 비서는 문 
   assert.doesNotMatch(words, /REST|MCP|OAuth|API|폴링|트리거|토큰|커넥터|CLI|D1|Worker|엔드포인트|배정|취합|조회|HTTP|JSON/, '쉬운 말만 쓴다');
 });
 
-test('원탁 화면 · 비서를 누르면 할 수 있는 일이 나오고, 쉬게 하기와 깨우기가 실제로 켜고 끈다', async (t) => {
+test('작업실 화면 · 비서를 누르면 할 수 있는 일이 나오고, 쉬게 하기와 깨우기가 실제로 켜고 끈다', async (t) => {
   const f = fixture(t), ui = await screen(f);
   await ui.click('pick', 'dots');
   assert.match(ui.html(), /class="of-card"[^>]*>.*?닷츠.*?data-value="connect".*?data-value="rest"/s, '연결 전에는 연결하기가 먼저 나온다');
+  assert.match(part(ui.html(), 'of-door'), /data-id="dots"[^>]*aria-pressed="true"><span class="of-bub of-hail"><span>아직 밖이에요<\/span><\/span>/, '누른 비서가 말풍선으로 대답한다');
+  assert.equal(ui.html().split('of-hail').length - 1, 1, '대답은 누른 비서만 한다');
   await ui.click('rest', 'dots');
   await ui.settle(() => /data-id="dots"/.test(part(ui.html(), 'of-rest')));
   assert.deepEqual([...ui.ctx.now().off], ['dots']);
@@ -141,7 +197,7 @@ test('원탁 화면 · 비서를 누르면 할 수 있는 일이 나오고, 쉬�
   assert.doesNotMatch(ui.html().split('class="of-card"')[1].split('</aside>')[0], /data-value="rest"/, '피클은 쉬게 할 수 없다');
 });
 
-test('원탁 화면 · 함께 의논하기를 누르면 주제만 적는 창이 열리고, 연 의논이 탁자 위에 보인다', async (t) => {
+test('작업실 화면 · 함께 의논하기를 누르면 주제만 적는 창이 열리고, 연 의논이 탁자 위에 보인다', async (t) => {
   const f = fixture(t), ui = await screen(f);
   await ui.click('talk');
   const form = ui.html('#modal');
@@ -150,9 +206,18 @@ test('원탁 화면 · 함께 의논하기를 누르면 주제만 적는 창이 
   assert.match(form, /name="roles" value="duet"/);
   assert.doesNotMatch(form, /name="roles" value="pickle"/, '피클은 기록을 맡아 늘 함께한다');
   const { talk } = pure();
-  await f.api('/api/debate', { ...talk({ title: '봄 행사 날짜', goal: '평일 저녁과 토요일 오후 중 고릅니다', roles: ['duet', 'dots'], rounds: 2 }), request_id: 'round-2' });
+  const room = await f.api('/api/debate', { ...talk({ title: '봄 행사 날짜', goal: '평일 저녁과 토요일 오후 중 고릅니다', roles: ['duet', 'dots'], rounds: 2 }), request_id: 'round-2' });
   await ui.ctx.refresh();
   await ui.settle(() => ui.html().includes('봄 행사 날짜'));
-  assert.match(part(ui.html(), 'of-top'), /봄 행사 날짜/, '탁자 위에 지금 의논하는 주제가 놓인다');
+  assert.match(part(ui.html(), 'of-top'), /봄 행사 날짜/, '지금 하는 일에 의논하는 주제가 놓인다');
+  assert.match(part(ui.html(), 'of-meet'), /봄 행사 날짜/, '모임 탁자에 주제가 걸린다');
+  assert.match(part(ui.html(), 'of-meet'), /아직 나온 의견이 없습니다/);
   assert.match(part(ui.html(), 'of-door'), /aria-label="듀엣, 불렀지만 아직 안 왔어요"/, '의논에 불렸는데 연결 전이면 문 밖에서 그 사실을 알린다');
+  // 듀엣이 의견을 내면 말풍선으로 보인다.
+  const key = (await f.api('/api/key', { role: 'duet' })).key, duet = f.client('duet', '/bridge', 'ieum_debate', { Authorization: 'Bearer ' + key });
+  const mine = await duet({ action: 'get', id: room.id });
+  await duet({ action: 'speak', ...mine.speak_args, text: '**토요일 오후**가 좋습니다. 가족 단위가 오기 쉽습니다.' });
+  await ui.ctx.refresh();
+  await ui.settle(() => ui.html().includes('of-chat'));
+  assert.match(part(ui.html(), 'of-meet'), /<ol class="of-chat"[^>]*><li class="of-l"><span class="avatar duet">.*?<p><b>듀엣<\/b>토요일 오후가 좋습니다\. 가족 단위가 오기 쉽습니다\.<\/p><\/li>/s);
 });
