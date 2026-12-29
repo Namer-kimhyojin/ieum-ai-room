@@ -6,7 +6,7 @@ const agentView = location.pathname === '/agent';
 const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|storage|security(?:-login)?|update|ways|(?:pickle|duet|muse|dots|gemini|grok)(?:-key)?|pc-[A-Z0-9]{8}))?|connect-(?:(?:pickle|duet|muse|dots|gemini|grok)(?:-(?:app|pc|key|wake|fix))?|all(?:-pc)?)(?:-t[0-9a-z]{6,7})?|automation|live|agents|security)$/;
 const contentHash = /^#content(?:-(?:accounts|rule))?$/;
 // 협업실에서 열 수 있는 자리(주소의 # 뒤)만. 모르는 글은 빈 글이 된다. 작업실(#office)은 첫 화면이라 넣지 않는다
-const roomSpot = (hash) => (['#compose', '#debate', '#results', '#jobs'].includes(hash) || operationHash.test(hash) || contentHash.test(hash) || /^#job-\d{1,9}$/.test(hash) ? hash : '');
+const roomSpot = (hash) => (['#compose', '#notes', '#debate', '#results', '#jobs'].includes(hash) || operationHash.test(hash) || contentHash.test(hash) || /^#job-\d{1,9}$/.test(hash) ? hash : '');
 // 로그인하면 돌아올 자리. 옛 주소로 왔는데 할 일을 아직 못 했으면 그 주소다(cameBy). 예) #operations-pickle-key
 const backSpot = () => roomSpot(cameBy?.to === location.hash ? cameBy.from : location.hash);
 // 로그인하러 가는 주소. 화면을 불러온 때가 아니라 누르는 때에 정한다.
@@ -890,6 +890,7 @@ async function load() {
   if (mode === 'operations') await enterOperations();
   if (mode === 'automation') await automationCenter.enter();
   if (mode === 'office') await office.enter();
+  if (mode === 'notes') await notes.enter();
 }
 // 기한(ui/care.js dueSync)이 달라져 오면 업무함을 다시 그린다. 적는 중이거나 창이 열려 있으면 다음에 그릴 때 보인다.
 // 작업실은 스스로 맞춘다(ui/office.js refresh).
@@ -1301,7 +1302,9 @@ function render() {
       : mode === 'debate'
       ? discussion.page()
       : mode === 'compose'
-      ? (typeof knowledgeCard === 'function' && isOwner() ? knowledgeCard() : '') + composer.page()
+      ? composer.page()
+      : mode === 'notes'
+      ? notes.page()
       : mode === 'content'
       ? contentPage()
       : jobForm
@@ -2219,16 +2222,17 @@ const operationSections = {
   update: ['업데이트', 'download', '지금 버전을 확인하고 새 버전으로 바꿉니다.'],
 };
 // 관리자 메뉴는 네 갈래다: 작업실 · 일감 · 결과물 · 협업 운영. 갈래 안의 화면은 아랫줄에 그 갈래에 있을 때만 보인다.
-// office 작업실 · results 결과물 선반을 연 작업실 · work 일감(업무함·AI 토론방·문서 제작·콘텐츠) · ops 협업 운영(여섯 화면)
+// office 작업실 · results 결과물 선반을 연 작업실 · work 일감(업무함·AI 토론방·지식 노트·콘텐츠) · ops 협업 운영(여섯 화면)
+// 지식 노트(#notes)가 예전 ‘문서 제작’ 자리다. 문서 파일 만들기(#compose)는 지식 노트 화면에서 들어가므로 같은 칸에 불이 켜진다
 // ‘협업 운영’이라는 이름은 화면 곳곳의 안내문이 길잡이로 쓰고 있어 그대로 둔다
 function roomGroup() {
   if (mode === 'office') return location.hash === '#results' ? 'results' : 'office';
   return mode === 'operations' ? 'ops' : 'work';
 }
-const workScreens = [['jobs', '#jobs', '업무함', 'box'], ['debate', '#debate', 'AI 토론방', 'chat'], ['compose', '#compose', '문서 제작', 'paper'], ['content', '#content', '콘텐츠', 'post']];
+const workScreens = [['jobs', '#jobs', '업무함', 'box'], ['debate', '#debate', 'AI 토론방', 'chat'], ['notes', '#notes', '지식 노트', 'paper'], ['content', '#content', '콘텐츠', 'post']];
 function workNavigation() {
   return `<nav class="ops-nav" aria-label="일감 메뉴">${workScreens.map(([id, href, title, sym]) =>
-    `<a href="${href}"${mode === id ? ' aria-current="page"' : ''}>${icon(sym)}<span>${title}</span></a>`).join('')}</nav>`;
+    `<a href="${href}"${mode === id || (id === 'notes' && mode === 'compose') ? ' aria-current="page"' : ''}>${icon(sym)}<span>${title}</span></a>`).join('')}</nav>`;
 }
 function operationNavigation(section) {
   return `<nav class="ops-nav" aria-label="협업 운영 메뉴">${Object.entries(operationSections).map(([key, [title, sym]]) =>
@@ -2545,6 +2549,7 @@ function switchBoard(next) {
   else if (mode === 'debate') discussion.enter({ list: true });
   else if (mode === 'content') contentEnter().catch((e) => error(e.message));
   else if (mode === 'office') office.enter();
+  else if (mode === 'notes') notes.enter();
   else if (!DEMO) syncOpenBoard();
 }
 // 받지 않는 꼬리가 붙은 연결 주소는 그 비서의 첫 단계로, 비서를 모르면 협업 운영으로. 예) #connect-grok-abc → #connect-grok, #connect-all-key → #operations
@@ -2563,6 +2568,7 @@ function boardForUrl() {
   if (!DEMO && !agentView && contentHash.test(location.hash)) return 'content';
   if (!DEMO && !agentView && ['#office', '#results'].includes(location.hash)) return 'office';
   if (location.hash === '#compose') return 'compose';
+  if (!DEMO && !agentView && location.hash === '#notes') return 'notes';
   return 'jobs';
 }
 if (location.pathname === '/room' || agentView) {
@@ -3329,11 +3335,17 @@ async function click(btn) {
     case 'knowledge-op':
       if (!DEMO && isOwner()) await knowledge.click(btn);
       break;
+    case 'results-op':
+      if (!DEMO && isOwner()) await results.click(btn);
+      break;
+    case 'notes-op':
+      if (!DEMO && isOwner()) await notes.click(btn);
+      break;
     case 'ask-op':
       if (!DEMO && isOwner() && mode === 'office') await ask.click(btn);
       break;
     case 'results':
-      // 결과물은 선반을 연 작업실이다
+      // 결과물은 작업실 자리에 그리는 결과물 선반·지식 창고 화면이다(ui/results.js)
       if (DEMO || !isOwner()) break;
       if (mode === 'debate' && discussion.holdTransfer()) return;
       history.replaceState(null, '', location.pathname + '#results');
@@ -3632,8 +3644,9 @@ document.addEventListener('input', (e) => {
     return automationCenter.input(e.target, e);
   if (mode === 'debate' && e.target.closest?.('#debate-report')) return debateReport.input(e.target);
   if (mode === 'debate') return discussion.input(e.target);
-  if (mode === 'compose' && e.target.form?.id === 'knowledge') return knowledgeInput(e.target);
+  if (e.target.form?.id === 'knowledge') return knowledgeInput(e.target);
   if (mode === 'compose') return composer.input(e.target);
+  if (mode === 'office' && e.target.id === 'rs-find') return results.input(e.target);
   if (mode === 'office' && typeof ask !== 'undefined') return ask.input(e.target);
   if (e.target.id === 'search') {
     term = e.target.value;

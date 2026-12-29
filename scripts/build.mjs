@@ -128,7 +128,7 @@ const js =
   ';\nconst PROMPTS = ' +
   JSON.stringify(prompts) +
   ';\n' +
-  '\n;\n'+read('shared/vault-note.js')+'\n;\n'+read('shared/vault-shape.js')+'\n;\n'+['debate-files','debate-handoff','debate-report','debate','qr','easy','automation','autonomy','auto-download','live','connection-check','security','push','usage','pause','care','vault','storage','rich','content','guide','help','knowledge','office','ask','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
+  '\n;\n'+read('shared/vault-note.js')+'\n;\n'+read('shared/vault-shape.js')+'\n;\n'+['debate-files','debate-handoff','debate-report','debate','qr','easy','automation','autonomy','auto-download','live','connection-check','security','push','usage','pause','care','vault','storage','rich','content','guide','help','knowledge','results','notes','office','ask','app','pulse'].map(name=>read('ui/'+name+'.js')).join('\n;\n') + '\n;\n' + read('ui/compose.js') +
   (fs.existsSync('ui/files.js') ? '\n;\n' + read('ui/files.js') : '');
 const assets = {
   '/style.css': ['text/css', read('ui/style.css')+'\n'+read('ui/compose.css')+'\n'+read('ui/debate.css')+'\n'+read('ui/debate-files.css')+'\n'+read('ui/debate-report.css')+'\n'+read('ui/debate-sources.css')+'\n'+read('ui/automation.css')+'\n'+read('ui/easy.css')+'\n'+read('ui/guide.css')+'\n'+read('ui/autonomy.css')+'\n'+read('ui/live.css')+'\n'+read('ui/security.css')+'\n'+read('ui/content.css')+'\n'+read('ui/shell.css')+'\n'+read('ui/jobs.css')+'\n'+read('ui/connect.css')+'\n'+read('ui/ops.css')+'\n'+read('ui/help.css')+'\n'+read('ui/home.css')+'\n'+read('ui/office.css')],

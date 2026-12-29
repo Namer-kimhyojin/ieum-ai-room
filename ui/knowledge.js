@@ -50,8 +50,8 @@ const knowledge = (() => {
       (sum.count || sum.points
         ? `<div class="of-books" aria-hidden="true">${'<i></i>'.repeat(Math.min(14, sum.count))}</div><p class="of-know-pts"><b>${n(sum.points)}</b>점<span>${lv.level}단계</span></p><progress max="100" value="${lv.into}" aria-label="다음 단계까지 ${lv.next}점"></progress>` +
           `<p class="of-none">글 ${n(sum.count)}건 · 새 업무에 쓰임 ${n(sum.used)}번</p>`
-        : '<p class="of-none">아직 쌓인 글이 없습니다. 업무가 끝나면 최종 보고가 저절로 쌓입니다</p>') +
-      `<div class="of-acts">${act('지식 창고 열기', 'open')}</div></section>`;
+        : '<p class="of-none">아직 넘긴 글이 없습니다. 결과물 선반에서 남길 것을 넘기면 여기에 쌓입니다</p>') +
+      `<div class="of-acts"><button type="button" class="light" data-action="office-op" data-value="store">지식 창고 열기</button></div></section>`;
   }
   async function load() {
     try {
@@ -75,7 +75,7 @@ const knowledge = (() => {
       `<label class="kn-use"><input type="checkbox" data-know="use" data-id="${x.id}"${x.off ? '' : ' checked'}>쓰기</label>${act('보기', 'read', x.id, 'flat')}${x.source === 'vault' ? act('지우기', 'remove', x.id, 'flat') : ''}</li>`;
     const hit = (x) => `<li>${kind(x.from.startsWith('업무') ? 'job' : 'vault')}<div><b>${h(x.title)}</b>${x.part ? `<small>${h(x.part)}</small>` : ''}<p>${h(x.text)}</p></div>${act('보기', 'read', x.id, 'flat')}</li>`;
     return `<div class="kn"><p class="kn-pts"><b>${n(sum.points)}</b>점 · ${lv.level}단계 <small>다음 단계까지 ${lv.next}점 · 글 1건에 10점, 새 업무에 쓰일 때마다 2점</small></p>` +
-      `<p class="of-how">끝난 업무의 최종 보고는 저절로 쌓입니다. 새 업무가 생기면 이음이 가까운 글을 골라 비서에게 먼저 읽힙니다.</p>` +
+      `<p class="of-how">결과물 선반에서 넘긴 글이 여기에 쌓입니다. 새 업무가 생기면 이음이 가까운 글을 골라 비서에게 먼저 읽힙니다.</p>` +
       `<form id="know-find" class="kn-find"><label>찾아보기<input type="search" name="q" maxlength="200" value="${h(query)}" placeholder="예: 봄 축제 홍보"></label><button class="light">찾기</button></form>` +
       (results ? `<h3>찾은 글 ${results.length}건</h3>` + (results.length ? `<ul class="kn-list">${results.map(hit).join('')}</ul>` : '<p class="of-none">낱말이 겹치는 글이 없습니다. 다른 낱말로 찾아보세요</p>') : '') +
       `<h3>옵시디언 글 읽어 오기</h3>${bringView()}` +

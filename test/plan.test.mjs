@@ -73,6 +73,23 @@ test('피클 배정 · 사용자 요청과 고정 항목을 지키며 담당별 
   assert.deepEqual(ownerPlans.map((p) => p.status).sort(), ['assigned', 'assigned', 'cancelled']);
 });
 
+test('피클 배정 · 맡긴 요청은 번호(plan_id)와 담당·지시만 적어 등록한다(번호·제목·원문을 다시 적지 않는다)', async (t) => {
+  const f = fixture(t), { key } = await f.api('/api/key', { role: 'pickle' }), headers = { Authorization: 'Bearer ' + key };
+  const create = f.client('pickle', '/bridge', 'ieum_create', headers);
+  const asked = plan(), p = (await f.api('/api/pickleplan', asked)).plan;
+  const made = await create({ plan_id: p.id, roles: ['duet', 'dots'], tasks: { duet: '초안 쓰기', dots: '날짜와 정원 확인' } });
+  const job = (await f.api('/api/state')).jobs.find((j) => j.id === made.id);
+  assert.deepEqual([job.title, job.source, Object.keys(job.results).sort()], [asked.title, asked.source, ['dots', 'duet']]);
+  // 도구 정의도 번호·제목·원문을 꼭 적으라고 하지 않는다(피클이 긴 원문을 되받아 쓰지 않는다)
+  const list = await f.api('/bridge', { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, headers);
+  const tool = list.result.tools.find((x) => x.name === 'ieum_create');
+  assert.deepEqual(tool.inputSchema.required ?? [], []);
+  assert.match(tool.description, /plan_id를 넣으면 title·source·request_id는 적지 않습니다/);
+  // 맡긴 요청이 아닌 등록은 전처럼 셋 다 있어야 한다
+  await create({ roles: ['duet'] }, true);
+  await create({ request_id: 'p-direct', title: '직접 등록', roles: ['duet'] }, true);
+});
+
 test('피클 배정 · 직접 등록에도 요청 사항과 담당별 지시를 남기고 선택한 담당에게만 준다', async (t) => {
   const f = fixture(t);
   const body = { request_id: crypto.randomUUID(), title: '가상 업무', source: '가상 원문', roles: ['duet'], directive: '표로 정리해 주세요.' };

@@ -80,12 +80,12 @@ const installRequest = () => `<div class="install-command"><code id="install-req
 
 // ── 주제 1 · 한눈에 보기 ─────────────────────────────────────
 function helpOverview() {
-  const rooms = [['box', '업무함', '일을 맡기고 결과를 받아요'], ['chat', 'AI 토론방', '비서들이 의견을 나눠요'], ['paper', '문서 제작', '행사 서류와 지식 노트를 만들어요'], ['post', '콘텐츠', '인스타그램 등에 글을 올려요']];
+  const rooms = [['box', '업무함', '일을 맡기고 결과를 받아요'], ['chat', 'AI 토론방', '비서들이 의견을 나눠요'], ['paper', '지식 노트', '비서들이 조사해 옵시디언 글로 남겨요'], ['post', '콘텐츠', '인스타그램 등에 글을 올려요']];
   const wants = [
     ['install', 'box', '내 협업실을 만들고 싶어요', '컴퓨터에서 파일을 두 번 클릭하면 됩니다'],
     ['connect', 'link', '쓰던 AI를 비서로 부르고 싶어요', 'Claude, ChatGPT, Gemini 같은 앱을 연결합니다'],
     ['workflow', 'send', '할 일을 맡기고 싶어요', '적기만 하면 피클이 나눠 줍니다'],
-    ['debate', 'chat', '의견을 모으거나 문서를 만들고 싶어요', '토론방과 문서 제작을 씁니다'],
+    ['debate', 'chat', '의견을 모으거나 문서를 만들고 싶어요', '토론방과 지식 노트를 씁니다'],
     ['content', 'post', '인스타그램에 글을 올리고 싶어요', '쓰레드와 페이스북 페이지에도 올립니다'],
     ['schedule', 'time', '내가 부르지 않아도 일하면 좋겠어요', '비서를 깨우는 방법을 고릅니다'],
     ['live', 'pulse', '어디까지 됐는지 보고 싶어요', '누가 무엇을 하는지 한 줄씩 남습니다'],
@@ -279,7 +279,8 @@ function helpDebate() {
    <section id="production"><h2>문서 제작 · 행사 서류를 한 번에 만듭니다</h2>
    <figure class="hp-papers" aria-label="한 번 적으면 문서 여섯 가지가 나오는 그림">${helpShot('행사 정보', [['field', '행사 이름'], ['field', '날짜와 장소'], ['field', '예산']])}${helpArrow('한 번만 적으면')}<ul>${papers.map(([name, app]) => `<li>${icon('paper')}<b>${name}</b><small>${app}</small></li>`).join('')}</ul></figure>
    <p class="hp-sub">AI를 연결하지 않아도 됩니다. ‘불러오기’에서 ‘예시 채우기’를 누르면 바로 연습할 수 있고, 저장하기 전까지 적은 내용은 이 기기에만 남습니다.</p>
-   <p class="hp-go"><a class="secondary" href="/room#compose">문서 제작 열기</a></p></section>` +
+   <p class="hp-sub">일감의 ‘지식 노트’ 화면 오른쪽 위 ‘문서 파일 만들기’로 들어갑니다.</p>
+   <p class="hp-go"><a class="secondary" href="/room#compose">문서 파일 만들기 열기</a></p></section>` +
     helpMore([
       helpFold('토론을 시작할 때', helpWords('workflow', ['토론 시작하기', '한꺼번에 말하기', '토론 방식 일곱 가지'], {
         '한꺼번에 말하기': helpShot('말하는 방식', [['radio', '차례대로'], ['radio-on', '한꺼번에']]) })),
@@ -514,7 +515,7 @@ const helpBody = () => ({
     : ['내 협업실은 어떻게 만드나요?', '가입한 다음 설치 파일을 두 번 클릭하면 됩니다. 무료로 시작하고, 한 사람이 하나씩 만들어 씁니다.', helpInstall],
   connect: ['비서는 어떻게 연결하나요?', '쓰던 AI 앱에 이음 주소를 넣고 ‘승인’을 누르면 됩니다. 비서마다 처음 한 번만 하세요.', helpConnect],
   workflow: ['일은 어떻게 맡기나요?', '할 일만 적으세요. 누가 무엇을 할지는 피클이 정합니다.', helpWork],
-  debate: ['토론과 문서는 언제 쓰나요?', '정하기 어려운 일은 토론방에서 의견을 모으고, 행사 서류는 문서 제작에서 만드세요.', helpDebate],
+  debate: ['토론과 문서는 언제 쓰나요?', '정하기 어려운 일은 토론방에서 의견을 모으고, 행사 서류는 지식 노트 화면의 ‘문서 파일 만들기’에서 만드세요.', helpDebate],
   content: ['인스타그램·쓰레드·페이스북에 어떻게 올리나요?', '주제만 적으세요. 비서들이 글과 사진을 만들고, 내가 승인하면 이음이 올립니다.', helpContent],
   schedule: ['내가 부르지 않아도 일하게 하려면?', '비서를 깨우는 방법을 고르세요. 처음이라면 ‘앱’이 가장 쉽습니다.', helpSchedule],
   live: ['어디까지 됐는지 어디서 보나요?', '‘활동 기록’에서 봅니다. 기다리는 일, 늦는 일, 끝난 일이 한 줄씩 나옵니다.', helpLive],

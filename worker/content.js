@@ -198,7 +198,10 @@ async function contentStart(env, owner, input, by = null) {
   ensure(input.draft === undefined || typeof input.draft === 'boolean', 400);
   ensure(cards === 0 || (Number.isInteger(cards) && cards >= 2 && cards <= 10), 400, '카드뉴스는 소식 2건부터 10건까지 고르세요.');
   ensure(!draft || !at, 400, '초안에는 올릴 시각을 정하지 않습니다. 올릴 시각을 빼세요.');
-  const mode = draft || by ? 'review' : rule.mode, photo = !!cards || channels.includes('instagram');
+  // 이 글만 승인 방식을 바꿀 수 있다(내가 맡길 때만). 설정은 그대로 둔다. 예) { mode: 'review' } → 이 글은 내 승인을 기다린다
+  ensure(input.mode === undefined || ['review', 'auto'].includes(input.mode), 400, '승인 방식(mode)은 review(내 승인 뒤)나 auto(승인 없이)로 적으세요.');
+  // 이 글만 ‘내 승인 뒤’로 조일 수는 있어도, 승인 없이 올리기는 저장한 설정으로만 켠다(요청 한 줄로 승인을 건너뛰지 못하게)
+  const mode = draft || by || input.mode === 'review' ? 'review' : rule.mode, photo = !!cards || channels.includes('instagram');
   const old = await first(db, 'SELECT id,body,cancelled_at FROM ieum_content WHERE owner=? AND request_id=?', owner, request);
   const planned = await first(db, 'SELECT id FROM ieum_plan_request WHERE owner=? AND request_id=?', owner, request);
   ensure((!planned || old) && (!by || !old || JSON.parse(old.body).ask === by.ask), 409, '같은 요청 번호에 다른 자료가 있습니다.');

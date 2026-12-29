@@ -132,7 +132,7 @@ function roleTools(role, workOAuth = false) {
         ...make,
         inputSchema: { ...make.inputSchema, properties: { ...make.inputSchema.properties, content: contentAskSchema() } },
         description:
-          '자동 협업을 등록합니다. 담당은 roles로 지정하고 미지정 시 제목과 원문에서 추천 배정합니다. 순차 협업은 workflow=sequential을 지정하세요. 다른 앱은 자동으로 실행되지 않습니다. 재시도할 때는 같은 request_id를 쓰세요. SNS 글과 카드뉴스는 content를 넣어 콘텐츠로 등록하세요.',
+          '자동 협업을 등록합니다. 담당은 roles로 지정하고 미지정 시 제목과 원문에서 추천 배정합니다. 순차 협업은 workflow=sequential을 지정하세요. 다른 앱은 자동으로 실행되지 않습니다. 재시도할 때는 같은 request_id를 쓰세요. 맡긴 배정 요청은 plan_id를 넣으면 title·source·request_id는 적지 않습니다(이음이 요청의 값을 씁니다). SNS 글과 카드뉴스는 content를 넣어 콘텐츠로 등록하세요.',
       },
       {
         ...tools.find((t) => t.name === 'ieum_finalize'),

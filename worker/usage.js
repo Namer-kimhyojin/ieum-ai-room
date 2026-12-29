@@ -72,6 +72,8 @@ async function usageReport(db, owner) {
         waiting: waiting.find((w) => w.role === role)?.n || 0,
         last_check: last.find((w) => w.role === role)?.at || null,
         daily: days.map((d) => mine.find((x) => x.day === d)?.checks || 0),
+        // 날마다 처리한 수(낸 결과와 의논에서 한 말). 작업실의 ‘오늘 한 일’이 마지막 칸을 쓴다
+        work: days.map((d) => mine.find((x) => x.day === d)?.done || 0),
       };
       r.idle = r.checks ? Math.round((1 - r.ready / r.checks) * 100) / 100 : null;
       return { ...r, advice: usageAdvice(r) };

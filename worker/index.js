@@ -501,6 +501,8 @@ async function state(db, user) {
 async function create(db, user, data, reportBy = null, auto = null) {
   if (!['owner', 'pickle'].includes(user.role)) throw permission();
   // 피클이 콘텐츠(초안만·게시까지)로 등록하면 콘텐츠의 순서와 기준으로 만든다(worker/content.js).
+  // 맡긴 배정 요청(plan_id)이 아니면 번호·제목·원문이 꼭 있어야 한다. 도구 정의에서는 꼭 적을 칸을 풀어 두었으므로 여기서 같은 말로 알린다
+  if (data?.plan_id === undefined) for (const k of ['title', 'source', 'request_id']) ensure(data?.[k] !== undefined, 400, k + ' 칸이 빠졌습니다.');
   if (data?.content !== undefined) return contentCreate(db, user, data);
   // A plan request the owner delegated to Pickle: owner locks and directive win.
   const delegated = data?.plan_id !== undefined ? await planMerge(db, user, data, auto?.plan) : null;
@@ -1056,7 +1058,7 @@ const tools = [
   }),
   tool(
     'ieum_create',
-    '사용자가 지정한 원문을 등록합니다. 소유자 계정에서 기본값은 일반 업무입니다. 자동으로 차례를 넘기려면 workflow=sequential을 선택하세요. 각 앱은 따로 실행해야 합니다. 재시도할 때는 같은 request_id를 쓰세요.',
+    '사용자가 지정한 원문을 등록합니다. 소유자 계정에서 기본값은 일반 업무입니다. 자동으로 차례를 넘기려면 workflow=sequential을 선택하세요. 각 앱은 따로 실행해야 합니다. 재시도할 때는 같은 request_id를 쓰세요. title·source·request_id를 모두 적으세요.',
     {
       title: { ...str, maxLength: 160 },
       source: str,
@@ -1120,7 +1122,8 @@ const tools = [
         additionalProperties: false,
       },
     },
-    ['title', 'source', 'request_id'],
+    // 꼭 적을 칸을 두지 않는다: 맡긴 배정 요청(plan_id)은 번호·제목·원문을 다시 적지 않는다. 없을 때는 create가 셋 다 확인한다
+    [],
     false,
   ),
   tool(
@@ -1247,12 +1250,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.49.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.50.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.49.0',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.50.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1261,11 +1264,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 비서 연결 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.49.0',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.50.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.49.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.50.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},

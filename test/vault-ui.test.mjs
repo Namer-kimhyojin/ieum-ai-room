@@ -32,7 +32,7 @@ async function screen(f, { path = '/room', headers = account(owner), clipboard =
     ...globals,
     fetch: (url, o) => { log.calls.push(url); return worker.fetch(new Request(site + url, { ...o, headers: { ...o.headers, Origin: site, ...headers } }), f.env); },
   };
-  await runInNewContext('this.look=(id)=>{pick=id;mobileDetail=true;draw();};this.find=(s)=>{term=s;draw();};this.now=()=>({pick,mode,mobileDetail});this.go=(m)=>{mode=m;draw();};' + js, ctx);
+  await runInNewContext('this.look=(id)=>{pick=id;mobileDetail=true;draw();};this.find=(s)=>{term=s;draw();};this.now=()=>({pick,mode,mobileDetail});this.go=(m)=>{mode=m;draw();};this.notesReady=()=>notes.ready();' + js, ctx);
   const said = ctx.toast;
   ctx.toast = (s) => { log.toasts.push(s); said(s); };
   const html = (s = '#root') => querySelector(s).innerHTML;
@@ -226,17 +226,20 @@ function browserStore(kv = new Map()) {
   } };
 }
 const disk = (pc, store = browserStore()) => ({ globals: { showDirectoryPicker: async () => pc.root, indexedDB: store } });
-const done = async (f, id, text = '### 결론\n좌석 40석\n분야: 행사·강연\n꼬리표: 강연') => { await f.api('/api/result', { id, role: 'duet', text: '듀엣 결과' }); return f.api('/api/final', { id, text }); };
+const finish = async (f, id, text = '### 결론\n좌석 40석\n분야: 행사·강연\n꼬리표: 강연') => { await f.api('/api/result', { id, role: 'duet', text: '듀엣 결과' }); return f.api('/api/final', { id, text }); };
+// 끝낸 뒤 결과물 선반에서 지식 창고로 넘긴 업무
+const done = async (f, id, text) => { await finish(f, id, text); return f.api('/api/knowledge', { action: 'keep', jobs: [id] }); };
 
-test('폴더 연결 · 폴더를 한 번 고르면 최종 보고가 나온 업무와 첫 화면, 분야 모음이 저절로 들어가고 다음에 열어도 이어진다', async (t) => {
-  const f = fixture(t), one = await add(f), two = await add(f, { title: '예산 점검' }), pc = folder(), store = browserStore();
+test('폴더 연결 · 폴더를 한 번 고르면 지식 창고로 넘긴 업무와 첫 화면, 분야 모음이 저절로 들어가고 다음에 열어도 이어진다', async (t) => {
+  const f = fixture(t), one = await add(f), two = await add(f, { title: '예산 점검' }), three = await add(f, { title: '넘기지 않은 일' }), pc = folder(), store = browserStore();
   await done(f, one.id);
+  await finish(f, three.id, '### 결론\n넘기지 않음\n분야: 기타 메모');
   assert.doesNotMatch((await screen(f)).html(), /data-vault="link"/, '폴더를 고를 수 없는 브라우저에는 단추가 없다');
   const ui = await screen(f, disk(pc, store));
   assert.match(ui.html(), /data-vault="link"[^>]*>옵시디언 폴더 연결/);
   await ui.press('link');
   const first = `이음/업무/${sign}-업무-0001 시민 강연 정리.md`;
-  assert.deepEqual(pc.files(), ['이음/분야/행사·강연.md', first, '이음/이음 홈.md'], '보고가 없는 업무는 넣지 않는다');
+  assert.deepEqual(pc.files(), ['이음/분야/행사·강연.md', first, '이음/이음 홈.md'], '보고가 없는 업무와 넘기지 않은 업무는 넣지 않는다');
   assert.match(pc.read(first), /\n분야: "행사·강연"\n[\s\S]*## 결론\n\n좌석 40석/);
   assert.match(ui.html('#vault-foot'), /내 보관함[^<]*에 저절로 넣고 있습니다[\s\S]*data-vault="unlink"/);
   assert.match(ui.log.toasts.at(-1), /글 3개/);
@@ -245,7 +248,9 @@ test('폴더 연결 · 폴더를 한 번 고르면 최종 보고가 나온 업�
   assert.match(ui.html('#detail'), /저절로 들어갑니다/);
   ui.ctx.look(two.id);
   assert.match(ui.html('#detail'), /data-vault="send"/, '진행 중인 업무는 손으로 보낼 수 있다');
-  // 보고가 나오면 누르지 않아도 들어간다
+  ui.ctx.look(three.id);
+  assert.match(ui.html('#detail'), /data-vault="send"/, '넘기지 않은 업무도 손으로는 보낼 수 있다');
+  // 지식 창고로 넘기면 누르지 않아도 들어간다
   await done(f, two.id, '### 결론\n예산 맞음\n분야: 기타');
   await ui.ctx.load();
   await ui.ctx.vaultDiskSync();
@@ -318,7 +323,7 @@ test('폴더 연결 · 허락이 풀리면 한 번 눌러 다시 잇고, 보관�
 });
 
 // ── 지식 노트 만들기 ──
-test('지식 노트 · 문서 제작에서 주제 한 줄로 피클에게 나눠 맡기고, 꺼 둔 비서는 후보에서 뺀다', async (t) => {
+test('지식 노트 · 주제 한 줄로 피클에게 나눠 맡기고, 꺼 둔 비서는 후보에서 뺀다', async (t) => {
   const f = fixture(t);
   await f.api('/api/roleswitch', { action: 'set', role: 'grok', enabled: false });
   const ui = await screen(f);
@@ -333,11 +338,64 @@ test('지식 노트 · 문서 제작에서 주제 한 줄로 피클에게 나눠
   assert.equal(p.directive, ui.ctx.knowledgeDirective());
   assert.deepEqual([...p.roles], ['duet', 'muse', 'dots', 'gemini']);
   assert.equal(p.workflow, 'parallel');
-  assert.equal(ui.ctx.now().mode, 'jobs', '맡긴 뒤에는 업무함에서 기다리는 것이 보인다');
+  assert.equal(ui.ctx.now().mode, 'notes', '맡긴 뒤에는 지식 노트 화면의 ‘쓰는 중’에 보인다');
+  assert.match(ui.html().split('aria-label="쓰는 중"')[1], /지역 축제 지원 제도[\s\S]*영역을 나누는 중/);
   assert.match(ui.node('#notice').textContent, /피클에게 맡겼습니다/);
   // 비서 화면에는 만드는 칸이 없다
   const agent = await screen(f, { path: '/agent', headers: await f.browser('pickle') });
   assert.equal(agent.ctx.knowledgeCard(), '');
+});
+
+test('지식 노트 화면 · 문서 제작 자리에 쓰기·쓰는 중·다 쓴 글이 차례로 보이고, 예전 문서 제작은 단추 하나로 남는다', async (t) => {
+  const f = fixture(t), rules = (await screen(f)).ctx.knowledgeDirective();
+  const writing = await f.api('/api/jobs', { request_id: 'n1', title: '지식 노트 · 지역 축제 지원 제도', source: '주제: 지역 축제 지원 제도', roles: ['duet', 'dots'], directive: rules, tasks: { duet: '국비 지원 제도', dots: '지방비 지원 제도' } });
+  await f.api('/api/result', { id: writing.id, role: 'duet', text: '### 요약\n국비 공모는 3월\n\n# 국비 지원 제도\n\n## 핵심 내용\n내용' });
+  const done = await f.api('/api/jobs', { request_id: 'n2', title: '지식 노트 · 이차전지 동향', source: '주제: 이차전지 동향', roles: ['duet'], directive: rules });
+  await f.api('/api/result', { id: done.id, role: 'duet', text: '# 양극재\n\n## 핵심 내용\n내용' });
+  await f.api('/api/final', { id: done.id, text: '양극재 한 영역을 정리했습니다.\n분야: 산업' });
+  await f.api('/api/pickleplan', { action: 'create', request_id: 'n3', title: '지식 노트 · 탄소중립 정책', source: '주제: 탄소중립 정책', directive: rules, roles: ['duet'], roles_locked: false, workflow: 'parallel', dispatch: true });
+  const plain = await add(f); // 지식 노트가 아닌 업무는 이 화면에 나오지 않는다
+  const ui = await screen(f);
+  ui.ctx.go('notes');
+  await ui.ctx.notesReady();
+  let html = ui.html();
+  assert.match(html, /<h1>지식 노트<\/h1>/);
+  assert.match(html, /<form id="knowledge"[\s\S]*name="topic"/);
+  assert.match(html, /다 쓰면 지식 창고에 저절로 들어가고/);
+  const part = (label) => html.split(`aria-label="${label}"`)[1]?.split('</section>')[0] || '';
+  // 쓰는 중: 메인이 아직 나누지 않은 것과, 비서마다 맡은 영역
+  assert.match(part('쓰는 중'), /탄소중립 정책[\s\S]*영역을 나누는 중/);
+  assert.match(part('쓰는 중'), /지역 축제 지원 제도[\s\S]*듀엣<\/b> 국비 지원 제도[\s\S]*다 씀[\s\S]*닷츠<\/b> 지방비 지원 제도[\s\S]*쓰는 중/);
+  assert.doesNotMatch(part('쓰는 중'), /이차전지|시민 강연/);
+  // 다 쓴 글: 저절로 지식 창고에 들어가 있고, 옵시디언으로 받을 수 있다
+  assert.match(part('다 쓴 글'), /지식 창고에 있음[\s\S]*이차전지 동향/);
+  assert.match(part('다 쓴 글'), new RegExp(`data-vault="know" data-id="${done.id}"`));
+  assert.match(part('다 쓴 글'), new RegExp(`data-action="notes-op" data-value="view" data-id="${done.id}"`));
+  assert.doesNotMatch(part('다 쓴 글'), /지역 축제|시민 강연/);
+  assert.match(html, /aria-label="옵시디언 연결"/);
+  // 예전 문서 제작(파일 만들기)은 옆 보기로 남는다
+  assert.match(html, /<a class="nt-file" href="#compose">문서 파일 만들기<\/a>/);
+  assert.match(html, /<a href="#notes" aria-current="page">[\s\S]*?지식 노트<\/span><\/a>/, '일감 메뉴의 ‘문서 제작’ 자리가 ‘지식 노트’다');
+  assert.doesNotMatch(html, /문서 제작/);
+  ui.ctx.go('compose');
+  ui.ctx.render();
+  html = ui.html();
+  assert.match(html, /<h1>문서 제작<\/h1>/);
+  assert.doesNotMatch(html, /<form id="knowledge"/);
+  assert.match(html, /<a href="#notes" aria-current="page">/, '문서 파일 만들기에 있어도 지식 노트 칸에 불이 켜진다');
+  ui.ctx.go('notes');
+  ui.ctx.render();
+  // 다 쓴 글을 열면 결과물 화면에서 대화와 옵시디언 글을 본다
+  await ui.click('notes-op', 'view', String(done.id));
+  assert.equal(ui.ctx.now().mode, 'office');
+  assert.equal(ui.log.replaced.at(-1), '/room#results', '주소가 결과물로 바뀐다(이 시험의 가짜 주소는 따라 바뀌지 않아 화면 내용은 연습 협업실에서 본다)');
+  // 비서 화면은 예전처럼 문서 제작만 보인다
+  const agent = await screen(f, { path: '/agent', headers: await f.browser('pickle') });
+  agent.ctx.go('compose');
+  agent.ctx.render();
+  assert.match(agent.html(), /문서 제작/);
+  assert.doesNotMatch(agent.html(), /지식 노트 만들기|href="#notes"/);
+  void plain;
 });
 
 test('지식 노트 · 업무에서 글을 하나씩 옵시디언으로 보내거나 압축 파일 하나로 받는다', async (t) => {

@@ -31,9 +31,18 @@ const askDocTask = {
   grok: '초안에서 빠진 것과 다르게 볼 점을 찾아 주세요.',
   muse: '초안을 읽기 쉽게 다듬어 주세요.',
 };
+// 진행 방식 한 장: 계획 카드에 메인·역할·답이 없을 때·보고·게재를 함께 적는다. 서버가 받는 값만 고르게 한다
+// 답을 기다리는 시간(분) · 문서 모양(결과 문서 형식) · 올릴 곳 이름
+const askWaits = [[30, '30분'], [120, '2시간'], [1440, '하루']];
+const askForms = { docx: '워드 문서', html: '웹 문서' };
+const askPlaces = { instagram: '인스타그램', threads: '쓰레드', facebook: '페이스북' };
+const askWeek = ['일', '월', '화', '수', '목', '금', '토'];
+// 정기 발행을 한 줄로. 예) { days: [1, 4], time: '09:00' } → 매주 월·목 09:00
+const askRepeat = (r) => (r.days.length === 7 ? '매일' : '매주 ' + [1, 2, 3, 4, 5, 6, 0].filter((d) => r.days.includes(d)).map((d) => askWeek[d]).join('·')) + ' ' + r.time;
 // 쌓기: 지식 노트로 맡긴다. 메인이 영역을 나누고 비서마다 글을 하나씩 쓴다(ui/vault.js ‘지식 노트 만들기’와 같은 길)
 // 계획 짜기. room = { main 메인 비서, on 켜 둔 비서, here 작업실에 들어와 있는 비서, suggest(글) 글에 맞는 비서 }
-// pick은 사용자가 계획 카드에서 바꾼 것 { end 끝, talk 협의부터, doc 문서 파일로, who, post, more 자세한 내용 }
+// room.content는 콘텐츠 설정 { rule { channels, mode, repeat }, accounts [{ channel, connected }] }. 아직 읽지 못했으면 없다
+// pick은 사용자가 계획 카드에서 바꾼 것 { end 끝, talk 협의부터, doc 문서 파일로, form 문서 모양, wait 기다리는 분, who, post, to 올릴 곳, at 올릴 시각(초), approve 승인, more 자세한 내용 }
 // kind는 보내는 길이다 — job 보통 일 · talk 협의 · doc 문서로 보고 · content 게재 · pile 쌓기
 function askPlan(raw, room, pick = {}) {
   const text = String(raw || '').replace(/\s+/g, ' ').trim();
@@ -46,7 +55,10 @@ function askPlan(raw, room, pick = {}) {
   const kind = talk ? 'talk' : end === 'post' ? 'content' : end === 'pile' ? 'pile' : doc ? 'doc' : 'job';
   const chosen = Array.isArray(pick.who) ? on.filter((k) => pick.who.includes(k)) : null;
   const more = [...String(pick.more || '').trim()].slice(0, 2000).join('');
-  const plan = { end, talk, doc, kind, text, more, title: [...text].slice(0, kind === 'talk' ? 120 : 160).join(''), who: [], pickable: kind === 'content' ? [] : on, lead: false, post: false, cards: 0, note: '' };
+  const plan = { end, talk, doc, kind, text, more, title: [...text].slice(0, kind === 'talk' ? 120 : 160).join(''), who: [], pickable: kind === 'content' ? [] : on, main, mains: [main, ...(main === 'pickle' ? [] : ['pickle']), ...on.filter((k) => k !== main && (room.here || []).includes(k))], lead: false, post: false, cards: 0, note: '',
+    wait: ['talk', 'content'].includes(kind) ? null : askWaits.some(([m]) => m === pick.wait) ? pick.wait : 120, form: null, way: [], places: [], to: [], sent: {}, approve: null, at: null, block: '' };
+  const M = names[main], Mi = M + askJosa(M, '이', '가'), list = (ks) => ks.map((k) => names[k]).join('·');
+  const waited = plan.wait && askWaits.find(([m]) => m === plan.wait)[1], again = ' 뒤 다시 부르고 30분 뒤 한 번 더 부릅니다. 그래도 없으면 ';
   if (kind === 'job') {
     // 고르지 않으면 메인이 일을 나눈다. 한 명에게 바로 보내면 할 일도 확인 단계도 없이 가서 결과가 얕아진다
     plan.who = chosen || [];
@@ -56,6 +68,10 @@ function askPlan(raw, room, pick = {}) {
       ? [{ k: main, does: '알맞은 비서 고르기' }, { k: null, does: '맡은 일 하기' }, { k: main, does: '모아서 보고' }]
       : [...plan.who.map((k) => ({ k, does: '맡은 일 하기' })), { k: main, does: '모아서 보고' }];
     plan.note = plan.lead ? names[main] + askJosa(names[main], '이', '가') + ' 일을 나누고 비서마다 할 일을 적어 맡깁니다. 바로 맡기려면 ‘함께할 비서’에서 고르세요' + (hint.length ? '(예: ' + names[hint[0]] + ')' : '') : names[main] + askJosa(names[main], '을', '를') + ' 거치지 않고 고른 비서에게 바로 맡깁니다';
+    plan.way = plan.lead
+      ? [['메인', Mi + ' 일을 나누고 늦으면 챙깁니다. ' + Mi + ' 1시간 안에 나누지 않으면 이음이 대신 나눕니다'], ['역할', Mi + ' 알맞은 비서를 고르고 비서마다 할 일을 적어 맡깁니다'], ['답이 없으면', waited + again + '다른 비서에게 넘깁니다']]
+      : [['메인', M + askJosa(M, '을', '를') + ' 거치지 않고 바로 맡깁니다. 마지막 보고만 ' + Mi + ' 합니다'], ['역할', '고른 비서(' + list(plan.who) + ')에게 같은 일을 맡깁니다'], ['답이 없으면', waited + again + '내가 고른 비서라 넘기기 전에 나에게 묻습니다']];
+    plan.way.push(['보고', Mi + ' 결과를 모아 한 장으로 보고합니다']);
   } else if (kind === 'talk') {
     const here = on.filter((k) => (room.here || []).includes(k));
     plan.who = chosen || (here.length ? here : on);
@@ -63,22 +79,47 @@ function askPlan(raw, room, pick = {}) {
     plan.steps = [...plan.who.map((k) => ({ k, does: '의견 내기' })), { k: main, does: '정리해 알리기' }];
     plan.note = (askSaid(text) ? '' : '어려운 일로 보여 협의부터 합니다. ') + '모두 같은 자격으로 두 번씩 의견을 주고받습니다' +
       (end === 'report' ? '' : '. 협의가 끝난 뒤 ' + (end === 'post' ? '글 쓰기' : '쌓기') + '는 다시 맡겨 주세요');
+    plan.way = [['메인', Mi + ' 의견을 정리해 알립니다'], ['역할', list(plan.who) + askJosa(list(plan.who), '이', '가') + ' 같은 자격으로 두 번씩 의견을 냅니다']];
   } else if (kind === 'doc') {
     const base = ['dots', 'duet', 'muse'].filter((k) => on.includes(k)), want = chosen || (base.length ? base : on.slice(0, 1));
     plan.who = askDocOrder.filter((k) => want.includes(k));
     if (!plan.who.length) throw Error('문서를 만들 비서를 한 명 이상 고르세요.');
     plan.steps = [...plan.who.map((k) => ({ k, does: askDocDoes[k] })), { k: main, does: '문서로 묶어 보고' }];
-    plan.note = plan.who.length > 1 ? '차례대로 합니다. 한 단계에 2시간까지 기다립니다' : '';
+    plan.form = Object.hasOwn(askForms, pick.form) ? pick.form : 'docx';
+    plan.note = plan.who.length > 1 ? '차례대로 합니다. 한 단계에 ' + waited + '까지 기다립니다' : '';
+    plan.way = [['메인', Mi + ' 차례를 챙기고 마지막에 보고합니다'], ['역할', plan.who.map((k) => names[k] + ' ' + askDocDoes[k]).join(' → ')],
+      ['답이 없으면', '한 단계에 ' + waited + '까지 기다린 뒤 다시 부르고 30분 뒤 한 번 더 부릅니다. 그래도 없으면 넘기기 전에 나에게 묻습니다'],
+      ['보고', '결과 문서 담당 비서가 ' + askForms[plan.form] + '로 묶고 ' + Mi + ' 보고합니다. ' + Mi + ' 2시간 안에 보고하지 않으면 그 문서로 이음이 마감합니다']];
   } else if (kind === 'pile') {
     plan.who = chosen || [];
     plan.lead = true;
     plan.steps = [{ k: main, does: '조사할 영역 나누기' }, ...(plan.who.length ? plan.who.map((k) => ({ k, does: '맡은 영역을 조사해 글 쓰기' })) : [{ k: null, does: '맡은 영역을 조사해 글 쓰기' }]), { k: main, does: '확인해 알리기' }];
-    plan.note = '비서마다 영역을 나눠 조사하고 출처를 단 글을 하나씩 씁니다. 다 되면 결과물로 남고, 옵시디언 폴더를 연결해 두었으면 저절로 들어갑니다';
+    plan.note = '비서마다 영역을 나눠 조사하고 출처를 단 글을 하나씩 씁니다. 다 되면 결과물 선반에 놓입니다. 지식 창고로 넘기면 비서들이 참고하고, 연결해 둔 옵시디언 폴더에도 들어갑니다';
+    plan.way = [['메인', Mi + ' 조사할 영역을 나누고 늦으면 챙깁니다'], ['역할', Mi + ' 조사할 영역을 나누고 비서마다 글을 하나씩 씁니다' + (plan.who.length ? '(' + list(plan.who) + ')' : '')],
+      ['답이 없으면', waited + again + (plan.who.length ? '내가 고른 비서라 넘기기 전에 나에게 묻습니다' : '다른 비서에게 넘깁니다')], ['보고', Mi + ' 글을 확인하면 결과물 선반에 글로 놓입니다']];
   } else {
     plan.post = typeof pick.post === 'boolean' ? pick.post : /올려|올리[고는자]|게시해|게시까지|게시하|포스팅해|발행/.test(text);
     plan.cards = /카드\s?뉴스/.test(text) ? 5 : 0;
     plan.steps = [{ k: main, does: '기획' }, { k: null, does: '작성' }, { k: null, does: '검수' }, { k: null, does: plan.post ? '수정하고 게시' : '수정' }];
     plan.note = plan.post ? '검수를 통과하면 콘텐츠 화면에 정해 둔 대로 올라갑니다' : '초안만 만듭니다. 저절로 올라가지 않습니다';
+    // 올릴 곳·시각·승인은 저장해 둔 설정이 기본이고, 이 글만 바꿀 수 있다(바꾼 것만 보낸다)
+    const c = room.content, rule = c?.rule;
+    plan.places = c ? c.accounts.filter((a) => a.connected).map((a) => a.channel) : [];
+    const to = Array.isArray(pick.to) ? plan.places.filter((k) => pick.to.includes(k)) : [];
+    plan.to = to.length ? to : plan.places.filter((k) => rule?.channels.includes(k));
+    if (to.length) plan.sent.channels = to;
+    if (plan.post) {
+      // 이 글만 ‘내 승인 뒤’로 조일 수 있다. 승인 없이 올리기는 콘텐츠 설정에서만 켠다(서버도 같은 규칙)
+      plan.loose = rule?.mode === 'auto';
+      plan.approve = plan.loose && pick.approve === 'review' ? 'review' : rule?.mode ?? null;
+      if (plan.approve && plan.approve !== rule?.mode) plan.sent.mode = plan.approve;
+      plan.at = Number.isSafeInteger(pick.at) && pick.at > 0 ? pick.at : null;
+      if (plan.at) plan.sent.publish_at = plan.at;
+    }
+    plan.block = !c ? '' : !rule ? '콘텐츠 화면에서 계정 소개와 올릴 곳을 먼저 저장해야 글을 맡길 수 있습니다' : plan.places.length ? '' : '올릴 계정이 연결되어 있지 않습니다. 콘텐츠 화면에서 한 곳 이상 연결하세요';
+    plan.way = [['메인', Mi + ' 기획하고 단계마다 챙깁니다'], ['역할', '글은 뮤즈가 먼저 맡고, 다른 비서가 검수합니다. 사진은 그릴 수 있는 비서만 맡습니다'],
+      ['올리는 이', plan.post ? '이음이 연결해 둔 내 계정으로 직접 올립니다. 비서는 글과 사진만 만듭니다' : '초안만 만듭니다. 올리지 않습니다'],
+      ...(c ? [['정기 발행', rule?.repeat ? askRepeat(rule.repeat) + '에 저절로 한 건씩 만듭니다. 콘텐츠 화면의 설정에서 바꿉니다' : '꺼져 있습니다. 콘텐츠 화면의 설정에서 요일과 시각을 정합니다']] : [])];
   }
   return plan;
 }
@@ -87,18 +128,21 @@ const askJosa = (word, a, b) => ((word.charCodeAt(word.length - 1) - 0xac00) % 2
 // 서버에 보낼 것. 길마다 지금 있는 것을 그대로 쓴다. 예) 협의 → { path: 'debate', body: { action: 'create', … } }
 function askSend(plan, request) {
   const { kind, title, text, who, more } = plan, source = text + (more ? '\n\n자세한 내용:\n' + more : '');
+  // 기다리는 시간: 2시간은 서버 기본값이라 바꿨을 때만 보낸다
+  const wait = plan.wait && plan.wait !== 120 ? { delay_minutes: plan.wait } : {};
   if (kind === 'talk') return { path: 'debate', body: { ...officeTalk({ title, goal: [text === title ? '' : text, more].filter(Boolean).join('\n\n'), roles: who, rounds: 2 }), request_id: request } };
-  if (kind === 'content') return { path: 'content', body: { action: 'start', request_id: request, topic: [...(text + (more ? ' · ' + more.replace(/\s+/g, ' ') : ''))].slice(0, 500).join(''), ...(plan.post ? {} : { draft: true }), ...(plan.cards ? { cards: plan.cards } : {}) } };
+  if (kind === 'content') return { path: 'content', body: { action: 'start', request_id: request, topic: [...(text + (more ? ' · ' + more.replace(/\s+/g, ' ') : ''))].slice(0, 500).join(''), ...(plan.sent.channels ? { channels: plan.sent.channels } : {}), ...(plan.sent.publish_at ? { publish_at: plan.sent.publish_at } : {}), ...(plan.sent.mode ? { mode: plan.sent.mode } : {}),
+    ...(plan.post ? {} : { draft: true }), ...(plan.cards ? { cards: plan.cards } : {}) } };
   // 쌓기: 지식 노트 규칙을 붙여야 ‘지식 노트 받기’와 꼬리표·분야가 생긴다(shared/vault-note.js)
   if (kind === 'pile') return { path: 'pickleplan', body: { action: 'create', request_id: request, title: [...('지식 노트 · ' + title)].slice(0, 120).join(''), source: '주제: ' + text + (more ? '\n\n꼭 다룰 것:\n' + more : ''),
-    directive: typeof knowledgeDirective === 'function' ? knowledgeDirective() : '', roles: who.length ? who : plan.pickable, roles_locked: !!who.length, workflow: 'parallel', dispatch: true } };
-  if (kind === 'job' && plan.lead) return { path: 'pickleplan', body: { action: 'create', request_id: request, title, source, roles: plan.pickable, roles_locked: false, dispatch: true } };
-  if (kind === 'job') return { path: 'jobs', body: { title, source, roles: who, request_id: request, dispatch: true } };
+    directive: typeof knowledgeDirective === 'function' ? knowledgeDirective() : '', roles: who.length ? who : plan.pickable, roles_locked: !!who.length, workflow: 'parallel', dispatch: true, ...wait } };
+  if (kind === 'job' && plan.lead) return { path: 'pickleplan', body: { action: 'create', request_id: request, title, source, roles: plan.pickable, roles_locked: false, dispatch: true, ...wait } };
+  if (kind === 'job') return { path: 'jobs', body: { title, source, roles: who, request_id: request, dispatch: true, ...wait } };
   // 차례대로 하는 일: 문서로 보고
   const many = who.length > 1;
   return { path: 'jobs', body: { title, source, roles: who, request_id: request,
-    ...(many ? { workflow: 'sequential', order: who, delay_minutes: 120 } : { dispatch: true }),
-    tasks: Object.fromEntries(who.map((k) => [k, askDocTask[k]])), report: { role: 'agent', format: 'docx' } } };
+    ...(many ? { workflow: 'sequential', order: who, delay_minutes: plan.wait || 120 } : { dispatch: true, ...wait }),
+    tasks: Object.fromEntries(who.map((k) => [k, askDocTask[k]])), report: { role: 'agent', format: plan.form || 'docx' } } };
 }
 // 맡긴 뒤 알림. 예) 보고 → ‘맡겼습니다. 닷츠가 일을 시작합니다.’
 function askDone(plan) {
@@ -110,7 +154,7 @@ function askDone(plan) {
   return plan.lead ? '맡겼습니다. ' + main + askJosa(main, '이', '가') + ' 알맞은 비서에게 나눠 맡깁니다.' : '맡겼습니다. ' + list + askJosa(list, '이', '가') + ' 일을 시작합니다.';
 }
 const ask = (() => {
-  let text = '', plan = null, pick = {}, bad = '', busy = false, request = null;
+  let text = '', plan = null, pick = {}, bad = '', busy = false, request = null, content, loading = null;
   const samples = ['토요일 강연 안내문 써 줘', '내년 행사 방향을 잡아 줘', '봄 축제 홍보 글 써 줘', '지원사업 자료를 조사해 쌓아 줘'];
   const op = (label, value, id = '', cls = 'light', more = '') => `<button type="button" class="${cls}" data-action="ask-op" data-value="${value}"${id === '' ? '' : ` data-id="${id}"`}${more}>${label}</button>`;
   const chip = (label, value, id, on) => op(label, value, id, 'ask-chip', ` aria-pressed="${on}"`);
@@ -122,15 +166,26 @@ const ask = (() => {
     const awake = workers.filter((k) => !off.includes(k)), able = awake.filter((k) => !out.includes(k));
     return { main: typeof mainRole === 'function' ? mainRole() : 'pickle', on: able.length ? able : awake,
       here: rows.filter((r) => ['bench', 'meet'].includes(r.place) && r.mood !== 'lost').map((r) => r.k),
-      suggest: (t) => (typeof suggestRoles === 'function' ? suggestRoles(t, t) : []) };
+      suggest: (t) => (typeof suggestRoles === 'function' ? suggestRoles(t, t) : []), content };
   }
-  function draft() {
+  // 게재 계획이면 콘텐츠 설정(올릴 곳·승인·정기 발행)을 읽어 와 계획에 담는다. 읽어 둔 것은 다음 계획에도 쓰고 뒤에서 새로 읽는다
+  function settings() {
+    if (loading || typeof api !== 'function') return loading;
+    loading = Promise.resolve().then(() => api('content', { action: 'overview' })).then((v) => { content = v ? { rule: v.rule ?? null, accounts: v.accounts || [] } : content; }, () => {})
+      .then(() => { loading = null; if (plan?.kind === 'content') { draft(false); render(); } });
+    return loading;
+  }
+  const ready = () => loading || Promise.resolve();
+  function draft(read = true) {
     try {
-      plan = askPlan(text, room(), pick);
+      // 올릴 시각: ‘시각 정하기’를 골라 적은 때만 담는다. 예) 2026-12-30T09:00 → 초
+      const at = pick.when === 'at' && pick.atText ? Math.floor(new Date(pick.atText).getTime() / 1000) : null;
+      plan = askPlan(text, room(), { ...pick, at: Number.isFinite(at) ? at : null });
       bad = '';
+      if (read && plan.kind === 'content' && content === undefined) settings();
     } catch (e) {
       // 끝이나 협의를 바꿔 비서가 맞지 않게 됐으면 고른 비서를 풀고 다시 짠다
-      if (pick.who) { delete pick.who; return draft(); }
+      if (pick.who) { delete pick.who; return draft(read); }
       plan = null;
       bad = e.message;
     }
@@ -143,14 +198,30 @@ const ask = (() => {
     const line = (label, chips) => `<div class="ask-line" role="group" aria-label="${label}"><span>${label}</span>${chips}</div>`;
     const post = plan.kind === 'content' ? line('어디까지', chip('초안만', 'post', 'no', !plan.post) + chip('게시까지', 'post', 'yes', plan.post)) : '';
     // 보고로 끝나는 일만 받는 모양을 고른다(협의부터 하면 메인이 정리해 알린다)
-    const shape = plan.end === 'report' && !plan.talk ? line('받는 모양', chip('한 장 보고', 'doc', 'no', !plan.doc) + chip('문서 파일', 'doc', 'yes', plan.doc)) : '';
+    const shape = plan.end === 'report' && !plan.talk ? line('받는 모양', chip('한 장 보고', 'doc', 'no', !plan.doc) + Object.entries(askForms).map(([k, name]) => chip(name, 'doc', k, plan.form === k)).join('')) : '';
+    // 게재: 올릴 곳은 연결한 곳만 고른다. 올릴 때와 승인은 게시까지 할 때만 묻는다
+    const off = (content?.accounts || []).filter((a) => !a.connected).map((a) => `<button type="button" class="ask-chip" disabled>${askPlaces[a.channel] || h(a.name)} · 연결 전</button>`).join('');
+    const where = plan.kind === 'content' && plan.places.length ? line('올릴 곳', plan.places.map((k) => chip(askPlaces[k], 'to', k, plan.to.includes(k))).join('') + off) : '';
+    const timed = pick.when === 'at';
+    const when = plan.kind === 'content' && plan.post && plan.places.length ? line('올릴 때', chip('다 되면 바로', 'when', 'now', !timed) + chip('시각 정하기', 'when', 'at', timed) +
+      (timed ? `<input id="ask-at" type="datetime-local" aria-label="올릴 시각" value="${h(pick.atText || '')}">` : '')) : '';
+    const approve = plan.kind === 'content' && plan.post && plan.approve ? line('승인', chip('내 승인 뒤', 'approve', 'review', plan.approve === 'review') +
+      (plan.loose ? chip('승인 없이', 'approve', 'auto', plan.approve === 'auto') : '<button type="button" class="ask-chip" disabled>승인 없이 · 콘텐츠 설정에서 켭니다</button>')) : '';
+    // 메인은 협업실에 한 명이다. 다른 비서를 누르면 작업실의 ‘메인으로 삼기’ 확인으로 간다
+    const lead = `<div class="ask-line" role="group" aria-label="메인"><span>메인</span>` + plan.mains.map((k) => (k === plan.main
+      ? `<button type="button" class="ask-chip" aria-pressed="true">${names[k]}</button>`
+      : `<button type="button" class="ask-chip" data-action="office-op" data-value="main" data-id="${k}" aria-pressed="false">${names[k]}</button>`)).join('') +
+      `<small class="ask-hint">메인은 협업실에 한 명입니다. 바꾸면 진행 중인 일도 새 메인이 챙깁니다</small></div>`;
+    const wait = plan.wait ? line('답 기다리기', askWaits.map(([m, name]) => chip(name, 'wait', m, plan.wait === m)).join('')) : '';
+    const way = `<dl class="ask-way" aria-label="진행 방식">${plan.way.map(([k, v]) => `<dt>${k}</dt><dd>${h(v)}</dd>`).join('')}</dl>`;
+    const block = plan.block ? `<p class="ask-bad" role="alert">${h(plan.block)}. <a class="inline-link" href="#content-${content?.rule ? 'accounts' : 'rule'}">${content?.rule ? '계정 연결하기' : '콘텐츠 설정 열기'}</a></p>` : '';
     return `<div class="ask-plan" role="group" aria-label="이렇게 진행합니다"><h2>이렇게 진행합니다</h2>` +
       line('일의 끝', Object.entries(askEnds).map(([k, name]) => chip(name, 'end', k, plan.end === k)).join('')) +
       line('시작 방법', chip('바로 나누기', 'talk', 'no', !plan.talk) + chip('협의부터', 'talk', 'yes', plan.talk)) +
-      `<ol class="ask-steps" aria-label="차례">${plan.steps.map(step).join('')}</ol>${who}${shape}${post}` +
+      `<ol class="ask-steps" aria-label="차례">${plan.steps.map(step).join('')}</ol>${who}${shape}${post}${where}${when}${approve}${lead}${wait}${way}` +
       `<label class="ask-more" for="ask-more"><span>자세한 내용 <small>선택</small></span><textarea id="ask-more" rows="2" maxlength="2000" placeholder="예: 대상은 지역 소상공인, 분량은 한 쪽, 꼭 넣을 날짜와 장소">${h(pick.more || '')}</textarea></label>` +
-      (plan.note ? `<p class="ask-note">${plan.note}</p>` : '') +
-      `<div class="ask-acts">${op('그만두기', 'drop')}${op(busy ? '맡기는 중' : '시작', 'start', '', 'primary', busy ? ' disabled' : '')}</div></div>`;
+      (plan.note ? `<p class="ask-note">${plan.note}</p>` : '') + block +
+      `<div class="ask-acts">${op('그만두기', 'drop')}${op(busy ? '맡기는 중' : '시작', 'start', '', 'primary', busy || plan.block ? ' disabled' : '')}</div></div>`;
   }
   function box() {
     return `<section class="ask" aria-label="한마디로 맡기기"><form id="ask"><label for="ask-text">무엇을 맡길까요</label>` +
@@ -162,7 +233,7 @@ const ask = (() => {
   // 다시 그려도 적던 자리와 커서를 지킨다
   function keep() {
     const el = document.activeElement;
-    if (!['ask-text', 'ask-more'].includes(el?.id)) return null;
+    if (!['ask-text', 'ask-more', 'ask-at', 'rs-find'].includes(el?.id)) return null;
     const at = [el.selectionStart, el.selectionEnd], id = el.id;
     return () => {
       const now = document.querySelector('#' + id);
@@ -175,6 +246,7 @@ const ask = (() => {
   const input = (el) => {
     if (el?.id === 'ask-text') text = el.value;
     else if (el?.id === 'ask-more') { pick.more = el.value; if (plan) plan.more = [...el.value.trim()].slice(0, 2000).join(''); }
+    else if (el?.id === 'ask-at') { pick.atText = el.value; if (plan) draft(false); }
   };
   function make(form) {
     text = String(new FormData(form).get('text') || '');
@@ -184,7 +256,12 @@ const ask = (() => {
     render();
   }
   async function start() {
-    if (!plan || busy) return;
+    if (!plan || busy || plan.block) return;
+    // 시각을 정하기로 했으면 앞으로 올 시각이어야 한다
+    if (plan.kind === 'content' && plan.post && pick.when === 'at' && !(plan.at * 1000 > Date.now())) {
+      bad = plan.at ? '지난 시각입니다. 앞으로 올 시각을 고르세요.' : '올릴 시각을 고르세요.';
+      return render();
+    }
     busy = true;
     render();
     try {
@@ -213,7 +290,11 @@ const ask = (() => {
       // 끝을 바꾸면 나머지는 적은 말로 다시 가린다. 협의나 받는 모양을 바꾸면 함께할 비서가 달라지므로 고른 비서를 푼다
       if (value === 'end') pick = { end: id, ...(pick.more ? { more: pick.more } : {}) };
       else if (value === 'talk') { pick.talk = id === 'yes'; delete pick.who; }
-      else if (value === 'doc') { pick.doc = id === 'yes'; delete pick.who; }
+      else if (value === 'doc') { pick.doc = id !== 'no'; if (Object.hasOwn(askForms, id)) pick.form = id; delete pick.who; }
+      else if (value === 'wait') pick.wait = Number(id);
+      else if (value === 'to') { const next = plan.to.includes(id) ? plan.to.filter((k) => k !== id) : [...plan.to, id]; if (next.length) pick.to = next; }
+      else if (value === 'when') pick.when = id;
+      else if (value === 'approve') pick.approve = id;
       else if (value === 'post') pick.post = id === 'yes';
       else if (value === 'who') pick.who = plan.who.includes(id) ? plan.who.filter((k) => k !== id) : [...plan.who, id];
       request = null;
@@ -224,6 +305,6 @@ const ask = (() => {
     }
     render();
   }
-  function reset() { text = ''; plan = null; pick = {}; bad = ''; busy = false; request = null; }
-  return { box, keep, input, make, click, reset };
+  function reset() { text = ''; plan = null; pick = {}; bad = ''; busy = false; request = null; content = undefined; }
+  return { box, keep, input, make, click, reset, ready };
 })();

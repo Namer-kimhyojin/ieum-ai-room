@@ -162,7 +162,7 @@ test('계획 · 쌓기로 끝나는 일은 지식 노트로 맡긴다(메인이 
   assert.deepEqual([p.end, p.talk, p.kind], ['pile', false, 'pile']);
   assert.deepEqual([...p.who], []);
   assert.deepEqual(steps(p), ['피클 조사할 영역 나누기', '알맞은 비서 맡은 영역을 조사해 글 쓰기', '피클 확인해 알리기']);
-  assert.match(p.note, /옵시디언 폴더를 연결해 두었으면 저절로 들어갑니다/);
+  assert.match(p.note, /결과물 선반에 놓입니다\. 지식 창고로 넘기면 .*옵시디언 폴더에도 들어갑니다/);
   const { path, body } = plain(ctx.send(p, 'r-9'));
   assert.equal(path, 'pickleplan');
   assert.deepEqual([body.action, body.request_id, body.title, body.source], ['create', 'r-9', '지식 노트 · 지원사업 최신 동향을 조사해 쌓아 줘', '주제: 지원사업 최신 동향을 조사해 쌓아 줘']);
@@ -202,9 +202,95 @@ test('알림 · 맡긴 뒤에는 끝에 맞는 말로 알린다', () => {
 });
 
 // 화면: 계획 카드. 글자만 보는 가짜 화면으로 그린다.
+// 진행 방식 한 장: 메인·역할·답이 없을 때·보고(누가 어떤 모양으로)·게재(어디에 언제 승인 여부)를 계획 카드에 함께 적는다
+const way = (p) => Object.fromEntries(plain(p.way));
+test('진행 방식 · 보고로 끝나는 일은 누가 나누고, 답이 없으면 어떻게 하고, 누가 보고하는지 한 장에 적는다', () => {
+  const ctx = pure(), text = '참가자 명단에 빠진 사람이 있는지 확인해 줘', p = ctx.plan(text, room(ctx)), w = way(p);
+  assert.deepEqual(Object.keys(w), ['메인', '역할', '답이 없으면', '보고']);
+  assert.match(w['메인'], /피클이 일을 나누고 늦으면 챙깁니다\. 피클이 1시간 안에 나누지 않으면 이음이 대신 나눕니다/);
+  assert.match(w['역할'], /피클이 알맞은 비서를 고르고 비서마다 할 일을 적어 맡깁니다/);
+  assert.match(w['답이 없으면'], /2시간 뒤 다시 부르고 30분 뒤 한 번 더 부릅니다\. 그래도 없으면 다른 비서에게 넘깁니다/);
+  assert.match(w['보고'], /피클이 결과를 모아 한 장으로 보고합니다/);
+  assert.equal(p.wait, 120);
+  assert.equal(plain(ctx.send(p, 'w-1')).body.delay_minutes, undefined, '2시간은 기본값이라 따로 보내지 않는다');
+  // 기다리는 시간을 바꾸면 안내와 보내는 값이 함께 바뀐다
+  const quick = ctx.plan(text, room(ctx), { wait: 30 });
+  assert.match(way(quick)['답이 없으면'], /^30분 뒤 다시 부르고/);
+  assert.equal(plain(ctx.send(quick, 'w-2')).body.delay_minutes, 30);
+  assert.equal(ctx.plan(text, room(ctx), { wait: 7 }).wait, 120, '고를 수 없는 값은 기본값으로 둔다');
+  // 비서를 직접 고르면 메인을 거치지 않고, 넘기기 전에 나에게 묻는다
+  const fast = ctx.plan(text, room(ctx), { who: ['dots'], wait: 1440 }), f = way(fast);
+  assert.match(f['메인'], /피클을 거치지 않고 바로 맡깁니다\. 마지막 보고만 피클이 합니다/);
+  assert.match(f['역할'], /고른 비서\(닷츠\)에게 같은 일을 맡깁니다/);
+  assert.match(f['답이 없으면'], /^하루 뒤 다시 부르고 30분 뒤 한 번 더 부릅니다\. 그래도 없으면 내가 고른 비서라 넘기기 전에 나에게 묻습니다/);
+  assert.equal(plain(ctx.send(fast, 'w-3')).body.delay_minutes, 1440);
+  // 메인이 바뀌어 있으면 그 이름으로 적는다
+  assert.match(way(ctx.plan(text, room(ctx, { main: 'duet' })))['메인'], /^듀엣이 일을 나누고/);
+});
+
+test('진행 방식 · 문서로 받는 일은 누가 어떤 모양으로 묶는지 적고, 모양을 바꾸면 그대로 보낸다', () => {
+  const ctx = pure(), p = ctx.plan('3월 운영 보고서 만들어 줘', room(ctx)), w = way(p);
+  assert.equal(p.form, 'docx');
+  assert.match(w['역할'], /닷츠 자료 확인 → 듀엣 초안 쓰기 → 뮤즈 글 다듬기/);
+  assert.match(w['답이 없으면'], /한 단계에 2시간까지 기다린 뒤 다시 부르고/);
+  assert.match(w['보고'], /결과 문서 담당 비서가 워드 문서로 묶고 피클이 보고합니다\. 피클이 2시간 안에 보고하지 않으면 그 문서로 이음이 마감합니다/);
+  const web = ctx.plan('3월 운영 보고서 만들어 줘', room(ctx), { form: 'html', wait: 30 });
+  assert.match(way(web)['보고'], /웹 문서로 묶고/);
+  const { body } = plain(ctx.send(web, 'w-4'));
+  assert.deepEqual([body.report, body.delay_minutes], [{ role: 'agent', format: 'html' }, 30]);
+  assert.equal(ctx.plan('3월 운영 보고서 만들어 줘', room(ctx), { form: 'pptx' }).form, 'docx', '서버가 받지 않는 모양은 고를 수 없다');
+  assert.equal(ctx.plan('참가자 명단 확인해 줘', room(ctx)).form, null);
+});
+
+test('진행 방식 · 협의와 쌓기도 메인과 역할을 적는다', () => {
+  const ctx = pure(), talk = way(ctx.plan('내년 사업 방향을 잡아 줘', room(ctx))), pile = ctx.plan('지원사업 자료를 조사해 쌓아 줘', room(ctx), { wait: 30 });
+  assert.match(talk['메인'], /피클이 의견을 정리해 알립니다/);
+  assert.match(talk['역할'], /듀엣·닷츠가 같은 자격으로 두 번씩 의견을 냅니다/);
+  assert.equal(talk['답이 없으면'], undefined, '협의는 차례가 오면 의견을 낸다. 기다리는 시간을 고르지 않는다');
+  assert.match(way(pile)['역할'], /피클이 조사할 영역을 나누고 비서마다 글을 하나씩 씁니다/);
+  assert.match(way(pile)['보고'], /결과물 선반에 글로 놓입니다/);
+  assert.equal(plain(ctx.send(pile, 'w-5')).body.delay_minutes, 30);
+});
+
+// 콘텐츠 설정(올릴 곳·승인·정기 발행)과 연결된 계정. 콘텐츠 화면이 읽어 오는 것과 같은 모양이다
+const contentRoom = (more = {}) => ({ rule: { channels: ['instagram', 'threads'], mode: 'auto', repeat: { days: [1, 4], time: '09:00', lead: 24 } },
+  accounts: [{ channel: 'instagram', name: '인스타그램', connected: true }, { channel: 'threads', name: '쓰레드', connected: true }, { channel: 'facebook', name: '페이스북', connected: false }], ...more });
+test('진행 방식 · 게재는 누가 올리는지, 어디에 언제 올리는지, 승인을 받는지, 정기 발행이 켜져 있는지 적는다', () => {
+  const ctx = pure(), text = '봄 축제 홍보 글 써서 올려 줘', r = room(ctx, { content: contentRoom() }), p = ctx.plan(text, r), w = way(p);
+  assert.equal(p.post, true);
+  assert.match(w['메인'], /피클이 기획하고 단계마다 챙깁니다/);
+  assert.match(w['역할'], /글은 뮤즈가 먼저 맡고, 다른 비서가 검수합니다\. 사진은 그릴 수 있는 비서만 맡습니다/);
+  assert.match(w['올리는 이'], /이음이 연결해 둔 내 계정으로 직접 올립니다\. 비서는 글과 사진만 만듭니다/);
+  assert.match(w['정기 발행'], /매주 월·목 09:00에 저절로 한 건씩 만듭니다/);
+  assert.deepEqual([[...p.places], [...p.to], p.approve, p.at], [['instagram', 'threads'], ['instagram', 'threads'], 'auto', null]);
+  assert.deepEqual(plain(ctx.send(p, 'c-1')).body, { action: 'start', request_id: 'c-1', topic: text }, '바꾸지 않으면 저장해 둔 설정대로 간다');
+  // 올릴 곳·시각·승인을 이 글만 바꾼다
+  const at = 1900000000, one = ctx.plan(text, r, { to: ['threads'], at, approve: 'review' });
+  assert.deepEqual([[...one.to], one.approve, one.at], [['threads'], 'review', at]);
+  assert.deepEqual(plain(ctx.send(one, 'c-2')).body, { action: 'start', request_id: 'c-2', topic: text, channels: ['threads'], publish_at: at, mode: 'review' });
+  // 승인 없이 올리기는 콘텐츠 설정에서만 켠다. 설정이 ‘내 승인 뒤’면 이 글만 풀 수 없다
+  const strict = ctx.plan(text, room(ctx, { content: contentRoom({ rule: { channels: ['instagram', 'threads'], mode: 'review', repeat: null } }) }), { approve: 'auto' });
+  assert.deepEqual([strict.approve, strict.loose, plain(strict.sent)], ['review', false, {}]);
+  assert.equal(p.loose, true);
+  assert.deepEqual([...ctx.plan(text, r, { to: ['facebook'] }).to], ['instagram', 'threads'], '연결하지 않은 곳은 고를 수 없다');
+  // 초안만이면 올리지 않는다
+  const draft = ctx.plan('봄 축제 홍보 글 써 줘', r), d = way(draft);
+  assert.match(d['올리는 이'], /초안만 만듭니다\. 올리지 않습니다/);
+  assert.deepEqual([draft.approve, draft.at], [null, null]);
+  assert.deepEqual(plain(ctx.send(ctx.plan('봄 축제 홍보 글 써 줘', r, { at, approve: 'auto' }), 'c-3')).body, { action: 'start', request_id: 'c-3', topic: '봄 축제 홍보 글 써 줘', draft: true }, '초안에는 시각과 승인을 보내지 않는다');
+  // 정기 발행이 꺼져 있을 때, 설정을 아직 저장하지 않았을 때
+  assert.match(way(ctx.plan(text, room(ctx, { content: contentRoom({ rule: { channels: ['threads'], mode: 'review', repeat: null } }) })))['정기 발행'], /꺼져 있습니다/);
+  const none = ctx.plan(text, room(ctx, { content: contentRoom({ rule: null }) }));
+  assert.match(none.block, /콘텐츠 화면에서 계정 소개와 올릴 곳을 먼저 저장/);
+  // 설정을 아직 읽지 못했으면 아는 것만 적는다
+  const blind = ctx.plan(text, room(ctx));
+  assert.equal(way(blind)['정기 발행'], undefined);
+  assert.equal(blind.block, '');
+});
+
 const screen = () => {
   const ctx = { names, labels, workers, h: (s) => String(s ?? ''), avatar: (k) => `<i data-k="${k}"></i>`, state: { role_off: [] }, drawn: 0,
-    FormData: class { constructor(form) { this.form = form; } get(k) { return this.form[k]; } }, document: { activeElement: null } };
+    FormData: class { constructor(form) { this.form = form; } get(k) { return this.form[k]; } }, document: { activeElement: null }, crypto: globalThis.crypto, toast: () => {}, load: async () => {} };
   ctx.render = () => { ctx.drawn++; };
   runInNewContext(read('shared/classify.js') + ';' + read('ui/office.js') + ';' + read('ui/ask.js') + ';this.ask=ask;', ctx);
   return ctx;
@@ -221,7 +307,9 @@ test('화면 · 계획 카드에는 일 종류 대신 일의 끝 세 갈래와 �
   assert.doesNotMatch(html, /일 종류|>업무<|>의논<|>콘텐츠</, '종류 넷은 보이지 않는다');
   assert.deepEqual(pressed(html, '일의 끝'), ['보고●', '게재', '쌓기']);
   assert.deepEqual(pressed(html, '시작 방법'), ['바로 나누기●', '협의부터']);
-  assert.deepEqual(pressed(html, '받는 모양'), ['한 장 보고●', '문서 파일']);
+  assert.deepEqual(pressed(html, '받는 모양'), ['한 장 보고●', '워드 문서', '웹 문서']);
+  assert.deepEqual(pressed(html, '답 기다리기'), ['30분', '2시간●', '하루']);
+  assert.match(html, /<dl class="ask-way"[^>]*>.*<dt>메인<\/dt><dd>피클이 일을 나누고/s);
   // 끝을 쌓기로 바꾸면 차례가 바뀌고, 보고에만 있는 ‘받는 모양’은 사라진다
   await ask.click({ dataset: { value: 'end', id: 'pile' } });
   html = ask.box();
@@ -245,6 +333,80 @@ test('화면 · 계획 카드에는 일 종류 대신 일의 끝 세 갈래와 �
   html = ask.box();
   assert.deepEqual(pressed(html, '어디까지'), ['초안만●', '게시까지']);
   assert.deepEqual(pressed(html, '시작 방법'), ['바로 나누기●', '협의부터'], '끝을 바꾸면 협의는 적은 말로 다시 가린다');
+});
+
+test('화면 · 계획 카드에 진행 방식이 한 장으로 보이고, 기다리는 시간·문서 모양·메인을 그 자리에서 바꾼다', async () => {
+  const ctx = screen(), { ask } = ctx, sent = [];
+  ctx.api = async (path, body) => { sent.push([path, body]); return { ok: true, id: 1 }; };
+  // 듀엣이 작업실에 들어와 있다(연결됨)
+  ctx.state.agents = [{ role: 'duet', activity: { last_seen: 1 } }];
+  ask.make({ text: '3월 운영 보고서 만들어 줘' });
+  let html = ask.box();
+  assert.match(html, /<dl class="ask-way" aria-label="진행 방식">/);
+  for (const label of ['메인', '역할', '답이 없으면', '보고']) assert.match(html, new RegExp('<dt>' + label + '</dt><dd>[^<]+</dd>'), label);
+  assert.deepEqual(pressed(html, '받는 모양'), ['한 장 보고', '워드 문서●', '웹 문서']);
+  assert.deepEqual(pressed(html, '답 기다리기'), ['30분', '2시간●', '하루']);
+  await ask.click({ dataset: { value: 'doc', id: 'html' } });
+  await ask.click({ dataset: { value: 'wait', id: '30' } });
+  html = ask.box();
+  assert.deepEqual(pressed(html, '받는 모양'), ['한 장 보고', '워드 문서', '웹 문서●']);
+  assert.deepEqual(pressed(html, '답 기다리기'), ['30분●', '2시간', '하루']);
+  assert.match(html, /한 단계에 30분까지 기다린 뒤 다시 부르고/);
+  // 메인은 지금 맡은 비서가 눌려 있고, 다른 비서를 누르면 작업실의 ‘메인으로 삼기’ 확인으로 간다(협업실 전체에 적용)
+  assert.match(html, /aria-label="메인"[^>]*>.*aria-pressed="true">피클</s);
+  assert.match(html, /<button type="button" class="ask-chip" data-action="office-op" data-value="main" data-id="duet" aria-pressed="false">듀엣<\/button>/);
+  assert.match(html, /메인은 협업실에 한 명입니다/);
+  await ask.click({ dataset: { value: 'start' } });
+  const [path, body] = sent.at(-1);
+  assert.deepEqual(plain([path, body.report, body.delay_minutes]), ['jobs', { role: 'agent', format: 'html' }, 30]);
+});
+
+test('화면 · 게재 카드에서 올릴 곳·올릴 때·승인을 이 글만 바꾸고, 설정이 없으면 시작을 막는다', async () => {
+  const ctx = screen(), { ask } = ctx, sent = [];
+  let over = contentRoom();
+  ctx.api = async (path, body) => { sent.push([path, body]); return body.action === 'overview' ? over : { ok: true, id: 1 }; };
+  ask.make({ text: '봄 축제 홍보 글 써서 올려 줘' });
+  await ask.ready();
+  let html = ask.box();
+  assert.deepEqual(pressed(html, '올릴 곳'), ['인스타그램●', '쓰레드●']);
+  assert.match(html, /<button type="button" class="ask-chip" disabled>페이스북 · 연결 전<\/button>/);
+  assert.deepEqual(pressed(html, '올릴 때'), ['다 되면 바로●', '시각 정하기']);
+  assert.deepEqual(pressed(html, '승인'), ['내 승인 뒤', '승인 없이●']);
+  assert.match(html, /<dt>올리는 이<\/dt><dd>이음이 연결해 둔 내 계정으로 직접 올립니다/);
+  assert.match(html, /<dt>정기 발행<\/dt><dd>매주 월·목 09:00에 저절로/);
+  await ask.click({ dataset: { value: 'to', id: 'instagram' } });
+  await ask.click({ dataset: { value: 'approve', id: 'review' } });
+  await ask.click({ dataset: { value: 'when', id: 'at' } });
+  html = ask.box();
+  assert.deepEqual(pressed(html, '올릴 곳'), ['인스타그램', '쓰레드●']);
+  assert.deepEqual(pressed(html, '승인'), ['내 승인 뒤●', '승인 없이']);
+  assert.match(html, /<input id="ask-at" type="datetime-local"/);
+  // 마지막 한 곳은 뺄 수 없다
+  await ask.click({ dataset: { value: 'to', id: 'threads' } });
+  assert.deepEqual(pressed(ask.box(), '올릴 곳'), ['인스타그램', '쓰레드●']);
+  // 시각을 정하기로 하고 비워 두면 보내지 않는다
+  await ask.click({ dataset: { value: 'start' } });
+  assert.match(ask.box(), /올릴 시각을 고르세요/);
+  assert.equal(sent.filter(([, b]) => b.action === 'start').length, 0);
+  ask.input({ id: 'ask-at', value: '2099-03-02T09:00' });
+  await ask.click({ dataset: { value: 'start' } });
+  const body = sent.at(-1)[1];
+  assert.deepEqual(plain([body.action, body.channels, body.mode, body.publish_at]), ['start', ['threads'], 'review', Math.floor(new Date('2099-03-02T09:00').getTime() / 1000)]);
+  // 초안만이면 올릴 때와 승인은 묻지 않는다
+  ask.make({ text: '봄 축제 홍보 글 써 줘' });
+  html = ask.box();
+  assert.deepEqual(pressed(html, '올릴 때'), [], '읽어 둔 설정은 다음 계획에도 바로 쓴다');
+  assert.deepEqual(pressed(html, '승인'), []);
+  assert.deepEqual(pressed(html, '올릴 곳'), ['인스타그램●', '쓰레드●'], '초안도 어느 곳에 맞춰 쓸지는 고른다');
+  // 콘텐츠 설정을 아직 저장하지 않았으면 까닭을 알리고 시작을 막는다
+  over = contentRoom({ rule: null });
+  ask.reset();
+  ask.make({ text: '봄 축제 홍보 글 써서 올려 줘' });
+  await ask.ready();
+  html = ask.box();
+  assert.match(html, /콘텐츠 화면에서 계정 소개와 올릴 곳을 먼저 저장/);
+  assert.match(html, /data-value="start" disabled/);
+  assert.match(html, /<a class="inline-link" href="#content-rule">콘텐츠 설정 열기<\/a>/);
 });
 
 test('서버 · 한마디 창이 보내는 다섯 가지 글을 서버가 그대로 받는다', async (t) => {

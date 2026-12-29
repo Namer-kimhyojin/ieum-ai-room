@@ -45,6 +45,29 @@ function officeView(board, rooms, probe, due) {
     return row('bench', 'idle', '기다리는 중', '기다리는 중');
   });
 }
+// 얼마 전인지. 예) officeAgo(1000, 700) → '5분 전' · 모르면 ''
+function officeAgo(now, at) {
+  if (!at) return '';
+  const d = Math.max(0, now - at);
+  return d < 60 ? '방금' : d < 3600 ? Math.floor(d / 60) + '분 전' : d < 86400 ? Math.floor(d / 3600) + '시간 전' : Math.floor(d / 86400) + '일 전';
+}
+// 작업 현황: 비서마다 지금 하는 일과 어디까지 왔는지, 오늘·7일 동안 한 양(낸 결과와 의논에서 한 말), 마지막으로 들른 때.
+// rows는 officeView가 낸 줄, use는 사용량(/api/usage), now는 지금(초). 사용량을 아직 못 읽었으면 한 양은 null(0건으로 적지 않는다).
+// 예) 안내문(2명 중 1명 냄)을 하는 듀엣, 오늘 3건 → { k: 'duet', mood: 'work', state: '일하는 중', doing: '안내문', open: 'job-7', step: '2명 중 1명 냄', today: 3, week: 6, days: [0,1,0,0,2,0,3], seen: '5분 전' }
+function officeCrew(rows, board, use, now) {
+  return rows.map((r) => {
+    const j = r.mood === 'work' && r.job != null ? (board?.jobs || []).find((x) => x.id === r.job) : null, u = use?.roles?.find((x) => x.role === r.k);
+    let step = '';
+    if (j) {
+      const keys = Object.keys(j.results || {}), sent = keys.filter((k) => j.results[k]).length, line = j.flow ? (j.flow.sequence || []).filter((k) => workers.includes(k)) : null;
+      step = keys.length && sent === keys.length ? '모두 냄 · 보고 정리' : line ? (line.includes(j.flow.active) ? line.length + '단계 가운데 ' + (line.indexOf(j.flow.active) + 1) + '번째' : '') : keys.length + '명 중 ' + sent + '명 냄';
+    }
+    const days = use ? Array.from({ length: 7 }, (_, i) => Number(u?.work?.[i]) || 0) : null;
+    const open = j ? 'job-' + j.id : ['talk', 'listen', 'work'].includes(r.mood) && r.room != null ? 'room-' + r.room : '';
+    return { k: r.k, ...(r.main ? { main: true } : {}), mood: r.mood, state: r.tag, doing: ['work', 'talk', 'listen'].includes(r.mood) ? r.note || '' : '', ...(open ? { open } : {}), step,
+      today: days ? days[6] : null, week: days ? days.reduce((a, b) => a + b, 0) : null, days, seen: officeAgo(now, u?.last_check) };
+  });
+}
 // 말풍선: 의논에서 오간 말을 최근 네 마디까지 짧게 보인다. 알림 글은 빼고, 말하는 비서가 바뀔 때마다 좌우를 바꾼다.
 // 예) 듀엣 → 닷츠 → 닷츠 → 그록 = 왼쪽, 오른쪽, 오른쪽, 왼쪽
 function officeChat(room, max = 4) {
@@ -133,7 +156,7 @@ function officeTrip(r, world, n) {
   return stops[(Math.max(1, n) - 1) % stops.length];
 }
 const office = (() => {
-  let rooms = [], said = [], picked = null, turn = 0, timer = null, beat = null, seen = false, called = null, stroll = null, lap = {}, next = 0;
+  let rooms = [], said = [], picked = null, turn = 0, timer = null, beat = null, seen = false, called = null, stroll = null, lap = {}, next = 0, use = null, useAt = 0;
   const col = { pickle: ['#43b092', '#2c8f75'], duet: ['#ee8c66', '#c9633c'], muse: ['#b583e2', '#8f55c2'], dots: ['#66a1ea', '#3f7fcf'], gemini: ['#edc64f', '#b98f14'], grok: ['#66758a', '#475366'] };
   const eyes = (y, c = '#1a2436', d = 10) => `<g class="of-lid" fill="${c}"><ellipse cx="${-d}" cy="${y}" rx="3.4" ry="4.4"/><ellipse cx="${d}" cy="${y}" rx="3.4" ry="4.4"/></g>` +
     `<path class="of-shut" d="M${-d - 5} ${y}q5 4 10 0M${d - 5} ${y}q5 4 10 0" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>` +
@@ -212,13 +235,8 @@ const office = (() => {
   }
   const shut = () => `<button type="button" class="icon" data-action="office-op" data-value="close" aria-label="닫기">${icon('close')}</button>`;
   const openOp = (it, label = '열기', cls = 'flat') => op(label, it.id.startsWith('room-') ? 'room' : it.id.startsWith('plan-') ? 'jobs' : 'open', it.n, cls);
-  // 놓인 것을 눌렀을 때의 카드: 일감 하나, 또는 결과물 선반
+  // 놓인 것을 눌렀을 때의 카드: 일감 하나
   function thing(id, f) {
-    if (id === 'done') {
-      return `<aside class="of-card" aria-label="결과물 선반"><div class="of-card-head"><span class="of-kind">결과물</span><div><h2>결과물 선반</h2><p>끝난 일 ${f.done.length}건</p></div>${shut()}</div>` +
-        (f.done.length ? `<ul class="of-list">${f.done.slice(0, 8).map((it) => `<li><span class="of-kind">${it.kind}</span><b>${h(it.title)}</b>${openOp(it)}</li>`).join('')}</ul>` +
-          (f.done.length > 8 ? '<p class="of-tip">더 있는 것은 일감 메뉴에서 봅니다</p>' : '') : '<p class="of-tip">아직 끝난 일이 없습니다</p>') + `</aside>`;
-    }
     const at = Object.keys(colNames).find((key) => f[key].some((x) => x.id === id)), it = at && f[at].find((x) => x.id === id);
     if (!it) return '';
     const j = id.startsWith('job-') ? (state.jobs || []).find((x) => x.id === it.n) : null;
@@ -245,13 +263,35 @@ const office = (() => {
     if (r.mood !== 'rest' && state.role_switchable?.includes(k)) acts.push(op('쉬게 하기', 'rest', k));
     // 메뉴를 줄이며 멀어진 것: 이 비서의 지침과 연결 설정
     acts.push(op('지침 보기', 'skill', k), op('연결 설정', 'setup', k));
+    const count = crewCount(crewList([r])[0]);
     const tip = r.lead ? '일 나누기와 모아서 보고는 ' + officeJosa(names[r.lead], '이', '가') + ' 합니다'
       : k === 'pickle' ? '피클은 기록과 보고를 맡아 늘 자리를 지킵니다'
       : r.main ? '메인 비서입니다. 일 나누기와 모아서 보고를 맡습니다' : '';
-    return `<aside class="of-card" aria-label="${names[k]}"><div class="of-card-head">${avatar(k)}<div><h2>${names[k]}</h2><p>${h(r.say)}</p>${r.due ? '<p>' + (r.late ? '기한이 지났습니다' : '기한 ' + h(r.due)) + '</p>' : ''}${r.jobs ? '<p>맡은 일 ' + r.jobs + '건</p>' : ''}</div>` +
+    return `<aside class="of-card" aria-label="${names[k]}"><div class="of-card-head">${avatar(k)}<div><h2>${names[k]}</h2><p>${h(r.say)}</p>${r.due ? '<p>' + (r.late ? '기한이 지났습니다' : '기한 ' + h(r.due)) + '</p>' : ''}${r.jobs ? '<p>맡은 일 ' + r.jobs + '건</p>' : ''}${count ? '<p>' + count + '</p>' : ''}</div>` +
       `${shut()}</div>` +
       (tip ? '<p class="of-tip">' + tip + '</p>' : '') +
       `<div class="of-acts">${acts.join('')}</div></aside>`;
+  }
+  // 작업 현황 판: 누가 무엇을 하고 오늘 얼마나 했는지 한 줄씩. 사용량은 1분에 한 번만 다시 읽는다
+  async function loadUse() {
+    const got = await api('usage', {}).catch(() => null);
+    if (got?.roles) { use = got; useAt = Date.now(); }
+  }
+  const useMark = () => JSON.stringify((use?.roles || []).map((r) => [r.work, r.last_check]));
+  const crewList = (rows) => officeCrew(rows, state, use, Math.floor(Date.now() / 1000));
+  const crewCount = (c) => (c.today == null ? '' : `오늘 ${c.today}건 · 7일 ${c.week}건` + (c.seen ? ` · ${c.seen} 다녀감` : ''));
+  function crew(rows) {
+    const list = crewList(rows), total = use ? list.reduce((s, c) => s + c.today, 0) : null;
+    const row = (c) => {
+      const what = !c.doing ? '<span class="of-crew-none">맡은 일 없음</span>'
+        : c.open?.startsWith('job-') ? `<button type="button" class="of-crew-job" data-action="office-op" data-value="thing" data-id="${c.open}">${h(c.doing)}</button>` : `<span class="of-crew-job">${h(c.doing)}</span>`;
+      return `<li class="of-crew-row of-crew-${c.mood}" data-crew="${c.k}"><button type="button" class="of-crew-who" data-action="office-op" data-value="pick" data-id="${c.k}" aria-label="${names[c.k]} 자세히">${avatar(c.k)}<b>${names[c.k]}</b>${c.main ? '<small class="of-main">메인</small>' : ''}</button>` +
+        `<span class="of-crew-state">${h(c.state)}</span><span class="of-crew-what">${what}${c.step ? `<small>${h(c.step)}</small>` : ''}</span>` +
+        `<span class="of-crew-count">${c.today == null ? '<small>읽는 중</small>' : `<span><b>오늘 ${c.today}건</b><small>7일 ${c.week}건</small></span>${usageBars(c.days)}`}</span>` +
+        `<small class="of-crew-seen">${c.seen ? c.seen + ' 다녀감' : '다녀간 기록 없음'}</small></li>`;
+    };
+    return `<section class="of-crew" aria-label="비서별 작업 현황"><div class="of-crew-head"><h2>오늘 한 일${total == null ? '' : ` <small>모두 ${total}건</small>`}</h2>` +
+      `<p>비서가 낸 결과와 의논에서 한 말을 셉니다. 막대는 최근 7일입니다</p></div><ul>${list.map(row).join('')}</ul></section>`;
   }
   // 바로 가기: 메뉴를 넷으로 줄이며 두 번 눌러야 닿게 된 것들을 첫 화면에서 한 번에 연다
   const quickLinks = [['#operations-skills', '비서 지침'], ['#operations', '비서 연결'], ['#operations-ways', 'PC 연결 도구'], ['#operations-activity', '활동 기록'],
@@ -259,12 +299,14 @@ const office = (() => {
   const quick = () => `<nav class="of-quick" aria-label="바로 가기"><b>바로 가기</b>${quickLinks.map(([to, name]) => `<a href="${to}">${name}</a>`).join('')}${typeof pauseButton === 'function' ? pauseButton() : ''}</nav>`;
   function page() {
     if (!state?.agents) return '';
+    // 결과물 메뉴: 작업실 판 대신 결과물 선반과 지식 창고를 그린다(ui/results.js)
+    if (picked === 'done' && typeof results !== 'undefined') return results.page();
     const rows = view(), at = (place) => rows.filter((r) => r.place === place), sel = rows.find((r) => r.k === picked), f = flow();
     const count = (m) => rows.filter((r) => r.mood === m).length;
     const live = rooms.filter((d) => d.status === 'open').length;
     const note = `일하는 중 ${count('work')}명 · 의논 ${live}건 · 쉬는 중 ${count('rest')}명` + (count('lost') ? ` · 도움 필요 ${count('lost')}명` : '');
     return `<div class="of-page" id="office">` +
-      pageHead('작업실', note, op('함께 의논하기', 'talk') + op('자세히 맡기기', 'job')) + (typeof ask === 'undefined' ? '' : ask.box()) + (typeof todoBand === 'function' ? todoBand() : '') + (typeof manageBand === 'function' ? manageBand() : '') + quick() +
+      pageHead('작업실', note, op('함께 의논하기', 'talk') + op('자세히 맡기기', 'job')) + (typeof ask === 'undefined' ? '' : ask.box()) + (typeof todoBand === 'function' ? todoBand() : '') + (typeof manageBand === 'function' ? manageBand() : '') + quick() + crew(rows) +
       `<div class="of-wrap"><div class="of-stage${live ? ' of-live' : ''}" role="group" aria-label="비서들의 작업실">` + board(f) + knowledge.card() +
       zone('of-meet', '모임 탁자', at('meet'), liveRoom() ? '부른 비서가 오면 여기 모입니다' : '의논이 열리면 비서들이 여기로 모입니다', chat()) +
       zone('of-bench', '작업대', at('bench'), '비서를 연결하면 여기서 일합니다') + shelf(f) +
@@ -372,7 +414,8 @@ const office = (() => {
     try {
       const [board, list] = await Promise.all([quiet ? api('state') : null, api('debate', { action: 'list' })]);
       if (n !== turn || !here()) return;
-      const was = view(), heard = said, before = JSON.stringify([was, rooms.length, said.length]);
+      const was = view(), heard = said, before = JSON.stringify([was, rooms.length, said.length]) + useMark();
+      if (Date.now() - useAt > 60000) await loadUse();
       if (board?.role === 'owner') state = board;
       if (list?.rooms) rooms = list.rooms;
       // 기한(ui/care.js)도 함께 맞춘다. 달라진 것이 없으면 서버에 묻지 않는다
@@ -384,7 +427,7 @@ const office = (() => {
       said = got?.messages || [];
       // 창을 열어 둔 동안이나 달라진 것이 없을 때는 다시 그리지 않는다
       const now = view();
-      if (quiet && (modal.open || before === JSON.stringify([now, rooms.length, said.length]))) return;
+      if (quiet && (modal.open || before === JSON.stringify([now, rooms.length, said.length]) + useMark())) return;
       // 처음 그릴 때는 걸어가거나 반응하지 않는다
       const acts = seen ? officeReact(was, now, heard, said) : {};
       await redraw(seen && was.some((r, i) => r.place !== now[i].place));
@@ -406,12 +449,12 @@ const office = (() => {
     watch();
     play();
     wander();
-    // 결과물 메뉴로 왔으면 선반을 열고, 작업실로 돌아왔으면 닫는다
+    // 결과물 메뉴로 왔으면 결과물 화면을 열고, 작업실로 돌아왔으면 닫는다
     if (location.hash === '#results') picked = 'done';
     else if (picked === 'done') picked = null;
     const before = called;
     called = null;
-    await Promise.all([refresh(), knowledge.load()]);
+    await Promise.all([refresh(), loadUse(), knowledge.load(), picked === 'done' && typeof results !== 'undefined' ? results.load().catch(() => false) : null]);
     if (here() && !modal.open) render();
     // 모두 부르기에서 돌아왔으면 그사이 들어온 비서가 인사한다. 다 그린 뒤에 해야 지워지지 않는다
     if (before && here()) for (const [k, act] of Object.entries(officeReact(before, view(), [], []))) if (act === 'hi') perform(seatOf(k), 'hi', 2600);
@@ -493,10 +536,26 @@ const office = (() => {
       const spot = picked === 'done' ? '#results' : '#office';
       if (location.hash !== spot) {
         history.replaceState(null, '', location.pathname + spot);
-        return render();
+        render();
+        // 결과물 화면은 지식 창고에 무엇을 넘겼는지 읽은 뒤 한 번 더 그린다
+        if (picked === 'done' && typeof results !== 'undefined') {
+          results.show('shelf');
+          await results.load().catch(() => false);
+          render();
+        }
+        return;
       }
     }
     else if (value === 'jobs') return go('jobs', '#jobs');
+    else if (value === 'store') {
+      // 지식 창고 칸에서: 결과물 화면의 지식 창고 쪽을 연다
+      results.show('store');
+      picked = 'done';
+      history.replaceState(null, '', location.pathname + '#results');
+      render();
+      await results.load().catch(() => false);
+      return render();
+    }
     else if (value === 'rest' || value === 'wake') return power(id, value === 'wake');
     else if (value === 'main') return mainAsk(id);
     else if (value === 'main-no') return void modal.close();

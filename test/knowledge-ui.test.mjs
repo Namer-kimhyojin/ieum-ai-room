@@ -74,8 +74,8 @@ const hard = /REST|MCP|OAuth|API|폴링|트리거|토큰|커넥터|CLI|D1|Worker
 
 test('원탁 · 지식 창고 칸에 점수와 글 수를 보이고, 글이 없으면 어떻게 쌓이는지 알린다', async (t) => {
   const f = fixture(t), empty = await screen(f);
-  assert.match(part(empty.html(), 'of-know'), /아직 쌓인 글이 없습니다/);
-  assert.match(part(empty.html(), 'of-know'), /data-action="knowledge-op" data-value="open"/);
+  assert.match(part(empty.html(), 'of-know'), /아직 넘긴 글이 없습니다/);
+  assert.match(part(empty.html(), 'of-know'), /data-action="office-op" data-value="store"/, '지식 창고 열기는 결과물 화면의 지식 창고로 간다');
   await f.api('/api/knowledge', { action: 'import', consent: true, notes: [{ path: '이차전지.md', text: battery }] });
   const ui = await screen(f), card = part(ui.html(), 'of-know');
   assert.match(card, /<b>10<\/b>점/);
@@ -111,7 +111,7 @@ test('지식 창고 창 · 쌓인 글, 찾아보기, 옵시디언 글 읽어 오
   const id = Number(/data-know="use" data-id="(\d+)"/.exec(win)[1]);
   await ui.ctx.know().use(id, false);
   assert.match(ui.html('#modal'), new RegExp('data-know="use" data-id="' + id + '">'), '끈 글은 표시가 풀린다');
-  assert.match(part(ui.html(), 'of-know'), /아직 쌓인 글이 없습니다/, '원탁의 점수도 바로 바뀐다');
+  assert.match(part(ui.html(), 'of-know'), /아직 넘긴 글이 없습니다/, '원탁의 점수도 바로 바뀐다');
   // 읽어 보기
   await ui.click('read', String(id));
   await ui.settle(() => ui.html('#modal').includes('kn-text'));

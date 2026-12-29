@@ -37,7 +37,7 @@ FILES = (
     'ui/assignment-check.js', 'ui/connection-check.js', 'ui/auto-download.js', 'ui/automation.js', 'ui/qr.js', 'ui/easy.js', 'ui/easy.css',
     'ui/autonomy.js', 'ui/live.js', 'ui/pulse.js', 'ui/debate.js', 'ui/debate-files.js', 'ui/debate-handoff.js',
     'ui/debate-report.js', 'ui/security.js', 'ui/style.css', 'ui/compose.css', 'ui/debate.css', 'ui/debate-files.css',
-    'ui/debate-report.css', 'ui/debate-sources.css', 'ui/automation.css', 'ui/autonomy.css', 'ui/live.css', 'ui/security.css', 'ui/rich.js', 'ui/vault.js', 'ui/content.js', 'ui/content.css', 'ui/shell.css', 'ui/jobs.css', 'ui/connect.css', 'ui/ops.css', 'ui/help.css', 'ui/help.js', 'ui/home.css', 'ui/office.js', 'ui/office.css', 'ui/ask.js', 'ui/knowledge.js',
+    'ui/debate-report.css', 'ui/debate-sources.css', 'ui/automation.css', 'ui/autonomy.css', 'ui/live.css', 'ui/security.css', 'ui/rich.js', 'ui/vault.js', 'ui/results.js', 'ui/notes.js', 'ui/content.js', 'ui/content.css', 'ui/shell.css', 'ui/jobs.css', 'ui/connect.css', 'ui/ops.css', 'ui/help.css', 'ui/help.js', 'ui/home.css', 'ui/office.js', 'ui/office.css', 'ui/ask.js', 'ui/knowledge.js',
     # usage and role skills
     'skills/ieum/SKILL.md', 'skills/ieum/agents/openai.yaml', 'skills/ieum/references/connect.md',
     'skills/ieum-pickle/SKILL.md', 'skills/ieum-duet/SKILL.md', 'skills/ieum-muse/SKILL.md', 'skills/ieum-dots/SKILL.md', 'skills/ieum-gemini/SKILL.md', 'skills/ieum-grok/SKILL.md',

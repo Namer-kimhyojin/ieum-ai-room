@@ -157,7 +157,7 @@ function room(state, { fail = null, reply = null } = {}) {
   return { ...ctx.ui, ctx, calls, toasts, errors, dialogs, loads, modal };
 }
 const probe = { linked: (a) => !!a.on, lost: (a) => !!a.broken };
-const seatOf = (html, k) => new RegExp('<button type="button" class="([^"]*)" data-action="office-op" data-value="pick" data-id="' + k + '" aria-label="([^"]*)"[\\s\\S]*?<b>(.*?)</b><span class="of-say[^"]*">([^<]*)</span></button>').exec(html)?.slice(1);
+const seatOf = (html, k) => new RegExp('<button type="button" class="(of-seat[^"]*)" data-action="office-op" data-value="pick" data-id="' + k + '" aria-label="([^"]*)"[\\s\\S]*?<b>(.*?)</b><span class="of-say[^"]*">([^<]*)</span></button>').exec(html)?.slice(1);
 const zoneOf = (html, cls) => new RegExp('<section class="' + cls + ' of-zone"[\\s\\S]*?</section>').exec(html)[0];
 const cardOf = async (r, k) => { await r.office.click({ dataset: { value: 'pick', id: k } }); const html = /<aside class="of-card"[\s\S]*?<\/aside>/.exec(r.office.page())[0]; await r.office.click({ dataset: { value: 'close' } }); return html; };
 const buttons = (html) => [...html.matchAll(/<button type="button" class="(\w+)" data-action="office-op" data-value="([\w-]+)"(?: data-id="(\w+)")?>([^<]+)<\/button>/g)].map((m) => [m[4], m[2], m[3] || '']);
@@ -204,14 +204,15 @@ test('작업실 화면 · 메인 자리에 꼬리표를 달고, 쉬는 피클은
   const old = room({ agents: crew(), role_off: ['dots'], jobs: [] }).office.page();
   assert.deepEqual(seatOf(old, 'pickle'), ['of-seat of-idle', '피클, 메인 비서, 기다리는 중', '피클<small class="of-main">메인</small>', '기다리는 중']);
   assert.deepEqual(seatOf(old, 'duet'), ['of-seat of-idle', '듀엣, 기다리는 중', '듀엣', '기다리는 중'], '다른 자리는 그대로다');
-  assert.equal([...old.matchAll(/class="of-main"/g)].length, 1);
+  // 꼬리표는 메인 한 명에게만: 작업실 자리에 하나, ‘오늘 한 일’ 카드에 하나
+  assert.equal([...old.matchAll(/class="of-main"/g)].length, 2);
 
   const r = room({ agents: crew(), role_off: ['dots'], jobs: [], main: 'duet' });
   const html = r.office.page();
   assert.deepEqual(seatOf(html, 'duet'), ['of-seat of-idle', '듀엣, 메인 비서, 기다리는 중', '듀엣<small class="of-main">메인</small>', '기다리는 중']);
   assert.deepEqual(seatOf(html, 'pickle'), ['of-seat of-rest of-spare', '피클, 쉬는 중 · 메인은 듀엣', '피클', '쉬는 중']);
   assert.deepEqual(seatOf(html, 'dots'), ['of-seat of-rest', '닷츠, 쉬는 중', '닷츠', '쉬는 중']);
-  assert.equal([...html.matchAll(/class="of-main"/g)].length, 1);
+  assert.equal([...html.matchAll(/class="of-main"/g)].length, 2);
   const rest = zoneOf(html, 'of-rest');
   assert.match(rest, /data-id="pickle"/);
   assert.match(rest, /data-id="dots"/);

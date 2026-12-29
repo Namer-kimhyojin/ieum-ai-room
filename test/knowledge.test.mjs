@@ -18,29 +18,126 @@ async function setup(t) {
     await tool('pickle', 'ieum_finalize', { id: job.id, text: final });
     return job;
   };
+  // 끝낸 뒤 결과물 선반에서 지식 창고로 넘긴 업무
+  const kept = async (title, final) => {
+    const job = await done(title, final);
+    await know({ action: 'keep', jobs: [job.id] });
+    return job;
+  };
   const state = async (headers = account(owner)) => (await worker.fetch(new Request(origin + '/api/state', { headers }), f.env)).json();
-  return { f, tool, make, know, done, state };
+  return { f, tool, make, know, done, kept, state };
 }
 
-test('쌓기 · 끝난 업무의 최종 보고가 저절로 지식이 되고, 점수는 글 1건에 10점이다', async (t) => {
+test('넘기기 · 끝난 업무는 저절로 쌓이지 않고, 결과물 선반에서 넘긴 것만 지식이 된다', async (t) => {
   const s = await setup(t);
   assert.deepEqual((await s.know({ action: 'list' })).summary, { count: 0, used: 0, points: 0 });
-  const job = await s.done('봄 축제 홍보 문구', festival);
-  await s.make({ title: '아직 안 끝난 업무' });
-  // 작업실의 점수 칸(summary)만 불러도 끝난 업무가 쌓인다.
-  assert.deepEqual(await s.know({ action: 'summary' }), { summary: { count: 1, used: 0, points: 10 } });
+  const job = await s.done('봄 축제 홍보 문구', festival), other = await s.done('이차전지 현황', battery);
+  const open = await s.make({ title: '아직 안 끝난 업무' });
+  assert.deepEqual(await s.know({ action: 'summary' }), { summary: { count: 0, used: 0, points: 0 } }, '끝났다고 저절로 들어가지 않는다');
+  assert.deepEqual((await s.know({ action: 'list' })).notes, []);
+  // 넘기기: 고른 업무의 최종 보고가 지식 창고에 들어간다.
+  assert.deepEqual(await s.know({ action: 'keep', jobs: [job.id] }), { kept: 1, summary: { count: 1, used: 0, points: 10 } });
   const got = await s.know({ action: 'list' });
-  assert.deepEqual(got.summary, { count: 1, used: 0, points: 10 });
   assert.equal(got.notes.length, 1);
+  assert.deepEqual(got.gone, []);
   const [note] = got.notes;
   assert.deepEqual({ source: note.source, ref: note.ref, title: note.title, off: note.off, used: note.used }, { source: 'job', ref: String(job.id), title: '봄 축제 홍보 문구', off: false, used: 0 });
   assert.equal('body' in note, false, '목록에는 본문을 싣지 않는다');
-  // 다시 불러도 두 번 쌓이지 않는다.
-  assert.equal((await s.know({ action: 'list' })).notes.length, 1);
   assert.equal((await s.know({ action: 'get', id: note.id })).text, festival);
-  assert.deepEqual(await s.know({ action: 'summary' }), { summary: { count: 1, used: 0, points: 10 } });
+  // 다시 넘겨도 두 번 쌓이지 않고, 끝나지 않은 업무나 없는 업무는 넘어가지 않는다.
+  assert.equal((await s.know({ action: 'keep', jobs: [job.id, open.id, 999] })).kept, 1);
+  assert.equal((await s.know({ action: 'list' })).notes.length, 1);
+  await s.f.denied('/api/knowledge', { action: 'keep', jobs: [] }, undefined, 400);
+  await s.f.denied('/api/knowledge', { action: 'keep', jobs: Array.from({ length: 51 }, (_, i) => i + 1) }, undefined, 400);
+  // 여럿을 한 번에 넘긴다.
+  assert.equal((await s.know({ action: 'keep', jobs: [job.id, other.id] })).summary.count, 2);
   // 자주 읽는 화면 상태(state)에는 싣지 않는다.
   assert.equal('knowledge' in (await s.state()), false);
+});
+
+// 지식 노트: 요청 사항이 ‘지식 노트 규칙’으로 시작하는 업무(shared/vault-note.js). 쌓으려고 쓴 글이라 넘기지 않아도 들어간다
+const noteRule = '지식 노트 규칙 (ieum_knowledge)\n- 담당 비서: 맡은 영역만 조사해 글 하나를 씁니다.';
+test('지식 노트 · 다 쓰면 저절로 지식 창고에 들어가고, 비서가 쓴 글까지 담긴다. 지우면 다시 들어오지 않는다', async (t) => {
+  const s = await setup(t);
+  const job = await s.make({ title: '지식 노트 · 지역 축제 지원 제도', directive: noteRule });
+  assert.deepEqual((await s.know({ action: 'list' })).notes, [], '쓰는 중에는 들어가지 않는다');
+  await s.tool('duet', 'ieum_submit', { id: job.id, text: '### 요약\n국비 공모는 3월에 열립니다.\n\n# 국비 지원 제도\n\n## 핵심 내용\n\n문화관광축제 공모는 해마다 3월에 접수합니다.' });
+  await s.tool('pickle', 'ieum_finalize', { id: job.id, text: '국비 지원 제도 한 영역을 정리했습니다.\n분야: 지원사업' });
+  const { notes, summary } = await s.know({ action: 'list' });
+  assert.deepEqual(notes.map((n) => [n.title, n.from, n.off]), [['지식 노트 · 지역 축제 지원 제도', '업무 #' + job.id, false]]);
+  assert.equal(summary.count, 1);
+  const note = { body: (await s.know({ action: 'get', id: notes[0].id })).text };
+  assert.match(note.body, /^국비 지원 제도 한 영역을 정리했습니다\./, '메인의 정리가 먼저 온다');
+  assert.match(note.body, /## 듀엣의 글\n\n### 요약\n국비 공모는 3월에 열립니다\./, '비서가 쓴 글이 이어진다');
+  assert.match(note.body, /문화관광축제 공모는 해마다 3월에 접수합니다/);
+  // 비서가 찾을 때도 조사한 본문이 걸린다
+  const found = await s.know({ action: 'search', query: '문화관광축제 공모 접수' });
+  assert.equal(found.results[0]?.id, notes[0].id);
+  // 보통 업무는 여전히 넘겨야 들어가고, 넘기면 최종 보고만 담긴다
+  const plain = await s.done('봄 축제 홍보 문구', festival);
+  assert.equal((await s.know({ action: 'list' })).notes.length, 1);
+  await s.know({ action: 'keep', jobs: [plain.id] });
+  const kept = (await s.know({ action: 'list' })).notes.find((n) => n.from === '업무 #' + plain.id);
+  assert.equal((await s.know({ action: 'get', id: kept.id })).text, festival);
+  // 지식 창고에서 지운 지식 노트는 저절로 되돌아오지 않는다. 되돌리면 선반을 거치지 않고 다시 들어온다
+  await s.know({ action: 'remove', id: notes[0].id });
+  assert.deepEqual((await s.know({ action: 'list' })).notes.map((n) => n.from), ['업무 #' + plain.id]);
+  await s.know({ action: 'restore', job: job.id });
+  assert.deepEqual((await s.know({ action: 'list' })).notes.map((n) => n.from).sort(), ['업무 #' + job.id, '업무 #' + plain.id].sort());
+});
+
+test('지우기 · 선반에서 지운 결과물은 지식이 되지 않고, 지식 창고에서 지운 글은 본문까지 사라지며, 되돌리면 선반으로 돌아온다', async (t) => {
+  const s = await setup(t);
+  const a = await s.done('봄 축제 홍보 문구', festival), b = await s.kept('이차전지 현황', battery);
+  // 넘기지 않고 지우기
+  assert.deepEqual(await s.know({ action: 'drop', job: a.id }), { summary: { count: 1, used: 0, points: 10 } });
+  let got = await s.know({ action: 'list' });
+  assert.deepEqual(got.notes.map((n) => n.ref), [String(b.id)]);
+  assert.deepEqual(got.gone.map((g) => [g.job, g.title]), [[a.id, '봄 축제 홍보 문구']]);
+  assert.equal((await s.know({ action: 'keep', jobs: [a.id] })).kept, 0, '지운 것은 되돌리기 전에는 넘어가지 않는다');
+  assert.deepEqual((await s.know({ action: 'search', query: '축제 홍보' })).results, []);
+  // 지식 창고에서 지우기: 업무에서 온 글도 지운다. 본문은 남기지 않는다.
+  const note = got.notes[0];
+  assert.deepEqual(await s.know({ action: 'remove', id: note.id }), { summary: { count: 0, used: 0, points: 0 } });
+  got = await s.know({ action: 'list' });
+  assert.deepEqual(got.notes, []);
+  assert.deepEqual(got.gone.map((g) => g.job).sort(), [a.id, b.id].sort());
+  await s.f.denied('/api/knowledge', { action: 'get', id: note.id }, undefined, 404);
+  await s.f.denied('/api/knowledge', { action: 'set', id: note.id, off: false }, undefined, 404);
+  assert.deepEqual((await s.know({ action: 'search', query: '이차전지 양극재' })).results, []);
+  const made = await s.make({ title: '이차전지 양극재 기업 조사', source: '양극재 생산 기업' });
+  assert.equal('knowledge' in (await s.tool('duet', 'ieum_get', { id: made.id })), false, '지운 글은 새 업무에 붙지 않는다');
+  // 되돌리기: 선반으로 돌아와 다시 넘길 수 있다.
+  assert.deepEqual(await s.know({ action: 'restore', job: b.id }), { summary: { count: 0, used: 0, points: 0 } });
+  got = await s.know({ action: 'list' });
+  assert.deepEqual(got.gone.map((g) => g.job), [a.id]);
+  assert.equal((await s.know({ action: 'keep', jobs: [b.id] })).kept, 1);
+  assert.equal((await s.know({ action: 'get', id: (await s.know({ action: 'list' })).notes[0].id })).text, battery);
+  await s.f.denied('/api/knowledge', { action: 'drop', job: 999 }, undefined, 404);
+  await s.f.denied('/api/knowledge', { action: 'restore', job: 999 }, undefined, 404);
+});
+
+test('정리 · 여러 건을 한꺼번에 지울 수 있다. 선반에서는 끝난 업무만, 지식 창고에서는 있는 글만 센다', async (t) => {
+  const s = await setup(t);
+  const a = await s.done('봄 축제 안내문', '4월 5일 시청 광장에서 봄 축제를 엽니다. 무대는 오후 2시에 시작합니다.');
+  const b = await s.done('여름 캠프 모집 글', '7월 20일부터 사흘 동안 여름 캠프를 엽니다. 모집은 6월 말까지입니다.');
+  const open = await s.make({ title: '아직 하는 일' });
+  assert.deepEqual(await s.know({ action: 'drop', jobs: [a.id, b.id, open.id, 999] }), { dropped: 2, summary: { count: 0, used: 0, points: 0 } }, '끝난 업무 두 건만 지운다');
+  assert.deepEqual((await s.know({ action: 'list' })).gone.map((g) => g.job).sort(), [a.id, b.id].sort());
+  for (const bad of [{ jobs: [] }, { jobs: Array.from({ length: 51 }, (_, i) => i + 1) }, { jobs: [a.id], job: a.id }, { jobs: ['1'] }])
+    await s.f.denied('/api/knowledge', { action: 'drop', ...bad }, undefined, 400);
+  await s.know({ action: 'restore', job: a.id });
+  await s.know({ action: 'restore', job: b.id });
+  await s.know({ action: 'keep', jobs: [a.id, b.id] });
+  await s.know({ action: 'import', consent: true, notes: [{ path: '메모/행사 장소.md', text: '시청 광장은 오후 1시부터 쓸 수 있습니다. 전기는 무대 뒤에서 끌어 옵니다.' }] });
+  const ids = (await s.know({ action: 'list' })).notes.map((n) => n.id);
+  assert.equal(ids.length, 3);
+  assert.deepEqual(await s.know({ action: 'remove', ids: [...ids, 9999] }), { removed: 3, summary: { count: 0, used: 0, points: 0 } });
+  const after = await s.know({ action: 'list' });
+  assert.deepEqual(after.notes, []);
+  assert.deepEqual(after.gone.map((g) => g.job).sort(), [a.id, b.id].sort(), '업무에서 온 글은 선반으로 돌아가지 않고 지운 결과물에 남는다');
+  for (const bad of [{ ids: [] }, { ids: Array.from({ length: 51 }, (_, i) => i + 1) }, { ids: [1], id: 1 }, { ids: [0] }])
+    await s.f.denied('/api/knowledge', { action: 'remove', ...bad }, undefined, 400);
 });
 
 test('옵시디언 읽어 오기 · 동의하고 고른 글만 쌓고, 같은 글을 다시 올리면 고쳐 쓴다', async (t) => {
@@ -66,7 +163,7 @@ test('옵시디언 읽어 오기 · 동의하고 고른 글만 쌓고, 같은 �
 
 test('찾기 · 낱말이 겹치는 글을 가까운 순서로 주고, 가장 가까운 대목을 보여 준다', async (t) => {
   const s = await setup(t);
-  await s.done('봄 축제 홍보 문구', festival);
+  await s.kept('봄 축제 홍보 문구', festival);
   await s.know({ action: 'import', consent: true, notes: [{ path: '이차전지.md', text: battery }] });
   const hit = await s.know({ action: 'search', query: '축제 접수는 어디서 하나요' });
   assert.equal(hit.results.length, 1);
@@ -82,7 +179,7 @@ test('찾기 · 낱말이 겹치는 글을 가까운 순서로 주고, 가장 �
 
 test('새 업무 · 가까운 글을 업무에 붙여 주고, 붙인 횟수만큼 점수가 오른다', async (t) => {
   const s = await setup(t);
-  await s.done('봄 축제 홍보 문구', festival);
+  await s.kept('봄 축제 홍보 문구', festival);
   await s.know({ action: 'import', consent: true, notes: [{ path: '이차전지.md', text: battery }] });
   const job = await s.make({ title: '가을 축제 홍보 문구 만들기', source: '가을 축제를 알리는 홍보 문구 세 가지' });
   // 사람이 맡긴 업무는 번호로 연다.
@@ -114,18 +211,17 @@ test('새 업무 · 가까운 글을 업무에 붙여 주고, 붙인 횟수만�
   assert.equal('knowledge' in (await s.tool('duet', 'ieum_get', { id: job.id })), false);
 });
 
-test('끄기 · 쓰지 않기로 한 글은 찾기와 새 업무에서 빠지고, 옵시디언 글만 지울 수 있다', async (t) => {
+test('끄기 · 쓰지 않기로 한 글은 찾기와 새 업무에서 빠지고, 다시 켤 수 있다', async (t) => {
   const s = await setup(t);
-  await s.done('봄 축제 홍보 문구', festival);
+  await s.kept('봄 축제 홍보 문구', festival);
   await s.know({ action: 'import', consent: true, notes: [{ path: '이차전지.md', text: battery }] });
   const list = (await s.know({ action: 'list' })).notes, job = list.find((n) => n.source === 'job'), vault = list.find((n) => n.source === 'vault');
   assert.deepEqual((await s.know({ action: 'set', id: job.id, off: true })).summary, { count: 1, used: 0, points: 10 });
   assert.deepEqual((await s.know({ action: 'search', query: '축제 홍보' })).results, []);
   const made = await s.make({ title: '가을 축제 홍보 문구 만들기', source: '홍보 문구 세 가지' });
   assert.equal('knowledge' in (await s.tool('duet', 'ieum_get', { id: made.id })), false);
-  // 끈 글은 목록에 남아 다시 켤 수 있다. 업무에서 온 글은 지우지 못한다(다시 쌓이므로 끄기만 한다).
+  // 끈 글은 목록에 남아 다시 켤 수 있다.
   assert.equal((await s.know({ action: 'list' })).notes.find((n) => n.id === job.id).off, true);
-  await s.f.denied('/api/knowledge', { action: 'remove', id: job.id }, undefined, 400);
   assert.deepEqual((await s.know({ action: 'remove', id: vault.id })).summary, { count: 0, used: 0, points: 0 });
   assert.equal((await s.know({ action: 'set', id: job.id, off: false })).summary.count, 1);
   await s.f.denied('/api/knowledge', { action: 'set', id: 999, off: true }, undefined, 404);
@@ -133,7 +229,7 @@ test('끄기 · 쓰지 않기로 한 글은 찾기와 새 업무에서 빠지고
 
 test('비서 · 조회 도구로 지식을 찾고 읽는다. 바꾸지는 못하고, 다른 사람의 지식은 보이지 않는다', async (t) => {
   const s = await setup(t);
-  await s.done('봄 축제 홍보 문구', festival);
+  await s.kept('봄 축제 홍보 문구', festival);
   const found = await s.tool('duet', 'ieum_read', { scope: 'knowledge', action: 'search', query: '축제 일정' });
   assert.equal(found.results[0].title, '봄 축제 홍보 문구');
   assert.equal(found.results[0].part, '일정');
@@ -166,5 +262,5 @@ test('표가 아직 없는 협업실 · 지식 창고가 비어 보일 뿐 업�
   assert.equal(seen.id, job.id);
   assert.equal('knowledge' in seen, false);
   assert.deepEqual(await s.know({ action: 'summary' }), { summary: { count: 0, used: 0, points: 0 } });
-  assert.deepEqual(await s.know({ action: 'list' }), { summary: { count: 0, used: 0, points: 0 }, notes: [] });
+  assert.deepEqual(await s.know({ action: 'list' }), { summary: { count: 0, used: 0, points: 0 }, notes: [], gone: [] });
 });

@@ -95,6 +95,8 @@ test('비서별 사용량 · 5분 안 연속 확인은 한 번, 할 일 유무�
   const busy = u.find((r) => r.role === 'grok');
   assert.equal(busy.checks, 100);
   assert.equal(busy.daily[6], 100);
+  assert.deepEqual(u.find((r) => r.role === 'muse').work, [0, 0, 0, 0, 0, 0, 2], '날마다 처리한 수(작업실의 ‘오늘 한 일’)');
+  assert.deepEqual(busy.work, [0, 0, 0, 0, 0, 0, 0]);
   assert.equal(busy.idle, 0.97);
   assert.equal(busy.advice.level, 'tip');
   assert.match(busy.advice.text, /1시간 이상/);

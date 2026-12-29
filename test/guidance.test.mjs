@@ -68,6 +68,28 @@ test('지침 · 계정·역할·경로별로 첫 호출과 변경 후 첫 호출
   assert.equal(f.sql.prepare('SELECT COUNT(*) AS n FROM ieum_monitor').get().n, 0);
 });
 
+test('지침 아끼기 · 할 일이 없는 확인에는 지침을 붙이지 않고, 지침이 바뀐 뒤 첫 확인과 할 일이 있는 확인에만 붙인다', async (t) => {
+  const f = fixture(t), duet = await bridge(f, 'duet'), check = () => duet.tool('ieum_checkin')({});
+  const first = await check();
+  assert.ok(first.skill?.instructions, '이 경로로 처음 확인할 때는 지침을 받는다');
+  const idle = await check();
+  assert.equal(idle.skill, undefined, '할 일이 없고 지침도 그대로면 붙이지 않는다');
+  assert.deepEqual(idle.guidance, { version: first.skill.version, revision: first.skill.revision });
+  assert.equal(idle.ready, 0);
+  assert.match(idle.guide, /할 일이 없습니다\. 이번 실행을 끝내세요/);
+  const size = (x) => JSON.stringify(x).length;
+  assert.ok(size(idle) < 2500, '빈 확인은 2,500자 안쪽이다: ' + size(idle));
+  t.diagnostic('빈 확인 ' + size(idle) + '자 · 지침을 붙인 확인 ' + size(first) + '자');
+  assert.ok(size(idle) * 8 < size(first), '지침을 붙인 확인의 8분의 1보다 작다');
+  // 할 일이 생기면 지침을 다시 붙인다(새 대화로 시작한 비서도 규칙을 알고 일한다)
+  const job = await f.api('/api/jobs', { request_id: 'idle-1', title: '안내문', source: '원문', roles: ['duet'] });
+  await f.api('/api/dispatch', { id: job.id, confirm: true });
+  const busy = await check();
+  assert.ok(busy.ready >= 1);
+  assert.equal(busy.skill.revision, first.skill.revision);
+  assert.doesNotMatch(busy.guide, /할 일이 없습니다/);
+});
+
 test('지침 · 같은 채널의 동시 조회에는 한 응답에만 새 문서를 싣는다', async (t) => {
   const f = fixture(t);
   const { tool } = await bridge(f, 'pickle');

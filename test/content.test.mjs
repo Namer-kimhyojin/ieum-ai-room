@@ -203,6 +203,20 @@ test('콘텐츠 · 시작 전에 필요한 것을 알려 주고, 같은 요청�
   assert.match(await s.refuse({ action: 'drop', id: first.id }, 404), /이미/);
 });
 
+test('콘텐츠 · 이 글만 내 승인을 받게 맡길 수 있다. 승인 없이 올리기는 저장한 설정으로만 켠다', async (t) => {
+  const s = await setup(t, { rule: { mode: 'auto' } });
+  const body = (id) => JSON.parse(s.f.sql.prepare('SELECT body FROM ieum_content WHERE id=?').get(id).body);
+  assert.equal(body((await s.content(start())).id).mode, 'auto', '고르지 않으면 저장해 둔 설정대로');
+  assert.equal(body((await s.content(start({ mode: 'review' }))).id).mode, 'review');
+  assert.equal((await s.overview()).rule.mode, 'auto', '설정은 바뀌지 않는다');
+  assert.match(await s.refuse(start({ mode: 'now' }), 400), /승인 방식/);
+  // 승인 없이 올리기는 요청으로 켤 수 없다(저장한 설정이 ‘내 승인 뒤’면 그대로)
+  const strict = await setup(t, { rule: { mode: 'review' } });
+  assert.equal(JSON.parse(strict.f.sql.prepare('SELECT body FROM ieum_content WHERE id=?').get((await strict.content(start({ mode: 'auto' }))).id).body).mode, 'review');
+  // 초안은 언제나 내 승인을 기다린다
+  assert.equal(body((await s.content(start({ draft: true, mode: 'auto' }))).id).mode, 'review');
+});
+
 test('콘텐츠 · 뮤즈가 글만 제출해도 이어지고, 되돌리면 새로 제출한 글로 바뀐다', async (t) => {
   const s = await setup(t, { channels: ['threads'] });
   await s.content(start());

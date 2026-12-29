@@ -10,7 +10,13 @@ const names = { owner: '관리자', pickle: '피클', duet: '듀엣', muse: '뮤
 const labels = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const pure = () => {
   const ctx = { names, labels, workers: labels.slice(1) };
-  runInNewContext(readFileSync('ui/office.js', 'utf8') + ';this.view=officeView;this.talk=officeTalk;this.chat=officeChat;this.act=officeAct;this.react=officeReact;this.hail=officeHail;this.call=officeCall;this.flow=officeFlow;this.trip=officeTrip;', ctx);
+  runInNewContext(readFileSync('ui/office.js', 'utf8') + ';this.view=officeView;this.talk=officeTalk;this.chat=officeChat;this.act=officeAct;this.react=officeReact;this.hail=officeHail;this.call=officeCall;this.flow=officeFlow;this.trip=officeTrip;this.crew=officeCrew;this.ago=officeAgo;', ctx);
+  return ctx;
+};
+// 결과물 화면의 셈(ui/results.js)
+const pureResults = () => {
+  const ctx = { names, document: { addEventListener() {} } };
+  runInNewContext(readFileSync('ui/results.js', 'utf8') + ';this.shelf=resultsShelf;this.store=resultsStore;this.talk=resultsTalk;', ctx);
   return ctx;
 };
 const agents = (on) => labels.map((role) => ({ role, on: on.includes(role) }));
@@ -180,6 +186,60 @@ test('걸어 다니기 · 일하는 비서는 자기 일감과 책장을 다녀�
   assert.deepEqual([trip({ mood: 'work', place: 'bench', job: 12 }, world, 1).act, trip({ mood: 'idle', place: 'bench' }, world, 3).act], ['job', 'book']);
 });
 
+test('작업 현황 · 비서마다 지금 하는 일과 어디까지 왔는지, 오늘과 7일 동안 한 양, 마지막으로 들른 때를 한 줄로 낸다', () => {
+  const { view, crew, ago } = pure();
+  const board = { agents: agents(['pickle', 'duet', 'muse', 'dots']), jobs: [
+    { id: 7, title: '안내문', results: { duet: null, dots: '냄' } },
+    { id: 8, title: '차례 일', results: { muse: null, dots: '냄' }, flow: { active: 'muse', sequence: ['dots', 'muse', 'pickle'] } },
+  ] };
+  const use = { roles: [{ role: 'duet', work: [0, 1, 0, 0, 2, 0, 3], last_check: 1000 - 300 }, { role: 'dots', work: [0, 0, 0, 0, 0, 0, 1], last_check: 1000 - 7200 }] };
+  const list = JSON.parse(JSON.stringify(crew(view(board, [], probe), board, use, 1000)));
+  assert.deepEqual(list.map((r) => r.k), labels, '비서 순서는 작업실과 같다');
+  const of = (k) => list.find((r) => r.k === k);
+  assert.deepEqual(of('duet'), { k: 'duet', mood: 'work', state: '일하는 중', doing: '안내문', open: 'job-7', step: '2명 중 1명 냄', today: 3, week: 6, days: [0, 1, 0, 0, 2, 0, 3], seen: '5분 전' });
+  assert.deepEqual([of('muse').doing, of('muse').step], ['차례 일', '2단계 가운데 2번째']);
+  assert.deepEqual([of('dots').state, of('dots').doing, of('dots').today, of('dots').seen], ['기다리는 중', '', 1, '2시간 전']);
+  // 기록이 없는 비서는 0건이고, 들른 때는 비워 둔다
+  assert.deepEqual([of('muse').today, of('muse').week, of('muse').seen], [0, 0, '']);
+  assert.equal(of('pickle').main, true);
+  assert.equal(of('grok').state, '아직 안 옴');
+  // 사용량을 아직 읽지 못했으면 한 양을 모른다(0건으로 적지 않는다)
+  assert.deepEqual(JSON.parse(JSON.stringify(crew(view(board, [], probe), board, null, 1000))).map((r) => r.today), [null, null, null, null, null, null]);
+  assert.deepEqual([ago(1000, 990), ago(1000, 1000 - 59 * 60), ago(1000 + 86400 * 3, 1000), ago(1000, 0)], ['방금', '59분 전', '3일 전', '']);
+});
+
+test('작업실 화면 · 작업 현황 판에 비서마다 하는 일과 오늘 한 양이 보이고, 하는 일을 누르면 그 일감이 열린다', async (t) => {
+  const f = fixture(t);
+  for (const role of ['duet', 'dots']) await f.api('/role-api/state', undefined, await f.browser(role));
+  const job = await f.api('/api/jobs', { request_id: 'crew-1', title: '안내문 다듬기', source: '원문', roles: ['duet', 'dots'] });
+  await f.api('/api/dispatch', { id: job.id, confirm: true });
+  const who = f.sql.prepare('SELECT owner FROM ieum_job LIMIT 1').get().owner;
+  const day = new Date((Math.floor(Date.now() / 1000) + 9 * 3600) * 1000).toISOString().slice(0, 10);
+  f.sql.prepare("INSERT INTO ieum_role_usage(owner,role,day,checks,ready,done,last_check) VALUES(?,'duet',?,4,2,3,?) ON CONFLICT(owner,role,day) DO UPDATE SET done=3").run(who, day, Math.floor(Date.now() / 1000) - 120);
+  const ui = await screen(f);
+  await ui.settle(() => /오늘 3건/.test(ui.html()));
+  const crew = part(ui.html(), 'of-crew"');
+  assert.match(crew, /aria-label="비서별 작업 현황"/);
+  // 첫 화면에서 바로 보이도록 작업실 그림 위에 놓는다
+  assert.ok(ui.html().indexOf('class="of-crew"') < ui.html().indexOf('class="of-wrap"'));
+  assert.match(crew, /오늘 한 일 <small>모두 3건<\/small>/);
+  const duet = crew.split('data-crew="duet"')[1].split('</li>')[0];
+  assert.match(duet, /듀엣/);
+  assert.match(duet, /일하는 중/);
+  assert.match(duet, new RegExp(`data-action="office-op" data-value="thing" data-id="job-${job.id}"[^>]*>안내문 다듬기`));
+  assert.match(duet, /2명 중 0명 냄/);
+  assert.match(duet, /<b>오늘 3건<\/b><small>7일 3건<\/small>/);
+  assert.match(duet, /usage-bars/);
+  assert.match(duet, /분 전 다녀감|방금 다녀감/);
+  const grok = crew.split('data-crew="grok"')[1].split('</li>')[0];
+  assert.match(grok, /아직 안 옴/);
+  assert.match(grok, /오늘 0건/);
+  assert.doesNotMatch(ui.html(), / style="/);
+  // 하는 일을 누르면 옆에 그 일감이 열린다
+  await ui.click('thing', 'job-' + job.id);
+  assert.match(part(ui.html(), 'of-side'), /안내문 다듬기/);
+});
+
 async function screen(f, hash = '#office') {
   const js = await (await worker.fetch(new Request(site + '/app.js'), {})).text();
   const nodes = new Map(), saved = new Map(), log = { toasts: [], replaced: [] };
@@ -198,11 +258,12 @@ async function screen(f, hash = '#office') {
     window: { addEventListener() {}, scrollTo() {}, getSelection: () => null }, history: { replaceState: (a, b, to) => { log.replaced.push(to); location.hash = new URL(to, site).hash; } },
     fetch: (url, o = {}) => worker.fetch(new Request(site + url, { ...o, headers: { ...o.headers, Origin: site, ...account(owner) } }), f.env),
   };
-  await runInNewContext('this.now=()=>({mode,off:state?.role_off});this.refresh=()=>office.refresh();' + js, ctx);
+  await runInNewContext('this.now=()=>({mode,off:state?.role_off,pick});this.refresh=()=>office.refresh();this.seek=(value)=>results.input({id:"rs-find",value});this.choose=(id,on)=>results.choose(id,on);' + js, ctx);
   const html = (s = '#root') => node(s).innerHTML;
   const settle = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 10)); };
-  await settle(() => html().includes(hash === '#jobs' ? 'board-top' : 'of-stage'));
-  return { ctx, html, log, settle, click: (value, id) => ctx.click({ dataset: { action: 'office-op', value, id } }), ask: (value, id) => ctx.click({ dataset: { action: 'ask-op', value, id } }) };
+  await settle(() => html().includes(hash === '#jobs' ? 'board-top' : hash === '#results' ? 'rs-page' : 'of-stage'));
+  return { ctx, html, log, settle, click: (value, id) => ctx.click({ dataset: { action: 'office-op', value, id } }), ask: (value, id) => ctx.click({ dataset: { action: 'ask-op', value, id } }),
+    res: (value, id, more = {}) => ctx.click({ dataset: { action: 'results-op', value, id: id === undefined ? undefined : String(id), ...more } }) };
 }
 const part = (html, cls) => html.split('class="' + cls)[1]?.split('</section>')[0] || '';
 
@@ -308,7 +369,7 @@ test('첫 화면 · 협업실을 주소만으로 열면 작업실이 나오고, 
   assert.equal(ui.ctx.location.hash, '#jobs', '업무함에도 자리 이름이 있어 새로 고쳐도 업무함이다');
 });
 
-test('메뉴 · 일감에 있으면 아랫줄이 업무함·AI 토론방·문서 제작·콘텐츠로 바뀌고, 작업실과 결과물에는 아랫줄이 없다', async (t) => {
+test('메뉴 · 일감에 있으면 아랫줄이 업무함·AI 토론방·지식 노트·콘텐츠로 바뀌고, 작업실과 결과물에는 아랫줄이 없다', async (t) => {
   const f = fixture(t), ui = await screen(f, '#jobs');
   const head = (hash, to) => {
     ui.ctx.location.hash = hash;
@@ -319,11 +380,11 @@ test('메뉴 · 일감에 있으면 아랫줄이 업무함·AI 토론방·문서
   };
   const links = (h) => [...h.matchAll(/<a href="(#[^"]*)"( aria-current="page")?><svg[\s\S]*?<\/svg><span>([^<]+)<\/span><\/a>/g)].map((m) => m[1] + ' ' + m[3] + (m[2] ? ' *' : ''));
   const jobs = head('#jobs', 'jobs');
-  assert.deepEqual(links(jobs), ['#jobs 업무함 *', '#debate AI 토론방', '#compose 문서 제작', '#content 콘텐츠']);
+  assert.deepEqual(links(jobs), ['#jobs 업무함 *', '#debate AI 토론방', '#notes 지식 노트', '#content 콘텐츠']);
   assert.match(jobs, /<nav class="ops-nav" aria-label="일감 메뉴">/);
   assert.equal([...jobs.matchAll(/aria-current="page"/g)].length, 1);
   assert.match(jobs, /class="nav active" data-action="jobs"[^>]*aria-current="true"/, '위 갈래는 갈래 표시만 한다');
-  assert.deepEqual(links(head('#debate', 'debate')), ['#jobs 업무함', '#debate AI 토론방 *', '#compose 문서 제작', '#content 콘텐츠']);
+  assert.deepEqual(links(head('#debate', 'debate')), ['#jobs 업무함', '#debate AI 토론방 *', '#notes 지식 노트', '#content 콘텐츠']);
   for (const [hash, action] of [['#office', 'office'], ['#results', 'results']]) {
     const h = head(hash, 'office');
     assert.doesNotMatch(h, /class="ops-nav"/, hash);
@@ -364,13 +425,139 @@ test('작업실 화면 · 한마디로 맡기면 계획이 펼쳐지고, 시작�
   assert.doesNotMatch(page(), / style="/, '꾸밈은 CSS로만 한다');
 });
 
-test('작업실 화면 · 결과물 메뉴로 오면 선반이 열려 있고, 닫으면 작업실로 돌아온다', async (t) => {
-  const f = fixture(t), ui = await screen(f, '#results');
+test('결과물 선반 · 최종 보고가 나온 업무 가운데 아직 넘기지도 지우지도 않은 것만 새 것부터 놓는다', () => {
+  const { shelf } = pureResults();
+  const jobs = [
+    { id: 1, title: '안내문', results: { duet: '초안', dots: '검토' }, final: '## 결론\n**토요일 2시** 강연 안내문입니다.\n\n- 장소: 시청\n분야: 행사\n꼬리표: 강연', lifecycle: 'closed', created_at: 100, result_files: { duet: 11, final: 24 } },
+    { id: 2, title: '콘텐츠 · 봄 축제', results: { muse: '글' }, final: '올릴 글', lifecycle: 'awaiting_review', created_at: 200 },
+    { id: 3, title: '지식 노트 · 지원사업', results: { dots: '조사' }, final: '정리', lifecycle: 'closed', created_at: 300 },
+    { id: 4, title: '하는 중', results: { duet: '' }, final: null, created_at: 400 },
+    { id: 5, title: '연결 시험', results: {}, final: '시험', delivery_test: true, created_at: 500 },
+    { id: 6, title: '이미 넘긴 일', results: {}, final: '넘김', created_at: 600 },
+    { id: 7, title: '지운 일', results: {}, final: '지움', created_at: 700 },
+  ];
+  const notes = [{ id: 9, source: 'job', ref: '6', title: '이미 넘긴 일' }, { id: 10, source: 'vault', ref: '메모/1.md', title: '1' }], gone = [{ job: 7, title: '지운 일' }];
+  const rows = shelf(jobs, notes, gone);
+  assert.deepEqual(rows.map((r) => r.n), [3, 2, 1], '끝났고, 넘기지도 지우지도 않은 것만');
+  assert.deepEqual(rows.map((r) => [r.kind, r.title]), [['지식 노트', '지원사업'], ['콘텐츠', '봄 축제'], ['업무', '안내문']]);
+  assert.equal(rows[2].text, '토요일 2시 강연 안내문입니다. - 장소: 시청', '보고의 앞부분을 제목 줄과 꼬리 줄 없이 한 줄로');
+  assert.deepEqual(JSON.parse(JSON.stringify(rows[2].files)), [{ id: 24, label: '최종 파일' }, { id: 11, label: '듀엣 파일' }], '최종 파일이 먼저');
+  assert.equal(rows[1].wait, true, '확인할 일은 표시한다');
+  assert.deepEqual(shelf(jobs, notes, gone, '닷츠').map((r) => r.n), [3, 1], '비서 이름으로 찾는다');
+  assert.deepEqual(shelf(jobs, notes, gone, '강연  시청').map((r) => r.n), [1], '띄어 쓴 말이 모두 든 것만');
+  assert.deepEqual(shelf(jobs, notes, gone, '#2').map((r) => r.n), [2]);
+  assert.deepEqual(shelf(jobs, [], []).map((r) => r.n), [7, 6, 3, 2, 1], '넘긴 것도 지운 것도 없으면 끝난 일이 모두 놓인다');
+});
+
+test('지식 창고 목록 · 넘긴 업무와 옵시디언에서 읽어 온 글을 가르고, 쓰임과 켜짐을 알린다', () => {
+  const { store } = pureResults();
+  const notes = [
+    { id: 3, source: 'job', ref: '7', title: '지식 노트 · 지원사업', from: '업무 #7', used: 2, off: false, at: 50 },
+    { id: 4, source: 'vault', ref: '메모/행사.md', title: '행사 장소', from: '메모/행사.md', used: 0, off: true, at: 40 },
+  ];
+  assert.deepEqual(JSON.parse(JSON.stringify(store(notes))), [
+    { id: 3, job: 7, kind: '지식 노트', title: '지원사업', from: '업무 #7', used: 2, off: false, at: 50 },
+    { id: 4, job: null, kind: '옵시디언', title: '행사 장소', from: '메모/행사.md', used: 0, off: true, at: 40 },
+  ]);
+  assert.deepEqual(store(notes, '행사').map((r) => r.id), [4]);
+  assert.deepEqual(store(notes, '#7').map((r) => r.id), [3]);
+});
+
+test('대화 · 한 업무에서 오간 말을 부탁, 나눠 맡김, 비서의 결과, 최종 보고 차례로 놓는다', () => {
+  const { talk } = pureResults();
+  const job = { source: '안내문 써 줘', brief: { assignments: [{ role: 'duet', task: '초안 쓰기' }, { role: 'dots', task: '' }, { role: 'muse', task: '빠진 사람' }] },
+    results: { duet: '초안입니다', dots: '' }, final: '보고합니다' };
+  assert.deepEqual(JSON.parse(JSON.stringify(talk(job))), [
+    { who: 'owner', kind: '부탁', text: '안내문 써 줘' },
+    { who: 'main', kind: '나눠 맡김', tasks: [{ role: 'duet', task: '초안 쓰기' }] },
+    { who: 'duet', kind: '결과', text: '초안입니다' },
+    { who: 'main', kind: '최종 보고', text: '보고합니다' },
+  ], '맡은 일이 없는 비서와 아직 안 낸 결과는 빼고 놓는다');
+  assert.equal(talk({ results: {}, final: null }).length, 0);
+});
+
+test('결과물 화면 · 선반에서 확인하고 넘기거나 지우며, 지식 창고에서 넘긴 글을 보고 지운다', async (t) => {
+  const f = fixture(t);
+  const one = await f.api('/api/jobs', { title: '토요일 강연 안내문', source: '안내문을 써 주세요', roles: ['duet'], request_id: 'res-1' });
+  await f.api('/api/result', { id: one.id, role: 'duet', text: '초안입니다' });
+  await f.api('/api/final', { id: one.id, text: '**시청 강당**에서 토요일 2시에 엽니다' });
+  const two = await f.api('/api/jobs', { title: '예산 점검', source: '예산을 봐 주세요', roles: ['dots'], request_id: 'res-2' });
+  await f.api('/api/result', { id: two.id, role: 'dots', text: '점검함' });
+  await f.api('/api/final', { id: two.id, text: '남은 예산은 120만 원입니다' });
+  await f.api('/api/jobs', { title: '아직 하는 일', source: '조사', roles: ['duet'], request_id: 'res-3' });
+  const ui = await screen(f, '#results');
+  const page = () => ui.html().split('class="of-page')[1];
+  const titles = (html) => [...html.matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
+  const know = () => f.api('/api/knowledge', { action: 'list' });
+  await ui.settle(() => /넘길지 정할|<h3>/.test(page()) && !/불러오는 중/.test(page()));
   assert.equal(ui.ctx.now().mode, 'office');
   assert.match(ui.html(), /class="nav active" data-action="results"[^>]*aria-current="page"/);
-  assert.match(ui.html(), /<aside class="of-card" aria-label="결과물 선반">.*?끝난 일 0건/s);
+  assert.match(page(), /<h1[^>]*>결과물<\/h1>/);
+  assert.doesNotMatch(page(), /class="of-stage/, '결과물 화면에는 작업실 판을 그리지 않는다');
+  assert.match(page(), /aria-pressed="true">결과물 선반 <small>2<\/small>.*?aria-pressed="false">지식 창고 <small>0<\/small>/s);
+  assert.deepEqual(titles(page()), ['예산 점검', '토요일 강연 안내문'], '끝난 일만 새 것부터');
+  assert.match(page(), /<p class="rs-text">시청 강당에서 토요일 2시에 엽니다<\/p>/, '보고의 앞부분이 보인다');
+  for (const value of ['view', 'keep', 'drop']) assert.match(page(), new RegExp('data-value="' + value + '" data-id="' + one.id + '"'), value);
+  assert.match(page(), /data-value="keep-all"/, '한꺼번에 넘길 수 있다');
+  assert.doesNotMatch(page(), / style="/, '꾸밈은 CSS로만 한다');
+  ui.ctx.seek('강당');
+  assert.deepEqual(titles(ui.html('#rs-body')), ['토요일 강연 안내문'], '찾는 말을 적으면 목록만 바뀐다');
+  ui.ctx.seek('없는 말');
+  assert.match(ui.html('#rs-body'), /찾는 결과물이 없습니다/);
+  ui.ctx.seek('');
+
+  // 확인: 비서들의 대화와 옵시디언 글
+  await ui.res('view', one.id);
+  assert.match(page(), /비서들의 대화.*?<b>나<\/b><small>부탁<\/small>.*?안내문을 써 주세요.*?<b>듀엣<\/b><small>결과<\/small>.*?초안입니다.*?<small>최종 보고<\/small>.*?시청 강당/s, '오간 말이 차례대로');
+  assert.match(page(), /최종 결과물 <small>옵시디언 글\(md\)<\/small>.*?<p class="rs-path">[^<]*\.md<\/p><pre class="kn-text" id="rs-md-text">---/s, '옵시디언 글 모양으로 보인다');
+  assert.match(page(), /data-vault="file" data-id="/, 'md 파일로 받을 수 있다');
+  assert.doesNotMatch(page(), /id="rs-find"/, '하나를 볼 때는 찾기 칸을 접는다');
+  assert.doesNotMatch(page(), / style="/);
+  await ui.res('back');
+
+  // 넘기기
+  await ui.res('keep', one.id);
+  await ui.settle(() => /지식 창고 <small>1</.test(page()));
+  assert.deepEqual(titles(page()), ['예산 점검'], '넘긴 것은 선반에서 빠진다');
+  assert.deepEqual((await know()).notes.map((n) => n.ref), [String(one.id)]);
+
+  // 넘기지 않고 지우기, 되돌리기
+  await ui.res('drop', two.id);
+  assert.match(ui.html('#modal'), /결과물 지우기.*?예산 점검.*?업무 기록은 일감의 업무함에 남고.*?data-value="drop-yes" data-id="/s, '지우기 전에 무엇이 남는지 알린다');
+  assert.equal((await know()).gone.length, 0, '묻는 동안에는 지우지 않는다');
+  await ui.res('drop-yes', two.id);
+  await ui.settle(() => /지운 결과물 1건/.test(page()));
+  assert.match(page(), /넘길지 정할 결과물이 없습니다/);
+  assert.deepEqual((await know()).gone.map((g) => g.job), [two.id]);
+  await ui.res('restore', two.id);
+  await ui.settle(() => titles(page()).length === 1);
+  assert.deepEqual(titles(page()), ['예산 점검'], '되돌리면 선반에 다시 놓인다');
+
+  // 지식 창고: 연결, 넘어간 글, 지우기
+  await ui.res('tab', 'store');
+  assert.match(page(), /aria-label="옵시디언 연결"/);
+  assert.match(page(), /글 1건/);
+  assert.deepEqual(titles(page()), ['토요일 강연 안내문']);
+  const note = (await know()).notes[0];
+  assert.match(page(), new RegExp('data-res-use="' + note.id + '" checked>비서가 참고'));
+  await ui.res('remove', note.id);
+  assert.match(ui.html('#modal'), /지식 창고에서 지우기.*?토요일 강연 안내문.*?옵시디언에 이미 넣은 글은 그대로/s);
+  await ui.res('remove-yes', note.id);
+  await ui.settle(() => /아직 넘긴 글이 없습니다/.test(page()));
+  assert.deepEqual((await know()).notes, []);
+
+  // 정리: 여러 건을 골라 한꺼번에
+  await ui.res('tab', 'shelf');
+  await ui.res('pick-all');
+  assert.match(page(), /<b>고른 1건<\/b>.*?data-value="keep-picked".*?data-value="drop-picked"/s);
+  await ui.res('keep-picked');
+  await ui.settle(() => /지식 창고 <small>1</.test(page()));
+  assert.deepEqual((await know()).notes.map((n) => n.ref), [String(two.id)]);
+  assert.match(page(), /넘길지 정할 결과물이 없습니다/);
+
   await ui.click('close');
   assert.equal(ui.ctx.location.hash, '#office');
-  assert.doesNotMatch(ui.html(), /class="of-card"/);
+  assert.match(ui.html(), /class="of-stage/, '돌아가면 작업실 판이 다시 보인다');
   assert.match(ui.html(), /class="nav active" data-action="office"[^>]*aria-current="page"/);
+  await new Promise((r) => setTimeout(r, 300));
 });
