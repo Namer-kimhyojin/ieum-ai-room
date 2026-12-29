@@ -46,7 +46,7 @@ const knowledge = (() => {
   function card() {
     if (!sum) return '';
     const lv = knowledgeLevel(sum.points);
-    return `<section class="of-know" aria-label="지식 창고"><h2>지식 창고</h2>` +
+    return `<section class="of-know" aria-label="지식 창고" data-spot="know"><h2>지식 창고</h2>` +
       (sum.count || sum.points
         ? `<div class="of-books" aria-hidden="true">${'<i></i>'.repeat(Math.min(14, sum.count))}</div><p class="of-know-pts"><b>${n(sum.points)}</b>점<span>${lv.level}단계</span></p><progress max="100" value="${lv.into}" aria-label="다음 단계까지 ${lv.next}점"></progress>` +
           `<p class="of-none">글 ${n(sum.count)}건 · 새 업무에 쓰임 ${n(sum.used)}번</p>`

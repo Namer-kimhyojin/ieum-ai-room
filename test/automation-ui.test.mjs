@@ -223,14 +223,15 @@ test('old owner addresses share one operations tab with per-role settings and no
   assert.doesNotMatch(b.html(), /자동 협업 검증|담당 추천 비교|모두 적용/);
   assert.deepEqual(b.calls, [{ action: 'overview' }]);
 });
-test('메뉴 · 일하는 메뉴와 협업 운영 메뉴가 한 줄기로 늘 보이고, 지금 화면 하나만 표시한다', async () => {
+test('메뉴 · 관리자 메뉴는 작업실·일감·결과물·협업 운영 네 갈래이고, 갈래 안의 화면은 아랫줄에 지금 화면 하나만 표시한다', async () => {
   const b = await board('owner', true);
   const html = b.node('#root').innerHTML, head = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
   assert.match(html, /<div class="room" data-mode="operations">\s*<header/);
   const nav = head.slice(head.indexOf('<nav'), head.indexOf('</nav>'));
-  assert.deepEqual([...nav.matchAll(/data-action="(\w+)"/g)].map((m) => m[1]), ['office', 'jobs', 'debate', 'compose', 'content', 'operations']);
+  assert.deepEqual([...nav.matchAll(/data-action="(\w+)"/g)].map((m) => m[1]), ['office', 'jobs', 'results', 'operations']);
+  assert.deepEqual([...nav.matchAll(/<\/svg>([^<]+)</g)].map((m) => m[1]), ['작업실', '일감', '결과물', '협업 운영']);
   assert.doesNotMatch(nav, /사용 안내/);
-  // 협업 운영 여섯 화면은 머리줄 안에 있어 어느 화면에서든 한 번에 간다.
+  // 협업 운영 여섯 화면은 협업 운영에 있을 때 아랫줄로 보인다.
   const sub = head.slice(head.indexOf('<nav class="ops-nav"'), head.lastIndexOf('</nav>'));
   assert.deepEqual([...sub.matchAll(/<a href="([^"]+)"[^>]*><svg[\s\S]*?<\/svg><span>([^<]+)<\/span><\/a>/g)].map((m) => [m[1], m[2]]),
     [['#operations', '비서 연결'], ['#operations-activity', '활동 기록'], ['#operations-skills', '비서 지침'], ['#operations-storage', '파일 보관함'], ['#operations-security', '보안'], ['#operations-update', '업데이트']]);
@@ -246,15 +247,11 @@ test('메뉴 · 일하는 메뉴와 협업 운영 메뉴가 한 줄기로 늘 �
   // 새 연결·새 나라 알림은 메뉴를 열지 않아도 보인다.
   assert.ok(head.indexOf('id="security-badge"') < head.indexOf('<details class="owner-menu"'));
 });
-test('메뉴 · 업무함에서도 협업 운영 여섯 화면이 보이고 업무함만 지금 화면으로 표시한다', async () => {
-  const b = await board('owner', true);
-  b.ctx.location.hash = '';
-  b.ctx.switchBoard('jobs');
-  const html = b.node('#root').innerHTML, head = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
-  assert.match(html, /<div class="room" data-mode="jobs">/);
-  assert.equal([...head.matchAll(/href="#operations[^"]*"/g)].length, 6);
-  assert.equal([...head.matchAll(/aria-current=/g)].length, 1);
-  assert.match(head, /class="nav active" data-action="jobs"[^>]*aria-current="page"/);
+test('메뉴 · 관리자가 아닌 비서의 화면은 메뉴가 그대로다', async () => {
+  const b = await board('duet');
+  const html = b.node('#root').innerHTML, nav = html.slice(html.indexOf('<nav class="room-nav"'), html.indexOf('</nav>'));
+  assert.deepEqual([...nav.matchAll(/data-action="(\w+)"/g)].map((m) => m[1]), ['jobs', 'debate', 'compose', 'operations']);
+  assert.doesNotMatch(html, /class="ops-nav"/);
 });
 test('이음 줄 · 순서와 지금 차례를 그림과 글로 함께 알린다', async () => {
   const { ctx } = await board('owner', true);
@@ -594,8 +591,8 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
   });
 
   test('ChatGPT Sites 첫 업무함 · 연결을 확인한 뒤 바로 현황판을 열거나 첫 업무를 작성한다', async () => {
-    assert.doesNotMatch((await room({ path: '/room' })).html(), /id="chatgpt-start"/);
-    const f = await room({ path: '/room', sites: true });
+    assert.doesNotMatch((await room({ path: '/room#jobs' })).html(), /id="chatgpt-start"/);
+    const f = await room({ path: '/room#jobs', sites: true });
     assert.match(f.html(), /id="chatgpt-start"/);
     assert.ok(f.html().includes('id="chatgpt-start-prompt" hidden>' + startPrompt + '<'));
     assert.match(f.html().split('id="chatgpt-start"')[1], /data-action="handoff"[^>]*>(?:(?!<\/button>)[\s\S])*?첫 업무 쓰기<\/button>/);
@@ -655,13 +652,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
 
   test('새 버전 알림 · 바뀐 점과 업데이트 문구를 보여 주고, 설치한 곳에 맞는 앱을 알려 준다', async () => {
     assert.doesNotMatch((await room()).html() + (await room()).node('#root').innerHTML, /새 버전/);
-    const release = { current: '1.21.0', latest: '1.45.1', changes: ['한마디 업데이트 <b>'] };
+    const release = { current: '1.21.0', latest: '1.46.0', changes: ['한마디 업데이트 <b>'] };
     for (const [sites, app, phrase] of [[false, 'Claude Code', '이음(https://example.test)을 최신 버전으로 업데이트해 줘.'],
       [true, 'ChatGPT', '$ieum-install 이음(https://example.test)을 최신 버전으로 업데이트해 줘.']]) {
       const f = await room({ sites, release });
       const html = f.node('#root').innerHTML;
       const box = html.slice(html.indexOf('class="release-note"')).split('</section>')[0];
-      assert.match(box, /새 버전 1\.45\.1/);
+      assert.match(box, /새 버전 1\.46\.0/);
       assert.match(box, /지금은 1\.21\.0/);
       assert.ok(box.includes('한마디 업데이트 &lt;b&gt;'));
       assert.ok(box.includes(app), app);
@@ -934,7 +931,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
   });
 
   test('업무함 · 피클의 보고가 늦으면 앱인지 PC인지에 맞춰 무엇을 볼지 말한다', async () => {
-    const f = await room({ path: '/room' });
+    const f = await room({ path: '/room#jobs' });
     const hint = (late_after) => runInNewContext('state.pickle_reports = [{ id: 3, late: true, stage: "awaiting_poll", late_after: ' + late_after + ' }]; reportProgress({ id: 3 })', f.ctx);
     assert.match(hint(93600), /피클 앱의 예약이 켜져 있는지/);
     assert.match(hint(660), /PC 연결 도구가 켜져 있는지/);
@@ -1106,7 +1103,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
   });
 
   test('자동 실행 테스트 · 결과는 업무함과 비서 연결 맨 위에 볼 때까지 남고, 창을 닫을 때 치운다', async () => {
-    const f = await testRoom([good('pickle')], { path: '/room' });
+    const f = await testRoom([good('pickle')], { path: '/room#jobs' });
     assert.match(f.html(), /<b>피클 자동 실행 테스트 · 됐습니다<\/b>[\s\S]*?결과 보기/);
     assert.deepEqual(f.toasts, ['피클 자동 실행 테스트 결과: 됐습니다']);
     // 다시 읽어도 같은 결과를 또 알리지 않고, 줄은 그대로 남는다
@@ -1277,7 +1274,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
       assert.ok(f.line().includes('aria-label="' + label + '"'), label);
     await f.click('probe-stop', sameTest('pickle'));
     assert.ok(f.line().includes('aria-label="피클 자동 실행 테스트 되돌리기"'));
-    const g = await testRoom([good('pickle')], { path: '/room' });
+    const g = await testRoom([good('pickle')], { path: '/room#jobs' });
     assert.ok(g.html().includes('aria-label="피클 자동 실행 테스트 결과 보기"'));
   });
 
@@ -1285,7 +1282,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     const f = await testRoom([tested('duet', { route: 'access' })], { agents: { duet: { app: { app: 'Claude', authorized_at: clock - 60, last_tool_call: null } } } });
     const fresh = f.html().slice(f.html().indexOf('새 앱 연결')).split('</p>')[0];
     assert.match(fresh, /aria-label="듀엣 이음 연결 테스트 중 · 중간 확인"[^>]*>[^<]*테스트 중 · 중간 확인/);
-    const g = await testRoom([good('pickle')], { path: '/room' });
+    const g = await testRoom([good('pickle')], { path: '/room#jobs' });
     await g.click('probe-view', sameTest('pickle'));
     await g.shut();
     g.ctx.location = new URL('/room#operations', 'https://example.test');
@@ -1296,7 +1293,7 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
 
   test('업무함 · 오래 자리를 비웠다가 다시 만지거나 탭으로 돌아오면 1분을 기다리지 않고 바로 새로 읽는다', async () => {
     let now = Date.now();
-    const f = await room({ path: '/room', touch: true, clockwork: () => now });
+    const f = await room({ path: '/room#jobs', touch: true, clockwork: () => now });
     const before = f.loads;
     for (const fn of f.on.pointerdown) fn();
     await f.settle();
@@ -1471,16 +1468,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(f.timers.at(-1).ms, 60000);
   });
 
-  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.45.1', async () => {
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.46.0', async () => {
     const f = await room({ path: '/guide/detail' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
-    assert.equal(version, '1.45.1');
+    assert.equal(version, '1.46.0');
     assert.equal(JSON.parse(read('shared/guide.json')).version, version);
     assert.ok(html.includes('버전 ' + version));
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
-    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.45\.1[\s\S]*?ChatGPT Sites에 설치/);
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.46\.0[\s\S]*?ChatGPT Sites에 설치/);
     // 설치 스킬은 하나: 두 방법 모두 같은 ZIP을 받는다.
     assert.doesNotMatch(html, /ieum-install-cf/);
     assert.match(html, /href="\/ieum-install\.zip" download/);

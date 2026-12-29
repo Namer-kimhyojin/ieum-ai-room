@@ -2232,8 +2232,8 @@ test('로그인이 풀렸다가 돌아와도 같은 단계가 열린다', async 
     assert.equal(back.run('mode'), 'operations', say);
     assert.equal(back.step(), title, say);
     assert.equal(back.saved().since, before.since, say);
-    // 한 번만 이어 준다. 그 뒤에 협업실을 그냥 열면 업무함이다
-    assert.equal((await room({ ...more, now: T + 120, hash: '' })).run('mode'), 'jobs', say);
+    // 한 번만 이어 준다. 그 뒤에 협업실을 그냥 열면 첫 화면인 작업실이다
+    assert.equal((await room({ ...more, now: T + 120, hash: '' })).run('mode'), 'office', say);
   }
 });
 
@@ -2256,11 +2256,11 @@ test('처음 쓰는 휴대폰 · QR로 열었는데 로그인이 필요해도, �
   await room({ tab, now: T, hash, out: true });
   const [key, kept] = [...tab][0];
   tab.set(key, JSON.stringify({ ...JSON.parse(kept), at: Date.now() - 86400_000 - 1000 }));
-  assert.equal((await room({ tab, now: T, hash: '', setup: everyone })).run('mode'), 'jobs');
+  assert.equal((await room({ tab, now: T, hash: '', setup: everyone })).run('mode'), 'office');
   // 그 칸에 다른 글이 들어 있어도 이 협업실의 자리로만 간다
   for (const bad of ['//evil.example', '#nowhere', 'https://evil.example/#operations']) {
     tab.set(key, JSON.stringify({ to: bad, at: Date.now() }));
-    assert.equal((await room({ tab, now: T, hash: '', setup: everyone })).run('mode'), 'jobs', bad);
+    assert.equal((await room({ tab, now: T, hash: '', setup: everyone })).run('mode'), 'office', bad);
   }
 });
 

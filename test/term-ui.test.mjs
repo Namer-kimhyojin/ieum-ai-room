@@ -161,7 +161,8 @@ test('기한 표시 · 업무 목록에는 가장 이른 기한 하나만 작게
 
 // ── ui/office.js ──
 function room(extra = {}) {
-  const ctx = { names, labels, workers: labels.filter((k) => k !== 'pickle'), ...extra };
+  // 작업실은 선반을 여닫을 때 주소의 자리 이름을 본다
+  const ctx = { names, labels, workers: labels.filter((k) => k !== 'pickle'), location: { hash: '#office', pathname: '/room' }, history: { replaceState() {} }, ...extra };
   runInNewContext(read('ui/office.js') + '\nthis.ui={officeView,officeReact,office:typeof office==="undefined"?null:office};', ctx);
   return ctx.ui;
 }

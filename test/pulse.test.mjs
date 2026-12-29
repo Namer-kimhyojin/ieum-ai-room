@@ -230,7 +230,7 @@ test('실제 업무함 렌더링과 로그아웃이 폴링을 시작하고 중�
     GUIDE: JSON.parse(readFileSync('shared/guide.json', 'utf8')),
     PROMPTS: {},
     composer: { reset() {} },
-    location: new URL('https://example.invalid/room'),
+    location: new URL('https://example.invalid/room#jobs'),
     window: { addEventListener() {} },
     document: { addEventListener() {}, querySelector: node, querySelectorAll: () => [] },
     setInterval() {},

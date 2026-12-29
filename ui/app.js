@@ -5,8 +5,8 @@ const accessLogin = typeof ACCESS_LOGIN !== 'undefined' && ACCESS_LOGIN;
 const agentView = location.pathname === '/agent';
 const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|storage|security(?:-login)?|update|ways|(?:pickle|duet|muse|dots|gemini|grok)(?:-key)?|pc-[A-Z0-9]{8}))?|connect-(?:(?:pickle|duet|muse|dots|gemini|grok)(?:-(?:app|pc|key|wake|fix))?|all(?:-pc)?)(?:-t[0-9a-z]{6,7})?|automation|live|agents|security)$/;
 const contentHash = /^#content(?:-(?:accounts|rule))?$/;
-// 협업실에서 열 수 있는 자리(주소의 # 뒤)만. 모르는 글은 빈 글이 된다
-const roomSpot = (hash) => (['#compose', '#debate'].includes(hash) || operationHash.test(hash) || contentHash.test(hash) || /^#job-\d{1,9}$/.test(hash) ? hash : '');
+// 협업실에서 열 수 있는 자리(주소의 # 뒤)만. 모르는 글은 빈 글이 된다. 작업실(#office)은 첫 화면이라 넣지 않는다
+const roomSpot = (hash) => (['#compose', '#debate', '#results', '#jobs'].includes(hash) || operationHash.test(hash) || contentHash.test(hash) || /^#job-\d{1,9}$/.test(hash) ? hash : '');
 // 로그인하면 돌아올 자리. 옛 주소로 왔는데 할 일을 아직 못 했으면 그 주소다(cameBy). 예) #operations-pickle-key
 const backSpot = () => roomSpot(cameBy?.to === location.hash ? cameBy.from : location.hash);
 // 로그인하러 가는 주소. 화면을 불러온 때가 아니라 누르는 때에 정한다.
@@ -1259,6 +1259,9 @@ function render() {
     const mark = here ? 'aria-current="' + (id === 'operations' && isOwner() ? 'true' : 'page') + '"' : '';
     return action(label, id, sym, 'nav ' + (here ? 'active' : ''), mark);
   };
+  // 관리자 메뉴의 갈래 단추. 아랫줄이 있는 갈래(leaf 아님)는 갈래 표시만 하고, 지금 화면 표시는 아랫줄이 한다
+  const own = !DEMO && isOwner(), group = own ? roomGroup() : null, keepAsk = own && mode === 'office' && typeof ask !== 'undefined' ? ask.keep() : null;
+  const top = (id, label, sym, on, leaf = false) => action(label, id, sym, 'nav ' + (on ? 'active' : ''), on ? 'aria-current="' + (leaf ? 'page' : 'true') + '"' : '');
   root.innerHTML =
     (DEMO
       ? '<aside class="demo-band" aria-label="체험판"><b>체험판</b><span>예시 화면입니다. 실제 AI는 일하지 않습니다.</span><label>역할 바꾸기 <select id="switch">' +
@@ -1275,11 +1278,12 @@ function render() {
     '<div class="room' + (DEMO ? ' is-demo' : '') + '" data-mode="' + (mode === 'automation' ? 'operations' : mode) + '"><header><div class="wrap bar room-bar">' +
     brand +
     '<nav class="room-nav" aria-label="협업실 메뉴">' +
-    (!DEMO && isOwner() ? tab('office', '작업실', 'table') : '') +
-    tab('jobs', '업무함', 'box') +
-    (DEMO ? '' : tab('debate', 'AI 토론방', 'chat') + tab('compose', '문서 제작', 'paper') + (isOwner() ? tab('content', '콘텐츠', 'post') : '') +
-      tab('operations', '협업 운영<span class="live-count" id="live-count" hidden></span>', 'team')) +
-    '</nav>' + (!DEMO && isOwner() ? operationNavigation(mode === 'operations' ? operationSection() : null) : '') +
+    (own
+      ? top('office', '작업실', 'table', group === 'office', true) + top('jobs', '일감', 'box', group === 'work') + top('results', '결과물', 'folder', group === 'results', true) +
+        top('operations', '협업 운영<span class="live-count" id="live-count" hidden></span>', 'team', group === 'ops')
+      : tab('jobs', '업무함', 'box') +
+        (DEMO ? '' : tab('debate', 'AI 토론방', 'chat') + tab('compose', '문서 제작', 'paper') + tab('operations', '협업 운영<span class="live-count" id="live-count" hidden></span>', 'team'))) +
+    '</nav>' + (group === 'work' ? workNavigation() : group === 'ops' ? operationNavigation(operationSection()) : '') +
     '<div class="account">' +
     // Slot for the security badge (new connections, new sign-in countries).
     (isOwner() ? '<span id="security-badge" class="security-badge" hidden></span>' : avatar(role) + '<b>' + names[role] + '</b>') +
@@ -1311,6 +1315,7 @@ function render() {
           : emptyBoard()) + '</div>') +
     '</main></div>';
   keepMarks?.();
+  keepAsk?.();
   if (typeof livePulse !== 'undefined') livePulse.start();
   if (mode === 'jobs') jobForm ? restoreJobDraft() : draw();
 }
@@ -2213,6 +2218,18 @@ const operationSections = {
   security: ['보안', 'lock', '지금 연결된 기기와 비서를 보고, 모르는 연결은 끊습니다.'],
   update: ['업데이트', 'download', '지금 버전을 확인하고 새 버전으로 바꿉니다.'],
 };
+// 관리자 메뉴는 네 갈래다: 작업실 · 일감 · 결과물 · 협업 운영. 갈래 안의 화면은 아랫줄에 그 갈래에 있을 때만 보인다.
+// office 작업실 · results 결과물 선반을 연 작업실 · work 일감(업무함·AI 토론방·문서 제작·콘텐츠) · ops 협업 운영(여섯 화면)
+// ‘협업 운영’이라는 이름은 화면 곳곳의 안내문이 길잡이로 쓰고 있어 그대로 둔다
+function roomGroup() {
+  if (mode === 'office') return location.hash === '#results' ? 'results' : 'office';
+  return mode === 'operations' ? 'ops' : 'work';
+}
+const workScreens = [['jobs', '#jobs', '업무함', 'box'], ['debate', '#debate', 'AI 토론방', 'chat'], ['compose', '#compose', '문서 제작', 'paper'], ['content', '#content', '콘텐츠', 'post']];
+function workNavigation() {
+  return `<nav class="ops-nav" aria-label="일감 메뉴">${workScreens.map(([id, href, title, sym]) =>
+    `<a href="${href}"${mode === id ? ' aria-current="page"' : ''}>${icon(sym)}<span>${title}</span></a>`).join('')}</nav>`;
+}
 function operationNavigation(section) {
   return `<nav class="ops-nav" aria-label="협업 운영 메뉴">${Object.entries(operationSections).map(([key, [title, sym]]) =>
     `<a href="#operations${key === 'connect' ? '' : '-' + key}"${section === key ? ' aria-current="page"' : ''}>${icon(sym)}<span>${title}</span></a>`).join('')}</nav>`;
@@ -2544,7 +2561,7 @@ function boardForUrl() {
   }
   if (!DEMO && location.hash === '#debate') return 'debate';
   if (!DEMO && !agentView && contentHash.test(location.hash)) return 'content';
-  if (!DEMO && !agentView && location.hash === '#office') return 'office';
+  if (!DEMO && !agentView && ['#office', '#results'].includes(location.hash)) return 'office';
   if (location.hash === '#compose') return 'compose';
   return 'jobs';
 }
@@ -3312,6 +3329,16 @@ async function click(btn) {
     case 'knowledge-op':
       if (!DEMO && isOwner()) await knowledge.click(btn);
       break;
+    case 'ask-op':
+      if (!DEMO && isOwner() && mode === 'office') await ask.click(btn);
+      break;
+    case 'results':
+      // 결과물은 선반을 연 작업실이다
+      if (DEMO || !isOwner()) break;
+      if (mode === 'debate' && discussion.holdTransfer()) return;
+      history.replaceState(null, '', location.pathname + '#results');
+      switchBoard('office');
+      break;
     case 'office':
     case 'compose':
     case 'debate':
@@ -3320,7 +3347,8 @@ async function click(btn) {
     case 'jobs':
       if (DEMO && ['office','compose','debate','operations','content'].includes(a)) break;
       if (mode === 'debate' && discussion.holdTransfer()) return;
-      if (!DEMO) history.replaceState(null, '', location.pathname + (a === 'jobs' ? '' : '#' + a));
+      // 관리자는 업무함에도 자리 이름(#jobs)을 둔다. 주소만으로 열면 작업실이 나오기 때문이다
+      if (!DEMO) history.replaceState(null, '', location.pathname + (a === 'jobs' ? (isOwner() ? '#jobs' : '') : '#' + a));
       switchBoard(a);
       break;
     case 'refresh':
@@ -3606,6 +3634,7 @@ document.addEventListener('input', (e) => {
   if (mode === 'debate') return discussion.input(e.target);
   if (mode === 'compose' && e.target.form?.id === 'knowledge') return knowledgeInput(e.target);
   if (mode === 'compose') return composer.input(e.target);
+  if (mode === 'office' && typeof ask !== 'undefined') return ask.input(e.target);
   if (e.target.id === 'search') {
     term = e.target.value;
     draw();
@@ -3699,6 +3728,7 @@ document.addEventListener('submit', async (e) => {
   const f = e.target;
   if (f.id === 'drive-client') return await storeDriveClient(f);
   if (f.id === 'office-talk') return await office.submit(f);
+  if (f.id === 'ask') return !DEMO && isOwner() && mode === 'office' ? ask.make(f) : undefined;
   if (f.id === 'know-find' || f.id === 'know-import') return await knowledge.submit(f);
   const data = new FormData(f),
     get = (k) => String(data.get(k) || '').trim(),
@@ -3932,6 +3962,8 @@ document.addEventListener('submit', async (e) => {
 root.removeAttribute('aria-busy');
 if (DEMO) role = 'owner';
 if (location.pathname === '/room') backToSpot();
+// 협업실을 주소만으로 열면 작업실이 첫 화면이다. 업무함은 #jobs
+if (location.pathname === '/room' && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#office');
 if (location.pathname === '/room' || agentView) mode = boardForUrl();
 const pageName = {
   '/guide': '사용 안내',

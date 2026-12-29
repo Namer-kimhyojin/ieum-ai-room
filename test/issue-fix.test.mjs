@@ -146,7 +146,7 @@ test('부르기 글 · 피클에게 작성이나 제출을 시키지 않는다',
 
 test('업무함 · 피클 부르기는 피클이 멈춘 줄에만 있고, 연결하지 않았으면 연결 화면을 연다', async () => {
   const item = (id, kind, who = ['duet']) => ({ id, title: '안내문', kind, roles: who, since: 1, days: 5 });
-  const f = await room({ hash: '', setup: joined, state: { care: [item(1, 'report', ['pickle']), item(2, 'waiting'), item(3, 'review', ['owner'])] } });
+  const f = await room({ hash: '#jobs', setup: joined, state: { care: [item(1, 'report', ['pickle']), item(2, 'waiting'), item(3, 'review', ['owner'])] } });
   const html = f.run('careBand()'), rows = html.split('<li ').slice(1);
   assert.match(rows[0], /<a class="todo-go" href="#connect-pickle-wake"[^>]*>피클 부르기<\/a>/);
   for (const r of rows.slice(1)) assert.doesNotMatch(r, /피클 부르기/);
@@ -409,24 +409,24 @@ test('ChatGPT Sites · 되지 않는 새 키와 부르기 대신 피클 고치�
 // ── 업무함 한 줄과 60일 쉬어 끊긴 피클 ──
 test('업무함 · 60일 쉰 피클만 있으면 ‘비서를 먼저 연결하세요’가 나오지 않고 다시 연결을 준다', async () => {
   const idle = (agents) => { agents[0].idle_at = T - 61 * day; };
-  const f = await room({ hash: '', setup: idle });
+  const f = await room({ hash: '#jobs', setup: idle });
   const html = f.run('todoBand()');
   assert.doesNotMatch(html, /비서를 먼저 연결하세요/);
   assert.match(html, /피클이 60일 쉬어 끊겼습니다[\s\S]*<a class="todo-go" href="#connect-pickle"[^>]*>피클 다시 연결</);
-  assert.match((await room({ hash: '' })).run('todoBand()'), /비서를 먼저 연결하세요/, '아무도 연결한 적 없으면 그대로');
+  assert.match((await room({ hash: '#jobs' })).run('todoBand()'), /비서를 먼저 연결하세요/, '아무도 연결한 적 없으면 그대로');
   // 비서 연결 화면에도 같은 말로 한 줄
   const ops = await room({ setup: idle });
   assert.match(ops.line('pickle:access').html, /60일 쉬어 끊겼습니다/);
   assert.deepEqual(ops.line('pickle:access').buttons.map((b) => b.text), ['피클 다시 연결']);
   assert.doesNotMatch(ops.band(), /연결한 비서가 아직 없습니다|이상 없음/);
   // 그 뒤 다른 길로 잘 쓰면 알리지 않는다
-  assert.doesNotMatch((await room({ hash: '', setup: (agents, rest) => { idle(agents); agents[0].app = { app: '피클', authorized_at: T - 100, last_tool_call: T - 50 }; } })).run('todoBand()'), /60일/);
+  assert.doesNotMatch((await room({ hash: '#jobs', setup: (agents, rest) => { idle(agents); agents[0].app = { app: '피클', authorized_at: T - 100, last_tool_call: T - 50 }; } })).run('todoBand()'), /60일/);
 });
 
 test('업무함 · 번호를 기다리는 피클과 끊긴 비서를 급한 순서로 두 줄까지 보이고, 누르면 그 단계가 열린다', async () => {
   const ended = { app: '앱', authorized_at: T - 99 * day, last_tool_call: T - 9 * day, access_expired: true, refresh_available: false };
   const setup = (agents, rest) => { joined(agents, rest); agents[1].oauth = ended; agents[2].app = ended; agents[0].pair = { ticket: 't'.repeat(43), until: T + 5e8, waiting: true }; };
-  const f = await room({ hash: '', setup });
+  const f = await room({ hash: '#jobs', setup });
   const html = f.run('todoBand()');
   assert.deepEqual([...html.matchAll(/<b>([^<]*)<\/b>[\s\S]*?href="([^"]+)"[^>]*>([^<]*)</g)].map((m) => m.slice(1)), [
     ['피클이 번호를 기다립니다', '#connect-pickle', '번호 적고 승인'], ['듀엣이 끊겼습니다', '#connect-duet', '듀엣 다시 연결'], ['그 밖에 1명 더', '#operations', '비서 연결 보기']]);
@@ -434,7 +434,7 @@ test('업무함 · 번호를 기다리는 피클과 끊긴 비서를 급한 순�
   await settle();
   assert.match(g.easy(), /id="pair-mark-pickle"/);
   // 꺼 둔 비서와 잘 되는 비서는 말하지 않는다
-  const off = await room({ hash: '', state: { role_off: ['duet'] }, setup: (agents, rest) => { joined(agents, rest); agents[1].oauth = ended; } });
+  const off = await room({ hash: '#jobs', state: { role_off: ['duet'] }, setup: (agents, rest) => { joined(agents, rest); agents[1].oauth = ended; } });
   assert.equal(off.run('todoBand()'), '');
 });
 
@@ -565,7 +565,7 @@ test('부르기 · 일시정지 중이면 보내기 전에 까닭을 말하고, 
 
 test('업무함 · ChatGPT Sites에서는 부르기 대신 실제로 열리는 화면 이름을 적는다', async () => {
   const care = [{ id: 1, title: '안내문', kind: 'report', roles: ['pickle'], since: 1, days: 5 }];
-  const f = await room({ hash: '', site: true, setup: joined, state: { care } });
+  const f = await room({ hash: '#jobs', site: true, setup: joined, state: { care } });
   assert.match(f.run('careBand()'), /href="#connect-pickle-wake"[^>]*>피클 고치기</);
   assert.doesNotMatch(f.run('careBand()'), /피클 부르기/);
 });

@@ -136,10 +136,8 @@ details.fold[open] { padding-bottom: 20px; }
   .room:not(.is-demo) .room-nav { flex-direction: column; align-items: stretch; gap: 2px; height: auto; }
   .room:not(.is-demo) .nav, .room:not(.is-demo) .ops-nav a { justify-content: flex-start; height: auto; min-height: 42px; padding: 0 12px; font-size: 1rem; }
   .room:not(.is-demo) .nav.active, .ops-nav a[aria-current] { background: #e6e7f8; }
-  /* 관리자에게 ‘협업 운영’은 아래 여섯 화면의 갈래 이름 */
-  .room-nav:has(+ .ops-nav) .nav[data-action='operations'] { min-height: 32px; margin-top: 24px; background: none; color: var(--muted); font-size: 0.875rem; font-weight: 600; }
-  .room-nav:has(+ .ops-nav) .nav[data-action='operations'] > svg { display: none; }
-  .ops-nav { flex-direction: column; align-items: stretch; gap: 2px; height: auto; margin-top: 4px; }
+  /* 아랫줄: 일감이나 설정 갈래에 있을 때만 그 갈래의 화면들이 보인다 */
+  .ops-nav { flex-direction: column; align-items: stretch; gap: 2px; height: auto; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
   .room:not(.is-demo) .account { flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 24px; }
   .room:not(.is-demo) .security-badge { flex: 1 0 100%; }
   .room:not(.is-demo) .account > .icon { order: 3; }
@@ -148,7 +146,7 @@ details.fold[open] { padding-bottom: 20px; }
   .room:not(.is-demo) .owner-menu summary::after { margin-left: auto; }
   .room:not(.is-demo) .owner-menu-list { inset: auto auto calc(100% + 6px) 0; }
 }
-/* 중간 화면: 위 메뉴. 협업 운영 여섯 화면은 협업 운영에 들어왔을 때만 둘째 줄로 */
+/* 중간 화면: 위 메뉴. 갈래 안의 화면들은 둘째 줄로 */
 @media (max-width: 1199px) {
   .room > header { position: sticky; top: 0; z-index: 15; background: #fff; }
   .room-bar { width: 100%; height: auto; min-height: 64px; flex-wrap: wrap; gap: 0 20px; padding: 0 24px; }
@@ -156,7 +154,6 @@ details.fold[open] { padding-bottom: 20px; }
   .room .nav { height: 44px; padding: 0 12px; font-size: 1rem; }
   .room-bar .account { flex: 1 1 0; justify-content: flex-end; gap: 6px; }
   .room-bar .security-badge:not([hidden]) { max-width: 260px; padding: 6px 12px; }
-  .room:not([data-mode='operations']) .ops-nav { display: none; }
   .ops-nav { order: 4; width: 100%; height: auto; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
   .ops-nav a { justify-content: center; min-height: 40px; padding: 0 12px; font-size: 0.9375rem; }
   .ops-nav svg { display: none; }
@@ -194,8 +191,9 @@ details.fold[open] { padding-bottom: 20px; }
   .room .nav.active::before { content: ''; position: absolute; top: -5px; width: 32px; height: 3px; border-radius: 0 0 3px 3px; background: var(--primary); }
   .room .nav .live-count::before { content: none; }
   .room .nav .live-count { position: absolute; top: 0; left: calc(50% + 9px); min-width: 18px; padding: 0 5px; line-height: 18px; }
-  .ops-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 6px 0; }
-  .ops-nav a { min-height: 44px; padding: 0 4px; }
+  .ops-nav { display: flex; flex-wrap: wrap; padding: 6px 0; }
+  .ops-nav a { flex: 1 1 30%; min-height: 44px; padding: 0 4px; }
+  .ops-nav[aria-label='일감 메뉴'] a { flex-basis: 22%; }
   .dialog-head .icon { width: 44px; height: 44px; margin: -5px -10px -5px 0; }
   dialog button:is(.primary, .light, .flat) { min-height: 44px; }
   .page-head { padding: 24px 0 20px; }

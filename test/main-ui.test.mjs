@@ -139,6 +139,8 @@ function room(state, { fail = null, reply = null } = {}) {
   const modal = { open: false, close() { this.open = false; } };
   const ctx = {
     names, labels, workers, state, DEMO: false, mode: 'office', isOwner: () => true,
+    // 작업실은 선반을 여닫을 때 주소의 자리 이름을 본다
+    location: { hash: '#office', pathname: '/room' }, history: { replaceState() {} },
     h: (s) => String(s).replaceAll('<', '&lt;'), avatar: () => '', icon: () => '',
     pageHead: (title, note, acts) => '<h1>' + title + '</h1><p>' + note + '</p>' + acts,
     knowledge: { card: () => '' }, modal, render() {},

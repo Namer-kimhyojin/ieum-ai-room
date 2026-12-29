@@ -13,7 +13,7 @@ const job = { request_id: 'j1', title: '시민 강연 안내문', source: '1월 
 async function until(ready) {
   for (const end = performance.now() + 3000; !ready() && performance.now() < end;) await new Promise((r) => setImmediate(r));
 }
-async function screen(f, { path = '/room', headers = account(owner), personal = false, state, fail, agent, hidden = false } = {}) {
+async function screen(f, { path = '/room#jobs', headers = account(owner), personal = false, state, fail, agent, hidden = false } = {}) {
   // ChatGPT Sites 설치본에서 돌려도 같은 결과가 나오게, 어느 쪽 협업실인지 늘 정해 준다.
   const js = (await (await worker.fetch(new Request(site + '/app.js'), {})).text()).replace(/const PERSONAL_INSTALL = \w+/, 'const PERSONAL_INSTALL = ' + personal);
   const nodes = new Map(), seen = [], replaced = [], handlers = [];

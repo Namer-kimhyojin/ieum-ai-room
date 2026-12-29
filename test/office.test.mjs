@@ -10,7 +10,7 @@ const names = { owner: '관리자', pickle: '피클', duet: '듀엣', muse: '뮤
 const labels = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const pure = () => {
   const ctx = { names, labels, workers: labels.slice(1) };
-  runInNewContext(readFileSync('ui/office.js', 'utf8') + ';this.view=officeView;this.talk=officeTalk;this.chat=officeChat;this.act=officeAct;this.react=officeReact;this.hail=officeHail;this.call=officeCall;', ctx);
+  runInNewContext(readFileSync('ui/office.js', 'utf8') + ';this.view=officeView;this.talk=officeTalk;this.chat=officeChat;this.act=officeAct;this.react=officeReact;this.hail=officeHail;this.call=officeCall;this.flow=officeFlow;this.trip=officeTrip;', ctx);
   return ctx;
 };
 const agents = (on) => labels.map((role) => ({ role, on: on.includes(role) }));
@@ -142,6 +142,44 @@ test('작업실 · 함께 의논하기는 진행자 없이 모두 같은 자격�
   assert.deepEqual([...made.pending].sort(), ['dots', 'duet'], '둘 다 첫 차례에 함께 말한다');
 });
 
+const plain = (x) => JSON.parse(JSON.stringify(x));
+test('일감 판 · 나눌 차례인 요청은 받음, 하는 일은 하는 중, 보고를 기다리거나 확인할 일은 검토, 끝난 일은 결과물 선반에 놓는다', () => {
+  const { flow } = pure();
+  const board = {
+    plans: [{ id: 3, status: 'pending', title: '콘텐츠 · 봄 소식', roles: ['muse'] }, { id: 2, status: 'done', title: '나눈 요청', roles: ['duet'] }],
+    jobs: [
+      { id: 1, title: '안내문', results: { duet: null, dots: '끝' }, final: null },
+      { id: 2, title: '예산', results: { dots: '끝' }, final: null },
+      { id: 4, title: '차례 일', results: { duet: '끝', muse: null }, final: null, flow: { active: 'muse', sequence: ['duet', 'muse', 'pickle'] } },
+      { id: 5, title: '보고 차례', results: { duet: '끝' }, final: null, flow: { active: 'pickle', sequence: ['duet', 'pickle'] } },
+      { id: 6, title: '확인할 보고', results: { duet: '끝' }, final: '보고', lifecycle: 'awaiting_review' },
+      { id: 7, title: '끝난 일', results: { duet: '끝' }, final: '보고', lifecycle: 'closed' },
+      { id: 8, title: '그만둔 일', results: { duet: null }, final: null, lifecycle: 'closed' },
+    ],
+  };
+  const rooms = [{ id: 9, title: '날짜 의논', status: 'open', participants: ['pickle', 'duet', 'dots'] }, { id: 10, title: '정리 중 의논', status: 'report', participants: ['pickle', 'muse'] },
+    { id: 11, title: '끝난 의논', status: 'final', participants: ['pickle', 'muse'] }, { id: 12, title: '닫은 의논', status: 'closed', participants: ['pickle'] }];
+  const got = plain(flow(board, rooms)), line = (list) => list.map((x) => [x.id, x.kind, x.title, x.note]);
+  assert.deepEqual(line(got.got), [['plan-3', '콘텐츠', '봄 소식', '나눌 차례']]);
+  assert.deepEqual(line(got.doing), [['room-9', '의논', '날짜 의논', '의논 중'], ['job-4', '업무', '차례 일', '뮤즈 차례'], ['job-1', '업무', '안내문', '2명 중 1명 냄']]);
+  assert.deepEqual(line(got.check), [['room-10', '의논', '정리 중 의논', '정리 중'], ['job-6', '업무', '확인할 보고', '확인해 주세요'], ['job-5', '업무', '보고 차례', '보고 정리 중'], ['job-2', '업무', '예산', '보고 정리 중']]);
+  assert.deepEqual(line(got.done), [['room-11', '의논', '끝난 의논', '끝남'], ['job-7', '업무', '끝난 일', '끝남']]);
+  assert.deepEqual(got.doing[0].who, ['duet', 'dots'], '의논은 기록을 맡은 피클을 빼고 적는다');
+  assert.deepEqual(plain(flow({}, null)), { got: [], doing: [], check: [], done: [] });
+});
+
+test('걸어 다니기 · 일하는 비서는 자기 일감과 책장을 다녀오고, 기다리는 비서는 일감 판과 책장과 선반을 구경하며, 나머지는 제자리다', () => {
+  const { trip } = pure(), world = { board: 2, books: 5, done: 1 };
+  const go = (r, w, times) => Array.from({ length: times }, (_, i) => { const t = trip(r, w, i + 1); return t ? t.to + (t.get ? '+' + t.get : '') : null; });
+  assert.deepEqual(go({ mood: 'work', place: 'bench', job: 12 }, world, 5), ['job-12+paper', null, 'know+book', null, 'job-12+paper']);
+  assert.deepEqual(go({ mood: 'work', place: 'bench', job: 12 }, { ...world, books: 0 }, 3), ['job-12+paper', null, 'job-12+paper'], '책이 없으면 책장에 가지 않는다');
+  assert.deepEqual(go({ mood: 'idle', place: 'bench' }, world, 7), ['board', null, 'know', null, 'done', null, 'board']);
+  assert.deepEqual(go({ mood: 'idle', place: 'bench' }, { board: 0, books: 0, done: 0 }, 3), [null, null, null], '볼 것이 없으면 제자리에 있다');
+  for (const r of [{ mood: 'talk', place: 'meet' }, { mood: 'listen', place: 'meet' }, { mood: 'work', place: 'meet', job: null, room: 7 }, { mood: 'rest', place: 'rest' }, { mood: 'out', place: 'door' }, { mood: 'lost', place: 'bench', job: 3 }])
+    assert.deepEqual(go(r, world, 4), [null, null, null, null], r.mood + ' ' + r.place);
+  assert.deepEqual([trip({ mood: 'work', place: 'bench', job: 12 }, world, 1).act, trip({ mood: 'idle', place: 'bench' }, world, 3).act], ['job', 'book']);
+});
+
 async function screen(f, hash = '#office') {
   const js = await (await worker.fetch(new Request(site + '/app.js'), {})).text();
   const nodes = new Map(), saved = new Map(), log = { toasts: [], replaced: [] };
@@ -157,14 +195,14 @@ async function screen(f, hash = '#office') {
     location, URLSearchParams, setTimeout() {}, clearTimeout() {}, setInterval() {}, crypto, Blob, TextEncoder, URL, FormData,
     localStorage: { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k) },
     navigator: { clipboard: { writeText: async () => {} }, userAgent: 'Windows NT 10.0' },
-    window: { addEventListener() {}, scrollTo() {}, getSelection: () => null }, history: { replaceState: (a, b, to) => log.replaced.push(to) },
+    window: { addEventListener() {}, scrollTo() {}, getSelection: () => null }, history: { replaceState: (a, b, to) => { log.replaced.push(to); location.hash = new URL(to, site).hash; } },
     fetch: (url, o = {}) => worker.fetch(new Request(site + url, { ...o, headers: { ...o.headers, Origin: site, ...account(owner) } }), f.env),
   };
   await runInNewContext('this.now=()=>({mode,off:state?.role_off});this.refresh=()=>office.refresh();' + js, ctx);
   const html = (s = '#root') => node(s).innerHTML;
   const settle = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 10)); };
-  await settle(() => html().includes('of-stage'));
-  return { ctx, html, log, settle, click: (value, id) => ctx.click({ dataset: { action: 'office-op', value, id } }) };
+  await settle(() => html().includes(hash === '#jobs' ? 'board-top' : 'of-stage'));
+  return { ctx, html, log, settle, click: (value, id) => ctx.click({ dataset: { action: 'office-op', value, id } }), ask: (value, id) => ctx.click({ dataset: { action: 'ask-op', value, id } }) };
 }
 const part = (html, cls) => html.split('class="' + cls)[1]?.split('</section>')[0] || '';
 
@@ -218,7 +256,7 @@ test('작업실 화면 · 함께 의논하기를 누르면 주제만 적는 창�
   const room = await f.api('/api/debate', { ...talk({ title: '봄 행사 날짜', goal: '평일 저녁과 토요일 오후 중 고릅니다', roles: ['duet', 'dots'], rounds: 2 }), request_id: 'round-2' });
   await ui.ctx.refresh();
   await ui.settle(() => ui.html().includes('봄 행사 날짜'));
-  assert.match(part(ui.html(), 'of-top'), /봄 행사 날짜/, '지금 하는 일에 의논하는 주제가 놓인다');
+  assert.match(part(ui.html(), 'of-board'), new RegExp('data-id="room-' + room.id + '"[^>]*>.*?봄 행사 날짜.*?의논 중', 's'), '일감 판의 하는 중에 의논이 놓인다');
   assert.match(part(ui.html(), 'of-meet'), /봄 행사 날짜/, '모임 탁자에 주제가 걸린다');
   assert.match(part(ui.html(), 'of-meet'), /아직 나온 의견이 없습니다/);
   assert.match(part(ui.html(), 'of-door'), /aria-label="듀엣, 불렀지만 아직 안 왔어요"/, '의논에 불렸는데 연결 전이면 문 밖에서 그 사실을 알린다');
@@ -243,4 +281,82 @@ test('작업실 화면 · 문 밖에 비서가 있으면 모두 부르기 단추
   const kept = JSON.parse(ui.ctx.localStorage.getItem('ieum-call'));
   assert.deepEqual(kept.roles, ['pickle', 'duet', 'dots', 'gemini', 'grok'], '부를 비서를 차례대로 적어 둔다');
   assert.deepEqual(kept.skip, []);
+});
+
+test('첫 화면 · 협업실을 주소만으로 열면 작업실이 나오고, 업무함은 일감 메뉴로 간다', async (t) => {
+  const f = fixture(t), ui = await screen(f, '');
+  assert.equal(ui.ctx.now().mode, 'office');
+  assert.deepEqual(ui.log.replaced, ['/room#office'], '주소에 자리 이름을 붙인다');
+  const html = ui.html(), nav = html.slice(html.indexOf('<nav class="room-nav"'), html.indexOf('</nav>'));
+  assert.deepEqual([...nav.matchAll(/data-action="(\w+)"/g)].map((m) => m[1]), ['office', 'jobs', 'results', 'operations']);
+  await ui.ctx.click({ dataset: { action: 'jobs' } });
+  assert.equal(ui.ctx.now().mode, 'jobs');
+  assert.equal(ui.ctx.location.hash, '#jobs', '업무함에도 자리 이름이 있어 새로 고쳐도 업무함이다');
+});
+
+test('메뉴 · 일감에 있으면 아랫줄이 업무함·AI 토론방·문서 제작·콘텐츠로 바뀌고, 작업실과 결과물에는 아랫줄이 없다', async (t) => {
+  const f = fixture(t), ui = await screen(f, '#jobs');
+  const head = (hash, to) => {
+    ui.ctx.location.hash = hash;
+    ui.ctx.switchBoard(to);
+    const html = ui.html();
+    assert.match(html, new RegExp('<div class="room" data-mode="' + to + '">'));
+    return html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+  };
+  const links = (h) => [...h.matchAll(/<a href="(#[^"]*)"( aria-current="page")?><svg[\s\S]*?<\/svg><span>([^<]+)<\/span><\/a>/g)].map((m) => m[1] + ' ' + m[3] + (m[2] ? ' *' : ''));
+  const jobs = head('#jobs', 'jobs');
+  assert.deepEqual(links(jobs), ['#jobs 업무함 *', '#debate AI 토론방', '#compose 문서 제작', '#content 콘텐츠']);
+  assert.match(jobs, /<nav class="ops-nav" aria-label="일감 메뉴">/);
+  assert.equal([...jobs.matchAll(/aria-current="page"/g)].length, 1);
+  assert.match(jobs, /class="nav active" data-action="jobs"[^>]*aria-current="true"/, '위 갈래는 갈래 표시만 한다');
+  assert.deepEqual(links(head('#debate', 'debate')), ['#jobs 업무함', '#debate AI 토론방 *', '#compose 문서 제작', '#content 콘텐츠']);
+  for (const [hash, action] of [['#office', 'office'], ['#results', 'results']]) {
+    const h = head(hash, 'office');
+    assert.doesNotMatch(h, /class="ops-nav"/, hash);
+    assert.equal([...h.matchAll(/aria-current=/g)].length, 1, hash);
+    assert.match(h, new RegExp('class="nav active" data-action="' + action + '"[^>]*aria-current="page"'), hash);
+  }
+  assert.equal(links(head('#operations', 'operations')).length, 6, '협업 운영에 있으면 여섯 화면이 아랫줄이다');
+  // 화면을 옮길 때 시작한 읽기가 끝난 뒤에 마친다(시험이 끝나면 저장소가 닫힌다)
+  await new Promise((r) => setTimeout(r, 300));
+});
+
+test('작업실 화면 · 한마디로 맡기면 계획이 펼쳐지고, 시작하면 일감 판에 카드로 올라와 누르면 내용이 나온다', async (t) => {
+  const f = fixture(t), ui = await screen(f);
+  const page = () => ui.html().split('class="of-page')[1];
+  assert.ok(page().indexOf('<form id="ask">') < page().indexOf('class="of-stage'), '한마디 창이 방 위에 있다');
+  for (const [cls, spot] of [['of-board of-zone', 'board'], ['of-know', 'know'], ['of-done of-zone', 'done']])
+    assert.match(page(), new RegExp('<section class="' + cls + '"[^>]*data-spot="' + spot + '"'), spot + ': 비서가 찾아올 수 있게 자리 이름이 있다');
+  assert.match(part(page(), 'of-board'), /맡기면 여기에 놓입니다/);
+  assert.match(part(page(), 'of-done'), /끝난 일이 여기에 놓입니다/);
+  await ui.ask('sample', '0');
+  assert.match(page(), /class="ask-plan"[^>]*>.*?일 종류.*?aria-pressed="true">업무<.*?data-value="start"/s, '보내기 전에 계획을 보여 준다');
+  assert.equal((await f.api('/api/state')).jobs.length, 0, '시작을 누르기 전에는 아무것도 보내지 않는다');
+  await ui.ask('start');
+  await ui.settle(() => /class="of-item"/.test(page()));
+  const { jobs, plans } = await f.api('/api/state');
+  assert.equal(jobs.length + plans.filter((p) => p.status === 'pending').length, 1, '한 건만 맡겨진다');
+  const id = jobs.length ? 'job-' + jobs[0].id : 'plan-' + plans[0].id;
+  assert.match(part(page(), 'of-board'), new RegExp('data-value="thing" data-id="' + id + '" data-spot="' + id + '" aria-pressed="false">.*?토요일 강연 안내문 써 줘', 's'));
+  assert.doesNotMatch(page(), /class="ask-plan"/, '맡긴 뒤에는 계획 카드를 접는다');
+  await ui.click('thing', id);
+  const card = page().split('class="of-card"')[1].split('</aside>')[0];
+  assert.match(card, /토요일 강연 안내문 써 줘/);
+  assert.match(card, new RegExp('<li aria-current="step">' + (jobs.length ? '하는 중' : '받음') + '</li>'), '어디까지 왔는지 알린다');
+  assert.match(card, new RegExp('data-value="' + (jobs.length ? 'open' : 'jobs') + '"'));
+  assert.match(part(page(), 'of-board'), new RegExp('data-id="' + id + '"[^>]*aria-pressed="true"'));
+  await ui.click('thing', id);
+  assert.doesNotMatch(page(), /class="of-card"/, '다시 누르면 닫힌다');
+  assert.doesNotMatch(page(), / style="/, '꾸밈은 CSS로만 한다');
+});
+
+test('작업실 화면 · 결과물 메뉴로 오면 선반이 열려 있고, 닫으면 작업실로 돌아온다', async (t) => {
+  const f = fixture(t), ui = await screen(f, '#results');
+  assert.equal(ui.ctx.now().mode, 'office');
+  assert.match(ui.html(), /class="nav active" data-action="results"[^>]*aria-current="page"/);
+  assert.match(ui.html(), /<aside class="of-card" aria-label="결과물 선반">.*?끝난 일 0건/s);
+  await ui.click('close');
+  assert.equal(ui.ctx.location.hash, '#office');
+  assert.doesNotMatch(ui.html(), /class="of-card"/);
+  assert.match(ui.html(), /class="nav active" data-action="office"[^>]*aria-current="page"/);
 });
