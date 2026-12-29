@@ -3,13 +3,18 @@
 const knowledgeLevel = (points) => ({ level: Math.floor(points / 100) + 1, into: points % 100, next: 100 - (points % 100) });
 // 이음이 옵시디언으로 내보낸 글이 든 폴더. 이미 업무 글로 쌓여 있어 다시 읽어 오지 않는다.
 const knowledgeOwn = ['이음', '바꾸기 전 글 (이음)'];
-// 고른 파일 가운데 읽어 올 글만 남긴다: 숨김 폴더(.obsidian 등), 글이 아닌 파일, 너무 긴 글, 이음이 내보낸 글은 뺀다.
+// 프로그램이 내려받아 둔 부품 폴더. 남이 쓴 안내 글이 수백 건씩 들어 있어 내 글을 밀어낸다.
+// 예) 보관함/교재/web-landing/node_modules/cross-spawn/README.md → 읽어 오지 않는다
+const knowledgeCode = ['node_modules', 'bower_components', 'site-packages', 'dist-packages', '__pycache__', 'venv'];
+const knowledgeCodeDir = (name) => knowledgeCode.includes(String(name).toLowerCase());
+// 고른 파일 가운데 읽어 올 글만 남긴다: 숨김 폴더(.obsidian 등), 프로그램 폴더(node_modules 등), 글이 아닌 파일, 너무 긴 글, 이음이 내보낸 글은 뺀다.
 // 예) ['보관함/.obsidian/app.json', '보관함/포항/이차전지.md'] → take [1], skipped.hidden 1
 function knowledgePick(files) {
-  const take = [], skipped = { hidden: 0, other: 0, big: 0, own: 0 };
+  const take = [], skipped = { hidden: 0, code: 0, other: 0, big: 0, own: 0 };
   files.forEach((f, i) => {
     const parts = String(f.path).split('/');
     if (parts.some((p) => p.startsWith('.'))) skipped.hidden++;
+    else if (parts.slice(0, -1).some(knowledgeCodeDir)) skipped.code++;
     else if (!/\.(md|markdown|txt)$/i.test(f.path)) skipped.other++;
     else if (parts.slice(0, -1).some((p) => knowledgeOwn.includes(p))) skipped.own++;
     else if (f.size > 240000) skipped.big++;
@@ -77,7 +82,7 @@ const knowledge = (() => {
       `<h3>쌓인 글 ${n(notes.length)}건</h3>` + (notes.length ? `<ul class="kn-list">${notes.map(row).join('')}</ul>` : '<p class="of-none">아직 없습니다</p>') + `</div>`;
   }
   function pickView() {
-    const s = skipped, left = [s.own && `이음이 내보낸 글 ${s.own}건`, s.big && `너무 긴 글 ${s.big}건`, s.other && `글이 아닌 파일 ${s.other}개`, s.hidden && `숨김 폴더의 파일 ${s.hidden}개`, s.over && `한 번에 500건까지라 남긴 글 ${s.over}건`].filter(Boolean);
+    const s = skipped, left = [s.own && `이음이 내보낸 글 ${s.own}건`, s.big && `너무 긴 글 ${s.big}건`, s.other && `글이 아닌 파일 ${s.other}개`, s.hidden && `숨김 폴더의 파일 ${s.hidden}개`, s.code && `프로그램 폴더(node_modules 등)의 파일 ${s.code}개`, s.over && `한 번에 500건까지라 남긴 글 ${s.over}건`].filter(Boolean);
     return `<form id="know-import" class="kn"><p class="kn-pts"><b>${n(files.length)}</b>건을 읽어 옵니다</p>` +
       (left.length ? `<p class="of-none">뺀 것: ${left.join(', ')}</p>` : '') +
       (files.length ? `<ul class="kn-list kn-pick">${files.map((f, i) => `<li><label class="choice"><input type="checkbox" name="keep" value="${i}" checked><b>${h(f.path)}</b></label></li>`).join('')}</ul>` : '<p class="of-none">읽어 올 글이 없습니다. .md나 .txt 글이 든 폴더를 골라 주세요</p>') +
@@ -137,7 +142,7 @@ const knowledge = (() => {
       for await (const [name, item] of dir.entries()) {
         if (out.length >= 3000) return;
         const path = base ? base + '/' + name : name;
-        if (item.kind === 'directory') { if (!name.startsWith('.')) await walk(item, path); } else out.push({ path, size: 0, read: async () => (await item.getFile()).text() });
+        if (item.kind === 'directory') { if (!name.startsWith('.') && !knowledgeCodeDir(name)) await walk(item, path); } else out.push({ path, size: 0, read: async () => (await item.getFile()).text() });
       }
     };
     await walk(vaultDir, '');

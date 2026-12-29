@@ -8,7 +8,7 @@ import { fixture, worker, account, owner } from './project-fixture.mjs';
 const site = 'https://projects.example';
 const pure = () => {
   const ctx = { TextEncoder, document: { addEventListener() {} } };
-  runInNewContext(readFileSync('ui/knowledge.js', 'utf8') + ';this.level=knowledgeLevel;this.pick=knowledgePick;this.pack=knowledgePack;', ctx);
+  runInNewContext(readFileSync('ui/knowledge.js', 'utf8') + ';this.level=knowledgeLevel;this.pick=knowledgePick;this.pack=knowledgePack;this.codeDir=knowledgeCodeDir;', ctx);
   return ctx;
 };
 const battery = '# 이차전지 특화단지 현황\n\n## 기업\n\n양극재 생산 기업이 블루밸리 산업단지에 모여 있습니다.';
@@ -19,12 +19,20 @@ test('점수 · 100점마다 한 단계 오른다', () => {
   assert.deepEqual({ ...level(320) }, { level: 4, into: 20, next: 80 });
 });
 
-test('고르기 · 글만 남기고 숨김 폴더, 글이 아닌 파일, 너무 긴 글, 이음이 내보낸 글은 뺀다', () => {
+test('고르기 · 글만 남기고 숨김 폴더, 프로그램 폴더, 글이 아닌 파일, 너무 긴 글, 이음이 내보낸 글은 뺀다', () => {
   const { pick } = pure();
   const got = pick([{ path: '보관함/.obsidian/app.json', size: 10 }, { path: '보관함/사진.png', size: 10 }, { path: '보관함/이음/업무/5 강연.md', size: 10 },
-    { path: '보관함/긴 글.md', size: 300000 }, { path: '보관함/포항/이차전지.md', size: 900 }, { path: '메모.txt', size: 20 }, { path: '보관함/.trash/옛 글.md', size: 5 }]);
+    { path: '보관함/긴 글.md', size: 300000 }, { path: '보관함/포항/이차전지.md', size: 900 }, { path: '메모.txt', size: 20 }, { path: '보관함/.trash/옛 글.md', size: 5 },
+    { path: '보관함/교재/web-landing/node_modules/cross-spawn/README.md', size: 900 }, { path: '보관함/교재/web-landing/node_modules/csstype/index.js', size: 900 }, { path: '보관함/실습/venv/Lib/site-packages/pip/LICENSE.txt', size: 900 }]);
   assert.deepEqual([...got.take], [4, 5]);
-  assert.deepEqual({ ...got.skipped }, { hidden: 2, other: 1, big: 1, own: 1 });
+  assert.deepEqual({ ...got.skipped }, { hidden: 2, code: 3, other: 1, big: 1, own: 1 });
+  // 폴더 이름이 비슷할 뿐인 글은 남긴다.
+  assert.deepEqual([...pick([{ path: '보관함/node_modules 정리법.md', size: 10 }, { path: '보관함/venv 쓰는 법/메모.md', size: 10 }]).take], [0, 1]);
+});
+
+test('고르기 · 연결된 폴더를 훑을 때 들어가지 않을 폴더', () => {
+  const { codeDir } = pure();
+  assert.deepEqual(['node_modules', 'site-packages', '__pycache__', 'venv', '포항', 'node_modules 정리법'].map((x) => codeDir(x)), [true, true, true, true, false, false]);
 });
 
 test('나눠 보내기 · 한 번에 50건, 35만 바이트를 넘지 않게 묶는다', () => {
