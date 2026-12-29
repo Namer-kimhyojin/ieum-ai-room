@@ -72,6 +72,7 @@
 /* 갈림길: 되는 계정이 한정된 길에서 다른 길을 크게 보인다 */
 .easy-gate { display:grid; gap:8px; padding:14px 16px; border:1px solid #f0d9a8; border-radius:12px; background:#fff6e5; color:var(--text); }
 .easy-gate p { margin:0; }
+.easy-gate.ok { border-color:#bfe3cf; background:#e9f6ef; }
 .easy-gate .easy-row { margin:4px 0 0; }
 @media (max-width:760px) {
   .easy { padding:20px 16px; }

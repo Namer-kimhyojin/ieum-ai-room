@@ -534,6 +534,15 @@ test('컴퓨터 창이 이미 연결됨이라고 할 때 · 기다리지 않고 
   await f.click('easy-next', { step: 'install' });
   assert.equal(f.step(), '코드가 같은지 보고 승인하기');
   assert.match(f.easy(), /컴퓨터 창에 ‘이미 연결됨’이라고 나와요/);
+  // 숨겨 두지 않는다: 순서보다 위에 크게 알리고, 끝내는 단추는 하나뿐이다
+  assert.match(f.easy(), /class="easy-gate ok"[\s\S]*이 컴퓨터는 이미 연결되어 있습니다[\s\S]*코드 확인 없이 끝난 것입니다[\s\S]*id="easy-already"/);
+  assert.ok(f.easy().indexOf('class="easy-gate ok"') < f.easy().indexOf('class="easy-do"'), '알림이 순서보다 위에 있다');
+  assert.equal(f.easy().split('id="easy-already"').length - 1, 1);
+  // 처음 연결하는 컴퓨터에는 알리지 않는다
+  const g = await room();
+  await g.click('easy-pick', { role: 'gemini' }); await g.click('easy-way', { way: 'pc' }); await g.click('easy-next', { step: 'install' });
+  assert.equal(g.step(), '코드가 같은지 보고 승인하기');
+  assert.doesNotMatch(g.easy(), /이미 연결되어 있습니다|id="easy-already"/);
   await f.click('easy-already');
   assert.match(f.easy(), /듀엣 연결이 끝났습니다/);
 });

@@ -382,7 +382,7 @@ const connectEasy = (x) => {
   function helpBox(s) {
     const w = wayNow(), other = w === 'fix' ? '' : E.fix[w] ? wayFor(k, 'fix') : waysOf(k).find((v) => v !== w);
     const more = s.id === 'install' ? (x.notWindows() ? '' : '<a class="easy-link light" id="easy-setup" href="/connect-setup.exe" download="ieum-connect-setup.exe">설치 프로그램 받기</a>' + say('협업실 주소 복사', 'easy-origin', location.origin, 'light'))
-      : s.id === 'approve' ? (since && labels.some((r) => mine(r) && onPc(r)) ? command('컴퓨터 창에 ‘이미 연결됨’이라고 나와요', 'easy-already', '', 'light', 'id="easy-already"') : '') + x.codeField() : s.ask ? say('부탁 문구 복사', 'easy-ask', GUIDE.chatgptSite.plugin.ask, 'light') : '';
+      : s.id === 'approve' ? x.codeField() : s.ask ? say('부탁 문구 복사', 'easy-ask', GUIDE.chatgptSite.plugin.ask, 'light') : '';
     return `<details class="easy-help" data-panel="easy-help" ${expandedPanels.has('easy-help') ? 'open' : ''}><summary>안 돼요</summary>
       <dl>${(relinks(s) ? E.relink.help : s.help).map(([q, a]) => `<div><dt>${h(q)}</dt><dd>${h(fill(a))}</dd></div>`).join('')}</dl>
       <div class="easy-row">${more}${other && wayNow() !== 'key' ? command(E.fix[wayNow()]?.other || '다른 방법으로 하기 · ' + E.ways[other], 'easy-way', '', 'light', `id="easy-other" data-way="${other}"`) : ''}</div></details>`;
@@ -393,6 +393,9 @@ const connectEasy = (x) => {
     const g = at === 0 && w === 'app' && !relinks(s) && spec(k).gate, other = g && waysOf(k).find((v) => v !== w);
     return g ? `<div class="easy-gate" role="note"><b>${h(g[0])}</b><p>${h(g[1])}</p>${other ? `<div class="easy-row">${command(E.ways[other], 'easy-way', '', 'light', `id="easy-gate-way" data-way="${other}"`)}</div>` : ''}</div>` : '';
   };
+  // 다시 연결하는데 컴퓨터에 열쇠가 이미 있으면 설치 창이 코드 없이 끝난다. 숨기지 않고 순서 위에 알린다
+  const already = (s) => s.id === 'approve' && !pairOf(k) && !passed['pc:approved'] && since && labels.some((r) => mine(r) && onPc(r))
+    ? `<div class="easy-gate ok" role="note"><b>${h(E.already[0])}</b><p>${h(E.already[1])}</p><div class="easy-row">${command(E.already[2], 'easy-already', '', 'light', 'id="easy-already"')}</div></div>` : '';
   // 이 컴퓨터 안 주소(연습용·개발용)는 AI 앱이 들어오지 못한다. 예) http://127.0.0.1:8816
   const inner = (w) => ['app', 'key'].includes(w) && /^(localhost|127\.0\.0\.1|\[::1\])$|\.localhost$/.test(location.hostname)
     ? `<p class="easy-alert" role="alert"><b>${h(E.inner[0])}</b><br>${h(E.inner[1])}</p>` : '';
@@ -569,7 +572,7 @@ const connectEasy = (x) => {
       ${w === 'fix' && !halted && x.roomPaused() ? `<p class="easy-alert">${h(fix.paused)}</p><div class="easy-row">${resume('light')}</div>` : ''}
       ${k !== 'all' && w === 'pc' && waysOf(k)[0] === 'pc' && at === 0 ? `<p class="easy-note">${h(E.siteWhy)}</p>` : ''}
       <h3 id="easy-step" tabindex="-1">${h(fill(relinks(s) ? E.relink.step : s.title))}</h3>
-      ${inner(w)}${gate(w, at, s) || (at === 0 && w === 'app' && !relinks(s) ? `<p class="easy-need"><b>준비물</b> ${h(spec(k).need)}</p>` : '')}${
+      ${inner(w)}${already(s)}${gate(w, at, s) || (at === 0 && w === 'app' && !relinks(s) ? `<p class="easy-need"><b>준비물</b> ${h(spec(k).need)}</p>` : '')}${
         at === 0 && ['app', 'key'].includes(w) && spec(k).nokey ? `<p class="easy-note">${h(spec(k).nokey)}</p>` : ''}
       ${far || (s.id === 'approve' && (pairOf(k) || passed['pc:approved'])) || (s.download && x.notWindows()) || !list.length ? '' : `<ol class="easy-do">${list.map((t) => `<li>${h(fill(t))}</li>`).join('')}</ol>`}${goneNote(s)}${far || extra(s)}
       ${row ? `<div class="easy-row">${row}</div>` : ''}${far ? '' : remake(s)}${why ? `<p class="easy-alert" role="alert">${h(why)}</p>` : ''}
