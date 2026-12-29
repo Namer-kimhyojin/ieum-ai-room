@@ -303,3 +303,15 @@ button.ask-chip[aria-pressed='true'] { border-color: var(--primary); background:
 .ask-acts { display: flex; justify-content: flex-end; gap: 8px; }
 .ask-acts button { min-height: 40px; }
 @media (prefers-reduced-motion: reduce) { .ask-plan { animation: none; } }
+/* 계획 카드의 자세한 내용 칸 */
+.ask-more { display: grid; gap: 4px; margin: 0; font-size: 0.875rem; }
+.ask-more small { color: var(--muted); font-weight: 400; }
+.ask-more textarea { width: 100%; min-height: 56px; resize: vertical; font: inherit; }
+/* 바로 가기: 줄어든 메뉴에 가려진 기능을 첫 화면에서 연다 */
+.of-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; font-size: 0.875rem; }
+/* 좁은 화면에서는 한 줄로 두고 옆으로 민다(한마디 창과 작업실이 아래로 밀리지 않게) */
+@media (max-width: 620px) { .of-quick { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; } .of-quick > * { flex: 0 0 auto; } }
+.of-quick b { margin-right: 4px; color: var(--muted); font-weight: 500; }
+.of-quick a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; color: inherit; text-decoration: none; background: var(--surface, transparent); }
+.of-quick a:hover, .of-quick a:focus-visible { border-color: currentColor; }
+.of-quick button { min-height: 36px; }

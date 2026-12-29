@@ -381,6 +381,18 @@ test('챙길 업무 화면 · 단추마다 맞는 요청을 보내고, 거절되
   assert.deepEqual([open.ctx.pick, open.ctx.term, open.ctx.filter, open.calls.length], [4, '', '전체', 0]);
 });
 
+test('챙길 업무 화면 · 작업실의 할 일 줄에서 ‘업무 열기·보고 확인’을 누르면 업무함으로 옮겨 그 업무를 연다', async () => {
+  const s = screen([item(4, 'waiting')]), moved = [];
+  Object.assign(s.ctx, { mode: 'office', location: { pathname: '/room' }, history: { replaceState: (a, b, to) => moved.push(to) },
+    switchBoard: (to) => { s.ctx.mode = to; s.ctx.mobileDetail = false; } });
+  await s.careClick('open', 4);
+  assert.deepEqual([s.ctx.mode, s.ctx.pick, s.ctx.mobileDetail], ['jobs', 4, true]);
+  assert.deepEqual(moved, ['/room#jobs']);
+  // 업무함에서 누르면 화면을 옮기지 않는다
+  await s.careClick('open', 4);
+  assert.deepEqual(moved, ['/room#jobs']);
+});
+
 test('업무 상세 · 진행 중이면 닫기, 닫은 업무면 다시 열기를 보여 준다', () => {
   const s = screen([]);
   assert.match(s.careDetail({ id: 4, lifecycle: 'active' }), /data-care="close" data-id="4">끝내지 않고 닫기/);

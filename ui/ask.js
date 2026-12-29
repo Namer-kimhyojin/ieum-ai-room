@@ -13,9 +13,11 @@ function askEnd(text) {
 // 의논하자고 적었나. 예) ‘봄 행사 날짜를 의논해 줘’
 const askSaid = (text) => /의논|토론|상의|논의|회의(?:하|해|를\s*(?:하|해|열))|의견을?\s*(?:모아|들어|나눠)/.test(String(text || ''));
 // 협의부터 할 만큼 어려운 일인가: 의논하자고 적었거나, 방향·결정·견주기처럼 여럿이 따져야 하는 일
+// 문서나 표처럼 만들어 달라는 것이 뚜렷하면 ‘전략·방향’이 들어 있어도 어려운 일로 보지 않는다. 예) ‘마케팅 전략 보고서 써 줘’ → 바로 나누기
+const askMake = (text) => /(?:보고서|계획서|기획서|제안서|문서|비교표|표|안내문|공지|초안|목록|요약)(?:[를을로]|으로)?\s*(?:써|작성|만들|정리|뽑아)/.test(String(text || ''));
 function askHard(text) {
   const t = String(text || '');
-  return askSaid(t) || /방향|전략|장단점|우선순위|(?:할지|쓸지|갈지|일지|인지|될지)\s*(?:정해|결정|판단|골라)|결정해|어떻게\s*(?:할지|하면|해야)/.test(t);
+  return askSaid(t) || !askMake(t) && /방향|전략|장단점|우선순위|(?:할지|쓸지|갈지|일지|인지|될지)\s*(?:정해|결정|판단|골라)|결정해|어떻게\s*(?:할지|하면|해야)/.test(t);
 }
 // 문서 파일로 받을 일인가. 예) ‘3월 운영 보고서 만들어 줘’
 const askDoc = (text) => /보고서|계획서|기획서|제안서|문서(?:로|를|\s*(?:만들|작성|정리))/.test(String(text || ''));
@@ -29,18 +31,9 @@ const askDocTask = {
   grok: '초안에서 빠진 것과 다르게 볼 점을 찾아 주세요.',
   muse: '초안을 읽기 쉽게 다듬어 주세요.',
 };
-// 쌓기: 마지막 차례가 지식 노트를 쓴다
-const askPileTask = {
-  gemini: '이 주제의 최신 자료를 찾아 출처와 함께 정리해 주세요.',
-  dots: '모은 자료의 사실과 숫자를 확인하고 틀린 곳을 알려 주세요.',
-  duet: '모은 자료에서 꼭 남길 것을 골라 정리해 주세요.',
-  grok: '빠진 것과 다르게 볼 점을 찾아 주세요.',
-  muse: '읽기 쉽게 다듬어 주세요.',
-};
-const askPileNote = '앞 단계 결과를 지식 노트 한 편으로 써 주세요. 한 줄 요약, 핵심, 근거와 출처 차례로 적습니다.';
-const askPileDoes = (who, k) => (k === who[who.length - 1] ? '지식 노트 쓰기' : askDocDoes[k]);
+// 쌓기: 지식 노트로 맡긴다. 메인이 영역을 나누고 비서마다 글을 하나씩 쓴다(ui/vault.js ‘지식 노트 만들기’와 같은 길)
 // 계획 짜기. room = { main 메인 비서, on 켜 둔 비서, here 작업실에 들어와 있는 비서, suggest(글) 글에 맞는 비서 }
-// pick은 사용자가 계획 카드에서 바꾼 것 { end 끝, talk 협의부터, doc 문서 파일로, who, post }
+// pick은 사용자가 계획 카드에서 바꾼 것 { end 끝, talk 협의부터, doc 문서 파일로, who, post, more 자세한 내용 }
 // kind는 보내는 길이다 — job 보통 일 · talk 협의 · doc 문서로 보고 · content 게재 · pile 쌓기
 function askPlan(raw, room, pick = {}) {
   const text = String(raw || '').replace(/\s+/g, ' ').trim();
@@ -52,15 +45,17 @@ function askPlan(raw, room, pick = {}) {
   const doc = end === 'report' && !talk && (typeof pick.doc === 'boolean' ? pick.doc : askDoc(text));
   const kind = talk ? 'talk' : end === 'post' ? 'content' : end === 'pile' ? 'pile' : doc ? 'doc' : 'job';
   const chosen = Array.isArray(pick.who) ? on.filter((k) => pick.who.includes(k)) : null;
-  const plan = { end, talk, doc, kind, text, title: [...text].slice(0, kind === 'talk' ? 120 : 160).join(''), who: [], pickable: kind === 'content' ? [] : on, lead: false, post: false, cards: 0, note: '' };
+  const more = [...String(pick.more || '').trim()].slice(0, 2000).join('');
+  const plan = { end, talk, doc, kind, text, more, title: [...text].slice(0, kind === 'talk' ? 120 : 160).join(''), who: [], pickable: kind === 'content' ? [] : on, lead: false, post: false, cards: 0, note: '' };
   if (kind === 'job') {
-    plan.who = chosen || (room.suggest ? room.suggest(text) : []).filter((k) => on.includes(k));
-    plan.who = on.filter((k) => plan.who.includes(k));
+    // 고르지 않으면 메인이 일을 나눈다. 한 명에게 바로 보내면 할 일도 확인 단계도 없이 가서 결과가 얕아진다
+    plan.who = chosen || [];
     plan.lead = !plan.who.length;
+    const hint = (room.suggest ? room.suggest(text) : []).filter((k) => on.includes(k) && k !== main);
     plan.steps = plan.lead
       ? [{ k: main, does: '알맞은 비서 고르기' }, { k: null, does: '맡은 일 하기' }, { k: main, does: '모아서 보고' }]
       : [...plan.who.map((k) => ({ k, does: '맡은 일 하기' })), { k: main, does: '모아서 보고' }];
-    plan.note = plan.lead ? '비서를 고르지 않으면 ' + names[main] + askJosa(names[main], '이', '가') + ' 알맞은 비서에게 나눠 맡깁니다' : '';
+    plan.note = plan.lead ? names[main] + askJosa(names[main], '이', '가') + ' 일을 나누고 비서마다 할 일을 적어 맡깁니다. 바로 맡기려면 ‘함께할 비서’에서 고르세요' + (hint.length ? '(예: ' + names[hint[0]] + ')' : '') : names[main] + askJosa(names[main], '을', '를') + ' 거치지 않고 고른 비서에게 바로 맡깁니다';
   } else if (kind === 'talk') {
     const here = on.filter((k) => (room.here || []).includes(k));
     plan.who = chosen || (here.length ? here : on);
@@ -75,11 +70,10 @@ function askPlan(raw, room, pick = {}) {
     plan.steps = [...plan.who.map((k) => ({ k, does: askDocDoes[k] })), { k: main, does: '문서로 묶어 보고' }];
     plan.note = plan.who.length > 1 ? '차례대로 합니다. 한 단계에 2시간까지 기다립니다' : '';
   } else if (kind === 'pile') {
-    const base = ['gemini', 'dots', 'duet'].filter((k) => on.includes(k)), want = chosen || (base.length ? base : on.slice(0, 1));
-    plan.who = askDocOrder.filter((k) => want.includes(k));
-    if (!plan.who.length) throw Error('쌓을 비서를 한 명 이상 고르세요.');
-    plan.steps = [...plan.who.map((k) => ({ k, does: askPileDoes(plan.who, k) })), { k: main, does: '확인해 알리기' }];
-    plan.note = (plan.who.length > 1 ? '차례대로 합니다. ' : '') + '다 되면 결과물로 남고, 옵시디언 폴더를 연결해 두었으면 저절로 들어갑니다';
+    plan.who = chosen || [];
+    plan.lead = true;
+    plan.steps = [{ k: main, does: '조사할 영역 나누기' }, ...(plan.who.length ? plan.who.map((k) => ({ k, does: '맡은 영역을 조사해 글 쓰기' })) : [{ k: null, does: '맡은 영역을 조사해 글 쓰기' }]), { k: main, does: '확인해 알리기' }];
+    plan.note = '비서마다 영역을 나눠 조사하고 출처를 단 글을 하나씩 씁니다. 다 되면 결과물로 남고, 옵시디언 폴더를 연결해 두었으면 저절로 들어갑니다';
   } else {
     plan.post = typeof pick.post === 'boolean' ? pick.post : /올려|올리[고는자]|게시해|게시까지|게시하|포스팅해|발행/.test(text);
     plan.cards = /카드\s?뉴스/.test(text) ? 5 : 0;
@@ -92,17 +86,19 @@ function askPlan(raw, room, pick = {}) {
 const askJosa = (word, a, b) => ((word.charCodeAt(word.length - 1) - 0xac00) % 28 ? a : b);
 // 서버에 보낼 것. 길마다 지금 있는 것을 그대로 쓴다. 예) 협의 → { path: 'debate', body: { action: 'create', … } }
 function askSend(plan, request) {
-  const { kind, title, text, who } = plan;
-  if (kind === 'talk') return { path: 'debate', body: { ...officeTalk({ title, goal: text === title ? '' : text, roles: who, rounds: 2 }), request_id: request } };
-  if (kind === 'content') return { path: 'content', body: { action: 'start', request_id: request, topic: [...text].slice(0, 500).join(''), ...(plan.post ? {} : { draft: true }), ...(plan.cards ? { cards: plan.cards } : {}) } };
-  if (kind === 'job' && plan.lead) return { path: 'pickleplan', body: { action: 'create', request_id: request, title, source: text, roles: plan.pickable, roles_locked: false, dispatch: true } };
-  if (kind === 'job') return { path: 'jobs', body: { title, source: text, roles: who, request_id: request, dispatch: true } };
-  // 차례대로 하는 일: 문서로 보고, 쌓기
-  const many = who.length > 1, pile = kind === 'pile';
-  return { path: 'jobs', body: { title, source: text, roles: who, request_id: request,
+  const { kind, title, text, who, more } = plan, source = text + (more ? '\n\n자세한 내용:\n' + more : '');
+  if (kind === 'talk') return { path: 'debate', body: { ...officeTalk({ title, goal: [text === title ? '' : text, more].filter(Boolean).join('\n\n'), roles: who, rounds: 2 }), request_id: request } };
+  if (kind === 'content') return { path: 'content', body: { action: 'start', request_id: request, topic: [...(text + (more ? ' · ' + more.replace(/\s+/g, ' ') : ''))].slice(0, 500).join(''), ...(plan.post ? {} : { draft: true }), ...(plan.cards ? { cards: plan.cards } : {}) } };
+  // 쌓기: 지식 노트 규칙을 붙여야 ‘지식 노트 받기’와 꼬리표·분야가 생긴다(shared/vault-note.js)
+  if (kind === 'pile') return { path: 'pickleplan', body: { action: 'create', request_id: request, title: [...('지식 노트 · ' + title)].slice(0, 120).join(''), source: '주제: ' + text + (more ? '\n\n꼭 다룰 것:\n' + more : ''),
+    directive: typeof knowledgeDirective === 'function' ? knowledgeDirective() : '', roles: who.length ? who : plan.pickable, roles_locked: !!who.length, workflow: 'parallel', dispatch: true } };
+  if (kind === 'job' && plan.lead) return { path: 'pickleplan', body: { action: 'create', request_id: request, title, source, roles: plan.pickable, roles_locked: false, dispatch: true } };
+  if (kind === 'job') return { path: 'jobs', body: { title, source, roles: who, request_id: request, dispatch: true } };
+  // 차례대로 하는 일: 문서로 보고
+  const many = who.length > 1;
+  return { path: 'jobs', body: { title, source, roles: who, request_id: request,
     ...(many ? { workflow: 'sequential', order: who, delay_minutes: 120 } : { dispatch: true }),
-    tasks: Object.fromEntries(who.map((k) => [k, pile ? (k === who[who.length - 1] ? askPileNote : askPileTask[k]) : askDocTask[k]])),
-    ...(pile ? {} : { report: { role: 'agent', format: 'docx' } }) } };
+    tasks: Object.fromEntries(who.map((k) => [k, askDocTask[k]])), report: { role: 'agent', format: 'docx' } } };
 }
 // 맡긴 뒤 알림. 예) 보고 → ‘맡겼습니다. 닷츠가 일을 시작합니다.’
 function askDone(plan) {
@@ -110,7 +106,7 @@ function askDone(plan) {
   if (plan.kind === 'talk') return '협의를 열었습니다. ' + list + askJosa(list, '이', '가') + ' 차례가 오면 의견을 냅니다.';
   if (plan.kind === 'content') return '맡겼습니다. ' + (plan.post ? '글이 준비되면 콘텐츠 화면에서 볼 수 있습니다.' : '다 되면 콘텐츠 화면의 초안에 남습니다.');
   if (plan.kind === 'doc') return '맡겼습니다. ' + names[plan.who[0]] + '부터 차례로 하고, 다 되면 문서로 받습니다.';
-  if (plan.kind === 'pile') return '맡겼습니다. ' + (plan.who.length > 1 ? names[plan.who[0]] + '부터 차례로 하고' : list + askJosa(list, '이', '가') + ' 하고') + ', 다 되면 결과물에 쌓입니다.';
+  if (plan.kind === 'pile') return '맡겼습니다. ' + main + askJosa(main, '이', '가') + ' 조사할 영역을 나눠 맡기고, 다 되면 결과물에 쌓입니다.';
   return plan.lead ? '맡겼습니다. ' + main + askJosa(main, '이', '가') + ' 알맞은 비서에게 나눠 맡깁니다.' : '맡겼습니다. ' + list + askJosa(list, '이', '가') + ' 일을 시작합니다.';
 }
 const ask = (() => {
@@ -152,6 +148,7 @@ const ask = (() => {
       line('일의 끝', Object.entries(askEnds).map(([k, name]) => chip(name, 'end', k, plan.end === k)).join('')) +
       line('시작 방법', chip('바로 나누기', 'talk', 'no', !plan.talk) + chip('협의부터', 'talk', 'yes', plan.talk)) +
       `<ol class="ask-steps" aria-label="차례">${plan.steps.map(step).join('')}</ol>${who}${shape}${post}` +
+      `<label class="ask-more" for="ask-more"><span>자세한 내용 <small>선택</small></span><textarea id="ask-more" rows="2" maxlength="2000" placeholder="예: 대상은 지역 소상공인, 분량은 한 쪽, 꼭 넣을 날짜와 장소">${h(pick.more || '')}</textarea></label>` +
       (plan.note ? `<p class="ask-note">${plan.note}</p>` : '') +
       `<div class="ask-acts">${op('그만두기', 'drop')}${op(busy ? '맡기는 중' : '시작', 'start', '', 'primary', busy ? ' disabled' : '')}</div></div>`;
   }
@@ -165,16 +162,20 @@ const ask = (() => {
   // 다시 그려도 적던 자리와 커서를 지킨다
   function keep() {
     const el = document.activeElement;
-    if (el?.id !== 'ask-text') return null;
-    const at = [el.selectionStart, el.selectionEnd];
+    if (!['ask-text', 'ask-more'].includes(el?.id)) return null;
+    const at = [el.selectionStart, el.selectionEnd], id = el.id;
     return () => {
-      const now = document.querySelector('#ask-text');
+      const now = document.querySelector('#' + id);
       if (!now?.focus) return;
       now.focus({ preventScroll: true });
       try { now.setSelectionRange(at[0], at[1]); } catch {}
     };
   }
-  const input = (el) => { if (el?.id === 'ask-text') text = el.value; };
+  // 자세한 내용은 적는 대로 계획에 담는다(다시 그리지 않는다)
+  const input = (el) => {
+    if (el?.id === 'ask-text') text = el.value;
+    else if (el?.id === 'ask-more') { pick.more = el.value; if (plan) plan.more = [...el.value.trim()].slice(0, 2000).join(''); }
+  };
   function make(form) {
     text = String(new FormData(form).get('text') || '');
     pick = {};
@@ -210,7 +211,7 @@ const ask = (() => {
     else if (value === 'sample') { text = samples[Number(id)] || ''; pick = {}; request = null; draft(); }
     else if (plan) {
       // 끝을 바꾸면 나머지는 적은 말로 다시 가린다. 협의나 받는 모양을 바꾸면 함께할 비서가 달라지므로 고른 비서를 푼다
-      if (value === 'end') pick = { end: id };
+      if (value === 'end') pick = { end: id, ...(pick.more ? { more: pick.more } : {}) };
       else if (value === 'talk') { pick.talk = id === 'yes'; delete pick.who; }
       else if (value === 'doc') { pick.doc = id === 'yes'; delete pick.who; }
       else if (value === 'post') pick.post = id === 'yes';
@@ -218,7 +219,7 @@ const ask = (() => {
       request = null;
       const before = plan;
       draft();
-      // 한 명도 남지 않게는 못 뺀다(보통 일은 메인이 고르게 된다)
+      // 한 명도 남지 않게는 못 뺀다(보통 일과 쌓기는 메인이 고르게 된다)
       if (!plan) { plan = before; pick.who = before.who; }
     }
     render();

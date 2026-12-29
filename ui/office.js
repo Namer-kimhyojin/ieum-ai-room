@@ -243,6 +243,8 @@ const office = (() => {
     if (k !== 'pickle' && r.main) acts.push(op('피클에게 돌려주기', 'main', 'pickle'));
     else if (k !== 'pickle' && ['bench', 'meet'].includes(r.place) && r.mood !== 'lost') acts.push(op('메인으로 삼기', 'main', k));
     if (r.mood !== 'rest' && state.role_switchable?.includes(k)) acts.push(op('쉬게 하기', 'rest', k));
+    // 메뉴를 줄이며 멀어진 것: 이 비서의 지침과 연결 설정
+    acts.push(op('지침 보기', 'skill', k), op('연결 설정', 'setup', k));
     const tip = r.lead ? '일 나누기와 모아서 보고는 ' + officeJosa(names[r.lead], '이', '가') + ' 합니다'
       : k === 'pickle' ? '피클은 기록과 보고를 맡아 늘 자리를 지킵니다'
       : r.main ? '메인 비서입니다. 일 나누기와 모아서 보고를 맡습니다' : '';
@@ -251,6 +253,10 @@ const office = (() => {
       (tip ? '<p class="of-tip">' + tip + '</p>' : '') +
       `<div class="of-acts">${acts.join('')}</div></aside>`;
   }
+  // 바로 가기: 메뉴를 넷으로 줄이며 두 번 눌러야 닿게 된 것들을 첫 화면에서 한 번에 연다
+  const quickLinks = [['#operations-skills', '비서 지침'], ['#operations', '비서 연결'], ['#operations-ways', 'PC 연결 도구'], ['#operations-activity', '활동 기록'],
+    ['#operations-storage', '파일 보관함'], ['#operations-security', '보안'], ['#operations-update', '업데이트'], ['/guide', '사용 안내']];
+  const quick = () => `<nav class="of-quick" aria-label="바로 가기"><b>바로 가기</b>${quickLinks.map(([to, name]) => `<a href="${to}">${name}</a>`).join('')}${typeof pauseButton === 'function' ? pauseButton() : ''}</nav>`;
   function page() {
     if (!state?.agents) return '';
     const rows = view(), at = (place) => rows.filter((r) => r.place === place), sel = rows.find((r) => r.k === picked), f = flow();
@@ -258,13 +264,13 @@ const office = (() => {
     const live = rooms.filter((d) => d.status === 'open').length;
     const note = `일하는 중 ${count('work')}명 · 의논 ${live}건 · 쉬는 중 ${count('rest')}명` + (count('lost') ? ` · 도움 필요 ${count('lost')}명` : '');
     return `<div class="of-page" id="office">` +
-      pageHead('작업실', note, op('함께 의논하기', 'talk') + op('자세히 맡기기', 'job')) + (typeof ask === 'undefined' ? '' : ask.box()) + (typeof todoBand === 'function' ? todoBand() : '') +
+      pageHead('작업실', note, op('함께 의논하기', 'talk') + op('자세히 맡기기', 'job')) + (typeof ask === 'undefined' ? '' : ask.box()) + (typeof todoBand === 'function' ? todoBand() : '') + (typeof manageBand === 'function' ? manageBand() : '') + quick() +
       `<div class="of-wrap"><div class="of-stage${live ? ' of-live' : ''}" role="group" aria-label="비서들의 작업실">` + board(f) + knowledge.card() +
       zone('of-meet', '모임 탁자', at('meet'), liveRoom() ? '부른 비서가 오면 여기 모입니다' : '의논이 열리면 비서들이 여기로 모입니다', chat()) +
       zone('of-bench', '작업대', at('bench'), '비서를 연결하면 여기서 일합니다') + shelf(f) +
       zone('of-rest', '쉬는 자리', at('rest'), '쉬는 비서가 없습니다') +
       zone('of-door', '문 밖', at('door'), '모두 들어와 있습니다', callBox(rows)) + `</div>` +
-      `<div class="of-side">${sel ? card(sel) : picked ? thing(picked, f) : ''}</div></div></div>`;
+      `<div class="of-side">${sel ? card(sel) : picked ? thing(picked, f) : ''}</div></div>` + (typeof vaultFoot === 'function' ? vaultFoot() : '') + `</div>`;
   }
   // 게임처럼 움직이기. 움직임을 줄여 달라고 한 기기에서는 하지 않는다.
   const calm = () => typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -497,6 +503,8 @@ const office = (() => {
     else if (value === 'main-yes') return mainSet(id);
     else if (value === 'talk') return talkForm(id);
     else if (value === 'connect') return void (location.hash = '#connect-' + id);
+    else if (value === 'skill') return void (location.hash = '#operations-skills');
+    else if (value === 'setup') return void (location.hash = '#operations-' + id);
     else if (value === 'call') {
       const rows = view(), roles = officeCall(rows);
       if (!roles.length) return;

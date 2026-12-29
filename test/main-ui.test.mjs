@@ -233,6 +233,9 @@ test('작업실 화면 · 메인 자리에 꼬리표를 달고, 쉬는 피클은
 test('작업실 카드 · 비서의 상태에 따라 메인 단추가 달라진다', async () => {
   const r = room({ agents: crew(), role_off: ['dots'], jobs: [], main: 'duet', role_switchable: workers });
   const main = (html) => buttons(html).filter(([, value]) => value === 'main');
+  // 지침 보기와 연결 설정은 어느 비서 카드에나 맨 끝에 있다. 나머지 단추만 견준다
+  const own = (html) => buttons(html).filter(([, value]) => !['skill', 'setup'].includes(value));
+  const tail = (html, k) => assert.deepEqual(buttons(html).slice(-2), [['지침 보기', 'skill', k], ['연결 설정', 'setup', k]]);
   // 들어와 있고 켜진 비서(메인 아님)
   const muse = await cardOf(r, 'muse');
   assert.deepEqual(main(muse), [['메인으로 삼기', 'main', 'muse']]);
@@ -243,12 +246,14 @@ test('작업실 카드 · 비서의 상태에 따라 메인 단추가 달라진�
   assert.ok(buttons(duet).some(([label]) => label === '일 맡기기'), '자기 일도 그대로 받는다');
   // 쉬는 피클
   const pickle = await cardOf(r, 'pickle');
-  assert.deepEqual(buttons(pickle), [['다시 메인으로 삼기', 'main', 'pickle']], '깨우기 단추는 없다');
+  assert.deepEqual(own(pickle), [['다시 메인으로 삼기', 'main', 'pickle']], '깨우기 단추는 없다');
+  tail(pickle, 'pickle');
   assert.match(pickle, /<h2>피클<\/h2><p>쉬는 중 · 메인은 듀엣<\/p>/);
   assert.match(pickle, /<p class="of-tip">일 나누기와 모아서 보고는 듀엣이 합니다<\/p>/);
   assert.doesNotMatch(pickle, /늘 자리를 지킵니다/);
   // 꺼 둔 비서, 끊긴 비서, 아직 연결하지 않은 비서
-  assert.deepEqual(buttons(await cardOf(r, 'dots')), [['깨우기', 'wake', 'dots']]);
+  assert.deepEqual(own(await cardOf(r, 'dots')), [['깨우기', 'wake', 'dots']]);
+  tail(await cardOf(r, 'dots'), 'dots');
   assert.deepEqual(main(await cardOf(r, 'gemini')), []);
   assert.deepEqual(main(await cardOf(r, 'grok')), []);
   for (const html of [muse, duet, pickle]) {
@@ -259,7 +264,8 @@ test('작업실 카드 · 비서의 상태에 따라 메인 단추가 달라진�
   // 메인이 피클이면 피클 카드는 예전과 같고, 들어와 있는 비서에게만 단추가 있다
   const old = room({ agents: crew(), role_off: ['dots'], jobs: [], role_switchable: workers });
   const first = await cardOf(old, 'pickle');
-  assert.deepEqual(buttons(first), []);
+  assert.deepEqual(own(first), []);
+  tail(first, 'pickle');
   assert.match(first, /<p class="of-tip">피클은 기록과 보고를 맡아 늘 자리를 지킵니다<\/p>/);
   assert.deepEqual(main(await cardOf(old, 'duet')), [['메인으로 삼기', 'main', 'duet']]);
   assert.deepEqual(main(await cardOf(old, 'dots')), []);

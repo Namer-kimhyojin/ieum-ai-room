@@ -249,6 +249,11 @@ async function careClick(what, id, target) {
     pick = id;
     term = '';
     filter = '전체';
+    // 작업실의 할 일 줄에서 눌렀으면 업무함으로 옮긴다(옮기지 않으면 작업실만 다시 그려져 아무 일도 안 일어난다)
+    if (typeof mode !== 'undefined' && mode !== 'jobs' && typeof switchBoard === 'function') {
+      history.replaceState(null, '', location.pathname + '#jobs');
+      switchBoard('jobs');
+    }
     mobileDetail = true;
     render();
     document.getElementById('detail')?.scrollIntoView?.({ block: 'start' });

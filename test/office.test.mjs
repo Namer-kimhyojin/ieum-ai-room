@@ -244,6 +244,20 @@ test('작업실 화면 · 비서를 누르면 할 수 있는 일이 나오고, �
   assert.doesNotMatch(ui.html().split('class="of-card"')[1].split('</aside>')[0], /data-value="rest"/, '피클은 쉬게 할 수 없다');
 });
 
+test('작업실 화면 · 메뉴를 줄이며 가려진 기능으로 가는 바로 가기가 있고, 비서 카드에서 지침과 연결 설정을 연다', async (t) => {
+  const f = fixture(t), ui = await screen(f);
+  const quick = ui.html().split('class="of-quick"')[1]?.split('</nav>')[0] || '';
+  for (const [href, label] of [['#operations-skills', '비서 지침'], ['#operations', '비서 연결'], ['#operations-ways', 'PC 연결 도구'], ['#operations-activity', '활동 기록'],
+    ['#operations-storage', '파일 보관함'], ['#operations-security', '보안'], ['#operations-update', '업데이트'], ['/guide', '사용 안내']])
+    assert.match(quick, new RegExp('href="' + href + '"[^>]*>' + label + '<'), label);
+  assert.match(quick, /data-pause="open"/, '일시정지도 첫 화면에서 누른다');
+  assert.doesNotMatch(quick, / style=/, '꾸밈은 CSS 파일에만 둔다');
+  await ui.click('pick', 'duet');
+  const card = ui.html().split('class="of-card"')[1].split('</aside>')[0];
+  assert.match(card, /data-value="skill" data-id="duet"[^>]*>지침 보기/);
+  assert.match(card, /data-value="setup" data-id="duet"[^>]*>연결 설정/);
+});
+
 test('작업실 화면 · 함께 의논하기를 누르면 주제만 적는 창이 열리고, 연 의논이 탁자 위에 보인다', async (t) => {
   const f = fixture(t), ui = await screen(f);
   await ui.click('talk');
