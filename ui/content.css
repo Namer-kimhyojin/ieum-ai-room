@@ -267,6 +267,14 @@
 .ct-pages { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .ct-pages:empty { display: none; }
 .ct-drop { flex-basis: 100%; }
+/* 로그인 창이 계정을 고르게 해 주지 않는 곳(쓰레드): 가기 전에 고르는 방법 */
+.ct-whose { display: grid; gap: 10px; width: 100%; padding: 16px 18px; border: 1px solid #dce1eb; border-radius: 14px; background: #fff; font-size: 0.9375rem; line-height: 1.55; }
+.ct-whose > b { font-size: 1rem; }
+.ct-whose p, .ct-whose ol { margin: 0; }
+.ct-whose p { color: var(--muted); }
+.ct-whose ol { display: grid; gap: 6px; padding-left: 22px; }
+.ct-whose .easy-link { justify-self: start; min-height: 44px; margin-top: 2px; }
+@container (max-width: 480px) { .ct-whose { padding: 14px; } .ct-whose .easy-link { justify-self: stretch; justify-content: center; } }
 .ct-phone { display: none; }
 
 /* 계정 연결 따라 하기: 한 화면에 한 단계. 큰 글씨와 단추는 ui/easy.css를 함께 쓴다. */

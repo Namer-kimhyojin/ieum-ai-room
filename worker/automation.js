@@ -495,7 +495,7 @@ async function routeWay(env,owner,role) {
   const as=(way,minutes)=>({way,minutes,picked:!!pick||way==='cloud'});
   if(role==='dots' && (pick?pick==='server':dotsCloudView(await dotsCloudRow(db,owner),env,lane).enabled))
     return as('cloud',(lane?.server_interval||300)/60);
-  if(pick?pick==='pc':await pcHolds(db,owner,role)) return as('pc',(lane?.pc_interval||runnerPcDefault(role))/60);
+  if(pick?pick==='pc':await pcHolds(db,owner,role)) return as('pc',Math.max(lane?.pc_line?lineFallback:0,lane?.pc_interval||runnerPcDefault(role))/60);
   if(role==='duet') return as(pick==='app'?'self':'routine',0);
   return as('app',{dots:60,muse:5}[role]||1440);
 }
@@ -578,7 +578,11 @@ async function routeTest(env,user,{op,started,send=false,...what}) {
   row=null;
   if(!signal){
     // 듀엣을 PC로 바꾼 뒤 옛 결과 창에서 신호 보내기(send)를 눌러도 신호 없이 PC의 조회를 기다린다.
-    if(probe.ready) await save(probe.now,probe.now+limit);
+    if(probe.ready){
+      await save(probe.now,probe.now+limit);
+      // 선이 붙은 PC는 30분마다만 온다. 시험을 시작하면 선으로 불러 바로 조회하게 한다(선이 없으면 아무 일도 없다).
+      if(way==='pc') await lineRing(env,owner,{t:'work',roles:{[role]:probe.now}});
+    }
   } else if(probe.test?.until_at>probe.now && !probe.test.seen && probe.test.status!=='failed'){
     await save(probe.test.started,probe.test.until_at); // 이미 보낸 신호가 있으면 또 보내지 않고 이어서 기다린다
   } else if(send) probe=await routeProbe(env,user,{...what,send},{begin:save});

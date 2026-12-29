@@ -13,11 +13,16 @@ const runnerServerIntervals = { duet: [0, 900, 1800, 3600], dots: [300, 600, 180
 const runnerWho = { app: '앱 예약이', server: '서버가', pc: 'PC 연결 도구가' };
 const runnerBy = { app: '앱 예약으로', server: '서버 자동 실행으로', pc: 'PC 연결 도구로' };
 const runnerPcDefault = (role) => (role === 'dots' ? 3600 : 300);
+// 잠자는 연결(worker/line.js)이 붙어 있을 때의 확인 간격과, 그 표시를 믿는 시간(간격 + 2분)
+const lineFallback = 1800;
+const lineTrust = lineFallback + 120;
 // PC 목록이 아니라 키로 본다: 상태를 보고하지 않는 옛 PC도 조회하고 있을 수 있다. 앱 키를 PC에 직접 넣은 경우는 PC가 그 키로 보고하거나 조회한 적이 있으면 PC로 본다.
 const runnerColumns = () => {
   const alive = `p.owner=r.owner AND p.role=r.role AND ${keyUsed}>${stamp() - linkIdle}`;
   return `role,runner,pc_interval,server_interval,(EXISTS(SELECT 1 FROM ieum_rest_poll p WHERE ${alive})
-    OR EXISTS(SELECT 1 FROM ieum_role_key p WHERE ${alive} AND kind='rest' AND retired_at IS NULL AND ${pcMade('p')})) AS pc_live`;
+    OR EXISTS(SELECT 1 FROM ieum_role_key p WHERE ${alive} AND kind='rest' AND retired_at IS NULL AND ${pcMade('p')})) AS pc_live,
+    (EXISTS(SELECT 1 FROM ieum_rest_poll p WHERE p.owner=r.owner AND p.role=r.role AND p.line>${stamp() - lineTrust})
+    OR EXISTS(SELECT 1 FROM ieum_role_key p WHERE p.owner=r.owner AND p.role=r.role AND kind='rest' AND retired_at IS NULL AND p.line>${stamp() - lineTrust})) AS pc_line`;
 };
 const runnerRows = (db, owner) => all(db, `SELECT ${runnerColumns()} FROM ieum_role_runner r WHERE owner=?`, owner);
 const runnerRow = (db, owner, role) => first(db, `SELECT ${runnerColumns()} FROM ieum_role_runner r WHERE owner=? AND role=?`, owner, role);
@@ -54,6 +59,8 @@ function runnerView(env, rows, routine, duetCheck) {
       runner: row?.runner ?? null,
       // PC로 골랐을 때만: 맡은 PC가 있는가. 없으면 그동안 앱과 서버가 일을 받는다.
       ...(row?.runner === 'pc' ? { pc_ready: !!row.pc_live } : {}),
+      // 잠자는 연결이 붙어 있는가: 일이 생기면 바로 알리고, 30분마다만 확인한다
+      pc_line: row?.runner === 'pc' && !!row.pc_line,
       server: why ? { ok: false, why } : { ok: true },
       pc_interval: row?.pc_interval ?? runnerPcDefault(role),
       pc_intervals: runnerPcIntervals,

@@ -516,9 +516,13 @@ const contentSteps = {
   'th-login': { title: '쓰레드로 로그인하기',
     do: ['‘쓰레드로 로그인’을 누르세요', '열린 화면의 계정이 내 계정인지 보세요', '맞으면 허락하세요. 이음으로 저절로 돌아옵니다'],
     next: '쓰레드로 로그인',
+    // 쓰레드 로그인 창에는 계정을 고르는 칸이 없고, 메타도 그런 값을 주지 않는다. 그래서 가기 전에 여기서 고르게 한다.
+    pick: { say: '쓰레드 창에는 이 브라우저에 켜져 있는 계정 하나만 나옵니다. 회사 계정처럼 다른 계정이 켜져 있으면 먼저 바꾸세요.',
+      do: ['‘쓰레드에서 계정 바꾸기’를 누르세요', '≡(더 보기)에서 ‘프로필 전환’이 보이면 내 계정을 고르고, 없으면 ‘로그아웃’을 누르세요', '이 창으로 돌아와 ‘쓰레드로 로그인’을 누르세요. 로그인 화면이 나오면 내 계정으로 로그인하세요'],
+      open: ['쓰레드에서 계정 바꾸기', 'https://www.threads.com/'] },
     mock: [['쓰레드 화면', [['row', '{me}', 'look']]]],
     ok: '이음이 어느 계정인지 보여 주고, 맞는지 묻습니다.',
-    help: [['다른 계정이 보여요', '허락하지 말고, 쓰레드에서 내 계정으로 바꾼 뒤 다시 누르세요.', 'https://www.threads.com/'], ['주소가 잘못됐다는 화면이 나와요', '돌아올 주소가 저장되지 않은 것입니다.', 'th-return']] },
+    help: [['다른 계정이 보여요', '허락하지 말고, 위 ‘계정 고르기’대로 쓰레드에서 내 계정으로 바꾼 뒤 다시 누르세요.', 'https://www.threads.com/'], ['주소가 잘못됐다는 화면이 나와요', '돌아올 주소가 저장되지 않은 것입니다.', 'th-return']] },
 
   'fb-perm': { title: '글쓰기 권한 더하기',
     do: ['‘pages_manage_posts’ 줄의 ‘추가’를 누르세요', '‘pages_read_engagement’ 줄의 ‘추가’를 누르세요'], words: ['pages_manage_posts', 'pages_read_engagement'],
@@ -917,6 +921,7 @@ function contentStepPage(a, w) {
     ${s.mine && contentPhotos === false ? '<p class="easy-alert">이 협업실은 로그인한 사람만 열 수 있어, 메타가 이 주소를 읽지 못할 수 있습니다.</p>' : ''}
     ${(s.mine ?? []).map(([name, x], i) => `<div class="ct-copy"><span>${h(name)}</span><code>${h(contentRoom(c) + x)}</code>${contentButton('복사', 'walk-copy', 'light', `data-copy="mine${i}" aria-label="${h(name)} 복사"`)}</div>`).join('')}
     ${s.icon ? `<div class="ct-copy"><span>앱 아이콘 (넣으면 좋음)</span>${contentButton('앱 그림 내려받기', 'fb-icon')}</div>` : ''}
+    ${s.pick ? `<div class="ct-whose"><b>계정 고르기</b><p>${h(s.pick.say)}</p><ol>${s.pick.do.map((x) => `<li>${h(x)}</li>`).join('')}</ol>${contentOut(s.pick.open[0], s.pick.open[1])}</div>` : ''}
     ${s.back ? `<div class="ct-copy"><code>${h(a.redirect_uri)}</code>${contentButton('주소 복사', 'walk-copy', 'light', 'data-copy="back"')}</div>` : ''}
     <form data-ct-form="walk" data-channel="${c}" aria-labelledby="ct-walk-step">${(s.fields ?? []).map((f) => contentField(f, { app: memo.app, me }[f[0]])).join('')}
       ${w.step === 'fb-secret' && memo.app ? `<p class="ct-app">앱 ID ${memo.app}에 저장합니다. ${contentButton('앱 바꾸기', 'walk-to', 'flat', 'data-step="address"')}</p>` : ''}
@@ -1043,7 +1048,7 @@ function contentPage() {
 const contentReturns = {
   nopage: (n) => (n === '페이스북' ? '올릴 수 있는 페이지가 오지 않았습니다. 로그인 창에서 내 페이지에 체크했는지 보세요.'
     : '공유한 인스타그램 계정이 없습니다. 프로페셔널 계정인지 확인하고, 로그인할 때 올릴 계정을 함께 고르세요.'),
-  cancelled: () => '로그인을 멈췄습니다. 다시 하려면 단추를 누르세요.',
+  cancelled: (n) => (n === '쓰레드' ? '로그인을 멈췄습니다. 다른 계정이 보였다면 아래 ‘계정 고르기’대로 바꾼 뒤 다시 누르세요.' : '로그인을 멈췄습니다. 다시 하려면 단추를 누르세요.'),
   late: () => '로그인 시간이 지났습니다. 단추를 한 번 더 누르세요.',
   other: () => '다른 계정으로 로그인했습니다. 쓰던 연결은 그대로 두었습니다. 바꾸려면 ‘연결 해제’를 먼저 누르세요.',
   kept: () => '예약한 글이나 확인할 글이 남아 있어 다른 계정으로 바꾸지 않았습니다. 쓰던 계정으로 다시 로그인하거나, ‘올릴 글’에서 그 글을 먼저 정리하세요.',

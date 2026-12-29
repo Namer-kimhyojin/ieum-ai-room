@@ -12,7 +12,7 @@ use crate::logger::{error_excerpt, Logger};
 use crate::agentfail;
 use crate::clis::Cli;
 use crate::engine::{self, Engine};
-use crate::policy::{poll_interval, Backoff, Dedupe, AFTER_RUN_SECS};
+use crate::policy::{line_interval, poll_interval, Backoff, Dedupe, AFTER_RUN_SECS};
 use crate::prompt::build_prompt;
 use crate::remote::{Control, RunOutcome, RunSummary};
 use crate::secrets::{mcp_env_var, KeyKind, SecretStore};
@@ -89,6 +89,8 @@ pub struct RoleWorker {
     last_server_interval: Option<u64>,
     /// 위 값이 협업실에서 사용자가 정한 간격인가
     room_interval: bool,
+    /// 잠자는 연결이 붙어 있는 동안 쓸 간격 (협업실이 마지막 조회에서 알려 준 값)
+    line_seconds: Option<u64>,
     /// 키 오류로 멈춘 키의 지문 (새 키가 들어오면 이어서 실행)
     rejected_key: Option<u64>,
     key_grace: Duration,
@@ -121,6 +123,7 @@ impl RoleWorker {
             backoff: Backoff::new(),
             last_server_interval: None,
             room_interval: false,
+            line_seconds: None,
             rejected_key: None,
             key_grace: KEY_GRACE,
             control: Arc::new(Control::default()),
@@ -208,7 +211,9 @@ impl RoleWorker {
 
     fn interval(&self) -> Duration {
         // 협업실에서 정한 간격이 이 PC 설정보다 우선 (두 화면이 같은 값을 쓴다)
-        poll_interval(self.rc.interval_seconds.filter(|_| !self.room_interval), self.last_server_interval)
+        let base = poll_interval(self.rc.interval_seconds.filter(|_| !self.room_interval), self.last_server_interval);
+        // 잠자는 연결이 붙어 있으면 일이 생길 때 바로 알게 되므로, 그동안은 협업실이 알려 준 긴 간격으로만 확인한다
+        line_interval(base, self.line_seconds.filter(|_| self.control.line_on()))
     }
 
     /// 조회 1회와 필요 시 실행 1회
@@ -225,7 +230,7 @@ impl RoleWorker {
                 return Step::Backoff(d);
             }
         };
-        let result = self.client.fetch(role, Endpoint::Poll, &key);
+        let result = self.client.fetch_lined(role, Endpoint::Poll, &key, self.control.line_on());
         let fingerprint = key_fingerprint(&key);
         drop(key);
         let resp = match result {
@@ -265,6 +270,7 @@ impl RoleWorker {
         self.backoff.reset();
         self.env.state.clear_notice_for(role);
         self.last_server_interval = resp.poll_after_seconds;
+        self.line_seconds = resp.line_seconds;
         let resting = resp.resting == Some(true);
         let paused = resp.paused == Some(true);
         self.room_interval = resp.interval_set == Some(true);
@@ -634,6 +640,7 @@ impl RoleWorker {
     fn sleep_ctl(&self, d: Duration) -> bool {
         let end = Instant::now() + d;
         let paused = self.control.is_paused(self.role);
+        let lined = self.control.line_on();
         loop {
             if self.env.shutdown.load(Ordering::SeqCst) {
                 return true;
@@ -647,6 +654,10 @@ impl RoleWorker {
                 return false;
             }
             if self.control.halted(self.role).is_some() || self.control.is_paused(self.role) != paused {
+                return false;
+            }
+            // 잠자는 연결이 붙거나 끊김: 기다리던 간격이 달라지므로 한 번 조회해 새 간격을 받는다
+            if !paused && self.control.line_on() != lined {
                 return false;
             }
             let now = Instant::now();

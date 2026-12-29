@@ -13,7 +13,8 @@ const autorunPoll = { pickle: 86400, duet: 300, muse: 300, dots: 3600 };
 // 조회 주기(every)와 늦었다고 볼 시간(late). 화면(ui/automation.js pollLimit)과 같은 기준: 피클 앱 26시간 · PC가 맡으면 정한 간격 + 1분
 function autorunPace(role, lane) {
   const pc = lane?.runner === 'pc' && !!lane.pc_live;
-  const every = pc ? lane.pc_interval || runnerPcDefault(role) : autorunPoll[role];
+  // 잠자는 연결이 붙은 PC는 30분마다만 확인한다(일이 생기면 선으로 바로 안다)
+  const every = pc ? Math.max(lane.pc_line ? lineFallback : 0, lane.pc_interval || runnerPcDefault(role)) : autorunPoll[role];
   return { pc, every, late: pc ? every + 60 : role === 'pickle' ? 93600 : 2 * every };
 }
 const autorunTick = 300;
@@ -154,6 +155,7 @@ async function autorunStatus(env, owner) {
         ? `${name} 앱의 조회 기록이 아직 없습니다. 예: ${name} 앱 예약 작업에 "${pace} 이음 조회" 등록`
         : late
           ? `예상 조회 시각이 지났습니다. ${pc ? 'PC 연결 도구가 켜져 있는지' : name + ' 앱의 예약 작업이 멈췄는지'} 확인하세요.`
+          : pc && lane(role)?.pc_line ? `일이 생기면 PC 연결 도구에 바로 알립니다. 놓친 것이 없는지 ${pace} 다시 확인합니다.`
           : pc ? `PC 연결 도구가 ${pace} 조회합니다.` : `${name} 앱이 ${pace} 직접 조회합니다. 서버가 앱을 깨울 수는 없습니다.`,
       log: log(role),
       ...extra,
@@ -179,7 +181,8 @@ async function autorunStatus(env, owner) {
         log: log('duet'),
       }
     : lastPoll('duet')
-      ? appPoll('duet', { note: '듀엣 앱이 직접 조회합니다. Claude 루틴(Fire URL)을 등록하면 PC 없이 서버가 깨웁니다.' })
+      // PC가 듀엣을 맡았으면 PC 안내를 그대로 적는다(앱 안내로 덮지 않는다)
+      ? appPoll('duet', autorunPace('duet', lane('duet')).pc ? {} : { note: '듀엣 앱이 직접 조회합니다. Claude 루틴(Fire URL)을 등록하면 PC 없이 서버가 깨웁니다.' })
       : {
           mode: 'none', available: false, enabled: false, last_run: null, next_run: null, late: false,
           note: claudeWakeKey(env)

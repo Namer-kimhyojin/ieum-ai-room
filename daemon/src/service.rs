@@ -2,6 +2,7 @@
 
 use crate::clis::cli_of_command;
 use crate::config::{Config, Role};
+use crate::line::Line;
 use crate::logger::Logger;
 use crate::remote::{self, Control, Reporter};
 use crate::secrets::SecretStore;
@@ -18,6 +19,8 @@ pub struct Service {
     handles: Vec<JoinHandle<()>>,
     /// 원격 관리 보고 스레드 (역할 작업자가 모두 끝나면 함께 끝냄)
     reporter: Option<JoinHandle<()>>,
+    /// 잠자는 연결 스레드 (일이 생기면 협업실이 이 선으로 알린다)
+    line: Option<JoinHandle<()>>,
     roles: Vec<Role>,
     control: Arc<Control>,
 }
@@ -85,9 +88,19 @@ impl Service {
             })
             .collect();
         let config_dir = config_path.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
+        let device = remote::device_id(&config_dir);
+        let line = Line {
+            origin: cfg.origin.clone(),
+            device: device.clone(),
+            roles: roles.clone(),
+            secrets: secrets.clone(),
+            logger: logger.clone(),
+            control: control.clone(),
+            shutdown: shutdown.clone(),
+        };
         let reporter = Reporter::new(
             &cfg.origin,
-            remote::device_id(&config_dir),
+            device,
             roles.clone(),
             cli,
             secrets,
@@ -107,10 +120,19 @@ impl Service {
                 None
             }
         };
+        // 잠자는 연결은 덤이다: 못 띄워도 정한 간격으로 확인한다
+        let line = match std::thread::Builder::new().name("line".into()).spawn(move || line.run_loop()) {
+            Ok(h) => Some(h),
+            Err(e) => {
+                env.logger.log("main", &format!("잠자는 연결 스레드 시작 실패: {e}"));
+                None
+            }
+        };
         Ok(Service {
             shutdown,
             handles,
             reporter,
+            line,
             roles,
             control,
         })
@@ -138,6 +160,16 @@ impl Service {
         self.shutdown.store(true, Ordering::SeqCst);
         if let Some(h) = self.reporter {
             let _ = h.join();
+        }
+        // 선은 1초 안에 닫힌다. 걸던 중이면(최대 35초) 기다리지 않고 둔다: 종료를 붙잡지 않게
+        if let Some(h) = self.line {
+            for _ in 0..20 {
+                if h.is_finished() {
+                    let _ = h.join();
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
         }
     }
 

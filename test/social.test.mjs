@@ -723,6 +723,10 @@ test('게시 계정 · 통합 로그인에만 prompt=login을 붙이고, 늦은 
   const f = fixture(t);
   assert.equal((await f.login('instagram', { config_id })).url.searchParams.get('prompt'), 'login');
   for (const c of channels) assert.equal((await f.login(c)).url.searchParams.get('prompt'), null, c);
+  // 인스타그램 로그인에는 메타가 정한 값이 따로 있다. 켜져 있는 계정으로 넘어가지 않고 로그인 화면부터 보인다.
+  // 쓰레드에는 이런 값이 없어(메타 문서) 붙이지 않는다. 계정은 화면 안내로 고른다.
+  for (const c of channels) assert.equal((await f.login(c)).url.searchParams.get('force_reauth'), c === 'instagram' ? 'true' : null, c);
+  assert.equal((await f.login('instagram', { config_id })).url.searchParams.get('force_reauth'), null);
   for (const c of channels) {
     const { state } = await f.login(c), query = 'state=' + state + '&code=good-code';
     f.sql.prepare('UPDATE ieum_social SET state_until=1 WHERE channel=?').run(c);

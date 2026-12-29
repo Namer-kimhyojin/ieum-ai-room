@@ -128,6 +128,8 @@ async function restRead(db, req, role, scheduled) {
   // 일시정지: PC 도구·정기 조회가 AI를 실행하지 않게 '할 일 없음'으로 답하고, 키는 사용한 것으로 남긴다.
   // PC 도구에는 정해 둔 실행 방식·간격도 함께 준다. 빼면 PC가 '바뀜'으로 알고 1분마다 다시 확인한다.
   const via = runnerOf(req), lane = await runnerRow(db, owner, role);
+  // 잠자는 연결을 걸어 둔 PC의 조회인가 (worker/line.js)
+  const lined = via === 'pc' && req.headers.get('x-ieum-line') === '1';
   // 앞 버전이 만든 앱 키는 아직 PC 자리에 있을 수 있다. 앱이 그 키로 조회하면 맡은 PC는 없는 것이다.
   if (lane && via === 'app' && actor.slot === 'pc' && !actor.pc) lane.pc_live = 0;
   // PC는 키 하나로만 보고한다. 보고에 쓰지 않은 키(직접 넣은 키·앞 버전의 키)도 PC가 조회하면 그 비서를 맡은 PC의 것으로 적어 둔다.
@@ -142,7 +144,8 @@ async function restRead(db, req, role, scheduled) {
     await keepPcKeys(db, owner, due.filter((k) => samePc(k, actor)), now);
   }
   const extra = via === 'pc'
-    ? { runner: lane?.runner ?? null, interval_set: !!lane?.pc_interval, ...(lane?.pc_interval ? { poll_after_seconds: lane.pc_interval } : {}) } : {};
+    ? { runner: lane?.runner ?? null, interval_set: !!lane?.pc_interval, ...(lane?.pc_interval ? { poll_after_seconds: lane.pc_interval } : {}),
+      ...(lined && lane?.runner === 'pc' ? { line_seconds: lineFallback } : {}) } : {};
   const pause = await roomPause(db, owner);
   if (pause) {
     const kept = await keep();
@@ -165,11 +168,12 @@ async function restRead(db, req, role, scheduled) {
         `UPDATE ${table} SET polls=polls+1,
         previous_poll=CASE WHEN last_poll IS NULL OR last_poll<? THEN last_poll ELSE previous_poll END,
         last_ready=CASE WHEN last_poll IS NULL OR last_poll<=? THEN ? ELSE last_ready END,
-        last_poll=max(coalesce(last_poll,0),?) WHERE owner=? AND role=? AND digest=?${live} RETURNING role`,
+        last_poll=max(coalesce(last_poll,0),?),line=? WHERE owner=? AND role=? AND digest=?${live} RETURNING role`,
         now,
         now,
         ready,
         now,
+        lined ? now : null,
         owner,
         role,
         digest,

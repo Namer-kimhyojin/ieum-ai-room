@@ -652,13 +652,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
 
   test('새 버전 알림 · 바뀐 점과 업데이트 문구를 보여 주고, 설치한 곳에 맞는 앱을 알려 준다', async () => {
     assert.doesNotMatch((await room()).html() + (await room()).node('#root').innerHTML, /새 버전/);
-    const release = { current: '1.21.0', latest: '1.46.0', changes: ['한마디 업데이트 <b>'] };
+    const release = { current: '1.21.0', latest: '1.47.0', changes: ['한마디 업데이트 <b>'] };
     for (const [sites, app, phrase] of [[false, 'Claude Code', '이음(https://example.test)을 최신 버전으로 업데이트해 줘.'],
       [true, 'ChatGPT', '$ieum-install 이음(https://example.test)을 최신 버전으로 업데이트해 줘.']]) {
       const f = await room({ sites, release });
       const html = f.node('#root').innerHTML;
       const box = html.slice(html.indexOf('class="release-note"')).split('</section>')[0];
-      assert.match(box, /새 버전 1\.46\.0/);
+      assert.match(box, /새 버전 1\.47\.0/);
       assert.match(box, /지금은 1\.21\.0/);
       assert.ok(box.includes('한마디 업데이트 &lt;b&gt;'));
       assert.ok(box.includes(app), app);
@@ -735,6 +735,14 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     // 바꾼 간격은 단계 카드의 방식 이름에도 그대로 나온다.
     const ten = (await room({ autorun: autorunFixture({ duet: 'pc' }, { duet: { pc_interval: 600 } }) })).html();
     assert.match(ten.slice(ten.indexOf('id="ac-agent-duet"')).split('</article>')[0], /PC 연결 도구 · 10분/);
+  });
+
+  test('잠자는 연결 · 선이 붙은 PC는 ‘일이 생기면 바로’로 적고, 정한 간격은 선이 끊겼을 때의 값으로 남긴다', async () => {
+    const on = (await room({ autorun: autorunFixture({ duet: 'pc' }, { duet: { pc_interval: 600, pc_line: true } }) })).html();
+    assert.match(on.slice(on.indexOf('id="ac-agent-duet"')).split('</article>')[0], /PC 연결 도구 · 일이 생기면 바로/);
+    assert.match(runRow(on, 'duet'), /id="ac-pcevery-duet"[\s\S]*<option value="600" selected>10분마다[\s\S]*일이 생기면 바로 알림 · 30분마다 다시 확인/);
+    const off = (await room({ autorun: autorunFixture({ duet: 'pc' }, { duet: { pc_interval: 600 } }) })).html();
+    assert.doesNotMatch(off, /일이 생기면 바로/);
   });
 
   test('PC 상태 · 협업실은 PC 창과 같은 낱말·이유를 보여 주고, 오류인 비서를 조회 중으로 세지 않는다', async () => {
@@ -1468,16 +1476,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(f.timers.at(-1).ms, 60000);
   });
 
-  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.46.0', async () => {
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.47.0', async () => {
     const f = await room({ path: '/guide/detail' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
-    assert.equal(version, '1.46.0');
+    assert.equal(version, '1.47.0');
     assert.equal(JSON.parse(read('shared/guide.json')).version, version);
     assert.ok(html.includes('버전 ' + version));
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
-    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.46\.0[\s\S]*?ChatGPT Sites에 설치/);
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.47\.0[\s\S]*?ChatGPT Sites에 설치/);
     // 설치 스킬은 하나: 두 방법 모두 같은 ZIP을 받는다.
     assert.doesNotMatch(html, /ieum-install-cf/);
     assert.match(html, /href="\/ieum-install\.zip" download/);

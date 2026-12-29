@@ -420,8 +420,11 @@ const automationCenter = (() => {
   const lane = (k) => autorun?.runners?.[k] || null;
   const chosen = (k) => lane(k)?.runner || null;
   const pcEvery = (k) => lane(k)?.pc_interval || (k === 'dots' ? 3600 : 300);
+  // 잠자는 연결이 붙은 PC: 일이 생기면 바로 알림을 받고, 놓친 것이 없는지 30분마다만 다시 확인한다(worker/line.js)
+  const pcLined = (k) => !!lane(k)?.pc_line;
+  const pcPace = (k) => Math.max(pcLined(k) ? 1800 : 0, pcEvery(k));
   // 정기 조회가 늦었다고 볼 시간(초). 앱 예약의 실제 주기 + 여유. 예: 닷츠 1시간 → 65분 · 피클 앱 매일 → 26시간 · 뮤즈 5분 → 6분 · PC는 정한 간격
-  const pollLimit = (k) => (connectorActive(k) && k !== 'dots' ? pcEvery(k) + 60 : k === 'dots' ? 3900 : k === 'pickle' ? 93600 : 360);
+  const pollLimit = (k) => (connectorActive(k) && k !== 'dots' ? pcPace(k) + 60 : k === 'dots' ? 3900 : k === 'pickle' ? 93600 : 360);
   // 앱 예약만의 주기 + 여유(PC 연결 도구 여부와 무관). 설정 순서의 ‘정기 조회 도착’ 판정에 쓴다.
   const appPollLimit = (k) => ({ dots: 3900, pickle: 93600, gemini: 93600, grok: 93600 })[k] || 360;
   // 앱 예약이 남긴 통합 조회(scheduled=true). 예: 닷츠 ChatGPT 예약의 ieum_checkin_dots({scheduled:true}) → 13:00
@@ -906,13 +909,13 @@ const automationCenter = (() => {
     const cloudOn = k === 'dots' && (autorun?.roles?.dots?.mode === 'cloud' ? autorun.roles.dots.enabled : snapshot?.dots_cloud?.enabled);
     if (pick === 'server' ? k === 'dots' : !pick && cloudOn) return cadenceOf(k, 'cloud', (lane(k)?.server_interval || 300) / 60);
     // ieum-connect polls at the interval the owner picked (worker/runner.js): 기본 닷츠 1시간 · 그 외 5분.
-    if (pick ? pick === 'pc' : connectorActive(k)) return cadenceOf(k, 'pc', pcEvery(k) / 60);
+    if (pick ? pick === 'pc' : connectorActive(k)) return cadenceOf(k, 'pc', pcPace(k) / 60);
     return cadenceOf(k, pick === 'app' && k === 'duet' ? 'self' : 'app');
   }
   // 정해진 방식의 이름과 기록이 남는 곳. 테스트 창은 시작할 때의 방식을 그대로 보여 준다(서버의 routeWay와 같은 이름).
   function cadenceOf(k, via, m) {
     if (via === 'cloud') return { via, minutes: m, title: '클라우드 실행 · ' + every(m), where: '서버 자동 실행 기록' };
-    if (via === 'pc') return { via, minutes: m, title: 'PC 연결 도구 · ' + every(m), where: 'PC 트레이 상태와 로그' };
+    if (via === 'pc') return { via, minutes: m, title: 'PC 연결 도구 · ' + (pcLined(k) ? '일이 생기면 바로' : every(m)), where: 'PC 트레이 상태와 로그' };
     if (via === 'self') return { via, minutes: 0, title: 'Claude 앱에서 직접 요청', where: 'Claude 대화 기록' };
     return appCadence(k);
   }
@@ -1354,7 +1357,8 @@ const automationCenter = (() => {
     const [key, list, now] = way === 'pc' ? ['pcevery', at.pc_intervals, pcEvery(k)] : ['serverevery', at.server_intervals, at.server_interval ?? 300];
     const all = list.includes(now) ? list : [...list, now].sort((a, b) => a - b);
     return `<label class="run-every"><small>확인 간격</small><select id="ac-${key}-${k}" data-ac="${key}" data-role="${k}" ${isOwner() ? '' : 'disabled'} aria-label="${name(k)} 확인 간격">${
-      all.map((s) => `<option value="${s}" ${s === now ? 'selected' : ''}>${everyWord(s)}</option>`).join('')}</select></label>`;
+      all.map((s) => `<option value="${s}" ${s === now ? 'selected' : ''}>${everyWord(s)}</option>`).join('')}</select>${
+      way === 'pc' && pcLined(k) ? '<small>지금은 일이 생기면 바로 알림 · 30분마다 다시 확인</small>' : ''}</label>`;
   }
   function runRow(k) {
     const at = lane(k);
@@ -1531,6 +1535,7 @@ const automationCenter = (() => {
       runners[k] = { runner: Object.hasOwn(wayWord, x.runner) ? x.runner : null,
         server: { ok: x.server?.ok === true, why: typeof x.server?.why === 'string' ? x.server.why.slice(0, 80) : '' },
         pc_ready: typeof x.pc_ready === 'boolean' ? x.pc_ready : null,
+        pc_line: x.pc_line === true,
         pc_interval: Number.isFinite(x.pc_interval) ? x.pc_interval : null, pc_intervals: num(x.pc_intervals),
         server_interval: Number.isFinite(x.server_interval) ? x.server_interval : null, server_intervals: num(x.server_intervals) };
     }

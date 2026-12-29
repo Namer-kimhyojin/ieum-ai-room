@@ -1084,6 +1084,22 @@ test('계정 연결 · 점검 결과마다 맞는 말과 단추를 보여 준다
   assert.doesNotMatch(w.page(), /연결 끝/, '나간 뒤에 온 답은 화면을 바꾸지 않는다');
 });
 
+test('쓰레드 로그인 · 쓰레드 창은 켜진 계정 하나만 보여 주므로, 로그인 단추 앞에서 계정을 고르게 한다', async () => {
+  const s = walk('threads', { at: 'th-login', extra: { client: true } });
+  await s.press('walk-open', { channel: 'threads' });
+  const page = s.page();
+  assert.equal(heading(page), '쓰레드로 로그인하기');
+  // 단추보다 먼저, 접혀 있지 않게 보인다
+  assert.match(page, /<div class="ct-whose"><b>계정 고르기<\/b>[\s\S]*쓰레드 창에는 이 브라우저에 켜져 있는 계정 하나만 나옵니다[\s\S]*<button class="primary">쓰레드로 로그인/);
+  assert.match(page, /‘프로필 전환’이 보이면 내 계정을 고르고, 없으면 ‘로그아웃’을 누르세요/);
+  assert.match(page, /로그인 화면이 나오면 내 계정으로 로그인하세요/);
+  assert.match(page, /<a class="easy-link light" href="https:\/\/www\.threads\.com\/" target="_blank" rel="noopener noreferrer" >쓰레드에서 계정 바꾸기 ↗<\/a>/);
+  // 다른 곳의 단계에는 나오지 않는다
+  const f = walk('facebook', { at: 'fb-secret' });
+  await f.press('walk-open', { channel: 'facebook' });
+  assert.doesNotMatch(f.page(), /계정 고르기/);
+});
+
 test('계정 연결 · 로그인하고 돌아오면 그 자리에서 이어 간다', async () => {
   const back = async (channel, social, extra = {}) => {
     const s = walk(channel, { extra: { client: true, ...extra }, replies: { pages: { pages: [{ id: '1', name: 'my_shop' }] }, check: { ok: true, why: null } } });
@@ -1094,7 +1110,7 @@ test('계정 연결 · 로그인하고 돌아오면 그 자리에서 이어 간�
   assert.match((await back('threads', 'connected', { connected: true, account: 'my_shop' })).page(), /@my_shop 연결 끝!/);
   assert.match((await back('facebook', 'choose', { choose: true })).page(), /이 페이지가 맞나요/);
   assert.match((await back('instagram', 'choose', { choose: true })).page(), /이 계정이 맞나요/);
-  for (const [social, said] of [['cancelled', /로그인을 멈췄습니다\. 다시 하려면/], ['late', /로그인 시간이 지났습니다/], ['failed', /돌아올 주소와 시크릿 코드를 다시 넣으세요/]]) {
+  for (const [social, said] of [['cancelled', /로그인을 멈췄습니다\. 다른 계정이 보였다면 아래 ‘계정 고르기’대로 바꾼 뒤 다시 누르세요/], ['late', /로그인 시간이 지났습니다/], ['failed', /돌아올 주소와 시크릿 코드를 다시 넣으세요/]]) {
     const s = await back('threads', social);
     assert.equal(heading(s.page()), '쓰레드로 로그인하기');
     assert.match(s.page(), said);

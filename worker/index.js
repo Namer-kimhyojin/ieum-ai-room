@@ -877,7 +877,12 @@ async function route(db, req, agent, path, data, env) {
   }
   if (path === 'dotscloud') return json(await dotsCloudManage(env, owner, data));
   // PC connector remote management (worker/devices.js) and server autorun (worker/autorun.js).
-  if (devicePaths.includes(path)) return json(await deviceAction(db, owner, path, data, req));
+  if (devicePaths.includes(path)) {
+    const done = await deviceAction(db, owner, path, data, req);
+    // 잠자는 연결: 새 명령은 선으로 알려 PC가 곧 받아 가게 한다(선이 없으면 다음 보고 때 받는다)
+    if (path === 'devicecommand') await lineRing(env, owner, { t: 'report' });
+    return json(done);
+  }
   if (autorunPaths.includes(path)) return json(await autorunAction(env, owner, path, data));
   // 비서별 실행 방식·간격 (worker/runner.js)
   if (path === 'runnerset') { await runnerSet(env, owner, data); return json(await autorunStatus(env, owner)); }
@@ -1242,12 +1247,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.46.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.47.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.46.0',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.47.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1256,11 +1261,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 비서 연결 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.46.0',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.47.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.46.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.47.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -1557,6 +1562,8 @@ async function roomFetch(req, bindings, ctx) {
 }
 // 협업실이 한 답이라는 표시. PC 연결 도구가 ChatGPT Sites의 문 앞에서 막힌 답과 구분한다 (daemon/src/gate.rs).
 const marked = (r) => {
+  // 웹소켓으로 바꾸는 답(잠자는 연결)은 그대로 돌려준다. 다시 싸면 선이 떨어진다.
+  if (r.status === 101) return r;
   const out = new Response(r.body, r);
   out.headers.set('X-Ieum', '1');
   return out;
@@ -1662,6 +1669,8 @@ async function ieumRequest(req,env) {
       if (path === '/api/v1/device/report') return await deviceReport(env.DB, req);
       if (path === '/api/v1/device/interval') return await runnerDeviceInterval(env.DB, req);
       if (path === '/api/v1/device/disconnect') return await deviceLeave(env.DB, req);
+      // 잠자는 연결: PC가 걸어 두는 웹소켓 (worker/line.js)
+      if (path === '/api/v1/device/line') return await lineOpen(env, req);
       // 결과물 파일 직접 올리기(바이너리 본문). 연결 키 또는 같은 출처의 소유자 로그인(worker/deliverables.js).
       if (path === CAPABILITIES.upload.direct_path) return await deliverableUpload(env, req, u);
       const pairing = path.match(/^\/api\/v1\/pair\/(start|poll)$/);

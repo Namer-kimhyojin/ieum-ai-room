@@ -308,6 +308,8 @@ async function socialStart(env, owner, channel) {
     ...(client.config ? { config_id: client.config, override_default_response_type: 'true' } : { scope: kind.scope }),
     // 이미 로그인된 회사 계정으로 넘어가지 않게 계정을 늘 묻는다. 통합 로그인에만 있는 값이다.
     ...(kind === socialUnified ? { prompt: 'login' } : {}),
+    // 인스타그램 로그인에는 같은 뜻의 값이 따로 있다. 쓰레드에는 없어서 화면 안내(계정 고르기)로 대신한다.
+    ...(kind === socialKinds.instagram ? { force_reauth: 'true' } : {}),
   });
   return { url: url.href };
 }

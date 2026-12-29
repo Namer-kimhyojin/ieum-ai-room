@@ -143,6 +143,8 @@ struct Inner {
     pausing: bool,
     /// 역할 → 마지막으로 실행한 CLI (대신 실행 포함). 보고의 cli를 덮어씀
     engines: BTreeMap<String, String>,
+    /// 잠자는 연결이 붙어 있는가 (line.rs)
+    line: bool,
 }
 
 /// 역할 작업자와 보고 스레드가 함께 쓰는 제어판 (메모리)
@@ -222,6 +224,15 @@ impl Control {
             None => g.check.extend(Role::ALL),
             Some(rs) => g.check.extend(rs.iter().copied()),
         }
+    }
+
+    /// 잠자는 연결이 붙음/끊김
+    pub fn set_line(&self, on: bool) {
+        self.lock().line = on;
+    }
+
+    pub fn line_on(&self) -> bool {
+        self.lock().line
     }
 
     /// 이 역할에 지금 확인 요청이 있으면 꺼내고 true

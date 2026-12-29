@@ -35,6 +35,17 @@ crons = ["*/5 * * * *"]
 [ai]
 binding = "AI"
 
+# 잠자는 연결: PC 연결 도구가 걸어 둔 선으로 "일 왔어요"만 알립니다(worker/line.js). 소유자마다 선 자리 하나.
+# 무료 요금제에서 됩니다(SQLite 방식 Durable Object). 잠든 선은 사용 시간에 들어가지 않습니다.
+[[durable_objects.bindings]]
+name = "LINE"
+class_name = "IeumLine"
+
+# 한 번 올린 뒤에는 이 블록을 지우지 마세요. 클래스를 없애려면 deleted_classes 를 새 tag로 더합니다.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["IeumLine"]
+
 [vars]
 # passkey: 내장 로그인(설정 코드 + 패스키) · access: Cloudflare Access JWT · sites: ChatGPT Sites
 IEUM_AUTH = "passkey"

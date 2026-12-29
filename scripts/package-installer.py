@@ -31,7 +31,7 @@ FILES = (
     'worker/duet-debate.js', 'worker/bridge.js', 'worker/claude-client.json', 'worker/oauth.js', 'worker/muse.js',
     'worker/metrics.js', 'worker/claude-wake.js', 'worker/autonomy.js', 'worker/access-auth.js',
     'worker/d1-bucket.js', 'worker/passkey.js', 'worker/security.js', 'worker/lockdown.js', 'worker/login-page.js', 'worker/connect.js', 'worker/rest-v2.js',
-    'worker/dots-cloud.js', 'worker/plan.js', 'worker/deliverables.js', 'worker/devices.js', 'worker/runner.js', 'worker/autorun.js', 'worker/role-switch.js', 'worker/pause.js', 'worker/care.js', 'worker/manager.js', 'worker/vault.js', 'worker/knowledge.js', 'worker/maintenance.js', 'worker/release.js', 'worker/push.js', 'worker/usage.js', 'ui/push.js', 'ui/usage.js', 'ui/pause.js', 'ui/care.js', 'ui/storage.js', 'ui/push-sw.js', 'ui/guide.js', 'ui/guide.css',
+    'worker/dots-cloud.js', 'worker/line.js', 'worker/plan.js', 'worker/deliverables.js', 'worker/devices.js', 'worker/runner.js', 'worker/autorun.js', 'worker/role-switch.js', 'worker/pause.js', 'worker/care.js', 'worker/manager.js', 'worker/vault.js', 'worker/knowledge.js', 'worker/maintenance.js', 'worker/release.js', 'worker/push.js', 'worker/usage.js', 'ui/push.js', 'ui/usage.js', 'ui/pause.js', 'ui/care.js', 'ui/storage.js', 'ui/push-sw.js', 'ui/guide.js', 'ui/guide.css',
     # web page
     'ui/index.html', 'ui/chatgpt-board.html', 'ui/prompts.json', 'ui/app.js', 'ui/compose.js', 'ui/pilot.js',
     'ui/assignment-check.js', 'ui/connection-check.js', 'ui/auto-download.js', 'ui/automation.js', 'ui/qr.js', 'ui/easy.js', 'ui/easy.css',
@@ -54,7 +54,7 @@ FILES = (
     'test/debate-files.test.mjs', 'test/debate-flow.test.mjs', 'test/debate-handoff.test.mjs',
     'test/debate-library-ui.test.mjs', 'test/debate-moderation.test.mjs', 'test/debate-parallel.test.mjs',
     'test/debate-report.test.mjs', 'test/debate-rules.test.mjs', 'test/debate-ui.test.mjs',
-    'test/documents.test.mjs', 'test/dots-cloud.test.mjs', 'test/drive.test.mjs', 'test/onedrive.test.mjs', 'test/meta-fixture.mjs', 'test/social.test.mjs', 'test/content.test.mjs', 'test/content-ui.test.mjs', 'test/rich.test.mjs', 'test/duet-auto.test.mjs',
+    'test/documents.test.mjs', 'test/dots-cloud.test.mjs', 'test/line.test.mjs', 'test/drive.test.mjs', 'test/onedrive.test.mjs', 'test/meta-fixture.mjs', 'test/social.test.mjs', 'test/content.test.mjs', 'test/content-ui.test.mjs', 'test/rich.test.mjs', 'test/duet-auto.test.mjs',
     'test/duet-oauth.test.mjs', 'test/extract.test.mjs', 'test/files-d1.test.mjs', 'test/files.test.mjs', 'test/file-changes.test.mjs', 'test/answer-brief.test.mjs',
     'test/guidance.test.mjs', 'test/hangul.test.mjs', 'test/ieum.test.mjs', 'test/jobs-ui.test.mjs', 'test/installation.test.mjs',
     'test/live-ui.test.mjs', 'test/live.test.mjs', 'test/lockdown.test.mjs', 'test/mcp-events.test.mjs', 'test/metrics.test.mjs',

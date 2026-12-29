@@ -113,9 +113,29 @@ pub fn poll_interval(config: Option<u64>, server: Option<u64>) -> Duration {
     Duration::from_secs(secs)
 }
 
+/// 잠자는 연결이 붙어 있을 때의 간격: 협업실이 알려 준 값(line)과 원래 간격 중 긴 쪽.
+/// 선이 없거나 협업실이 값을 주지 않으면 원래 간격 그대로다. 예) 원래 10분 + 선 30분 → 30분 · 원래 3시간 → 3시간
+pub fn line_interval(base: Duration, line: Option<u64>) -> Duration {
+    match line {
+        Some(l) if l >= MIN_INTERVAL_SECS => base.max(Duration::from_secs(l.min(MAX_SERVER_INTERVAL_SECS))),
+        _ => base,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn line_stretches_short_intervals_only() {
+        let m = |s| Duration::from_secs(s);
+        assert_eq!(line_interval(m(600), Some(1800)), m(1800));
+        assert_eq!(line_interval(m(10800), Some(1800)), m(10800));
+        assert_eq!(line_interval(m(600), None), m(600));
+        // 협업실이 이상한 값을 줘도 1분~6시간 안에서만 늘린다
+        assert_eq!(line_interval(m(600), Some(999_999)), m(MAX_SERVER_INTERVAL_SECS));
+        assert_eq!(line_interval(m(600), Some(0)), m(600));
+    }
 
     #[test]
     fn dedupe_window() {

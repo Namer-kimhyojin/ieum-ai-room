@@ -246,6 +246,42 @@ fn resting_role_never_runs_and_room_interval_wins() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 잠자는 연결이 붙어 있으면 조회에 표시를 달고 협업실이 알려 준 30분 간격을 쓴다. 끊기면 표시도 간격도 돌아간다
+#[test]
+fn line_marks_the_poll_and_stretches_the_wait_only_while_it_is_up() {
+    let server = MockServer::start();
+    let dir = temp_dir("line");
+    let out = dir.join("runs.txt");
+    let control = Arc::new(Control::default());
+    let mut w = worker(Role::Dots, &server.origin, &dir, &out).with_control(control.clone());
+    let ten = IDLE.replace("3600", "600").replace("\"ready\"", "\"runner\":\"pc\",\"interval_set\":true,\"ready\"");
+    let lined = ten.replace("\"ready\"", "\"line_seconds\":1800,\"ready\"");
+    let marked = |n: usize| server.requests()[n].to_lowercase().contains("x-ieum-line: 1");
+    // 선이 없을 때: 표시 없이 조회하고 정한 간격(10분)
+    server.set(200, &ten);
+    let s = w.step();
+    assert!(matches!(s, Step::Idle(d) if d.as_secs() == 600), "{s:?}");
+    assert!(!marked(0));
+    // 선이 붙음: 표시를 달고, 협업실이 준 30분을 쓴다
+    control.set_line(true);
+    server.set(200, &lined);
+    let s = w.step();
+    assert!(matches!(s, Step::Idle(d) if d.as_secs() == 1800), "{s:?}");
+    assert!(marked(1));
+    // 협업실이 간격을 주지 않으면(이 PC가 맡은 비서가 아님) 늘리지 않는다
+    server.set(200, &ten);
+    let s = w.step();
+    assert!(matches!(s, Step::Idle(d) if d.as_secs() == 600), "{s:?}");
+    // 선이 끊김: 표시 없이 조회하고, 답에 30분이 남아 있어도 쓰지 않는다
+    control.set_line(false);
+    server.set(200, &lined);
+    let s = w.step();
+    assert!(matches!(s, Step::Idle(d) if d.as_secs() == 600), "{s:?}");
+    assert!(!marked(3));
+    assert!(runs(&out).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 설정한 뒤 사용자가 Codex에서 다른 비서 연결을 지워도 닷츠는 실행된다
 /// (등록되지 않은 이름을 끄라고 하면 Codex가 "invalid transport"로 시작하지 못함)
 #[cfg(windows)]

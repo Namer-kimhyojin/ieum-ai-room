@@ -18,6 +18,7 @@ pub mod gate;
 pub mod gui;
 pub mod iconart;
 pub mod install;
+pub mod line;
 pub mod lock;
 pub mod logger;
 pub mod mcpreg;

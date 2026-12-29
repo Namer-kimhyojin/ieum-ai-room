@@ -76,6 +76,9 @@ pub struct PollResponse {
     /// poll_after_seconds가 사용자가 협업실에서 정한 값인가 (PC 설정보다 우선)
     #[serde(default)]
     pub interval_set: Option<bool>,
+    /// 잠자는 연결이 붙어 있는 동안의 확인 간격(초). 선을 건 채 조회했고 이 PC가 맡은 비서일 때만 온다
+    #[serde(default)]
+    pub line_seconds: Option<u64>,
     /// 협업실 전체가 일시정지 중인가 (resting과 함께 온다)
     #[serde(default)]
     pub paused: Option<bool>,
@@ -293,6 +296,9 @@ pub fn decide(r: &PollResponse) -> Work {
     }
 }
 
+/// 잠자는 연결을 건 채 조회할 때 붙이는 표시
+pub const LINE_HEADER: &str = "X-Ieum-Line";
+
 /// HTTP 클라이언트 (리디렉션 미허용, 쿼리·본문 없음)
 pub struct Client {
     agent: ureq::Agent,
@@ -319,12 +325,20 @@ impl Client {
 
     /// 조회 1회. 키는 Authorization 헤더에만 넣는다.
     pub fn fetch(&self, role: Role, ep: Endpoint, key: &str) -> Result<PollResponse, PollError> {
+        self.fetch_lined(role, ep, key, false)
+    }
+
+    /// 조회 1회. lined: 잠자는 연결이 붙어 있음을 협업실에 알린다(그동안은 30분마다만 확인해도 늦었다고 보지 않는다)
+    pub fn fetch_lined(&self, role: Role, ep: Endpoint, key: &str, lined: bool) -> Result<PollResponse, PollError> {
         let url = endpoint_url(&self.origin, role, ep);
         let auth = format!("Bearer {key}");
-        let result = gate::pass(self.agent.get(&url), &self.origin)
+        let mut req = gate::pass(self.agent.get(&url), &self.origin)
             .set("Authorization", &auth)
-            .set("Accept", "application/json")
-            .call();
+            .set("Accept", "application/json");
+        if lined {
+            req = req.set(LINE_HEADER, "1");
+        }
+        let result = req.call();
         drop(auth);
         let resp = match result {
             Ok(r) | Err(ureq::Error::Status(_, r)) if gate::blocked(&self.origin, &r) => return Err(PollError::Gate),

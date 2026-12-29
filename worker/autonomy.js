@@ -410,6 +410,8 @@ async function runAutonomy(env, owner, via) {
     );
   // 휴대폰 웹 알림: 구독한 비서의 새 요청만, 한 번씩.
   routes.push(deliverPush(env, owner, queue));
+  // 잠자는 연결: 선을 걸어 둔 PC에 비서 이름만 알린다. PC가 바로 조회한다.
+  routes.push(deliverLine(env, owner, queue));
   for (const r of await Promise.allSettled(routes)) if (r.status === 'rejected') stats.failed++;
   if (
     ['manual', 'scheduled'].includes(via) ||
