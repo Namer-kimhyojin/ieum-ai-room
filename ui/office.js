@@ -4,31 +4,41 @@
 // tag는 이름 아래 짧은 말, note는 말풍선에 넣을 말(하는 일이나 의논 주제)
 // 예) 듀엣이 의논 ‘봄 행사 날짜’에서 말할 차례 → { k: 'duet', place: 'meet', mood: 'talk', say: '말할 차례 · 봄 행사 날짜', tag: '말할 차례', note: '봄 행사 날짜' }
 // due(업무 번호들, 비서)는 그 비서의 가장 이른 기한(ui/care.js dueTag). 일하는 비서 자리에만 적는다. 예) { text: '15:00까지', late: false }
+// 메인 비서(board.main)는 자기 일에 더해 모아서 보고하는 일과 의논 정리를 맡는다(main: true). 기록의 'pickle' 자리가 그 비서의 자리다.
+// 다른 비서가 메인이면 피클은 쉬는 자리로 간다(lead: 메인을 맡은 비서). 예) main 'duet' → 피클 { place: 'rest', say: '쉬는 중 · 메인은 듀엣', lead: 'duet' }
 function officeView(board, rooms, probe, due) {
   const off = board?.role_off || [];
+  // 값이 없거나 모르는 이름, 꺼 둔 비서이면 피클이 메인이다
+  const main = workers.includes(board?.main) && !off.includes(board.main) ? board.main : 'pickle';
+  const gather = (j) => { const keys = Object.keys(j.results || {}); return keys.length > 0 && keys.every((r) => j.results[r]); };
   const jobs = (board?.jobs || []).filter((j) => !j.final);
   const open = (rooms || []).filter((d) => d.status === 'open');
   const closing = (rooms || []).filter((d) => d.status === 'report');
   return labels.map((k) => {
     const a = (board?.agents || []).find((x) => x.role === k) || { role: k };
-    const mine = jobs.filter((j) => {
+    const lead = k === main, spare = k === 'pickle' && !lead;
+    // 앉은 자리: 메인은 기록의 'pickle' 자리도 함께 맡고, 쉬는 피클은 맡은 자리가 없다
+    const seats = spare ? [] : lead && k !== 'pickle' ? [k, 'pickle'] : [k];
+    const mine = spare ? [] : jobs.filter((j) => {
+      // 메인은 모두 낸 일을 정리해 보고한다
+      if (lead && gather(j)) return true;
       const keys = Object.keys(j.results || {});
-      // 피클은 모두 낸 일을 정리해 보고한다
-      if (k === 'pickle') return keys.length > 0 && keys.every((r) => j.results[r]);
-      if (!keys.includes(k) || j.results[k]) return false;
+      if (k === 'pickle' || !keys.includes(k) || j.results[k]) return false;
       return j.flow ? j.flow.active === k : true;
     });
-    const turn = open.find((d) => d.participants.includes(k) && (d.parallel ? (d.pending || []).includes(k) : d.turn === k));
-    const heard = open.find((d) => d.participants.includes(k));
-    const wrap = k === 'pickle' ? closing[0] : null;
-    const row = (place, mood, say, tag, note = '') => ({ k, place, mood, say, tag, note, jobs: mine.length, job: mine[0]?.id ?? null, room: (turn || heard || wrap)?.id ?? null });
+    const turn = open.find((d) => seats.some((s) => d.participants.includes(s) && (d.parallel ? (d.pending || []).includes(s) : d.turn === s)));
+    const heard = open.find((d) => seats.some((s) => d.participants.includes(s)));
+    const wrap = lead ? closing[0] : null;
+    const row = (place, mood, say, tag, note = '') => ({ k, place, mood, say, tag, note, jobs: mine.length, job: mine[0]?.id ?? null, room: (turn || heard || wrap)?.id ?? null, ...(lead ? { main: true } : {}) });
+    if (spare) return { ...row('rest', 'rest', '쉬는 중 · 메인은 ' + names[main], '쉬는 중'), lead: main };
     if (off.includes(k)) return row('rest', 'rest', '쉬는 중', '쉬는 중');
     if (probe.lost(a)) return row('bench', 'lost', '연결이 끊겼어요', '연결 끊김', '도와주세요');
     if (!probe.linked(a)) return row('door', 'out', turn || mine.length ? '불렀지만 아직 안 왔어요' : '아직 안 왔어요', '아직 안 옴');
     if (turn) return row('meet', 'talk', '말할 차례 · ' + turn.title, '말할 차례', turn.title);
     if (mine.length) {
       const by = due ? due(mine.map((j) => j.id), k) : null;
-      return { ...row('bench', 'work', mine[0].title + (k === 'pickle' ? ' 보고 정리 중' : ' 하는 중'), k === 'pickle' ? '정리하는 중' : '일하는 중', mine[0].title), ...(by ? { due: by.text, late: !!by.late } : {}) };
+      const report = lead && gather(mine[0]);
+      return { ...row('bench', 'work', mine[0].title + (report ? ' 보고 정리 중' : ' 하는 중'), report ? '정리하는 중' : '일하는 중', mine[0].title), ...(by ? { due: by.text, late: !!by.late } : {}) };
     }
     if (wrap) return row('meet', 'work', wrap.title + ' 의논 정리 중', '정리하는 중', wrap.title);
     if (heard) return row('meet', 'listen', '의견 듣는 중 · ' + heard.title, '듣는 중', heard.title);
@@ -74,8 +84,10 @@ function officeReact(before, after, heard, said) {
 }
 // 모두 부르기: 문 밖에 있거나 연결이 끊긴 비서. 꺼 둔 비서는 부르지 않는다. 예) 듀엣 끊김, 그록 문 밖 → ['duet', 'grok']
 const officeCall = (rows) => rows.filter((r) => r.mood === 'out' || r.mood === 'lost').map((r) => r.k);
+// 받침에 맞춘 조사. 예) officeJosa('듀엣', '이', '가') → 듀엣이 · officeJosa('뮤즈', '을', '를') → 뮤즈를
+const officeJosa = (word, a, b) => word + ((word.charCodeAt(word.length - 1) - 0xac00) % 28 ? a : b);
 // 대답: 누른 비서가 말풍선으로 하는 말
-const officeHail = (r) => ({ idle: '네, 부르셨어요?', work: '지금 하는 중이에요', talk: '제가 말할 차례예요', listen: '듣고 있어요', rest: '쿨쿨… 깨워 주세요', out: '아직 밖이에요', lost: '연결이 끊겼어요' })[r.mood] || '';
+const officeHail = (r) => (r.lead ? '쉬고 있어요. 메인은 ' + officeJosa(names[r.lead], '이에요', '예요') : null) || ({ idle: '네, 부르셨어요?', work: '지금 하는 중이에요', talk: '제가 말할 차례예요', listen: '듣고 있어요', rest: '쿨쿨… 깨워 주세요', out: '아직 밖이에요', lost: '연결이 끊겼어요' })[r.mood] || '';
 // 함께 의논하기: 진행자 없이 모두 같은 자격으로 한꺼번에 말하고(parallel), 합의한 것과 남은 차이를 찾는다(consensus).
 // 피클은 말하는 차례 없이 기록과 보고를 맡는다. 예) roles ['dots','duet'], rounds 2 → participants ['pickle','duet','dots']
 function officeTalk({ title, goal, roles, rounds }) {
@@ -121,8 +133,8 @@ const office = (() => {
   const bubble = (r) => (picked === r.k ? `<span class="of-bub of-hail"><span>${officeHail(r)}</span></span>`
     : r.mood === 'talk' ? '<span class="of-bub of-dots" aria-hidden="true"><i></i><i></i><i></i></span>'
     : r.note && ['work', 'lost'].includes(r.mood) ? `<span class="of-bub"><span>${h(r.note)}</span></span>` : '');
-  const seat = (r) => `<button type="button" class="of-seat of-${r.mood}" data-action="office-op" data-value="pick" data-id="${r.k}"` +
-    ` aria-label="${names[r.k]}, ${h(r.say)}${r.due ? ', ' + h(r.due) : ''}" aria-pressed="${picked === r.k}">${bubble(r)}<span class="of-emote" aria-hidden="true"></span>${figure(r.k)}<b>${names[r.k]}${r.k === 'pickle' ? '<small>기록</small>' : ''}</b>` +
+  const seat = (r) => `<button type="button" class="of-seat of-${r.mood}${r.lead ? ' of-spare' : ''}" data-action="office-op" data-value="pick" data-id="${r.k}"` +
+    ` aria-label="${names[r.k]}${r.main ? ', 메인 비서' : ''}, ${h(r.say)}${r.due ? ', ' + h(r.due) : ''}" aria-pressed="${picked === r.k}">${bubble(r)}<span class="of-emote" aria-hidden="true"></span>${figure(r.k)}<b>${names[r.k]}${r.main ? '<small class="of-main">메인</small>' : ''}</b>` +
     // 기한이 있으면 아랫줄을 기한으로 바꾼다(줄을 더하지 않아 자리 높이가 그대로다). 예) 일하는 중 → 15:00까지
     (r.due ? `<span class="of-say of-due${r.late ? ' of-late' : ''}">${h(r.due)}</span>` : `<span class="of-say">${h(r.tag)}</span>`) + `</button>`;
   const zone = (cls, title, rows, empty, extra = '') => `<section class="${cls} of-zone" aria-label="${title}"><h2>${title}</h2>${extra}` +
@@ -148,14 +160,21 @@ const office = (() => {
     const k = r.k, acts = [];
     if (r.mood === 'out') acts.push(op('연결하기', 'connect', k, 'primary'));
     if (r.mood === 'lost') acts.push(op('다시 잇기', 'connect', k, 'primary'));
-    if (r.mood === 'rest') acts.push(op('깨우기', 'wake', k, 'primary'));
+    if (r.mood === 'rest' && !r.lead) acts.push(op('깨우기', 'wake', k, 'primary'));
+    if (r.lead) acts.push(op('다시 메인으로 삼기', 'main', 'pickle', 'primary'));
     if (['bench', 'meet'].includes(r.place) && k !== 'pickle') acts.push(op('일 맡기기', 'job', k, r.mood === 'lost' ? 'light' : 'primary'), op('불러서 의논하기', 'talk', k));
     if (r.room) acts.push(op('의논 보기', 'room'));
     if (r.job) acts.push(op('맡은 일 보기', 'open', r.job));
+    // 메인 바꾸기: 들어와 있고 켜진 비서에게 맡길 수 있고, 맡은 비서는 피클에게 돌려줄 수 있다
+    if (k !== 'pickle' && r.main) acts.push(op('피클에게 돌려주기', 'main', 'pickle'));
+    else if (k !== 'pickle' && ['bench', 'meet'].includes(r.place) && r.mood !== 'lost') acts.push(op('메인으로 삼기', 'main', k));
     if (r.mood !== 'rest' && state.role_switchable?.includes(k)) acts.push(op('쉬게 하기', 'rest', k));
+    const tip = r.lead ? '일 나누기와 모아서 보고는 ' + officeJosa(names[r.lead], '이', '가') + ' 합니다'
+      : k === 'pickle' ? '피클은 기록과 보고를 맡아 늘 자리를 지킵니다'
+      : r.main ? '메인 비서입니다. 일 나누기와 모아서 보고를 맡습니다' : '';
     return `<aside class="of-card" aria-label="${names[k]}"><div class="of-card-head">${avatar(k)}<div><h2>${names[k]}</h2><p>${h(r.say)}</p>${r.due ? '<p>' + (r.late ? '기한이 지났습니다' : '기한 ' + h(r.due)) + '</p>' : ''}${r.jobs ? '<p>맡은 일 ' + r.jobs + '건</p>' : ''}</div>` +
       `<button type="button" class="icon" data-action="office-op" data-value="close" aria-label="닫기">${icon('close')}</button></div>` +
-      (k === 'pickle' ? '<p class="of-tip">피클은 기록과 보고를 맡아 늘 자리를 지킵니다</p>' : '') +
+      (tip ? '<p class="of-tip">' + tip + '</p>' : '') +
       `<div class="of-acts">${acts.join('')}</div></aside>`;
   }
   // 지금 하는 일: 의논하는 주제와 하고 있는 일
@@ -269,12 +288,12 @@ const office = (() => {
     if (before && here()) for (const [k, act] of Object.entries(officeReact(before, view(), [], []))) if (act === 'hi') perform(seatOf(k), 'hi', 2600);
   }
   function talkForm(only) {
-    const rows = view(), off = state.role_off || [];
+    const rows = view(), off = state.role_off || [], lead = rows.find((r) => r.main)?.k || 'pickle';
     const seated = rows.filter((r) => ['bench', 'meet'].includes(r.place) && r.k !== 'pickle').map((r) => r.k);
     // 자리에 있는 비서 모두와, 불러서 의논하려고 고른 비서
     const on = only ? [...seated, only] : seated;
     dialog('함께 의논하기', `<form id="office-talk">
-      <p class="of-how">진행자 없이 모두 같은 자격으로 말합니다. 먼저 저마다 의견을 내고, 서로의 의견을 보고 고친 뒤, 뜻이 모인 것과 남은 차이를 피클이 정리해 알려 드립니다.</p>
+      <p class="of-how">진행자 없이 모두 같은 자격으로 말합니다. 먼저 저마다 의견을 내고, 서로의 의견을 보고 고친 뒤, 뜻이 모인 것과 남은 차이를 ${officeJosa(names[lead], '이', '가')} 정리해 알려 드립니다.</p>
       <label>무엇을 의논할까요<input type="text" name="title" required maxlength="120" placeholder="예: 봄 행사를 평일 저녁에 할까, 토요일 오후에 할까"></label>
       <label>비서가 알아야 할 내용 <small>안 적어도 됩니다</small><textarea name="goal" rows="3" maxlength="2000" placeholder="예: 직장인과 학생이 많이 오게 하고 싶습니다"></textarea></label>
       <fieldset><legend>함께 의논할 비서</legend>${workers.map((k) => `<label class="choice"><input type="checkbox" name="roles" value="${k}"${on.includes(k) && !off.includes(k) ? ' checked' : ''}${off.includes(k) ? ' disabled' : ''}>${avatar(k)}<b>${names[k]}</b>` +
@@ -309,6 +328,30 @@ const office = (() => {
     await redraw(true, load);
     if (on) perform(seatOf(k), 'stretch', 2600);
   }
+  // 메인 바꾸기: 한 번 묻고 바꾼다. 예) 듀엣을 메인 비서로 삼을까요?
+  function mainAsk(k) {
+    if (!labels.includes(k)) return;
+    const now = view().find((r) => r.main)?.k || 'pickle', back = k === 'pickle';
+    const note = back ? (now === 'pickle' ? '' : ' ' + officeJosa(names[now], '은', '는') + ' 맡은 일을 그대로 합니다.') : ' 피클은 쉽니다.';
+    dialog(officeJosa(names[k], '을', '를') + (back ? ' 다시' : '') + ' 메인 비서로 삼을까요?',
+      `<p>일 나누기와 모아서 보고를 ${back ? '다시 ' : ''}${officeJosa(names[k], '이', '가')} 합니다.${note}</p>` +
+      `<div class="actions">${op('취소', 'main-no')}${op(back ? '다시 메인으로 삼기' : '메인으로 삼기', 'main-yes', k, 'primary')}</div>`);
+  }
+  async function mainSet(k) {
+    if (!labels.includes(k)) return;
+    try {
+      const out = await api('main', { role: k });
+      if (!out) return;
+      state.main = out.main || k;
+      if (modal.open) modal.close();
+      toast(out.message || officeJosa(names[k], '을', '를') + ' 메인 비서로 삼았습니다.');
+      picked = null;
+      // 피클이 쉬는 자리로 걸어가거나 작업대로 돌아온다
+      await redraw(true, load);
+    } catch (e) {
+      error(e.message);
+    }
+  }
   const go = (to, hash) => {
     history.replaceState(null, '', location.pathname + hash);
     switchBoard(to);
@@ -318,6 +361,9 @@ const office = (() => {
     if (value === 'pick') picked = picked === id ? null : id;
     else if (value === 'close') picked = null;
     else if (value === 'rest' || value === 'wake') return power(id, value === 'wake');
+    else if (value === 'main') return mainAsk(id);
+    else if (value === 'main-no') return void modal.close();
+    else if (value === 'main-yes') return mainSet(id);
     else if (value === 'talk') return talkForm(id);
     else if (value === 'connect') return void (location.hash = '#connect-' + id);
     else if (value === 'call') {

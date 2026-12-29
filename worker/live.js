@@ -226,7 +226,9 @@ async function liveSync(db, owner) {
   const tests=new Map(current.filter(e=>e.delivery_test).map(e=>[e.event_id,e]));
   // 다시 부른 요청이라는 표시(nudge 독려 · hand 넘김 · undo 되돌림). 보내는 쪽(닷츠 알림·휴대폰)만 쓰고 비서와 화면에는 보내지 않는다.
   const nudged=new Map(current.filter(e=>e.nudged).map(e=>[e.event_id,e.nudged]));
-  return active.filter((x) => wanted.has(x.event_id)).map((x) => ({ ...x, urgent: !!x.urgent,
+  // 다른 비서가 메인 자리를 맡았으면 그 자리(pickle)의 신호를 그 비서의 것으로 돌려준다(main 표시). 표에는 pickle로 남는다.
+  const main = active.some((x) => x.role === 'pickle') ? await mainRole(db, owner) : 'pickle';
+  return active.filter((x) => wanted.has(x.event_id)).map((x) => ({ ...x, ...(main !== 'pickle' && x.role === 'pickle' ? { role: main, main: true } : {}), urgent: !!x.urgent,
     ...(nudged.has(x.event_id)?{nudged:nudged.get(x.event_id)}:{}),
     ...(tests.has(x.event_id)?{delivery_test:true}:{}),
     ...(tests.get(x.event_id)?.account_probe?{account_probe:true}:{}) }));
@@ -460,9 +462,10 @@ const liveOpened = (db, user, id) => run(db, `UPDATE ieum_attention SET seen=? W
 async function liveInbox(db, user) {
   const mode = await liveMode(db, user.owner);
   const debateOnly = isLegacyPickleBrowser(user);
-  const current = (await liveSync(db, user.owner)).filter(
-    (event) => event.role === user.role && (!debateOnly || event.scope === 'debate'),
-  );
+  // 메인 자리로 들어왔으면(user.seat) 그 자리의 신호만, 아니면 내 신호만 본다. 내 조회에서는 메인 자리 신호를 세기만 한다(main).
+  const mine = (await liveSync(db, user.owner)).filter((event) => event.role === (user.seat ?? user.role));
+  const current = mine.filter((event) => !!event.main === !!user.seat && (!debateOnly || event.scope === 'debate'))
+    .map(({ main: _, ...event }) => (user.seat ? { ...event, role: 'pickle' } : event));
   const at = stamp();
   // Mark only the requests actually returned by this check-in.
   const top = current.slice(0, 100);
@@ -481,6 +484,7 @@ async function liveInbox(db, user) {
     ...mode,
     events: top.map(({ nudged: _, ...e }) => ({ ...e, seen: e.seen ?? (user.webMcp ? null : at) })),
     more: current.length > top.length,
+    ...(!user.seat && mine.some((event) => event.main) ? { main: mine.filter((event) => event.main).length } : {}),
   };
 }
 
@@ -501,4 +505,16 @@ async function preferredJob(db, user, visible) {
     if (id) return id;
   }
   return suggestedNext(visible, user.role);
+}
+
+// 지금 메인 자리를 맡은 비서(worker/role-switch.js ‘메인 자리’). 맡긴 적이 없거나 피클에게 돌려줬으면 pickle이다.
+async function mainRole(db, owner) {
+  if (!db || !owner) return 'pickle';
+  // 기록 표가 아직 없는 저장소(업데이트 직후)에서는 피클로 본다
+  try {
+    const row = await first(db, "SELECT role FROM ieum_manage WHERE owner=? AND event_key='main' AND undone_at IS NULL", owner);
+    return row && workers.includes(row.role) ? row.role : 'pickle';
+  } catch {
+    return 'pickle';
+  }
 }

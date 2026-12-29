@@ -94,7 +94,9 @@ test('새 업무 그림의 설명이 지금 새 업무 화면의 이름과 같�
   const labels = ['무엇을 부탁할까요', '비서가 알아야 할 내용', '요청 사항', '피클에게 맡기기'];
   const readme = read('README.md').match(/!\[([^\]]+)\]\(website\/img\/new\.webp\)/)[1];
   const guide = read('website/pages/user-guide.html'), alt = guide.match(/\{\{shot:new\|([^|]+)\|/)[1];
-  for (const name of labels) for (const text of [page, readme, alt]) assert.ok(text.includes(name), name + ' · ' + text.slice(0, 80));
+  // 화면은 메인 비서 이름으로 단추 글을 만든다(처음에는 피클). 예) 듀엣이 메인이면 ‘듀엣(메인)에게 맡기기’
+  const shown = (name) => name.replace('피클에게 맡기기', "mainName() + '에게 맡기기'");
+  for (const name of labels) for (const text of [page, readme, alt]) assert.ok(text.includes(text === page ? shown(name) : name), name + ' · ' + text.slice(0, 80));
   // 그림의 번호 ①②③과 아래 설명의 번호가 같은 칸을 가리킨다
   const legend = [...guide.match(/<ol class="legend">(.*?)<\/ol>/s)[1].matchAll(/<b>(.*?)<\/b>/g)].map((m) => m[1]);
   assert.deepEqual(legend, labels.slice(0, 3));

@@ -240,7 +240,7 @@ async function manageNudge(db, { owner, jobs, actor = 'system', reason = null })
     q(db, `DELETE FROM ieum_attention WHERE owner=? AND scope='job' AND kind='job' AND ref IS NULL AND done IS NULL AND EXISTS (SELECT 1 FROM ieum_manage m
       WHERE m.owner=ieum_attention.owner AND m.event_key IN (SELECT value FROM json_each(?)) AND m.item_id=ieum_attention.item_id AND m.role=ieum_attention.role AND ieum_attention.at<m.at)`,
     owner, JSON.stringify(lines.map((x) => x.key))),
-    q(db, "DELETE FROM ieum_manage WHERE owner=? AND at<? AND kind<>'start'", owner, now - manageKeep),
+    q(db, "DELETE FROM ieum_manage WHERE owner=? AND at<? AND kind NOT IN ('start','main')", owner, now - manageKeep),
   ]);
   return jobs.filter((j) => saved.results.some((r) => r.id === j.id && r.role === j.role));
 }

@@ -202,8 +202,8 @@ test('작업실 · 자리의 아랫줄을 기한으로 바꿔 줄 수가 늘지 
 
 // ── ui/app.js ──
 function form(extra = {}) {
-  const ctx = { names, role: 'owner', expandedPanels: new Set(), collapsedPanels: new Set(), forOwner: (a) => a, orderPicker: (name) => '<input type="hidden" name="' + name + '">', ...extra };
-  runInNewContext(['jbFoldOpen', 'jbFold', 'jobChips', 'jobFold', 'waitTimes', 'waitLabel', 'waitSetup', 'waitFixed', 'waitPick', 'orderPick', 'jobChoices', 'flowSetup', 'planOptions'].map(cut).join('\n') +
+  const ctx = { names, role: 'owner', state: null, workers: labels.filter((k) => k !== 'pickle'), expandedPanels: new Set(), collapsedPanels: new Set(), forOwner: (a) => a, orderPicker: (name) => '<input type="hidden" name="' + name + '">', ...extra };
+  runInNewContext(['mainRole', 'mainName', 'jbFoldOpen', 'jbFold', 'jobChips', 'jobFold', 'waitTimes', 'waitLabel', 'waitSetup', 'waitFixed', 'waitPick', 'orderPick', 'jobChoices', 'flowSetup', 'planOptions'].map(cut).join('\n') +
     '\nthis.ui={waitLabel,waitSetup,waitFixed,waitPick,jobChoices,flowSetup,planOptions};', ctx);
   return ctx.ui;
 }

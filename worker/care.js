@@ -35,7 +35,8 @@ async function careList(db, owner, rows, now = stamp(), signed = true) {
   const sent = await all(db, "SELECT item_id AS id,max(at) AS at FROM ieum_progress WHERE owner=? AND scope='job' AND stage='submitted' GROUP BY item_id", owner);
   const last = new Map(sent.map((r) => [r.id, r.at]));
   const content = await contentJobs(db, owner);
-  const reportAfter = Math.max(careAfter, autorunPace('pickle', await runnerRow(db, owner, 'pickle')).late);
+  const main = await mainRole(db, owner);
+  const reportAfter = Math.max(careAfter, autorunPace(main, await runnerRow(db, owner, main)).late);
   const list = rows.map((row) => careOf(row, now, last.get(row.id), reportAfter));
   // 이음이 챙기는 업무(worker/manager.js)는 '다시 맡기기' 대신 '다시 부르기'를 보인다. 단계 번호가 그대로라 일하던 비서가 그대로 낼 수 있다.
   const mine = await manageCare(db, owner, list.filter((c) => c && (c.kind === 'late' || (c.kind === 'waiting' && c.asked))).map((c) => c.id));

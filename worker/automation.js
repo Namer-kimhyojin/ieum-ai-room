@@ -289,10 +289,15 @@ async function automationCheck(db, user, params = {}) {
   const overdue = role === 'pickle' ? (await overdueChecks(db, owner)).map((o) => o.role) : [];
   // 피클에게만 늦은 일을 함께 보여 준다. 이음도 스스로 챙기므로 할 일 수(ready)에는 넣지 않는다(worker/manager.js).
   const late = role === 'pickle' ? await manageList(db, owner) : [];
+  // 메인 자리를 맡은 비서에게는 그 자리에서 기다리는 일의 수와 처리하는 법을 알린다(worker/role-switch.js ‘메인 자리’).
+  // 챗GPT 앱으로 연결한 닷츠에게는 알리지 않는다. 그 앱에는 ieum_main이 없다.
+  const seat = workers.includes(role) && !user.seat && user.channel !== 'ChatGPT' && (await mainRole(db, owner)) === role
+    ? { role, waiting: (live.main || 0) + (await pendingPlans(db, owner)).length, how: mainHow } : null;
   const backs = live.events.filter((e) => e.kind === 'returned_out').map((e) => e.id), returned = backs.length ? await flowReturnedList(db, owner, backs) : [];
   return {
     role,
     now,
+    ...(seat ? { main: seat } : {}),
     ready: ready + plans.length,
     ...(plans.length ? { assign_plans: plans.length } : {}),
     scheduled,

@@ -229,7 +229,8 @@ async function claudeWakeConfig(env, user, a) {
 const duetReportDue = `((a.kind='job' AND EXISTS (SELECT 1 FROM ieum_deliverable rd WHERE rd.owner=a.owner AND rd.id=a.ref
   AND rd.job_id=j.id AND rd.role='duet' AND rd.status IN ('requested','accepted','revision')))
   OR (a.kind='job' AND a.ref IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(j.deliverables) x WHERE json_extract(x.value,'$.look')='duet')))`;
-const claudeWakeEligible = () => `a.role='duet' AND a.done IS NULL AND a.seen IS NULL
+// main: 듀엣이 메인 자리를 맡았을 때(worker/role-switch.js). 그 자리(pickle)에 온, 아직 보지 않은 신호로도 깨운다. 예) 모아서 보고할 차례
+const claudeWakeEligible = (main = false) => `(${main ? "(a.role='pickle' AND a.done IS NULL AND a.seen IS NULL AND a.scope!='guidance') OR " : ''}a.role='duet' AND a.done IS NULL AND a.seen IS NULL
   AND (a.kind!='mention' OR EXISTS (SELECT 1 FROM ieum_comment c
     WHERE c.owner=a.owner AND c.comment_id=a.ref AND c.scope=a.scope AND c.item_id=a.item_id
     AND c.target='duet' AND c.resolved_at IS NULL AND EXISTS (SELECT 1 FROM json_each(c.audience) WHERE value='duet')))
@@ -258,11 +259,11 @@ const claudeWakeEligible = () => `a.role='duet' AND a.done IS NULL AND a.seen IS
         AND json_extract(d.body,'$.room.votes.duet') IS NULL)
       OR (a.kind='file' AND EXISTS (SELECT 1 FROM ieum_debate_file f WHERE
         f.owner=a.owner AND f.debate_id=d.id AND f.file_id=a.ref
-        AND f.object_key IS NOT NULL AND NOT ${duetDelivered}))))))`;
+        AND f.object_key IS NOT NULL AND NOT ${duetDelivered})))))))`;
 
 // One execution covers the whole pending inbox. Keep immutable per-attempt
 // meter rows so retries, concurrency and token replacement respect the cap.
-async function claudeWakeClaim(db, row, keys, batch, binding) {
+async function claudeWakeClaim(db, row, keys, batch, binding, main = false) {
   const { owner, box } = row,
     now = stamp();
   const [claimed, meter] = await db.batch([
@@ -280,7 +281,7 @@ async function claudeWakeClaim(db, row, keys, batch, binding) {
           AND d.event_id=a.event_id||':'||a.at AND d.binding=? AND d.status IN ('queued','retry')))
         AND COALESCE((SELECT json_extract(settings,'$.enabled') FROM ieum_policy WHERE owner=s.owner),1)=1
         AND a.event_id||':'||a.at IN (SELECT value FROM json_each(?))
-        AND ${claudeWakeEligible()}
+        AND ${claudeWakeEligible(main)}
       ON CONFLICT(owner,event_id) DO UPDATE SET attempts=ieum_claude_delivery.attempts+1,
         due=excluded.due,status='sending',outcome=NULL,batch=excluded.batch,updated=excluded.updated
       WHERE excluded.status='sending' AND ieum_claude_delivery.binding=excluded.binding
@@ -347,7 +348,7 @@ async function deliverClaudeWake(env, owner, queue) {
   }
   const batch = random(),
     binding = await hash(row.box);
-  if (!(await claudeWakeClaim(db, row, keys, batch, binding))) return;
+  if (!(await claudeWakeClaim(db, row, keys, batch, binding, pending.some((e) => e.main && e.role === 'duet')))) return;
   // Anthropic has no idempotency key. Never retry a timeout, malformed
   // success response, worker interruption or potentially ambiguous 5xx.
   let outcome = 'network', accepted = false,

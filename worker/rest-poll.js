@@ -58,6 +58,7 @@ async function restOverview(db, owner) {
 // 60일 동안 쓰지 않아 저절로 끊긴 피클이 마지막으로 들어온 때. 살아 있거나, 스스로 끊었거나, 연결한 적이 없으면 null.
 // 스스로 끊으면 session이 비고 잠금은 줄을 지우므로, session이 남아 있는데 60일이 지난 것만 저절로 끊긴 것이다. 소유자 화면(connections)에만 준다
 async function pickleIdle(db, owner) {
+  if ((await mainRole(db, owner)) !== 'pickle') return null; // 다른 비서가 메인을 맡은 동안 피클은 쉬는 것이다
   const last = (await first(db, `SELECT max(used) AS used FROM (
     SELECT max(coalesce(seen,0),coalesce(grace,0)) AS used FROM ieum_link
       WHERE owner=? AND role='pickle' AND session IS NOT NULL AND (expires IS NULL OR expires>?)
@@ -209,15 +210,19 @@ const restChanged = async (db, owner, role) => {
 // cloud: 닷츠 클라우드 실행(worker/dots-cloud.js)이 묻는 것. 거기에는 파일 도구가 없어, 업무 파일을 만들거나 읽는 일은 빼고
 // 그런 일이 남은 업무 번호만 file_jobs로 준다.
 async function restSignals(db, owner, role, scheduled, cloud = false) {
+  // 메인 자리: 다른 비서가 맡았으면 피클은 쉬고, 맡은 비서는 그 자리(pickle)의 신호와 나눠 맡기기도 함께 듣는다(worker/role-switch.js).
+  const main = cloud ? 'pickle' : await mainRole(db, owner), seat = main !== 'pickle' && main === role;
+  if (role === 'pickle' && main !== 'pickle') return { ...restResting(role, null), runner: undefined, note: mainRestMessage(main) };
   // Reconstruct today's requests without marking events as seen, performing
   // a full check-in, restarting work or triggering a downstream delivery.
-  const [found, open, previous] = await Promise.all([
+  const [own, open, previous] = await Promise.all([
     liveSources(db, owner, role),
     all(
       db,
-      'SELECT event_id,seen,urgent FROM ieum_attention WHERE owner=? AND role=? AND done IS NULL',
+      "SELECT event_id,seen,urgent FROM ieum_attention WHERE owner=? AND (role=? OR (?=1 AND role='pickle')) AND done IS NULL",
       owner,
       role,
+      seat ? 1 : 0,
     ),
     scheduled ? first(db,`SELECT coalesce(
       (SELECT revision FROM ieum_checkin WHERE owner=? AND role=? AND kind='integrated' AND via<>'webmcp' ORDER BY id DESC LIMIT 1),
@@ -225,6 +230,7 @@ async function restSignals(db, owner, role, scheduled, cloud = false) {
     ) AS revision WHERE coalesce((SELECT json_extract(settings,'$.enabled')
       FROM ieum_policy WHERE owner=?),1)=1`,owner,role,owner,role,owner) : null,
   ]);
+  const found = seat ? [...own, ...(await liveSources(db, owner, 'pickle')).map((e) => ({ ...e, role, main: true }))] : own;
   const byFile = (e) => cloud && e.scope === 'job' && (e.kind === 'file' || (e.kind === 'job' && !!e.ref));
   const events = found.filter((e) => !byFile(e));
   const refresh = !!previous?.revision && previous.revision !== roleSkills[role].revision;
@@ -239,11 +245,11 @@ async function restSignals(db, owner, role, scheduled, cloud = false) {
   const rests = (e) => liveSeenOnce({ ...e, seen: seenAt(e) }) || (e.kind === 'mention' && !!seenAt(e) && now - Math.max(seenAt(e), looked) < restMentionGap);
   const lit = events.filter((e) => !rests(e));
   const isTask = (e) => ['job', 'report', 'turn'].includes(e.kind);
-  const report = e => role==='pickle' && e?.scope==='job' && e.kind==='report';
+  const report = e => (role==='pickle' || e?.main) && e?.scope==='job' && e.kind==='report';
   const rank = (e) => (rests(e) ? 8 : 0) + (priorities.has(e.event_id) ? 0 : 4) + (report(e) ? 0 : e.kind === 'mention' ? 1 : isTask(e) ? 2 : 3);
   const firstEvent = events.sort((a, b) => rank(a) - rank(b) || a.at - b.at || a.id - b.id)[0];
   const ready = events.filter(isTask).length;
-  const plans = role === 'pickle' ? await pendingPlans(db, owner) : [];
+  const plans = role === 'pickle' || seat ? await pendingPlans(db, owner) : [];
   // 결과물: 새 요청·수정 요청만 알립니다(접수한 건은 진행 중이라 다시 깨우지 않음). 처리는 통합 조회·ieum_files로.
   const made = (await deliverableQueue(db, owner, role)).filter((d) => d.status !== 'accepted');
   // 켠 까닭(앞에 적은 것부터 처리)과 마지막으로 바뀐 때, 늦은 업무 수. 늦은 단계가 새로 생기면 피클만 한 번 켠다(why의 late, worker/live.js).
@@ -255,6 +261,7 @@ async function restSignals(db, owner, role, scheduled, cloud = false) {
     poll_after_seconds: role === 'dots' ? 3600 : 300,
     needs_attention: why.length > 0,
     why,
+    ...(seat ? { main: true } : {}),
     ...(cloud ? {} : { changed_at: Math.max(changed || 0, ...plans.map((p) => p.created_at || 0), ...made.map((d) => d.updated_at || 0)) || null,
       late: new Set(late.filter((r) => role === 'pickle' || r.role === role).map((r) => r.id)).size }),
     ...(plans.length ? { plans: plans.length } : {}),

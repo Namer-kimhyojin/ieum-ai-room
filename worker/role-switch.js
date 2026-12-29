@@ -21,6 +21,11 @@ async function ensureRoleOn(db, user, call = {}) {
   if (user && user.role !== 'owner' && !call.events) await ensureRoomOpen(db, user.owner, call.name, call.args);
   if (user && user.role !== 'owner' && (await roleIsOff(db, user.owner, user.role)))
     throw Object.assign(new Issue(403, roleOffMessage(user.role)), { role_off: true });
+  // 다른 비서가 메인 자리를 맡은 동안 피클은 쉰다. 메인 자리로 들어온 요청(user.seat)은 그대로 받는다.
+  if (user && user.role === 'pickle' && !user.seat && !call.events) {
+    const main = await mainRole(db, user.owner);
+    if (main !== 'pickle') throw Object.assign(new Issue(403, mainRestMessage(main)), { role_off: true });
+  }
 }
 // 배정할 담당 목록에 꺼진 비서가 있으면 이름을 들어 거절한다.
 async function ensureRolesOn(db, owner, roles) {
@@ -117,6 +122,47 @@ async function roleSwitchAction(db, req, owner, data) {
   await run(db, `INSERT INTO ieum_role_switch(owner,role,enabled,updated) VALUES(?,?,?,?)
     ON CONFLICT(owner,role) DO UPDATE SET enabled=excluded.enabled, updated=excluded.updated`, owner, data.role, data.enabled ? 1 : 0, stamp());
   const dropped = data.enabled ? null : await roleDropFromWork(db, owner, data.role);
+  // 메인을 맡은 비서를 끄면 메인 자리는 피클에게 돌아간다. 다시 켜도 저절로 메인이 되지는 않는다.
+  if (!data.enabled && (await mainRole(db, owner)) === data.role) await mainClear(db, owner);
   await securityLog(db, owner, data.enabled ? 'role_on' : 'role_off', req, { role: data.role, ...(dropped || {}) });
   return { off: await roleOffList(db, owner), switchable: roleSwitchable(), ...(dropped ? { dropped } : {}) };
+}
+
+// ── 메인 자리 ──
+// 일 나누기·모아서 보고·늦은 비서 챙기기를 하는 자리. 처음에는 피클이고, 사용자가 연결된 다른 비서에게 맡길 수 있다.
+// 자료 안의 자리 이름은 그대로 pickle이다(순서의 마지막 칸, 최종 보고, 신호의 role). 맡은 비서는 ieum_main으로 그 자리의 도구를 부르고(worker/bridge.js),
+// 그 자리의 신호는 맡은 비서에게 간다(worker/live.js liveSync). 피클은 그동안 쉰다(위 ensureRoleOn).
+// 기록은 ieum_manage에 한 줄(event_key 'main')로 둔다. role은 맡은 비서, undone_at이 있으면 피클에게 돌려준 것이다. 새 표는 만들지 않는다.
+// 지금 누가 맡았는지는 mainRole(worker/live.js)이 읽는다.
+// 예) 듀엣을 메인으로 → 뮤즈가 결과를 냄 → 듀엣에게 ‘보고할 차례’ 신호 → 듀엣이 ieum_main { name:'ieum_finalize' } → 최종 보고 저장
+const mainRestMessage = (main) =>
+  '지금 메인 비서는 ' + roleNames[main] + '입니다. 피클은 쉬는 중이니 업무·토론을 처리하지 마세요. 사용자가 이음 작업실에서 피클을 다시 메인으로 삼으면 이어서 합니다.';
+const mainClear = (db, owner) => run(db, "UPDATE ieum_manage SET undone_at=? WHERE owner=? AND event_key='main' AND undone_at IS NULL", stamp(), owner);
+// 메인을 맡은 비서가 조회할 때 듣는 말. waiting은 메인 자리에서 기다리는 일(보고·나눠 맡기기 등)의 수다.
+const mainHow = '메인 비서를 맡고 있습니다. 메인 자리의 일(일 나누기, 모아서 보고, 늦은 비서 챙기기)은 ieum_main으로 합니다. 먼저 ieum_main { "name": "ieum_checkin" }으로 할 일을 받고, ' +
+  '그 답이 가리키는 도구도 ieum_main의 name에 적어 부르세요. 예) { "name": "ieum_finalize", "arguments": { "id": 12, "text": "최종 보고" } }. 내가 맡은 업무의 결과는 전처럼 ieum_submit으로 냅니다.';
+// 이름 뒤의 조사. 예) 듀엣 → 을·이, 뮤즈 → 를·가
+const mainMarks = (name) => (topicMark(name) === '은' ? ['을', '이'] : ['를', '가']);
+// 닷츠를 챗GPT 앱으로만 연결했으면 그 앱에는 ieum_main이 없다(worker/index.js dotsAccountTools). 키로 연결한 닷츠만 메인이 된다.
+const mainKeyed = async (db, owner, role) => (await Promise.all([
+  first(db, `SELECT 1 AS ok FROM ieum_link WHERE owner=? AND (${activeSession}) AND role=?`, owner, policyChange, role),
+  first(db, `SELECT 1 AS ok FROM ${mcpKeys} WHERE owner=? AND used>? AND role=?`, owner, stamp() - linkIdle, role),
+  first(db, `SELECT 1 AS ok FROM ${restKeys} WHERE owner=? AND used>? AND role=?`, owner, stamp() - linkIdle, role),
+])).some(Boolean);
+// 관리자가 메인 비서를 바꾼다. 예) { role: 'duet' } → 듀엣 · { role: 'pickle' } → 피클에게 돌려줌
+async function mainAction(db, req, owner, data) {
+  ensure(data && typeof data === 'object' && !Array.isArray(data) && Object.keys(data).length === 1 && roles.includes(data.role), 400, '메인으로 삼을 비서를 고르세요.');
+  const to = data.role, was = await mainRole(db, owner), name = roleNames[to], [ul, ga] = mainMarks(name);
+  if (to === 'pickle') await mainClear(db, owner);
+  else {
+    ensure(!(await roleIsOff(db, owner, to)), 409, name + topicMark(name) + ' 꺼 두었습니다. 먼저 켠 뒤 메인으로 삼으세요.');
+    ensure((await deliverableReach(db, owner)).includes(to), 409, name + topicMark(name) + ' 아직 연결되지 않았습니다. 먼저 연결한 뒤 메인으로 삼으세요.');
+    ensure(to !== 'dots' || (await mainKeyed(db, owner, to)), 409, '닷츠는 챗GPT 앱 연결만으로는 메인 일을 할 수 없습니다. 다른 비서를 메인으로 삼으세요.');
+    await run(db, `INSERT INTO ieum_manage(owner,scope,item_id,kind,role,target,actor,event_key,at) VALUES(?,'room',0,'main',?,?,'owner','main',?)
+      ON CONFLICT(owner,event_key) DO UPDATE SET role=excluded.role,target=excluded.target,at=excluded.at,undone_at=NULL`, owner, to, was, stamp());
+  }
+  if (to !== was) await securityLog(db, owner, 'main_role', req, { role: to, from: was });
+  return { ok: true, main: to, message: to === 'pickle'
+    ? '피클을 다시 메인 비서로 삼았습니다. 일 나누기와 모아서 보고를 피클이 합니다.'
+    : name + ul + ' 메인 비서로 삼았습니다. 일 나누기와 모아서 보고를 ' + name + ga + ' 하고, 피클은 쉽니다.' };
 }

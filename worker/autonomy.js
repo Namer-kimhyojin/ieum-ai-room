@@ -361,7 +361,7 @@ async function runAutonomy(env, owner, via) {
   }
   await reportSweep(env, owner);
   let queue = await liveSync(db, owner);
-  stats.ready = queue.filter((e) => e.kind === 'report' && e.role === 'pickle').length;
+  stats.ready = queue.filter((e) => e.kind === 'report' && e.scope === 'job' && (e.role === 'pickle' || e.main)).length;
   if (p.enabled && p.escalate) {
     const cutoff = stamp() - p.delay * 60;
     const late = queue.filter(

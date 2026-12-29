@@ -42,6 +42,15 @@ const workers = ['duet', 'muse', 'dots', 'gemini', 'grok'];
 const names = { owner: '관리자', pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', gemini: '제미나이', grok: '그록' };
 const duties = Object.fromEntries(Object.entries(GUIDE.roles).map(([key, r]) => [key, r.purpose]));
 const labels = ['pickle', ...workers];
+// 메인 비서: 일 나누기와 모아서 보고를 맡은 비서(서버가 주는 state.main). 값이 없거나 모르는 이름이면 피클이다.
+const mainRole = () => (workers.includes(state?.main) ? state.main : 'pickle');
+// ‘피클’ 자리에 적을 이름. 예) 피클 · 듀엣(메인)
+const mainName = () => (mainRole() === 'pickle' ? names.pickle : names[mainRole()] + '(메인)');
+// 기록의 자리 이름을 화면의 이름과 얼굴로. 기록에서 'pickle' 자리는 메인 비서의 자리다. 예) seatName('pickle') → 듀엣(메인), seatName('muse') → 뮤즈
+const seatName = (k) => (k === 'pickle' ? mainName() : names[k]);
+const seatFace = (k) => (k === 'pickle' ? mainRole() : k);
+// 지난 보고는 누가 썼는지 기록에 없어, 메인을 바꾼 협업실에서는 이름을 빼고 적는다. 예) byMain('피클이 보고했습니다', '최종 보고가 왔습니다')
+const byMain = (pickled, plainly) => (mainRole() === 'pickle' ? pickled : plainly);
 const h = (value) =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -1093,6 +1102,8 @@ function roleSkill(k, skill) {
 const contentDraftOnly = (source) => /^\[만들 것\] [^\n]*초안만\(올리지 않음\)/.test(source || '');
 // 받침에 맞춘 조사. 예) 듀엣이 · 뮤즈가
 const whoDoes = (k) => names[k] + ((names[k].charCodeAt(names[k].length - 1) - 0xac00) % 28 ? '이' : '가');
+// 자리 이름에 조사 붙이기. 예) seatDoes('pickle') → 듀엣(메인)이 · seatDoes('muse') → 뮤즈가
+const seatDoes = (k) => (k === 'pickle' ? mainName() + '이' : whoDoes(k));
 // 콘텐츠 업무는 비서용 고정 지시문(worker/content.js)이나 원문의 첫 줄로 알아본다. 예) 인스타그램·쓰레드·페이스북
 function contentGoal(directive, source) {
   const to = /^피클이 나누고 통제하는 콘텐츠 업무입니다\. 올릴 곳: ([^.\n]+)\./.exec(directive || '') || /^\[만들 것\] ([^\n]+?)에 올릴 글/.exec(source || '');
@@ -1140,7 +1151,7 @@ function planList() {
   if (DEMO || !list.length || !(isOwner() || role === 'pickle')) return '';
   const facts = (p) => [
     ['함께할 후보', p.roles.map((k) => names[k]).join('·') + (p.roles_locked ? ' (이 비서만)' : '')],
-    ['일하는 순서', p.workflow === 'parallel' ? '동시에 따로' : (p.workflow ? '차례대로' : '피클이 정함') + (p.order ? ' · ' + p.order.map((k) => names[k]).join(' → ') : '')],
+    ['일하는 순서', p.workflow === 'parallel' ? '동시에 따로' : (p.workflow ? '차례대로' : mainName() + '이 정함') + (p.order ? ' · ' + p.order.map((k) => names[k]).join(' → ') : '')],
     ...(p.report ? [['결과 문서', (p.report.role === 'agent' ? '추천한 비서' : names[p.report.role]) + ' · ' + (reportFormats[p.report.format] || p.report.format)]] : []),
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   return `<section class="plan-queue" aria-label="피클이 나눌 업무"><h2>${forOwner('피클이 비서를 정하는 중', '피클 배정 대기')} <small>${list.length}</small></h2>${isOwner() ? '<p>정해지면 아래 목록으로 옮겨 갑니다</p>' : ''}
@@ -1207,9 +1218,9 @@ function emptyBoard() {
 function howItGoes(byPickle) {
   return threadLine([
     { role: 'owner', title: '나', note: '할 일을 적기', state: 'now' },
-    ...(byPickle ? [{ role: 'pickle', title: '피클', note: '알맞은 비서에게 나눠 맡김' }] : []),
+    ...(byPickle ? [{ role: seatFace('pickle'), title: mainName(), note: '알맞은 비서에게 나눠 맡김' }] : []),
     { role: 'duet', title: '맡은 비서', note: '저마다 결과를 냄' },
-    { role: 'pickle', title: '피클', note: '모아서 보고' },
+    { role: seatFace('pickle'), title: mainName(), note: '모아서 보고' },
     { role: 'owner', title: '나', note: '읽고 확인' },
   ], '맡기면 이렇게 됩니다');
 }
@@ -1356,21 +1367,21 @@ function jobCue(j) {
   if (canPost() && reportDoc(j) && !j.flow?.blocked) return whoDoes(reportDoc(j).role) + ' 결과 문서를 정리하는 중';
   if (j.flow?.active) {
     const k = j.flow.active;
-    if (j.flow.blocked) return names[k] + ' 단계에서 멈췄습니다';
-    if (j.flow.stalled) return names[k] + ' 차례가 늦어지고 있습니다';
-    return k === role ? '내가 할 차례입니다' : k === 'pickle' ? '피클이 보고할 차례입니다' : names[k] + ' 차례입니다';
+    if (j.flow.blocked) return seatName(k) + ' 단계에서 멈췄습니다';
+    if (j.flow.stalled) return seatName(k) + ' 차례가 늦어지고 있습니다';
+    return k === role ? '내가 할 차례입니다' : k === 'pickle' ? mainName() + '이 보고할 차례입니다' : names[k] + ' 차례입니다';
   }
   if (!canPost()) return complete(j) ? '내 결과를 냈습니다' : '내가 할 차례입니다';
   if (j.final) {
     if (j.lifecycle === 'closed') return '완료했습니다';
     if (j.lifecycle === 'followup') return '새 업무 #' + j.followup_id + '에서 고치는 중';
-    if (j.lifecycle === 'awaiting_review') return isOwner() ? '피클이 보고했습니다. 확인해 주세요' : '관리자가 보고를 확인하는 중';
-    return '피클이 보고했습니다';
+    if (j.lifecycle === 'awaiting_review') return isOwner() ? byMain('피클이 보고했습니다', '최종 보고가 왔습니다') + '. 확인해 주세요' : '관리자가 보고를 확인하는 중';
+    return byMain('피클이 보고했습니다', '최종 보고가 왔습니다');
   }
-  if (j.report_requested) return '피클에게 보고를 요청했습니다';
+  if (j.report_requested) return mainName() + '에게 보고를 요청했습니다';
   if (!j.automatic && j.report && !DEMO) return '결과가 모두 모였습니다';
   const missing = workers.filter((k) => Object.hasOwn(j.results, k) && !j.results[k]);
-  if (!missing.length) return '피클이 보고할 차례입니다';
+  if (!missing.length) return mainName() + '이 보고할 차례입니다';
   return missing.map((k) => names[k]).join('·') + ' 결과를 기다리는 중';
 }
 function earlierRoles(flow) {
@@ -1400,9 +1411,9 @@ function flowNextStep(j) {
   if (!f.active) return '모든 단계가 끝났습니다.';
   if (f.blocked) {
     const retry = f.retry_at
-      ? time(f.retry_at) + '부터 ' + whoDoes(f.active) + ' 다시 이어 갑니다.'
+      ? time(f.retry_at) + '부터 ' + seatDoes(f.active) + ' 다시 이어 갑니다.'
       : '아래 ‘다시 시도’를 눌러야 이어 갑니다.';
-    return canPost() ? retry + (f.retry_at ? ' 문제를 풀었다면 지금 다시 시도해도 됩니다.' : '') : f.retry_at ? retry : '관리자나 피클이 다시 열면 이어 갑니다.';
+    return canPost() ? retry + (f.retry_at ? ' 문제를 풀었다면 지금 다시 시도해도 됩니다.' : '') : f.retry_at ? retry : '관리자나 ' + mainName() + '이 다시 열면 이어 갑니다.';
   }
   if (f.stalled) return '그 비서의 앱에서 마지막 실행과 승인 요청을 확인하세요. 늦어도 결과는 낼 수 있습니다.';
   if (role === f.active) {
@@ -1411,7 +1422,7 @@ function flowNextStep(j) {
   }
   if (!canPost()) return complete(j) ? '내 결과는 냈습니다.' : '내 차례가 되면 결과를 쓸 수 있습니다.';
   const next = handoffRecipients(f)[0];
-  return f.active === 'pickle' ? '모인 결과로 최종 보고를 씁니다.' : '끝나면 ' + names[next || 'pickle'] + ' 차례입니다.';
+  return f.active === 'pickle' ? '모인 결과로 최종 보고를 씁니다.' : '끝나면 ' + seatName(next || 'pickle') + ' 차례입니다.';
 }
 function connectionWarning(a) {
   const token = a?.muse_oauth_work || a?.oauth;
@@ -1451,25 +1462,25 @@ function nextStep(j) {
       const both = action('수정 요청', 'reportreview', null, 'light', props + '"followup"') +
         action('완료 확정', 'reportreview', 'check', post ? 'light' : 'primary', props + '"confirm"');
       return post ? todo(only ? '초안이 나왔습니다' : '올릴 글을 확인하고 승인하세요', only ? '콘텐츠 화면의 ‘초안’에서 보세요. 저절로 올라가지 않습니다.' : '글과 사진은 콘텐츠 화면에서 보고 승인합니다.', '<a class="todo-go" href="#content">콘텐츠 열기</a>' + both)
-        : todo('피클의 보고를 확인하세요', '괜찮으면 완료를 확정하고, 바꿀 곳이 있으면 수정을 요청하세요.', both);
+        : todo(byMain('피클의 보고를 확인하세요', '최종 보고를 확인하세요'), '괜찮으면 완료를 확정하고, 바꿀 곳이 있으면 수정을 요청하세요.', both);
     }
-    return j.lifecycle === 'awaiting_review' ? wait('관리자가 보고를 확인하는 중') : { ...wait('피클이 보고를 마쳤습니다'), tone: 'is-ok' };
+    return j.lifecycle === 'awaiting_review' ? wait('관리자가 보고를 확인하는 중') : { ...wait(byMain('피클이 보고를 마쳤습니다', '최종 보고를 마쳤습니다')), tone: 'is-ok' };
   }
   if (reportTurn(j)) return todo('결과 문서를 정리할 차례입니다', '모인 결과를 비교해 하나로 정리합니다. 자세한 방법은 아래 ‘' + names[role] + '에게 보낸 글’에 있습니다.', readOnlyMuse() ? '' : action('정리 본문 제출', 'reporttext', 'plus', 'primary'));
-  if (reportOnly(j)) return wait('결과 문서를 정리했습니다', '최종 보고는 피클이 합니다.');
+  if (reportOnly(j)) return wait('결과 문서를 정리했습니다', '최종 보고는 ' + mainName() + '이 합니다.');
   const write = !canPost() && !j.results[role] && flowCanWrite(j, role) && !readOnlyMuse() ? action('결과 작성', 'result', 'plus', 'primary') : '';
   const finish = role === 'pickle' && ready(j) && flowCanWrite(j, 'pickle') ? action('최종 보고 작성', 'final', 'plus', 'primary') : '';
-  const docNote = doc && '문서가 오면 피클이 붙여서 최종 보고를 합니다. 모인 뒤 2시간이 지나면 문서 없이 보고할 수 있습니다.';
+  const docNote = doc && '문서가 오면 ' + mainName() + '이 붙여서 최종 보고를 합니다. 모인 뒤 2시간이 지나면 문서 없이 보고할 수 있습니다.';
   if (f?.active) {
     const alert = flowAlert(j), mine = role === f.active;
     const step = { note: flowNextStep(j), actions: write + finish + flowControls(j), more: flowMore(j) + reportProgress(j) };
-    if (alert) return { tone: 'is-warn', head: '확인 필요', title: names[f.active] + (f.blocked ? ' 단계에서 멈췄습니다' : ' 차례가 늦어지고 있습니다'), ...step };
+    if (alert) return { tone: 'is-warn', head: '확인 필요', title: seatName(f.active) + (f.blocked ? ' 단계에서 멈췄습니다' : ' 차례가 늦어지고 있습니다'), ...step };
     if (doc) return { ...wait(names[doc.role] + '의 정리 문서를 기다리고 있습니다'), ...step, note: docNote };
-    return { ...(mine ? todo('내 차례입니다') : wait(names[f.active] + ' 차례입니다')), ...step };
+    return { ...(mine ? todo('내 차례입니다') : wait(seatName(f.active) + ' 차례입니다')), ...step };
   }
   if (!canPost()) {
     if (j.brief?.action === 'closed') return wait('닫은 업무입니다', h(j.brief.task));
-    if (complete(j)) return wait('내 결과를 냈습니다', '최종 보고는 피클이 합니다.');
+    if (complete(j)) return wait('내 결과를 냈습니다', '최종 보고는 ' + mainName() + '이 합니다.');
     return readOnlyMuse() ? wait('이 브라우저는 읽기 전용입니다', '관리자가 ‘비서 연결’에서 브라우저를 새로 연결하거나, 쓴 글을 대신 올려 줄 수 있습니다.')
       : todo('내 차례입니다', role === 'muse' && !j.automatic && !DEMO ? '업무 번호와 원문을 확인하고, 아직 내지 않았을 때 한 번만 올리세요.' : '아래 내용을 보고 결과를 쓰세요. 한 번 내면 바꿀 수 없습니다.', write);
   }
@@ -1477,12 +1488,12 @@ function nextStep(j) {
   if (ready(j)) {
     if (role === 'pickle') return todo('최종 보고를 쓸 차례입니다', '원문과 모은 결과를 비교하고 한 번만 쓰세요.', finish);
     if (canRequestReport(j)) return j.report_requested
-      ? wait('피클에게 보고를 요청했습니다', '피클이 다음에 이음을 확인할 때 봅니다. 취소해도 결과는 그대로 있습니다.', reportRequest(j), reportProgress(j))
-      : todo('결과가 모두 모였습니다', '피클에게 맡기면 원문과 결과를 비교해 최종 보고를 씁니다.', reportRequest(j));
-    return wait('피클이 보고할 차례입니다', '모인 결과를 확인하고 최종 보고를 씁니다.', '', reportProgress(j));
+      ? wait(mainName() + '에게 보고를 요청했습니다', mainName() + '이 다음에 이음을 확인할 때 봅니다. 취소해도 결과는 그대로 있습니다.', reportRequest(j), reportProgress(j))
+      : todo('결과가 모두 모였습니다', mainName() + '에게 맡기면 원문과 결과를 비교해 최종 보고를 씁니다.', reportRequest(j));
+    return wait(mainName() + '이 보고할 차례입니다', '모인 결과를 확인하고 최종 보고를 씁니다.', '', reportProgress(j));
   }
   const missing = workers.filter((k) => Object.hasOwn(j.results, k) && !j.results[k]).map((k) => names[k]).join('·');
-  const title = missing + ' 결과를 기다리는 중입니다', after = '모두 모이면 피클이 최종 보고를 씁니다.';
+  const title = missing + ' 결과를 기다리는 중입니다', after = '모두 모이면 ' + mainName() + '이 최종 보고를 씁니다.';
   if (!isOwner() || DEMO || j.delivery_test) return wait(title, after);
   const ask = (label, cls) => action(label, 'dispatch', null, cls, `data-id="${j.id}"`);
   if (!j.automatic) return todo('비서에게 일을 요청하세요', '아직 자동으로 요청하지 않은 업무입니다. 누르면 결과가 없는 ' + missing + '에게 바로 요청합니다.', ask('비서에게 요청하기', 'primary'));
@@ -1520,7 +1531,7 @@ function jobLine(j) {
   }
   if (canPost() || f) {
     const state = j.final || (f && !f.active) ? 'done' : !waitDoc && !shut && (f ? f.active === 'pickle' : ready(j)) ? 'now' : '';
-    items.push({ role: 'pickle', title: '피클', state, note: state === 'done' ? '보고함' : state === 'now' ? alert || '보고할 차례' : '모아서 보고' });
+    items.push({ role: seatFace('pickle'), title: mainName(), state, note: state === 'done' ? '보고함' : state === 'now' ? alert || '보고할 차례' : '모아서 보고' });
   }
   if (isOwner() && !DEMO && !shut) {
     const state = ['closed', 'followup'].includes(j.lifecycle) && j.final ? 'done' : j.final ? 'now' : '';
@@ -1626,7 +1637,7 @@ function reportProgress(j) {
 function reportRequest(j) {
   if (!canRequestReport(j)) return '';
   const requested = !!j.report_requested;
-  return action(requested ? '보고 요청 취소' : '피클에게 보고 요청', 'reportrequest', requested ? null : 'pickle', requested ? 'light' : 'primary', `data-id="${j.id}" data-value="${requested ? 'no' : 'yes'}"`);
+  return action(requested ? '보고 요청 취소' : mainName() + '에게 보고 요청', 'reportrequest', requested ? null : 'pickle', requested ? 'light' : 'primary', `data-id="${j.id}" data-value="${requested ? 'no' : 'yes'}"`);
 }
 function relatedJob(id, label) {
   if (!canPost() || !state.jobs.some((entry) => entry.id === id)) return '';
@@ -1665,10 +1676,10 @@ function details(j) {
       { now: '<small>' + (value ? (j.held?.includes(k) ? '<b class="held">외부 원문 확인 보류</b>' : duties[k]) : '글을 대신 올리기') + '</small>', first: !!value && !done, cls: 'jb-result' });
   }).join('');
   const n = assigned.filter((k) => j.results[k]).length;
-  const final = done ? `<section class="jb-final"><div class="row"><h3>피클의 최종 보고</h3>${action('보고 복사', 'copy', 'copy', 'light', 'data-target="summary"')}</div>
+  const final = done ? `<section class="jb-final"><div class="row"><h3>${byMain('피클의 최종 보고', '최종 보고')}</h3>${action('보고 복사', 'copy', 'copy', 'light', 'data-target="summary"')}</div>
     ${heldNote(j)}${richBox(j.final, 'summary')}${resultFileLink(j, 'final')}${reportLineOf(j) ? '<p class="report-note"><b>결과 문서</b> ' + reportLineOf(j) + '</p>' : ''}</section>` : '';
   const digest = j.report && canPost() ? jbFold(id + '-digest', '비서 결과를 한데 모은 글',
-    '<p>피클이 최종 보고를 쓸 때 보는 글입니다. 아직 검토하지 않은 내용입니다.</p>' + heldNote(j) + richBox(j.report, 'digest') + action('모은 글 복사', 'copy', 'copy', 'light', 'data-target="digest"'),
+    '<p>' + mainName() + '이 최종 보고를 쓸 때 보는 글입니다. 아직 검토하지 않은 내용입니다.</p>' + heldNote(j) + richBox(j.report, 'digest') + action('모은 글 복사', 'copy', 'copy', 'light', 'data-target="digest"'),
     { first: role === 'pickle' && !j.final, cls: 'auto-report' }) : '';
   const own = ownWords(j.brief?.request);
   const asked = jbFold(id + '-ask', '부탁한 내용', (own ? '<div class="row"><b>요청 사항</b></div><div class="prose">' + h(own) + '</div>' : '') +
@@ -2568,7 +2579,7 @@ function refreshAssignment(form = $('#new')) {
   $('#flow-options').hidden = !sequential;
   $('#ordinary-note').hidden = sequential;
   $('#flow-preview').textContent = selected.length
-    ? [...(orderPick(form.elements.order?.value, selected) || selected), 'pickle'].map((k) => names[k]).join(' → ')
+    ? [...(orderPick(form.elements.order?.value, selected) || selected), 'pickle'].map(seatName).join(' → ')
     : '비서를 한 명 이상 고르세요.';
   $('#recommend-note').textContent = form.elements.auto_assign?.checked
     ? selected.length
@@ -2592,13 +2603,13 @@ function recommendAssignment(f = $('#new'), live = false) {
   refreshAssignment(f);
 }
 // 순차 처리 순서: 비서 칩을 끌거나 ↑↓로 옮겨 정한다. 값은 숨은 칸(name)에 'duet,grok,dots,...'로 담기고,
-// 비어 있으면 기본 순서(또는 '피클이 정함')다. 선택한 담당만 남긴다(orderPick). 예) 그록을 맨 앞으로 → 'grok,duet,muse,dots,gemini'
+// 비어 있으면 기본 순서(또는 ‘피클이 정함’)다. 선택한 담당만 남긴다(orderPick). 예) 그록을 맨 앞으로 → 'grok,duet,muse,dots,gemini'
 function orderPicker(name, label, defaultLabel) {
   return `<div class="order-pick" data-order-name="${name}"><span class="order-label">${label}</span>
     <ol class="order-list" aria-label="${label} · 끌어서 옮기거나 화살표 버튼을 누르세요">${workers.map((k) => `<li class="order-item" draggable="true" data-order-role="${k}">
       <span class="order-grip" aria-hidden="true">⋮⋮</span>${avatar(k)}<b>${names[k]}</b>
       <span class="order-move"><button type="button" class="icon" data-order-move="-1" aria-label="${names[k]} 앞으로">↑</button><button type="button" class="icon" data-order-move="1" aria-label="${names[k]} 뒤로">↓</button></span></li>`).join('')}</ol>
-    <div class="order-foot"><small class="order-state">${defaultLabel}</small><button type="button" class="flat" data-order-reset hidden>${name === 'plan_order' ? '피클이 정함' : '기본 순서로'}</button></div>
+    <div class="order-foot"><small class="order-state">${defaultLabel}</small><button type="button" class="flat" data-order-reset hidden>${name === 'plan_order' ? mainName() + '이 정함' : '기본 순서로'}</button></div>
     <input type="hidden" name="${name}" value=""></div>`;
 }
 function orderSync(box, changed = true) {
@@ -2606,7 +2617,7 @@ function orderSync(box, changed = true) {
   const list = [...box.querySelectorAll('.order-item')].map((li) => li.dataset.orderRole);
   if (changed) input.value = list.join(',');
   box.querySelector('[data-order-reset]').hidden = !input.value;
-  box.querySelector('.order-state').textContent = input.value ? '지정한 순서 · ' + list.filter((k) => !box.querySelector(`[data-order-role="${k}"]`).classList.contains('off')).map((k) => names[k]).join(' → ') : (input.name === 'plan_order' ? '피클이 정함' : '기본 순서');
+  box.querySelector('.order-state').textContent = input.value ? '지정한 순서 · ' + list.filter((k) => !box.querySelector(`[data-order-role="${k}"]`).classList.contains('off')).map((k) => names[k]).join(' → ') : (input.name === 'plan_order' ? mainName() + '이 정함' : '기본 순서');
   if (box.closest('form')) refreshAssignment(box.closest('form'));
 }
 let orderDragging = null;
@@ -2666,14 +2677,14 @@ function jobChoices(f) {
   const set = (key, text) => { const el = f?.querySelector?.('#now-' + key); if (el) el.textContent = text; };
   const all = [...(f?.querySelectorAll?.('input[name="roles"]') || [])], on = all.filter((x) => x.checked).map((x) => x.value);
   const pickled = !!f?.elements?.plan_workflow;
-  set('people', !on.length ? '고른 비서 없음' : pickled && !f.elements.roles_locked?.checked ? on.length + '명 중에서 피클이 고름' : on.map((k) => names[k]).join('·') + (pickled ? '만' : ''));
+  set('people', !on.length ? '고른 비서 없음' : pickled && !f.elements.roles_locked?.checked ? on.length + '명 중에서 ' + mainName() + '이 고름' : on.map((k) => names[k]).join('·') + (pickled ? '만' : ''));
   const flow = pickled ? f.elements.plan_workflow.value : f?.elements?.workflow?.value;
   const order = orderPick((pickled ? f.elements.plan_order : f?.elements?.order)?.value, on);
   // 피클이 정하면 순서표를 숨긴다. 이미 직접 정한 순서는 함께 보내므로 계속 보여 준다.
   const field = f?.querySelector?.('#plan-order-field');
   if (field) field.hidden = flow !== 'sequential' && !(flow === '' && f.elements.plan_order?.value);
   set('flow', flow === 'parallel' ? '동시에 따로'
-    : (flow === 'sequential' ? '차례대로' : '피클이 정함') + (order || (flow === 'sequential' && !pickled) ? ' · ' + (order || on).map((k) => names[k]).join(' → ') : ''));
+    : (flow === 'sequential' ? '차례대로' : mainName() + '이 정함') + (order || (flow === 'sequential' && !pickled) ? ' · ' + (order || on).map((k) => names[k]).join(' → ') : ''));
   const wait = Number(f?.elements?.delay_minutes?.value);
   if (wait) set('wait', waitLabel(wait));
 }
@@ -2712,11 +2723,11 @@ function reportSetup() {
   const wanted = state?.report_maker || 'agent';
   return `<details class="fold jb-pick" id="report-setup" data-panel="new-report"${jbFoldOpen('new-report')}><summary><span>결과 문서</span><small id="report-line" aria-live="polite"></small></summary>
     <fieldset><legend>누가 문서로 정리할까요</legend>
-    ${jobChips('report_role', [['agent', '추천 비서'], ['pickle', '피클이 직접'],
+    ${jobChips('report_role', [['agent', '추천 비서'], ['pickle', mainName() + '이 직접'],
       ...workers.filter((k) => !off.includes(k)).map((k) => [k, names[k] + (usable(k) ? '' : ' · 연결 안 됨'), !usable(k)])],
     wanted === 'pickle' || usable(wanted) ? wanted : 'agent')}</fieldset>
     <fieldset><legend>어떤 파일로 받을까요</legend>${jobChips('report_format', Object.entries(reportFormats), 'docx')}</fieldset>
-    <p class="tip">결과가 모두 모이면 고른 비서가 원문과 결과를 비교해 문서로 정리하고, 피클이 그 문서를 붙여 보고합니다. 일을 맡지 않은 비서도 고를 수 있습니다.</p></details>`;
+    <p class="tip">결과가 모두 모이면 고른 비서가 원문과 결과를 비교해 문서로 정리하고, ${mainName()}이 그 문서를 붙여 보고합니다. 일을 맡지 않은 비서도 고를 수 있습니다.</p></details>`;
 }
 // 예) 듀엣이 정리 · 웹 문서 (html · A4)
 function reportLine(f) {
@@ -2726,9 +2737,9 @@ function reportLine(f) {
 }
 const reportPick = (get) => (get('report_role') ? { report: { role: get('report_role'), format: get('report_format') || 'docx' } } : {});
 function planOptions() {
-  return jobFold('flow', '일하는 순서', '피클이 정함', `<fieldset><legend class="jb-hint">일하는 순서</legend>
-    ${jobChips('plan_workflow', [['', '피클이 정함'], ['parallel', '동시에 따로'], ['sequential', '차례대로 이어서']], '')}
-    <div id="plan-order-field" hidden>${orderPicker('plan_order', '차례대로 할 때의 순서', '피클이 정함')}</div></fieldset>`) + waitSetup();
+  return jobFold('flow', '일하는 순서', mainName() + '이 정함', `<fieldset><legend class="jb-hint">일하는 순서</legend>
+    ${jobChips('plan_workflow', [['', mainName() + '이 정함'], ['parallel', '동시에 따로'], ['sequential', '차례대로 이어서']], '')}
+    <div id="plan-order-field" hidden>${orderPicker('plan_order', '차례대로 할 때의 순서', mainName() + '이 정함')}</div></fieldset>`) + waitSetup();
 }
 function taskFields(keys, plan) {
   // 한 담당 = 한 질문(MECE). 자리 표시 문구는 역할 헌장의 질문입니다. 예) 닷츠: "맞는가?"
@@ -2831,7 +2842,7 @@ function showJobForm(...args) {
   $('#new [name="title"]').focus({ preventScroll: true });
 }
 function jobPerson(k, note, input = '') {
-  return `<label class="jb-person">${avatar(k)}<span><b>${names[k]}</b><small>${note}</small></span>${input}</label>`;
+  return `<label class="jb-person">${avatar(seatFace(k))}<span><b>${seatName(k)}</b><small>${note}</small></span>${input}</label>`;
 }
 // 서버가 조사 결과물을 더 받아 주는 배정인지(worker/plan.js): 콘텐츠 업무이거나, 관리자가 결과물을 정하지 않은 업무
 const canResearch = (plan) => plan.content || !plan.deliverables?.length;
@@ -2875,13 +2886,13 @@ function jobPage() {
       ${off.map((k) => jobPerson(k, '꺼짐 · 협업 운영에서 켜기', '<input type="checkbox" disabled>')).join('')}</div>
     ${DEMO ? '' : `<small id="recommend-note" role="status">${plan ? (plan.roles_locked ? '관리자가 정한 비서입니다.' : '후보 중에서 업무에 맞는 비서를 고르세요.') : auto ? '적은 내용에 맞는 비서가 저절로 골라집니다. 직접 골라도 됩니다.' : ''}</small>`}`;
   const crew = handoff
-    ? jobFold('people', '함께할 비서', candidates.length + '명 중에서 피클이 고름', '<p class="tip">체크를 지운 비서에게는 맡기지 않습니다.</p>' + people +
-      '<label class="jb-check"><input type="checkbox" name="roles_locked" value="yes"><span><b>선택한 담당만 쓰기</b><small>끄면 피클이 위 비서 중에서 알맞은 비서를 고릅니다.</small></span></label>')
+    ? jobFold('people', '함께할 비서', candidates.length + '명 중에서 ' + mainName() + '이 고름', '<p class="tip">체크를 지운 비서에게는 맡기지 않습니다.</p>' + people +
+      '<label class="jb-check"><input type="checkbox" name="roles_locked" value="yes"><span><b>선택한 담당만 쓰기</b><small>끄면 ' + mainName() + '이 위 비서 중에서 알맞은 비서를 고릅니다.</small></span></label>')
     : `<section class="jb-crew"><div class="row"><h2>맡길 비서</h2>${DEMO || plan ? '' : action('담당 추천', 'suggest', null, 'light')}</div>
       ${auto ? '<label class="jb-check"><input type="checkbox" name="auto_assign" checked><span><b>제목과 내용을 보고 자동으로 고르기</b></span></label>' : ''}${people}</section>`;
   const note = DEMO ? '<p class="tip" id="ordinary-note">체험용입니다. 실제 협업실에는 등록되지 않습니다.</p>'
     : handoff ? '' : role === 'pickle' ? '<p class="tip" id="ordinary-note">고른 비서가 저마다 원문을 보고 결과를 냅니다. 모두 내면 모은 글이 만들어집니다.</p>'
-    : '<div id="ordinary-note"><label class="jb-check"><input type="checkbox" name="dispatch" value="yes" checked><span><b>등록하면 비서에게 바로 요청하기</b><small>모두 내면 피클에게 보고를 부탁합니다. 끄면 내가 직접 요청합니다.</small></span></label></div>';
+    : '<div id="ordinary-note"><label class="jb-check"><input type="checkbox" name="dispatch" value="yes" checked><span><b>등록하면 비서에게 바로 요청하기</b><small>모두 내면 ' + mainName() + '에게 보고를 부탁합니다. 끄면 내가 직접 요청합니다.</small></span></label></div>';
   const head = pageHead(owner || DEMO ? '새 업무' : plan ? '비서 정하기' : '자료 등록',
     owner ? '하고 싶은 일을 적으면 비서들이 나눠서 합니다' : plan ? '관리자가 부탁한 일을 알맞은 비서에게 나눠 맡깁니다' : '비서들이 볼 자료를 올립니다');
   return `<div id="job-page"><div class="row jb-top">${action('업무 목록', 'job-list', 'send', 'flat back')}${sample}</div>${head}
@@ -2891,7 +2902,7 @@ function jobPage() {
       ${DEMO ? '' : plan
         ? plan.directive ? '<div class="jb-field"><b>요청 사항 <small>가장 먼저 지키기</small></b><div class="prose">' + h(plan.directive) + '</div></div>' : ''
         : field('요청 사항', '<textarea name="directive" rows="2" maxlength="2000" placeholder="예: 표로 정리해 줘. 닷츠는 숫자만 확인해 줘"></textarea>', '안 적어도 됩니다')}
-      ${owner ? `<fieldset class="jb-who"><legend>누가 맡을까요</legend>${[['pickle', '피클에게 맡기기 <em>추천</em>', '알맞은 비서와 순서를 피클이 정합니다'], ['owner', '내가 고르기', '비서와 순서를 직접 정합니다']]
+      ${owner ? `<fieldset class="jb-who"><legend>누가 맡을까요</legend>${[['pickle', mainName() + '에게 맡기기 <em>추천</em>', '알맞은 비서와 순서를 ' + mainName() + '이 정합니다'], ['owner', '내가 고르기', '비서와 순서를 직접 정합니다']]
         .map(([value, name, text]) => `<label><input type="radio" name="assign_mode" value="${value}"${value === (handoff ? 'pickle' : 'owner') ? ' checked' : ''}><span><b>${name}</b><small>${text}</small></span></label>`).join('')}</fieldset>` : ''}
       ${auto ? contentWish() : ''}
       <div class="jb-usual">${handoff ? '' : crew}
@@ -2903,7 +2914,7 @@ function jobPage() {
           <p class="tip">고른 비서만 인터넷을 찾아보고 출처를 적습니다. 다른 비서는 찾지 않습니다.</p></fieldset>` : ''}</div>
       ${note}</div>
       <div class="error" role="alert"></div>
-      <button class="primary jb-send">${icon('send')}${handoff ? '피클에게 맡기기' : plan ? '비서에게 나눠 맡기기' : DEMO ? '업무함에 등록' : owner ? '비서에게 맡기기' : '업무함에 등록'}</button>
+      <button class="primary jb-send">${icon('send')}${handoff ? mainName() + '에게 맡기기' : plan ? '비서에게 나눠 맡기기' : DEMO ? '업무함에 등록' : owner ? '비서에게 맡기기' : '업무함에 등록'}</button>
     </form>
     ${owner ? `<section class="jb-how"><h2>맡기면 이렇게 됩니다</h2>${howItGoes(handoff)}
       <p class="tip"><b>파일이 있나요</b><br>맡긴 뒤 그 업무의 ‘공동 자료실’에 올리고, 볼 비서를 고르세요.</p>
@@ -3394,7 +3405,7 @@ async function click(btn) {
       if (!isOwner() || Number(id) !== j?.id) throw Error('선택한 업무를 다시 확인하세요.');
       if (await api('dispatch', { id:j.id, previous:j.dispatch_at ?? null, confirm:true })) {
         await load();
-        toast('결과가 없는 비서에게만 요청했습니다. 모두 내면 피클이 모아서 보고합니다.');
+        toast('결과가 없는 비서에게만 요청했습니다. 모두 내면 ' + mainName() + '이 모아서 보고합니다.');
       }
       break;
     }
@@ -3405,7 +3416,7 @@ async function click(btn) {
         throw Error('보고 요청 상태를 다시 확인하세요.');
       if (await api('reportrequest', { id: j.id, requested })) {
         await load();
-        toast(requested ? '피클에게 보고를 요청했습니다.' : '보고 요청을 취소했습니다.');
+        toast(requested ? mainName() + '에게 보고를 요청했습니다.' : '보고 요청을 취소했습니다.');
       }
       break;
     }
@@ -3735,7 +3746,7 @@ document.addEventListener('submit', async (e) => {
       if (!res) return;
       finishJobForm(f);
       window.scrollTo(0, 0);
-      toast('피클에게 맡겼습니다. 피클이 다음 확인 때 알맞은 비서에게 나눠 맡깁니다.');
+      toast(mainName() + '에게 맡겼습니다. ' + mainName() + '이 다음 확인 때 알맞은 비서에게 나눠 맡깁니다.');
       await load();
       return;
     } else if (f.id === 'new' && f.dataset.plan) {

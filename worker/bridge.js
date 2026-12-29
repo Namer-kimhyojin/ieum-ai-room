@@ -172,6 +172,11 @@ function roleTools(role, workOAuth = false) {
     );
   }
   defs.push(contentTool());
+  // 메인 자리를 맡은 비서가 그 자리의 도구를 부르는 길(worker/role-switch.js ‘메인 자리’). 메인이 아니면 거절한다.
+  if (!primary)
+    defs.push(tool('ieum_main', '메인 비서를 맡았을 때만 씁니다. 메인 자리의 도구를 name에 적어 부릅니다. 예) name:"ieum_checkin" → 나눌 일·모아서 보고할 일, name:"ieum_finalize" → 최종 보고. 내 업무 결과는 전처럼 ieum_submit으로 냅니다.',
+      { name: { type: 'string', maxLength: 40, description: '메인 자리의 도구 이름. 예) ieum_checkin · ieum_get · ieum_create · ieum_finalize' },
+        arguments: { type: 'object', description: '그 도구에 줄 값. 없으면 생략' } }, ['name'], false));
   return defs.map((t) => ({ ...t, inputSchema: { ...t.inputSchema, additionalProperties: false } }));
 }
 function summaryFor(j, role) {
@@ -256,6 +261,11 @@ async function roleOperation(db, user, name, args, env) {
       Object.keys(args).every((k) => Object.hasOwn(def.inputSchema.properties, k)) &&
       def.inputSchema.required.every((k) => Object.hasOwn(args, k)),
   );
+  if (name === 'ieum_main') {
+    ensure(!user.seat && !user.trial && workers.includes(role) && (await mainRole(db, user.owner)) === role, 409, '지금은 메인 비서가 아닙니다. 메인 자리의 일은 사용자가 메인으로 삼은 비서만 합니다.');
+    ensure(typeof args.name === 'string' && (args.arguments === undefined || (args.arguments && typeof args.arguments === 'object' && !Array.isArray(args.arguments))), 400, 'name에는 도구 이름을, arguments에는 그 도구의 값을 넣으세요.');
+    return invokeRole(db, { ...user, role: 'pickle', seat: role, oauth: false }, args.name, args.arguments ?? {}, env);
+  }
   if (name === 'ieum_thread') return threadAction(db,user,args);
   if (name === 'ieum_debate_brief') return duetBrief(env, user, args);
   if (name === 'ieum_debate_speak') return debateAction(env, user, { ...args, action: 'speak' }, true);

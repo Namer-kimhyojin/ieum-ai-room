@@ -837,7 +837,7 @@ test('external MCP discovery keeps keys out of job data, browser state, and the 
   assert.ok(initialized.instructions.trim());
   assert.deepEqual(
     (await invoke('tools/list')).tools.map((x) => x.name).sort(),
-    ['ieum_checkin', 'ieum_debate', 'ieum_files', 'ieum_get', 'ieum_list', 'ieum_next', 'ieum_post', 'ieum_project', 'ieum_read', 'ieum_skill', 'ieum_status', 'ieum_submit', 'ieum_thread'],
+    ['ieum_checkin', 'ieum_debate', 'ieum_files', 'ieum_get', 'ieum_list', 'ieum_main', 'ieum_next', 'ieum_post', 'ieum_project', 'ieum_read', 'ieum_skill', 'ieum_status', 'ieum_submit', 'ieum_thread'],
   );
   const text = JSON.stringify([
     await call('/api/connections', {}, 'a'),

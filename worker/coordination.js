@@ -378,7 +378,8 @@ async function pendingPickleReports(db,owner) {
   const {last_poll}=await first(db,`SELECT max(last_poll) AS last_poll FROM (
     SELECT last_poll FROM ${restKeys} WHERE owner=? AND role='pickle'
     UNION ALL SELECT last_poll FROM ieum_rest_native WHERE owner=? AND role='pickle')`,owner,owner);
-  const late_after=autorunPace('pickle',await runnerRow(db,owner,'pickle')).late;
+  const main=await mainRole(db,owner);
+  const late_after=autorunPace(main,await runnerRow(db,owner,main)).late;
   return rows.map(row=>{
     const stage=!row.requested_at?'preparing':row.accepted_at?'accepted':row.checked_at?'checked':
       !last_poll||last_poll<row.requested_at?'awaiting_poll':'awaiting_check';
