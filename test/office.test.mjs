@@ -330,7 +330,7 @@ test('작업실 화면 · 한마디로 맡기면 계획이 펼쳐지고, 시작�
   assert.match(part(page(), 'of-board'), /맡기면 여기에 놓입니다/);
   assert.match(part(page(), 'of-done'), /끝난 일이 여기에 놓입니다/);
   await ui.ask('sample', '0');
-  assert.match(page(), /class="ask-plan"[^>]*>.*?일 종류.*?aria-pressed="true">업무<.*?data-value="start"/s, '보내기 전에 계획을 보여 준다');
+  assert.match(page(), /class="ask-plan"[^>]*>.*?일의 끝.*?aria-pressed="true">보고<.*?aria-pressed="true">바로 나누기<.*?data-value="start"/s, '보내기 전에 계획을 보여 준다');
   assert.equal((await f.api('/api/state')).jobs.length, 0, '시작을 누르기 전에는 아무것도 보내지 않는다');
   await ui.ask('start');
   await ui.settle(() => /class="of-item"/.test(page()));
