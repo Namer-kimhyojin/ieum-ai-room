@@ -121,7 +121,7 @@
 ### 제미나이
 
 1. 웹에서 `gemini.google.com` → 설정 → **연결된 앱**(Connected Apps 또는 Connectors) → **맞춤 앱**(Custom apps 또는 + Custom)
-2. `/mcp` 주소를 넣고 **Next**. **고급 설정**(Advanced features 또는 Additional settings)은 비워 둡니다.
+2. `/mcp` 주소를 넣고 **Next**. **고급 설정**(Advanced features 또는 Additional settings)은 비워 둡니다. 주소를 채팅 창에 붙여 넣으면 연결되지 않습니다. **맞춤 앱** 칸이 없는 계정(한국 계정 등)은 협업실에서 ‘컴퓨터에 설치해서 연결’을 고릅니다.
 3. 이음 승인 화면에서 **제미나이**가 골라져 있는지 보고 **승인**. 돌아갈 곳은 구글 주소(`oauth-redirect.googleusercontent.com`)로 보입니다.
 4. **메시지 복사** → Gemini 새 대화에서 `@`로 이음을 고르고 붙여넣기
 

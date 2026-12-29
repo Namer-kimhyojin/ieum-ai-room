@@ -235,6 +235,37 @@ test('앱 연결 · 고른 비서의 단계만 하나씩, 이음 기록이 오�
   assert.match(f.easy(), /easy-pick ok" id="easy-pick-grok"/);
 });
 
+test('제미나이 · 되는 계정이 한정된 길은 첫 화면에 갈림길을 크게 보이고, 채팅에 붙여 넣지 말라고 알린다', async () => {
+  const f = await room();
+  await f.click('easy-pick', { role: 'gemini' });
+  const html = f.easy();
+  assert.match(html, /class="easy-gate"[\s\S]*‘맞춤 앱\(\+ Custom\)’이 보이는 계정만[\s\S]*한국 계정이면 보이지 않습니다[\s\S]*id="easy-gate-way" data-way="pc"[^>]*>[^<]*컴퓨터에 설치해서 연결/);
+  assert.ok(html.indexOf('class="easy-gate"') < html.indexOf('class="easy-do"'), '갈림길이 순서보다 위에 있다');
+  assert.doesNotMatch(html, /class="easy-need"/, '같은 조건을 회색 준비물 줄로 또 적지 않는다');
+  assert.match(html, /채팅 창에 붙여 넣으면 연결되지 않습니다/);
+  assert.match(html, /채팅에 주소를 보냈더니 안 된대요/);
+  // 갈림길 단추를 누르면 바로 컴퓨터로 연결하는 길로 간다
+  await f.click('easy-way', { way: 'pc' });
+  assert.equal(f.step(), '설치 파일 두 번 클릭하기');
+  assert.doesNotMatch(f.easy(), /class="easy-gate"/, '다른 길에서는 갈림길을 보이지 않는다');
+  // 계정 조건이 없는 비서에는 갈림길이 없다
+  const g = await room();
+  await g.click('easy-pick', { role: 'grok' });
+  assert.doesNotMatch(g.easy(), /class="easy-gate"/);
+});
+
+test('이 컴퓨터 안 주소 · 협업실 주소가 127.0.0.1이면 AI 앱이 들어올 수 없는 주소라고 알린다', async () => {
+  const f = await room();
+  await f.click('easy-pick', { role: 'gemini' });
+  assert.doesNotMatch(f.easy(), /이 컴퓨터 안에서만 열립니다/, '인터넷에서 열리는 주소에서는 알리지 않는다');
+  f.ctx.location = new URL('/room#operations', 'http://127.0.0.1:8816');
+  await f.refresh();
+  assert.match(f.easy(), /role="alert"[^>]*><b>이 협업실 주소는 이 컴퓨터 안에서만 열립니다<\/b><br>AI 앱은 이 주소로 들어올 수 없습니다/);
+  // 컴퓨터에 설치해서 연결하는 길은 같은 컴퓨터에서 하므로 알리지 않는다
+  await f.click('easy-way', { way: 'pc' });
+  assert.doesNotMatch(f.easy(), /이 컴퓨터 안에서만 열립니다/);
+});
+
 test('막혔을 때 · 다른 방법 하나만 더 보여 주고, 설치 파일은 고른 비서용이다', async () => {
   const f = await room();
   await f.click('easy-pick', { role: 'gemini' });
@@ -1387,7 +1418,7 @@ test('준비물 · 확인하지 않은 요금제를 말하지 않고, 제미나�
   assert.doesNotMatch(JSON.stringify(guide.easy), /유료|무료 계정에는 없습니다/);
   const need = async (k) => { const f = await room(); await f.click('easy-pick', { role: k }); return f.easy(); };
   for (const k of ['dots', 'grok']) assert.match(await need(k), /준비물[\s\S]*요금제에 따라[\s\S]*없을 수 있습니다/, k);
-  assert.match(await need('gemini'), /준비물[\s\S]*미국[\s\S]*영어[\s\S]*만 18세 이상[\s\S]*개인 계정[\s\S]*컴퓨터에 설치해서 연결/);
+  assert.match(await need('gemini'), /class="easy-gate"[\s\S]*미국[\s\S]*영어[\s\S]*만 18세 이상[\s\S]*개인 계정[\s\S]*컴퓨터에 설치해서 연결/);
   assert.match(await need('dots'), /키는 필요 없습니다/);
   // 새 키를 만들러 온 닷츠에게도 먼저 말한다
   const f = await room({ now: T, setup: allSet });
