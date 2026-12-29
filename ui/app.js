@@ -872,6 +872,7 @@ async function load() {
   role = data.role;
   if (typeof automationCenter !== 'undefined') automationCenter.sync?.(data.tests);
   render();
+  dueShow();
   offerSiteTools();
   if (typeof vaultDiskWake === 'function') vaultDiskWake();
   if (typeof resumeDriveDebate !== 'undefined' && resumeDriveDebate) return resumeDriveSource();
@@ -880,6 +881,15 @@ async function load() {
   if (mode === 'operations') await enterOperations();
   if (mode === 'automation') await automationCenter.enter();
   if (mode === 'office') await office.enter();
+}
+// 기한(ui/care.js dueSync)이 달라져 오면 업무함을 다시 그린다. 적는 중이거나 창이 열려 있으면 다음에 그릴 때 보인다.
+// 작업실은 스스로 맞춘다(ui/office.js refresh).
+function dueShow() {
+  if (typeof dueSync !== 'function') return;
+  dueSync().then((changed) => {
+    if (!changed || !state || mode !== 'jobs' || jobForm || modal.open || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+    render();
+  }).catch(() => {});
 }
 // WebMCP tools belong to this signed-in room tab.
 let siteTools = null;
@@ -1028,6 +1038,7 @@ async function syncOpenBoard() {
       role = data.role;
       if (typeof automationCenter !== 'undefined') automationCenter.sync?.(data.tests);
       render();
+      dueShow();
       offerSiteTools();
       if (typeof vaultDiskWake === 'function') vaultDiskWake();
     }
@@ -1326,7 +1337,7 @@ function draw() {
       .map((j) => {
         const people = Object.keys(j.results);
         return `<button type="button" data-action="select" data-id="${j.id}" class="job${pick === j.id ? ' chosen' : ''}"${pick === j.id ? ' aria-current="true"' : ''}>
-          <span class="job-top">${tag(j)}${agentView && state.next_id === j.id ? '<span class="state is-now">다음 업무</span>' : ''}<small>#${String(j.id).padStart(3, '0')} · ${time(j.created_at)}</small></span>
+          <span class="job-top">${tag(j)}${typeof dueChip === 'function' ? dueChip(j.id) : ''}${agentView && state.next_id === j.id ? '<span class="state is-now">다음 업무</span>' : ''}<small>#${String(j.id).padStart(3, '0')} · ${time(j.created_at)}</small></span>
           <strong>${h(j.title)}</strong>${vaultHit(hits.get(j.id))}
           <span class="job-cue"><span>${h(jobCue(j))}</span>${people.length ? `<span class="faces" aria-hidden="true">${people.map((k) => `<span class="avatar ${k}${j.results[k] ? '' : ' yet'}">${icon(k)}</span>`).join('')}</span><small>${statusLine(j)}<span class="jb-hint"> 결과</span></small>` : ''}</span></button>`;
       })
@@ -1479,7 +1490,17 @@ function nextStep(j) {
 }
 function stepHtml(j) {
   const s = nextStep(j);
-  return `<section class="band jb-next ${s.tone}" aria-label="${s.head}"><div class="jb-next-text"><small>${s.head}</small><h3>${s.title}</h3>${s.note ? '<p>' + s.note + '</p>' : ''}${typeof careSigns === 'function' ? careSigns(j.id) : ''}${s.more}</div>${s.actions ? '<div class="actions">' + s.actions + '</div>' : ''}</section>`;
+  return `<section class="band jb-next ${s.tone}" aria-label="${s.head}"><div class="jb-next-text"><small>${s.head}</small><h3>${s.title}</h3>${s.note ? '<p>' + s.note + '</p>' : ''}${typeof careSigns === 'function' ? careSigns(j.id) : ''}${typeof dueSigns === 'function' ? dueSigns(j.id) : ''}${s.more}</div>${s.actions ? '<div class="actions">' + s.actions + '</div>' : ''}</section>`;
+}
+// 처리 기록의 ‘단계’ 줄. 기한(ui/care.js)을 알면 ‘기한’ 줄이 따로 말하므로 늦음 표시 글은 뺀다. 예) 버전 2 · 추천 담당 · 다시 시도 1회
+function flowFact(j) {
+  const f = j.flow, known = typeof dueLines === 'function' && dueLines(j.id).length > 0;
+  return '버전 ' + f.version + (f.auto_assign ? ' · 추천 담당' : '') + (!known && f.active && !f.blocked && f.due_at ? ' · ' + time(f.due_at) + '까지 없으면 늦음으로 표시' : '') + (f.attempts > 0 ? ' · 다시 시도 ' + f.attempts + '회' : '');
+}
+// 처리 기록의 ‘기한’ 줄. 기다리는 비서마다 한 줄이고, 함께 하는 업무에도 나온다. 예) 뮤즈 15:00까지 · 안 오면 16:30쯤 다른 비서에게 넘김
+function dueFact(j) {
+  const lines = typeof dueLines === 'function' ? dueLines(j.id) : [];
+  return lines.length ? ['기한', lines.map((s) => h(s)).join('<br>')] : null;
 }
 // 누가 어디까지 했는지. 차례대로 하는 업무는 순서대로, 따로 하는 업무는 비서끼리 선을 잇지 않는다.
 function jobLine(j) {
@@ -1535,7 +1556,8 @@ function flowRecords(j) {
     j.receipt && ['접수', h(j.receipt)],
     saved && ['저장한 곳', saved],
     canPost() && reportLineOf(j) && ['결과 문서', reportLineOf(j)],
-    f && ['단계', '버전 ' + f.version + (f.auto_assign ? ' · 추천 담당' : '') + (f.active && !f.blocked && f.due_at ? ' · ' + time(f.due_at) + '까지 없으면 늦음으로 표시' : '') + (f.attempts > 0 ? ' · 다시 시도 ' + f.attempts + '회' : '')],
+    f && ['단계', flowFact(j)],
+    dueFact(j),
     ...reportChecks(j),
   ].filter(Boolean);
   return jbFold('job-' + j.id + '-record', '처리 기록', `<dl class="jb-facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
@@ -2544,7 +2566,6 @@ function refreshAssignment(form = $('#new')) {
   if (!form.elements.workflow) return;
   const sequential = form.elements.workflow.value === 'sequential';
   $('#flow-options').hidden = !sequential;
-  $('#flow-options [name="delay_minutes"]').disabled = !sequential;
   $('#ordinary-note').hidden = sequential;
   $('#flow-preview').textContent = selected.length
     ? [...(orderPick(form.elements.order?.value, selected) || selected), 'pickle'].map((k) => names[k]).join(' → ')
@@ -2653,17 +2674,36 @@ function jobChoices(f) {
   if (field) field.hidden = flow !== 'sequential' && !(flow === '' && f.elements.plan_order?.value);
   set('flow', flow === 'parallel' ? '동시에 따로'
     : (flow === 'sequential' ? '차례대로' : '피클이 정함') + (order || (flow === 'sequential' && !pickled) ? ' · ' + (order || on).map((k) => names[k]).join(' → ') : ''));
+  const wait = Number(f?.elements?.delay_minutes?.value);
+  if (wait) set('wait', waitLabel(wait));
 }
-function flowSetup() {
+// 기다리는 시간: 비서 한 명을 기다리는 분. 지나면 이음이 다시 부르고, 그래도 안 오면 다른 비서에게 넘긴다(서버 worker/manager.js).
+const waitTimes = [[30, '30분'], [120, '2시간'], [360, '6시간'], [1440, '하루']];
+// 예) 360 → 6시간, 90 → 90분, 2880 → 2일
+const waitLabel = (n) => waitTimes.find(([v]) => v === n)?.[1] || (n % 1440 === 0 ? n / 1440 + '일' : n % 60 === 0 ? n / 60 + '시간' : n + '분');
+// 일하는 순서와 상관없이 고른다. 고르지 않으면 2시간.
+function waitSetup() {
+  return jobFold('wait', '기다리는 시간', waitLabel(120), `<fieldset><legend class="jb-hint">기다리는 시간</legend>
+    ${jobChips('delay_minutes', waitTimes, 120)}
+    <p class="tip">비서 한 명을 기다리는 시간입니다. 지나면 이음이 다시 부르고, 그래도 안 오면 다른 비서에게 넘깁니다.</p></fieldset>`);
+}
+// 관리자가 이미 정해 둔 시간은 고르는 칸 대신 글로 보인다(서버도 그 값을 쓴다). 예) 기다리는 시간: 6시간 (관리자가 정함)
+const waitFixed = (n) => (Number(n) > 0 ? '<p class="tip">기다리는 시간: ' + waitLabel(Number(n)) + ' (관리자가 정함)</p>' : '');
+// 고른 기다리는 시간. 고르는 칸이 없는 화면(체험판, 관리자가 정해 둔 일)에서는 보내지 않는다. 예) '360' → { delay_minutes: 360 }
+function waitPick(get) {
+  if (!get('delay_minutes')) return {};
+  const delay = Number(get('delay_minutes'));
+  if (!Number.isInteger(delay) || delay < 5 || delay > 10080) throw Error('기다리는 시간은 5분부터 7일 사이에서 고르세요.');
+  return { delay_minutes: delay };
+}
+function flowSetup(fixed) {
   return jobFold('flow', '일하는 순서', '동시에 따로', `<fieldset><legend class="jb-hint">일하는 순서</legend>
     ${jobChips('workflow', [['parallel', '동시에 따로'], ['sequential', forOwner('차례대로 이어서', '순차 협업 · 차례대로')]], 'parallel')}
     <p class="tip">동시에 따로: 저마다 원문을 보고 결과를 냅니다. 차례대로 이어서: 앞 비서가 끝내면 다음 비서가 이어받습니다.</p>
     <div id="flow-options" hidden>
       <b id="flow-preview" aria-live="polite"></b>
       ${orderPicker('order', '일하는 순서', role === 'pickle' ? '기본 순서 · 업무에 맞게 바꾸세요' : '기본 순서')}
-      <label class="delay-field">한 단계가 <input name="delay_minutes" type="number" min="5" max="10080" step="1" value="120" required disabled> 분 넘게 걸리면 늦음으로 표시</label>
-      <p class="tip">5~10,080분에서 정하세요. 표시만 바뀌고 비서 앱의 예약은 그대로입니다.</p>
-    </div></fieldset>`);
+    </div></fieldset>`) + (waitFixed(fixed) || waitSetup());
 }
 // 결과 문서 맡기기: 비서들의 결과를 모아 문서로 만들 비서와 형식. 최종 보고는 언제나 피클이 한다.
 function reportSetup() {
@@ -2688,7 +2728,7 @@ const reportPick = (get) => (get('report_role') ? { report: { role: get('report_
 function planOptions() {
   return jobFold('flow', '일하는 순서', '피클이 정함', `<fieldset><legend class="jb-hint">일하는 순서</legend>
     ${jobChips('plan_workflow', [['', '피클이 정함'], ['parallel', '동시에 따로'], ['sequential', '차례대로 이어서']], '')}
-    <div id="plan-order-field" hidden>${orderPicker('plan_order', '차례대로 할 때의 순서', '피클이 정함')}</div></fieldset>`);
+    <div id="plan-order-field" hidden>${orderPicker('plan_order', '차례대로 할 때의 순서', '피클이 정함')}</div></fieldset>`) + waitSetup();
 }
 function taskFields(keys, plan) {
   // 한 담당 = 한 질문(MECE). 자리 표시 문구는 역할 헌장의 질문입니다. 예) 닷츠: "맞는가?"
@@ -2856,7 +2896,7 @@ function jobPage() {
       ${auto ? contentWish() : ''}
       <div class="jb-usual">${handoff ? '' : crew}
       <div class="jb-picks">${handoff ? crew : ''}
-        ${DEMO ? '' : handoff ? planOptions() : plan?.workflow ? planFlow : flowSetup()}
+        ${DEMO ? '' : handoff ? planOptions() : plan?.workflow ? planFlow + waitFixed(plan.delay_minutes) : flowSetup(plan?.delay_minutes)}
         ${owner ? reportSetup() : plan?.report ? `<p class="tip">결과 문서: ${plan.report.role === 'agent' ? '추천 비서' : names[plan.report.role]} · ${reportFormats[plan.report.format]} (관리자가 정함)</p>` : ''}
         ${!DEMO && (role === 'pickle' || (owner && !handoff)) ? taskFields(candidates, plan) : ''}
         ${plan && canResearch(plan) ? `<fieldset class="jb-field" id="job-research"><legend><b>웹 조사 맡기기 <small>인터넷에서 찾아야 할 때만</small></b></legend>${jobChips('research', [['', '안 함'], ...candidates.map((k) => [k, names[k]])], '')}
@@ -3601,6 +3641,7 @@ document.addEventListener('change', async (e) => {
   }
   if (form?.id === 'new' && ['content_goal', 'content_shape'].includes(e.target.name)) return contentWishShow(form);
   if (form?.id === 'new' && ['report_role', 'report_format'].includes(e.target.name)) return reportLine(form);
+  if (form?.id === 'new' && e.target.name === 'delay_minutes') return jobChoices(form);
   if (!DEMO && form?.id === 'new' && ['workflow', 'roles', 'auto_assign'].includes(e.target.name)) {
     if (e.target.name === 'auto_assign' && e.target.checked) return recommendAssignment(form, true);
     if (e.target.name !== 'workflow') {
@@ -3687,7 +3728,7 @@ document.addEventListener('submit', async (e) => {
       res = await api('pickleplan', {
         action: 'create', request_id: f.dataset.req, title: get('title'), source: get('source'),
         directive: get('directive') || undefined, roles, roles_locked: get('roles_locked') === 'yes',
-        workflow, ...(workflow === 'sequential' ? { delay_minutes: 120 } : {}), dispatch: true,
+        workflow, ...waitPick(get), dispatch: true,
         ...(workflow !== 'parallel' && get('plan_order') ? { order: orderPick(get('plan_order'), roles) } : {}),
         ...reportPick(get),
       });
@@ -3706,7 +3747,8 @@ document.addEventListener('submit', async (e) => {
       const body = { plan_id: plan.id, request_id: plan.request_id, title: plan.title, source: plan.source, roles, ...(Object.keys(tasks).length ? { tasks } : {}) };
       if (!plan.workflow) {
         body.workflow = get('workflow') === 'sequential' ? 'sequential' : 'parallel';
-        if (body.workflow === 'sequential') body.delay_minutes = Number(get('delay_minutes') || 120);
+        Object.assign(body, waitPick(get));
+        if (body.workflow === 'sequential' && !body.delay_minutes) body.delay_minutes = plan.delay_minutes || 120;
       }
       if ((plan.workflow || body.workflow) === 'sequential' && !plan.order && get('order')) body.order = orderPick(get('order'), roles);
       if (canResearch(plan) && get('research')) {
@@ -3735,13 +3777,11 @@ document.addEventListener('submit', async (e) => {
       const automatic = suggest && roles.length === recommended.length && roles.every((k) => recommended.includes(k));
       if (!roles.length || !get('source') || !get('title'))
         throw Error('제목과 내용을 적고 맡길 비서를 고르세요.');
-      const options = { ...(automatic ? { auto_assign: true } : {}), ...(!DEMO && isOwner() ? reportPick(get) : {}) };
+      // 기다리는 시간은 함께 하든 차례대로 하든 보낸다
+      const options = { ...(automatic ? { auto_assign: true } : {}), ...(!DEMO && isOwner() ? reportPick(get) : {}), ...(DEMO ? {} : waitPick(get)) };
       if (!DEMO && get('workflow') === 'sequential') {
-        const delay = Number(get('delay_minutes') || 120);
-        if (!Number.isInteger(delay) || delay < 5 || delay > 10080)
-          throw Error('지연 기준을 5분부터 10,080분 사이의 정수로 입력하세요.');
         options.workflow = 'sequential';
-        options.delay_minutes = delay;
+        if (!options.delay_minutes) options.delay_minutes = 120;
         if (get('order')) options.order = orderPick(get('order'), roles);
         if (!suggest && f.dataset.suggested === 'yes') options.auto_assign = true;
       }

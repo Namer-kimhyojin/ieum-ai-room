@@ -519,6 +519,9 @@ async function create(db, user, data, reportBy = null, auto = null) {
   ensure(data.auto_assign === undefined || typeof data.auto_assign === 'boolean');
   ensure(data.workflow === undefined || ['parallel', 'sequential'].includes(data.workflow));
   const sequential = data.workflow === 'sequential';
+  // 기다리는 시간(분). 순차 업무는 단계마다(flow.delay_minutes), 병렬 업무는 비서마다 센다(worker/manager.js manageTerm). 적지 않으면 120분
+  const wait = sequential || data.delay_minutes == null ? null : data.delay_minutes;
+  ensure(wait === null || (Number.isInteger(wait) && wait >= 5 && wait <= 10080), 400, '기다리는 시간은 5분에서 7일 사이로 정하세요.');
   if (data.auto_assign === true && data.roles !== undefined) {
     ensure(
       Array.isArray(data.roles) && rs.length === data.roles.length && rs.every((r) => data.roles.includes(r)),
@@ -609,6 +612,8 @@ async function create(db, user, data, reportBy = null, auto = null) {
     await ensureRolesOn(db, owner, rs);
     ensure(!plan, 409, '사용자가 취소한 배정 요청입니다.');
   }
+  // 방금 넣은 병렬 업무에만 기다리는 시간을 적는다. 같은 요청을 다시 보내도 처음 정한 시간이 남는다.
+  if (wait !== null && !test && added.results[0]) await manageTerm(db, owner, j.id, wait);
   // 피클이 읽고 넣는 사이 이음이 먼저 맡겼으면 그 번호로 답한다.
   if (plan && !auto && !added.results[0] && j.created_via === manageBy) return manageAssigned(db, user, plan, j);
   ensure(
@@ -1076,7 +1081,7 @@ const tools = [
         minimum: 5,
         maximum: 10080,
         description:
-          '순차 협업 단계별 지연 표시 기준입니다. 기본 120분이며 앱의 실행 주기는 바뀌지 않습니다.',
+          '담당 한 명의 결과를 기다리는 시간(분)입니다. 지나면 이음이 그 담당을 다시 부르고, 그래도 없으면 다른 담당에게 넘깁니다. 기본 120분이며 앱의 실행 주기는 바뀌지 않습니다.',
       },
       deliverables: {
         type: 'array',
@@ -1232,12 +1237,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.43.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.44.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.43.0',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.44.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1246,11 +1251,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 비서 연결 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.43.0',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.44.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.43.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.44.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},

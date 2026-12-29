@@ -84,6 +84,9 @@ button.todo-text:hover b { text-decoration: underline; text-underline-offset: 3p
 .job-top, .job-cue { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .job-top { flex-wrap: wrap; }
 .job-top small { margin-left: auto; white-space: nowrap; }
+/* 기한: 이음이 그 비서를 언제까지 기다리는지(ui/care.js dueChip). 예) 15:00까지 · 기한 지남 */
+.job-due { color: #4c566a; font-size: 0.8125rem; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.job-due.is-late { color: #9b2c22; font-weight: 600; }
 .job-cue { color: #414c5f; font-size: 0.9375rem; line-height: 1.5; }
 .job-cue > span:first-child { flex: 1; min-width: 0; }
 .job-cue small { white-space: nowrap; }
@@ -282,8 +285,6 @@ button.todo-text:hover b { text-decoration: underline; text-underline-offset: 3p
 .jb-chips :focus-visible + span { outline: 3px solid var(--primary); outline-offset: 2px; }
 #flow-options { margin-top: 16px; }
 #flow-preview { display: block; color: #3b3aa8; font-size: 0.9375rem; }
-#new .delay-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; font-size: 0.9375rem; font-weight: 500; }
-#new .delay-field input { width: 92px; min-height: 40px; margin: 0; padding: 4px 8px; font-size: 1rem; }
 #new .jb-send { width: 100%; min-height: 56px; font-size: 1.0625rem; }
 .jb-how { padding: 24px; border-radius: 14px; background: var(--soft); container: how / inline-size; }
 .jb-how h2 { margin: 0 0 20px; font-size: 1.0625rem; }

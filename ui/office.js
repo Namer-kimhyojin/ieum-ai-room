@@ -3,7 +3,8 @@
 // 모습 — talk: 말할 차례 · work: 맡은 일 하는 중 · listen: 의논 듣는 중 · idle: 기다림 · lost: 연결 끊김 · rest · out
 // tag는 이름 아래 짧은 말, note는 말풍선에 넣을 말(하는 일이나 의논 주제)
 // 예) 듀엣이 의논 ‘봄 행사 날짜’에서 말할 차례 → { k: 'duet', place: 'meet', mood: 'talk', say: '말할 차례 · 봄 행사 날짜', tag: '말할 차례', note: '봄 행사 날짜' }
-function officeView(board, rooms, probe) {
+// due(업무 번호들, 비서)는 그 비서의 가장 이른 기한(ui/care.js dueTag). 일하는 비서 자리에만 적는다. 예) { text: '15:00까지', late: false }
+function officeView(board, rooms, probe, due) {
   const off = board?.role_off || [];
   const jobs = (board?.jobs || []).filter((j) => !j.final);
   const open = (rooms || []).filter((d) => d.status === 'open');
@@ -25,7 +26,10 @@ function officeView(board, rooms, probe) {
     if (probe.lost(a)) return row('bench', 'lost', '연결이 끊겼어요', '연결 끊김', '도와주세요');
     if (!probe.linked(a)) return row('door', 'out', turn || mine.length ? '불렀지만 아직 안 왔어요' : '아직 안 왔어요', '아직 안 옴');
     if (turn) return row('meet', 'talk', '말할 차례 · ' + turn.title, '말할 차례', turn.title);
-    if (mine.length) return row('bench', 'work', mine[0].title + (k === 'pickle' ? ' 보고 정리 중' : ' 하는 중'), k === 'pickle' ? '정리하는 중' : '일하는 중', mine[0].title);
+    if (mine.length) {
+      const by = due ? due(mine.map((j) => j.id), k) : null;
+      return { ...row('bench', 'work', mine[0].title + (k === 'pickle' ? ' 보고 정리 중' : ' 하는 중'), k === 'pickle' ? '정리하는 중' : '일하는 중', mine[0].title), ...(by ? { due: by.text, late: !!by.late } : {}) };
+    }
     if (wrap) return row('meet', 'work', wrap.title + ' 의논 정리 중', '정리하는 중', wrap.title);
     if (heard) return row('meet', 'listen', '의견 듣는 중 · ' + heard.title, '듣는 중', heard.title);
     return row('bench', 'idle', '기다리는 중', '기다리는 중');
@@ -111,14 +115,16 @@ const office = (() => {
     linked: (a) => safe(() => automationCenter.linked(a)) || stamps(a.monitor) || stamps(a.production) || stamps(a.activity),
     lost: (a) => safe(() => automationCenter.ended(a)),
   };
-  const view = () => officeView(state, rooms, probe);
+  const view = () => officeView(state, rooms, probe, typeof dueTag === 'function' ? dueTag : null);
   const op = (label, value, id = '', cls = 'light') => `<button type="button" class="${cls}" data-action="office-op" data-value="${value}"${id === '' ? '' : ` data-id="${id}"`}>${label}</button>`;
   // 말풍선: 말할 차례면 점 세 개, 일하는 중이면 하는 일
   const bubble = (r) => (picked === r.k ? `<span class="of-bub of-hail"><span>${officeHail(r)}</span></span>`
     : r.mood === 'talk' ? '<span class="of-bub of-dots" aria-hidden="true"><i></i><i></i><i></i></span>'
     : r.note && ['work', 'lost'].includes(r.mood) ? `<span class="of-bub"><span>${h(r.note)}</span></span>` : '');
   const seat = (r) => `<button type="button" class="of-seat of-${r.mood}" data-action="office-op" data-value="pick" data-id="${r.k}"` +
-    ` aria-label="${names[r.k]}, ${h(r.say)}" aria-pressed="${picked === r.k}">${bubble(r)}<span class="of-emote" aria-hidden="true"></span>${figure(r.k)}<b>${names[r.k]}${r.k === 'pickle' ? '<small>기록</small>' : ''}</b><span class="of-say">${h(r.tag)}</span></button>`;
+    ` aria-label="${names[r.k]}, ${h(r.say)}${r.due ? ', ' + h(r.due) : ''}" aria-pressed="${picked === r.k}">${bubble(r)}<span class="of-emote" aria-hidden="true"></span>${figure(r.k)}<b>${names[r.k]}${r.k === 'pickle' ? '<small>기록</small>' : ''}</b>` +
+    // 기한이 있으면 아랫줄을 기한으로 바꾼다(줄을 더하지 않아 자리 높이가 그대로다). 예) 일하는 중 → 15:00까지
+    (r.due ? `<span class="of-say of-due${r.late ? ' of-late' : ''}">${h(r.due)}</span>` : `<span class="of-say">${h(r.tag)}</span>`) + `</button>`;
   const zone = (cls, title, rows, empty, extra = '') => `<section class="${cls} of-zone" aria-label="${title}"><h2>${title}</h2>${extra}` +
     `${rows.length ? `<div class="of-row">${rows.map(seat).join('')}</div>` : `<p class="of-none">${empty}</p>`}</section>`;
   const liveRoom = () => rooms.filter((d) => d.status === 'open' || d.status === 'report').sort((a, b) => b.id - a.id)[0];
@@ -147,7 +153,7 @@ const office = (() => {
     if (r.room) acts.push(op('의논 보기', 'room'));
     if (r.job) acts.push(op('맡은 일 보기', 'open', r.job));
     if (r.mood !== 'rest' && state.role_switchable?.includes(k)) acts.push(op('쉬게 하기', 'rest', k));
-    return `<aside class="of-card" aria-label="${names[k]}"><div class="of-card-head">${avatar(k)}<div><h2>${names[k]}</h2><p>${h(r.say)}</p>${r.jobs ? '<p>맡은 일 ' + r.jobs + '건</p>' : ''}</div>` +
+    return `<aside class="of-card" aria-label="${names[k]}"><div class="of-card-head">${avatar(k)}<div><h2>${names[k]}</h2><p>${h(r.say)}</p>${r.due ? '<p>' + (r.late ? '기한이 지났습니다' : '기한 ' + h(r.due)) + '</p>' : ''}${r.jobs ? '<p>맡은 일 ' + r.jobs + '건</p>' : ''}</div>` +
       `<button type="button" class="icon" data-action="office-op" data-value="close" aria-label="닫기">${icon('close')}</button></div>` +
       (k === 'pickle' ? '<p class="of-tip">피클은 기록과 보고를 맡아 늘 자리를 지킵니다</p>' : '') +
       `<div class="of-acts">${acts.join('')}</div></aside>`;
@@ -225,8 +231,11 @@ const office = (() => {
       const was = view(), heard = said, before = JSON.stringify([was, rooms.length, said.length]);
       if (board?.role === 'owner') state = board;
       if (list?.rooms) rooms = list.rooms;
+      // 기한(ui/care.js)도 함께 맞춘다. 달라진 것이 없으면 서버에 묻지 않는다
+      const due = typeof dueSync === 'function' ? dueSync().catch(() => false) : null;
       // 말풍선: 지금 열린 의논에서 오간 말
       const d = liveRoom(), got = d ? await api('debate', { action: 'get', id: d.id }).catch(() => null) : null;
+      await due;
       if (n !== turn || !here()) return;
       said = got?.messages || [];
       // 창을 열어 둔 동안이나 달라진 것이 없을 때는 다시 그리지 않는다

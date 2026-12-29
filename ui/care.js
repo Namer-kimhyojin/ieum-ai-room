@@ -40,6 +40,7 @@ const careButtons = {
   returned: () => [['업무 열기', 'open'], ['닫기', 'close']],
 };
 // 다른 비서에게 넘길지 나에게 묻는 줄(서버 worker/manager.js). 답이 없으면 그대로 기다린다.
+// 서버가 auto_at(답을 기다리는 끝)을 주면 그때 이음이 넘긴다고 덧붙인다. 예: '… 듀엣에게 넘길까요? 답이 없으면 18:30에 이음이 넘깁니다.'
 // 한 업무에 늦은 비서가 둘이면 한 줄로 묻고, 단추 하나로 모두 처리한다(careClick이 그 업무의 물음을 모두 찾는다).
 // 예: '#4 안내문 · 뮤즈·닷츠의 결과가 오지 않음(내가 고른 담당). 듀엣에게 넘길까요? [듀엣에게 넘기기] [계속 기다리기]'
 const askWhy = { mine: '(내가 고른 담당)', twice: '(이미 두 번 넘김)' };
@@ -48,7 +49,9 @@ const askTo = (list) => askNames(list.map((m) => m.target).filter(Boolean));
 const askOf = (id) => (state?.managed || []).filter((m) => m.kind === 'ask' && m.id === id && names[m.role]);
 const askText = (list) => {
   const why = new Set(list.map((m) => m.why)), to = askTo(list), slow = askNames(list.filter((m) => m.why === 'slow').map((m) => m.target).filter(Boolean));
-  return askNames(list.map((m) => m.role)) + '의 결과가 오지 않음' + ((why.size === 1 && askWhy[list[0].why]) || '') + (to ? '. ' + to + '에게 넘길까요?' : ' · 대신 맡을 비서가 없음') + (slow ? ' ' + slow + '도 최근에 답이 없었습니다' : '');
+  const auto = to ? Math.min(...list.map((m) => m.auto_at).filter(Number.isFinite)) : Infinity;
+  return askNames(list.map((m) => m.role)) + '의 결과가 오지 않음' + ((why.size === 1 && askWhy[list[0].why]) || '') + (to ? '. ' + to + '에게 넘길까요?' : ' · 대신 맡을 비서가 없음') + (slow ? ' ' + slow + '도 최근에 답이 없었습니다' : '') +
+    (Number.isFinite(auto) ? (slow ? '.' : '') + (dueNow() >= auto ? ' 답이 없어 곧 이음이 넘깁니다.' : ' 답이 없으면 ' + dueClock(auto) + '에 이음이 넘깁니다.') : '');
 };
 function askRow(list) {
   const [m] = list, to = askTo(list), c = (Array.isArray(state?.care) ? state.care : []).find((x) => x.id === m.id);
@@ -137,6 +140,8 @@ const manageWhy = {
   late: (k) => manageEnds(k, '이', '가') + ' 늦어 ',
   off: (k) => manageEnds(k, '이', '가') + ' 꺼져 있어 ',
   quota: (k) => names[k] + '의 오늘 무료 사용량이 끝나 ',
+  // 내가 고른 담당이 늦어 넘길지 물었는데 답이 없어 이음이 넘긴 일. 예) 뮤즈가 늦고 물음에 답이 없어 듀엣에게 넘겼습니다
+  quiet: (k) => manageEnds(k, '이', '가') + ' 늦고 물음에 답이 없어 ',
   owner: (k) => '내가 ' + names[k] + '의 일을 ',
   pickle: (k) => '피클이 ' + names[k] + '의 일을 ',
 };
@@ -170,6 +175,63 @@ function manageBand() {
   return `<section class="managed-band" aria-label="이음이 챙긴 일"><h2>이음이 챙긴 일</h2><ul>${list.slice(0, 3).map((m) => `<li class="managed-item"><button type="button" class="todo-text" data-care="open" data-id="${m.id}"><small>#${String(m.id).padStart(3, '0')}</small> <b>${h(m.title)}</b>
       <span>${h(manageText[m.kind](m) + (m.reason ? ' · ' + m.reason : '') + ' · ' + time(m.at).replaceAll(' ', '\u00a0'))}</span></button>
     ${manageButton(m)}</li>`).join('')}</ul></section>`;
+}
+// ── 기한 ── 이음이 비서 한 명을 언제까지 기다리고(due), 그래도 없으면 언제 넘기는지(hand). ask는 넘기기 전에 나에게 먼저 묻는다는 뜻(서버 worker/manager.js).
+// 예) { id: 7, role: 'muse', since: 1798520400, due: 1798527600, hand: 1798533000, ask: false } → '뮤즈 15:00까지 · 안 오면 16:30쯤 다른 비서에게 넘김'
+let dueList = [], dueKey = null, dueBusy = null, dueOff = false;
+const dueNow = () => (typeof now === 'function' ? now() : Math.floor(Date.now() / 1000));
+// 오늘이면 시각만, 다른 날이면 날짜도 적는다. 예) 15:00 / 12. 30. 09:00
+const dueClock = (t, at = dueNow()) => {
+  const a = time(t), cut = a.lastIndexOf(' ');
+  return cut > 0 && a.slice(0, cut) === time(at).slice(0, cut) ? a.slice(cut + 1) : a;
+};
+const dueText = (t, at) => {
+  const late = at >= t.due, then = t.ask ? '넘길지 물음' : '다른 비서에게 넘김';
+  const hand = !t.hand ? '' : at >= t.hand ? '곧 ' + then : (late ? '' : '안 오면 ') + dueClock(t.hand, at) + '쯤 ' + then;
+  return names[t.role] + (late ? ' 기한 지남(' + dueClock(t.due, at) + ')' : ' ' + dueClock(t.due, at) + '까지') + (hand ? ' · ' + hand : '');
+};
+// 그 업무에서 기다리는 비서마다 한 줄
+const dueLines = (id, at = dueNow()) => dueList.filter((t) => t.id === id).map((t) => dueText(t, at));
+// 업무 자세히 ‘다음에 할 일’에 붙는 줄(ui/app.js stepHtml)
+const dueSigns = (id) => dueLines(id).map((s) => careSmall('기한 · ' + s)).join('');
+// 가장 이른 기한 하나. 업무 목록과 작업실 자리(ui/office.js)에 쓴다. 예) dueTag([7], 'muse') → { text: '15:00까지', late: false }
+function dueTag(ids, role, at = dueNow()) {
+  const [first] = dueList.filter((t) => ids.includes(t.id) && (!role || t.role === role)).sort((a, b) => a.due - b.due);
+  return !first ? null : at >= first.due ? { text: '기한 지남', late: true } : { text: dueClock(first.due, at) + '까지', late: false };
+}
+const dueChip = (id) => {
+  const d = dueTag([id]);
+  return d ? `<span class="job-due${d.late ? ' is-late' : ''}">${d.text}</span>` : '';
+};
+// 기한을 서버에서 받는다. 관리자 화면에서만, 열린 업무나 챙긴 일이 달라졌을 때만. 기한이 달라졌으면 true(다시 그릴 것).
+// 기한을 모르는 옛 서버(400)에는 다시 묻지 않고, 받지 못해도 알리지 않는다. 뒤에서 읽는 일이라 본인 확인 창도 띄우지 않는다(api의 셋째 값).
+function dueSync() {
+  if (DEMO || dueOff || typeof state === 'undefined' || !state || !isOwner()) {
+    dueList = [];
+    dueKey = null;
+    return Promise.resolve(false);
+  }
+  const open = (state.jobs || []).filter((j) => !j.final && j.lifecycle !== 'closed');
+  const key = JSON.stringify([open.map((j) => [j.id, Object.entries(j.results || {}).map(([k, v]) => k + (v ? 1 : 0)).join(), j.flow?.version, j.flow?.active]), state.managed || []]);
+  if (key === dueKey) return dueBusy || Promise.resolve(false);
+  dueKey = key;
+  const put = (next) => {
+    const changed = JSON.stringify(next) !== JSON.stringify(dueList);
+    dueList = next;
+    return changed;
+  };
+  if (!open.length) return Promise.resolve(put([]));
+  const mine = (dueBusy = api('manage', { action: 'terms' }, true).then(
+    (out) => put((Array.isArray(out?.terms) ? out.terms : []).filter((t) => Number.isInteger(t?.id) && names[t.role] && Number.isFinite(t.due))),
+    (e) => {
+      if (e?.status === 400) dueOff = true;
+      else if (dueKey === key) dueKey = null;
+      return e?.status === 400 ? put([]) : false;
+    },
+  ).finally(() => {
+    if (dueBusy === mine) dueBusy = null;
+  }));
+  return mine;
 }
 // 끝내지 않고 닫은 업무의 안내와 다시 열기, 진행 중인 업무의 닫기 단추(업무 상세).
 function careDetail(j) {

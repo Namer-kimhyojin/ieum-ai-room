@@ -836,7 +836,7 @@ test('늦게 온 것 · 콘텐츠 글 올리기(ieum_post)도 보관하고 발�
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ieum_post').get().n, 0);
 });
 
-test('직접 고른 담당 · 시간이 지나도 바꾸지 않고 한 번만 묻는다', async (t) => {
+test('직접 고른 담당 · 넘기기 전에 한 번만 묻고, 답을 기다리는 동안은 바꾸지 않는다', async (t) => {
   const f = room(t);
   await f.ready;
   await hands(f, ['dots', 'muse', 'duet']);
@@ -848,7 +848,8 @@ test('직접 고른 담당 · 시간이 지나도 바꾸지 않고 한 번만 �
   // 자동 추천으로 고른 순차 업무는 내가 고른 것이 아니다
   const auto = (await f.api('/api/jobs', { request_id: 'auto', title: '문안 작성', source: '홍보 문안을 써 주세요', auto_assign: true, ...order })).id;
   const roles = mine.map((id) => f.row(id).roles), phone = f.sent.phone;
-  for (let m = 120; m <= 460; m += 10) await steps(f, m);
+  // 210분에 묻는다. 답 없는 물음은 2시간 뒤(330분)에 이음이 넘기므로(test/term.test.mjs) 그 전까지만 본다
+  for (let m = 120; m <= 320; m += 10) await steps(f, m);
   assert.deepEqual(mine.map((id) => f.row(id).roles), roles);
   assert.deepEqual(f.log('hand').map((r) => r.item_id).filter((id) => mine.includes(id)), []);
   assert.ok(f.log('hand').some((r) => r.item_id === auto));

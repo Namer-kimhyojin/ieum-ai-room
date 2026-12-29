@@ -234,7 +234,8 @@ async function planMerge(db, user, data, ours = null) {
       source: p.source,
       roles,
       workflow,
-      ...(workflow === 'sequential' ? { delay_minutes: delay ?? p.delay_minutes ?? data.delay_minutes ?? 120, ...(order ? { order } : {}), team, deadline, std, tail } : {}),
+      ...(workflow === 'sequential' ? { delay_minutes: delay ?? p.delay_minutes ?? data.delay_minutes ?? 120, ...(order ? { order } : {}), team, deadline, std, tail }
+        : (p.delay_minutes ?? data.delay_minutes) != null ? { delay_minutes: p.delay_minutes ?? data.delay_minutes } : {}),
       directive: p.directive,
       // 콘텐츠의 담당은 이음이 맞추므로, 빠진 비서에게 적은 지시는 버린다.
       tasks: photo && data.tasks && typeof data.tasks === 'object' ? Object.fromEntries(Object.entries(data.tasks).filter(([k]) => roles.includes(k))) : data.tasks,

@@ -13,6 +13,8 @@ const autoDefaults = Object.freeze({
   debate_maker: 'pickle',
   // 늦은 일을 이음이 챙기기(worker/manager.js)
   manage: true,
+  // 넘길지 물었는데 낮 2시간 동안 답이 없으면 권한 비서에게 넘기기(worker/manager.js ‘답 없는 물음’)
+  ask_hand: true,
 });
 const autoFormats = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -590,10 +592,10 @@ async function autoAction(env, user, a) {
   }
   if (a.action === 'policy') {
     fields('policy', 'confirm');
-    // 결과물 담당이나 늦은 일 챙기기를 모르는 이전 화면에서 저장해도 지금 설정을 유지한다.
-    const { job_maker, debate_maker, manage } = (await autoSettings(db, owner)).policy;
+    // 결과물 담당이나 늦은 일 챙기기, 물음 넘기기를 모르는 이전 화면에서 저장해도 지금 설정을 유지한다.
+    const { job_maker, debate_maker, manage, ask_hand } = (await autoSettings(db, owner)).policy;
     const policy = a.policy && typeof a.policy === 'object' && !Array.isArray(a.policy)
-      ? { job_maker, debate_maker, manage, ...a.policy } : null;
+      ? { job_maker, debate_maker, manage, ask_hand, ...a.policy } : null;
     ensure(a.confirm === true && autoPolicyValid(policy), 400, '자동화 설정을 확인하세요.');
     const settings = JSON.stringify(
       Object.fromEntries(Object.keys(autoDefaults).map((k) => [k, policy[k]])),

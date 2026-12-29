@@ -5,6 +5,7 @@
 // 피클이 한 시간 안에 나눠 맡기지 않은 배정 요청은 이음이 대신 맡긴다. 피클은 최종 보고 도구로 독려(nudge)와 넘기기(hand)를 지시한다.
 // 담당 결과가 모두 모였는데 피클이 2시간 안에 최종 보고를 하지 않으면 정리 담당의 결과 문서로 이음이 대신 마감한다(아래 ‘피클 대신 마감’).
 // 이 버전을 올리기 전에 있던 업무(기준 번호 이하)와 콘텐츠 업무(v 없음)는 건드리지 않는다. 표가 아직 없는 협업실은 지금처럼 돈다.
+// 기다리는 시간은 업무마다 정할 수 있고(manageTerm), 넘길지 물었는데 낮 2시간 동안 답이 없으면 권한 비서에게 넘긴다(아래 ‘답 없는 물음’).
 const manageNudgeMax = 2;
 const manageGap = 1800; // 독려 사이, 그리고 다시 시작한 뒤 쉬는 30분
 const manageGuard = 3600; // 이 안에 움직였으면 일하는 중으로 본다
@@ -19,7 +20,7 @@ async function manageSafe(work, none) {
   }
 }
 // 기록 표가 아직 없으면(0053을 넣기 전에 새 코드가 먼저 돎) 빈 표로 보고 읽는다. 다시 부르고 넘기는 일만 쉬고, 콘텐츠의 부르기와 예약은 그대로 간다.
-const manageNone = `(SELECT NULL AS id,NULL AS owner,NULL AS scope,NULL AS item_id,NULL AS kind,NULL AS role,NULL AS target,NULL AS at,NULL AS undone_at WHERE 0)`;
+const manageNone = `(SELECT NULL AS id,NULL AS owner,NULL AS scope,NULL AS item_id,NULL AS kind,NULL AS role,NULL AS target,NULL AS actor,NULL AS body,NULL AS event_key,NULL AS at,NULL AS undone_at WHERE 0)`;
 const manageOrNone = async (db, sql, ...args) => (await manageSafe(() => all(db, sql, ...args), null)) ?? manageSafe(() => all(db, sql.replaceAll('ieum_manage', manageNone), ...args), []);
 // 휴대폰을 울려도 되는 때: 한국 시간 오전 9시~오후 9시
 const manageDay = (now = stamp()) => {
@@ -29,6 +30,14 @@ const manageDay = (now = stamp()) => {
 // 오늘 아침 9시(한국 시간). 9시 전이면 어제 아침 9시
 const manageMorning = (now) => Math.floor(now / 86400) * 86400;
 const manageOn = (policy) => policy.enabled && policy.manage !== false;
+
+// ── 기다리는 시간 ───────────────────────────────────────────────
+// 순차 업무는 flow.delay_minutes에 있고, 병렬 업무는 기록 표에 한 줄로 둔다(kind term, 열쇠 term:job:번호). 적지 않았으면 120분이다.
+// 업무를 넣은 뒤에 따로 적는다. 표가 아직 없거나 적지 못해도 업무는 그대로이고 120분으로 센다.
+// 예) #41을 30분으로 맡김 → term:job:41 { minutes: 30 } → 30분에 다시 부르고 120분에 넘김
+const manageTerm = (db, owner, id, minutes) => manageSafe(() => run(db, `INSERT INTO ieum_manage(owner,scope,item_id,kind,actor,body,event_key,at) VALUES(?,'job',?,'term','owner',?,?,?) ON CONFLICT DO NOTHING`,
+  owner, id, JSON.stringify({ minutes }), 'term:job:' + id, stamp()), null);
+const manageMinutes = (j) => `coalesce(json_extract(${j}.flow,'$.delay_minutes'),(SELECT json_extract(t.body,'$.minutes') FROM ieum_manage t WHERE t.owner=${j}.owner AND t.event_key='term:job:'||${j}.id))`;
 
 // ── 조회 조각 ─────────────────────────────────────────────────
 // 이 단계를 맡은 때. 순차 업무는 flow.since. 앞 버전에 다녀와 단계 번호만 올랐으면(since_version이 다름) 그때부터 센다.
@@ -62,7 +71,7 @@ const manageWaits = (j, role) => `${j}.automatic=1 AND ${j}.test_until IS NULL A
 const manageOpen = (only) => `SELECT t.*,CASE WHEN t.staged IS NULL THEN t.delay WHEN t.delay>=10800 THEN t.delay-5400 ELSE t.delay/2 END AS call,
     CASE WHEN t.staged IS NULL THEN t.delay+5400 ELSE t.delay END AS hand,CASE WHEN t.staged IS NULL OR t.delay>=10800 THEN ${manageNudgeMax} ELSE 1 END AS most
   FROM (SELECT o.*,CASE WHEN o.staged IS NULL THEN 60*coalesce(o.minutes,120) ELSE ${contentSpanSql('o.since', 'o.deadline', 'o.left')} END AS delay FROM (
-    SELECT j.owner,j.id,j.title,w.value AS role,${manageSince('j', 'w.value')} AS since,json_extract(j.flow,'$.delay_minutes') AS minutes,
+    SELECT j.owner,j.id,j.title,w.value AS role,${manageSince('j', 'w.value')} AS since,${manageMinutes('j')} AS minutes,
       json_extract(j.flow,'$.team.write') AS staged,json_extract(j.flow,'$.deadline') AS deadline,
       json_array_length(j.flow,'$.sequence')-1-coalesce((SELECT s.key FROM json_each(j.flow,'$.sequence') s WHERE s.value=w.value),0)+coalesce(json_extract(j.flow,'$.tail'),0) AS left
     FROM ieum_job j, json_each(CASE WHEN j.flow IS NULL THEN j.roles ELSE json_array(json_extract(j.flow,'$.active')) END) w
@@ -129,7 +138,7 @@ async function manageView(db, env, owner, policy = null) {
       UNION ALL SELECT role,at FROM ieum_progress WHERE owner=?1 AND stage IN ('accepted','working','submitted')) GROUP BY role`, owner),
     // 하루 안에 한 업무에서 두 번 부른 비서와, 늦어서 일을 넘긴 비서
     manageSafe(() => all(db, `SELECT role,max(at) AS at FROM (SELECT role,max(at) AS at FROM ieum_manage WHERE owner=?1 AND scope='job' AND kind='nudge' AND at>?2 GROUP BY item_id,role HAVING count(*)>1
-      UNION ALL SELECT role,at FROM ieum_manage WHERE owner=?1 AND scope='job' AND kind='hand' AND at>?2 AND json_extract(body,'$.cause')='late') GROUP BY role`, owner, now - 86400), []),
+      UNION ALL SELECT role,at FROM ieum_manage WHERE owner=?1 AND scope='job' AND kind='hand' AND at>?2 AND json_extract(body,'$.cause') IN ('late','quiet')) GROUP BY role`, owner, now - 86400), []),
   ]);
   const lane = (role) => lanes.find((r) => r.role === role), last = (rows, role) => rows.find((r) => r.role === role)?.at || 0;
   const reach = {}, seen = {}, life = {};
@@ -563,29 +572,54 @@ async function manageReturned(db, owner, id, role) {
 }
 
 // ── 나에게 묻기 ─────────────────────────────────────────────────
-// 단계마다 한 줄. 답이 없으면 그대로 기다린다. 묻는 때는 낮(9~21시)이고 휴대폰에도 그때 한 번 알린다.
-// 피클이 먼저 물은 단계(actor가 pickle)는 이음이 물을 때가 되면 같은 줄을 이음의 물음으로 바꾼다.
+// 단계마다 한 줄. 묻는 때는 낮(9~21시)이고 휴대폰에도 그때 한 번 알린다. 답이 없으면 아래 ‘답 없는 물음’이 이어받는다.
+// 피클이 먼저 물은 단계(actor가 pickle)는 이음이 물을 때가 되면 같은 줄을 이음의 물음으로 바꾸고, 물은 때도 그때로 고친다(2시간을 그때부터 센다).
+// body의 auto는 권한 비서에게 이음이 바로 넘길 수 있다는 표시다(pick.mode가 있음). 부를 길이 없는 비서를 권한 물음에는 없고, 그런 물음은 내가 눌러야 넘어간다.
+const manageAskBody = (pick) => JSON.stringify({ why: pick.cause, ...(pick.mode ? { auto: 1 } : {}) });
 // asks: [{ job 늦은 줄, pick 고른 것 }]. 한 번에 저장하고, 새로 물은 것만 돌려준다.
 async function manageAsk(db, owner, asks, actor = 'system') {
   if (!asks.length) return [];
-  const lines = asks.map(({ job: { id, role, since }, pick }) => ({ id, role, since, to: pick.to ?? null, ask: pick.ask, body: JSON.stringify({ why: pick.cause }), key: ['ask', 'job', id, role, since].join(':') }));
+  const now = stamp(), lines = asks.map(({ job: { id, role, since }, pick }) => ({ id, role, since, to: pick.to ?? null, ask: pick.ask, body: manageAskBody(pick), key: ['ask', 'job', id, role, since].join(':') }));
   const { results } = await run(db, `INSERT INTO ieum_manage(owner,scope,item_id,kind,role,target,actor,reason,body,event_key,at)
     SELECT j.owner,'job',j.id,'ask',x.role,json_extract(x.value,'$.to'),?2,json_extract(x.value,'$.ask'),json_extract(x.value,'$.body'),x.key,?3 FROM ${manageLines} x JOIN ieum_job j ON j.owner=?4 AND j.id=x.id
     WHERE ${manageWaits('j', 'x.role')} AND ${manageSince('j', 'x.role')}=x.since
-    ON CONFLICT(owner,event_key) DO UPDATE SET actor='system' WHERE ieum_manage.actor='pickle' AND excluded.actor='system' RETURNING item_id AS id,role,undone_at`,
-  JSON.stringify(lines), actor, stamp(), owner);
-  return asks.filter(({ job }) => results.some((r) => r.id === job.id && r.role === job.role && r.undone_at === null)).map(({ job, pick }) => ({ ...job, to: pick.to ?? null }));
+    ON CONFLICT(owner,event_key) DO UPDATE SET actor='system',at=excluded.at,target=excluded.target,body=excluded.body WHERE ieum_manage.actor='pickle' AND excluded.actor='system' RETURNING item_id AS id,role,undone_at`,
+  JSON.stringify(lines), actor, now, owner);
+  return asks.filter(({ job }) => results.some((r) => r.id === job.id && r.role === job.role && r.undone_at === null)).map(({ job, pick }) => ({ ...job, to: pick.to ?? null, auto: !!pick.mode && manageAskAuto.includes(pick.cause) }));
 }
 // 휴대폰에는 업무마다 한 번만 적는다. 예) '#1 안내문 · 뮤즈·닷츠의 결과가 오지 않습니다.'
-async function manageAskHand(db, owner, jobs) {
+// auto: 답이 없으면 이음이 넘기는 물음이 섞여 있으면 그렇게 알린다(이음이 물었고 설정이 켜져 있을 때).
+async function manageAskHand(db, owner, jobs, auto = false) {
   if (!jobs.length || !(await first(db, 'SELECT 1 AS y FROM ieum_push_sub WHERE owner=? AND fails<5', owner))) return;
   await pushOnce(db, owner, jobs, (j) => ['manage', 'ask', j.id, j.role, j.since].join(':'), async (news) => {
     const ids = [...new Set(news.map((j) => j.id))], who = (id) => news.filter((j) => j.id === id).map((j) => roleNames[j.role]).join('·');
     const list = ids.slice(0, 5).map((id) => '#' + id + ' ' + [...news.find((j) => j.id === id).title].slice(0, 24).join('') + ' · ' + who(id)).join(', ') + (ids.length > 5 ? ' 외 ' + (ids.length - 5) + '건' : '');
-    const [title, note] = news.some((j) => j.to) ? ['이음 · 넘길지 정해 주세요', '업무함에서 다른 비서에게 넘기거나 계속 기다리세요.'] : ['이음 · 결과가 오지 않습니다', '대신 맡을 비서가 없습니다. 업무함에서 확인하세요.'];
+    const soon = auto && news.some((j) => j.to && j.auto) ? ' 2시간 안에 답이 없으면 이음이 넘깁니다.' : '';
+    const [title, note] = news.some((j) => j.to) ? ['이음 · 넘길지 정해 주세요', '업무함에서 다른 비서에게 넘기거나 계속 기다리세요.' + soon] : ['이음 · 결과가 오지 않습니다', '대신 맡을 비서가 없습니다. 업무함에서 확인하세요.'];
     return (await ownerPush(db, owner, title, list + '의 결과가 오지 않습니다. ' + note)) ? [] : news;
   });
 }
+
+// ── 답 없는 물음 ────────────────────────────────────────────────
+// 넘길지 물었는데 낮 2시간 동안 답이 없으면 물을 때 권한 비서에게 넘긴다(설정 ask_hand, 처음엔 켬). 밤(21~9시)과 협업실을 쉰 시간은 세지 않는다.
+// 내가 고른 담당(mine)과 이미 두 번 넘긴 단계(twice)의 물음 가운데 이음이 바로 넘길 수 있는 것(auto)만이다. 맡을 비서가 없거나 부를 길이 없는 비서·답이 없던 비서만 남은 물음, 피클이 먼저 물은 것, 내가 계속 기다리기로 한 것은 그대로 둔다.
+// 그사이 그 비서가 일하기 시작했거나 권할 비서가 바뀌었으면 넘기지 않는다. 넘긴 것은 cause가 quiet이고, 다른 넘김처럼 되돌릴 수 있다.
+// 예) 16:30 ‘듀엣에게 넘길까요?’ → 18:30까지 답이 없음 → 듀엣에게 넘김 · 20:00에 물음 → 다음 날 10:00
+const manageAskWait = 7200;
+const manageAskAuto = ['mine', 'twice'];
+const manageAskOn = (policy) => manageOn(policy) && policy.ask_hand !== false;
+// 답을 기다리는 마지막 때. 물은 뒤의 밤을 모두 빼도록 이틀 뒤까지의 밤을 넣어 센다.
+const manageAskAt = (at, waits) => manageAfter(at, manageAskWait, manageGaps({ since: at }, at + manageAskWait + 2 * 86400, { waits }, true));
+// 그 단계에 답을 기다리는 이음의 물음: { at 물은 때, to 권한 비서 }. 없으면 NULL
+const manageAsked = (x) => `(SELECT json_object('at',k.at,'to',k.target) FROM ieum_manage k WHERE k.owner=${x}.owner AND k.scope='job' AND k.item_id=${x}.id AND k.kind='ask' AND k.actor='system' AND k.role=${x}.role
+  AND k.undone_at IS NULL AND k.target IS NOT NULL AND k.at>=${x}.since AND json_extract(k.body,'$.auto')=1 AND json_extract(k.body,'$.why') IN (${manageAskAuto.map((w) => `'${w}'`).join(',')}) ORDER BY k.at DESC LIMIT 1)`;
+// 권할 비서나 까닭이 바뀐 물음을 지금 것으로 고치고, 그때부터 다시 2시간을 센다. 휴대폰은 다시 울리지 않는다.
+// 더 권할 비서가 없거나 부를 길이 없는 비서만 남았으면 그렇게 적혀(why none, auto 없음) 저절로 넘기는 물음에서 빠진다.
+// 예) ‘듀엣에게 넘길까요?’ 뒤에 듀엣을 끔 → ‘제미나이에게 넘길까요?’로 바뀌고 2시간을 새로 셈
+const manageAskFresh = (db, owner, stale) => (stale.length ? db.batch(stale.map(({ job, pick }) => q(db, `UPDATE ieum_manage SET target=?,reason=?,body=?,at=?
+  WHERE owner=? AND event_key=? AND kind='ask' AND actor='system' AND undone_at IS NULL`, pick.to ?? null, pick.ask, manageAskBody(pick), stamp(), owner, ['ask', 'job', job.id, job.role, job.since].join(':')))) : null);
+// 물은 지 2시간이 지난 단계인가(밤과 쉰 시간은 읽은 뒤에 뺀다)
+const manageAskRipe = (x, now) => `coalesce(json_extract(${manageAsked(x)},'$.at'),${now})+${manageAskWait}<=${now}`;
 
 // ── 넘어간 뒤에 온 것 ─────────────────────────────────────────────
 // 그 업무에서 빠진 비서인가. 넘겨서 빠졌거나(hand), 대신 맡았다가 되돌려져 빠졌거나 차례가 아니게 된 비서(undo)다. 처음부터 담당이 아니면 null이다.
@@ -919,33 +953,38 @@ const manageLast = new WeakMap();
 const manageMark = (db) => manageLast.get(db) || manageLast.set(db, new Map()).get(db);
 // 한 협업실의 늦은 일을 챙긴다. 늦은 것도, 대신 마감할 업무도 없으면 조회 한 번으로 끝난다.
 // 다시 부르는 일과 묻는 일은 때가 된 것을 모두 모아 한 번에 저장해, 휴대폰이 5분마다 나뉘어 울리지 않게 한다. 넘기는 일은 업무 manageJobs건까지, 한 업무에서 늦은 비서는 함께 넘긴다.
+// 낮에는 물은 지 2시간이 지난 답 없는 물음도 같은 조회로 읽어(asked) 권한 비서에게 넘긴다.
 async function manageStep(env, owner) {
-  const db = env.DB, now = stamp();
+  const db = env.DB, now = stamp(), day = manageDay(now);
   manageMark(db).set(owner, now);
   return manageSafe(async () => {
     const rows = await all(db, `SELECT (SELECT count(*) FROM ieum_manage WHERE owner=?1 AND kind='start') AS starts,
         EXISTS (SELECT 1 FROM ieum_plan_request p WHERE p.owner=?1 AND ${managePlans('p', '?2')}) AS plans,
         EXISTS (SELECT 1 FROM ieum_job j WHERE j.owner=?1 AND ${manageFinalDue('j', '?2')}) AS finals,x.* FROM (SELECT 1) LEFT JOIN
-      (SELECT x.*,${manageTraces('x')} FROM (${manageOpen('j.owner=?1')}) x WHERE ${manageOverdue('x', '?2')} ORDER BY x.since LIMIT 50) x`, owner, now);
+      (SELECT x.*,${manageTraces('x')},${day ? manageAsked('x') : 'NULL'} AS asked FROM (${manageOpen('j.owner=?1')}) x
+        WHERE (${manageOverdue('x', '?2')})${day ? ` OR ${manageAskRipe('x', '?2')}` : ''} ORDER BY x.since LIMIT 50) x`, owner, now);
     if (rows[0].starts < 2) {
       await manageStart(db, owner);
       return 0;
     }
     // 피클 대신 마감하는 일은 낮에만 한다.
-    const finals = !!rows[0].finals && manageDay(now);
+    const finals = !!rows[0].finals && day;
     if ((!rows[0].id && !rows[0].plans && !finals) || (await roomPause(db, owner))) return 0;
     const { policy } = await autoSettings(db, owner);
     if (!manageOn(policy)) return 0;
+    // 물음 넘기기를 껐으면 답 없는 물음은 그대로 둔다. 그것뿐이면 더 읽지 않는다.
+    const askOn = manageAskOn(policy), due = (rows[0].id ? rows : []).filter((r) => r.asked === null || askOn);
+    if (!due.length && !rows[0].plans && !finals) return 0;
     const view = await manageView(db, env, owner, policy);
     if (manageRests(view, now)) return 0;
     view.linked = await deliverableReach(db, owner);
     let done = rows[0].plans && (await manageAssign(env, owner, view)) ? 1 : 0;
-    const late = (rows[0].id ? rows : []).map((job) => {
+    const late = due.map((job) => {
       const away = view.off.includes(job.role), cloud = job.role === 'dots' && view.cloud;
       return { job, away, cloud, ripe: away || (cloud ? view.cloud_rests > now || now >= manageAfter(job.since, job.staged ? Math.min(manageCloudWait, job.delay) : manageCloudWait, view.waits) : manageRipe(job, now, view)) };
     });
     const ripe = late.filter((x) => x.ripe), facts = ripe.length ? await manageFacts(db, owner, ripe.map((x) => x.job.id)) : new Map();
-    const calls = [], asks = [], handed = new Set();
+    const calls = [], asks = [], stale = [], handed = new Set();
     for (const { job, away, cloud, ripe } of late) {
       // 글을 올려 두고 제출만 안 했으면 부르거나 넘기지 않고 그 글로 이어 간다.
       if (job.staged === job.role && !away && (await contentHandIn(db, owner, job))) {
@@ -953,6 +992,15 @@ async function manageStep(env, owner) {
         continue;
       }
       const known = ripe && facts.get(job.id), pick = known && manageChoose(view, known, job.role);
+      // 답 없는 물음: 낮 2시간이 지났고 권할 비서가 물을 때와 같을 때만 넘긴다. 아니면 그대로 둔다.
+      const asked = job.asked ? JSON.parse(job.asked) : null;
+      const over = !!asked && manageAskAt(asked.at, view.waits) <= now;
+      const quiet = over && !!pick?.mode && manageAskAuto.includes(pick.cause) && pick.to === asked.to;
+      if (asked && !quiet && (!pick || pick.ask)) {
+        // 2시간이 지났는데 권할 비서나 까닭이 그사이 바뀌었으면 물음을 지금 것으로 고친다. 그 비서가 다시 일하는 중이면(pick 없음) 그대로 둔다.
+        if (over && pick) stale.push({ job, pick });
+        continue;
+      }
       if (pick && !pick.mine) {
         // 앞 담당의 글이 늦게라도 와 있으면 또 다른 비서를 부르지 않고 그 글을 쓴다.
         const came = manageCame(known.past, job.role), kept = came?.kind === 'hand' && (await manageKept(db, owner, came));
@@ -961,9 +1009,9 @@ async function manageStep(env, owner) {
           continue;
         }
       }
-      if (pick && !pick.ask) {
+      if (pick && (!pick.ask || quiet)) {
         if (!handed.has(job.id) && handed.size >= manageJobs) continue;
-        const [cause, reason] = away ? ['off', '비서가 꺼져 있음'] : cloud && view.cloud_rests > now ? ['quota', '오늘 무료 사용량을 다 씀'] : ['late', '제때 결과가 오지 않음'];
+        const [cause, reason] = quiet ? ['quiet', '낮 2시간 동안 답이 없음'] : away ? ['off', '비서가 꺼져 있음'] : cloud && view.cloud_rests > now ? ['quota', '오늘 무료 사용량을 다 씀'] : ['late', '제때 결과가 오지 않음'];
         if (!(await manageHand(db, { owner, job: known.job, from: job.role, to: pick.to, mode: pick.mode, n: pick.n, reason, cause })).ok) continue;
         done++;
         handed.add(job.id);
@@ -977,7 +1025,8 @@ async function manageStep(env, owner) {
       } else if (pick && manageDay(now)) asks.push({ job, pick });
     }
     const called = await manageNudge(db, { owner, jobs: calls, reason: '제때 결과가 오지 않음' }), asked = await manageAsk(db, owner, asks);
-    await manageAskHand(db, owner, asked);
+    await manageAskHand(db, owner, asked, askOn);
+    await manageAskFresh(db, owner, stale);
     await manageAskOpen(db, owner, called.filter((j) => !manageReach(j.role, view).ok));
     if (finals) done += await manageFinals(env, owner, view, now, handed.size);
     return done + called.length + asked.length;
@@ -988,10 +1037,10 @@ async function manageTick(env, owner) {
   if (!env.DB || stamp() - (manageMark(env.DB).get(owner) ?? 0) < 60) return;
   await manageStep(env, owner).catch(() => console.warn('Late work will be checked again'));
 }
-// 5분 점검: 늦은 일이나 나누지 않은 배정 요청, 낮에는 대신 마감할 업무가 있거나 기준 번호가 아직 없는 협업실 가운데 한 곳. 여러 곳이면 돌아가며 본다. 다시 부른 때만 요청을 새로 보낸다.
+// 5분 점검: 늦은 일이나 나누지 않은 배정 요청, 낮에는 대신 마감할 업무나 답 없는 물음이 있거나 기준 번호가 아직 없는 협업실 가운데 한 곳. 여러 곳이면 돌아가며 본다. 다시 부른 때만 요청을 새로 보낸다.
 async function manageCron(env) {
   const now = stamp();
-  const rooms = await manageSafe(() => all(env.DB, `SELECT x.owner FROM (${manageOpen('1')}) x WHERE ${manageOverdue('x', '?1')}
+  const rooms = await manageSafe(() => all(env.DB, `SELECT x.owner FROM (${manageOpen('1')}) x WHERE (${manageOverdue('x', '?1')})${manageDay(now) ? ` OR ${manageAskRipe('x', '?1')}` : ''}
     UNION SELECT p.owner FROM ieum_plan_request p WHERE ${managePlans('p', '?1')}
     ${manageDay(now) ? `UNION SELECT j.owner FROM ieum_job j WHERE ${manageFinalDue('j', '?1')}` : ''}
     UNION SELECT j.owner FROM ieum_job j WHERE NOT EXISTS (SELECT 1 FROM ieum_manage b WHERE b.owner=j.owner AND b.scope='job' AND b.kind='start') ORDER BY 1`, now), []);
@@ -1039,11 +1088,16 @@ async function manageRecent(db, owner) {
         WHERE m.owner=? AND m.scope='plan' AND ((m.kind='assign' AND m.at>?) OR (m.kind='ask' AND p.job_id IS NULL AND p.cancelled_at IS NULL)) ORDER BY m.kind='ask' DESC,m.at DESC,m.id DESC LIMIT 20`, owner, since),
     ]);
     const given = plans.map(({ body, id, plan, ...r }) => ({ ...r, ...(r.kind === 'ask' ? { plan } : { id }), ...JSON.parse(body) }));
+    // 답이 없으면 이음이 넘기는 때(auto_at). 이음이 물었고 권한 비서가 있는 물음에만 적는다. 설정을 껐으면 적지 않는다.
+    const soon = (r) => { const b = JSON.parse(r.body || '{}'); return r.actor === 'system' && !!r.target && b.auto === 1 && manageAskAuto.includes(b.why); };
+    const waits = asks.some(soon) && manageAskOn((await autoSettings(db, owner)).policy)
+      ? (await all(db, "SELECT body FROM ieum_manage WHERE owner=? AND scope='room' AND kind='wait'", owner)).map((w) => JSON.parse(w.body)) : null;
     const handed = lines.filter((r) => r.kind === 'hand' && r.undone_at === null);
     const jobs = handed.length ? await all(db, `SELECT j.*,${deliverableStateSql('j')} FROM ieum_job j WHERE j.owner=? AND j.id IN (SELECT value FROM json_each(?))`, owner, JSON.stringify(handed.map((r) => r.id))) : [];
     const shown = [...asks, ...lines].map(({ body, undone_at, target, waiting, reason, late, ...r }) => {
       const why = JSON.parse(body || '{}'), came = undone_at === null && late ? JSON.parse(late) : null;
-      return { ...r, waiting: !!waiting, ...(r.actor === 'pickle' && reason && r.kind !== 'ask' ? { reason: [...reason].slice(0, 60).join('') } : {}), ...(r.kind === 'nudge' ? {} : { target }), ...(r.kind === 'ask' ? { why: why.why } : {}),
+      return { ...r, waiting: !!waiting, ...(r.actor === 'pickle' && reason && r.kind !== 'ask' ? { reason: [...reason].slice(0, 60).join('') } : {}), ...(r.kind === 'nudge' ? {} : { target }),
+        ...(r.kind === 'ask' ? { why: why.why, ...(waits && soon({ ...r, target, body }) ? { auto_at: manageAskAt(r.at, waits) } : {}) } : {}),
         ...(r.kind === 'hand' ? { why: why.cause, undo: handed.some((h) => h.record === r.record) && manageBack(jobs.find((j) => j.id === r.id), { target, undone_at, body }), ...(undone_at === null ? {} : { undone: true, ...(why.used ? { used: true } : {}) }),
           ...(came?.at ? { late: true, said: [...came.text.replace(/\s+/g, ' ')].slice(0, 40).join('') } : {}) } : {}) };
     });
@@ -1078,6 +1132,24 @@ async function manageLateRows(db, owner) {
     return rows.filter((r) => manageAfter(r.since, r.call, waits) <= now);
   }, []);
 }
+// ── 기한 알림 ──────────────────────────────────────────────────
+// 기다리는 비서마다 한 줄(업무 번호 순, 50줄까지): { id, role, since 맡은 때, due 이때까지 기다림(처음 다시 부르는 때), hand 넘기는 때, ask 넘기기 전에 나에게 먼저 묻는가 }
+// 화면이 업무와 작업실에 ‘15:00까지’를 적는 데 쓴다(ui/app.js). 저장하지 않고 그때그때 센다. 챙기기를 껐거나 이음이 챙기지 않는 업무는 줄이 없다.
+// 서버가 돌리는 닷츠는 다시 부르지 않으므로 기다리는 때와 넘기는 때가 같다(90분).
+// 예) 13:00에 내가 고른 닷츠가 맡음(120분) → { due: 15:00, hand: 16:30, ask: true }
+async function manageTerms(env, { owner }) {
+  const db = env.DB, { policy } = await autoSettings(db, owner);
+  const rows = manageOn(policy) ? await manageSafe(() => all(db, `SELECT x.*,${manageTraces('x')} FROM (${manageOpen('j.owner=?')}) x ORDER BY x.id,x.role LIMIT 50`, owner), []) : [];
+  if (!rows.length) return { ok: true, terms: [] };
+  const now = stamp(), [view, facts] = await Promise.all([manageView(db, env, owner, policy), manageFacts(db, owner, rows.map((r) => r.id))]);
+  view.linked = await deliverableReach(db, owner);
+  return { ok: true, terms: rows.map((job) => {
+    const clock = manageClock(job, now, view), cloud = job.role === 'dots' && view.cloud;
+    const alone = cloud ? manageAfter(job.since, job.staged ? Math.min(manageCloudWait, job.delay) : manageCloudWait, view.waits) : null;
+    const known = facts.get(job.id);
+    return { id: job.id, role: job.role, since: job.since, due: alone ?? clock.nudges[0], hand: alone ?? clock.hand, ask: !!(known && manageChoose(view, known, job.role)?.ask) };
+  }) };
+}
 // 목적격 조사. 예) 듀엣을 · 뮤즈를
 const manageWhom = (role) => roleNames[role] + (topicMark(roleNames[role]) === '은' ? '을' : '를');
 // 내가 앱을 열어야 하는 비서면 그렇게 알린다.
@@ -1095,6 +1167,8 @@ const manageActions = { ...manageOrdersGiven, undo: [manageTakeBack], wait: [man
 async function manageAction(env, user, data) {
   ensure(['owner', 'pickle'].includes(user.role), 403, '늦은 비서를 부르고 넘기는 것은 피클과 사용자만 할 수 있습니다.');
   ensure(!isLegacyPickleBrowser(user), 403, '이 피클 브라우저는 읽기만 할 수 있습니다. 협업 운영의 비서 연결에서 피클을 다시 연결하세요.');
+  // { action:'terms' } 기한 알림. 나만 읽고, 바꾸는 것이 없다.
+  if (user.role === 'owner' && data?.action === 'terms' && Object.keys(data).length === 1) return manageTerms(env, user);
   const known = user.role === 'owner' ? manageActions : manageOrdersGiven;
   const [act, ...more] = (typeof data?.action === 'string' && Object.hasOwn(known, data.action) && known[data.action]) || [];
   ensure(act && Object.keys(data).every((k) => ['id', 'action', ...more].includes(k)) && Number.isSafeInteger(data.id) && data.id > 0 &&

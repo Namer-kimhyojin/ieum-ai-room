@@ -13,11 +13,12 @@ var autonomy = (() => {
   };
   const settings = {
     // [이름, 켜면 어떻게 되는지]. 괄호 안은 사용 안내에서 쓰는 이름
-    enabled: ['자율 협업 사용', '켜면 듀엣 부르기와 아래 네 가지가 움직이고, 끄면 함께 멈춥니다. 닷츠의 새 일 알림과 앱의 예약은 그대로입니다.'],
+    enabled: ['자율 협업 사용', '켜면 듀엣 부르기와 아래 다섯 가지가 움직이고, 끄면 함께 멈춥니다. 닷츠의 새 일 알림과 앱의 예약은 그대로입니다.'],
     compile: ['결과 모으기 (취합)', '켜면 비서들의 결과가 다 모였을 때 원문 그대로 하나로 묶습니다.'],
     documents: ['보고서 파일 제공', '켜면 준비된 보고서를 원하는 형식의 파일로 내려받습니다.'],
     escalate: ['지연 알림', '켜면 대기 시간이 지난 요청을 활동 기록에 긴급으로 표시합니다.'],
     manage: ['늦은 일을 이음이 챙기기', '켜면 맡은 지 2시간이 지나도 결과가 없는 비서를 이음이 두 번까지 다시 부르고, 그래도 없으면 다른 비서에게 넘깁니다. 내가 직접 고른 담당이면 먼저 묻습니다. 피클이 1시간 안에 나누지 않은 업무도 대신 맡깁니다.'],
+    ask_hand: ['물음에 답이 없으면 넘기기', '켜면 늦은 비서의 일을 넘길지 나에게 물었을 때, 낮 2시간 동안 답이 없으면 이음이 권한 비서에게 넘깁니다. 넘긴 뒤에도 되돌릴 수 있습니다.'],
     auto_finalize: ['이음이 대신 보고 (자동 취합 보고)', '켜면 피클이 제때 보고하지 않을 때 모은 결과를 내부 보고로 올립니다.'],
   };
   // 결과물(결과보고 문서)을 만드는 비서. 최종 보고는 두 곳 모두 피클이 한다.
@@ -25,8 +26,8 @@ var autonomy = (() => {
     job_maker: ['업무함', 'agent', '새 업무를 만들 때 먼저 골라 둘 담당'],
     debate_maker: ['토론방', 'pickle', '다른 비서를 고르면 결론 뒤 문서 업무가 생깁니다'],
   };
-  // 늦은 일 챙기기는 값이 없으면 켜진 것이다.
-  const isOn = (p, k) => k === 'manage' ? p[k] !== false : !!p[k];
+  // 늦은 일 챙기기와 물음에 답이 없으면 넘기기는 값이 없으면 켜진 것이다.
+  const isOn = (p, k) => ['manage', 'ask_hand'].includes(k) ? p[k] !== false : !!p[k];
   const makerText = v => v === 'pickle' ? '피클이 직접' : v === 'agent' ? '다른 비서 (자동 추천)' : names[v];
   // 예: '결과물 담당 업무함=다른 비서 (자동 추천), 토론방=피클이 직접'
   const makerLine = (p) => '결과물 담당 ' + Object.keys(makers).map(k=>makers[k][0]+'='+makerText(makerOf(p,k))).join(', ');
@@ -229,7 +230,7 @@ var autonomy = (() => {
         <div><div class="au-actions">
           ${badge(p.enabled ? '자율 협업 사용' : '자율 협업 끔',p.enabled ? 'ok' : '')}
           ${badge(p.enabled && p.auto_finalize ? '이음 자동 취합 보고 · '+waitText(p.delay)+' 대기' : '자동 보고 끔')}
-        </div><small>${['compile','documents','escalate','manage'].map(k=>settings[k][0]+' '+(isOn(p,k)?'켬':'끔')).join(' · ')}<br>결과물 담당 · ${Object.keys(makers).map(k=>makers[k][0]+' '+makerText(makerOf(p,k))).join(' · ')}</small></div>
+        </div><small>${['compile','documents','escalate','manage','ask_hand'].map(k=>settings[k][0]+' '+(isOn(p,k)?'켬':'끔')).join(' · ')}<br>결과물 담당 · ${Object.keys(makers).map(k=>makers[k][0]+' '+makerText(makerOf(p,k))).join(' · ')}</small></div>
         <div class="au-actions">${btn('운영 설정','settings') }${btn('지금 점검','run','check','primary')}</div></div>
         ${routes(snapshot.claude||{},snapshot.dots||{})}
         ${metrics(snapshot.metrics)}${reports(snapshot.items)}${cycles(snapshot.cycles)}`}
@@ -306,7 +307,7 @@ var autonomy = (() => {
     show('settings','운영 설정',`
       <section class="od-part"><h3>비서가 스스로 일하기</h3>
         ${field('enabled')}
-        <div class="od-sub">${['compile','documents','escalate','manage'].map(field).join('')}</div>
+        <div class="od-sub">${['compile','documents','escalate','manage','ask_hand'].map(field).join('')}</div>
         <p class="od-tip">듀엣을 5분마다 부르려면 자율 협업과 서버 자동 실행을 둘 다 켜야 합니다. <a class="inline-link" href="/guide/detail#automation">사용 안내</a></p>
       </section>
       <section class="od-part"><h3>결과물 담당</h3>
