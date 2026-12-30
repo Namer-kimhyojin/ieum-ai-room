@@ -11,8 +11,9 @@ const buf = new Uint8Array([1, 2, 3]).buffer;
 const page = async (path) => (await worker.fetch(new Request(site + path), { IEUM_AUTH: 'passkey' })).text();
 
 // 로그인·승인 화면 스크립트를 실제로 돌리는 작은 브라우저 흉내.
-function browser({ hash = '', mobile = false, registered = true, signedIn = false, search = '', fail, transports = ['hybrid', 'internal'] } = {}) {
-  const asked = [], sent = [], nodes = {};
+// down: 로그인 상태를 물을 때 503으로 돌려줄 답들(앞에서부터 하나씩). 예) down: [{ code: 'storage_limit', error: '…' }]
+function browser({ hash = '', mobile = false, registered = true, signedIn = false, search = '', fail, transports = ['hybrid', 'internal'], down = [] } = {}) {
+  const asked = [], sent = [], nodes = {}, timers = [];
   const node = (id) => (nodes[id] ??= {
     id, hidden: true, disabled: false, value: '', checked: false, textContent: '', className: '', dataset: {}, on: {},
     addEventListener(k, f) { this.on[k] = f; }, focus() {}, querySelector: (s) => (s.includes('approve') ? node('approve') : null),
@@ -24,6 +25,7 @@ function browser({ hash = '', mobile = false, registered = true, signedIn = fals
   };
   const ctx = vm.createContext({
     URL, URLSearchParams, Uint8Array, atob, btoa, String, Object, Error, confirm: () => true, PublicKeyCredential: class {},
+    setTimeout: (f, ms) => timers.push([f, ms]), clearTimeout: () => {},
     location: { origin: site, search, hash, replace: (to) => sent.push(['go', to]) },
     document: { getElementById: node, querySelector: (s) => node(s.replace(/^#/, '')), querySelectorAll: () => [] },
     navigator: {
@@ -37,12 +39,13 @@ function browser({ hash = '', mobile = false, registered = true, signedIn = fals
     fetch: async (path, init) => {
       const body = JSON.parse(init.body);
       sent.push([path, body]);
+      if (path === '/auth/status' && down.length) { const said = down.shift(); return { ok: false, status: 503, json: async () => said }; }
       const publicKey = { challenge: 'AQID', user: { id: 'AQID' }, authenticatorSelection: { userVerification: 'required' }, allowCredentials: [{ type: 'public-key', id: 'AQID' }], excludeCredentials: [] };
       return { ok: true, json: async () => (path === '/auth/status' ? { registered, signed_in: signedIn } : path.endsWith('/options') ? { id: 'q', publicKey } : { ok: true, next: '/room' }) };
     },
   });
   ctx.window = ctx;
-  return { ctx, node, asked, sent, click: async (id) => { await node(id).on.click?.(); await wait(); } };
+  return { ctx, node, asked, sent, timers, click: async (id) => { await node(id).on.click?.(); await wait(); } };
 }
 const open = async (path, opts) => {
   const b = browser(opts);
@@ -181,4 +184,34 @@ test('휴대폰 등록 · 끝난 뒤에도 연결 화면에 머문다', async ()
   const stop = await press({ ...add, stay: '1' }, { fail: 'NotAllowedError' });
   assert.deepEqual(stop.told, []);
   assert.match(stop.failed, /블루투스[^]*설정 코드 사용/);
+});
+
+// ── 저장소가 쉬는 중(무료 저장소의 하루 한도) ──
+test('로그인 화면 · 저장소가 쉬는 중이면 ‘확인하는 중’에 머물지 않고 까닭과 풀리는 때를 말하며, ‘지금 다시 확인’ 한 번으로 이어진다', async () => {
+  const rest = { code: 'storage_limit', error: '저장소가 오늘 쓸 수 있는 하루 한도를 넘어 쉬는 중입니다. 오전 9시(한국 시각)에 저절로 다시 열립니다.' };
+  const b = await open('/login.js', { down: [rest, rest] });
+  const lead = () => b.node('lead').textContent;
+  assert.match(lead(), /저장소가 쉬는 중입니다.*오전 9시\(한국 시각\)에 저절로 다시 열립니다/);
+  assert.doesNotMatch(lead(), /확인하는 중/);
+  assert.equal(b.node('recheck').hidden, false);
+  assert.equal(b.node('signin').hidden, true, '로그인 단추를 눌러도 소용없으므로 보이지 않는다');
+  assert.equal(b.node('message').textContent, '');
+  assert.deepEqual(b.timers.map(([, ms]) => ms), [300000], '5분 뒤 스스로 한 번 다시 묻는다');
+  await b.click('recheck');
+  assert.match(lead(), /저장소가 쉬는 중입니다/);
+  await b.click('recheck');
+  assert.equal(b.node('recheck').hidden, true);
+  assert.equal(b.node('signin').hidden, false);
+  assert.match(lead(), /등록한 패스키로 로그인하세요/);
+  assert.equal(b.sent.filter(([p]) => p === '/auth/status').length, 3);
+  // 로그인돼 있었으면 저장소가 열리자마자 보던 곳으로 간다.
+  const c = await open('/login.js', { down: [rest], signedIn: true, search: '?next=%2Froom' });
+  await c.timers[0][0]();
+  await wait();
+  assert.deepEqual(c.sent.at(-1), ['go', '/room']);
+  // 까닭을 모르는 실패: ‘확인하는 중’에 머물지 않고 ‘다시 확인’ 단추를 보인다.
+  const d = await open('/login.js', { down: [{ error: '로그인 상태를 확인한 후 다시 시도하세요.' }] });
+  assert.equal(d.node('lead').textContent, '로그인 상태를 확인하지 못했습니다.');
+  assert.equal(d.node('recheck').hidden, false);
+  assert.match(await page('/login'), /<button type="button" class="second" id="recheck" hidden>지금 다시 확인<\/button>/);
 });

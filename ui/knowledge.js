@@ -40,7 +40,7 @@ const knowledge = (() => {
   let sum = null, notes = [], shown = 'list', query = '', results = null, files = [], skipped = null, reading = null, busy = '';
   const n = (x) => Number(x).toLocaleString('ko-KR');
   const act = (label, value, id = '', cls = 'light') => `<button type="button" class="${cls}" data-action="knowledge-op" data-value="${value}"${id !== '' ? ` data-id="${id}"` : ''}>${label}</button>`;
-  const kind = (source) => `<span class="of-kind">${source === 'job' ? '업무' : '옵시디언'}</span>`;
+  const kind = (source) => `<span class="of-kind">${source === 'job' ? '업무' : source === 'debate' ? '의논' : '옵시디언'}</span>`;
   const summary = () => sum;
   // 작업실 옆 칸
   function card() {
@@ -73,7 +73,7 @@ const knowledge = (() => {
     const lv = knowledgeLevel(sum.points);
     const row = (x) => `<li${x.off ? ' class="kn-off"' : ''}>${kind(x.source)}<div><b>${h(x.title)}</b><small>${h(x.from)}${x.used ? ' · 새 업무에 ' + x.used + '번 쓰임' : ''}</small></div>` +
       `<label class="kn-use"><input type="checkbox" data-know="use" data-id="${x.id}"${x.off ? '' : ' checked'}>쓰기</label>${act('보기', 'read', x.id, 'flat')}${x.source === 'vault' ? act('지우기', 'remove', x.id, 'flat') : ''}</li>`;
-    const hit = (x) => `<li>${kind(x.from.startsWith('업무') ? 'job' : 'vault')}<div><b>${h(x.title)}</b>${x.part ? `<small>${h(x.part)}</small>` : ''}<p>${h(x.text)}</p></div>${act('보기', 'read', x.id, 'flat')}</li>`;
+    const hit = (x) => `<li>${kind(x.from.startsWith('업무') ? 'job' : x.from.startsWith('의논') ? 'debate' : 'vault')}<div><b>${h(x.title)}</b>${x.part ? `<small>${h(x.part)}</small>` : ''}<p>${h(x.text)}</p></div>${act('보기', 'read', x.id, 'flat')}</li>`;
     return `<div class="kn"><p class="kn-pts"><b>${n(sum.points)}</b>점 · ${lv.level}단계 <small>다음 단계까지 ${lv.next}점 · 글 1건에 10점, 새 업무에 쓰일 때마다 2점</small></p>` +
       `<p class="of-how">결과물 선반에서 넘긴 글이 여기에 쌓입니다. 새 업무가 생기면 이음이 가까운 글을 골라 비서에게 먼저 읽힙니다.</p>` +
       `<form id="know-find" class="kn-find"><label>찾아보기<input type="search" name="q" maxlength="200" value="${h(query)}" placeholder="예: 봄 축제 홍보"></label><button class="light">찾기</button></form>` +

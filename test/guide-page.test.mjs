@@ -100,3 +100,26 @@ test('쉬운 안내 · 화면에 있는 이름 그대로 부르고, 끊는 길�
   // ChatGPT에 만든 협업실에는 패스키와 로그인 기록이 없다.
   assert.doesNotMatch(text(pages(true).easy()).slice(text(pages(true).easy()).indexOf('이 세 가지만')), /패스키도 삭제/);
 });
+
+test('쉬운 안내 · 맡기는 길은 한마디 창 → 일감 → 결과물 선반 → 옵시디언이고, 화면에 있는 이름만 쓴다', () => {
+  const html = pages().easy(), easy = text(html);
+  // 예전 화면(업무함의 ‘새 업무’ 단추)을 가르치지 않는다
+  assert.doesNotMatch(easy, /새 업무|새 토론|문서 제작/);
+  // 차례: 작업실에서 한 줄 → 일감에서 지켜보기 → 결과물 선반에서 넘기기 → 옵시디언
+  const order = ['‘무엇을 맡길까요’', '‘맡기기’', '‘시작’', '‘일감’', '결과물 선반', '‘지식 창고로 넘기기’', '옵시디언 폴더'];
+  const at = order.map((s) => easy.indexOf(s));
+  assert.ok(at.every((n) => n >= 0), order.filter((_, i) => at[i] < 0).join(' · ') + ' 없음');
+  assert.deepEqual(at, [...at].sort((a, b) => a - b), '차례가 맞지 않음');
+  // 안내가 부르는 이름은 실제 화면의 글자와 같다
+  const ask = read('ui/ask.js'), office = read('ui/office.js'), results = read('ui/results.js'), app = read('ui/app.js');
+  assert.ok(ask.includes('<label for="ask-text">무엇을 맡길까요</label>') && ask.includes("'맡기기'") && ask.includes("'시작'"));
+  assert.ok(app.includes("top('jobs', '일감'") && app.includes("top('results', '결과물'"));
+  assert.ok(office.includes('<h2>결과물 선반</h2>') && results.includes("op('지식 창고로 넘기기'"));
+  for (const [name, src] of [['자세히 맡기기', office], ['함께 의논하기', office], ['내가 고르기', app], ['자세히 의논하기', read('ui/debate.js')], ['문서 파일 만들기', read('ui/notes.js')]])
+    assert.ok(easy.includes('‘' + name + '’') && src.includes(name), name);
+  // 업무함의 상태 말도 화면과 같다
+  for (const s of ['진행 중', '확인 필요', '완료']) assert.ok(easy.includes('‘' + s + '’') && app.includes("'" + s + "'"), s);
+  // 작은 화면 그림의 단추도 실제 이름이다
+  assert.match(html, /class="eg-mini-button">맡기기<\/span>/);
+  assert.match(html, /class="eg-mini-button">[^<]*(?:<svg[^>]*><\/svg>)? ?지식 창고로 넘기기<\/span>/);
+});

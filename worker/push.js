@@ -140,7 +140,10 @@ async function pushTick(env) {
       WHERE s.fails<5 AND EXISTS (SELECT 1 FROM json_each(s.roles) r WHERE r.value=a.role) AND NOT EXISTS (SELECT 1 FROM ieum_push_sent p WHERE p.owner=a.owner AND p.event_key=a.event_id)`, now - 86400), []) : [];
   for (const owner of new Set([...missed, ...night].map((r) => r.owner))) await deliverPush(env, owner, await liveSync(db, owner));
 }
-// 소유자 화면: key(발신 키) · subscribe · unsubscribe · remove(다른 기기 알림 끄기) · list · test
+// 다섯 번 거절당해 알림이 멈춘 기기 수. 작업실이 1분에 한 번 읽는 사용량 답(worker/usage.js)에 실어, 화면이 따로 묻지 않게 한다.
+// 예) 휴대폰 1대가 멈춤 → 1 → 작업실에 ‘휴대폰 알림이 꺼져 있습니다 [다시 켜기]’
+const pushStopped = async (db, owner) => (await first(db, 'SELECT count(*) AS n FROM ieum_push_sub WHERE owner=? AND fails>=5', owner))?.n || 0;
+// 소유자 화면: key(발신 키) · subscribe · unsubscribe · remove(다른 기기 알림 끄기) · list · test · resume(멈춘 알림 다시 켜기)
 async function pushAction(db, owner, data, ua = '') {
   const action = data?.action;
   if (action === 'key') return { public_key: (await pushKey(db, true)).public_key, default_roles: pushDefaultRoles };
@@ -150,6 +153,24 @@ async function pushAction(db, owner, data, ua = '') {
     return { subs: rows.map((r) => ({ id: r.endpoint.slice(-12), host: new URL(r.endpoint).hostname, roles: JSON.parse(r.roles), label: r.label, created: r.created, last_ok: r.last_ok, fails: r.fails,
       stopped: r.fails >= 5 })),
       default_roles: pushDefaultRoles };
+  }
+  if (action === 'resume') {
+    // 작업실의 ‘다시 켜기’ 한 번: 멈춘 기기(다섯 번 거절)마다 알림을 하나 보내 본다. 받아 주면 그 기기는 다시 켜진다(pushSend가 횟수를 0으로).
+    // 알림 회사가 잠깐 못 받은 것(later)이면 횟수만 되돌려 다음 알림부터 다시 보낸다. 또 거절하면 멈춘 채로 두고 어느 기기인지 알려 준다.
+    // 예) 휴대폰 1대가 멈춤 → { resumed: 1, stopped: 0, left: [] } · 여전히 거절 → { resumed: 0, stopped: 1, left: [{ id: '…', roles: ['grok'] }] }
+    const subs = await all(db, 'SELECT * FROM ieum_push_sub WHERE owner=? AND fails>=5 ORDER BY created', owner);
+    if (!subs.length) return { resumed: 0, stopped: 0, left: [] };
+    await run(db, `INSERT INTO ieum_push_note(owner,title,body,at) VALUES(?,?,?,?)
+      ON CONFLICT(owner) DO UPDATE SET title=excluded.title,body=excluded.body,at=excluded.at`, owner, '이음 · 알림을 다시 켰습니다', '이 기기로 다시 알림이 옵니다.', stamp());
+    const key = await pushKey(db);
+    let resumed = 0;
+    for (const sub of subs) {
+      const result = key ? await pushSend(db, key, sub).catch(() => 'no') : 'no';
+      if (result === 'later') await run(db, 'UPDATE ieum_push_sub SET fails=0 WHERE owner=? AND endpoint_hash=?', owner, sub.endpoint_hash);
+      if (result !== 'no') resumed++;
+    }
+    const left = await all(db, 'SELECT endpoint,roles FROM ieum_push_sub WHERE owner=? AND fails>=5 ORDER BY created', owner);
+    return { resumed, stopped: left.length, left: left.map((r) => ({ id: r.endpoint.slice(-12), roles: JSON.parse(r.roles) })) };
   }
   if (action === 'remove') {
     ensure(typeof data.id === 'string' && data.id.length === 12 && !/[\s'"]/.test(data.id), 400, '기기를 다시 고르세요.');

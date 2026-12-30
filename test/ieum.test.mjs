@@ -1351,7 +1351,8 @@ test('비서 입장 · 일시정지나 꺼 둔 비서면 로그인 화면 대신
   const off = (await viewModel('/agent', muse, f)).html();
   assert.match(off, /지금은 쉬는 중입니다/);
   assert.doesNotMatch(off, /연결 코드|서버에 연결하지 못했습니다/);
-  assert.doesNotMatch((await viewModel('/agent', cookie, f)).html(), /쉬는 중/);
+  // 띠의 문장만 본다. 피클 지침에는 ‘저장소가 쉬는 중이라는 답’이라는 말이 있다
+  assert.doesNotMatch((await viewModel('/agent', cookie, f)).html(), /지금은 쉬는 중입니다/);
 });
 test('피클 배정 화면 · 콘텐츠 업무에서 웹 조사를 맡길 비서를 고르면 조사 결과물이 함께 등록된다', async () => {
   const f = setup(), cookie = await f.connect('pickle');
@@ -1533,7 +1534,7 @@ test('Sequential board shows the active role, scoped corrections, delayed steps 
   assert.doesNotMatch(start.html('#detail'), /앞 비서에게 돌려보내기/);
   await start.click('handoff');
   // 새 업무는 기본이 ‘피클에게 맡기기’. 담당 추천은 ‘내가 고르기’에서만 보인다.
-  assert.match(start.html(), /<h1>새 업무<\/h1>/);
+  assert.match(start.html(), /<h1>자세히 맡기기<\/h1>/);
   assert.match(start.html(), /name="assign_mode" value="pickle" checked/);
   assert.match(start.html(), /name="assign_mode" value="owner"/);
   assert.doesNotMatch(start.html(), /담당 추천/);

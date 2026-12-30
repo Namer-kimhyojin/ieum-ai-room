@@ -352,7 +352,15 @@ async function callRoleTool(db, req, user, name, args, env) {
   }
   return out;
 }
-async function roleMcp(db, req, msg, browserUser = null, env) {
+// 저장소가 쉬는 중이면 누구의 요청인지도 확인할 수 없다. 503과 다시 올 때(Retry-After)를 MCP 오류 모양으로 답한다.
+// 예) { jsonrpc: '2.0', id: 7, error: { code: -32000, message: '저장소가 … 쉬는 중입니다 …', data: { code: 'storage_limit', retry_after_seconds: 64800 } } }
+function roleMcp(db, req, msg, browserUser = null, env) {
+  return storageGuard(() => roleMcpNow(db, req, msg, browserUser, env), () => {
+    const wait = storageRestSeconds();
+    return json({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code: -32000, message: storageLimitText, data: { code: 'storage_limit', retry_after_seconds: wait } } }, 503, { 'Retry-After': String(wait) });
+  });
+}
+async function roleMcpNow(db, req, msg, browserUser = null, env) {
   const user = browserUser || (await bridgeIdentity(db, req));
   if (!user) return mcpRefused(db, req);
   const headers = browserUser ? rememberDevice(deviceCookie(req)) : {};
@@ -406,7 +414,8 @@ async function roleMcp(db, req, msg, browserUser = null, env) {
           // 일시정지는 오류로 알리지 않는다. 오류로 보면 원인을 찾거나 다시 시도한다.
           ...(e?.paused ? {} : { isError: true }),
           content: [
-            { type: 'text', text: e instanceof Issue ? e.message : '처리 상태를 확인한 뒤 다시 시도하세요.' },
+            // 도구를 실행하다 저장소 한도에 걸렸으면 까닭과 풀리는 때를 비서가 읽을 수 있게 그대로 말한다.
+            { type: 'text', text: e instanceof Issue ? e.message : storageLimited(e) ? storageLimitText : '처리 상태를 확인한 뒤 다시 시도하세요.' },
           ],
         });
       }

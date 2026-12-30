@@ -331,3 +331,41 @@ test('자세한 안내 · 그림을 만들고 검수하는 것은 비서이고, 
   assert.match(topic, /검수를 통과했거나 피클이 확인한 글만/);
   assert.doesNotMatch(topic, /뮤즈에게 (?:다시 부탁|고쳐)|뮤즈가 글을 완성/);
 });
+
+test('자세한 안내 · 맡기는 길은 작업실의 한 줄 → 일감 → 결과물 선반 → 옵시디언이고, 예전 단추 이름을 쓰지 않는다', async () => {
+  const f = await open();
+  let all = f.html;
+  for (const k of ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok']) { f.go('#' + k); all += f.node('#prompts').innerHTML; }
+  // 옛 이름: 업무함의 ‘새 업무’ 단추, ‘새 토론’ 단추, ‘새 콘텐츠 맡기기’, 관리자 화면의 ‘문서 제작’
+  const old = /‘새 업무’|새 업무에서|새 업무 →|‘새 토론’|새 토론에서|새 콘텐츠|문서 제작 →|문서 제작은 워드|문서 제작 ·|<b>(?:새 업무|새 토론|문서 제작)<\/b>/;
+  assert.doesNotMatch(all, old);
+  if (!personal) assert.doesNotMatch(read('shared/guide.json'), old);
+  // 한눈에 보기: 협업실 그림은 메뉴 네 갈래를 차례로 보인다
+  assert.match(f.topic('overview'), /<b>작업실<\/b>[\s\S]*?<b>일감<\/b>[\s\S]*?<b>결과물<\/b>[\s\S]*?<b>협업 운영<\/b>/);
+  const app = read('ui/app.js');
+  assert.match(app, /top\('office', '작업실'[\s\S]{0,200}?top\('jobs', '일감'[\s\S]{0,200}?top\('results', '결과물'/); // 줄이 나뉘어도 차례만 본다
+  // 일 맡기기: 차례대로
+  const work = visible(f.topic('workflow'));
+  const order = ['‘맡기기’', '‘시작’', '‘일감’', '‘완료 확정’', '결과물 선반', '‘지식 창고로 넘기기’', '옵시디언 폴더'];
+  const at = order.map((s) => work.indexOf(s));
+  assert.ok(at.every((n) => n >= 0), order.filter((_, i) => at[i] < 0).join(' · ') + ' 없음');
+  assert.deepEqual(at, [...at].sort((a, b) => a - b), '차례가 맞지 않음');
+  for (const s of ['진행 중', '확인 필요', '완료']) assert.ok(work.includes('‘' + s + '’'), s);
+  // 안내가 부르는 이름은 실제 화면의 글자와 같다
+  const ask = read('ui/ask.js'), office = read('ui/office.js'), debate = read('ui/debate.js');
+  assert.ok(ask.includes("'맡기기'") && ask.includes("'시작'") && ask.includes('자세한 내용'));
+  assert.ok(read('ui/results.js').includes("op('지식 창고로 넘기기'") && office.includes('<h2>결과물 선반</h2>'));
+  const words = Object.fromEntries(GUIDE.workflow);
+  assert.match(words['피클에게 맡기기'], /^작업실 맨 위에 부탁할 일을 한 줄만 적으면 됩니다/);
+  for (const t of ['내가 직접 고르기', '결과 문서']) assert.ok(words[t].includes('‘자세히 맡기기’') && office.includes("op('자세히 맡기기'"), t);
+  assert.ok(words['토론 시작하기'].includes('‘자세히 의논하기’') && debate.includes("'자세히 의논하기'"));
+  assert.ok(words['토론 이어 가기'].includes('‘문서 파일 만들기로 가져가기’') && debate.includes("op('문서 파일 만들기로 가져가기'"));
+  for (const t of ['토론을 문서로 받기', '문서 만들기']) assert.ok(words[t].includes('‘지식 노트 → 문서 파일 만들기 → 불러오기 → '), t);
+  assert.ok(read('ui/notes.js').includes('>문서 파일 만들기</a>') && read('ui/compose.js').includes('불러오기'));
+  // 토론과 문서: 빠른 길(함께 의논하기)과 자세한 길(자세히 의논하기), 문서 파일 만들기
+  const talk = f.topic('debate');
+  assert.ok(talk.includes('‘함께 의논하기’') && talk.includes('‘자세히 의논하기’') && office.includes("op('함께 의논하기'"));
+  assert.match(talk, /<h2>문서 파일 만들기 · 행사 서류를 한 번에 만듭니다<\/h2>/);
+  // 글 올리기: 화면의 제목 그대로
+  assert.ok(f.topic('content').includes('‘일감 → 콘텐츠’의 ‘콘텐츠 자세히 맡기기’') && read('ui/content.js').includes('<h2>콘텐츠 자세히 맡기기</h2>'));
+});

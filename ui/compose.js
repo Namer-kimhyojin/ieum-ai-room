@@ -62,7 +62,7 @@ const composer = (() => {
   function writeBlock(op) {
     if (!serverChanges.has(op)) return '';
     if ((u?.p?.compose_writable ?? state?.compose_writable) === false)
-      return '지금 문서 제작은 읽기 전용입니다. 저장된 파일을 내려받거나 이 기기에서 초안을 미리 볼 수 있습니다.';
+      return '지금 문서 파일 만들기는 읽기 전용입니다. 저장된 파일을 내려받거나 이 기기에서 초안을 미리 볼 수 있습니다.';
     if (requiresFormats.has(op) && u?.p && unsupported(u.p.input))
       return '추가 형식 제작이 일시 중지되어 맡기기·채택·제작·승인·확정을 할 수 없습니다. 이미 만든 파일은 계속 내려받을 수 있습니다.';
     return '';
@@ -290,7 +290,7 @@ const composer = (() => {
       }
       const trace = [source, '토론 #' + id + ' ' + [...refs].join('·')].filter(Boolean).join(' · ');
       if (trace.length > 160)
-        throw Error('행사명 출처가 160자를 넘습니다. 선택한 항목을 줄이거나 문서 제작에서 기존 출처를 정리하세요.');
+        throw Error('행사명 출처가 160자를 넘습니다. 선택한 항목을 줄이거나 문서 파일 만들기에서 기존 출처를 정리하세요.');
       return { result, trace };
     }
     function append(pieces, title) {
@@ -298,7 +298,7 @@ const composer = (() => {
       if (!pieces.length) throw Error('먼저 발췌한 부분을 추가하세요.');
       const { result, trace } = preview(pieces);
       if (!editing) {
-        if (hasLocalDraft()) throw Error('먼저 문서 제작에서 작성 중인 내용을 확인하세요.');
+        if (hasLocalDraft()) throw Error('먼저 문서 파일 만들기에서 작성 중인 내용을 확인하세요.');
         if (!title?.trim() || title.length > composeLimits.title) throw Error('행사명을 1~90자로 입력하세요.');
         start();
         u.d.title = title;
@@ -1309,7 +1309,7 @@ const composer = (() => {
       })
       .join('');
     const next = screens[keys[at + 1]];
-    return `<nav class="cp-steps" aria-label="문서 제작 단계"><ol>${items}</ol>
+    return `<nav class="cp-steps" aria-label="문서 파일 만들기 단계"><ol>${items}</ol>
       <details><summary><b>${at + 1}/${keys.length}</b> ${screens[tab]}${next ? `<small>다음 · ${next}</small>` : ''}</summary><ol>${items}</ol></details></nav>`;
   }
   function ownerPage() {
@@ -1327,7 +1327,7 @@ const composer = (() => {
     const views = { edit, assign, proof, finish, history: historyView };
     return (
       pageHead(
-        '문서 제작',
+        '문서 파일 만들기',
         p
           ? `#${Number(p.id)} · ${h(p.title || '제목 미정')} · 버전 ${Number(p.version)}`
           : '한 번 적으면 고른 문서가 모두 만들어집니다.',

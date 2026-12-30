@@ -51,15 +51,18 @@ function usageAdvice(r) {
 }
 async function usageReport(db, owner) {
   const since = usageDay(stamp() - (usageDays - 1) * 86400);
-  const [rows, waiting, last, lanes] = await Promise.all([
+  const [rows, waiting, last, lanes, stopped] = await Promise.all([
     all(db, 'SELECT role,day,checks,ready,done FROM ieum_role_usage WHERE owner=? AND day>=? ORDER BY day', owner, since),
     all(db, "SELECT role,count(*) AS n FROM ieum_attention WHERE owner=? AND done IS NULL AND kind IN ('job','report','turn','mention') GROUP BY role", owner),
     all(db, 'SELECT role,max(last_check) AS at FROM ieum_role_usage WHERE owner=? GROUP BY role', owner),
     runnerRows(db, owner),
+    pushStopped(db, owner),
   ]);
   const days = Array.from({ length: usageDays }, (_, i) => usageDay(stamp() - (usageDays - 1 - i) * 86400));
   return {
     days,
+    // 알림이 멈춘 기기 수(worker/push.js). 작업실이 이 값으로 ‘휴대폰 알림이 꺼져 있습니다 · 다시 켜기’를 보인다
+    push_stopped: stopped,
     roles: roles.map((role) => {
       const mine = rows.filter((r) => r.role === role);
       const sum = (k) => mine.reduce((n, r) => n + r[k], 0);

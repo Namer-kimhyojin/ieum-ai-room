@@ -649,3 +649,31 @@ test('패스키 · 로그인한 소유자는 설정 코드 없이 보안 화면�
   // 업데이트 탭이 지금 버전을 보여 줄 수 있게 상태에 버전이 있다.
   assert.match((await f.call('/api/state', undefined, { cookie: a })).data.version, /^\d+\.\d+\.\d+$/);
 });
+
+// ── 저장소가 쉬는 중(무료 저장소의 하루 한도) ──
+test('패스키 · 저장소가 쉬는 중이면 쪽을 열 때 날것의 오류 글 대신 로그인 화면으로 보내고, API는 까닭을 그대로 알린다', async (t) => {
+  const { call, register, env } = setup(t);
+  const r = await register(await authenticator());
+  const real = env.DB.prepare;
+  let down = true;
+  env.DB.prepare = (s) => {
+    if (down) throw Error("D1_ERROR: Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.");
+    return real(s);
+  };
+  // 로그인 여부를 읽지 못했으므로 로그인하지 않은 것으로 다룬다(더 엄격한 쪽). 쪽은 로그인 화면으로 간다.
+  const room = await call('/room', undefined, { cookie: r.cookie });
+  assert.equal(room.status, 302, JSON.stringify(room.data));
+  assert.equal(room.location, '/login?next=%2Froom');
+  for (const path of ['/login', '/login.js', '/login.css']) assert.equal((await call(path, undefined, { cookie: r.cookie })).status, 200, path);
+  // 로그인 화면이 묻는 길과 API는 503과 까닭을 준다. 401(로그인하세요)로 바꾸지 않는다.
+  for (const [path, body] of [['/auth/status', {}], ['/api/state', undefined]]) {
+    const out = await call(path, body, { cookie: r.cookie });
+    assert.equal(out.status, 503, path);
+    assert.equal(out.data.code, 'storage_limit', path);
+    assert.match(out.data.error, /저장소가.*쉬는 중/, path);
+  }
+  // 저장소가 열리면 같은 로그인으로 그대로 들어간다.
+  down = false;
+  assert.equal((await call('/room', undefined, { cookie: r.cookie })).status, 200);
+  assert.equal((await call('/api/state', undefined, { cookie: r.cookie })).status, 200);
+});

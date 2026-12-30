@@ -1,4 +1,4 @@
-// 지식 노트 화면(일감 → 지식 노트): 주제 한 줄로 맡기고, 쓰는 중인 글과 다 쓴 글을 한곳에서 본다.
+// 지식 노트 화면(일감 → 지식 노트): 주제 한 줄로 맡기고, 진행 중인 글과 완료한 글을 한곳에서 본다(상태 말은 docs/glossary.md).
 // 다 쓴 지식 노트는 서버가 지식 창고에 저절로 넣고(worker/knowledge.js knowledgeSync), 연결해 둔 옵시디언 폴더에도 들어간다(ui/vault.js vaultDiskDo).
 // 예전 문서 제작(신청서·안내문 파일 만들기)은 이 화면의 ‘문서 파일 만들기’로 들어간다(#compose).
 // 비서마다 맡은 영역과 다 썼는지.
@@ -29,7 +29,7 @@ const notes = (() => {
     const parts = notesParts(j), wrote = parts.filter((p) => p.done).length;
     return `<li class="rs-row nt-row"><div class="rs-main"><p class="rs-meta">${kind}<small>#${j.id} · ${time(j.created_at)} · 비서 ${parts.length}명 가운데 ${wrote}명이 썼습니다</small></p>` +
       `<h3>${h(knowledgeTopic(j))}</h3><ul class="nt-parts">${parts.map(part).join('')}</ul>` +
-      (parts.length && wrote === parts.length ? `<p class="nt-now">${lead()} 글을 확인하고 정리하면 다 쓴 글로 옮겨 갑니다</p>` : '') +
+      (parts.length && wrote === parts.length ? `<p class="nt-now">${lead()} 글을 확인하고 정리하면 ‘완료’로 옮겨 갑니다</p>` : '') +
       `</div><div class="rs-acts">${op('업무함에서 열기', 'open', j.id, 'flat')}</div></li>`;
   };
   const done = (j) => {
@@ -45,8 +45,8 @@ const notes = (() => {
     return `<div class="nt-page" id="notes">` +
       pageHead('지식 노트', '주제 한 줄이면 비서들이 영역을 나눠 조사하고, 옵시디언 글(md)로 남깁니다', '<a class="nt-file" href="#compose">문서 파일 만들기</a>') +
       `<div class="nt-two"><div class="nt-write">${knowledgeCard()}${results.link()}</div><div class="nt-lists">` +
-      list('쓰는 중', [...waiting().map(planRow), ...all.filter((j) => !j.final).map(writing)], '쓰고 있는 지식 노트가 없습니다') +
-      list('다 쓴 글', all.filter((j) => j.final).map(done), '다 쓴 지식 노트가 여기에 모입니다') + `</div></div></div>`;
+      list('진행 중', [...waiting().map(planRow), ...all.filter((j) => !j.final).map(writing)], '쓰고 있는 지식 노트가 없습니다') +
+      list('완료', all.filter((j) => j.final).map(done), '다 쓴 지식 노트가 여기에 모입니다') + `</div></div></div>`;
   }
   // 지식 창고에 무엇이 들어 있는지 읽은 뒤 한 번 더 그린다(읽을 때 서버가 다 쓴 지식 노트를 넣는다)
   const enter = () => (pending = results.load().catch(() => false).then(() => { if (here() && !modal.open) render(); }));

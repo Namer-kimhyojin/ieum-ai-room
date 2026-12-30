@@ -25,7 +25,9 @@ function storageCard(k) {
     <p class="st-flow" aria-hidden="true"><span>${from}</span><i>${arrow}</i><span>${to}</span></p>
     <p>${text}</p><p class="st-note">예: ${example}</p>${note ? `<p class="st-note">${note}</p>` : ''}
     ${button ? `<div class="actions"><button type="button" class="light" data-storage="${k}" aria-label="${name} ${button}">${button}</button></div>`
-      : d?.failed ? '<p class="st-note">잠시 뒤 화면을 새로고침하세요.</p>' : ''}</section>`;
+      : d?.failed ? (d.why ? `<p class="st-note">${h(d.why)}</p>`
+        // 까닭을 모를 때만 ‘다시 읽기’ 단추 하나. ‘새로고침하세요’라고 하지 않는다
+        : `<div class="actions"><button type="button" class="light" data-storage="reload" aria-label="${name} 상태 다시 읽기">다시 읽기</button></div>`) : ''}</section>`;
 }
 function storageSectionHtml() {
   if (DEMO || !isOwner()) return '';
@@ -43,7 +45,9 @@ function storageSectionHtml() {
 }
 async function storageLoad() {
   if (DEMO || !isOwner()) return;
-  const [drive, onedrive] = await Promise.all(['drive', 'onedrive'].map((k) => api(k + '/status', {}).catch(() => ({ failed: true }))));
+  // 못 읽었으면 까닭을 함께 둔다(ui/app.js failWhy). 까닭을 모르면 why가 비고, 카드가 ‘다시 읽기’ 단추를 보인다.
+  // 예) 저장소가 쉬는 중 → { failed: true, why: '저장소가 쉬는 중이라 … 오전 9시(한국 시각)에 저절로 다시 열립니다.' }
+  const [drive, onedrive] = await Promise.all(['drive', 'onedrive'].map((k) => api(k + '/status', {}).catch((e) => ({ failed: true, why: typeof failWhy === 'function' ? failWhy(e) : '' }))));
   if (!drive || !onedrive) return;
   storageView = { drive, onedrive };
   const el = document.getElementById('ops-storage');
@@ -69,6 +73,7 @@ async function storageClick(what) {
     if (typeof render === 'function') render();
     return;
   }
+  if (what === 'reload') return storageLoad();
   await openDriveHub(what);
 }
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {

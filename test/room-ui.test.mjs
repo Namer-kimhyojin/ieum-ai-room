@@ -32,7 +32,7 @@ async function screen(f, { path = '/room#jobs', headers = account(owner), person
     window: { addEventListener() {}, scrollTo() {} }, navigator: agent ? { userAgent: agent } : {},
     history: { replaceState(_, __, url) { replaced.push(url); ctx.location = new URL(url, ctx.location); } },
     fetch: async (url, o) => {
-      if (fail && url === '/api/state') return Response.json({ error: fail[1] }, { status: fail[0] });
+      if (fail && url === '/api/state') return Response.json({ error: fail[1], ...fail[2] }, { status: fail[0] });
       const r = await worker.fetch(new Request(new URL(url, site), { ...o, headers: { ...o?.headers, Origin: site, ...headers } }), f.env);
       return state && url === '/api/state' ? Response.json(state(await r.json())) : r;
     },
@@ -227,12 +227,12 @@ test('새 업무 · 연결하지 않은 비서는 고르는 곳에서도 연결 
   assert.match(ui.html(), /name="roles" value="dots" checked/, '표시만 붙이고 고른 값은 그대로 둔다');
 });
 
-test('체험판 · 큰 단추와 화면 이름이 실제 협업실과 같은 ‘새 업무’다', async (t) => {
+test('체험판 · 큰 단추와 화면 이름이 실제 협업실과 같은 ‘자세히 맡기기’다', async (t) => {
   const ui = await screen(fixture(t), { path: '/demo', headers: {} });
-  assert.match(ui.html(), /class="page-actions"><button[^>]*data-action="new"[\s\S]*?새 업무<\/button>/);
+  assert.match(ui.html(), /class="page-actions"><button[^>]*data-action="new"[\s\S]*?자세히 맡기기<\/button>/);
   assert.doesNotMatch(ui.html(), /자료 등록/);
   await ui.click('new');
-  assert.match(ui.html(), /<h1>새 업무<\/h1>/);
+  assert.match(ui.html(), /<h1>자세히 맡기기<\/h1>/);
 });
 
 test('창 · 제목이 창 이름으로 이어지고, 내용이 바뀌어 초점을 잃으면 닫기 단추로 옮긴다', async (t) => {
@@ -337,4 +337,127 @@ test('모양 · 옅어진 단추도 자리를 그대로 채우고, 휴대폰에�
   assert.match(phone('jobs', '@container room (max-width: 560px)'), /\.detail\) \.row > button, \.job-actions button, \.jb-more > summary \{ min-height: 44px; \}/);
   // 휴대폰 너비 360에서 접힘 표시가 다음 줄로 밀리지 않게 짧게 쓴다.
   assert.match(readFileSync('ui/app.js', 'utf8'), /fold\('up-auto', '저절로 바뀌게 하기', '내 PC 또는 GitHub'/);
+});
+
+// ── 저장소가 쉬는 중(무료 저장소의 하루 한도) · 실패 안내 ──
+const restSaid = '저장소가 오늘 쓸 수 있는 하루 한도를 넘어 쉬는 중입니다. 오전 9시(한국 시각)에 저절로 다시 열립니다. 다시 연결하거나 설정을 바꿀 필요는 없습니다.';
+const rested = () => Response.json({ code: 'storage_limit', error: restSaid }, { status: 503 });
+// 화면의 시계를 앞으로 돌린다. 예) later(ui, 301) → 5분 1초 뒤
+const later = (ui, seconds) => ui.run(`{ const real = Date.now, ahead = ${seconds * 1000}; Date.now = () => real() + ahead; }`);
+const failed = (ui, work) => ui.run(`(${work}).then(() => null, (e) => ({ message: e.message, storage: !!e.storage, status: e.status }))`);
+
+test('저장소가 쉬는 중 · 처음 열 때 걸려도 로그인 화면으로 보내지 않고, 까닭과 풀리는 때를 띠와 화면에 보인다', async (t) => {
+  const ui = await screen(fixture(t), { path: '/room#office', fail: [503, restSaid, { code: 'storage_limit' }] });
+  const page = words(ui.html()), band = ui.node('#rest');
+  assert.match(page, /저장소가 쉬는 중입니다/);
+  assert.match(page, /오전 9시\(한국 시각\)에 저절로 다시 열립니다/);
+  assert.doesNotMatch(page, /로그인하고 이어 하기|서버에 연결하지 못했습니다|관리자만 들어갈 수 있습니다/);
+  assert.equal(band.hidden, false);
+  assert.match(words(band.innerHTML), /저장소가 쉬는 중입니다 · 오전 9시\(한국 시각\)에 저절로 다시 열립니다/);
+  assert.match(band.innerHTML, /<button type="button"[^>]*data-rest="check"[^>]*>지금 다시 확인<\/button>/);
+  assert.doesNotMatch(band.innerHTML + ui.html(), / style="/);
+  assert.match(readFileSync('ui/index.html', 'utf8'), /<div id="rest" class="rest-band" role="status" aria-live="polite" hidden><\/div>\s*<div id="root"/);
+});
+
+test('저장소가 쉬는 중 · 열린 화면은 그대로 두고, 그동안 서버를 두드리지 않으며, 5분에 한 번만 묻고, 풀리면 띠가 저절로 사라진다', async (t) => {
+  const f = fixture(t), ui = await screen(f, { path: '/room#jobs' }), band = ui.node('#rest');
+  const before = ui.html(), real = ui.ctx.fetch;
+  let asked = 0, down = true;
+  ui.ctx.fetch = async (url, o) => { asked++; return down ? rested() : real(url, o); };
+  assert.notEqual(band.hidden, false, '평소에는 띠가 없다');
+  let e = await failed(ui, 'api("state")');
+  assert.deepEqual([e.storage, e.status, asked], [true, 503, 1]);
+  assert.match(e.message, /저장소가 쉬는 중.*오전 9시/);
+  assert.equal(band.hidden, false);
+  assert.equal(ui.html(), before, '보던 화면은 그대로 둔다');
+  assert.equal(ui.run('role'), 'owner', '로그인이 풀린 것으로 다루지 않는다');
+  // 띠가 선 동안 주기적으로 묻는 것들은 서버에 가지 않고 같은 까닭으로 바로 끝난다.
+  for (const ask of ['api("state")', 'api("usage", {})', 'api("debate", { action: "list" })']) assert.equal((await failed(ui, ask)).storage, true, ask);
+  ui.node('#notice').textContent = '';
+  await ui.run('syncOpenBoard()');
+  await ui.run('watchConnections()');
+  assert.equal(asked, 1, '5분 안에는 실제로 묻지 않는다');
+  assert.equal(ui.node('#notice').textContent, '', '띠가 말하고 있으므로 알림을 또 띄우지 않는다');
+  // 5분이 지나면 한 번만 실제로 묻는다. 아직이면 다시 5분을 기다린다.
+  later(ui, 301);
+  assert.equal((await failed(ui, 'api("state")')).storage, true);
+  assert.equal((await failed(ui, 'api("state")')).storage, true);
+  assert.equal(asked, 2);
+  // 풀리면 답이 오고 띠가 사라진다.
+  down = false;
+  later(ui, 301);
+  assert.equal(await failed(ui, 'api("state")'), null);
+  assert.equal(band.hidden, true);
+  assert.equal(band.innerHTML, '');
+  assert.equal(await failed(ui, 'api("usage", {})'), null, '바로 평소처럼 묻는다');
+});
+
+test('저장소가 쉬는 중 · ‘지금 다시 확인’을 누르면 5분을 기다리지 않고 한 번 묻는다', async (t) => {
+  const f = fixture(t), ui = await screen(f, { path: '/room#jobs' }), real = ui.ctx.fetch;
+  let asked = 0, down = true;
+  ui.ctx.fetch = async (url, o) => { asked++; return down ? rested() : real(url, o); };
+  await failed(ui, 'api("state")');
+  await ui.run('storageRestAsk()');
+  assert.equal(asked, 2);
+  assert.equal(ui.node('#rest').hidden, false);
+  down = false;
+  await ui.run('storageRestAsk()');
+  assert.equal(ui.node('#rest').hidden, true);
+});
+
+test('실패 안내 · 까닭을 알면 까닭과 할 일을 한 줄로 말하고, 모를 때만 ‘다시 시도’ 단추를 보인다', async (t) => {
+  const f = fixture(t), ui = await screen(f, { path: '/room#jobs' }), real = ui.ctx.fetch, notice = ui.node('#notice');
+  const why = (code) => ui.run(`failWhy(${code})`);
+  assert.match(why('Object.assign(Error("x"), { storage: true, status: 503 })'), /저장소가 쉬는 중.*오전 9시/);
+  assert.match(why('new TypeError("Failed to fetch")'), /인터넷 연결/);
+  assert.equal(why('Object.assign(Error("이 업무는 관리자만 닫을 수 있습니다."), { status: 403 })'), '이 업무는 관리자만 닫을 수 있습니다.');
+  assert.equal(why('Object.assign(Error("저장소를 확인한 후 다시 시도하세요."), { status: 503, unknown: true })'), '');
+  assert.equal(why('new TypeError("Cannot read properties of null")'), '', '까닭을 지어내지 않는다');
+  // 저절로 새로 읽다가 실패: 인터넷이 끊겼으면 그 까닭을 말한다. ‘새로고침하세요’라고 하지 않는다.
+  const say = async (answer) => {
+    notice.textContent = notice.innerHTML = '';
+    ui.run('failSaid.clear()');
+    ui.ctx.fetch = answer;
+    await ui.run('syncOpenBoard()');
+    return [notice.textContent, notice.innerHTML];
+  };
+  let [text, html] = await say(async () => { throw new TypeError('Failed to fetch'); });
+  assert.match(text, /새 소식을 읽지 못했습니다\. 인터넷 연결/);
+  assert.doesNotMatch(text + html, /새로고침|data-retry/);
+  // 서버가 까닭 없이 실패하면(모르는 까닭) ‘다시 시도’ 단추 하나를 보인다.
+  [text, html] = await say(async () => Response.json({ error: '저장소를 확인한 후 다시 시도하세요.' }, { status: 503 }));
+  assert.match(text, /새 소식을 읽지 못했습니다/);
+  assert.match(html, /<button type="button"[^>]*data-retry[^>]*>다시 시도<\/button>/);
+  assert.doesNotMatch(text + html, /새로고침| style="/);
+  // 서버가 까닭을 말했으면 그대로 전하고 단추는 붙이지 않는다.
+  [text, html] = await say(async () => Response.json({ error: '추가 형식 제작이 중지되어 있습니다.' }, { status: 503 }));
+  assert.match(text, /추가 형식 제작이 중지되어 있습니다/);
+  assert.doesNotMatch(html, /data-retry/);
+  // 같은 말은 1분 안에 되풀이하지 않는다(1분마다 다시 읽는 화면이 같은 알림을 계속 띄우지 않게).
+  notice.textContent = '';
+  await ui.run('syncOpenBoard()');
+  assert.equal(notice.textContent, '');
+  ui.ctx.fetch = real;
+});
+
+test('실패 안내 · 파일 보관함 상태를 못 읽었을 때 까닭을 알면 까닭을, 모르면 ‘다시 읽기’ 단추를 보인다', async (t) => {
+  const ui = await screen(fixture(t), { path: '/room#jobs' });
+  const card = (view) => ui.run(`storageView = ${JSON.stringify(view)}; storageCard('drive')`);
+  const rest = card({ drive: { failed: true, why: '저장소가 쉬는 중이라 지금은 읽거나 저장할 수 없습니다. 오전 9시(한국 시각)에 저절로 다시 열립니다.' } });
+  assert.match(rest, /저장소가 쉬는 중.*오전 9시/);
+  assert.doesNotMatch(rest, /새로고침|<button/);
+  const unknown = card({ drive: { failed: true } });
+  assert.match(unknown, /상태를 읽지 못함/);
+  assert.match(unknown, /<button type="button"[^>]*data-storage="reload"[^>]*>다시 읽기<\/button>/);
+  assert.doesNotMatch(unknown, /새로고침/);
+});
+
+test('콘텐츠 화면 · 저장소가 쉬어서 못 올린 글에는 ‘지금 올리기’ 단추를 보인다', async (t) => {
+  const ui = await screen(fixture(t), { path: '/room#jobs' });
+  const targets = (error) => ui.run(`contentTargets(${JSON.stringify({ publish_at: 0, targets: [{ channel: 'threads', status: 'failed', error }] })})`);
+  const rest = targets('저장소가 쉬어서 정한 시각에 올리지 못했습니다. 하루 넘게 지나 저절로 올리지 않았습니다. ‘지금 올리기’를 누르면 바로 올립니다.');
+  assert.match(rest, /저장소가 쉬어서 정한 시각에 올리지 못했습니다/);
+  assert.match(rest, /data-value="retry"[^>]*>(?:<svg[\s\S]*?<\/svg>)?지금 올리기<\/button>|>지금 올리기</);
+  assert.doesNotMatch(rest, />다시 시도</);
+  assert.match(targets('열쇠가 만료되었습니다.'), />다시 시도</);
 });

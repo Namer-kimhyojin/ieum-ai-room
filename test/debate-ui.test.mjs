@@ -145,7 +145,7 @@ async function workspace(actor = 'owner', room, clipboard) {
 
 test('owner starts a room after consent, recovers a missing response and keeps a note through refresh', async () => {
   const f = await workspace();
-  assert.match(f.html(), /새 토론/);
+  assert.match(f.html(), /자세히 의논하기/);
   await f.click('new');
   f.input('title', '시민 교육');
   f.input('goal', '<검토>');
@@ -230,10 +230,11 @@ test('Pickle finishes the discussion, minutes include dissent and handoffs are o
   await f.click('conclude');
   await f.click('confirm-conclude');
   assert.match(f.html(), /반대·소수 의견/);
-  assert.doesNotMatch(f.html(), /업무로 만들기|문서 제작으로/);
+  assert.doesNotMatch(f.html(), /업무로 만들기|문서 파일 만들기로/);
   const g = await workspace('owner', f.room);
   assert.match(g.html(), /업무로 만들기/);
-  assert.match(g.html(), /문서 제작으로/);
+  assert.match(g.html(), /문서 파일 만들기로 가져가기/);
+  assert.doesNotMatch(g.html(), /문서 제작/, '소유자 화면에는 옛 이름이 없다');
   await g.click('minutes');
   const txt = await g.downloads[0].text();
   assert.match(txt, /근거 duet/);
@@ -491,6 +492,7 @@ test('목록은 토론마다 주제·지금 차례·몇 바퀴째인지를 이�
   const html = f.html();
   assert.match(html, /<h1>AI 토론방<\/h1><p>여러 비서가 번갈아 의견을 내고, 피클이 하나로 정리합니다<\/p>/);
   assert.equal((html.match(/<h1>/g) || []).length, 1);
+  assert.match(html, /class="page-actions"><button type="button" class="light"[^>]*data-value="new"[^>]*>(?:<svg[\s\S]*?<\/svg>)?자세히 의논하기<\/button>/, '보조 입구라 옅은 단추다');
   assert.match(html, /지금 하는 토론/);
   assert.match(html, /&lt;제목&gt;/);
   assert.match(html, /지금은 듀엣 차례/);
@@ -516,6 +518,7 @@ test('토론이 없으면 토론이 이어지는 순서와 예시를 먼저 보�
   assert.match(f.html(), /<ol class="thread" aria-label="토론이 이어지는 순서">/);
   assert.match(f.html(), /data-value="sample"/);
   assert.equal((f.html().match(/class="primary"/g) || []).length, 1);
+  assert.match(f.html(), /class="primary"[^>]*data-value="new"[^>]*>(?:<svg[\s\S]*?<\/svg>)?자세히 의논하기<\/button>/, '토론이 하나도 없을 때만 진한 단추다');
   const agent = await workspace('muse');
   assert.match(agent.html(), /참여할 토론이 아직 없습니다/);
   assert.doesNotMatch(agent.html(), /data-value="(?:new|sample)"/);
@@ -561,7 +564,7 @@ test('새 토론은 주제와 정할 것부터 묻고, 나머지는 기본값과
   const f = await workspace();
   await f.click('new');
   const html = f.html();
-  assert.match(html, /<h1>새 토론<\/h1>/);
+  assert.match(html, /<h1>자세히 의논하기<\/h1>/);
   before(html, 'id="dt-title"', 'id="dt-goal"');
   before(html, 'id="dt-goal"', 'id="dt-include-duet"');
   before(html, 'id="dt-include-duet"', '<details class="fold"');

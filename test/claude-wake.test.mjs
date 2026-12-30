@@ -444,6 +444,8 @@ test('Unrecognized HTTP 200 is inconclusive until a matching Duet check-in, neve
 test('guidance-only wake uses existing routes once per revision and never creates work',async t=>{
   const f=fixture(t);
   f.env.IEUM_EVENTS_KEY=serial();
+  // 아래에서 저장소를 직접 고치므로 서버는 바뀐 줄 모른다. 읽기만 한 조회도 바로 자동 진행을 돌리게 둔다(기본은 1분에 한 번, worker/storage.js pumpQuiet).
+  f.env.IEUM_PUMP_QUIET='0';
   const calls=[];
   t.mock.method(globalThis,'fetch',async (url, options)=>{
     const body=JSON.parse(options.body);

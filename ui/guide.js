@@ -25,26 +25,34 @@ const easyGuide = (() => {
     return `<figure class="eg-flow" id="how">
       <figcaption>예를 들어 “토요일 강연 안내문 만들어 줘”라고 적으면</figcaption>
       <ol>
-        ${node('owner', '나', '할 일을 적어요', true)}
+        ${node('owner', '나', '한 줄로 맡겨요', true)}
         ${node('pickle', '피클', '일을 나눠요')}
         <li class="eg-node eg-team">${arrow}<div class="eg-box">
           ${part('duet', '준비할 일 정리')}${part('muse', '안내 문구 쓰기')}${part('dots', '날짜·장소 확인')}
         </div></li>
         ${node('pickle', '피클', '하나로 정리해요')}
-        ${node('owner', '나', '결과를 확인해요')}
+        ${node('owner', '나', '결과물에서 확인해요')}
       </ol>
     </figure>`;
   }
 
   // 처음 쓰는 순서 · 작은 화면 그림과 함께
+  // 맡기는 기본 입구는 작업실 맨 위 한마디 창이다: 한 줄로 맡기기 → 일감에서 지켜보기 → 결과물 선반에서 넘기기 → 옵시디언
+  // 여기 적는 이름은 화면의 글자 그대로다(ui/ask.js · ui/app.js · ui/results.js, test/guide-page.test.mjs가 견준다)
   function steps() {
     const list = [
       [`<span class="eg-mini-button">${icon('lock')} ${personalSite ? '로그인' : '지문으로 로그인'}</span>`, '들어가기',
         personalSite ? '내 ChatGPT 계정으로 로그인합니다.' : '지문, 얼굴 또는 PIN으로 로그인합니다. 외울 비밀번호가 없습니다.'],
       [`<span class="eg-mini-link">${avatar('duet')}<i></i><span class="avatar eg-room">${icon('logo')}</span></span>`, 'AI 연결하기',
         '‘협업 운영’에서 쓸 비서를 고르고 화면 안내를 따라 합니다. 처음 한 번만 하면 됩니다.'],
-      [`<span class="eg-mini-input">토요일 강연 안내문…</span><span class="eg-mini-button">${icon('plus')} 새 업무</span>`, '할 일 적기',
-        '‘새 업무’를 누르고 부탁할 일을 적습니다. 누가 할지는 피클이 정합니다.'],
+      [`<span class="eg-mini-input">토요일 강연 안내문…</span><span class="eg-mini-button">맡기기</span>`, '한 줄로 맡기기',
+        '작업실 맨 위 ‘무엇을 맡길까요’에 한 줄 적고 ‘맡기기’를 누릅니다. 계획을 보고 ‘시작’을 누르면 피클이 일을 나눕니다.'],
+      [`<span class="eg-mini-button">${icon('box')} 일감</span>`, '지켜보기',
+        '‘일감’을 누르면 맡긴 일이 ‘진행 중’, ‘확인 필요’, ‘완료’ 가운데 어디인지 보입니다.'],
+      [`<span class="eg-mini-button">${icon('folder')} 결과물</span>`, '결과 읽기',
+        '끝난 일은 ‘결과물’의 결과물 선반에 놓입니다. 눌러서 읽어 보세요.'],
+      [`<span class="eg-mini-button">${icon('check')} 지식 창고로 넘기기</span>`, '남길 것만 쌓기',
+        '남길 글만 ‘지식 창고로 넘기기’를 누릅니다. 넘긴 글은 비서들이 다음 일에 참고하고, 연결해 둔 옵시디언 폴더에도 저절로 들어갑니다.'],
     ];
     return `<ol class="eg-steps">${list.map(([picture, title, text], i) =>
       `<li><div class="eg-mini" aria-hidden="true">${picture}</div><h3><span>${i + 1}</span>${title}</h3><p>${text}</p></li>`).join('')}</ol>`;
@@ -108,9 +116,9 @@ const easyGuide = (() => {
   <h3 class="eg-sub">처음 쓰는 순서</h3>
   ${steps()}
   ${fold('조금 더 알아보기', bullets([
-    '<b>누가 할지 직접 정하고 싶을 때</b> · 새 업무에서 ‘내가 고르기’를 고릅니다.',
-    '<b>AI끼리 의견을 나누게 하고 싶을 때</b> · ‘AI 토론방’에서 주제를 적습니다. 예: “강연을 온라인으로도 열까?”',
-    '<b>신청서나 안내문 파일이 필요할 때</b> · ‘지식 노트’ 화면의 ‘문서 파일 만들기’에서 양식을 채워 내려받습니다.',
+    '<b>누가 할지, 순서와 기한을 직접 정하고 싶을 때</b> · 작업실의 ‘자세히 맡기기’에서 ‘내가 고르기’를 고릅니다.',
+    '<b>AI끼리 의견을 나누게 하고 싶을 때</b> · 작업실의 ‘함께 의논하기’에 주제를 적습니다. 예: “강연을 온라인으로도 열까?” 방식까지 정하려면 ‘일감 → AI 토론방’의 ‘자세히 의논하기’를 누릅니다.',
+    '<b>신청서나 안내문 파일이 필요할 때</b> · ‘일감 → 지식 노트’ 화면의 ‘문서 파일 만들기’에서 양식을 채워 내려받습니다.',
     '비서마다 연결하는 자세한 방법은 ' + more('connect', '앱별 연결 안내') + '에 있습니다.',
   ]))}
  </section>
@@ -164,6 +172,9 @@ const easyGuide = (() => {
   ${fold('낱말 풀이', `<dl class="eg-words">
     <div><dt>협업실</dt><dd>일을 맡기고 결과를 보는 나만의 공간</dd></div>
     <div><dt>비서</dt><dd>이음에 연결한 AI. 예: 듀엣은 Claude</dd></div>
+    <div><dt>일감</dt><dd>맡긴 일을 모아 보는 메뉴. 업무함, AI 토론방, 지식 노트, 콘텐츠가 들어 있습니다</dd></div>
+    <div><dt>결과물 선반</dt><dd>끝난 일이 놓이는 곳. 남길 것만 지식 창고로 넘깁니다</dd></div>
+    <div><dt>지식 창고</dt><dd>넘긴 글이 쌓이는 곳. 비서들이 다음 일에 참고합니다</dd></div>
     <div><dt>이음 연결</dt><dd>AI가 맡은 일을 읽고 결과를 올리도록 허락하는 것</dd></div>
     <div><dt>자동 실행</dt><dd>내가 부르지 않아도 AI가 일을 시작하는 것</dd></div>
     <div><dt>패스키</dt><dd>비밀번호 대신 지문·얼굴·PIN으로 로그인하는 방법</dd></div></dl>`)}

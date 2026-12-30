@@ -470,7 +470,7 @@ const liveHub = (() => {
       ${snapshot ? modeBar() + stream() : !issue ? '<p role="status">최근 요청을 확인하고 있습니다.</p>' : ''}
     </div>`;
     return `<div id="live" class="lh-stack">
-      <div class="lh-between"><div><h1>실시간 협업</h1><p>업무와 토론의 요청부터 처리까지 확인하세요.${snapshot ? ` <time>한국 시간 ${clock(snapshot.now)} 기준</time>` : ''}</p></div>
+      <div class="lh-between"><div><h1>활동</h1><p>업무와 토론의 요청부터 처리까지 확인하세요.${snapshot ? ` <time>한국 시간 ${clock(snapshot.now)} 기준</time>` : ''}</p></div>
       <div class="lh-row">${isOwner() ? button('recover', '누락 점검', 'check') : ''}${button('refresh', '새로고침', 'refresh')}</div></div>
       ${issue ? `<p role="alert" class="lh-alert">${h(issue)}</p>` : ''}
       ${dotsBox()}

@@ -217,7 +217,8 @@ async function workspace(actor = 'owner', options = {}) {
   const input = (cp, val) =>
     handlers.input({ target: { dataset: { cp }, value: String(val), checked: val === true } });
   const html = (id = '#root') => node(id).innerHTML;
-  assert.match(html(), /문서 제작/);
+  // 소유자 화면은 ‘문서 파일 만들기’, 비서 화면은 지침이 가리키는 ‘문서 제작’
+  assert.match(html(), /문서 파일 만들기|문서 제작/);
   return { click, input, html, calls, downloads, node, blobs };
 }
 
@@ -729,7 +730,7 @@ test('제목 줄에는 가장 중요한 단추 하나와 ‘불러오기’ 묶�
   const { html, click } = await workspace();
   const page = html();
   assert.equal(page.match(/<h1>/g).length, 1);
-  assert.match(page, /<div class="page-head"><div class="page-title"><h1>문서 제작<\/h1>/);
+  assert.match(page, /<div class="page-head"><div class="page-title"><h1>문서 파일 만들기<\/h1>/);
   const head = between(page, 'class="page-actions"', 'class="cp-steps');
   assert.equal(head.match(/class="primary"/g).length, 1);
   assert.match(head, /class="primary" data-action="compose-op" data-value="save"/);

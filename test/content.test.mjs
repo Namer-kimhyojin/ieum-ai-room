@@ -2462,3 +2462,67 @@ test('콘텐츠 · 배정 요청까지 보내고 끊긴 글은 기다리는 글�
     assert.deepEqual([slots(s), rule.problem, rule.next_at], [[slot], null, slot + day]);
   }
 });
+
+// 저장소 하루 한도를 흉내 낸다: 올리려고 글을 읽는 문장에만 한도 오류를 낸다(다른 문장은 그대로 된다).
+// 예) const down = storageRests(t, s); await down(() => s.tick());
+function storageRests(t, s) {
+  const db = s.f.env.DB, prepare = db.prepare;
+  let on = false;
+  db.prepare = (query) => {
+    if (on && /^SELECT \* FROM ieum_post WHERE id=\?$/.test(query.trim())) throw new Error("D1_ERROR: Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.");
+    return prepare.call(db, query);
+  };
+  t.after(() => { db.prepare = prepare; });
+  return async (work) => { on = true; try { return await work(); } finally { on = false; } };
+}
+
+test('콘텐츠 · 저장소가 쉬어 올리지 못한 것은 게시 실패로 세지 않고, 저장소가 열리면 이어서 올린다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] });
+  await s.content(start());
+  await s.toReview({ photo: null });
+  const real = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: real });
+  const at = Math.floor(real / 1000) + 3600;
+  let [post] = (await s.overview()).posts;
+  await s.content({ action: 'approve', id: post.id, version: post.version, publish_at: at });
+  const down = storageRests(t, s);
+  // 네 번 실패하면 ‘올리지 못함’이 되던 자리. 여섯 번 걸려도 기다리는 글로 남는다.
+  for (let i = 1; i <= 6; i++) {
+    t.mock.timers.setTime((at + i * 1800) * 1000);
+    await down(() => s.tick());
+  }
+  [post] = (await s.overview()).posts;
+  assert.deepEqual([post.status, post.targets[0].status], ['scheduled', 'wait']);
+  assert.match(post.targets[0].error, /저장소가 쉬는 중/);
+  assert.doesNotMatch(post.targets[0].error, /D1_ERROR|exceeded/);
+  assert.equal(s.f.sql.prepare('SELECT attempts FROM ieum_post_target WHERE post_id=?').get(post.id).attempts, 0, '실패 횟수에 넣지 않는다');
+  assert.equal(s.meta.posts.length, 0);
+  t.mock.timers.setTime((at + 7 * 1800) * 1000);
+  await s.tick();
+  assert.equal(s.meta.posts.length, 1, '저장소가 열리면 올린다');
+  [post] = (await s.overview()).posts;
+  assert.deepEqual([post.status, post.targets[0].status], ['done', 'done']);
+});
+
+test('콘텐츠 · 저장소가 쉬어 하루 넘게 밀린 글은 저절로 늦게 올리지 않고, 까닭과 ‘지금 올리기’를 알려 준다', async (t) => {
+  const s = await setup(t, { channels: ['threads'] });
+  await s.content(start());
+  await s.toReview({ photo: null });
+  const real = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: real });
+  const at = Math.floor(real / 1000) + 3600;
+  let [post] = (await s.overview()).posts;
+  await s.content({ action: 'approve', id: post.id, version: post.version, publish_at: at });
+  const down = storageRests(t, s);
+  t.mock.timers.setTime((at + 60) * 1000);
+  await down(() => s.tick());
+  t.mock.timers.setTime((at + 2 * 86400) * 1000);
+  await s.tick();
+  assert.equal(s.meta.posts.length, 0, '하루 넘게 지난 글은 저절로 올리지 않는다');
+  [post] = (await s.overview()).posts;
+  assert.deepEqual([post.status, post.targets[0].status], ['failed', 'failed']);
+  assert.match(post.targets[0].error, /저장소가 쉬어서.*하루 넘게.*지금 올리기/);
+  await s.content({ action: 'retry', id: post.id, channel: 'threads' });
+  await s.tick();
+  assert.equal(s.meta.posts.length, 1);
+});

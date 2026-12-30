@@ -50,7 +50,10 @@ test('업무함 · 제목은 하나, 설명은 한 줄이고 자세한 설명은
   const html = (await screen(f)).html();
   assert.equal(html.match(/<h1/g).length, 1);
   assert.match(html, /<div class="page-title"><h1>업무함<\/h1><p>[^<]{5,60}<\/p>/);
-  assert.match(html, /class="page-actions">[\s\S]*?data-action="handoff"[\s\S]*?새 업무/);
+  // 기본 입구는 작업실의 한마디 창이다. 업무함의 단추는 ‘자세히 맡기기’라는 옅은 보조 단추다
+  assert.match(html, /class="page-actions"><button type="button" class="light" data-action="handoff"[^>]*>(?:<svg[\s\S]*?<\/svg>)?자세히 맡기기<\/button>/);
+  assert.match(html, /<h1>업무함<\/h1><p>[^<]*작업실에서 한 줄로 맡깁니다<\/p>/);
+  assert.doesNotMatch(html, /새 업무<\/button>/);
   assert.doesNotMatch(html, /내 협업실|요청 사항을 먼저 반영해/);
 });
 

@@ -1,5 +1,5 @@
-// 한마디 창(ui/ask.js): 한 줄로 적으면 일의 끝(보고·게재·쌓기)과 협의부터 할지를 가려 계획을 보이고, 시작을 누르면 맡긴다.
-// 예) ‘내년 행사 방향을 잡아 줘’ → 보고 · 협의부터 · 듀엣·닷츠가 의견 내기 → 피클이 정리해 알리기
+// 한마디 창(ui/ask.js): 한 줄로 적으면 일의 끝(보고·게재·쌓기)과 의논부터 할지를 가려 계획을 보이고, 시작을 누르면 맡긴다.
+// 예) ‘내년 행사 방향을 잡아 줘’ → 보고 · 의논부터 · 듀엣·닷츠가 의견 내기 → 피클이 정리해 알리기
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -31,13 +31,13 @@ test('일의 끝 · 일은 한 종류이고, 적은 말에서 끝만 보고·게
   for (const [text, want] of cases) assert.equal(end(text), want, text);
 });
 
-test('협의 · 의논하자는 말이 있거나 방향·결정처럼 어려운 일만 협의부터 한다', () => {
+test('의논 · 의논하자는 말이 있거나 방향·결정처럼 어려운 일만 의논부터 한다', () => {
   const { hard } = pure();
   const cases = [
     ['봄 행사 날짜를 의논해 줘', true], ['간식을 뭘로 할지 회의하자', true], ['이 계획에 대한 의견을 모아 줘', true],
     ['내년 사업 방향을 잡아 줘', true], ['두 안의 장단점을 비교해 줘', true], ['행사를 평일에 할지 주말에 할지 정해 줘', true], ['홍보 전략을 세워 줘', true],
     ['토요일 강연 안내문 써 줘', false], ['참가자 명단 확인해 줘', false], ['3월 운영 보고서 만들어 줘', false], ['봄 축제 홍보 글 써 줘', false], ['지원사업 자료를 조사해 쌓아 줘', false],
-    // 문서나 표를 만들어 달라는 일은 ‘전략·방향’이 들어 있어도 협의로 돌리지 않는다
+    // 문서나 표를 만들어 달라는 일은 ‘전략·방향’이 들어 있어도 의논으로 돌리지 않는다
     ['마케팅 전략 보고서 써 줘', false], ['사업 추진 방향을 문서로 정리해 줘', false], ['두 안의 장단점 비교표 만들어 줘', false], ['전략 보고서를 어떻게 쓸지 의논해 줘', true],
   ];
   for (const [text, want] of cases) assert.equal(hard(text), want, text);
@@ -93,7 +93,7 @@ test('계획 · 쉬는 비서에게는 맡기지 않고, 켜 둔 비서가 없�
   assert.throws(() => ctx.plan(' ', room(ctx)), /한 줄로 적어 주세요/);
 });
 
-test('계획 · 협의부터 하는 일은 작업실에 있는 비서가 의견을 내고 메인이 정리해 알린다', () => {
+test('계획 · 의논부터 하는 일은 작업실에 있는 비서가 의견을 내고 메인이 정리해 알린다', () => {
   const ctx = pure(), p = ctx.plan('봄 행사를 평일에 할지 주말에 할지 의논해 줘', room(ctx));
   assert.deepEqual([p.end, p.talk], ['report', true]);
   assert.deepEqual([...p.who], ['duet', 'dots']);
@@ -103,23 +103,23 @@ test('계획 · 협의부터 하는 일은 작업실에 있는 비서가 의견�
   assert.deepEqual([sent.body.action, sent.body.title, sent.body.participants, sent.body.parallel, sent.body.rounds, sent.body.request_id],
     ['create', p.title, ['pickle', 'duet', 'dots'], true, 2, 'r-3']);
   assert.deepEqual([...ctx.plan('회의하자', room(ctx, { here: [] })).who], workers);
-  // 의논하자는 말이 없어도 어려운 일이면 협의부터 하고, 까닭을 적는다
+  // 의논하자는 말이 없어도 어려운 일이면 의논부터 하고, 까닭을 적는다
   const hard = ctx.plan('내년 사업 방향을 잡아 줘', room(ctx));
   assert.equal(hard.talk, true);
-  assert.match(hard.note, /어려운 일로 보여 협의부터 합니다/);
+  assert.match(hard.note, /어려운 일로 보여 의논부터 합니다/);
   assert.doesNotMatch(p.note, /어려운 일로 보여/, '의논하자고 적은 일에는 까닭을 달지 않는다');
-  // 사용자가 ‘바로 나누기’로 바꾸면 협의 없이 맡긴다
+  // 사용자가 ‘바로 나누기’로 바꾸면 의논 없이 맡긴다
   const now = ctx.plan('내년 사업 방향을 잡아 줘', room(ctx), { talk: false });
   assert.equal(now.talk, false);
   assert.equal(now.kind, 'job');
-  assert.ok(['jobs', 'pickleplan'].includes(plain(ctx.send(now, 'r-3b')).path), '협의 없이 업무 길로 간다');
-  // 쉬운 일도 ‘협의부터’로 바꿀 수 있다
+  assert.ok(['jobs', 'pickleplan'].includes(plain(ctx.send(now, 'r-3b')).path), '의논 없이 업무 길로 간다');
+  // 쉬운 일도 ‘의논부터’로 바꿀 수 있다
   assert.equal(plain(ctx.send(ctx.plan('참가자 명단 확인해 줘', room(ctx), { talk: true }), 'r-3c')).path, 'debate');
-  // 게재·쌓기로 끝나는 일을 협의부터 하면 협의만 열리므로 그 뒤에 다시 맡기라고 알린다
+  // 게재·쌓기로 끝나는 일을 의논부터 하면 의논만 열리므로 그 뒤에 다시 맡기라고 알린다
   const post = ctx.plan('인스타 글을 어떻게 쓸지 의논해 줘', room(ctx));
   assert.deepEqual([post.end, post.talk], ['post', true]);
   assert.equal(plain(ctx.send(post, 'r-3d')).path, 'debate');
-  assert.match(post.note, /협의가 끝난 뒤 글 쓰기는 다시 맡겨 주세요/);
+  assert.match(post.note, /의논이 끝난 뒤 글 쓰기는 다시 맡겨 주세요/);
 });
 
 test('계획 · 보고서처럼 문서를 달라는 일은 자료 확인, 초안, 다듬기 차례로 하고 문서 파일로 보고한다', () => {
@@ -162,7 +162,8 @@ test('계획 · 쌓기로 끝나는 일은 지식 노트로 맡긴다(메인이 
   assert.deepEqual([p.end, p.talk, p.kind], ['pile', false, 'pile']);
   assert.deepEqual([...p.who], []);
   assert.deepEqual(steps(p), ['피클 조사할 영역 나누기', '알맞은 비서 맡은 영역을 조사해 글 쓰기', '피클 확인해 알리기']);
-  assert.match(p.note, /결과물 선반에 놓입니다\. 지식 창고로 넘기면 .*옵시디언 폴더에도 들어갑니다/);
+  assert.match(p.note, /지식 노트는 다 쓰면 지식 창고에 저절로 들어가고, 연결해 둔 옵시디언 폴더에도 들어갑니다/, '쌓기만은 넘기지 않아도 들어간다(서버의 실제 동작)');
+  assert.doesNotMatch(p.note, /결과물 선반/);
   const { path, body } = plain(ctx.send(p, 'r-9'));
   assert.equal(path, 'pickleplan');
   assert.deepEqual([body.action, body.request_id, body.title, body.source], ['create', 'r-9', '지식 노트 · 지원사업 최신 동향을 조사해 쌓아 줘', '주제: 지원사업 최신 동향을 조사해 쌓아 줘']);
@@ -195,10 +196,10 @@ test('알림 · 맡긴 뒤에는 끝에 맞는 말로 알린다', () => {
   const ctx = pure(), say = (text, pick) => ctx.done(ctx.plan(text, room(ctx), pick));
   assert.equal(say('참가자 명단에 빠진 사람이 있는지 확인해 줘'), '맡겼습니다. 피클이 알맞은 비서에게 나눠 맡깁니다.');
   assert.equal(say('참가자 명단에 빠진 사람이 있는지 확인해 줘', { who: ['dots'] }), '맡겼습니다. 닷츠가 일을 시작합니다.');
-  assert.equal(say('내년 사업 방향을 잡아 줘'), '협의를 열었습니다. 듀엣·닷츠가 차례가 오면 의견을 냅니다.');
+  assert.equal(say('내년 사업 방향을 잡아 줘'), '의논을 열었습니다. 듀엣·닷츠가 차례가 오면 의견을 냅니다.');
   assert.equal(say('3월 운영 보고서 만들어 줘'), '맡겼습니다. 닷츠부터 차례로 하고, 다 되면 문서로 받습니다.');
   assert.equal(say('봄 축제 홍보 글 써 줘'), '맡겼습니다. 다 되면 콘텐츠 화면의 초안에 남습니다.');
-  assert.equal(say('지원사업 최신 동향을 조사해 쌓아 줘'), '맡겼습니다. 피클이 조사할 영역을 나눠 맡기고, 다 되면 결과물에 쌓입니다.');
+  assert.equal(say('지원사업 최신 동향을 조사해 쌓아 줘'), '맡겼습니다. 피클이 조사할 영역을 나눠 맡기고, 다 쓰면 지식 창고에 저절로 쌓입니다.');
 });
 
 // 화면: 계획 카드. 글자만 보는 가짜 화면으로 그린다.
@@ -218,6 +219,10 @@ test('진행 방식 · 보고로 끝나는 일은 누가 나누고, 답이 없�
   assert.match(way(quick)['답이 없으면'], /^30분 뒤 다시 부르고/);
   assert.equal(plain(ctx.send(quick, 'w-2')).body.delay_minutes, 30);
   assert.equal(ctx.plan(text, room(ctx), { wait: 7 }).wait, 120, '고를 수 없는 값은 기본값으로 둔다');
+  // 자세히 맡기기와 같은 네 가지(30분 · 2시간 · 6시간 · 하루)에서 고른다
+  const half = ctx.plan(text, room(ctx), { wait: 360 });
+  assert.match(way(half)['답이 없으면'], /^6시간 뒤 다시 부르고/);
+  assert.equal(plain(ctx.send(half, 'w-2b')).body.delay_minutes, 360);
   // 비서를 직접 고르면 메인을 거치지 않고, 넘기기 전에 나에게 묻는다
   const fast = ctx.plan(text, room(ctx), { who: ['dots'], wait: 1440 }), f = way(fast);
   assert.match(f['메인'], /피클을 거치지 않고 바로 맡깁니다\. 마지막 보고만 피클이 합니다/);
@@ -242,13 +247,13 @@ test('진행 방식 · 문서로 받는 일은 누가 어떤 모양으로 묶는
   assert.equal(ctx.plan('참가자 명단 확인해 줘', room(ctx)).form, null);
 });
 
-test('진행 방식 · 협의와 쌓기도 메인과 역할을 적는다', () => {
+test('진행 방식 · 의논과 쌓기도 메인과 역할을 적는다', () => {
   const ctx = pure(), talk = way(ctx.plan('내년 사업 방향을 잡아 줘', room(ctx))), pile = ctx.plan('지원사업 자료를 조사해 쌓아 줘', room(ctx), { wait: 30 });
   assert.match(talk['메인'], /피클이 의견을 정리해 알립니다/);
   assert.match(talk['역할'], /듀엣·닷츠가 같은 자격으로 두 번씩 의견을 냅니다/);
-  assert.equal(talk['답이 없으면'], undefined, '협의는 차례가 오면 의견을 낸다. 기다리는 시간을 고르지 않는다');
+  assert.equal(talk['답이 없으면'], undefined, '의논은 차례가 오면 의견을 낸다. 기다리는 시간을 고르지 않는다');
   assert.match(way(pile)['역할'], /피클이 조사할 영역을 나누고 비서마다 글을 하나씩 씁니다/);
-  assert.match(way(pile)['보고'], /결과물 선반에 글로 놓입니다/);
+  assert.match(way(pile)['보고'], /넘기지 않아도 지식 창고에 글로 들어갑니다/);
   assert.equal(plain(ctx.send(pile, 'w-5')).body.delay_minutes, 30);
 });
 
@@ -300,21 +305,21 @@ const pressed = (html, group) => {
   return [...part.matchAll(/aria-pressed="(true|false)">([^<]+)</g)].map((m) => m[2] + (m[1] === 'true' ? '●' : ''));
 };
 
-test('화면 · 계획 카드에는 일 종류 대신 일의 끝 세 갈래와 협의부터 할지가 보인다', async () => {
+test('화면 · 계획 카드에는 일 종류 대신 일의 끝 세 갈래와 의논부터 할지가 보인다', async () => {
   const ctx = screen(), { ask } = ctx;
   ask.make({ text: '참가자 명단에 빠진 사람이 있는지 확인해 줘' });
   let html = ask.box();
   assert.doesNotMatch(html, /일 종류|>업무<|>의논<|>콘텐츠</, '종류 넷은 보이지 않는다');
   assert.deepEqual(pressed(html, '일의 끝'), ['보고●', '게재', '쌓기']);
-  assert.deepEqual(pressed(html, '시작 방법'), ['바로 나누기●', '협의부터']);
-  assert.deepEqual(pressed(html, '받는 모양'), ['한 장 보고●', '워드 문서', '웹 문서']);
-  assert.deepEqual(pressed(html, '답 기다리기'), ['30분', '2시간●', '하루']);
+  assert.deepEqual(pressed(html, '시작 방법'), ['바로 나누기●', '의논부터']);
+  assert.deepEqual(pressed(html, '결과 문서'), ['한 장 보고●', '워드 문서', '웹 문서']);
+  assert.deepEqual(pressed(html, '기다리는 시간'), ['30분', '2시간●', '6시간', '하루']);
   assert.match(html, /<dl class="ask-way"[^>]*>.*<dt>메인<\/dt><dd>피클이 일을 나누고/s);
-  // 끝을 쌓기로 바꾸면 차례가 바뀌고, 보고에만 있는 ‘받는 모양’은 사라진다
+  // 끝을 쌓기로 바꾸면 차례가 바뀌고, 보고에만 있는 ‘결과 문서’는 사라진다
   await ask.click({ dataset: { value: 'end', id: 'pile' } });
   html = ask.box();
   assert.deepEqual(pressed(html, '일의 끝'), ['보고', '게재', '쌓기●']);
-  assert.deepEqual(pressed(html, '받는 모양'), []);
+  assert.deepEqual(pressed(html, '결과 문서'), []);
   assert.match(html, /조사할 영역 나누기/);
   assert.match(html, /맡은 영역을 조사해 글 쓰기/);
   // 자세한 내용 칸: 적은 글은 끝을 바꿔도 남고, 보낼 때 함께 간다
@@ -323,16 +328,16 @@ test('화면 · 계획 카드에는 일 종류 대신 일의 끝 세 갈래와 �
   await ask.click({ dataset: { value: 'end', id: 'report' } });
   assert.match(ask.box(), /<textarea id="ask-more"[^>]*>경북 위주로<\/textarea>/);
   await ask.click({ dataset: { value: 'end', id: 'pile' } });
-  // 협의부터로 바꾸면 의견 내기 차례가 보인다
+  // 의논부터로 바꾸면 의견 내기 차례가 보인다
   await ask.click({ dataset: { value: 'talk', id: 'yes' } });
   html = ask.box();
-  assert.deepEqual(pressed(html, '시작 방법'), ['바로 나누기', '협의부터●']);
+  assert.deepEqual(pressed(html, '시작 방법'), ['바로 나누기', '의논부터●']);
   assert.match(html, /의견 내기/);
   // 게재에는 ‘어디까지’가 보인다
   await ask.click({ dataset: { value: 'end', id: 'post' } });
   html = ask.box();
   assert.deepEqual(pressed(html, '어디까지'), ['초안만●', '게시까지']);
-  assert.deepEqual(pressed(html, '시작 방법'), ['바로 나누기●', '협의부터'], '끝을 바꾸면 협의는 적은 말로 다시 가린다');
+  assert.deepEqual(pressed(html, '시작 방법'), ['바로 나누기●', '의논부터'], '끝을 바꾸면 의논은 적은 말로 다시 가린다');
 });
 
 test('화면 · 계획 카드에 진행 방식이 한 장으로 보이고, 기다리는 시간·문서 모양·메인을 그 자리에서 바꾼다', async () => {
@@ -344,13 +349,13 @@ test('화면 · 계획 카드에 진행 방식이 한 장으로 보이고, 기�
   let html = ask.box();
   assert.match(html, /<dl class="ask-way" aria-label="진행 방식">/);
   for (const label of ['메인', '역할', '답이 없으면', '보고']) assert.match(html, new RegExp('<dt>' + label + '</dt><dd>[^<]+</dd>'), label);
-  assert.deepEqual(pressed(html, '받는 모양'), ['한 장 보고', '워드 문서●', '웹 문서']);
-  assert.deepEqual(pressed(html, '답 기다리기'), ['30분', '2시간●', '하루']);
+  assert.deepEqual(pressed(html, '결과 문서'), ['한 장 보고', '워드 문서●', '웹 문서']);
+  assert.deepEqual(pressed(html, '기다리는 시간'), ['30분', '2시간●', '6시간', '하루']);
   await ask.click({ dataset: { value: 'doc', id: 'html' } });
   await ask.click({ dataset: { value: 'wait', id: '30' } });
   html = ask.box();
-  assert.deepEqual(pressed(html, '받는 모양'), ['한 장 보고', '워드 문서', '웹 문서●']);
-  assert.deepEqual(pressed(html, '답 기다리기'), ['30분●', '2시간', '하루']);
+  assert.deepEqual(pressed(html, '결과 문서'), ['한 장 보고', '워드 문서', '웹 문서●']);
+  assert.deepEqual(pressed(html, '기다리는 시간'), ['30분●', '2시간', '6시간', '하루']);
   assert.match(html, /한 단계에 30분까지 기다린 뒤 다시 부르고/);
   // 메인은 지금 맡은 비서가 눌려 있고, 다른 비서를 누르면 작업실의 ‘메인으로 삼기’ 확인으로 간다(협업실 전체에 적용)
   assert.match(html, /aria-label="메인"[^>]*>.*aria-pressed="true">피클</s);

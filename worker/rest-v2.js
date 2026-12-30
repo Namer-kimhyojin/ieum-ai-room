@@ -89,7 +89,11 @@ function restV2Spec(origin, role, keyOnly = false) {
   };
 }
 const restV2Method = (allow, error) => json({ error }, 405, { Allow: allow });
-async function restV2(env, req, url) {
+// 저장소가 쉬는 중이면 503과 다시 올 때를 답한다(worker/rest-poll.js storageRest). 예) { ok: false, code: 'storage_limit', error: '저장소가 …', retry_after_seconds: 64800 }
+function restV2(env, req, url) {
+  return storageGuard(() => restV2Now(env, req, url), () => storageRest({ ok: false }));
+}
+async function restV2Now(env, req, url) {
   const db = env.DB;
   const path = url.pathname;
   if (path === '/api/v2/openapi.json') {

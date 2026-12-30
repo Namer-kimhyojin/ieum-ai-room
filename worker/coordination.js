@@ -199,6 +199,8 @@ async function reviewFinal(db, user, data, posting = false) {
   if (action === 'confirm') {
     ensure(data.roles === undefined && data.feedback === undefined && data.workflow === undefined, 400,
       '완료 확정(confirm)에는 id와 action만 보내세요.');
+    // keep: 완료를 확정하면서 지식 창고로도 넘긴다(worker/knowledge.js). 예) { id: 7, action: 'confirm', keep: true } → { ok, id, closed_at, kept: 1 }
+    ensure(data.keep === undefined || typeof data.keep === 'boolean', 400, '지식 창고로 넘기려면 keep에 true를 넣으세요.');
     const closed = await first(
       db,
       `UPDATE ieum_job SET closed_at=COALESCE(closed_at,?)
@@ -212,8 +214,10 @@ async function reviewFinal(db, user, data, posting = false) {
     );
     ensure(closed, 409, '수정 요청으로 이어진 새 업무를 확인하세요.');
     await trackProgress(db,owner,'job',id,'owner','closed','owner');
-    return { ok: true, id, closed_at: closed.closed_at };
+    // 지식 창고 표가 아직 없거나 선반에서 지운 업무면 넘기지 않고 0을 알린다. 완료 확정은 그대로 된다.
+    return { ok: true, id, closed_at: closed.closed_at, ...(data.keep ? { kept: await contentSafe(() => knowledgeKeep(db, owner, [id]), 0) } : {}) };
   }
+  ensure(data.keep === undefined, 400, '지식 창고로 넘기기(keep)는 완료 확정(confirm)에만 넣으세요.');
   const feedback = valid(data.feedback, 4000, '수정 요청(feedback)');
   let selected = workers.filter((k) => Array.isArray(data.roles) && data.roles.includes(k));
   ensure(selected.length && selected.length === data.roles.length, 400, '수정할 담당(roles)은 ' + workers.join('·') + ' 가운데 겹치지 않게 한 명 이상 고르세요.');

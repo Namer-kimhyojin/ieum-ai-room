@@ -1235,10 +1235,10 @@ test('콘텐츠 화면 · 제목 줄은 다른 화면과 같고, 안쪽 메뉴�
 
 test('콘텐츠 화면 · 할 일 → 만드는 중 → 맡기기 → 예약 → 올린 글, 승인할 글이 없으면 맡기기가 먼저다', () => {
   const posts = [post(), post({ id: 6, title: '예약 글', status: 'scheduled', publish_at: now + 7200, targets: [target('threads', 'wait', { next_at: now + 7200 })] }), post({ id: 7, title: '지난 글', status: 'done', targets: [target('threads', 'done')] })];
-  before(screen(view({ posts, contents: [making()] })).page(), '승인 기다리는 글', '비서들이 만드는 중', '새 콘텐츠 맡기기', '예약한 글', '올린 글');
-  before(screen(view({ posts: posts.slice(1), contents: [making()] })).page(), '새 콘텐츠 맡기기', '비서들이 만드는 중', '예약한 글', '올린 글');
+  before(screen(view({ posts, contents: [making()] })).page(), '승인 기다리는 글', '비서들이 만드는 중', '콘텐츠 자세히 맡기기', '예약한 글', '올린 글');
+  before(screen(view({ posts: posts.slice(1), contents: [making()] })).page(), '콘텐츠 자세히 맡기기', '비서들이 만드는 중', '예약한 글', '올린 글');
   const broken = post({ id: 8, status: 'failed', targets: [target('threads', 'failed')] });
-  before(screen(view({ posts: [broken, ...posts], contents: [making()] })).page(), '확인이 필요한 글', '승인 기다리는 글', '비서들이 만드는 중', '새 콘텐츠 맡기기');
+  before(screen(view({ posts: [broken, ...posts], contents: [making()] })).page(), '확인이 필요한 글', '승인 기다리는 글', '비서들이 만드는 중', '콘텐츠 자세히 맡기기');
   // 처음이면 누가 어떤 차례로 하는지 그림으로 보여 준다.
   assert.match(screen(view()).page(), /이렇게 만들어집니다[\s\S]*<ol class="thread"[\s\S]*주제 적기[\s\S]*나눠 맡기기[\s\S]*글 쓰기[\s\S]*보고 승인하기/);
   assert.doesNotMatch(screen(view({ contents: [making()] })).page(), /이렇게 만들어집니다/);
@@ -1623,7 +1623,7 @@ test('초안 · 승인 대기와 따로 묶고, 승인 단추 대신 [올리기 
   assert.deepEqual(one.calls.filter((c) => c.action === 'ready'), [{ action: 'ready', id: 5 }]);
   assert.match(one.toasts.join(), /승인 기다리는 글로 옮겼습니다/);
 });
-test('새 콘텐츠 맡기기 · 초안만과 카드뉴스를 고를 수 있고, 고르지 않으면 보내는 것이 전과 같다', async () => {
+test('콘텐츠 자세히 맡기기 · 초안만과 카드뉴스를 고를 수 있고, 고르지 않으면 보내는 것이 전과 같다', async () => {
   const s = screen(view()), html = s.page();
   assert.match(html, /name="goal" value="post" checked[^]*name="goal" value="draft" (?!checked)[^]*name="shape" value="one" checked/);
   assert.match(html, /class="ct-if-cards" hidden>사진 1장에 소식 1건/);

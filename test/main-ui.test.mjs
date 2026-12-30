@@ -323,6 +323,20 @@ test('메인으로 삼기 · 취소하면 그대로이고, 서버가 안 된다�
   assert.deepEqual([bad.calls.length, bad.dialogs.length], [0, 0]);
 });
 
+test('업무함·AI 토론방 · ‘피클이 …’로 굳어 있던 글도 메인을 맡은 비서 이름을 따른다', () => {
+  const debate = read('ui/debate.js');
+  // 업무함 맨 위: 듀엣이 메인이면 ‘듀엣(메인)이 비서를 정하는 중’
+  assert.match(app, /forOwner\(mainName\(\) \+ '이 비서를 정하는 중', '피클 배정 대기'\)/);
+  assert.match(app, /aria-label="\$\{mainName\(\)\}이 나눌 업무"/);
+  assert.doesNotMatch(app, /'피클이 비서를 정하는 중'|aria-label="피클이 나눌 업무"/);
+  // AI 토론방 머리글과 자세히 의논하기 화면
+  assert.match(debate, /'여러 비서가 번갈아 의견을 내고, ' \+ mainName\(\) \+ '이 하나로 정리합니다'/);
+  assert.match(debate, /'주제와 정하고 싶은 것만 적으세요\. 나머지는 ' \+ mainName\(\) \+ '이 알아서 정합니다'/);
+  // 지난 보고는 누가 썼는지 기록에 없어, 메인을 바꾼 협업실에서는 이름을 빼고 적는다(byMain)
+  assert.match(debate, /byMain\(face\('pickle'\) \+ '피클의 최종 보고', '최종 보고'\)/);
+  assert.doesNotMatch(debate, /피클이 하나로 정리합니다|나머지는 피클이 알아서/);
+});
+
 test('함께 의논하기 · 정리해 알리는 비서 이름도 메인을 따른다', async () => {
   const r = room({ agents: crew(), role_off: [], jobs: [], main: 'duet' });
   await r.office.click({ dataset: { value: 'talk', id: '' } });

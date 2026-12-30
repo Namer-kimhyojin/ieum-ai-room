@@ -164,15 +164,18 @@ async function debateAction(env, user, a, duetSpeech = false) {
        json_extract(body,'$.room.moderated') AS moderated,json_extract(body,'$.room.chair_pending') AS chair_pending,
        json_extract(body,'$.room.spoken') AS spoken,json_extract(body,'$.room.focus') AS focus,
        json_extract(body,'$.room.parallel') AS parallel,json_extract(body,'$.room.pending') AS pending,
-       json_extract(body,'$.room.round') AS round,json_extract(body,'$.room.rounds') AS rounds,participants,turn,status,updated
+       json_extract(body,'$.room.round') AS round,json_extract(body,'$.room.rounds') AS rounds,participants,turn,status,updated,
+       CASE WHEN status='final' THEN substr(json_extract(body,'$.room.report.recommendation'),1,300) END AS result
        FROM ieum_debate WHERE ${scope} ${a.final_only ? "AND status='final'" : ''} AND id<? ORDER BY id DESC LIMIT 41`,
       ...params,
       a.before ?? Number.MAX_SAFE_INTEGER,
     );
     const next = rooms.length > 40 ? rooms[39].id : null;
     return {
-      rooms: rooms.slice(0, 40).map(({ parallel, pending, ...r }) => ({
+      // result: 끝난 의논의 결론 한 줄(추천안 앞부분). 결과물 선반에 보인다. 끝나지 않은 의논에는 싣지 않는다.
+      rooms: rooms.slice(0, 40).map(({ parallel, pending, result, ...r }) => ({
         ...r,
+        ...(result ? { result } : {}),
         ...(parallel ? { parallel: true, pending: JSON.parse(pending) } : {}),
         moderated: !!r.moderated,
         chair_pending: !!r.chair_pending,

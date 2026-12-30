@@ -118,12 +118,16 @@ let state,
   term = '',
   timer,
   mobileDetail = false;
-function toast(s) {
+// again을 주면 ‘다시 시도’ 단추를 붙인다(까닭을 모르는 실패에만 쓴다). 예) toast('새 소식을 읽지 못했습니다.', syncOpenBoard)
+let toastAgain = null;
+function toast(s, again) {
   const n = $('#notice');
   n.textContent = s;
+  toastAgain = typeof again === 'function' ? again : null;
+  if (toastAgain) n.innerHTML = h(s) + ' <button type="button" class="light" data-retry>다시 시도</button>';
   n.className = 'show';
   clearTimeout(timer);
-  timer = setTimeout(() => (n.className = ''), 3800);
+  timer = setTimeout(() => (n.className = ''), toastAgain ? 9000 : 3800);
 }
 function error(s) {
   const area = modal.open ? $('#modal .error') : $('#root .error');
@@ -133,6 +137,112 @@ function error(s) {
     if (s) area.scrollIntoView?.({ block: 'nearest' });
   } else toast(s);
 }
+// ── 저장소가 쉬는 중(무료 저장소의 하루 한도) ──
+// 서버가 503 { code: 'storage_limit' }로 답하면 로그인 문제가 아니다. 로그인 화면으로 보내지 않고, 화면 위 띠 하나로 까닭과 풀리는 때를 보인다.
+// 띠가 선 동안은 서버에 묻지 않고 같은 까닭으로 바로 답한다(작업실·업무함·알림 점이 주기적으로 서버를 두드리지 않게).
+// 5분에 한 번만 실제로 묻고, 한도가 풀리는 때(UTC 0시 = 한국 오전 9시)가 지나면 바로 묻는다. 답이 오면 띠가 저절로 사라진다.
+// 예) 오후 3시에 한도를 넘음 → ‘저장소가 쉬는 중입니다 · 오전 9시(한국 시각)에 저절로 다시 열립니다 [지금 다시 확인]’
+const storageRestGap = 300000;
+const storageRestSaid = '저장소가 쉬는 중이라 지금은 읽거나 저장할 수 없습니다. 오전 9시(한국 시각)에 저절로 다시 열립니다.';
+let storageRest = null, // { asked: 마지막으로 실제로 물은 때(ms), opens: 한도가 풀리는 때(ms) }
+  storageRestTimer;
+const storageRestError = () => Object.assign(Error(storageRestSaid), { status: 503, storage: true });
+// 지금은 서버에 묻지 않고 기다릴 때인가
+const storageRestHolds = (at = Date.now()) => !!storageRest && at - storageRest.asked < storageRestGap && at < storageRest.opens;
+function storageRestOn() {
+  const at = Date.now(), first = !storageRest, band = $('#rest');
+  storageRest = { asked: at, opens: (Math.floor(at / 86400000) + 1) * 86400000 };
+  if (!first) return;
+  if (band) {
+    band.innerHTML = '<span><b>저장소가 쉬는 중입니다</b> · 오전 9시(한국 시각)에 저절로 다시 열립니다. 보던 화면은 그대로이고, 다시 연결하거나 설정을 바꿀 필요는 없습니다.</span>' +
+      '<button type="button" class="light" data-rest="check">지금 다시 확인</button>';
+    band.hidden = false;
+  }
+  storageRestWatch();
+}
+function storageRestOff() {
+  if (!storageRest) return;
+  storageRest = null;
+  clearTimeout(storageRestTimer);
+  const band = $('#rest');
+  if (band) {
+    band.hidden = true;
+    band.innerHTML = '';
+  }
+}
+// 아무도 묻지 않는 화면에서도 풀렸는지 5분마다(풀리는 때가 가까우면 그때) 한 번 묻는다. 뒤에 있는 탭은 묻지 않는다.
+function storageRestWatch() {
+  clearTimeout(storageRestTimer);
+  if (!storageRest) return;
+  storageRestTimer = setTimeout(() => {
+    if (!document.hidden) storageRestAsk().catch(() => {});
+    storageRestWatch();
+  }, Math.max(5000, Math.min(storageRestGap, storageRest.opens - Date.now()) + 1000));
+}
+// 5분을 기다리지 않고 실제로 한 번 묻는다. 처음부터 못 연 화면이면 화면을 통째로 읽고, 열려 있던 화면이면 가벼운 질문 하나만 한다.
+// 풀렸으면 true. 예) 띠의 ‘지금 다시 확인’
+async function storageRestAsk() {
+  if (!storageRest) return true;
+  storageRest.asked = 0;
+  try {
+    if (!state) await (agentView ? enterAgent() : load());
+    else await api(agentView ? 'check' : 'pushpeek', {});
+  } catch (e) {
+    if (!e?.storage) throw e;
+  }
+  return !storageRest;
+}
+// 처음 열 때부터 저장소가 쉬는 중이면 로그인 화면 대신 이 안내를 보인다. 풀리면 화면이 저절로 열린다.
+function storageRestScreen() {
+  const body = '<h1>저장소가 쉬는 중입니다</h1><p>오늘 쓸 수 있는 하루 한도를 넘었습니다. 오전 9시(한국 시각)에 저절로 다시 열립니다.<br>업무와 파일은 그대로입니다. 다시 로그인하거나 연결을 바꿀 필요는 없습니다.</p>' +
+    '<button type="button" class="primary" data-rest="check">지금 다시 확인</button>';
+  if (agentView) return agentScreen(body);
+  root.innerHTML = '<main class="login">' + brand + '<section class="panel">' + body + '<div role="alert" class="error"></div></section></main>';
+}
+// ── 실패 안내 ──
+// 실패한 까닭을 한 줄로. 아는 까닭(저장소가 쉬는 중 · 인터넷 끊김 · 서버가 말한 까닭)은 까닭과 할 일을 말하고, 모르면 ''를 돌려준다(지어내지 않는다).
+// 예) failWhy(인터넷이 끊겨 답을 못 받음) → '인터넷 연결이 끊겼습니다. 연결되면 저절로 다시 읽습니다.'
+function failWhy(e) {
+  if (e?.storage) return storageRestSaid;
+  if (e?.cancelled) return e.message;
+  if (!e?.status)
+    return (typeof navigator !== 'undefined' && navigator.onLine === false) || (e?.name === 'TypeError' && /fetch|network|load failed/i.test(e.message))
+      ? '인터넷 연결이 끊겼습니다. 연결되면 저절로 다시 읽습니다.' : '';
+  return e.unknown ? '' : e.message;
+}
+// 저절로 새로 읽다가 실패했을 때의 알림. 저장소가 쉬는 중이면 띠가 이미 말하므로 조용히 있는다.
+// 까닭을 알면 까닭과 할 일을 한 줄로, 모를 때만 ‘다시 시도’ 단추를 붙인다. 같은 말은 1분 안에 되풀이하지 않는다.
+// 예) failToast(e, '새 소식을 읽지 못했습니다', syncOpenBoard) → ‘새 소식을 읽지 못했습니다. 인터넷 연결이 끊겼습니다. …’
+const failSaid = new Map();
+function failToast(e, what, again) {
+  if (e?.storage) return;
+  const why = failWhy(e), line = what + '. ' + (why || '잠시 뒤 다시 해 보세요.');
+  if (Date.now() - (failSaid.get(line) || 0) < 60000) return;
+  failSaid.set(line, Date.now());
+  toast(line, why ? null : again);
+}
+// 서버가 까닭 없이 한 말. 사용자가 할 수 있는 일이 없어 ‘모르는 까닭’으로 다룬다.
+const vagueSaid = /^(?:저장소를 확인한 후 다시 시도하세요|로그인 상태를 확인한 후 다시 시도하세요|요청을 처리할 수 없습니다)/;
+if (typeof document.addEventListener === 'function')
+  document.addEventListener('click', async (e) => {
+    const b = e.target?.closest?.('[data-rest], #notice [data-retry]');
+    if (!b || b.disabled) return;
+    if (!b.dataset.rest) {
+      // 알림의 ‘다시 시도’
+      const run = toastAgain;
+      toastAgain = null;
+      $('#notice').className = '';
+      return run?.();
+    }
+    b.disabled = true;
+    try {
+      toast((await storageRestAsk()) ? '저장소가 다시 열렸습니다.' : '아직 쉬는 중입니다. 오전 9시(한국 시각)에 저절로 다시 열립니다.');
+    } catch (err) {
+      error(whyNot(err));
+    } finally {
+      b.disabled = false;
+    }
+  });
 function isOwner() {
   return role === 'owner';
 }
@@ -689,6 +799,8 @@ async function api(path, body, retried = false) {
     if (path === 'final') return agentCall('ieum_finalize', body);
   }
   if (DEMO) return imitate(path, body);
+  // 저장소가 쉬는 중이면 서버에 묻지 않고 같은 까닭으로 바로 답한다. 5분에 한 번만 실제로 묻는다(위 storageRestHolds).
+  if (storageRestHolds()) throw storageRestError();
   const res = await fetch(
     (agentView ? '/role-api/' : '/api/') + path,
     body
@@ -708,9 +820,18 @@ async function api(path, body, retried = false) {
     }
   }
   if (lockedDraft) return null;
-  const data = await res.json();
-  if (!res.ok) {
-    throw Object.assign(Error(data.error || '요청을 처리할 수 없습니다.'), { status: res.status });
+  const data = await res.json().catch(() => null);
+  // 저장소 하루 한도: 로그인 화면으로 보내지 않고 띠를 세운다. 비서 화면이 쓰는 길(rpc)은 까닭이 error.data 안에 온다.
+  if (res.status === 503 && (data?.code === 'storage_limit' || data?.error?.data?.code === 'storage_limit')) {
+    storageRestOn();
+    throw storageRestError();
+  }
+  // 제대로 된 답이 왔으면 저장소가 열린 것이다. 띠를 거둔다.
+  if (res.ok && data) storageRestOff();
+  if (!res.ok || !data) {
+    const said = typeof data?.error === 'string' ? data.error : data?.error?.message;
+    // unknown: 서버가 까닭을 말하지 않았다(답이 깨졌거나 ‘다시 시도하세요’뿐). 화면은 까닭을 지어내지 않고 ‘다시 시도’ 단추를 보인다(failWhy).
+    throw Object.assign(Error(said || '요청을 처리할 수 없습니다.'), { status: res.status, ...(!said || vagueSaid.test(said) ? { unknown: true } : {}) });
   }
   return data;
 }
@@ -1052,8 +1173,9 @@ async function syncOpenBoard() {
       offerSiteTools();
       if (typeof vaultDiskWake === 'function') vaultDiskWake();
     }
-  } catch {
-    toast('자동으로 갱신하지 못했습니다. 새로고침해 주세요.');
+  } catch (e) {
+    // ‘새로고침하세요’ 대신 까닭을 말한다. 저장소가 쉬는 중이면 띠가 말하므로 조용히 있는다.
+    failToast(e, '새 소식을 읽지 못했습니다', syncOpenBoard);
   }
 }
 if (!DEMO) {
@@ -1138,8 +1260,17 @@ function connectHint() {
   if (DEMO || !isOwner() || sitesFirstRun() || state.agents.some((a) => hasPath(a) || a.idle_at || a.pair?.waiting)) return '';
   return todoRow('비서를 먼저 연결하세요', '연결한 비서만 이음에서 일을 받습니다. 예: 피클과 듀엣부터', '<a class="todo-go" href="#operations">비서 연결하기</a>');
 }
+// 아직 결과물 선반에 있는 건수(ui/results.js). 작업실 선반·메뉴·지금 할 일이 같은 수를 보인다. 예) 끝난 일 6건 가운데 3건을 넘기거나 지움 → 3
+const shelfCount = () => (!DEMO && isOwner() && typeof results !== 'undefined' && state?.jobs ? results.count() : 0);
+// 메뉴 ‘결과물’ 옆의 수. 없으면 붙이지 않는다. 예) shelfBadge() → '<span class="nav-count" aria-label="넘길 결과물 2건">2</span>'
+const shelfBadge = () => { const n = shelfCount(); return n ? `<span class="nav-count" aria-label="넘길 결과물 ${n}건">${n}</span>` : ''; };
+// 작업실의 지금 할 일: 넘길지 정할 결과물이 있으면 한 줄로 알린다
+function shelfHint() {
+  const n = mode === 'office' ? shelfCount() : 0;
+  return n ? todoRow('넘길 결과물 ' + n + '건', '남길 것은 지식 창고로 넘기고, 필요 없는 것은 지우세요. 넘긴 글만 비서들이 다음 일에 참고합니다.', '<a class="todo-go" href="#results">결과물 선반 열기</a>') : '';
+}
 function todoBand() {
-  const rows = [!DEMO && isOwner() && typeof automationCenter !== 'undefined' && automationCenter.testHint?.(), typeof careLinks === 'function' && careLinks(), typeof contentHint === 'function' && contentHint(), typeof careBand === 'function' && careBand(), checkNotice(), connectHint(),
+  const rows = [!DEMO && isOwner() && typeof automationCenter !== 'undefined' && automationCenter.testHint?.(), typeof careLinks === 'function' && careLinks(), typeof contentHint === 'function' && contentHint(), typeof careBand === 'function' && careBand(), checkNotice(), shelfHint(), connectHint(),
     typeof storageHint === 'function' && storageHint()].filter(Boolean).join('');
   if (!rows) return '';
   return `<section class="todo-band" aria-label="지금 할 일"><h2>지금 할 일 <small>${rows.match(/<li class="todo[ "]/g).length}</small></h2><ul>${rows}</ul></section>`;
@@ -1155,7 +1286,7 @@ function planList() {
     ['일하는 순서', p.workflow === 'parallel' ? '동시에 따로' : (p.workflow ? '차례대로' : mainName() + '이 정함') + (p.order ? ' · ' + p.order.map((k) => names[k]).join(' → ') : '')],
     ...(p.report ? [['결과 문서', (p.report.role === 'agent' ? '추천한 비서' : names[p.report.role]) + ' · ' + (reportFormats[p.report.format] || p.report.format)]] : []),
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
-  return `<section class="plan-queue" aria-label="피클이 나눌 업무"><h2>${forOwner('피클이 비서를 정하는 중', '피클 배정 대기')} <small>${list.length}</small></h2>${isOwner() ? '<p>정해지면 아래 목록으로 옮겨 갑니다</p>' : ''}
+  return `<section class="plan-queue" aria-label="${mainName()}이 나눌 업무"><h2>${forOwner(mainName() + '이 비서를 정하는 중', '피클 배정 대기')} <small>${list.length}</small></h2>${isOwner() ? '<p>정해지면 아래 목록으로 옮겨 갑니다</p>' : ''}
     <ul>${list.map((p) => `<li class="plan-item"><div class="plan-text"><b>${h(p.title)}</b><p class="jb-ask">${askLine(p.directive, p.source)}</p>
       <details class="jb-more" data-panel="plan-${p.id}"${jbFoldOpen('plan-' + p.id, role === 'pickle')}><summary>${role === 'pickle' ? '관리자가 보낸 글' : '비서에게 보낸 글 보기'}</summary>
         <dl class="jb-facts">${facts(p)}</dl>
@@ -1163,10 +1294,11 @@ function planList() {
       ${role === 'pickle' ? action('비서 정해 등록', 'plan-assign', 'pickle', 'primary', 'data-plan="' + p.id + '"') : action('취소', 'plan-cancel', null, 'flat', 'data-plan="' + p.id + '" aria-label="' + h(p.title) + ' 맡기기 취소"')}</li>`).join('')}</ul>
   </section>`;
 }
-// 업무함의 머리: 제목 → 지금 할 일 → 피클이 나누는 중. 휴대폰에서 업무 하나를 열면 숨는다.
+// 업무함의 머리: 제목 → 지금 할 일 → 메인이 나누는 중. 휴대폰에서 업무 하나를 열면 숨는다.
+// 맡기는 기본 입구는 작업실의 한마디 창이다. 여기 단추는 ‘자세히 맡기기’(옅은 보조 단추)로, 작업실 머리의 같은 이름 단추와 같은 화면을 연다
 function boardHeading() {
-  const [note, actions] = DEMO ? ['업무를 골라 비서들이 나눈 결과를 살펴보세요', canPost() ? action('새 업무', 'new', 'plus', 'primary') : '']
-    : isOwner() ? ['맡긴 일이 어디까지 왔는지 봅니다', sitesFirstRun() ? '' : action('새 업무', 'handoff', 'plus', 'primary')]
+  const [note, actions] = DEMO ? ['업무를 골라 비서들이 나눈 결과를 살펴보세요', canPost() ? action('자세히 맡기기', 'new', 'plus', 'primary') : '']
+    : isOwner() ? ['맡긴 일이 어디까지 왔는지 봅니다. 새 일은 작업실에서 한 줄로 맡깁니다', sitesFirstRun() ? '' : action('자세히 맡기기', 'handoff', 'plus', 'light')]
     : [canPost() ? '비서들에게 나눠 맡기고, 모인 결과를 보고합니다' : names[role] + '에게 맡겨진 일입니다',
       (agentView ? action('다음 업무', 'next', 'box', canPost() ? 'light' : 'primary') : '') + (canPost() ? action('자료 등록', 'new', 'plus', 'primary') : '')];
   return `<div class="board-top">${pageHead('업무함', note, actions)}${canPost() ? todoBand() + (typeof manageBand === 'function' ? manageBand() : '') + planList() : ''}</div>`;
@@ -1280,7 +1412,8 @@ function render() {
     brand +
     '<nav class="room-nav" aria-label="협업실 메뉴">' +
     (own
-      ? top('office', '작업실', 'table', group === 'office', true) + top('jobs', '일감', 'box', group === 'work') + top('results', '결과물', 'folder', group === 'results', true) +
+      ? top('office', '작업실', 'table', group === 'office', true) + top('jobs', '일감', 'box', group === 'work') +
+        top('results', '결과물' + shelfBadge(), 'folder', group === 'results', true) +
         top('operations', '협업 운영<span class="live-count" id="live-count" hidden></span>', 'team', group === 'ops')
       : tab('jobs', '업무함', 'box') +
         (DEMO ? '' : tab('debate', 'AI 토론방', 'chat') + tab('compose', '문서 제작', 'paper') + tab('operations', '협업 운영<span class="live-count" id="live-count" hidden></span>', 'team'))) +
@@ -1457,13 +1590,32 @@ function flowMore(j) {
     (connection ? '<p>' + names[f.active] + ' · ' + connection + ' <a class="inline-link" href="/room#operations">비서 연결 보기</a></p>' : '') +
     (f.feedback && (role === f.active || canPost()) ? '<p><b>다시 볼 이유</b></p><div class="prose">' + h(f.feedback) + '</div>' : '');
 }
+// 완료한 업무의 결과물이 어디에 있나: 지식 창고로 넘겼는지, 아직 결과물 선반에 있는지와 바로 가는 단추(ui/results.js).
+// 예) 넘긴 업무 → { note: ‘지식 창고로 넘김’ 표시, actions: [결과물에서 보기] } · 선반에 있는 업무 → { note: ‘결과물 선반에 있음’, actions: [지식 창고로 넘기기][결과물 선반에서 보기] }
+function shelfStep(j) {
+  const at = !DEMO && isOwner() && typeof results !== 'undefined' ? results.where(j.id) : null, props = (value) => 'data-value="' + value + '" data-id="' + j.id + '"';
+  const go = (label) => action(label, 'results-op', null, 'light', props('goto'));
+  if (at === 'kept') {
+    // 옵시디언: 폴더를 연결해 두었으면 저절로 들어간다. 연결할 수 있는데 안 했으면 그 자리에서 연결한다(글 하나만 보내는 단추는 아래 ‘옵시디언으로 보내기’)
+    const auto = typeof vaultAuto === 'function' && vaultAuto(j), link = !auto && typeof vaultDiskCan === 'function' && vaultDiskCan() && vaultDisk === 'off';
+    return { note: '<span class="state is-ok">지식 창고로 넘김</span> 비서들이 다음 일에 참고합니다.' + (auto ? ' 옵시디언 폴더에도 저절로 들어갑니다.' : ''),
+      actions: go('결과물에서 보기') + (link ? vaultButton('옵시디언 폴더 연결', 'link') : '') };
+  }
+  if (at === 'shelf') return { note: '<span class="state is-wait">결과물 선반에 있음</span> 넘기면 비서들이 다음 일에 참고하고 옵시디언에 들어갑니다.',
+    actions: action('지식 창고로 넘기기', 'results-op', null, 'primary', props('keep')) + go('결과물 선반에서 보기') };
+  if (at === 'gone') return { note: '<span class="state">결과물 선반에서 지움</span> 결과물 화면의 ‘지운 결과물’에서 되돌릴 수 있습니다.', actions: '' };
+  return { note: '', actions: '' };
+}
 // 다음에 할 일 한 가지: 색, 머리말, 할 일, 까닭 한 줄, 단추, 더 보일 것
 function nextStep(j) {
   const todo = (title, note = '', actions = '', more = '') => ({ tone: 'is-todo', head: '다음에 할 일', title, note, actions, more });
   const wait = (title, note = '', actions = '', more = '') => ({ tone: '', head: '지금', title, note, actions, more });
   const f = j.flow, doc = canPost() && reportDoc(j);
   if (canPost() && j.final) {
-    if (j.lifecycle === 'closed') return { ...wait('완료한 업무입니다', j.closed_at ? time(j.closed_at) + '에 완료를 확정했습니다.' : ''), tone: 'is-ok' };
+    if (j.lifecycle === 'closed') {
+      const shelf = shelfStep(j);
+      return { ...wait('완료한 업무입니다', [j.closed_at ? time(j.closed_at) + '에 완료를 확정했습니다.' : '', shelf.note].filter(Boolean).join(' '), shelf.actions), tone: 'is-ok' };
+    }
     if (j.lifecycle === 'followup') return wait('고쳐 달라고 했습니다', '새 업무 #' + j.followup_id + '에서 이어집니다.', relatedJob(j.followup_id, '새 업무'));
     if (canReview(j)) {
       const props = 'data-id="' + j.id + '" data-value=', only = contentDraftOnly(j.source), post = contentGoal(j.brief?.request, j.source) && (only || state.content_waiting?.review);
@@ -2483,8 +2635,8 @@ async function watchConnections() {
       if (operationSection() === 'connect') automationCenter.repaintStatus?.();
       if (opened) toast(names[opened.role] + '의 연결 요청이 도착했습니다.');
     }
-  } catch {
-    toast('연결 상태를 갱신하지 못했습니다. 잠시 후 다시 확인합니다.');
+  } catch (e) {
+    failToast(e, '연결 상태를 새로 읽지 못했습니다', watchConnections);
   } finally {
     watching = false;
   }
@@ -2693,7 +2845,7 @@ function jobChips(name, items, current) {
   return `<div class="jb-chips">${items.map(([value, text, locked]) =>
     `<label><input type="radio" name="${name}" value="${value}"${value === current ? ' checked' : ''}${locked ? ' disabled' : ''}><span>${text}</span></label>`).join('')}</div>`;
 }
-// 새 업무 화면에서 접어 두는 칸. 오른쪽에 지금 고른 값을 적는다(jobChoices·reportLine).
+// 자세히 맡기기(예전 ‘새 업무’) 화면에서 접어 두는 칸. 오른쪽에 지금 고른 값을 적는다(jobChoices·reportLine).
 const jobFold = (key, title, now, body, first = false) => jbFold('new-' + key, title, body, { now: `<small id="now-${key}">${now}</small>`, first, cls: 'jb-pick' });
 // 예) 함께할 비서 · 3명 중에서 피클이 고름 / 일하는 순서 · 차례대로 · 닷츠 → 듀엣
 function jobChoices(f) {
@@ -2797,7 +2949,7 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
     const shut = e.target?.closest?.('#new details:not([open])');
     if (shut) shut.open = true;
   }, true);
-// 새 업무(자료 등록)는 새 토론처럼 업무함 자리에 열리는 페이지다.
+// 자세히 맡기기(예전 ‘새 업무’, 비서 화면은 자료 등록)는 자세히 의논하기처럼 업무함 자리에 열리는 페이지다.
 // 적던 내용은 목록이나 다른 메뉴에 다녀와도 이 탭에 남고, 등록하거나 로그아웃하면 지운다.
 let jobForm = null; // {handoff, plan, req}
 let jobDrafts = {}; // {text: {title, source, directive}, forms: {yes·no·배정 요청 번호: [칸]}}
@@ -2916,7 +3068,7 @@ function jobPage() {
   const note = DEMO ? '<p class="tip" id="ordinary-note">체험용입니다. 실제 협업실에는 등록되지 않습니다.</p>'
     : handoff ? '' : role === 'pickle' ? '<p class="tip" id="ordinary-note">고른 비서가 저마다 원문을 보고 결과를 냅니다. 모두 내면 모은 글이 만들어집니다.</p>'
     : '<div id="ordinary-note"><label class="jb-check"><input type="checkbox" name="dispatch" value="yes" checked><span><b>등록하면 비서에게 바로 요청하기</b><small>모두 내면 ' + mainName() + '에게 보고를 부탁합니다. 끄면 내가 직접 요청합니다.</small></span></label></div>';
-  const head = pageHead(owner || DEMO ? '새 업무' : plan ? '비서 정하기' : '자료 등록',
+  const head = pageHead(owner || DEMO ? '자세히 맡기기' : plan ? '비서 정하기' : '자료 등록',
     owner ? '하고 싶은 일을 적으면 비서들이 나눠서 합니다' : plan ? '관리자가 부탁한 일을 알맞은 비서에게 나눠 맡깁니다' : '비서들이 볼 자료를 올립니다');
   return `<div id="job-page"><div class="row jb-top">${action('업무 목록', 'job-list', 'send', 'flat back')}${sample}</div>${head}
     <div class="jb-new"><form id="new" data-handoff="${handoff ? 'yes' : 'no'}" data-plan="${plan ? plan.id : ''}" data-req="${h(req)}">
@@ -2948,12 +3100,19 @@ function reportReviewDialog(operation) {
   if (!canReview(j) || !['confirm', 'followup'].includes(operation))
     throw Error('이 보고의 처리 상태를 다시 확인하세요.');
   const confirm = operation === 'confirm';
+  // 완료 확정과 넘기기를 한 번에: 아직 결과물 선반에 있는 업무면 ‘지식 창고로 넘기기’를 켜 둔다. 끄면 선반에 남는다.
+  // 지식 노트는 저절로 들어가고, 이미 넘겼거나 선반에서 지운 업무에는 묻지 않는다.
+  const at = confirm && typeof results !== 'undefined' ? results.where(j.id) : null;
+  const keep = at === 'shelf'
+    ? `<label class="choice"><input type="checkbox" name="keep" value="yes" checked>지식 창고로 넘기기</label>
+       <small>넘기면 비서들이 다음 일에 참고하고, 연결해 둔 옵시디언 폴더에도 들어갑니다. 끄면 결과물 선반에 남습니다.</small>`
+    : at === 'kept' ? '<small>지식 창고에 이미 들어 있습니다.</small>' : '';
   dialog(
     confirm ? '최종 보고 확인' : '수정 요청',
     `<form id="review" data-id="${j.id}" data-operation="${operation}">
       <p><b>#${j.id} · ${h(j.title)}</b></p>
       ${confirm
-        ? '<p>이 보고로 업무를 완료하시겠어요? 확정하면 이 보고에 수정 요청을 추가할 수 없습니다.</p>'
+        ? '<p>이 보고로 업무를 완료하시겠어요? 확정하면 이 보고에 수정 요청을 추가할 수 없습니다.</p>' + keep
         : `<p>지금 보고는 그대로 두고 새 업무로 이어 갑니다. 고른 비서는 원문과 아래 의견만 봅니다.</p>
            <fieldset><legend>고칠 비서</legend>
             ${workers.map((k) => '<label class="choice"><input type="checkbox" name="roles" value="' + k + '">' + avatar(k) + '<b>' + names[k] + '</b> <small>' + duties[k] + '</small></label>').join('')}
@@ -3768,9 +3927,11 @@ document.addEventListener('submit', async (e) => {
           throw Error('고칠 비서를 한 명 이상 고르세요.');
         if (!body.feedback || body.feedback.length > 4000)
           throw Error('바꿀 내용을 1자부터 4,000자까지 적으세요.');
-      }
+      } else if (get('keep') === 'yes') body.keep = true; // 완료 확정과 함께 지식 창고로 넘긴다
       res = await api('review', body);
       if (!res) return;
+      // 넘겼으면 선반 표시를 바로 고친다. 연결해 둔 옵시디언 폴더에는 아래 load() 뒤에 저절로 들어간다(ui/vault.js)
+      if (res.kept && typeof results !== 'undefined') results.mark('job-' + j.id, 'kept');
       pick = res.followup_id || j.id;
       filter = '전체';
       term = '';
@@ -3950,7 +4111,7 @@ document.addEventListener('submit', async (e) => {
       const message = res.followup_id
         ? '수정 업무를 등록했습니다. #' + res.followup_id
         : f.id === 'review'
-          ? '업무 완료를 확정했습니다.'
+          ? res.kept ? '업무 완료를 확정하고 지식 창고로 넘겼습니다.' : '업무 완료를 확정했습니다.' + (typeof results !== 'undefined' && results.where(res.id) === 'shelf' ? ' 결과물 선반에 놓였습니다.' : '')
           : DEMO
             ? '체험판에 반영했습니다.'
             : '업무를 등록했습니다.';
@@ -3993,6 +4154,8 @@ else
     // 연결은 살아 있는데 서버가 쉬라고 한 것(일시정지 · 꺼 둔 비서). 로그인 화면을 보이면 다시 연결하게 된다.
     if (agentView && e.status === 403)
       return agentScreen('<h1>지금은 쉬는 중입니다</h1><p>' + h(e.message) + '</p><p>연결은 그대로입니다. 새로 연결하지 마세요.</p><a class="cta" href="/agent">다시 확인</a>');
+    // 저장소가 쉬는 중이면 로그인 화면으로 보내지 않는다. 띠와 안내가 까닭을 말하고, 풀리면 화면이 저절로 열린다.
+    if (e.storage) return storageRestScreen();
     login();
     error(e.status === 503 && /데이터베이스 업데이트/.test(e.message) ? e.message : '서버에 연결하지 못했습니다. 다시 시도해 주세요.');
   });

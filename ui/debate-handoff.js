@@ -322,8 +322,8 @@ const debateHandoff = (() => {
     ctx.edits = new Map();
     view(
       ctx,
-      '문서 제작으로 가져가기',
-      '이 탭의 초안만 바뀝니다. 저장과 비서 배정은 문서 제작에서 따로 진행하세요.',
+      '문서 파일 만들기로 가져가기',
+      '이 탭의 초안만 바뀝니다. 저장과 비서 배정은 문서 파일 만들기에서 따로 진행하세요.',
       ctx.fields,
       { title: d.title, purpose: summary, preparation: questions, request: recommendation },
       (controls) => picker(ctx, controls, replace, d.title),

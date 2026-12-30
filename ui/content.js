@@ -114,7 +114,7 @@ const contentOwn = (v) => (v.accounts.some((a) => a.connected) ? contentButton('
 function contentAsk(v) {
   if (!v.rule || v.missing.length) return contentOwn(v) && `<p class="ct-own">올릴 글이 이미 있나요? ${contentOwn(v)}</p>`;
   const chosen = contentNew.channels ?? v.rule.channels, auto = v.rule.mode === 'auto', draft = contentNew.goal === 'draft', cards = contentNew.shape === 'cards';
-  return `<form class="pane ct-ask" data-ct-form="start"><h2>새 콘텐츠 맡기기</h2>
+  return `<form class="pane ct-ask" data-ct-form="start"><h2>콘텐츠 자세히 맡기기</h2>
     ${auto ? `<p class="ct-warn ct-if-post" ${draft ? 'hidden' : ''}>승인 없이 올리기가 켜져 있습니다. 검수를 통과했거나 피클이 확인한 글은 정한 시각에 올라갑니다. <a class="inline-link" href="#content-rule">바꾸기</a></p>` : ''}
     <label class="ct-field"><span>무엇을 올릴까요 <small>비워 두면 비서들이 정합니다</small></span>
       <textarea name="topic" rows="2" maxlength="500" placeholder="예: 이번 주 새로 나온 소금빵">${h(contentNew.topic)}</textarea></label>
@@ -314,10 +314,12 @@ function contentTargets(p) {
     const tone = { working: 'is-now', done: 'is-ok', failed: 'is-bad', check: 'is-bad' }[t.status] ?? '';
     const r = t.reaction, seen = r ? [r.views !== undefined && '조회 ' + r.views, '좋아요 ' + r.likes, '댓글 ' + r.comments].filter(Boolean).join(' · ') : '';
     const at = `data-channel="${t.channel}"`;
+    // 저장소가 쉬어서 하루 넘게 밀린 글은 저절로 늦게 올리지 않는다(worker/content.js). 단추 이름을 할 일 그대로 ‘지금 올리기’로 보인다
+    const again = /^저장소가 쉬어서/.test(t.error || '') ? '지금 올리기' : '다시 시도';
     const who = t.status === 'done' ? '' : contentWhere(t.channel), asked = t.status === 'check';
     return `<li class="is-${t.status}"><b>${contentShort[t.channel]}</b>${who && !asked ? `<small>${who}</small>` : ''}${all && link ? '' : `<span class="state ${tone}">${label}</span>`}${link}${seen ? `<small>${seen}</small>` : ''}
       ${t.error && t.status !== 'done' ? `<p>${h(t.error)}</p>` : ''}
-      ${t.status === 'failed' ? contentButton('다시 시도', 'retry', 'light', at) + (p.targets.every((x) => x.status === 'failed') ? '' : skip(at)) : ''}
+      ${t.status === 'failed' ? contentButton(again, 'retry', 'light', at) + (p.targets.every((x) => x.status === 'failed') ? '' : skip(at)) : ''}
       ${t.status === 'wait' && some ? skip(at) : ''}
       ${asked ? contentButton('올라가 있음', 'posted', 'light', at) + contentButton('안 올라감 · 다시 올리기', 'missing', 'flat', at) + (who ? `<small>다시 올리면 ${who}에 올라갑니다</small>` : '') : ''}</li>`;
   }).join('')}</ul>`;

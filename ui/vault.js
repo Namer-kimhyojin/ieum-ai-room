@@ -95,7 +95,7 @@ function vaultHelp(j) {
 function vaultField(j) {
   if (!vaultCan()) return '';
   const now = shapeField(j, vaultPick()), list = [...new Set([...shapeFields, ...shapeUsed(state.jobs, vaultPick())])];
-  return `<p class="vault-field"><label>옵시디언 분야 <select data-vault-field="${j.id}">${list.map((f) => `<option${f === now ? ' selected' : ''}>${h(f)}</option>`).join('')}<option value="+">직접 적기…</option>${vaultPick()[j.id] ? '<option value="-">피클이 정한 대로</option>' : ''}</select></label>${vaultAuto(j) ? '<span>옵시디언 폴더에 저절로 들어갑니다</span>' : ''}</p>`;
+  return `<p class="vault-field"><label>옵시디언 분야 <select data-vault-field="${j.id}">${list.map((f) => `<option${f === now ? ' selected' : ''}>${h(f)}</option>`).join('')}<option value="+">직접 적기…</option>${vaultPick()[j.id] ? '<option value="-">피클이 정한 대로</option>' : ''}</select></label>${vaultAuto(j) ? '<span>옵시디언 폴더에 저절로 들어갑니다</span>' : vaultDisk === 'on' && j.final ? '<span>지식 창고로 넘긴 업무만 옵시디언 폴더에 저절로 들어갑니다. 이 글만 넣으려면 ‘옵시디언으로 보내기’를 누르세요</span>' : ''}</p>`;
 }
 async function vaultFieldSet(id, name) {
   if (name === '+') return dialog('분야 직접 적기', `<label class="jb-field"><b>분야 이름</b><input id="vault-field-name" maxlength="20" placeholder="예) 독서 모임"></label>
@@ -228,6 +228,14 @@ async function vaultClick(b) {
     if (mode === 'jobs' && !jobForm) draw();
     return toast('글 ' + (hubs.length + 1) + '개를 압축 파일로 받았습니다. 압축을 풀어 나온 이음 폴더를 옵시디언 보관함에 넣으세요.');
   }
+  // 넘긴 의논의 결론 하나를 옵시디언으로. data-id는 지식 창고의 글 번호, data-note는 의논 번호다. 같은 이름의 글은 새 글로 바꾼다(이음의 글이 원본)
+  if (what === 'talk-send') {
+    const making = vaultTalkGet(Number(b.dataset.id), Number(b.dataset.note));
+    making.catch(() => {});
+    try { await vaultCopy(making); } catch { await making; return toast('글을 복사하지 못했습니다. 지식 창고에서 ‘보기’로 열어 복사해 주세요.'); }
+    location.href = vaultLink((await making).path, true);
+    return;
+  }
   if (!j) throw Error('업무를 찾을 수 없습니다. 새로고침하세요.');
   if (what === 'field') {
     const name = $('#vault-field-name').value.trim();
@@ -265,8 +273,15 @@ async function vaultClick(b) {
     toast('파일로 받았습니다. 옵시디언 보관함에 넣으세요.');
   }
 }
+// 넘긴 의논의 결론을 옵시디언 글로 만든다. 본문은 지식 창고에 넣어 둔 글이다(shared/vault-note.js vaultTalk).
+// 예) vaultTalkGet(12, 3) → { path: '이음/의논/C-의논-0003 봄 행사 날짜.md', text: '---\n번호: 3…' }
+async function vaultTalkGet(noteId, room) {
+  const got = await api('knowledge', { action: 'get', id: noteId });
+  if (!got) throw Error(''); // 로그인이 풀렸다. 로그인 화면이 이미 떴으니 말을 더하지 않는다
+  return vaultTalk({ id: room, title: got.title, text: got.text, at: got.at }, { room: vaultRoom(), origin: location.origin });
+}
 // ── 옵시디언 폴더에 저절로 넣기 ──
-// 컴퓨터의 크롬·엣지에서 보관함 폴더를 한 번 고르면, 이 화면이 열려 있는 동안 최종 보고가 나온 업무와 그 지식 노트, 첫 화면, 분야 모음을 그 폴더에 넣는다.
+// 컴퓨터의 크롬·엣지에서 보관함 폴더를 한 번 고르면, 이 화면이 열려 있는 동안 지식 창고로 넘긴 업무와 그 지식 노트, 넘긴 의논의 결론, 첫 화면, 분야 모음을 그 폴더에 넣는다.
 // 고른 폴더와 넣은 글의 지문은 이 브라우저에만 남는다(IndexedDB). 서버로 가지 않는다. 휴대폰과 다른 브라우저는 위의 단추를 그대로 쓴다.
 // 읽기: vaultKeep(key) · 쓰기: vaultKeep(key, value) · 지우기: vaultKeep(key, null)
 const vaultKeep = (key, value) => new Promise((ok, no) => {
@@ -327,6 +342,11 @@ async function vaultDiskDo() {
       for (const { j, sig } of some) notes.push({ key: 'job-' + j.id, sig, ...vaultMake(j, extra.get(j.id)) });
     }
     for (const j of jobs.filter(knowledgeJob)) { const k = vaultStudy(j); notes.push({ key: 'know-' + j.id, ...k.index }, ...k.notes.map((n) => ({ key: 'know-' + j.id + '-' + n.role, ...n }))); }
+    // 넘긴 의논의 결론: 끝난 의논은 바뀌지 않으므로 아직 넣지 않은 것만 서버에서 읽는다. 예) 의논 3 → 이음/의논/C-의논-0003 봄 행사 날짜.md
+    for (const t of typeof results !== 'undefined' ? results.keptTalks() : []) {
+      const key = 'room-' + t.room, sig = t.id + '.' + t.title;
+      if (vaultDone[key]?.sig !== sig) notes.push({ key, sig, ...(await vaultTalkGet(t.id, t.room)) });
+    }
     const { home, hubs } = shapeHome(jobs, vaultPick()); // 넣은 업무의 분야만
     notes.push({ key: 'home', ...home }, ...hubs.map((x) => ({ key: 'hub-' + x.field, ...x })));
     const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
@@ -435,7 +455,7 @@ let knowledgeDraft = { topic: '', note: '' }, knowledgeReq = '';
 function knowledgeCard() {
   if (!vaultCan()) return '';
   return `<section class="pane kn-card" aria-labelledby="kn-title"><h2 id="kn-title">지식 노트 만들기</h2>
-    <p>주제를 한 줄 적으면 ${officeJosa(mainName(), '이', '가')} 비서마다 조사할 영역을 나눠 맡기고, 비서마다 옵시디언 글을 하나씩 씁니다. 다 쓰면 지식 창고에 저절로 들어가고, 연결해 둔 옵시디언 폴더에도 들어갑니다.</p>
+    <p>주제를 한 줄 적으면 ${officeJosa(mainName(), '이', '가')} 비서마다 조사할 영역을 나눠 맡기고, 비서마다 옵시디언 글을 하나씩 씁니다. 지식 노트는 다 쓰면 지식 창고에 저절로 들어가고, 연결해 둔 옵시디언 폴더에도 들어갑니다. 다른 일은 결과물 선반에서 넘긴 것만 들어갑니다.</p>
     <form id="knowledge"><label class="jb-field"><b>주제</b><input name="topic" maxlength="120" required placeholder="예) 2027년 지역 축제 지원 제도" value="${h(knowledgeDraft.topic)}"></label>
       <label class="jb-field"><b>꼭 다룰 것 <small>선택</small></b><textarea name="note" rows="2" maxlength="2000" placeholder="예) 경북 위주로, 신청 기한과 지원 금액">${h(knowledgeDraft.note)}</textarea></label>
       <p class="kn-who">쓰는 비서: ${workers.filter((k) => !(state.role_off || []).includes(k)).map((k) => names[k]).join('·') || '켜 둔 비서가 없습니다'}</p>
@@ -455,7 +475,7 @@ async function knowledgeStart(topic, note) {
   knowledgeDraft = { topic: '', note: '' };
   knowledgeReq = '';
   await load();
-  // 맡긴 글이 ‘쓰는 중’에 바로 보이게 지식 노트 화면에 머문다
+  // 맡긴 글이 ‘진행 중’에 바로 보이게 지식 노트 화면에 머문다
   if (mode === 'notes') render();
   else { history.replaceState(null, '', location.pathname + '#notes'); switchBoard('notes'); }
   toast(mainName() + '에게 맡겼습니다. 다음 확인 때 비서마다 영역을 나눠 맡깁니다.');

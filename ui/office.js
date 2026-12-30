@@ -49,9 +49,23 @@ function officeView(board, rooms, probe, due) {
 // 지켜보는 동안 서버에 무엇을 물을지. 화면이 가려졌거나 자리를 비웠으면(ui/app.js ownerAway) 묻지 않고,
 // 무거운 전체 조회(state)는 1분에 한 번만 한다. 그사이에는 의논에서 오간 말만 본다.
 // 예) 작업실을 밤새 열어 두면 예전엔 20초마다 전체 조회(하루 4,320번) → 10분 뒤 멈추고, 보는 동안에도 1분에 한 번
-function officeWatch(now, { hidden, away, stateAt }) {
+// 절약 모드(저장소 하루 한도의 80% 이상, worker/storage.js)에서는 전체 조회를 5분에 한 번만 한다.
+function officeWatch(now, { hidden, away, stateAt, saving }) {
   if (hidden || away) return null;
-  return { state: now - stateAt >= 60000 };
+  return { state: now - stateAt >= (saving ? 300000 : 60000) };
+}
+// 저장소 알림. 평소에는 몇 %인지만 작게 보이고, 절약 모드이거나 5분 점검이 20분 넘게 멈췄으면 까닭과 풀리는 때를 말한다.
+// 예) { percent: 82, saving: true } → “저장소를 오늘 82% 썼습니다. … 5분에 한 번만 새로 읽습니다 … 오전 9시(한국 시각)에 새로 시작합니다.”
+function officeStorage(storage, now) {
+  const out = { chip: null, warn: [] };
+  if (!storage) return out;
+  if (storage.percent != null) out.chip = '오늘 저장소 ' + storage.percent + '%';
+  if (storage.saving)
+    out.warn.push(`저장소를 오늘 ${storage.percent}% 썼습니다. 하루 한도를 넘지 않도록 화면을 5분에 한 번만 새로 읽습니다. 맡긴 일은 그대로 진행되고, ${storage.resets}에 새로 시작합니다.`);
+  const beat = storage.beat, idle = beat ? Math.floor((now - beat.at) / 60) : 0;
+  if (beat && idle >= 20)
+    out.warn.push(`정해진 시간 일을 살피는 5분 점검이 ${idle}분째 멈춰 있습니다.` + (beat.note === 'storage_limit' ? ` 저장소가 쉬는 중이라 그렇습니다. ${storage.resets}에 저절로 다시 돕니다.` : ' 30분이 넘어가면 협업 운영의 업데이트 화면에서 서버 상태를 확인하세요.'));
+  return out;
 }
 function officeAgo(now, at) {
   if (!at) return '';
@@ -127,7 +141,8 @@ function officeTalk({ title, goal, roles, rounds }) {
   return { action: 'create', title: topic, goal: String(goal || '').trim() || topic, participants: ['pickle', ...crew], roles: {}, options: [],
     mode: 'consensus', rounds: [1, 2, 3].includes(rounds) ? rounds : 2, moderated: false, parallel: true, consent: true };
 }
-// 일감 판: 일이 어디까지 왔는지 나눈다. got 받음(메인이 나눌 차례) · doing 하는 중 · check 검토(보고 정리, 내가 확인) · done 끝(결과물 선반)
+// 일감 판: 일이 어디까지 왔는지 나눈다. got 받음(메인이 나눌 차례) · doing 진행 중 · check 확인 필요(보고 정리, 내가 확인) · done 완료(결과물 선반)
+// 상태 말은 업무함의 묶음(ui/app.js draw: 진행 중 · 확인 필요 · 완료)과 같은 한 벌을 쓴다(docs/user-guide.md의 ‘낱말 풀이’)
 // 예) 닷츠만 결과를 낸 ‘안내문’ → doing { id: 'job-1', kind: '업무', title: '안내문', who: ['duet', 'dots'], note: '2명 중 1명 냄' }
 function officeFlow(board, rooms) {
   const out = { got: [], doing: [], check: [], done: [] };
@@ -223,8 +238,8 @@ const office = (() => {
         : '<p class="of-none">아직 나온 의견이 없습니다. 비서들이 차례가 오면 의견을 냅니다</p>');
   }
   const flow = () => officeFlow(state, rooms);
-  const colNames = { got: '받음', doing: '하는 중', check: '검토', done: '끝' };
-  // 일감 판: 받음 · 하는 중 · 검토. 칸마다 새 것부터 세 건까지 보이고, 누르면 옆에 내용이 나온다
+  const colNames = { got: '받음', doing: '진행 중', check: '확인 필요', done: '완료' };
+  // 일감 판: 받음 · 진행 중 · 확인 필요. 칸마다 새 것부터 세 건까지 보이고, 누르면 옆에 내용이 나온다
   function board(f) {
     const item = (it) => `<button type="button" class="of-item" data-action="office-op" data-value="thing" data-id="${it.id}" data-spot="${it.id}" aria-pressed="${picked === it.id}">` +
       `<span class="of-kind">${it.kind}</span><b>${h(it.title)}</b><small>${h(it.note)}</small></button>`;
@@ -233,12 +248,13 @@ const office = (() => {
     return `<section class="of-board of-zone" aria-label="일감 판" data-spot="board"><h2>일감 판</h2><div class="of-cols">` +
       col('got', '맡기면 여기에 놓입니다') + col('doing', '하는 일이 없습니다') + col('check', '확인할 것이 없습니다') + `</div></section>`;
   }
-  // 결과물 선반: 끝난 일이 상자로 쌓인다
+  // 결과물 선반: 끝난 일이 상자로 쌓인다. 건수는 결과물 화면과 같은 셈(ui/results.js)으로, 넘기거나 지운 것은 빼고 아직 선반에 있는 것만 센다.
+  // 예) 끝난 일 6건 가운데 2건 넘기고 1건 지움 → ‘넘길지 정할 결과물 3건’
   function shelf(f) {
-    const n = f.done.length;
+    const n = typeof results !== 'undefined' ? results.count() : f.done.length, see = `<div class="of-acts">${op('결과물 보기', 'thing', 'done')}</div>`;
     return `<section class="of-done of-zone" aria-label="결과물 선반" data-spot="done"><h2>결과물 선반</h2>` +
-      (n ? `<div class="of-boxes" aria-hidden="true">${'<i></i>'.repeat(Math.min(10, n))}</div><p class="of-none">끝난 일 ${n}건</p><div class="of-acts">${op('결과물 보기', 'thing', 'done')}</div>`
-        : '<p class="of-none">끝난 일이 여기에 놓입니다</p>') + `</section>`;
+      (n ? `<div class="of-boxes" aria-hidden="true">${'<i></i>'.repeat(Math.min(10, n))}</div><p class="of-none">넘길지 정할 결과물 ${n}건</p>${see}`
+        : f.done.length ? `<p class="of-none">끝난 일을 모두 넘기거나 지웠습니다</p>${see}` : '<p class="of-none">끝난 일이 여기에 놓입니다</p>') + `</section>`;
   }
   const shut = () => `<button type="button" class="icon" data-action="office-op" data-value="close" aria-label="닫기">${icon('close')}</button>`;
   const openOp = (it, label = '열기', cls = 'flat') => op(label, it.id.startsWith('room-') ? 'room' : it.id.startsWith('plan-') ? 'jobs' : 'open', it.n, cls);
@@ -253,7 +269,7 @@ const office = (() => {
       `<ol class="of-track" aria-label="어디까지 왔나">${Object.entries(colNames).map(([key, name]) => `<li${key === at ? ' aria-current="step"' : ''}>${name}</li>`).join('')}</ol>` +
       (it.who.length ? `<ul class="of-list">${it.who.map((k) => `<li>${avatar(k)}<b>${names[k]}</b><small>${doing(k)}</small></li>`).join('')}</ul>`
         : `<p class="of-tip">${officeJosa(names[main], '이', '가')} 알맞은 비서에게 나눠 맡길 차례입니다</p>`) +
-      `<div class="of-acts">${openOp(it, it.kind === '의논' ? '의논 보기' : id.startsWith('plan-') ? '업무함에서 보기' : '일감 열기', 'primary')}</div></aside>`;
+      `<div class="of-acts">${openOp(it, it.kind === '의논' ? '의논 보기' : id.startsWith('plan-') ? '업무함에서 보기' : '업무 열기', 'primary')}</div></aside>`;
   }
   function card(r) {
     const k = r.k, acts = [];
@@ -303,7 +319,10 @@ const office = (() => {
   // 바로 가기: 메뉴를 넷으로 줄이며 두 번 눌러야 닿게 된 것들을 첫 화면에서 한 번에 연다
   const quickLinks = [['#operations-skills', '비서 지침'], ['#operations', '비서 연결'], ['#operations-ways', 'PC 연결 도구'], ['#operations-activity', '활동 기록'],
     ['#operations-storage', '파일 보관함'], ['#operations-security', '보안'], ['#operations-update', '업데이트'], ['/guide', '사용 안내']];
-  const quick = () => `<nav class="of-quick" aria-label="바로 가기"><b>바로 가기</b>${quickLinks.map(([to, name]) => `<a href="${to}">${name}</a>`).join('')}${typeof pauseButton === 'function' ? pauseButton() : ''}</nav>`;
+  const storeNote = () => officeStorage(state?.storage, Math.floor(Date.now() / 1000));
+  const storeChip = () => { const c = storeNote().chip; return c ? `<span class="of-store${state?.storage?.saving ? ' is-high' : ''}" title="하루에 쓸 수 있는 저장소 가운데 오늘 쓴 양입니다. ${h(state.storage.resets)}에 새로 시작합니다.">${h(c)}</span>` : ''; };
+  const storeWarn = () => storeNote().warn.map((w) => `<p class="of-warn" role="status">${h(w)}</p>`).join('');
+  const quick = () => `<nav class="of-quick" aria-label="바로 가기"><b>바로 가기</b>${quickLinks.map(([to, name]) => `<a href="${to}">${name}</a>`).join('')}${typeof pauseButton === 'function' ? pauseButton() : ''}${storeChip()}</nav>${storeWarn()}`;
   function page() {
     if (!state?.agents) return '';
     // 결과물 메뉴: 작업실 판 대신 결과물 선반과 지식 창고를 그린다(ui/results.js)
@@ -313,7 +332,9 @@ const office = (() => {
     const live = rooms.filter((d) => d.status === 'open').length;
     const note = `일하는 중 ${count('work')}명 · 의논 ${live}건 · 쉬는 중 ${count('rest')}명` + (count('lost') ? ` · 도움 필요 ${count('lost')}명` : '');
     return `<div class="of-page" id="office">` +
-      pageHead('작업실', note, op('함께 의논하기', 'talk') + op('자세히 맡기기', 'job')) + (typeof ask === 'undefined' ? '' : ask.box()) + (typeof todoBand === 'function' ? todoBand() : '') + (typeof manageBand === 'function' ? manageBand() : '') + quick() + crew(rows) +
+      pageHead('작업실', note, op('함께 의논하기', 'talk') + op('자세히 맡기기', 'job')) + (typeof ask === 'undefined' ? '' : ask.box()) + (typeof todoBand === 'function' ? todoBand() : '') + (typeof manageBand === 'function' ? manageBand() : '') +
+      // 휴대폰 알림이 멈춰 있으면 한 줄과 ‘다시 켜기’ 단추(ui/push.js). 멈춘 수는 사용량 답에 함께 온다
+      (typeof pushStoppedLine === 'function' ? pushStoppedLine(use?.push_stopped) : '') + quick() + crew(rows) +
       `<div class="of-wrap"><div class="of-stage${live ? ' of-live' : ''}" role="group" aria-label="비서들의 작업실">` + board(f) + knowledge.card() +
       zone('of-meet', '모임 탁자', at('meet'), liveRoom() ? '부른 비서가 오면 여기 모입니다' : '의논이 열리면 비서들이 여기로 모입니다', chat()) +
       zone('of-bench', '작업대', at('bench'), '비서를 연결하면 여기서 일합니다') + shelf(f) +
@@ -449,7 +470,7 @@ const office = (() => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       if (!here()) return;
-      const ask = officeWatch(Date.now(), { hidden: document.hidden, away: typeof ownerAway === 'function' && ownerAway(), stateAt });
+      const ask = officeWatch(Date.now(), { hidden: document.hidden, away: typeof ownerAway === 'function' && ownerAway(), stateAt, saving: !!state?.storage?.saving });
       if (ask) await refresh(true, ask.state);
       watch();
     }, 20000);
@@ -610,5 +631,6 @@ const office = (() => {
     picked = null;
     turn++;
   }
-  return { page, enter, refresh, click, submit, reset, rows };
+  // rooms: 읽어 둔 의논 목록. 결과물 선반이 끝난 의논을 놓을 때 쓴다(ui/results.js). 서버에 따로 묻지 않는다.
+  return { page, enter, refresh, click, submit, reset, rows, rooms: () => rooms };
 })();

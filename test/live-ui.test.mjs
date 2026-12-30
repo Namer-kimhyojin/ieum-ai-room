@@ -189,8 +189,10 @@ async function workspace(role = 'owner', mode = 'normal') {
   return fixture;
 }
 
-test('실시간 협업은 대기 상태와 처리 시간을 구별하고 정기 점검 기록을 만들지 않는다', async () => {
+test('활동(예전 실시간 협업)은 대기 상태와 처리 시간을 구별하고 정기 점검 기록을 만들지 않는다', async () => {
   const w = await workspace();
+  assert.match(w.html(), /<h1>활동<\/h1>/);
+  assert.doesNotMatch(w.html(), /실시간 협업/, '옛 이름은 화면에 없다');
   assert.deepEqual(w.calls, [{ path: 'live', action: 'overview' }]);
   assert.match(w.html(), /투표 요청/);
   assert.match(w.html(), /1분 20초/);

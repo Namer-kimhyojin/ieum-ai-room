@@ -117,3 +117,42 @@ test('비서별 사용량 · 5분 안 연속 확인은 한 번, 할 일 유무�
   // 소유자만 본다.
   await f.denied('/role-api/usage', {}, grok);
 });
+
+test('휴대폰 알림 · 다섯 번 거절당해 멈추면 작업실이 읽는 답에 그 수를 싣고, ‘다시 켜기’ 한 번으로 다시 보낸다', async (t) => {
+  const f = fixture(t), sent = [], real = globalThis.fetch;
+  let answer = 403;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://fcm.googleapis.com/')) return real(url, init);
+    sent.push(String(url));
+    return new Response(null, { status: answer });
+  };
+  t.after(() => { globalThis.fetch = real; });
+  const stopped = async () => (await f.api('/api/usage', {})).push_stopped;
+  await f.api('/api/push', { action: 'key' });
+  await f.api('/api/push', { action: 'subscribe', endpoint: 'https://fcm.googleapis.com/fcm/send/phone-000000000001', roles: ['grok'] });
+  assert.equal(await stopped(), 0);
+  f.sql.prepare('UPDATE ieum_push_sub SET fails=5').run();
+  assert.equal(await stopped(), 1, '새 질문을 더 얹지 않고, 작업실이 1분에 한 번 읽는 사용량 답에 싣는다');
+  // 알림 회사가 여전히 거절하면 멈춘 채로 두고 어느 기기인지 알려 준다(그 기기에서 주소를 새로 받는다).
+  let out = await f.api('/api/push', { action: 'resume' });
+  assert.deepEqual([out.resumed, out.stopped, out.left.map((s) => s.roles)], [0, 1, [['grok']]]);
+  assert.equal(out.left[0].id, 'e-000000000001'.slice(-12));
+  assert.equal(await stopped(), 1);
+  // 받아 주면 다시 켜진다.
+  answer = 201;
+  out = await f.api('/api/push', { action: 'resume' });
+  assert.deepEqual([out.resumed, out.stopped, out.left], [1, 0, []]);
+  assert.equal(await stopped(), 0);
+  assert.equal((await f.api('/api/push', { action: 'list' })).subs[0].stopped, false);
+  assert.match((await f.api('/api/pushpeek', {})).title, /알림을 다시 켰습니다/);
+  // 멈춘 기기가 없으면 아무것도 보내지 않는다.
+  const before = sent.length;
+  assert.deepEqual(await f.api('/api/push', { action: 'resume' }), { resumed: 0, stopped: 0, left: [] });
+  assert.equal(sent.length, before);
+  // 브라우저가 알림 주소를 지웠으면(410) 그 기기는 목록에서 빠진다.
+  f.sql.prepare('UPDATE ieum_push_sub SET fails=5').run();
+  answer = 410;
+  out = await f.api('/api/push', { action: 'resume' });
+  assert.deepEqual([out.resumed, out.stopped], [0, 0]);
+  assert.equal((await f.api('/api/push', { action: 'list' })).subs.length, 0);
+});

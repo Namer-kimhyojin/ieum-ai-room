@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
 const ctx = {};
-runInNewContext(readFileSync('shared/vault-note.js', 'utf8') + readFileSync('shared/vault-shape.js', 'utf8') + '\nthis.v={vaultNote,vaultText,vaultName,vaultLinks,vaultMentions,vaultKnowledge,knowledgeJob,knowledgeDirective};', ctx);
-const { vaultNote, vaultText, vaultName, vaultLinks, vaultMentions, vaultKnowledge, knowledgeJob, knowledgeDirective } = ctx.v;
+runInNewContext(readFileSync('shared/vault-note.js', 'utf8') + readFileSync('shared/vault-shape.js', 'utf8') + '\nthis.v={vaultNote,vaultText,vaultName,vaultLinks,vaultMentions,vaultKnowledge,knowledgeJob,knowledgeDirective,vaultTalk};', ctx);
+const { vaultNote, vaultText, vaultName, vaultLinks, vaultMentions, vaultKnowledge, knowledgeJob, knowledgeDirective, vaultTalk } = ctx.v;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const job = (more = {}) => ({
   id: 8, title: '시민 강연 정리', source: '12월 20일 14시', created_at: 1798383600, closed_at: null, parent_id: null, followup_id: null, lifecycle: 'awaiting_review',
@@ -197,4 +197,16 @@ test('지식 노트 · 규칙이 붙은 업무만 지식 노트이고, 이름에
   const none = vaultKnowledge(study({ results: { duet: null }, final: null }), { room: 'C', origin: 'https://ieum.example' });
   assert.equal(none.notes.length, 0);
   assert.match(none.index.text, /## 영역별 글\n\n아직 낸 글이 없습니다\./);
+});
+
+test('의논 · 넘긴 의논의 결론은 이음/의논 폴더의 글 하나가 되고, 결론 속 글자가 옵시디언에서 명령이나 꼬리표로 읽히지 않는다', () => {
+  const talk = { id: 3, title: '봄 행사: 날짜/시간 [[정하기]]', at: 1798383600, text: '## 추천안과 다음 조치\n\n토요일 오후 2시 #확정 [[다른 글]]\n\n## 토론 요약\n\n<% tp.file.delete() %> 두 안을 견줬습니다.' };
+  const note = vaultTalk(talk, { room: 'C', origin: 'https://room.example' });
+  assert.equal(note.path, '이음/의논/C-의논-0003 봄 행사 날짜 시간 정하기.md');
+  assert.deepEqual(note.text.split('\n---\n')[0].split('\n'), ['---', '번호: 3', '종류: 의논', '협업실: "C"', '제목: "봄 행사: 날짜/시간 [ [정하기]]"', '끝난날: 2026-12-28', '이음에서열기: "https://room.example/room#debate"', '규약: 1']);
+  assert.match(note.text, /\n\n> \[!info\] 이음에서 보낸 글\n> 여기서 고친 내용은 이음에 반영되지 않고, 다시 보내면 지워집니다\.\n\n## 추천안과 다음 조치\n\n토요일 오후 2시 \\#확정 /);
+  assert.doesNotMatch(note.text, /\[\[다른 글\]\]|<% tp/, '안쪽 연결과 명령은 글자로 바꾼다');
+  assert.match(note.text, /## 토론 요약\n\n/);
+  assert.deepEqual(plain(vaultTalk(talk, { room: 'C', origin: 'https://room.example' })), plain(note), '같은 의논이면 언제나 같은 글');
+  assert.equal(vaultTalk({ id: 12, title: '..', text: '' }, { room: 'S', origin: '' }).path, '이음/의논/S-의논-0012 제목 없음.md');
 });

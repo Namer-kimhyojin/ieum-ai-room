@@ -13,6 +13,10 @@ const dotsCloudSaves = (name, a) => name === 'ieum_submit'
 const dotsCloudQuotaMark = '오늘 무료 사용량';
 const dotsCloudQuotaHit = (m) => /\b4006\b|daily free allocation|neurons/i.test(String(m || ''));
 const dotsCloudReset = (t) => (Math.floor(t / 86400) + 1) * 86400;
+// 저장소(D1)의 하루 한도도 같은 때(UTC 0시 = 한국 시간 오전 9시)에 풀린다. 닷츠나 AI의 잘못이 아니므로 ‘오류’라 하지 않고,
+// 저장소가 열릴 때까지 AI를 다시 부르지 않는다. 예) '실패 · 저장소가 하루 한도를 넘어 쉬는 중입니다 · 한국 시간 오전 9시에 다시 시도합니다'
+const dotsCloudStorageMark = '저장소가 하루 한도를 넘어 쉬는 중';
+const dotsCloudStorageRest = '실패 · ' + dotsCloudStorageMark + '입니다 · 한국 시간 오전 9시에 다시 시도합니다';
 // 실패했거나 아무것도 저장하지 못했으면 같은 요청으로 5분마다 다시 부르지 않는다. 새 요청이 오면 바로 부른다.
 const dotsCloudRest = 1800;
 const dotsCloudLimit = 90;
@@ -48,7 +52,7 @@ async function dotsCloudRow(db, owner) {
 }
 // lane: 닷츠의 실행 방식(worker/runner.js). PC가 맡아 서버가 쉬는 동안에는 꺼진 것으로 보인다.
 function dotsCloudView(row, env, lane = null) {
-  const paused = row?.last_ok === 0 && dotsCloudQuotaHit(row?.last_result) || String(row?.last_result || '').includes(dotsCloudQuotaMark);
+  const paused = row?.last_ok === 0 && dotsCloudQuotaHit(row?.last_result) || [dotsCloudQuotaMark, dotsCloudStorageMark].some((mark) => String(row?.last_result || '').includes(mark));
   const rests = !paused && !!row?.last_run && (row.last_ok === 0 || /^저장 없음/.test(row.last_result || ''));
   return {
     available: !!env.AI,
@@ -217,6 +221,8 @@ async function dotsCloudAgent(env, owner, model, signal) {
           result = await invokeRole(db, user, c.name, c.args, env);
           if (dotsCloudSaves(c.name, c.args)) saved++;
         } catch (e) {
+          // 저장소가 쉬는 중이면 AI에게 ‘도구 오류’라고 돌려주며 계속 부르지 않고 여기서 멈춘다.
+          if (storageLimited(e)) throw e;
           result = { error: e instanceof Issue ? e.message : '도구 실행 오류' };
         }
       }
@@ -256,6 +262,13 @@ async function dotsCloudRun(env, owner, model, force = false, since = 0) {
     if (env.liveOwner || env.retryOwner) await pumpLive(env, owner, !!env.liveOwner);
     return { outcome: 'ok', detail: summary };
   } catch (e) {
+    // 저장소가 쉬는 중이면 닷츠가 실패한 것이 아니다. 실행 횟수에 넣지 않고 까닭만 적어 둔다(저장소가 닫혀 적지 못해도 된다).
+    // ‘지금 실행’을 누른 사람에게는 저장소 안내(503 storage_limit)가 그대로 가도록 오류를 올려 보낸다.
+    if (storageLimited(e)) {
+      await Promise.resolve().then(() => run(db, 'UPDATE ieum_dots_cloud SET last_run=?, last_result=?, last_ok=0 WHERE owner=?', now, dotsCloudStorageRest, owner)).catch(() => {});
+      if (force) throw e;
+      return { outcome: 'skipped', detail: dotsCloudStorageRest };
+    }
     const raw = e instanceof Issue ? e.message : String(e?.message || e).slice(0, 200);
     const why = dotsCloudReason('실패 · ' + raw);
     const detail = why.includes(dotsCloudQuotaMark) ? why : why.replace(/\.$/, '') + ' · ' + dotsCloudRest / 60 + '분 뒤 다시 시도합니다';

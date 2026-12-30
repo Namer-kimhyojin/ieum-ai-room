@@ -4,6 +4,24 @@ const restRoles = ['pickle', 'muse', 'dots'];
 // Every role can hold a read-only poll key for the unified PC connector (ieum-connect).
 const pollRoles = [...restRoles, 'duet', 'gemini', 'grok'];
 const restRoot = (role) => oauthIssuer + '/api/v1/' + role;
+// 저장소가 쉬는 중(무료 저장소의 하루 한도)일 때 비서와 PC 도구에 주는 답. 까닭과 함께 다시 올 때를 알린다.
+// 한도는 UTC 0시(한국 오전 9시)에 풀린다. 그때까지 남은 초를 Retry-After와 retry_after_seconds에 싣는다.
+// 예) 한국 시각 오후 3시 → 503 { code: 'storage_limit', error: '저장소가 … 쉬는 중입니다. 오전 9시…', retry_after_seconds: 64800 } · Retry-After: 64800
+function storageRestSeconds(now = stamp()) {
+  return 86400 - (now % 86400);
+}
+function storageRest(extra = {}) {
+  const wait = storageRestSeconds();
+  return json({ ...extra, code: 'storage_limit', error: storageLimitText, retry_after_seconds: wait }, 503, { 'Retry-After': String(wait) });
+}
+// 비서가 쓰는 길을 감싼다. 저장소 한도로 실패했을 때만 위의 답으로 바꾸고, 다른 오류는 그대로 올려 보낸다.
+// 예) storageGuard(() => restReadNow(db, req, 'duet', true))
+function storageGuard(work, answer = storageRest) {
+  return Promise.resolve().then(work).catch((e) => {
+    if (!storageLimited(e)) throw e;
+    return answer();
+  });
+}
 async function restOverview(db, owner) {
   const keys = 'p.role,p.revision,p.issued_at,p.last_test,p.last_poll,p.previous_poll,p.polls,p.last_ready,p.grace';
   const [polls, apps, stale] = await Promise.all([
@@ -102,7 +120,10 @@ async function restManage(db, owner, input) {
   ensure(done.at(-1).results.length, 409, conflict);
   return { ok: true, token, revision: fresh };
 }
-async function restRead(db, req, role, scheduled) {
+function restRead(db, req, role, scheduled) {
+  return storageGuard(() => restReadNow(db, req, role, scheduled));
+}
+async function restReadNow(db, req, role, scheduled) {
   if (req.method !== 'GET') return json({ error: 'GET only' }, 405, { Allow: 'GET' });
   ensure(!new URL(req.url).search, 400, '조회 주소에는 매개변수를 넣지 마세요.');
   const rejected = () => keyRefused(db, req, 'rest', role);
@@ -317,7 +338,10 @@ async function restNative(db, owner, role, scheduled, condition, bindings) {
   if (scheduled) await testArrived(db, owner, role, 'tracking', 'app', at);
   return json({ ...signal, scheduled });
 }
-async function restPickle(db, req, scheduled) {
+function restPickle(db, req, scheduled) {
+  return storageGuard(() => restPickleNow(db, req, scheduled));
+}
+async function restPickleNow(db, req, scheduled) {
   const url = new URL(req.url);
   ensure(req.method === 'GET', 405);
   ensure(!url.search, 400);

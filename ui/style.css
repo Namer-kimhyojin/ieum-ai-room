@@ -477,6 +477,43 @@ input[type='checkbox'] {
 #notice.show {
   display: block;
 }
+/* 알림의 ‘다시 시도’ 단추: 까닭을 모르는 실패에만 붙는다(ui/app.js failToast) */
+#notice button {
+  min-height: 36px;
+  margin-left: 10px;
+  padding: 0 12px;
+  border: 1px solid #ffffff66;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+}
+#notice:has(button) {
+  z-index: 60;
+  max-width: calc(100vw - 32px);
+}
+/* 저장소가 쉬는 중일 때 화면 맨 위에 서는 띠(ui/app.js storageRestOn). 보던 화면은 그대로 두고 까닭과 풀리는 때만 알린다 */
+.rest-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid #f3c98b;
+  background: #fff4e5;
+  color: #6b3d00;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.rest-band b {
+  font-weight: 600;
+}
+.rest-band button {
+  flex: none;
+  min-height: 40px;
+}
 @media (max-width: 920px) {
   .bar {
     gap: 26px;

@@ -297,6 +297,8 @@ test('transfer guard stops manual refresh and unrelated writes but lets the post
     // 제목 줄과 이음 줄은 ui/app.js에 있는 공통 틀이다
     pageHead: () => '',
     threadLine: () => '',
+    // 머리글의 ‘피클이 하나로 정리합니다’는 메인을 맡은 비서 이름을 따른다(ui/app.js mainName)
+    mainName: () => '피클',
     workers: [],
     names: {},
     labels: [],

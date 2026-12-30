@@ -263,3 +263,29 @@ test('닷츠 클라우드 실행 · 저장 없이 끝난 요청으로 5분마다
   await later(f, 1);
   assert.equal(ai.seen.length, 3, '30분 뒤에는 다시 해 본다');
 });
+
+test('닷츠 클라우드 실행 · 저장소가 쉬는 중이면 까닭을 적고, 저장소가 열리는 오전 9시까지 AI를 다시 부르지 않는다', async (t) => {
+  const f = fixture(t), later = clock(t);
+  const ai = fakeAI([{ text: '- 시간 14시: 일치' }, { text: '- 시간 14시: 일치' }]);
+  f.env.AI = ai;
+  await f.api('/api/dotscloud', { action: 'set', enabled: true });
+  await assigned(f);
+  // 모델이 답한 뒤 결과를 저장하려는 때에 저장소 하루 한도에 걸린다.
+  const db = f.env.DB, prepare = db.prepare;
+  db.prepare = (query) => {
+    if (ai.seen.length && /\bieum_job\b/.test(query)) throw new Error("D1_ERROR: Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.");
+    return prepare.call(db, query);
+  };
+  t.after(() => { db.prepare = prepare; });
+  await later(f, 1);
+  assert.equal(ai.seen.length, 1);
+  const status = await f.api('/api/dotscloud', { action: 'status' });
+  assert.match(status.last_result, /저장소.*쉬는 중.*오전 9시/);
+  assert.doesNotMatch(status.last_result, /오류가 났습니다|D1_ERROR|exceeded/);
+  assert.ok(status.paused_until > Date.now() / 1000, '저장소가 열릴 때까지 쉰다');
+  assert.equal(status.paused_until % 86400, 0, '저장소는 UTC 0시(한국 오전 9시)에 열린다');
+  // 30분이 지나도 같은 요청으로 AI를 다시 부르지 않는다(무료 사용량을 헛되이 쓰지 않는다).
+  const left = Math.floor((status.paused_until - Date.now() / 1000) / 300);
+  await later(f, Math.max(0, Math.min(8, left - 1)));
+  assert.equal(ai.seen.length, 1);
+});

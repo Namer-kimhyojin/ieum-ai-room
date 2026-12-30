@@ -106,7 +106,15 @@ async function authenticate(req, env) {
   const headers = new Headers(req.headers);
   for (const name of accessIdentityHeaders) headers.delete(name);
   if (mode === 'passkey') {
-    const owner = await passkeyOwner(req, env);
+    // 저장소가 쉬는 중(하루 한도)이면 로그인 여부를 읽지 못한다. 쪽을 여는 요청(/room · 로그인 화면)에서는 로그인하지 않은 것으로 다뤄
+    // 로그인 화면으로 보낸다. 거기서 ‘저장소가 쉬는 중 · 오전 9시에 다시 열립니다’를 읽는다(worker/login-page.js).
+    // 권한은 주지 않는 쪽이므로 더 엄격하다. API와 그 밖의 요청은 그대로 503 storage_limit로 까닭을 알린다.
+    // 예) 한도 넘은 날 /room → 302 /login?next=%2Froom (전에는 화면에 {"code":"storage_limit",…} 글만 보였다)
+    const page = req.method === 'GET' && [...passkeyPages, '/login', '/login.js', '/login.css'].includes(new URL(req.url).pathname);
+    const owner = await passkeyOwner(req, env).catch((e) => {
+      if (page && storageLimited(e)) return null;
+      throw e;
+    });
     if (owner) headers.set('oai-authenticated-user-id', owner);
     return withHeaders(req, headers);
   }

@@ -171,7 +171,7 @@ var autonomy = (() => {
         ? accountActive > 0 ? '활성 구독 '+count(accountActive)+'건' : '설정 대기'
         : '상태 확인 불가';
     return `<section class="au-section">
-      <div class="au-line"><h3>외부 앱 호출</h3><a class="inline-link" href="/room#live">실시간 협업 열기</a></div>
+      <div class="au-line"><h3>외부 앱 호출</h3><a class="inline-link" href="/room#live">활동 기록 열기</a></div>
       <div class="au-channels">
       <div id="au-duet" tabindex="-1"><div class="au-line"><b>${avatar('duet')}듀엣 · Claude Code</b>
        ${badge(!ready ? '서버 설정 필요' : !connected ? '호출 미연결' : refused(claude) ? '호출 거절됨' : '호출 연결됨', ready && connected && !refused(claude) ? 'ok' : '')}</div>
@@ -182,7 +182,7 @@ var autonomy = (() => {
       </div>
       <div><div class="au-line"><b>${avatar('dots')}닷츠 · 이벤트</b>
        ${badge(dotsStatus,dots.ready && accountActive > 0 ? 'ok' : '')}</div>
-       <p>실시간 협업에서 앱 연결 구독과 이음의 전달 기록을 확인하세요.</p>
+       <p>활동 기록에서 앱 연결 구독과 이음의 전달 기록을 확인하세요.</p>
        <small>피클과 뮤즈가 언제 확인했는지는 비서 연결에서 비서마다 볼 수 있습니다.</small>
       </div></div>
       <small>도구 연결만으로 외부 앱이 자동 실행되지는 않습니다. 호출 접수 후 실제 제출은 아래 기록에서 확인하세요.</small>

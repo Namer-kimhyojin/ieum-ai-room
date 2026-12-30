@@ -32,7 +32,7 @@ async function screen(f, { path = '/room', headers = account(owner), clipboard =
     ...globals,
     fetch: (url, o) => { log.calls.push(url); return worker.fetch(new Request(site + url, { ...o, headers: { ...o.headers, Origin: site, ...headers } }), f.env); },
   };
-  await runInNewContext('this.look=(id)=>{pick=id;mobileDetail=true;draw();};this.find=(s)=>{term=s;draw();};this.now=()=>({pick,mode,mobileDetail});this.go=(m)=>{mode=m;draw();};this.notesReady=()=>notes.ready();' + js, ctx);
+  await runInNewContext('this.look=(id)=>{pick=id;mobileDetail=true;draw();};this.find=(s)=>{term=s;draw();};this.now=()=>({pick,mode,mobileDetail});this.go=(m)=>{mode=m;draw();};this.notesReady=()=>notes.ready();this.resultsPage=()=>results.page();' + js, ctx);
   const said = ctx.toast;
   ctx.toast = (s) => { log.toasts.push(s); said(s); };
   const html = (s = '#root') => querySelector(s).innerHTML;
@@ -268,6 +268,49 @@ test('폴더 연결 · 폴더를 한 번 고르면 지식 창고로 넘긴 업�
   assert.equal(pc.log.writes.length, wrote);
 });
 
+// 끝난 의논: 실제 규칙(shared/debate.js)으로 피클의 최종 보고까지 간 방을 표에 넣는다
+const talkRules = runInNewContext(readFileSync('shared/debate.js', 'utf8') + '\n;debateRules');
+function finalTalk(sql, title) {
+  let d = talkRules.create('owner', { title, goal: '알맞은 때를 정하세요.', participants: ['pickle', 'duet', 'dots'], rounds: 1, mode: 'free', options: [] }, 1);
+  for (const role of ['duet', 'dots']) d = talkRules.apply(d, d.turn, { action: 'speak', text: role + '의 의견입니다.' }, 2 + d.messages.length);
+  d = talkRules.apply(d, 'pickle', { action: 'conclude', summary: '두 안을 견줬습니다.', agreement: '직장인이 오기 쉬워야 합니다.', dissent: '학생은 평일이 낫습니다.', pending: '대관 날짜 확인', recommendation: '토요일 오후 2시에 엽니다.' }, 2 + d.messages.length);
+  return Number(sql.prepare('INSERT INTO ieum_debate(owner,participants,turn,status,version,body,request_id,updated) VALUES(?,?,?,?,1,?,?,?)')
+    .run(owner, JSON.stringify(d.participants), d.turn ?? null, d.status, JSON.stringify({ room: d }), 'talk-' + title, 1798383600).lastInsertRowid);
+}
+
+test('폴더 연결 · 결과물 선반에서 넘기면 그 자리에서 옵시디언 폴더에도 들어갔다고 알리고, 넘긴 의논의 결론도 글로 들어간다', async (t) => {
+  const f = fixture(t), one = await add(f), pc = folder(), ui = await screen(f, disk(pc));
+  await finish(f, one.id);
+  const room = finalTalk(f.sql, '봄 행사 날짜');
+  await ui.ctx.load();
+  await ui.press('link');
+  const first = `이음/업무/${sign}-업무-0001 시민 강연 정리.md`, talk = `이음/의논/${sign}-의논-${String(room).padStart(4, '0')} 봄 행사 날짜.md`;
+  assert.equal(pc.files().includes(first), false, '넘기기 전에는 넣지 않는다');
+  await ui.click('results-op', 'keep', String(one.id));
+  assert.ok(pc.files().includes(first), '넘기면 기다리지 않아도 들어간다');
+  assert.match(ui.ctx.resultsPage(), /class="rs-said" role="status"><p><b>지식 창고로 1건을 넘겼습니다\.<\/b> 옵시디언 폴더 ‘내 보관함’에도 넣었습니다\./);
+  assert.doesNotMatch(ui.ctx.resultsPage().split('rs-said')[1].split('</div></div>')[0], /data-vault="(link|send)"/, '이미 들어갔으면 넣으라는 단추를 보이지 않는다');
+  // 의논의 결론
+  await ui.click('results-op', 'keep', 'room-' + room);
+  assert.ok(pc.files().includes(talk));
+  assert.match(pc.read(talk), /^---\n번호: \d+\n종류: 의논\n[\s\S]*## 추천안과 다음 조치\n\n토요일 오후 2시에 엽니다\.\n\n## 토론 요약\n\n두 안을 견줬습니다\./);
+  // 바뀐 것이 없으면 다시 쓰지도, 서버에 다시 묻지도 않는다
+  const wrote = pc.log.writes.length, asked = ui.log.calls.length;
+  await ui.ctx.vaultDiskSync();
+  assert.equal(pc.log.writes.length, wrote);
+  assert.deepEqual(ui.log.calls.slice(asked), ['/api/knowledge'], '무엇을 넘겼는지만 다시 읽는다');
+});
+
+test('보내기 · 폴더를 연결하지 않은 기기에서는 넘긴 의논의 결론을 옵시디언으로 하나씩 보낸다', async (t) => {
+  const f = fixture(t), room = finalTalk(f.sql, '봄 행사 날짜'), ui = await screen(f);
+  await f.api('/api/knowledge', { action: 'keep', rooms: [room] });
+  const note = (await f.api('/api/knowledge', { action: 'list' })).notes[0];
+  const b = { dataset: { vault: 'talk-send', id: String(note.id), note: String(room) }, innerHTML: '' };
+  await ui.ctx.vaultClick(b);
+  assert.match(ui.log.copied[0], /^---\n번호: \d+\n종류: 의논\n[\s\S]*## 추천안과 다음 조치\n\n토요일 오후 2시에 엽니다\./);
+  assert.equal(decodeURIComponent(ui.log.opened[0]), 'obsidian://new?file=이음/의논/' + sign + '-의논-' + String(room).padStart(4, '0') + ' 봄 행사 날짜&clipboard=true&overwrite=true');
+});
+
 test('폴더 연결 · 옵시디언에서 고친 글은 따로 두고 바꾸고, 분야를 바꾸면 글도 따라 바뀐다', async (t) => {
   const f = fixture(t), { id } = await add(f), pc = folder(), ui = await screen(f, disk(pc));
   await done(f, id);
@@ -338,15 +381,15 @@ test('지식 노트 · 주제 한 줄로 피클에게 나눠 맡기고, 꺼 둔 
   assert.equal(p.directive, ui.ctx.knowledgeDirective());
   assert.deepEqual([...p.roles], ['duet', 'muse', 'dots', 'gemini']);
   assert.equal(p.workflow, 'parallel');
-  assert.equal(ui.ctx.now().mode, 'notes', '맡긴 뒤에는 지식 노트 화면의 ‘쓰는 중’에 보인다');
-  assert.match(ui.html().split('aria-label="쓰는 중"')[1], /지역 축제 지원 제도[\s\S]*영역을 나누는 중/);
+  assert.equal(ui.ctx.now().mode, 'notes', '맡긴 뒤에는 지식 노트 화면의 ‘진행 중’에 보인다');
+  assert.match(ui.html().split('aria-label="진행 중"')[1], /지역 축제 지원 제도[\s\S]*영역을 나누는 중/);
   assert.match(ui.node('#notice').textContent, /피클에게 맡겼습니다/);
   // 비서 화면에는 만드는 칸이 없다
   const agent = await screen(f, { path: '/agent', headers: await f.browser('pickle') });
   assert.equal(agent.ctx.knowledgeCard(), '');
 });
 
-test('지식 노트 화면 · 문서 제작 자리에 쓰기·쓰는 중·다 쓴 글이 차례로 보이고, 예전 문서 제작은 단추 하나로 남는다', async (t) => {
+test('지식 노트 화면 · 문서 제작 자리에 쓰기·진행 중·완료가 차례로 보이고, 예전 문서 제작은 ‘문서 파일 만들기’ 단추 하나로 남는다', async (t) => {
   const f = fixture(t), rules = (await screen(f)).ctx.knowledgeDirective();
   const writing = await f.api('/api/jobs', { request_id: 'n1', title: '지식 노트 · 지역 축제 지원 제도', source: '주제: 지역 축제 지원 제도', roles: ['duet', 'dots'], directive: rules, tasks: { duet: '국비 지원 제도', dots: '지방비 지원 제도' } });
   await f.api('/api/result', { id: writing.id, role: 'duet', text: '### 요약\n국비 공모는 3월\n\n# 국비 지원 제도\n\n## 핵심 내용\n내용' });
@@ -363,15 +406,15 @@ test('지식 노트 화면 · 문서 제작 자리에 쓰기·쓰는 중·다 �
   assert.match(html, /<form id="knowledge"[\s\S]*name="topic"/);
   assert.match(html, /다 쓰면 지식 창고에 저절로 들어가고/);
   const part = (label) => html.split(`aria-label="${label}"`)[1]?.split('</section>')[0] || '';
-  // 쓰는 중: 메인이 아직 나누지 않은 것과, 비서마다 맡은 영역
-  assert.match(part('쓰는 중'), /탄소중립 정책[\s\S]*영역을 나누는 중/);
-  assert.match(part('쓰는 중'), /지역 축제 지원 제도[\s\S]*듀엣<\/b> 국비 지원 제도[\s\S]*다 씀[\s\S]*닷츠<\/b> 지방비 지원 제도[\s\S]*쓰는 중/);
-  assert.doesNotMatch(part('쓰는 중'), /이차전지|시민 강연/);
-  // 다 쓴 글: 저절로 지식 창고에 들어가 있고, 옵시디언으로 받을 수 있다
-  assert.match(part('다 쓴 글'), /지식 창고에 있음[\s\S]*이차전지 동향/);
-  assert.match(part('다 쓴 글'), new RegExp(`data-vault="know" data-id="${done.id}"`));
-  assert.match(part('다 쓴 글'), new RegExp(`data-action="notes-op" data-value="view" data-id="${done.id}"`));
-  assert.doesNotMatch(part('다 쓴 글'), /지역 축제|시민 강연/);
+  // 진행 중: 메인이 아직 나누지 않은 것과, 비서마다 맡은 영역
+  assert.match(part('진행 중'), /탄소중립 정책[\s\S]*영역을 나누는 중/);
+  assert.match(part('진행 중'), /지역 축제 지원 제도[\s\S]*듀엣<\/b> 국비 지원 제도[\s\S]*다 씀[\s\S]*닷츠<\/b> 지방비 지원 제도[\s\S]*쓰는 중/);
+  assert.doesNotMatch(part('진행 중'), /이차전지|시민 강연/);
+  // 완료: 저절로 지식 창고에 들어가 있고, 옵시디언으로 받을 수 있다
+  assert.match(part('완료'), /지식 창고에 있음[\s\S]*이차전지 동향/);
+  assert.match(part('완료'), new RegExp(`data-vault="know" data-id="${done.id}"`));
+  assert.match(part('완료'), new RegExp(`data-action="notes-op" data-value="view" data-id="${done.id}"`));
+  assert.doesNotMatch(part('완료'), /지역 축제|시민 강연/);
   assert.match(html, /aria-label="옵시디언 연결"/);
   // 예전 문서 제작(파일 만들기)은 옆 보기로 남는다
   assert.match(html, /<a class="nt-file" href="#compose">문서 파일 만들기<\/a>/);
@@ -380,12 +423,13 @@ test('지식 노트 화면 · 문서 제작 자리에 쓰기·쓰는 중·다 �
   ui.ctx.go('compose');
   ui.ctx.render();
   html = ui.html();
-  assert.match(html, /<h1>문서 제작<\/h1>/);
+  assert.match(html, /<h1>문서 파일 만들기<\/h1>/, '들어가는 단추와 화면 제목이 같은 이름이다');
+  assert.doesNotMatch(html, /문서 제작/, '소유자 화면에는 옛 이름이 없다');
   assert.doesNotMatch(html, /<form id="knowledge"/);
   assert.match(html, /<a href="#notes" aria-current="page">/, '문서 파일 만들기에 있어도 지식 노트 칸에 불이 켜진다');
   ui.ctx.go('notes');
   ui.ctx.render();
-  // 다 쓴 글을 열면 결과물 화면에서 대화와 옵시디언 글을 본다
+  // 완료한 글을 열면 결과물 화면에서 대화와 옵시디언 글을 본다
   await ui.click('notes-op', 'view', String(done.id));
   assert.equal(ui.ctx.now().mode, 'office');
   assert.equal(ui.log.replaced.at(-1), '/room#results', '주소가 결과물로 바뀐다(이 시험의 가짜 주소는 따라 바뀌지 않아 화면 내용은 연습 협업실에서 본다)');

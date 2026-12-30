@@ -782,6 +782,11 @@ const contentFixed = `EXISTS (SELECT 1 FROM ieum_post WHERE id=? AND version=? A
 // ── 게시: 한 번에 한 곳씩, 같은 글은 한 번만 ─────────────────────
 // attempts 한 칸에 둘을 함께 센다: 한도로 기다린 횟수 × 100 + 오류 횟수. 오래 기다린 글이 첫 오류에 바로 실패하지 않게 한다.
 const contentWaited = 100;
+// 이음 안쪽 까닭으로 못 올린 글에 남기는 표시. 올릴 곳이 거절한 것이 아니므로 게시 실패로 세지 않고 다음 점검에서 다시 한다.
+// 예) 저장소 하루 한도 → ‘저장소가 쉬는 중이라 올리지 못했습니다. …’ (이 표시가 남은 채 하루가 넘으면 밀린 까닭도 저장소라고 말한다)
+const contentStorageMark = '저장소가 쉬는 중';
+const contentStorageWait = contentStorageMark + '이라 올리지 못했습니다. 저장소가 열리면(한국 시각 오전 9시) 이어서 올립니다.';
+const contentInnerWait = '이음 안에서 문제가 생겨 올리지 못했습니다. 5분 뒤 다시 올려 봅니다.';
 const contentImageUrl = (key, mime) => oauthIssuer + '/api/v1/post-image/' + key + (mime === 'image/png' ? '.png' : '.jpg');
 async function contentPublic(db, images) {
   const until = stamp() + 7200;
@@ -791,7 +796,7 @@ async function contentPublic(db, images) {
 }
 async function contentPublish(env, owner) {
   const db = env.DB, now = stamp();
-  const due = await first(db, `SELECT t.post_id,t.channel FROM ieum_post_target t JOIN ieum_post p ON p.id=t.post_id WHERE t.owner=? AND p.status='scheduled'
+  const due = await first(db, `SELECT t.post_id,t.channel,p.publish_at FROM ieum_post_target t JOIN ieum_post p ON p.id=t.post_id WHERE t.owner=? AND p.status='scheduled'
     AND p.publish_at<=? AND t.status IN ('wait','working') AND t.next_at<=? AND coalesce(t.lock_until,0)<=? ORDER BY t.next_at,t.post_id LIMIT 1`, owner, now, now, now);
   if (!due) return false;
   const { post_id: id, channel } = due, lock = now + 240;
@@ -811,8 +816,10 @@ async function contentPublish(env, owner) {
   try {
     const post = await first(db, 'SELECT * FROM ieum_post WHERE id=?', id), images = await contentImages(db, id);
     if (post.publish_at < now - contentDay && !socialSent(container)) {
-      // 오래 멈춰 있던 글을 뒤늦게 올리지 않는다.
-      await stop('failed', '정한 시각이 하루 넘게 지나 올리지 않았습니다. 다시 시도를 누르면 지금 올립니다.');
+      // 오래 멈춰 있던 글을 뒤늦게 올리지 않는다. 밀린 까닭이 저장소였으면(쉬는 동안 남긴 표시) 그 까닭을 말한다.
+      await stop('failed', String(target.error || '').startsWith(contentStorageMark)
+        ? '저장소가 쉬어서 정한 시각에 올리지 못했습니다. 하루 넘게 지나 저절로 올리지 않았습니다. ‘지금 올리기’를 누르면 바로 올립니다.'
+        : '정한 시각이 하루 넘게 지나 올리지 않았습니다. 다시 시도를 누르면 지금 올립니다.');
       await contentFinish(db, owner, post);
       return true;
     }
@@ -845,6 +852,14 @@ async function contentPublish(env, owner) {
   } catch (e) {
     const why = e instanceof SocialIssue ? e.why : 'retry', text = e instanceof Issue ? e.message : '게시하지 못했습니다. 다시 시도합니다.';
     if (!(e instanceof Issue)) console.error('content publish', channel, e?.stack || String(e));
+    // 이음 안쪽에서 난 오류(저장소가 쉬는 중 · 그 밖의 내부 오류)는 올릴 곳이 거절한 것이 아니다. 게시 실패 횟수에 넣지 않고 다음 점검(5분 뒤)에서 다시 한다.
+    // 예) 저장소 한도로 여섯 번 멈춰도 ‘올리지 못함’이 되지 않고, 저장소가 열리면 이어서 올린다.
+    // 정한 시각에서 하루가 지나면 더 봐주지 않는다: 보내기 전이면 위의 ‘하루 넘게’ 규칙이 멈추고, 보낸 뒤면 아래에서 횟수를 세어 사람에게 묻는다.
+    // 게시 요청을 이미 보낸 뒤(sent:)의 내부 오류는 예전처럼 아래에서 센다. 두 번 올라갈 수 있는 일이라 네 번이면 사람에게 묻는다(저장소가 쉬는 중일 때만 빼고).
+    if (!(e instanceof Issue) && due.publish_at >= now - contentDay && (!socialSent(container) || storageLimited(e))) {
+      await again(300, { attempts: Math.max(0, target.attempts - 1), error: storageLimited(e) ? contentStorageWait : contentInnerWait });
+      return true;
+    }
     const tries = target.attempts % contentWaited, waits = Math.floor(target.attempts / contentWaited) + Number(why === 'limit');
     if (why === 'auth') await socialBroken(db, owner, channel, text);
     const last = ['auth', 'fix'].includes(why) || (why === 'limit' ? waits >= 12 : tries >= 4), reason = text.replace(/ (?:한 시간 뒤 |)다시 (?:시도|확인)합니다\.$/, '');

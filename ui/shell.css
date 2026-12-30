@@ -29,6 +29,8 @@ dialog, #notice { box-shadow: var(--float); }
 .room .nav:hover, .ops-nav a:hover { background: #eceef3; color: var(--text); }
 .room .nav.active, .ops-nav a[aria-current] { color: var(--primary); font-weight: 650; }
 .room .nav.active svg, .ops-nav a[aria-current] svg { color: inherit; }
+/* 메뉴 ‘결과물’ 옆의 수: 아직 선반에 있어 넘길지 정할 건수 */
+.room .nav .nav-count { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 10px; background: #e6e7f8; color: #3b3aa8; font-size: 0.8125rem; font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .room-bar .brand span { display: none; }
 .room-bar .account { margin: 0; font-size: 1rem; }
 .room-bar .account .icon { width: 40px; height: 40px; }
@@ -191,6 +193,7 @@ details.fold[open] { padding-bottom: 20px; }
   .room .nav.active::before { content: ''; position: absolute; top: -5px; width: 32px; height: 3px; border-radius: 0 0 3px 3px; background: var(--primary); }
   .room .nav .live-count::before { content: none; }
   .room .nav .live-count { position: absolute; top: 0; left: calc(50% + 9px); min-width: 18px; padding: 0 5px; line-height: 18px; }
+  .room .nav .nav-count { position: absolute; top: 0; left: calc(50% + 9px); min-width: 18px; margin: 0; padding: 0 5px; line-height: 18px; }
   .ops-nav { display: flex; flex-wrap: wrap; padding: 6px 0; }
   .ops-nav a { flex: 1 1 30%; min-height: 44px; padding: 0 4px; }
   .ops-nav[aria-label='일감 메뉴'] a { flex-basis: 22%; }

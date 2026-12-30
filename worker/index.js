@@ -484,6 +484,8 @@ async function state(db, user) {
           note_fields: await noteFields(db, owner),
           managed: await manageRecent(db, owner),
           content_waiting: await contentWaiting(db, owner),
+          // 결과물 선반 표시: 넘긴 것과 지운 것의 번호만(worker/knowledge.js). 작업실·메뉴·업무 화면이 같은 건수를 보이게 한다.
+          shelf: await knowledgeShelf(db, owner),
           // 첫 화면의 '파일 보관함 연결하기' 안내는 업무가 하나도 없을 때만 묻는다.
           ...(rows.length ? {} : { storage_linked: await driveLinked(db, owner) }),
           // 새 업무 화면의 '결과 문서' 고르기: 운영 설정의 기본 담당과, 지금 연결된 비서.
@@ -814,7 +816,7 @@ async function route(db, req, agent, path, data, env) {
     return reply({
     ...output,
     // 기다리는 테스트와 아직 보지 않은 결과(worker/automation.js). 읽지 못해도 화면은 그대로 연다.
-    ...(!agent ? { tests: await testList(env, owner).catch(() => []), compose_workspace: workspace, auth: authMode, version: releaseVersion, db_pending: await pendingMigrations(db), release: releaseNotice(env, releaseVersion, Date.now(), authMode === 'sites') } : {}),
+    ...(!agent ? { storage: await storageView(env).catch(() => null), tests: await testList(env, owner).catch(() => []), compose_workspace: workspace, auth: authMode, version: releaseVersion, db_pending: await pendingMigrations(db), release: releaseNotice(env, releaseVersion, Date.now(), authMode === 'sites') } : {}),
     compose_writable: env.IEUM_COMPOSE_DISABLED !== '1',
     extensions: env.IEUM_EXTENSIONS_DISABLED !== '1',
     });
@@ -1254,12 +1256,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.50.1',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.51.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.50.1',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.51.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1268,11 +1270,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 비서 연결 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.50.1',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.51.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.50.1',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.51.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -1525,6 +1527,8 @@ async function mcp(db, req, r, env, fromScreen = false) {
 }
 async function roomFetch(req, bindings, ctx) {
   const env=Object.create(bindings || null);
+  // 읽고 쓴 줄 수를 센다(worker/storage.js). 파일 저장소가 읽은 것도 같은 계정 한도라 함께 센다.
+  if(env.DB){ const raw=env.DB; env.DB=meterDb(raw); if(env.FILES) env.FILES=meterDb(env.FILES,raw); }
   if(typeof ctx?.waitUntil==='function')env.defer=(work)=>ctx.waitUntil(work);
   // Without R2, files live in a dedicated D1 database (binding FILES).
   if(!env.BUCKET && env.FILES) env.BUCKET=d1Bucket(env.FILES);
@@ -1532,7 +1536,7 @@ async function roomFetch(req, bindings, ctx) {
     req=await authenticate(req,env);
     if(authMode==='sites')await siteEventsKey(env,new URL(req.url).pathname);
   } catch (e) {
-    return e instanceof Issue ? json({ error: e.message }, e.code) : storageLimited(e) ? json({ code: 'storage_limit', error: storageLimitText }, 503) : json({ error: '로그인 상태를 확인한 후 다시 시도하세요.' }, 503);
+    return e instanceof Issue ? json({ error: e.message }, e.code) : storageLimited(e) ? storageRest() : json({ error: '로그인 상태를 확인한 후 다시 시도하세요.' }, 503);
   }
   if(authMode==='passkey'){
     const u=new URL(req.url);
@@ -1540,7 +1544,7 @@ async function roomFetch(req, bindings, ctx) {
       try {
         return await passkeyEndpoint(req,env,u);
       } catch (e) {
-        return e instanceof Issue ? json({ error: e.message }, e.code) : storageLimited(e) ? json({ code: 'storage_limit', error: storageLimitText }, 503) : json({ error: '로그인 상태를 확인한 후 다시 시도하세요.' }, 503);
+        return e instanceof Issue ? json({ error: e.message }, e.code) : storageLimited(e) ? storageRest() : json({ error: '로그인 상태를 확인한 후 다시 시도하세요.' }, 503);
       }
     }
     // Owner pages open the sign-in page first, then come back.
@@ -1553,8 +1557,9 @@ async function roomFetch(req, bindings, ctx) {
     response.headers.append('Set-Cookie',env.ownerRefresh);
   }
   const owner=env.liveOwner||env.retryOwner;
-  if(response.ok && owner) {
-    const work=pumpLive(env,owner,!!env.liveOwner);
+  // 바뀐 것이 있으면 바로, 읽기만 한 조회면 1분에 한 번만 자동 진행을 돌린다(worker/storage.js pumpDue).
+  if(response.ok && owner && (env.liveOwner || await pumpDue(env,owner))) {
+    const work=pumpLive(env,owner,!!env.liveOwner).then(()=>pumpDone(env,owner));
     if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
     else await work;
   }
@@ -1562,6 +1567,11 @@ async function roomFetch(req, bindings, ctx) {
   const poster=env.contentOwner||owner;
   if(response.ok && poster && env.DB) {
     const work=contentTick(env,poster,!!(env.contentOwner||env.liveOwner)).catch(()=>console.warn('Content will continue on the next check'));
+    if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
+    else await work;
+  }
+  if(env.DB && storageFlushDue(env.DB)) {
+    const work=storageFlush(env.DB);
     if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
     else await work;
   }
@@ -1580,16 +1590,18 @@ export default {
   // Cron (wrangler.toml [triggers]): optional Dots cloud run, only for owners who turned it on.
   async scheduled(event, bindings, ctx) {
     const env=Object.create(bindings || null);
+    if(env.DB){ const raw=env.DB; env.DB=meterDb(raw); if(env.FILES) env.FILES=meterDb(env.FILES,raw); }
     if(!env.BUCKET && env.FILES) env.BUCKET=d1Bucket(env.FILES);
     // Expired PC pairing requests go with their plaintext keys even when no one pairs again.
     // PC disconnects not acknowledged in 10 minutes revoke their keys; the duet routine runs only on a duet turn.
     // Every step is wrapped: one failing step never cuts the others short.
-    const quiet=(f)=>env.DB?Promise.resolve().then(f).catch(()=>console.warn('Scheduled step skipped')):null;
+    let skipped=0, limited=false; // 건너뛴 걸음 수와 저장소 한도 여부는 점검 기록에 남긴다(worker/storage.js beatMark)
+    const quiet=(f)=>env.DB?Promise.resolve().then(f).catch((e)=>{ skipped++; if(storageLimited(e)) limited=true; console.warn('Scheduled step skipped'); }):null;
     await quiet(()=>roomPauseTick(env));
     const others=[quiet(()=>testTick(env,false)),quiet(()=>pairSweep(env.DB,stamp())),quiet(()=>deviceSweep(env.DB)),quiet(()=>keySweep(env.DB,stamp())),quiet(()=>autorunCron(env)),quiet(()=>pushTick(env)),quiet(()=>carePush(env)),quiet(()=>contentCron(env))];
     // 닷츠 클라우드의 테스트만 그 실행이 끝난 뒤에 판정한다: 성공과 실패를 함께 본다.
     // 늦은 일 챙기기는 나머지가 끝난 뒤에 한다. AI를 기다리는 닷츠 클라우드는 기다리지 않는다.
-    const work=Promise.all([(async()=>{await quiet(()=>dotsCloudTick(env)); await quiet(()=>testTick(env,true));})(),Promise.all(others).then(()=>quiet(()=>manageCron(env)))]);
+    const work=Promise.all([(async()=>{await quiet(()=>dotsCloudTick(env)); await quiet(()=>testTick(env,true));})(),Promise.all(others).then(()=>quiet(()=>manageCron(env)))]).then(async()=>{ if(env.DB){ await beatMark(env.DB,skipped,limited); await storageFlush(env.DB,true); } });
     if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
     else await work;
   },
@@ -1748,7 +1760,7 @@ async function ieumRequest(req,env) {
       if (!(e instanceof Issue)) console.error('route', path, e?.stack || String(e));
       return e instanceof Issue
         ? json({ error: e.message }, e.code)
-        : storageLimited(e) ? json({ code: 'storage_limit', error: storageLimitText }, 503)
+        : storageLimited(e) ? storageRest()
         // 새 코드만 올라가고 표가 빠졌을 때(손으로 올린 경우). 화면이 열리지 않아 안내 띠를 띄울 수 없으므로 여기서 할 일을 말한다.
         : json({ error: /no such (?:table|column)/i.test(e?.message)
           ? '데이터베이스 업데이트가 필요합니다. ' + (authMode === 'sites' ? '이음을 설치한 ChatGPT에 “이음을 최신 버전으로 업데이트해 줘”라고 보내세요.' : '이음 설치 파일을 다시 열고 y를 누르세요.') + ' 업무와 파일은 그대로입니다.'

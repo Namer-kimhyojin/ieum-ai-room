@@ -158,6 +158,16 @@ function vaultNote(job, { room, origin, jobs = [], fields = {}, ask = '', extra 
   return { path: '이음/업무/' + vaultName(job, room) + '.md', text: '---\n' + head.join('\n') + '\n---\n\n' + body.join('\n\n') + '\n' };
 }
 
+// ── 의논 ──
+// 지식 창고로 넘긴 의논의 결론 → 옵시디언 글 하나. 본문은 지식 창고에 넣어 둔 글(추천안과 칸마다의 제목)을 그대로 다듬어 쓴다.
+// 예) vaultTalk({ id: 3, title: '봄 행사 날짜', text: '## 추천안과 다음 조치\n\n토요일 2시', at: 1798383600 }, { room: 'C', origin }) → { path: '이음/의논/C-의논-0003 봄 행사 날짜.md', text: '---\n번호: 3\n종류: 의논…' }
+function vaultTalk(talk, { room, origin }) {
+  const said = (s) => JSON.stringify(vaultKeys(s).replace(/\s+/g, ' ').replaceAll('<%', '< %').replace(/\[(?=\[)/g, '[ ').trim()).replace(/[\u007f-\u009f\u2028\u2029]/g, ' ');
+  const head = ['번호: ' + talk.id, '종류: 의논', '협업실: ' + said(room), '제목: ' + said(talk.title), ...(talk.at ? ['끝난날: ' + vaultDay(talk.at)] : []), '이음에서열기: ' + said(origin + '/room#debate'), '규약: 1'];
+  const body = ['> [!info] 이음에서 보낸 글\n> 여기서 고친 내용은 이음에 반영되지 않고, 다시 보내면 지워집니다.', vaultText(talk.text) || '적어 둔 결론이 없습니다.'];
+  return { path: '이음/의논/' + room + '-의논-' + String(talk.id).padStart(4, '0') + ' ' + (vaultClean(talk.title) || '제목 없음') + '.md', text: '---\n' + head.join('\n') + '\n---\n\n' + body.join('\n\n') + '\n' };
+}
+
 // ── 지식 노트 ──
 // 주제 하나를 비서마다 영역을 나눠 조사하고, 비서마다 글 하나와 그 글들을 잇는 목차 글 하나로 옮긴다(옵시디언 지식 저장소).
 // 아래 규칙이 요청 사항으로 붙은 업무가 지식 노트다. 규칙은 업무와 함께 피클과 담당 비서에게 간다.

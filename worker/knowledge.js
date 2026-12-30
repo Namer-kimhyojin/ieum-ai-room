@@ -1,5 +1,6 @@
-// 지식 창고: 결과물 선반에서 넘긴 업무의 최종 보고와 내가 고른 옵시디언 글을 쌓아 두고, 새 업무에 가까운 글을 붙여 준다.
-// 끝난 업무는 저절로 들어오지 않는다. 관리자가 넘긴 것만 들어오고(keep), 넘기지 않고 지운 것(drop)은 off=2인 빈 줄로 자리만 남긴다.
+// 지식 창고: 결과물 선반에서 넘긴 업무의 최종 보고·끝난 의논의 결론과 내가 고른 옵시디언 글을 쌓아 두고, 새 업무에 가까운 글을 붙여 준다.
+// 끝난 업무와 끝난 의논은 저절로 들어오지 않는다. 관리자가 넘긴 것만 들어오고(keep), 넘기지 않고 지운 것(drop)은 off=2인 빈 줄로 자리만 남긴다.
+// source: 'job' 업무(ref 업무 번호) · 'debate' 의논(ref 의논 번호) · 'vault' 옵시디언에서 읽어 온 글(ref 글 경로). 표는 0055 그대로 쓴다.
 // 지식 노트만은 쌓으려고 쓴 글이라 다 쓰면 저절로 들어온다(knowledgeSync). 지우면 다시 들어오지 않는다.
 // 찾기는 낱말이 겹치는 정도로 한다(무료). 뜻으로 찾는 방식은 비용이 들 수 있어 쓰지 않는다.
 // 예) 새 업무 '가을 축제 홍보 문구' → 지난 업무 '봄 축제 홍보 문구'의 '홍보 문구' 대목을 붙임
@@ -46,6 +47,24 @@ async function knowledgeKeep(db, owner, jobs) {
     ON CONFLICT(owner,source,ref) DO UPDATE SET title=excluded.title,body=excluded.body WHERE ieum_knowledge.off<2 RETURNING id`, owner, JSON.stringify(jobs));
   return rows.length;
 }
+// 끝난 의논의 결론을 글 하나로. 추천안이 먼저 오고, 칸 이름은 의논 방식에 맞춘 것을 쓴다(shared/debate.js).
+// 예) { mode: 'free', report: { recommendation: '토요일 2시', summary: '두 안을 견줌' } } → '## 추천안과 다음 조치\n\n토요일 2시\n\n## 토론 요약\n\n두 안을 견줌'
+function knowledgeTalkBody(room) {
+  const { labels } = debateRules.conclusion(room);
+  return ['recommendation', 'summary', 'agreement', 'dissent', 'pending'].filter((k) => String(room.report?.[k] ?? '').trim())
+    .map((k) => '## ' + labels[k] + '\n\n' + String(room.report[k]).trim()).join('\n\n').slice(0, knowledgeMax.text);
+}
+const knowledgeTalkSql = `SELECT id,body,updated FROM ieum_debate WHERE owner=? AND status='final' AND id IN (SELECT value FROM json_each(?))`;
+// 의논 넘기기: 피클의 최종 보고가 저장된(끝난) 의논만 넣는다. 지운 것(off=2)은 되돌리기 전에는 넣지 않는다.
+async function knowledgeKeepTalks(db, owner, rooms) {
+  knowledgeMany(rooms, '넘길 의논을');
+  const made = (await all(db, knowledgeTalkSql, owner, JSON.stringify(rooms))).map((r) => ({ r, room: JSON.parse(r.body).room }))
+    .map(({ r, room }) => ({ r, room, body: knowledgeTalkBody(room) })).filter((x) => x.body);
+  if (!made.length) return 0;
+  const done = await db.batch(made.map(({ r, room, body }) => q(db, `INSERT INTO ieum_knowledge(owner,source,ref,title,body,at) VALUES(?,'debate',?,?,?,?)
+    ON CONFLICT(owner,source,ref) DO UPDATE SET title=excluded.title,body=excluded.body WHERE ieum_knowledge.off<2 RETURNING id`, owner, String(r.id), String(room.title).slice(0, 160), body, r.updated)));
+  return done.filter((x) => x.results?.length).length;
+}
 // 넘기지 않고 지우기: 본문 없는 줄(off=2)로 자리만 남겨, 결과물 선반과 지식 창고 어디에도 나오지 않게 한다.
 async function knowledgeDrop(db, owner, job) {
   knowledgeJobId(job);
@@ -53,6 +72,22 @@ async function knowledgeDrop(db, owner, job) {
     SELECT owner,'job',CAST(id AS TEXT),title,'',2,created_at FROM ieum_job WHERE owner=? AND id=? AND final IS NOT NULL
     ON CONFLICT(owner,source,ref) DO UPDATE SET body='',off=2 RETURNING id`, owner, job), 404, '끝난 업무를 찾을 수 없습니다.');
 }
+// 의논도 같은 방식으로 지운다. 끝난 의논만 센다. 예) knowledgeDropTalks(db, 'me', [3, 9]) → 1 (9번은 아직 의논 중)
+async function knowledgeDropTalks(db, owner, rooms) {
+  knowledgeMany(rooms, '지울 의논을');
+  const rows = await all(db, `INSERT INTO ieum_knowledge(owner,source,ref,title,body,off,at)
+    SELECT owner,'debate',CAST(id AS TEXT),substr(coalesce(json_extract(body,'$.room.title'),''),1,160),'',2,updated FROM ieum_debate
+    WHERE owner=? AND status='final' AND id IN (SELECT value FROM json_each(?))
+    ON CONFLICT(owner,source,ref) DO UPDATE SET body='',off=2 RETURNING id`, owner, JSON.stringify(rooms));
+  return rows.length;
+}
+// 결과물 선반 표시: 넘긴 것(kept)과 지운 것(gone)의 번호만. 화면이 자주 읽는 state에 싣는다(본문·점수는 싣지 않는다).
+// 예) 업무 7을 넘기고 의논 3을 지움 → { kept: ['job-7'], gone: ['room-3'] }
+const knowledgeShelf = (db, owner) => contentSafe(async () => {
+  const rows = await all(db, `SELECT source,ref,off FROM ieum_knowledge WHERE owner=? AND source IN ('job','debate') ORDER BY id`, owner);
+  const key = (r) => (r.source === 'job' ? 'job-' : 'room-') + r.ref;
+  return { kept: rows.filter((r) => r.off < 2).map(key), gone: rows.filter((r) => r.off === 2).map(key) };
+}, { kept: [], gone: [] });
 const knowledgeHangul = (w) => /^[가-힣]+$/.test(w);
 const knowledgeStop = new Set(['그리고', '하지만', '그래서', '대한', '대해', '위한', '위해', '관련', '정리', '조사', '작성', '업무', '콘텐츠', '게시', '만들기', '확인', '내용', '이번', '오늘', '내일',
   '가지', '어디서', '하나요', '무엇', '어떻게', '있는', '있습니다', '합니다', '입니다', '해줘', '해주세요', 'the', 'and', 'for', 'with', 'from', 'that', 'this']);
@@ -126,7 +161,7 @@ async function knowledgeFind(db, owner, query, { limit, min, strict = false }) {
   }
   return [...best.values()].sort((a, b) => b.score - a.score || b.note.at - a.note.at || b.note.id - a.note.id).slice(0, limit);
 }
-const knowledgeFrom = (n) => (n.source === 'job' ? '업무 #' + n.ref : '옵시디언 · ' + n.ref);
+const knowledgeFrom = (n) => (n.source === 'job' ? '업무 #' + n.ref : n.source === 'debate' ? '의논 #' + n.ref : '옵시디언 · ' + n.ref);
 const knowledgeCut = (text) => (text.length > knowledgeMax.show ? text.slice(0, knowledgeMax.show) + '…' : text);
 const knowledgeView = (x) => ({ id: x.note.id, title: x.note.title, from: knowledgeFrom(x.note), part: x.head, text: knowledgeCut(x.show) });
 // 비서가 업무를 열 때: 그 업무에 붙인 글. 처음 열 때 한 번 찾아 적어 두므로 비서가 모두 같은 글을 본다.
@@ -218,7 +253,8 @@ async function knowledgeImport(db, owner, data) {
     ON CONFLICT(owner,source,ref) DO UPDATE SET title=excluded.title,body=excluded.body,at=excluded.at`, owner, n.path, n.title, n.body, stamp())));
   return { added, updated: keep.length - added, skipped: notes.length - keep.length, summary: await knowledgeSummary(db, owner) };
 }
-// POST /api/knowledge (소유자만): summary 점수 · list 목록 · search 찾기 · get 읽기 · import 옵시디언 글 읽어 오기 · set 쓰기/쓰지 않기 · remove 옵시디언 글 지우기
+// POST /api/knowledge (소유자만): summary 점수 · list 목록 · search 찾기 · get 읽기 · import 옵시디언 글 읽어 오기 · set 쓰기/쓰지 않기
+// keep 넘기기(jobs·rooms) · drop 넘기지 않고 지우기(job·room·jobs·rooms) · restore 되돌리기(job·room) · remove 지식 창고에서 지우기
 async function knowledgeAction(env, owner, data) {
   const db = env.DB;
   ensure(data && typeof data === 'object' && !Array.isArray(data) && typeof data.action === 'string', 400, '할 일(action)을 넣으세요.');
@@ -236,8 +272,10 @@ async function knowledgeAction(env, owner, data) {
         (SELECT COUNT(*) FROM ieum_knowledge_use u WHERE u.owner=k.owner AND u.note_id=k.id) AS used
         FROM ieum_knowledge k WHERE k.owner=? AND k.off<2 ORDER BY k.at DESC,k.id DESC LIMIT 300`, owner);
       // 지운 결과물: 되돌릴 수 있게 업무 번호와 제목만 준다
-      const gone = await all(db, `SELECT CAST(ref AS INTEGER) AS job,title,at FROM ieum_knowledge WHERE owner=? AND source='job' AND off=2 ORDER BY at DESC,id DESC LIMIT 300`, owner);
-      return { summary: await knowledgeSummary(db, owner), notes: notes.map((n) => ({ ...n, off: !!n.off, from: knowledgeFrom(n) })), gone };
+      const gone = await all(db, `SELECT source,CAST(ref AS INTEGER) AS n,title,at FROM ieum_knowledge WHERE owner=? AND source IN ('job','debate') AND off=2 ORDER BY at DESC,id DESC LIMIT 300`, owner);
+      // 업무는 { job }, 의논은 { room }으로 가른다. 예) { job: 7, title: '안내문', at } · { room: 3, title: '봄 행사 날짜', at }
+      return { summary: await knowledgeSummary(db, owner), notes: notes.map((n) => ({ ...n, off: !!n.off, from: knowledgeFrom(n) })),
+        gone: gone.map(({ source, n, title, at }) => ({ [source === 'job' ? 'job' : 'room']: n, title, at })) };
     }, { summary: knowledgeNone, notes: [], gone: [] });
   }
   if (data.action === 'search') {
@@ -257,18 +295,27 @@ async function knowledgeAction(env, owner, data) {
     return { summary: await knowledgeSummary(db, owner) };
   }
   if (data.action === 'keep') {
-    knowledgeKeys(data, 'jobs');
-    const kept = await knowledgeKeep(db, owner, data.jobs);
+    // 업무(jobs)와 끝난 의논(rooms)을 함께 넘길 수 있다. 예) { action: 'keep', jobs: [7], rooms: [3] } → { kept: 2 }
+    knowledgeKeys(data, 'jobs', 'rooms');
+    ensure('jobs' in data || 'rooms' in data, 400, '넘길 업무(jobs)나 의논(rooms)을 번호로 고르세요.');
+    const kept = ('jobs' in data ? await knowledgeKeep(db, owner, data.jobs) : 0) + ('rooms' in data ? await knowledgeKeepTalks(db, owner, data.rooms) : 0);
     return { kept, summary: await knowledgeSummary(db, owner) };
   }
-  if (data.action === 'drop' && 'jobs' in data) {
-    // 정리: 여러 건을 한꺼번에 지운다. 끝난 업무만 센다.
-    knowledgeKeys(data, 'jobs');
-    const jobs = knowledgeMany(data.jobs, '지울 업무를');
-    const rows = await all(db, `INSERT INTO ieum_knowledge(owner,source,ref,title,body,off,at)
+  if (data.action === 'drop' && ('jobs' in data || 'rooms' in data)) {
+    // 정리: 여러 건을 한꺼번에 지운다. 끝난 업무와 끝난 의논만 센다.
+    knowledgeKeys(data, 'jobs', 'rooms');
+    const jobs = 'jobs' in data ? knowledgeMany(data.jobs, '지울 업무를') : [];
+    if ('rooms' in data) knowledgeMany(data.rooms, '지울 의논을');
+    const rows = jobs.length ? await all(db, `INSERT INTO ieum_knowledge(owner,source,ref,title,body,off,at)
       SELECT owner,'job',CAST(id AS TEXT),title,'',2,created_at FROM ieum_job WHERE owner=? AND id IN (SELECT value FROM json_each(?)) AND final IS NOT NULL
-      ON CONFLICT(owner,source,ref) DO UPDATE SET body='',off=2 RETURNING id`, owner, JSON.stringify(jobs));
-    return { dropped: rows.length, summary: await knowledgeSummary(db, owner) };
+      ON CONFLICT(owner,source,ref) DO UPDATE SET body='',off=2 RETURNING id`, owner, JSON.stringify(jobs)) : [];
+    return { dropped: rows.length + ('rooms' in data ? await knowledgeDropTalks(db, owner, data.rooms) : 0), summary: await knowledgeSummary(db, owner) };
+  }
+  if (data.action === 'drop' && 'room' in data) {
+    knowledgeKeys(data, 'room');
+    ensure(Number.isSafeInteger(data.room) && data.room > 0, 400, '의논 번호를 넣으세요.');
+    ensure(await knowledgeDropTalks(db, owner, [data.room]), 404, '끝난 의논을 찾을 수 없습니다.');
+    return { summary: await knowledgeSummary(db, owner) };
   }
   if (data.action === 'drop') {
     knowledgeKeys(data, 'job');
@@ -276,17 +323,19 @@ async function knowledgeAction(env, owner, data) {
     return { summary: await knowledgeSummary(db, owner) };
   }
   if (data.action === 'restore') {
-    knowledgeKeys(data, 'job');
-    knowledgeJobId(data.job);
-    ensure(await first(db, `DELETE FROM ieum_knowledge WHERE owner=? AND source='job' AND ref=? AND off=2 RETURNING id`, owner, String(data.job)), 404, '지운 결과물을 찾을 수 없습니다.');
+    // 업무는 job, 의논은 room 하나만 넣는다. 예) { action: 'restore', room: 3 }
+    const talk = 'room' in data, n = talk ? data.room : data.job;
+    knowledgeKeys(data, talk ? 'room' : 'job');
+    ensure(Number.isSafeInteger(n) && n > 0, 400, talk ? '의논 번호를 넣으세요.' : '업무 번호를 넣으세요.');
+    ensure(await first(db, `DELETE FROM ieum_knowledge WHERE owner=? AND source=? AND ref=? AND off=2 RETURNING id`, owner, talk ? 'debate' : 'job', String(n)), 404, '지운 결과물을 찾을 수 없습니다.');
     return { summary: await knowledgeSummary(db, owner) };
   }
   ensure(data.action === 'remove', 400, '할 일(action)은 summary, list, search, get, import, set, keep, drop, restore, remove 가운데 하나입니다.');
   if ('ids' in data) {
-    // 정리: 여러 글을 한꺼번에 지운다. 업무에서 온 글은 자리만 남기고, 옵시디언에서 읽어 온 글은 줄째 지운다.
+    // 정리: 여러 글을 한꺼번에 지운다. 업무·의논에서 온 글은 자리만 남기고, 옵시디언에서 읽어 온 글은 줄째 지운다.
     knowledgeKeys(data, 'ids');
     const ids = JSON.stringify(knowledgeMany(data.ids, '지울 글을'));
-    const mine = await all(db, `UPDATE ieum_knowledge SET body='',off=2 WHERE owner=? AND source='job' AND off<2 AND id IN (SELECT value FROM json_each(?)) RETURNING id`, owner, ids);
+    const mine = await all(db, `UPDATE ieum_knowledge SET body='',off=2 WHERE owner=? AND source IN ('job','debate') AND off<2 AND id IN (SELECT value FROM json_each(?)) RETURNING id`, owner, ids);
     const read = await all(db, `DELETE FROM ieum_knowledge WHERE owner=? AND source='vault' AND id IN (SELECT value FROM json_each(?)) RETURNING id`, owner, ids);
     return { removed: mine.length + read.length, summary: await knowledgeSummary(db, owner) };
   }
@@ -294,8 +343,8 @@ async function knowledgeAction(env, owner, data) {
   knowledgeId(data.id);
   const row = await first(db, 'SELECT source FROM ieum_knowledge WHERE owner=? AND id=? AND off<2', owner, data.id);
   ensure(row, 404, '글을 찾을 수 없습니다.');
-  // 업무에서 온 글은 본문을 비운 줄로 남겨 결과물 선반에 다시 나오지 않게 하고, 옵시디언에서 읽어 온 글은 줄째 지운다.
-  if (row.source === 'job') await run(db, `UPDATE ieum_knowledge SET body='',off=2 WHERE owner=? AND id=?`, owner, data.id);
+  // 업무·의논에서 온 글은 본문을 비운 줄로 남겨 결과물 선반에 다시 나오지 않게 하고, 옵시디언에서 읽어 온 글은 줄째 지운다.
+  if (row.source !== 'vault') await run(db, `UPDATE ieum_knowledge SET body='',off=2 WHERE owner=? AND id=?`, owner, data.id);
   else await run(db, 'DELETE FROM ieum_knowledge WHERE owner=? AND id=?', owner, data.id);
   return { summary: await knowledgeSummary(db, owner) };
 }

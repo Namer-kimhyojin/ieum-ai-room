@@ -15,6 +15,7 @@ const loginPage = `<!doctype html>
   <div class="card">
   <h1>내 협업실</h1>
   <p class="lead" id="lead">로그인 상태를 확인하는 중입니다.</p>
+  <button type="button" class="second" id="recheck" hidden>지금 다시 확인</button>
   <section id="signin" hidden>
     <button type="button" id="signin-button">패스키로 로그인</button>
     <p class="hint">이 기기의 지문, 얼굴, PIN으로 확인합니다.</p>
@@ -84,6 +85,7 @@ input{width:100%;min-height:52px;margin-bottom:12px;padding:0 14px;border:1px so
 input::placeholder{color:var(--muted)}
 button{width:100%;min-height:52px;padding:8px 16px;border:1px solid var(--primary);border-radius:10px;background:var(--primary);color:#fff;font:inherit;font-size:17px;font-weight:600;letter-spacing:inherit;cursor:pointer}
 button:hover{background:#3d3cb0}
+#recheck{margin-top:0}
 button.second{min-height:48px;margin-top:20px;border-color:#cfd5e0;background:#fff;color:var(--text);font-size:16px}
 #setup button.second{margin-top:12px}
 button.second:hover{background:var(--soft)}
@@ -123,7 +125,7 @@ const loginScript = `
   async function post(path, body) {
     const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || '잠시 후 다시 시도하세요.');
+    if (!r.ok) throw Object.assign(new Error(data.error || '잠시 후 다시 시도하세요.'), { rest: r.status === 503 && data.code === 'storage_limit' });
     return data;
   }
   const busy = (on) => { for (const id of ['signin-button', 'signin-phone', 'setup-button', 'setup-phone']) $(id).disabled = on; };
@@ -217,6 +219,29 @@ const loginScript = `
   $('show-setup').addEventListener('click', () => { say(''); show(true, true); });
   $('show-signin').addEventListener('click', () => { say(''); show(true, false); });
   if (!window.PublicKeyCredential) { say('이 브라우저는 패스키를 지원하지 않습니다. 최신 Chrome, Edge, Safari를 사용하세요.'); }
-  post('/auth/status').then((s) => (s.signed_in ? done() : show(s.registered))).catch((e) => say(e.message));
+  // 로그인 상태를 묻는다. 저장소가 쉬는 중(하루 한도)이면 ‘확인하는 중’에 머물지 않고 까닭과 풀리는 때를 말한다.
+  // 5분마다 스스로 다시 묻고, ‘지금 다시 확인’을 누르면 바로 묻는다. 풀리면 보던 곳으로 간다(로그인돼 있었다면).
+  // 예) 한도 넘은 날 → ‘저장소가 쉬는 중입니다. 오전 9시(한국 시각)에 저절로 다시 열립니다. …’ [지금 다시 확인]
+  let again;
+  async function check() {
+    clearTimeout(again);
+    $('recheck').disabled = true;
+    try {
+      const s = await post('/auth/status');
+      $('recheck').hidden = true;
+      say('');
+      if (s.signed_in) done(); else show(s.registered);
+    } catch (e) {
+      $('signin').hidden = $('setup').hidden = true;
+      $('recheck').hidden = false;
+      $('lead').textContent = e.rest
+        ? '저장소가 쉬는 중입니다. 오전 9시(한국 시각)에 저절로 다시 열립니다. 업무와 파일은 그대로이고, 다시 등록하거나 설정을 바꿀 필요는 없습니다.'
+        : '로그인 상태를 확인하지 못했습니다.';
+      say(e.rest ? '' : e.message);
+      if (e.rest) again = setTimeout(check, 300000);
+    } finally { $('recheck').disabled = false; }
+  }
+  $('recheck').addEventListener('click', check);
+  check();
 })();
 `;

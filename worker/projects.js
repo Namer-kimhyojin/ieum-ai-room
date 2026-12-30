@@ -318,6 +318,12 @@ function projectRenderLimit(env) {
   const bytes = Number(env.IEUM_RENDER_MAX_BYTES);
   return Number.isSafeInteger(bytes) && bytes > 0 && bytes < fileSizeLimit ? bytes : fileSizeLimit;
 }
+// 문서를 만들다 난 오류에서 사용자에게 보여도 되는 말만 고른다. 우리가 쓴 한국어 안내는 그대로, 그 밖의 안쪽 예외(영어 오류 글·줄 번호)는 ''.
+// 예) Error('발표 자료의 행사명을 줄여 주세요.') → 그대로 · TypeError('Cannot read properties of undefined …') → ''
+function composeSaid(e) {
+  const said = String(e?.message || '');
+  return e?.name === 'Error' && /[가-힣]/.test(said) ? said.slice(0, 260) : '';
+}
 async function projectRender(env, owner, p, objects, useAccepted) {
   const fields = {};
   let report = '';
@@ -354,12 +360,13 @@ async function projectRender(env, owner, p, objects, useAccepted) {
   try {
     generated = await composeBundle(input, p.input_version);
   } catch (e) {
-    throw new Issue(
-      422,
-      '문서 제작을 마치지 못했습니다. ' +
-        String(e.message).slice(0, 260) +
-        ' 입력을 조정하거나 기기에서 초안을 확인하세요.',
-    );
+    // 저장소가 쉬는 중이면 그 안내(503 storage_limit)가 그대로 가게 둔다.
+    if (storageLimited(e)) throw e;
+    const said = composeSaid(e);
+    if (said) throw new Issue(422, '문서 제작을 마치지 못했습니다. ' + said + ' 입력을 조정하거나 기기에서 초안을 확인하세요.');
+    // 이음 안쪽 오류는 서버 기록(wrangler tail)에만 남기고, 사용자에게는 할 일만 말한다.
+    console.error('compose', e?.stack || String(e));
+    throw new Issue(500, '문서를 만들다가 이음 안에서 문제가 생겼습니다. 적은 내용은 그대로 있습니다. 잠시 뒤 다시 눌러 보고, 그래도 안 되면 만들 형식을 줄여 보세요.');
   }
   // A deployment can set a smaller per-object allowance than the hard
   // 8 MiB ceiling. Validate the entire set before the first object write.

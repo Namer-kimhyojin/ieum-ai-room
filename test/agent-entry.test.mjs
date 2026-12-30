@@ -102,3 +102,34 @@ test('새 업무 그림의 설명이 지금 새 업무 화면의 이름과 같�
   assert.deepEqual(legend, labels.slice(0, 3));
   assert.doesNotMatch(guide, /예전 화면/);
 });
+
+// 최신 설명서 두 곳(자세한 사용법과 쉬운 쪽)은 지금 화면의 길과 낱말만 쓴다. 낱말의 기준은 docs/user-guide.md 끝의 ‘낱말 풀이’다.
+// README.md, docs/reference(옛 문서), 비서 지침은 여기서 보지 않는다.
+test('사용 설명서 · 맡기는 길은 작업실의 한 줄부터이고, 낱말이 화면과 같다', () => {
+  const guide = read('docs/user-guide.md'), easy = read('website/pages/user-guide.html');
+  // 옛 이름: 협의(→ 의논), 받는 모양(→ 결과 문서), 업무함의 ‘새 업무’ 단추, ‘새 토론’ 단추, ‘새 콘텐츠 맡기기’, 관리자 화면의 ‘문서 제작’, 일감 판의 ‘하는 중·검토’, 지식 노트의 ‘다 쓴 글’
+  const old = /협의|받는 모양|업무함 → 새 업무|새 업무(?:의|에서) |새 업무 (?:창|화면)|새 토론|새 콘텐츠 맡기기|<b>문서 제작<\/b>|\*\*문서 제작\*\*|\*\*하는 중\*\*|\*\*검토\*\*|\*\*다 쓴 글\*\*|실시간 협업/;
+  // 낱말 풀이의 ‘이렇게는 쓰지 않습니다’ 칸은 옛 이름을 일부러 적으므로 뺀다
+  for (const [path, text] of [['docs/user-guide.md', guide.slice(0, guide.indexOf('\n## 낱말 풀이'))], ['website/pages/user-guide.html', easy]])
+    assert.deepEqual(text.split('\n').flatMap((line, i) => (old.test(line) ? [path + ':' + (i + 1)] : [])), []);
+  // 화면에 있는 이름
+  for (const name of ['무엇을 맡길까요', '의논부터', '결과 문서', '기다리는 시간', '자세히 맡기기', '함께 의논하기', '자세히 의논하기', '문서 파일 만들기', '콘텐츠 자세히 맡기기', '지식 창고로 넘기기', '일감 판', '결과물 선반'])
+    assert.ok(screen.includes(name) && guide.includes(name), name);
+  // 쉬운 쪽: 한 줄로 맡기기 → 일감 → 결과물 → 옵시디언
+  const order = ['<b>무엇을 맡길까요</b>', '<b>맡기기</b>', '<b>시작</b>', '<b>일감</b>', '결과물 선반', '<b>지식 창고로 넘기기</b>', '옵시디언 폴더', '<b>자세히 맡기기</b>'];
+  const at = order.map((s) => easy.indexOf(s));
+  assert.ok(at.every((n) => n >= 0), order.filter((_, i) => at[i] < 0).join(' · ') + ' 없음');
+  assert.deepEqual(at, [...at].sort((a, b) => a - b), '차례가 맞지 않음');
+  for (const name of ['함께 의논하기', '자세히 의논하기', '문서 파일 만들기']) assert.ok(easy.includes('<b>' + name + '</b>'), name);
+  // 일감 판과 업무함의 상태 말은 한 벌이다
+  assert.match(guide, /\*\*받음\*\*\(메인이 나눌 차례\) → \*\*진행 중\*\* → \*\*확인 필요\*\*/);
+  assert.match(screen, /got: '받음', doing: '진행 중', check: '확인 필요', done: '완료'/);
+  // 한마디 창과 자세히 맡기기의 기다리는 시간은 같은 네 가지다
+  assert.match(screen, /const askWaits = \[\[30, '30분'\], \[120, '2시간'\], \[360, '6시간'\], \[1440, '하루'\]\];/);
+  // 낱말 풀이: 헷갈리기 쉬운 말과 저장소 이름 넷의 뜻을 한곳에 적는다
+  const words = guide.slice(guide.indexOf('\n## 낱말 풀이'));
+  assert.ok(guide.includes('\n## 낱말 풀이'), '낱말 풀이 절');
+  for (const name of ['작업실', '한마디 창', '자세히 맡기기', '일감', '업무', '업무함', '일감 판', '의논', 'AI 토론방', '결과 문서', '문서 파일 만들기', '결과물 선반', '지식 창고', '옵시디언 보관함', '파일 보관함', '공동 자료실', '메인'])
+    assert.match(words, new RegExp('^\\| \\*\\*' + name + '\\*\\* \\|', 'm'), name);
+  for (const s of ['받음', '진행 중', '확인 필요', '완료']) assert.ok(words.includes('**' + s + '**'), s);
+});

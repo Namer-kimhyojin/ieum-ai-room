@@ -1,6 +1,8 @@
 // 지식 창고(서버): 끝난 업무의 최종 보고와 내가 고른 옵시디언 글을 쌓고, 새 업무에 가까운 글을 붙인다. 규칙은 worker/knowledge.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { account, fixture, origin, other, owner, worker } from './project-fixture.mjs';
 
 const festival = '# 봄 축제 홍보 정리\n\n## 일정\n\n봄 축제는 4월 12일 토요일 영일대 해수욕장에서 엽니다.\n\n## 홍보 문구\n\n- 바다와 함께 걷는 봄 축제\n- 가족과 함께하는 불꽃 공연 안내\n\n## 접수 방법\n\n참가 접수는 시청 누리집에서 받습니다.';
@@ -263,4 +265,92 @@ test('표가 아직 없는 협업실 · 지식 창고가 비어 보일 뿐 업�
   assert.equal('knowledge' in seen, false);
   assert.deepEqual(await s.know({ action: 'summary' }), { summary: { count: 0, used: 0, points: 0 } });
   assert.deepEqual(await s.know({ action: 'list' }), { summary: { count: 0, used: 0, points: 0 }, notes: [], gone: [] });
+  assert.deepEqual((await s.state()).shelf, { kept: [], gone: [] }, '선반 표시도 비어 있을 뿐이다');
+});
+
+// ── 한 흐름으로: 끝난 의논, 선반 표시, 완료 확정과 넘기기 ──
+// 끝난 의논: 피클의 최종 보고가 저장된 의논(status 'final'). 실제 규칙(shared/debate.js)으로 끝까지 진행한 방을 표에 넣는다.
+const talkRules = runInNewContext(readFileSync('shared/debate.js', 'utf8') + '\n;debateRules');
+const talkReport = { summary: '평일 저녁과 토요일 오후를 견줬습니다.', agreement: '직장인이 오기 쉬워야 합니다.', dissent: '학생은 평일이 낫다는 의견이 있었습니다.', pending: '대관 가능한 날짜 확인', recommendation: '토요일 오후 2시에 열고, 먼저 대관을 확인합니다.' };
+function talk(sql, title, { final = true, who = owner } = {}) {
+  let d = talkRules.create('owner', { title, goal: '알맞은 때를 정하세요.', participants: ['pickle', 'duet', 'dots'], rounds: 1, mode: 'free', options: [] }, 1);
+  if (final) {
+    for (const role of ['duet', 'dots']) d = talkRules.apply(d, d.turn, { action: 'speak', text: role + '의 의견입니다.' }, 2 + d.messages.length);
+    d = talkRules.apply(d, 'pickle', { action: 'conclude', ...talkReport }, 2 + d.messages.length);
+  }
+  return Number(sql.prepare('INSERT INTO ieum_debate(owner,participants,turn,status,version,body,request_id,updated) VALUES(?,?,?,?,1,?,?,?)')
+    .run(who, JSON.stringify(d.participants), d.turn ?? null, d.status, JSON.stringify({ room: d }), 'talk-' + title, 1798000000).lastInsertRowid);
+}
+
+test('의논 · 끝난 의논의 결론도 지식 창고로 넘기고, 지우고, 되돌린다. 끝나지 않은 의논과 남의 의논은 넘어가지 않는다', async (t) => {
+  const s = await setup(t);
+  const done = talk(s.f.sql, '봄 행사 날짜'), open = talk(s.f.sql, '아직 의논 중', { final: false }), theirs = talk(s.f.sql, '남의 의논', { who: other });
+  // 목록: 끝난 의논에는 결론 한 줄이 실린다(결과물 선반에 보일 글)
+  const rooms = (await s.f.api('/api/debate', { action: 'list' })).rooms;
+  assert.equal(rooms.find((r) => r.id === done).result, talkReport.recommendation);
+  assert.equal('result' in rooms.find((r) => r.id === open), false, '끝나지 않은 의논에는 없다');
+  // 넘기기
+  assert.deepEqual(await s.know({ action: 'keep', rooms: [done, open, theirs, 999] }), { kept: 1, summary: { count: 1, used: 0, points: 10 } });
+  let got = await s.know({ action: 'list' });
+  assert.deepEqual(got.notes.map((n) => [n.source, n.ref, n.title, n.from]), [['debate', String(done), '봄 행사 날짜', '의논 #' + done]]);
+  const text = (await s.know({ action: 'get', id: got.notes[0].id })).text;
+  assert.match(text, /^## 추천안과 다음 조치\n\n토요일 오후 2시에 열고, 먼저 대관을 확인합니다\.\n\n## 토론 요약\n\n평일 저녁과 토요일 오후를 견줬습니다\./, '추천안이 먼저 오고 다섯 칸이 제목과 함께 담긴다');
+  assert.match(text, /## 반대·소수 의견\n\n학생은 평일이 낫다는 의견이 있었습니다\./);
+  assert.equal((await s.know({ action: 'keep', rooms: [done] })).summary.count, 1, '다시 넘겨도 두 번 쌓이지 않는다');
+  // 비서가 찾을 때도 걸린다
+  assert.equal((await s.know({ action: 'search', query: '토요일 오후 대관' })).results[0]?.from, '의논 #' + done);
+  // 업무와 함께 넘긴다
+  const job = await s.done('봄 축제 홍보 문구', festival);
+  assert.equal((await s.know({ action: 'keep', jobs: [job.id], rooms: [done] })).kept, 2);
+  // 지식 창고에서 지우면 본문 없이 자리만 남아 선반으로 돌아가지 않는다
+  assert.deepEqual(await s.know({ action: 'remove', id: got.notes[0].id }), { summary: { count: 1, used: 0, points: 10 } });
+  got = await s.know({ action: 'list' });
+  assert.deepEqual(got.gone.map((g) => [g.room, g.title]), [[done, '봄 행사 날짜']]);
+  assert.equal((await s.know({ action: 'keep', rooms: [done] })).kept, 0, '지운 것은 되돌리기 전에는 넘어가지 않는다');
+  // 되돌리고, 넘기지 않고 지우기(하나씩·여럿)
+  assert.deepEqual(await s.know({ action: 'restore', room: done }), { summary: { count: 1, used: 0, points: 10 } });
+  assert.deepEqual((await s.know({ action: 'list' })).gone, []);
+  await s.know({ action: 'drop', room: done });
+  assert.deepEqual((await s.know({ action: 'list' })).gone.map((g) => g.room), [done]);
+  await s.know({ action: 'restore', room: done });
+  const two = await s.done('이차전지 현황', battery);
+  assert.deepEqual(await s.know({ action: 'drop', jobs: [two.id], rooms: [done, open] }), { dropped: 2, summary: { count: 1, used: 0, points: 10 } }, '끝난 업무와 끝난 의논만 지운다');
+  for (const [bad, status] of [[{ action: 'keep' }, 400], [{ action: 'keep', rooms: [] }, 400], [{ action: 'keep', rooms: ['1'] }, 400], [{ action: 'drop', room: open }, 404], [{ action: 'drop', room: theirs }, 404],
+    [{ action: 'drop', job: two.id, room: done }, 400], [{ action: 'restore', room: 999 }, 404], [{ action: 'restore' }, 400]])
+    await s.f.denied('/api/knowledge', bad, undefined, status);
+  // 다른 계정에는 보이지 않는다
+  assert.deepEqual((await s.know({ action: 'list' }, account(other))).notes, []);
+});
+
+test('선반 표시 · 화면 상태(state)에는 넘긴 것과 지운 것의 번호만 싣고, 본문과 점수는 싣지 않는다', async (t) => {
+  const s = await setup(t);
+  const a = await s.done('봄 축제 홍보 문구', festival), b = await s.done('이차전지 현황', battery), c = await s.done('아직 선반에 있는 일', '보고');
+  const room = talk(s.f.sql, '봄 행사 날짜'), left = talk(s.f.sql, '넘기지 않은 의논');
+  assert.deepEqual((await s.state()).shelf, { kept: [], gone: [] });
+  await s.know({ action: 'keep', jobs: [a.id], rooms: [room] });
+  await s.know({ action: 'drop', job: b.id });
+  await s.know({ action: 'import', consent: true, notes: [{ path: '메모/행사 장소.md', text: '시청 광장' }] });
+  const { shelf } = await s.state();
+  assert.deepEqual({ kept: [...shelf.kept].sort(), gone: shelf.gone }, { kept: ['job-' + a.id, 'room-' + room], gone: ['job-' + b.id] }, '옵시디언에서 읽어 온 글은 선반과 상관없다');
+  assert.equal(JSON.stringify(shelf).includes(String(c.id)) || JSON.stringify(shelf).includes('room-' + left), false);
+  // 다른 계정과 비서에게는 싣지 않는다
+  assert.deepEqual((await s.state(account(other))).shelf, { kept: [], gone: [] });
+  assert.equal('shelf' in (await (await worker.fetch(new Request(origin + '/role-api/state', { headers: await s.f.browser('pickle') }), s.f.env)).json()), false);
+});
+
+test('완료 확정 · 넘기기를 함께 고르면 한 번에 지식 창고에 들어가고, 고르지 않으면 결과물 선반에 남는다', async (t) => {
+  const s = await setup(t);
+  const a = await s.done('봄 축제 홍보 문구', festival), b = await s.done('이차전지 현황', battery);
+  const kept = await s.f.api('/api/review', { id: a.id, action: 'confirm', keep: true });
+  assert.deepEqual([kept.ok, kept.id, kept.kept, typeof kept.closed_at], [true, a.id, 1, 'number']);
+  const plain = await s.f.api('/api/review', { id: b.id, action: 'confirm' });
+  assert.deepEqual(Object.keys(plain).sort(), ['closed_at', 'id', 'ok'], '고르지 않으면 답이 예전과 같다');
+  assert.deepEqual((await s.know({ action: 'list' })).notes.map((n) => n.ref), [String(a.id)]);
+  assert.deepEqual((await s.state()).shelf, { kept: ['job-' + a.id], gone: [] });
+  await s.f.denied('/api/review', { id: b.id, action: 'confirm', keep: 'yes' }, undefined, 400);
+  await s.f.denied('/api/review', { id: b.id, action: 'followup', keep: true, roles: ['duet'], feedback: '고쳐 주세요' }, undefined, 400);
+  // 선반에서 지운 것을 완료 확정하며 넘기려 하면 되돌리기 전에는 넘어가지 않는다
+  const c = await s.done('지운 일', '보고');
+  await s.know({ action: 'drop', job: c.id });
+  assert.equal((await s.f.api('/api/review', { id: c.id, action: 'confirm', keep: true })).kept, 0);
 });

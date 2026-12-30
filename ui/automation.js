@@ -140,7 +140,7 @@ const automationCenter = (() => {
     return `<div class="ac-between ac-recheck" role="status">
       <span><b>서버 자동 재점검</b> · ${stamp(r.at)} · ${r.ok ? '점검 완료' : '일부 기록 확인 불가'}</span>
       <span>${r.ok && Number.isInteger(r.pending) ? '처리 대기 ' + r.pending + '건' : '새로고침으로 다시 확인하세요.'}</span>
-      <small>실시간 협업 요청을 점검합니다. 앱을 실행하거나 예약을 변경하지 않습니다.</small>
+      <small>활동 기록의 기다리는 요청을 점검합니다. 앱을 실행하거나 예약을 변경하지 않습니다.</small>
     </div>`;
   }
   const workspace = () => role + '/' + (state?.compose_workspace || '');
@@ -880,7 +880,8 @@ const automationCenter = (() => {
   }
   function devicePanel() {
     if (!Array.isArray(devices))
-      return '<section class="ops-devices" id="ac-devices"><h3>연결된 PC</h3><p>연결된 PC 목록을 불러오지 못했습니다. 새로고침하세요.</p></section>';
+      // ‘새로고침하세요’ 대신 그 자리에 단추 하나. 저장소가 쉬는 중이면 화면 위 띠가 까닭을 말한다
+      return '<section class="ops-devices" id="ac-devices"><h3>연결된 PC</h3><p>연결된 PC 목록을 불러오지 못했습니다.</p>' + command('다시 읽기', 'refresh', 'refresh', 'flat', 'aria-label="연결된 PC 목록 다시 읽기"') + '</section>';
     return `<section class="ops-devices" id="ac-devices" aria-label="연결된 PC">
       <h3>연결된 PC · ${devices.length}대</h3>
       ${devices.length ? devices.map(deviceCard).join('') : '<p>아직 연결된 PC가 없습니다. PC 연결 도구가 처음 확인하러 오면 여기에 나옵니다.</p>'}
@@ -1389,7 +1390,7 @@ const automationCenter = (() => {
   }
   const unsetRoles = () => connectorOrder.filter((k) => lane(k) && !chosen(k) && !(state.role_off || []).includes(k));
   function autorunPanel() {
-    if (!autorun?.runners) return `<div class="ops-autorun" id="ac-autorun"><p>자동 실행 상태를 불러오지 못했습니다. 새로고침하세요.</p>${dotsCloudCard()}</div>`;
+    if (!autorun?.runners) return `<div class="ops-autorun" id="ac-autorun"><p>자동 실행 상태를 불러오지 못했습니다.</p>${command('다시 읽기', 'refresh', 'refresh', 'flat', 'aria-label="자동 실행 상태 다시 읽기"')}${dotsCloudCard()}</div>`;
     const todo = unsetRoles();
     return `<div class="ops-autorun" id="ac-autorun">
       ${todo.length && isOwner() ? `<div class="run-keep"><p><b>아직 고르지 않은 비서 ${todo.length}명</b><br><small>지금 켜진 방식(없으면 앱)으로 한 번에 정할 수 있습니다 · ${todo.map((k) => name(k) + ' ' + wayWord[wayNow(k)]).join(' · ')}</small></p>

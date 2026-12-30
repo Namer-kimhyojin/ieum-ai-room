@@ -815,7 +815,8 @@ async function workspace(fixture, credentials, actor = 'owner') {
   const input = (cp, val) =>
     handlers.input({ target: { dataset: { cp }, value: String(val), checked: val === true } });
   const html = (id = '#root') => node(id).innerHTML;
-  assert.match(html(), /문서 제작/);
+  // 소유자 화면은 ‘문서 파일 만들기’, 비서 화면은 지침이 가리키는 ‘문서 제작’
+  assert.match(html(), /문서 파일 만들기|문서 제작/);
   return { click, input, html, calls, downloads, node };
 }
 
@@ -951,4 +952,28 @@ test('T24 · event facts in Korean copy are checked in preview and before PDF or
   const proof = await f.update('render', await f.save({ ...input, notice }), {});
   assert.equal(proof.status, 'review');
   assert.equal(proof.input.notice, notice);
+});
+
+test('문서 만들기 · 이음 안쪽 오류 글은 사용자에게 보이지 않고 서버 기록에만 남으며, 우리가 쓴 안내는 그대로 보인다', async (t) => {
+  const f = fixture(t);
+  const p = await f.save();
+  // 문서 파일을 만든 뒤 지문을 뜨는 자리에서 안쪽 오류가 난 것으로 꾸민다. 예) TypeError … (worker.js:8812:17)
+  const real = crypto.subtle.digest.bind(crypto.subtle), logged = [];
+  const digest = t.mock.method(crypto.subtle, 'digest', (alg, data) => {
+    if (data.byteLength > 2000) throw new TypeError("Cannot read properties of undefined (reading 'rows') at makeDocx (worker.js:8812:17)");
+    return real(alg, data);
+  });
+  const log = t.mock.method(console, 'error', (...args) => logged.push(args.join(' ')));
+  const error = await f.denied('/api/render', f.mutation(p), undefined, 500);
+  digest.mock.restore();
+  log.mock.restore();
+  assert.match(error, /문서를 만들다가 이음 안에서 문제가 생겼습니다/);
+  assert.doesNotMatch(error, /Cannot read|worker\.js|undefined|rows|TypeError/);
+  assert.ok(logged.some((line) => /Cannot read properties/.test(line)), '안쪽 내용은 서버 기록에 남긴다');
+  // 우리가 쓴 안내(무엇을 줄이면 되는지)는 그대로 보인다.
+  const said = runInNewContext('(' + /function composeSaid\(e\) \{[\s\S]*?\n\}/.exec(readFileSync('worker/projects.js', 'utf8'))[0] + ')');
+  assert.equal(said(new Error('발표 자료의 행사명을 줄여 주세요.')), '발표 자료의 행사명을 줄여 주세요.');
+  assert.equal(said(new Error('D1_ERROR: no such table: ieum_project')), '');
+  assert.equal(said(new TypeError("Cannot read properties of undefined (reading '제목')")), '');
+  assert.equal((await f.api('/api/render', f.mutation(await f.get(p)))).status, 'review', '다시 누르면 만들어진다');
 });

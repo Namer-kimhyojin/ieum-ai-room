@@ -31,6 +31,36 @@ function pushDevicesHtml(subs, mine) {
     ${phone ? '' : '<p class="od-tip"><b>휴대폰은 아직 등록되지 않았습니다.</b> 휴대폰에서 협업실에 로그인 → 협업 운영 → 휴대폰 알림 → ‘알림 켜기’를 누르세요.</p>'}
   </section>`;
 }
+// 작업실 한 줄: 알림이 다섯 번 거절당해 멈춘 기기가 있을 때만 보인다. n은 서버가 사용량 답에 실어 준 수(push_stopped).
+// 예) pushStoppedLine(1) → ‘휴대폰 알림이 꺼져 있습니다 · 새 요청이 와도 알림이 가지 않습니다 [다시 켜기]’
+function pushStoppedLine(n) {
+  if (!(n > 0)) return '';
+  return `<p class="of-push-stop" role="status"><span><b>휴대폰 알림이 꺼져 있습니다</b> 새 요청이 와도 알림이 가지 않습니다${n > 1 ? ' · 기기 ' + n + '대' : ''}</span>` +
+    `<button type="button" class="light" data-push="resume">다시 켜기</button></p>`;
+}
+// ‘다시 켜기’: 서버가 멈춘 기기마다 알림을 하나 보내 본다. 이 기기가 그래도 멈춰 있으면(브라우저가 예전 알림 주소를 더 받지 않음)
+// 알림 주소를 새로 받아 같은 비서로 다시 등록한다. 다른 기기가 남았으면 그 기기에서 누르라고 알린다.
+async function pushResume() {
+  const out = await api('push', { action: 'resume' });
+  if (!out) return;
+  let left = out.stopped;
+  const sub = left ? await pushCurrent().catch(() => null) : null, mine = sub && out.left.find((s) => sub.endpoint.endsWith(s.id));
+  if (mine && Notification.permission === 'granted') {
+    const key = await api('push', { action: 'key' });
+    if (!key) return;
+    await api('push', { action: 'unsubscribe', endpoint: sub.endpoint });
+    await sub.unsubscribe().catch(() => {});
+    const reg = await navigator.serviceWorker.register('/push-sw.js', { scope: '/' });
+    await navigator.serviceWorker.ready;
+    const fresh = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushB64ToBytes(key.public_key) });
+    if (await api('push', { action: 'subscribe', endpoint: fresh.endpoint, roles: mine.roles, label: navigator.userAgentData?.platform || '' })) left--;
+  }
+  // 이 기기의 브라우저가 알림을 막아 두었으면 새로 받을 수 없다. 어디를 누를지 알려 준다
+  if (mine && left > 0 && Notification.permission !== 'granted') toast('이 기기의 브라우저가 알림을 막고 있습니다. 주소창 왼쪽 자물쇠에서 알림을 ‘허용’으로 바꾼 뒤 ‘다시 켜기’를 누르세요.');
+  else toast(left > 0 ? '아직 알림이 꺼진 기기가 ' + left + '대 있습니다. 그 휴대폰에서 협업실을 열고 ‘다시 켜기’를 누르세요.' : '휴대폰 알림을 다시 켰습니다.');
+  // 작업실의 한 줄을 새 상태로 다시 그린다
+  if (typeof office !== 'undefined' && typeof mode !== 'undefined' && mode === 'office') await office.enter();
+}
 async function pushOpen() {
   dialog('휴대폰 알림', '<div id="push-panel" class="od" aria-busy="true"><p class="od-lead">알림 설정을 읽고 있습니다.</p></div>');
   const [list, sub] = await Promise.all([api('push', { action: 'list' }), pushCurrent().catch(() => null)]);
@@ -59,6 +89,7 @@ async function pushOpen() {
 }
 async function pushClick(b) {
   const what = b.dataset.push;
+  if (what === 'resume') return pushResume();
   const status = (t) => {
     const el = document.getElementById('push-status');
     if (el) el.textContent = t;

@@ -143,7 +143,9 @@ const discussion = (() => {
   const back = () => `<div class="tk-back">${op('토론 목록', 'list', 'send', 'flat dt-back')}</div>`;
   const example = '우리 동네 강연, 언제 열면 좋을까요?';
   function listPage() {
-    const head = pageHead('AI 토론방', '여러 비서가 번갈아 의견을 내고, 피클이 하나로 정리합니다', canPost() ? op('새 토론', 'new', 'plus', 'primary') : '');
+    // 소유자의 기본 입구는 작업실의 한마디 창이다. 여기 단추는 ‘자세히 의논하기’(옅은 보조 단추)이고, 토론이 하나도 없을 때만 진하게 보인다
+    const quiet = isOwner() && !(listing && !listing.rooms.length);
+    const head = pageHead('AI 토론방', '여러 비서가 번갈아 의견을 내고, ' + mainName() + '이 하나로 정리합니다', canPost() ? op(isOwner() ? '자세히 의논하기' : '새 토론', 'new', 'plus', quiet ? 'light' : 'primary') : '');
     if (!listing)
       return head + `<div class="band" role="status">토론 목록을 불러오는 중입니다 ${op('다시 불러오기', 'refresh', 'refresh')}</div>`;
     const how = `<h2>토론은 이렇게 이어집니다</h2>${flow()}<p>${hint}</p>`;
@@ -201,7 +203,7 @@ const discussion = (() => {
         <small ${k === 'pickle' ? 'id="dt-chair-role"' : ''}>${k === 'pickle' ? chairRole(f) : off.includes(k) ? '꺼짐 · 협업 운영에서 켜기' : a && !hasPath(a) ? '연결 확인 필요' : parts[k]}</small></span>
         <input type="checkbox" id="dt-include-${k}" data-draft="include-${k}" ${f['include-' + k] && !off.includes(k) ? 'checked' : ''} ${k === 'pickle' || off.includes(k) ? 'disabled' : ''}></label>`;
     };
-    return `${back()}${pageHead('새 토론', '주제와 정하고 싶은 것만 적으세요. 나머지는 피클이 알아서 정합니다')}
+    return `${back()}${pageHead(isOwner() ? '자세히 의논하기' : '새 토론', '주제와 정하고 싶은 것만 적으세요. 나머지는 ' + mainName() + '이 알아서 정합니다')}
     <div class="tk-new"><div class="tk-form">
       ${field('title', '토론할 주제', 100, '예: 토요일 강연을 온라인으로도 열까?', f.title)}
       ${field('goal', '무엇을 정하고 싶나요?', 4000, '예: 비용과 참여 인원을 비교해서 한 가지 안을 골라 주세요.', f.goal, 4)}
@@ -399,11 +401,11 @@ const discussion = (() => {
       const c = conclusion(d);
       const part = (k, cls = '') => `<div class="${cls}"><h3>${h(c.labels[k])}</h3><div class="tk-text rich">${say(d.report[k])}</div></div>`;
       return `<section class="pane tk-report" id="dt-report" tabindex="-1">
-      <div class="tk-head"><h2>${face('pickle')}피클의 최종 보고</h2><div class="tk-top">${status(d)}${lap(d)}</div></div>
+      <div class="tk-head"><h2>${byMain(face('pickle') + '피클의 최종 보고', '최종 보고')}</h2><div class="tk-top">${status(d)}${lap(d)}</div></div>
       ${part('recommendation', 'tk-pick')}
       ${['summary', 'agreement', 'dissent', 'pending'].map((k) => part(k)).join('')}
       <small>${h(c.signal)} ${h(c.caution)}</small>
-      <div class="tk-act">${isOwner() ? op('문서 제작으로 가져가기', 'document', 'paper', 'primary') : ''}<div class="tk-quick">
+      <div class="tk-act">${isOwner() ? op('문서 파일 만들기로 가져가기', 'document', 'paper', 'primary') : ''}<div class="tk-quick">
         ${isOwner() ? d.job_id ? `<b>연결 업무 #${h(d.job_id)}</b>` : op('업무로 만들기', 'job', 'box') : ''}${quick(d)}</div></div>
       </section>`;
     }

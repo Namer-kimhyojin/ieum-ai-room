@@ -308,13 +308,21 @@ button.ask-chip[aria-pressed='true'] { border-color: var(--primary); background:
 .ask-more small { color: var(--muted); font-weight: 400; }
 .ask-more textarea { width: 100%; min-height: 56px; resize: vertical; font: inherit; }
 /* 바로 가기: 줄어든 메뉴에 가려진 기능을 첫 화면에서 연다 */
-.of-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; font-size: 0.875rem; }
+.of-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; height: auto; margin: 0 0 16px; font-size: 0.875rem; }
 /* 좁은 화면에서는 한 줄로 두고 옆으로 민다(한마디 창과 작업실이 아래로 밀리지 않게) */
 @media (max-width: 620px) { .of-quick { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; } .of-quick > * { flex: 0 0 auto; } }
 .of-quick b { margin-right: 4px; color: var(--muted); font-weight: 500; }
+/* 저장소 사용량: 평소에는 작은 글씨, 80%를 넘으면 눈에 띄게 */
+.of-store { margin-left: auto; color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.of-store.is-high { color: #8a4b00; font-weight: 600; }
+.of-warn { margin: -8px 0 16px; padding: 10px 14px; border: 1px solid #f3c98b; border-radius: 10px; background: #fff4e5; color: #6b4200; font-size: 0.875rem; line-height: 1.5; }
 .of-quick a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; color: inherit; text-decoration: none; background: var(--surface, transparent); }
 .of-quick a:hover, .of-quick a:focus-visible { border-color: currentColor; }
 .of-quick button { min-height: 36px; }
+/* 휴대폰 알림이 멈춰 있을 때의 한 줄과 ‘다시 켜기’ 단추(ui/push.js) */
+.of-push-stop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 16px; padding: 10px 14px; border: 1px solid #f3c98b; border-radius: 12px; background: #fff4e5; color: #6b3d00; font-size: 0.9375rem; line-height: 1.5; }
+.of-push-stop b { margin-right: 6px; font-weight: 600; }
+.of-push-stop button { flex: none; min-height: 40px; }
 
 /* 결과물: 결과물 선반과 지식 창고(ui/results.js) */
 .rs-top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 16px; }
@@ -343,6 +351,9 @@ button.ask-chip[aria-pressed='true'] { border-color: var(--primary); background:
 .rs-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 16px; padding: 12px 16px; border-radius: 12px; background: var(--bg); font-size: 0.875rem; line-height: 1.5; }
 .rs-link p { margin: 0; }
 .rs-gone { color: var(--muted); font-size: 0.875rem; }
+/* 넘긴 뒤 알림: 옵시디언에도 들어갔는지와, 못 넣었을 때 그 자리에서 누를 단추 */
+.rs-said { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 16px; margin: 0 0 12px; padding: 12px 16px; border: 1px solid #b9dfcb; border-radius: 12px; background: #e2f3ea; color: #14583f; font-size: 0.9375rem; line-height: 1.5; }
+.rs-said p { margin: 0; }
 .rs-gone summary { min-height: 36px; padding: 8px 0; cursor: pointer; }
 .rs-gone ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .rs-gone li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
@@ -368,9 +379,12 @@ button.ask-chip[aria-pressed='true'] { border-color: var(--primary); background:
 .rs-path { margin: 0; color: var(--muted); font-size: 0.8125rem; overflow-wrap: anywhere; }
 .rs-md .kn-text { max-height: 60vh; }
 .rs-md .rs-acts { justify-content: flex-start; }
+/* 의논의 결론: 칸마다 제목과 글 */
+.rs-part { display: grid; gap: 4px; min-width: 0; }
+.rs-part h4 { margin: 0; color: var(--muted); font-size: 0.8125rem; font-weight: 600; }
 @media (max-width: 900px) { .rs-two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 620px) {
-  .rs-link, .rs-detail-head { grid-template-columns: minmax(0, 1fr); }
+  .rs-link, .rs-said, .rs-detail-head { grid-template-columns: minmax(0, 1fr); }
   .rs-row { grid-template-columns: auto minmax(0, 1fr); }
   .rs-row > .rs-acts { grid-column: 1 / -1; }
   .rs-acts { justify-content: flex-start; }
@@ -387,7 +401,7 @@ button.ask-chip[aria-pressed='true'] { border-color: var(--primary); background:
 .ask-chip:disabled { opacity: 0.55; cursor: default; }
 @media (max-width: 520px) { .ask-way { grid-template-columns: 1fr; gap: 2px; } .ask-way dd { margin-bottom: 6px; } }
 
-/* 지식 노트 화면(ui/notes.js): 왼쪽에 쓰기와 옵시디언 연결, 오른쪽에 쓰는 중 · 다 쓴 글 */
+/* 지식 노트 화면(ui/notes.js): 왼쪽에 쓰기와 옵시디언 연결, 오른쪽에 진행 중 · 완료 목록 */
 .nt-two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: start; gap: 24px; }
 .nt-write { display: grid; gap: 16px; }
 .nt-write .kn-card { margin: 0; }
