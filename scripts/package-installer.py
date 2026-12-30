@@ -59,7 +59,7 @@ FILES = (
     'test/guidance.test.mjs', 'test/hangul.test.mjs', 'test/ieum.test.mjs', 'test/jobs-ui.test.mjs', 'test/installation.test.mjs',
     'test/live-ui.test.mjs', 'test/live.test.mjs', 'test/lockdown.test.mjs', 'test/mcp-events.test.mjs', 'test/metrics.test.mjs',
     'test/muse-trial.test.mjs', 'test/notice.test.mjs', 'test/pilot.test.mjs',
-    'test/plan.test.mjs', 'test/poster.test.mjs', 'test/presentation.test.mjs', 'test/production-pilot.test.mjs',
+    'test/plan.test.mjs', 'test/reads.test.mjs', 'test/poster.test.mjs', 'test/presentation.test.mjs', 'test/production-pilot.test.mjs',
     'test/project-continuity.test.mjs', 'test/project-list.test.mjs', 'test/projects.test.mjs',
     'test/pulse.test.mjs', 'test/rehearsal.test.mjs', 'test/rest-native.test.mjs', 'test/rest-poll.test.mjs', 'test/rest-v2.test.mjs', 'test/role-keys.test.mjs',
     'test/rest-ui.test.mjs', 'test/roundtrip.test.mjs', 'test/security.test.mjs', 'test/security-ui.test.mjs', 'test/setup-flow.test.mjs', 'test/steps.test.mjs', 'test/thread.test.mjs',

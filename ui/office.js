@@ -46,6 +46,13 @@ function officeView(board, rooms, probe, due) {
   });
 }
 // 얼마 전인지. 예) officeAgo(1000, 700) → '5분 전' · 모르면 ''
+// 지켜보는 동안 서버에 무엇을 물을지. 화면이 가려졌거나 자리를 비웠으면(ui/app.js ownerAway) 묻지 않고,
+// 무거운 전체 조회(state)는 1분에 한 번만 한다. 그사이에는 의논에서 오간 말만 본다.
+// 예) 작업실을 밤새 열어 두면 예전엔 20초마다 전체 조회(하루 4,320번) → 10분 뒤 멈추고, 보는 동안에도 1분에 한 번
+function officeWatch(now, { hidden, away, stateAt }) {
+  if (hidden || away) return null;
+  return { state: now - stateAt >= 60000 };
+}
 function officeAgo(now, at) {
   if (!at) return '';
   const d = Math.max(0, now - at);
@@ -156,7 +163,7 @@ function officeTrip(r, world, n) {
   return stops[(Math.max(1, n) - 1) % stops.length];
 }
 const office = (() => {
-  let rooms = [], said = [], picked = null, turn = 0, timer = null, beat = null, seen = false, called = null, stroll = null, lap = {}, next = 0, use = null, useAt = 0;
+  let rooms = [], said = [], picked = null, turn = 0, timer = null, beat = null, seen = false, called = null, stroll = null, lap = {}, next = 0, use = null, stateAt = 0, useAt = 0;
   const col = { pickle: ['#43b092', '#2c8f75'], duet: ['#ee8c66', '#c9633c'], muse: ['#b583e2', '#8f55c2'], dots: ['#66a1ea', '#3f7fcf'], gemini: ['#edc64f', '#b98f14'], grok: ['#66758a', '#475366'] };
   const eyes = (y, c = '#1a2436', d = 10) => `<g class="of-lid" fill="${c}"><ellipse cx="${-d}" cy="${y}" rx="3.4" ry="4.4"/><ellipse cx="${d}" cy="${y}" rx="3.4" ry="4.4"/></g>` +
     `<path class="of-shut" d="M${-d - 5} ${y}q5 4 10 0M${d - 5} ${y}q5 4 10 0" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>` +
@@ -408,11 +415,12 @@ const office = (() => {
       wander();
     }, 1500);
   }
-  async function refresh(quiet = false) {
+  async function refresh(quiet = false, full = true) {
     if (!here()) return;
     const n = ++turn;
     try {
-      const [board, list] = await Promise.all([quiet ? api('state') : null, api('debate', { action: 'list' })]);
+      if (quiet && full) stateAt = Date.now();
+      const [board, list] = await Promise.all([quiet && full ? api('state') : null, api('debate', { action: 'list' })]);
       if (n !== turn || !here()) return;
       const was = view(), heard = said, before = JSON.stringify([was, rooms.length, said.length]) + useMark();
       if (Date.now() - useAt > 60000) await loadUse();
@@ -441,7 +449,8 @@ const office = (() => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       if (!here()) return;
-      if (!document.hidden) await refresh(true);
+      const ask = officeWatch(Date.now(), { hidden: document.hidden, away: typeof ownerAway === 'function' && ownerAway(), stateAt });
+      if (ask) await refresh(true, ask.state);
       watch();
     }, 20000);
   }

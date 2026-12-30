@@ -158,21 +158,34 @@ const previousGuidanceVersions = {
   "f26218768e0f": "1.9.5",
   "f4528b0ce659": "1.9.6"
 };
+// 경로(role·via)마다 가장 최근에 지침이 전해진 한 줄. 지침 기록(ieum_guidance)과 통합 확인(ieum_checkin) 가운데 늦은 쪽이고, 같은 때면 지침 기록이다.
+// 확인 기록을 통째로 읽지 않는다: 비서마다 쓰인 경로를 하나씩 건너뛰며 찾고(ieum_checkin_kind), 경로마다 마지막 한 줄만 읽는다.
+// 예) 듀엣·mcp로 확인 25번 → 예전엔 25줄 모두, 이제 마지막 1줄
 async function guidanceOverview(db, owner) {
   let records = [];
   try {
-    records = await memoAll(
-      db,
-      `SELECT role,via,revision,sent_at FROM (
-        SELECT role,via,revision,sent_at,row_number() OVER (
-          PARTITION BY role,via ORDER BY sent_at DESC,source DESC,seq DESC) AS n
-        FROM (SELECT role,via,revision,sent_at,1 AS source,rowid AS seq FROM ieum_guidance WHERE owner=?
-          UNION ALL SELECT role,via,revision,at,0,id FROM ieum_checkin
-          WHERE owner=? AND kind='integrated' AND revision IS NOT NULL))
-        WHERE n=1 ORDER BY sent_at DESC,via`,
-      owner,
-      owner,
-    );
+    const [sent, checked] = await Promise.all([
+      memoAll(db, 'SELECT role,via,revision,sent_at FROM ieum_guidance WHERE owner=?', owner),
+      memoAll(
+        db,
+        `WITH RECURSIVE way(role,via) AS (
+          SELECT r.value,(SELECT min(via) FROM ieum_checkin WHERE owner=?1 AND kind='integrated' AND role=r.value) FROM json_each(?2) r
+          UNION ALL
+          SELECT role,(SELECT min(via) FROM ieum_checkin WHERE owner=?1 AND kind='integrated' AND role=way.role AND via>way.via) FROM way WHERE via IS NOT NULL)
+        SELECT c.role,c.via,c.revision,c.at AS sent_at FROM way JOIN ieum_checkin c ON c.id=(
+          SELECT id FROM ieum_checkin WHERE owner=?1 AND kind='integrated' AND role=way.role AND via=way.via ORDER BY at DESC,id DESC LIMIT 1)
+        WHERE way.via IS NOT NULL AND c.revision IS NOT NULL`,
+        owner,
+        JSON.stringify(roles),
+      ),
+    ]);
+    const latest = new Map();
+    // 지침 기록을 먼저 넣어, 같은 때면 지침 기록이 남는다
+    for (const r of [...sent, ...checked]) {
+      const key = r.role + '\u0000' + r.via, had = latest.get(key);
+      if (!had || r.sent_at > had.sent_at) latest.set(key, { role: r.role, via: r.via, revision: r.revision, sent_at: r.sent_at });
+    }
+    records = [...latest.values()].sort((a, b) => b.sent_at - a.sent_at || (a.via < b.via ? -1 : a.via > b.via ? 1 : 0));
   } catch {
     console.warn('Could not read role guidance delivery');
   }

@@ -7,6 +7,10 @@ class Issue extends Error {
     this.code = code;
   }
 }
+// 무료 저장소(D1)는 하루에 읽고 쓰는 양이 정해져 있고, 넘으면 모든 질문을 거절한다. 로그인이나 연결 탓으로 보이지 않게 까닭과 풀리는 때를 말한다.
+// 예) “…exceeded D1's free tier daily row read limit…” → 503 { code: 'storage_limit', error: '저장소가 오늘 쓸 수 있는 하루 한도를 넘어…' }
+const storageLimitText = '저장소가 오늘 쓸 수 있는 하루 한도를 넘어 쉬는 중입니다. 오전 9시(한국 시각)에 저절로 다시 열립니다. 다시 연결하거나 설정을 바꿀 필요는 없습니다.';
+const storageLimited = (e) => /exceeded[^.]*\blimit\b|daily (?:row )?(?:read|write) limit/i.test(String(e?.message ?? e));
 const inputCheck = '입력 내용을 확인하세요.';
 const jobNumber = '업무 번호(id)를 확인하세요. 예: 12';
 function ensure(x, code = 400, msg = inputCheck) {
@@ -1250,12 +1254,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.50.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.50.1',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.50.0',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.50.1',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1264,11 +1268,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 비서 연결 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.50.0',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.50.1',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.50.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.50.1',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -1509,7 +1513,7 @@ async function mcp(db, req, r, env, fromScreen = false) {
         explainInput(e, tools.find((t) => t.name === name), args);
         result = {
           ...(e?.paused ? {} : { isError: true }),
-          content: [{ type: 'text', text: e instanceof Issue ? e.message : '저장소에 연결할 수 없습니다.' }],
+          content: [{ type: 'text', text: e instanceof Issue ? e.message : storageLimited(e) ? storageLimitText : '저장소에 연결할 수 없습니다.' }],
         };
       }
       break;
@@ -1528,7 +1532,7 @@ async function roomFetch(req, bindings, ctx) {
     req=await authenticate(req,env);
     if(authMode==='sites')await siteEventsKey(env,new URL(req.url).pathname);
   } catch (e) {
-    return e instanceof Issue ? json({ error: e.message }, e.code) : json({ error: '로그인 상태를 확인한 후 다시 시도하세요.' }, 503);
+    return e instanceof Issue ? json({ error: e.message }, e.code) : storageLimited(e) ? json({ code: 'storage_limit', error: storageLimitText }, 503) : json({ error: '로그인 상태를 확인한 후 다시 시도하세요.' }, 503);
   }
   if(authMode==='passkey'){
     const u=new URL(req.url);
@@ -1536,7 +1540,7 @@ async function roomFetch(req, bindings, ctx) {
       try {
         return await passkeyEndpoint(req,env,u);
       } catch (e) {
-        return e instanceof Issue ? json({ error: e.message }, e.code) : json({ error: '로그인 상태를 확인한 후 다시 시도하세요.' }, 503);
+        return e instanceof Issue ? json({ error: e.message }, e.code) : storageLimited(e) ? json({ code: 'storage_limit', error: storageLimitText }, 503) : json({ error: '로그인 상태를 확인한 후 다시 시도하세요.' }, 503);
       }
     }
     // Owner pages open the sign-in page first, then come back.
@@ -1744,6 +1748,7 @@ async function ieumRequest(req,env) {
       if (!(e instanceof Issue)) console.error('route', path, e?.stack || String(e));
       return e instanceof Issue
         ? json({ error: e.message }, e.code)
+        : storageLimited(e) ? json({ code: 'storage_limit', error: storageLimitText }, 503)
         // 새 코드만 올라가고 표가 빠졌을 때(손으로 올린 경우). 화면이 열리지 않아 안내 띠를 띄울 수 없으므로 여기서 할 일을 말한다.
         : json({ error: /no such (?:table|column)/i.test(e?.message)
           ? '데이터베이스 업데이트가 필요합니다. ' + (authMode === 'sites' ? '이음을 설치한 ChatGPT에 “이음을 최신 버전으로 업데이트해 줘”라고 보내세요.' : '이음 설치 파일을 다시 열고 y를 누르세요.') + ' 업무와 파일은 그대로입니다.'

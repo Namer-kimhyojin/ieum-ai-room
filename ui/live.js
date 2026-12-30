@@ -529,8 +529,8 @@ const liveHub = (() => {
     timerId = setTimeout(
       async () => {
         if (!onPage()) return;
-        // '더 보기'를 펼친 동안에는 다시 그리지 않는다(누르려던 단추가 사라지지 않게).
-        if (document.hidden || modal.open || writing || window.getSelection?.()?.toString() || document.querySelector?.('.act-more[open]'))
+        // '더 보기'를 펼친 동안에는 다시 그리지 않는다(누르려던 단추가 사라지지 않게). 자리를 비운 동안에도 묻지 않는다(ui/app.js ownerAway).
+        if (document.hidden || (typeof ownerAway === 'function' && ownerAway()) || modal.open || writing || window.getSelection?.()?.toString() || document.querySelector?.('.act-more[open]'))
           return poll();
         await refresh(true);
       },

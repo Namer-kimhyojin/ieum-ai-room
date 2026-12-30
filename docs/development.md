@@ -4,7 +4,7 @@
 
 ## 공개 범위와 버전
 
-현재 설치 스킬 릴리스는 **1.50.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.50.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
+현재 설치 스킬 릴리스는 **1.50.1**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.50.1`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
 
 공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. `.openai/hosting.json`의 `YOUR_SITES_PROJECT_ID`는 새 환경에서 채울 예시값입니다.
 
@@ -25,6 +25,8 @@
 `drizzle/0055_knowledge.sql`은 지식 창고 표 `ieum_knowledge`(끝난 업무의 최종 보고와 고른 옵시디언 글)와 `ieum_knowledge_use`(새 업무에 붙인 글)를 더합니다. 기존 표는 바꾸지 않습니다. 표를 만들기 전의 서버에서도 업무는 그대로 돌고 지식 창고만 비어 보입니다. 낱말로 찾으며 바깥 서비스를 부르지 않습니다. 규칙은 `worker/knowledge.js`, 화면은 `ui/knowledge.js`, 시험은 `test/knowledge.test.mjs`와 `test/knowledge-ui.test.mjs`에 있습니다.
 
 `drizzle/0056_line.sql`은 잠자는 연결을 위해 `ieum_rest_poll`과 `ieum_role_key`에 `line` 칸(PC 연결 도구가 선을 건 채 조회한 마지막 시각)을 더합니다. 새 코드는 이 칸을 읽으므로 **배포 전에** 적용합니다. 선 자리는 Cloudflare Durable Object `IeumLine`(`wrangler.toml`의 `[[durable_objects.bindings]]`와 `[[migrations]]`, `worker/line.js`)이고 저장하는 것이 없습니다. 선으로는 비서 이름과 시각만 가고(`{"t":"work","roles":{"duet":1798500000}}`), 업무 내용은 PC가 예전처럼 조회로 받습니다. 선 자리가 없는 설치본(ChatGPT Sites, 옛 `wrangler.toml`)은 `/api/v1/device/line`에 404로 답하고 PC는 정한 간격으로 묻습니다. 내 PC에서 끝에서 끝까지 보려면 `wrangler dev`로 연습용 협업실을 띄우고 `daemon/tests/line_live.rs`를 `IEUM_LINE_ORIGIN=http://127.0.0.1:<포트>`로 돌립니다.
+
+`drizzle/0057_reads.sql`은 저장소 읽기를 줄이려고 찾는 길(색인) 여덟 개를 더합니다(`ieum_attention` 4, `ieum_connect_run` 2, `ieum_checkin` 2). 자료는 바뀌지 않습니다. Cloudflare D1 무료 요금의 하루 읽기 한도(500만 줄)를 넘지 않게 하려는 것으로, 줄어든 양은 `test/reads.test.mjs`가 질문 계획으로 확인합니다.
 
 `drizzle/0053_manage.sql`은 늦은 일을 챙긴 기록 `ieum_manage`를 더합니다. 기존 표는 바꾸지 않습니다. 규칙은 `worker/manager.js`, 시험은 `test/manage.test.mjs`와 `test/manage-edge.test.mjs`(겹침·앞 버전·늦게 온 글)에 있습니다.
 
@@ -256,7 +258,7 @@ python3 scripts/package-installer.py --check
 2. 공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 `python3 scripts/package-installer.py`를 사용합니다.
 3. `git status --short`에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.
 
-### 설치 ZIP 구성 (1.50.0)
+### 설치 ZIP 구성 (1.50.1)
 
 `scripts/package-installer.py`가 `assets/source.json`에 담는 범위입니다.
 

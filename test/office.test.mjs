@@ -10,7 +10,7 @@ const names = { owner: '관리자', pickle: '피클', duet: '듀엣', muse: '뮤
 const labels = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const pure = () => {
   const ctx = { names, labels, workers: labels.slice(1) };
-  runInNewContext(readFileSync('ui/office.js', 'utf8') + ';this.view=officeView;this.talk=officeTalk;this.chat=officeChat;this.act=officeAct;this.react=officeReact;this.hail=officeHail;this.call=officeCall;this.flow=officeFlow;this.trip=officeTrip;this.crew=officeCrew;this.ago=officeAgo;', ctx);
+  runInNewContext(readFileSync('ui/office.js', 'utf8') + ';this.view=officeView;this.talk=officeTalk;this.chat=officeChat;this.act=officeAct;this.react=officeReact;this.hail=officeHail;this.call=officeCall;this.flow=officeFlow;this.trip=officeTrip;this.watch=officeWatch;this.crew=officeCrew;this.ago=officeAgo;', ctx);
   return ctx;
 };
 // 결과물 화면의 셈(ui/results.js)
@@ -184,6 +184,16 @@ test('걸어 다니기 · 일하는 비서는 자기 일감과 책장을 다녀�
   for (const r of [{ mood: 'talk', place: 'meet' }, { mood: 'listen', place: 'meet' }, { mood: 'work', place: 'meet', job: null, room: 7 }, { mood: 'rest', place: 'rest' }, { mood: 'out', place: 'door' }, { mood: 'lost', place: 'bench', job: 3 }])
     assert.deepEqual(go(r, world, 4), [null, null, null, null], r.mood + ' ' + r.place);
   assert.deepEqual([trip({ mood: 'work', place: 'bench', job: 12 }, world, 1).act, trip({ mood: 'idle', place: 'bench' }, world, 3).act], ['job', 'book']);
+});
+
+test('지켜보기 · 화면이 가려졌거나 자리를 비우면 서버에 묻지 않고, 무거운 전체 조회는 1분에 한 번만 한다', () => {
+  const { watch } = pure(), now = 1_000_000;
+  // 예) 작업실을 밤새 열어 두면 예전엔 20초마다 전체 조회(하루 4,320번) → 자리를 비우면 멈추고, 보는 동안에도 1분에 한 번
+  assert.equal(watch(now, { hidden: true, away: false, stateAt: 0 }), null, '가려진 화면');
+  assert.equal(watch(now, { hidden: false, away: true, stateAt: 0 }), null, '자리 비움');
+  assert.deepEqual({ ...watch(now, { hidden: false, away: false, stateAt: now - 20000 }) }, { state: false }, '20초 전에 읽었으면 의논만 본다');
+  assert.deepEqual({ ...watch(now, { hidden: false, away: false, stateAt: now - 60000 }) }, { state: true }, '1분이 지나면 전체를 다시 읽는다');
+  assert.deepEqual({ ...watch(now, { hidden: false, away: false, stateAt: 0 }) }, { state: true });
 });
 
 test('작업 현황 · 비서마다 지금 하는 일과 어디까지 왔는지, 오늘과 7일 동안 한 양, 마지막으로 들른 때를 한 줄로 낸다', () => {
