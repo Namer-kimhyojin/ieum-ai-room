@@ -313,7 +313,7 @@ test('연결 키 창 · 주소와 키 만들기만 보이고, 개발자가 볼 �
   assert.match(folded, /<summary>개발자용[\s\S]*X-Ieum-Key[\s\S]*id="openapi"[\s\S]*curl -X POST/);
 });
 
-test('진한 단추는 하나 · 안 해도 되는 파일 보관함은 옅게, 문서 제작은 저장만, 승인할 글이 있으면 새로 맡기기는 옅게', async (t) => {
+test('진한 단추는 하나 · 안 해도 되는 파일 보관함은 옅게, 문서 파일 만들기는 저장만, 승인할 글이 있으면 새로 맡기기는 옅게', async (t) => {
   const f = fixture(t), ui = await screen(f, { path: '/room#operations-storage' });
   ui.run('storageView = { drive: { can_configure: true }, onedrive: { can_configure: true } }');
   const cards = ui.ctx.storageSectionHtml();

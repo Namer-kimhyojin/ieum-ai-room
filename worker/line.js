@@ -4,7 +4,7 @@
 //   예) {"t":"work","roles":{"duet":1798500000}} → PC가 듀엣을 바로 조회 · {"t":"report"} → PC가 곧 상태를 보고하고 명령을 받아 감
 // - 선 자리는 소유자마다 하나(Cloudflare Durable Object IeumLine). 잠든 선은 요금 계산에 들어가지 않는다(웹소켓 잠재우기).
 // - 선 자리가 없는 설치본(옛 설정·ChatGPT Sites)은 404로 답하고 PC는 예전처럼 정한 간격으로 묻는다.
-// - 선이 붙은 PC는 조회에 X-Ieum-Line: 1을 달고, 서버는 그 비서를 PC가 맡았을 때만 30분 간격(lineFallback)을 허락한다.
+// - 선이 붙은 PC는 조회에 X-Ieum-Line: 1을 달고, 서버는 그 비서를 PC가 맡았거나 쉬는 동안에만 30분 간격(lineFallback)을 허락한다.
 const lineRoles = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 // 선이 붙어 있을 때의 확인 간격(lineFallback)과 그 표시를 믿는 시간(lineTrust)은 실행 방식과 함께 worker/runner.js에 있다.
 // 소유자 한 명이 걸 수 있는 선 수(PC 수 한도와 같다)와 PC가 보낼 수 있는 글 길이
@@ -38,6 +38,10 @@ async function lineRing(env, owner, message) {
     console.warn('Line ring skipped');
   }
 }
+// 쉬던 비서가 다시 일하게 됐을 때(실행 방식을 PC로 · 비서 켜기 · 일시정지 해제) PC를 바로 조회하게 한다.
+const lineWake = (env, owner, roles = lineRoles) => lineRing(env, owner, { t: 'work', roles: Object.fromEntries(roles.map((r) => [r, stamp()])) });
+// 쉬는 비서의 다음 확인까지(초). 정한 때까지 멈춘 협업실은 풀리는 때에 맞춘다. 예) 10분 뒤 풀림 → 605
+const lineRest = (until = null) => (until ? Math.min(lineFallback, Math.max(60, until - stamp() + 5)) : lineFallback);
 async function deliverLine(env, owner, queue) {
   const roles = lineWork(queue);
   if (Object.keys(roles).length) await lineRing(env, owner, { t: 'work', roles });

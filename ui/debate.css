@@ -220,7 +220,7 @@
   }
 }
 
-/* 2부. AI 토론방. main이 room 그릇이라 폭은 @container로 잰다 */
+/* 2부. 의논방. main이 room 그릇이라 폭은 @container로 잰다 */
 #discussion { scroll-margin-top: 78px; }
 #discussion button { min-height: 40px; }
 #discussion .page-actions button { min-height: 44px; }
@@ -411,7 +411,7 @@
 .tk-report > small { max-width: 68ch; padding-top: 16px; border-top: 1px solid var(--line); line-height: 1.6; }
 .tk-write { display: grid; gap: 20px; }
 
-/* 새 토론: 왼쪽은 적는 칸, 오른쪽은 이어지는 모습과 시작 단추 */
+/* 자세히 의논하기: 왼쪽은 적는 칸, 오른쪽은 이어지는 모습과 시작 단추 */
 .tk-new { display: grid; grid-template-columns: minmax(0, 1fr) 304px; gap: 40px 48px; align-items: start; }
 .tk-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; min-width: 0; }
 #discussion :is(.tk-form, .tk-write, .dt-editor, .tk-fold) :is(.dt-field, legend) { font-size: 1rem; }

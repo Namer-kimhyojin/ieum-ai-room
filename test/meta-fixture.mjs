@@ -65,6 +65,7 @@ export function metaServer() {
     assert.equal(version, channel === 'threads' ? 'v1.0' : 'v27.0');
     if (unified && rest === 'oauth/access_token') {
       assert.deepEqual([method, p.client_id, p.client_secret, p.grant_type], ['GET', app.client_id, app.client_secret, undefined]);
+      assert.match(p.redirect_uri, /\/api\/social\/instagram\/callback$/);
       if (p.code !== 'good-code') return refuse({ message: 'Invalid code', code: 100 });
       return reply({ access_token: long('suat'), token_type: 'bearer' });
     }

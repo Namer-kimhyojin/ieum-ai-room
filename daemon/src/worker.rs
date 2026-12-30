@@ -216,6 +216,14 @@ impl RoleWorker {
         line_interval(base, self.line_seconds.filter(|_| self.control.line_on()))
     }
 
+    /// 쉬는 비서의 간격: 선이 붙어 있으면 협업실이 알려 준 때(다시 일하게 되면 선으로 부른다), 아니면 길어도 5분
+    fn rest_interval(&self) -> Duration {
+        match self.line_seconds.filter(|_| self.control.line_on()) {
+            Some(l) => Duration::from_secs(l.clamp(60, 1800)),
+            None => self.interval().min(Duration::from_secs(300)),
+        }
+    }
+
     /// 조회 1회와 필요 시 실행 1회
     pub fn step(&mut self) -> Step {
         let role = self.role;
@@ -289,7 +297,7 @@ impl RoleWorker {
             self.clear_hold();
             self.env.state.update(role, |s| s.last_error = None);
             self.env.state.record_poll(role, "쉼");
-            return Step::Idle(self.interval().min(Duration::from_secs(300)));
+            return Step::Idle(self.rest_interval());
         }
         let summary = resp.summary();
         self.log(&format!("조회: {summary}"));

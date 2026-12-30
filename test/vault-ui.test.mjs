@@ -433,11 +433,13 @@ test('지식 노트 화면 · 문서 제작 자리에 쓰기·진행 중·완료
   await ui.click('notes-op', 'view', String(done.id));
   assert.equal(ui.ctx.now().mode, 'office');
   assert.equal(ui.log.replaced.at(-1), '/room#results', '주소가 결과물로 바뀐다(이 시험의 가짜 주소는 따라 바뀌지 않아 화면 내용은 연습 협업실에서 본다)');
-  // 비서 화면은 예전처럼 문서 제작만 보인다
+  // 비서 화면에는 지식 노트가 없고 문서 파일 만들기만 보인다
   const agent = await screen(f, { path: '/agent', headers: await f.browser('pickle') });
   agent.ctx.go('compose');
   agent.ctx.render();
-  assert.match(agent.html(), /문서 제작/);
+  assert.match(agent.html(), /data-action="compose" aria-current="page">[\s\S]*?<\/svg>문서 파일 만들기<\/button>/, '비서 화면의 탭');
+  assert.match(agent.html(), /data-action="debate" >[\s\S]*?<\/svg>의논방<\/button>/, '비서 화면의 탭');
+  assert.doesNotMatch(agent.html(), /문서 제작|토론방/, '비서 화면도 소유자 화면과 같은 이름을 쓴다');
   assert.doesNotMatch(agent.html(), /지식 노트 만들기|href="#notes"/);
   void plain;
 });

@@ -23,7 +23,7 @@ function debateFileInfo({ debate_id, file_id, name, size, sha256, created_at, no
   let hint = '원본을 base64로 받으세요. next_offset이 있으면 offset으로 이어 받고 SHA-256을 확인하세요.';
   if (drive_url) {
     action = null;
-    hint = 'Drive 주소만 공유되었습니다. 내용을 확인하려면 소유자에게 토론방에 파일 사본 공유를 요청하세요.';
+    hint = 'Drive 주소만 공유되었습니다. 내용을 확인하려면 소유자에게 의논방에 파일 사본 공유를 요청하세요.';
   } else if (image && size <= debateImageLimit) {
     action = 'file_image';
     hint = '이미지로 열어 확인하세요. 앱에서 이미지가 보이지 않으면 미확인으로 표시하세요.';

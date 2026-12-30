@@ -490,7 +490,7 @@ test('목록은 토론마다 주제·지금 차례·몇 바퀴째인지를 이�
   const f = await workspace('owner', d);
   await f.click('list');
   const html = f.html();
-  assert.match(html, /<h1>AI 토론방<\/h1><p>여러 비서가 번갈아 의견을 내고, 피클이 하나로 정리합니다<\/p>/);
+  assert.match(html, /<h1>의논방<\/h1><p>여러 비서가 번갈아 의견을 내고, 피클이 하나로 정리합니다<\/p>/);
   assert.equal((html.match(/<h1>/g) || []).length, 1);
   assert.match(html, /class="page-actions"><button type="button" class="light"[^>]*data-value="new"[^>]*>(?:<svg[\s\S]*?<\/svg>)?자세히 의논하기<\/button>/, '보조 입구라 옅은 단추다');
   assert.match(html, /지금 하는 토론/);
@@ -560,11 +560,17 @@ test('최종 보고가 있으면 보고가 맨 위에 오고, 추천안부터 �
   assert.doesNotMatch(html, /보낼 문구 복사|data-value="(?:pause|stop|note)"/);
 });
 
-test('새 토론은 주제와 정할 것부터 묻고, 나머지는 기본값과 함께 접어 둔다', async () => {
+test('자세히 의논하기는 주제와 정할 것부터 묻고, 나머지는 기본값과 함께 접어 둔다', async () => {
   const f = await workspace();
   await f.click('new');
   const html = f.html();
   assert.match(html, /<h1>자세히 의논하기<\/h1>/);
+  // 의논을 여는 피클의 화면도 소유자 화면과 같은 이름을 쓴다
+  const pickle = await workspace('pickle');
+  await pickle.click('list');
+  assert.match(pickle.html(), /<h1>의논방<\/h1>[\s\S]*data-value="new"[^>]*>(?:<svg[\s\S]*?<\/svg>)?자세히 의논하기<\/button>/);
+  await pickle.click('new');
+  assert.match(pickle.html(), /<h1>자세히 의논하기<\/h1>/);
   before(html, 'id="dt-title"', 'id="dt-goal"');
   before(html, 'id="dt-goal"', 'id="dt-include-duet"');
   before(html, 'id="dt-include-duet"', '<details class="fold"');

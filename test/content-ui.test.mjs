@@ -656,14 +656,18 @@ const heading = (html) => /<h3[^>]*>([^<]*)</.exec(html)?.[1];
 
 test('계정 연결 · 단계 문구는 짧고 갈 곳이 있다', () => {
   const { contentPath, contentSteps } = screen(view()), all = Object.keys(contentSteps);
-  assert.equal(all.length, 21);
-  for (const [name, s] of Object.entries(contentSteps)) {
+  assert.equal(all.length, 24);
+  // 시크릿 코드가 이미 있을 때의 모습도 같은 규칙을 지킨다.
+  const shapes = Object.entries(contentSteps).flatMap(([name, s]) => [[name, s], ...(s.have ? [[name + ' · 이미 있음', { ...s, ...s.have }]] : [])]);
+  for (const [name, s] of shapes) {
     assert.ok(s.title.length <= 20 && s.do.length <= 3 && s.next && s.ok && s.mock.length, name);
-    for (const t of [...s.do, s.note, s.stop, s.ok, ...s.help.map((x) => x[1])].filter(Boolean)) assert.ok(t.length <= 75, name + ' · ' + t);
+    for (const t of [...s.do, s.note, s.stop, s.ok, s.other?.[2], ...s.help.map((x) => x[1])].filter(Boolean)) assert.ok(t.length <= 75, name + ' · ' + t);
     assert.ok(s.help.length >= 1 && s.help.length <= 3, name);
-    for (const to of [...s.help.map((x) => x[2]), s.skip?.[1]].filter(Boolean)) assert.ok(/^(https:\/\/|\{app\}\/)/.test(to) || all.includes(to), name + ' → ' + to);
+    for (const to of [...s.help.map((x) => x[2]), s.skip?.[1], s.other?.[1]].filter(Boolean)) assert.ok(/^(https:\/\/|\{app\}\/)/.test(to) || all.includes(to), name + ' → ' + to);
   }
   for (const list of Object.values(contentPath)) for (const x of list) assert.ok(all.includes(x), x);
+  assert.deepEqual([...contentPath.instagram], ['app', 'address', 'ig-perm', 'ig-invite', 'ig-accept', 'ig-config', 'ig-return', 'ig-keys', 'ig-login']);
+  for (const [channel, path] of Object.entries(contentPath)) assert.match(contentSteps[path.at(-1)].next, /로그인$/, channel + ' · 마지막은 로그인 단추다');
 });
 
 test('계정 연결 · 처음 시작하면 앱 만들기부터 하나씩 나오고, 색칠한 단추는 하나다', async () => {
@@ -672,7 +676,7 @@ test('계정 연결 · 처음 시작하면 앱 만들기부터 하나씩 나오�
   await s.press('walk-open', { channel: 'instagram' });
   let html = s.page();
   assert.equal(heading(html), '메타 앱 만들기');
-  assert.match(html, /aria-label="8단계 중 1단계"/);
+  assert.match(html, /aria-label="9단계 중 1단계"/);
   assert.doesNotMatch(html, /data-account=/, '안내 하나만 보인다');
   assert.match(html, /<a class="easy-link primary" href="https:\/\/developers\.facebook\.com\/apps\/creation\/" target="_blank" rel="noopener noreferrer"/);
   await s.send({});
@@ -684,7 +688,7 @@ test('계정 연결 · 처음 시작하면 앱 만들기부터 하나씩 나오�
   assert.deepEqual(s.memory(), { app: APP, me: {}, at: { instagram: 'ig-perm' }, open: 'instagram', t: now });
   // 모든 단계에서 색칠한 단추는 하나, 여는 링크는 data-ct 없이 새 탭으로 연다.
   for (const [channel, path] of Object.entries(s.contentPath)) for (const step of path) {
-    const one = walk(channel, { at: step, extra: { client: true }, app: ['app', 'address'].includes(step) ? '' : APP });
+    const one = walk(channel, { at: step, extra: { client: true, login: true }, app: ['app', 'address'].includes(step) ? '' : APP });
     await one.press('walk-open', { channel });
     const page = one.page();
     assert.match(page, new RegExp(`data-walk="${step}"`));
@@ -748,8 +752,18 @@ test('계정 연결 · 권한이 빠져 다시 왔으면 구성을 새로 만들
   assert.match(s.page(), /전에 만든 구성에는 이 권한이 없습니다\. 새로 만드세요/);
   assert.doesNotMatch(s.page(), /전에 만들었습니다/, '옛 구성으로 건너뛰지 않는다');
   await s.send({});
-  assert.equal(heading(s.page()), '토큰 만들기');
-  assert.match(s.page(), /1번 칸에서 방금 만든 구성을 고르세요/);
+  assert.equal(heading(s.page()), '돌아올 주소 넣기', '토큰으로 연결했던 사람은 로그인할 준비를 한 번 한다');
+  await s.send({});
+  assert.equal(heading(s.page()), '구성 ID와 시크릿 넣기');
+  assert.match(s.page(), /방금 만든 구성의 번호를 넣으세요/);
+  // 로그인으로 연결했던 사람은 돌아올 주소를 다시 넣지 않는다.
+  const had = screen(view({ accounts: [account('instagram', { login: true })] }), { hash: '#content-accounts', memo: { app: APP }, replies: { check: { ok: true, why: 'write', left: null }, app: { ok: true, app: APP, apps: [APP] } } });
+  await had.press('walk-check', { channel: 'instagram' });
+  await had.press('walk-to', { step: 'ig-perm' });
+  await had.send({});
+  await had.send({});
+  assert.equal(heading(had.page()), '구성 ID 넣기');
+  assert.doesNotMatch(had.page(), /전에 넣었습니다|name="secret"/, '옛 구성으로 건너뛰지 않고, 시크릿은 묻지 않는다');
   // 처음 하는 사람에게는 보이지 않는다.
   const first = walk('instagram', { at: 'ig-config' });
   await first.press('walk-open', { channel: 'instagram' });
@@ -856,6 +870,7 @@ test('계정 연결 · 잘못 넣은 값은 보내지 않고 무엇이 틀렸는
     'th-keys': [[{ 'th-id': APP, secret: SECRET }, /이건 그냥 ‘앱 ID’입니다/], [{ 'th-id': 'abc', secret: SECRET }, /Threads 앱 ID는 숫자입니다/], [{ 'th-id': '998877665544', secret: '••••••••' }, /점만 복사됐습니다/],
       [{ 'th-id': '998877665544', secret: '1234567890' }, /이건 번호입니다/], [{ 'th-id': '998877665544', secret: 'ab12' }, /32글자입니다\. 지금은 4글자/], [{ 'th-id': '998877665544', secret: 'z'.repeat(32) }, /숫자와 a~f/], [{ 'th-id': '998877665544', secret: '' }, /시크릿 코드를 붙여 넣으세요/]],
     'fb-secret': [[{ secret: '●●●●●●●●' }, /점만 복사됐습니다/], [{ secret: APP }, /이건 번호입니다/]],
+    'ig-keys': [[{ config: APP, secret: SECRET }, /이건 ‘앱 ID’입니다/], [{ config: SECRET, secret: SECRET }, /이건 번호가 아닙니다/], [{ config: '', secret: SECRET }, /구성 ID는 숫자입니다/], [{ config: '998877665544', secret: '••••••••' }, /점만 복사됐습니다/]],
     'ig-paste': [[{ token: APP }, /이건 번호입니다\. ‘토큰 생성됨’/], [{ token: SECRET }, /이건 시크릿 코드입니다/], [{ token: '안녕' }, /토큰이 아닙니다/], [{ token: 'https://developers.facebook.com/apps/' + APP }, /토큰이 아닙니다/], [{ token: '' }, /토큰을 붙여 넣으세요/]],
   };
   for (const [step, list] of Object.entries(cases)) for (const [fields, why] of list) {
@@ -928,7 +943,7 @@ test('계정 연결 · 처음 넣은 토큰은 어느 계정인지 묻고, 적�
   await s.press('walk-no');
   assert.deepEqual(s.calls, [{ action: 'account', channel: 'instagram', op: 'off' }], '저장한 앱은 지우지 않는다');
   assert.equal(heading(s.page()), '토큰 만들기');
-  assert.match(s.page(), /이번에는 새 창에서 ‘Instagram으로 계속하기’를 누르세요/);
+  assert.match(s.page(), /이번에는 ‘Instagram으로 계속하기’를 누르세요/);
   s = await asked('my_shop', [B, A]);
   assert.match(s.page(), /올릴 계정을 하나 고르세요[\s\S]*@my_shop[\s\S]*적어 둔 아이디[\s\S]*@bakery/);
   assert.equal(filled(s.page()), 1);
@@ -970,7 +985,7 @@ test('계정 연결 · 기기에 토큰·시크릿을 남기지 않고, 물어�
   for (const x of [TOKEN, SECRET, '998877665544']) assert.ok(!kept.includes(x));
   // 비밀 값이 보이는 단계에는 물어볼 말이 없다.
   for (const [channel, path] of Object.entries(s.contentPath)) for (const step of path) {
-    const one = walk(channel, { at: step, extra: { client: true }, me: { instagram: 'my_shop', threads: 'my_shop' }, app: ['app', 'address'].includes(step) ? '' : APP });
+    const one = walk(channel, { at: step, extra: { client: true, login: true }, me: { instagram: 'my_shop', threads: 'my_shop' }, app: ['app', 'address'].includes(step) ? '' : APP });
     await one.press('walk-open', { channel });
     assert.equal(/data-copy="ask"/.test(one.page()), !one.contentSteps[step].secret, step);
     if (one.contentSteps[step].secret) { assert.doesNotMatch(one.page().replace(/type="password"/g, ''), /name="(?:token|secret)"[^>]* value=/); continue; }
@@ -1006,7 +1021,7 @@ test('계정 연결 · 카드는 상태마다 맞는 말과 단추를 보여 준
   assert.match(none, /연결 전[\s\S]*프로페셔널 계정만 됩니다[\s\S]*class="primary" data-ct="walk-open"[^>]*>연결하기/);
   assert.match(card('threads'), /공개 계정만 됩니다/);
   assert.match(card('facebook'), /개인 프로필은 안 됩니다/);
-  assert.match(card('instagram', {}, { at: 'ig-invite' }), /하는 중 4\/8[\s\S]*하던 곳부터 이어서 할 수 있습니다[\s\S]*이어서 하기[\s\S]*data-ct="walk-restart"[^>]*>처음부터/);
+  assert.match(card('instagram', {}, { at: 'ig-invite' }), /하는 중 4\/9[\s\S]*하던 곳부터 이어서 할 수 있습니다[\s\S]*이어서 하기[\s\S]*data-ct="walk-restart"[^>]*>처음부터/);
   assert.match(card('threads', { choose: true, client: true }), /확인 필요[\s\S]*아직 글이 올라가지 않습니다[\s\S]*계정 확인하기[\s\S]*연결 해제/);
   assert.match(card('facebook', { choose: true }), /페이지 확인하기/);
   assert.match(card('threads', { client: true, pending: true }), /로그인 기다리는 중[\s\S]*로그인 창을 닫았으면 다시 누르세요[\s\S]*data-ct="walk-login"[^>]*>다시 로그인/);
@@ -1029,7 +1044,7 @@ test('계정 연결 · 처음부터는 하던 자리만 지우고, 앞 단계와
   await s.press('walk-back');
   assert.match(s.page(), new RegExp(`name="app" value="${APP}"`), '앱 번호를 고칠 수 있다');
   await s.press('walk-exit');
-  assert.match(s.page(), /하는 중 2\/8/);
+  assert.match(s.page(), /하는 중 2\/9/);
   assert.equal(s.memory().open, null);
   const t = walk('instagram', { at: 'ig-token' });
   await t.press('walk-open', { channel: 'instagram' });
@@ -1643,4 +1658,127 @@ test('카드뉴스 · 만드는 중에는 장수와 초안인지 보이고, 글�
   const html = screen(view({ posts: [post({ level: { news: { ...list[0], list }, rows: [], why: '사진 줄이 모자랐습니다.' } })] })).page();
   assert.match(html, /1\. 12월 25일 소식<\/b> 첫째 &lt;소식&gt;[^]*2\. 12월 26일 소식<\/b> 둘째 소식/);
   assert.match(html, /사진 줄이 모자랐습니다/);
+});
+
+// ── 인스타그램 로그인 단추 ─────────────────────────────────────
+const CONFIG = '998877665544332';
+
+test('인스타그램 로그인 · 처음 연결은 돌아올 주소와 번호 두 개를 넣고 로그인 단추로 끝난다', async () => {
+  const s = walk('instagram', { at: 'ig-config', replies: { start: { url: 'https://www.facebook.com/dialog' } } });
+  await s.press('walk-open', { channel: 'instagram' });
+  await s.send({});
+  assert.equal(heading(s.page()), '돌아올 주소 넣기');
+  assert.match(s.page(), /<code>https:\/\/room\.example\/api\/social\/instagram\/callback<\/code>/);
+  assert.match(s.page(), /business-login\/settings\//);
+  await s.send({});
+  assert.equal(heading(s.page()), '구성 ID와 시크릿 넣기');
+  assert.match(s.page(), /name="config"[\s\S]*name="secret"[^>]*type="password"/);
+  s.calls.length = 0;
+  await s.send({ config: CONFIG, secret: SECRET });
+  assert.deepEqual(s.calls, [{ action: 'account', op: 'client', channel: 'instagram', client_id: APP, client_secret: SECRET, config_id: CONFIG }]);
+  const page = s.page();
+  assert.equal(heading(page), 'Instagram으로 로그인하기');
+  assert.match(page, /9 \/ 9[\s\S]*<button class="primary">Instagram으로 로그인<\/button>/);
+  assert.equal(filled(page), 1);
+  await s.send({});
+  assert.deepEqual(s.calls.slice(1), [{ action: 'account', op: 'start', channel: 'instagram' }]);
+  assert.deepEqual(s.went, ['https://www.facebook.com/dialog']);
+  assert.equal(s.memory().at.instagram, 'ig-login');
+  for (const x of [SECRET, CONFIG]) assert.ok(!JSON.stringify(s.ctx.localStorage.data).includes(x));
+});
+
+test('인스타그램 로그인 · 같은 앱의 시크릿이 이음에 있으면 구성 번호만 묻고, 다른 앱이면 묻는다', async () => {
+  const start = async (apps, more = {}) => {
+    const s = walk('instagram', { at: 'ig-keys', replies: { app: { ok: true, app: apps[0] ?? null, apps }, ...more } });
+    await s.press('walk-open', { channel: 'instagram' });
+    return s;
+  };
+  const s = await start([APP]);
+  assert.equal(heading(s.page()), '구성 ID 넣기');
+  assert.match(s.page(), /앱 시크릿 코드는 이미 이음에 있어 다시 묻지 않습니다/);
+  assert.doesNotMatch(s.page(), /name="secret"/);
+  assert.equal(filled(s.page()), 1);
+  await s.send({ config: CONFIG });
+  assert.deepEqual(s.calls.at(-1), { action: 'account', op: 'client', channel: 'instagram', client_id: APP, config_id: CONFIG }, '시크릿 자리를 비워 보내면 이음이 가진 것을 쓴다');
+  assert.equal(heading(s.page()), 'Instagram으로 로그인하기');
+  for (const apps of [['555555555555'], []]) assert.match((await start(apps)).page(), /name="secret"/);
+  // 저장된 시크릿이 바뀌었으면 그 자리에서 새로 받는다.
+  const old = await start([APP], { client: () => { throw Error('이음에 있던 앱 시크릿 코드가 맞지 않습니다.'); } });
+  await assert.rejects(old.send({ config: CONFIG }), /맞지 않습니다/);
+  assert.match(old.page(), /name="config"[\s\S]*name="secret"/);
+  // 인스타그램에 넣어 둔 시크릿은 페이스북에서도 다시 묻지 않는다.
+  const f = screen(view({ accounts: [account('instagram', { login: true }), account('facebook', { connected: false, account: null, client: false })] }), { hash: '#content-accounts', memo: { app: APP, at: { facebook: 'fb-secret' } }, replies: { app: { ok: true, app: APP, apps: [APP] } } });
+  await f.press('walk-open', { channel: 'facebook' });
+  assert.doesNotMatch(f.page(), /name="secret"/);
+  assert.match(f.page(), /<button class="primary">저장된 것으로 계속/);
+  await f.send({});
+  assert.deepEqual(f.calls.at(-1), { action: 'account', op: 'client', channel: 'facebook', client_id: APP });
+  assert.equal(heading(f.page()), '내 페이지만 고르기');
+});
+
+test('인스타그램 로그인 · 끊기면 카드의 단추 하나로 바로 로그인하고, 준비가 없으면 필요한 단계부터 한다', async () => {
+  const broken = { problem: '연결이 끊겼습니다.', pick: true };
+  const make = (extra) => screen(view({ accounts: [account('instagram', { ...broken, ...extra })] }), { hash: '#content-accounts', memo: { app: APP }, replies: { start: { url: 'https://www.facebook.com/dialog' }, check: { ok: true, why: 'link', left: null } } });
+  const s = make({ login: true });
+  assert.match(s.page(), /‘Instagram으로 계속하기’를 누르세요[\s\S]*class="primary" data-ct="walk-login" data-channel="instagram"[^>]*>다시 로그인/);
+  assert.equal(filled(s.page()), 1);
+  await s.press('walk-login', { channel: 'instagram' });
+  assert.deepEqual(s.calls, [{ action: 'account', channel: 'instagram', op: 'start' }]);
+  assert.deepEqual(s.went, ['https://www.facebook.com/dialog']);
+  // 점검에서 끊긴 것을 알았을 때도 같다.
+  const c = make({ login: true });
+  await c.press('walk-check', { channel: 'instagram' });
+  assert.match(c.page(), /연결이 끊겼습니다[\s\S]*class="primary" data-ct="walk-login"[^>]*>Instagram으로 다시 로그인/);
+  // 토큰으로 연결했던 계정: 권한과 구성은 있으니 돌아올 주소부터 한다.
+  const t = make({ client: false });
+  await t.press('walk-open', { channel: 'instagram' });
+  assert.equal(heading(t.page()), '돌아올 주소 넣기');
+  // 해제한 뒤에도 저장한 앱이 있으면 로그인 단계로 바로 간다.
+  const off = walk('instagram', { extra: { client: true, login: true } });
+  await off.press('walk-open', { channel: 'instagram' });
+  assert.equal(heading(off.page()), 'Instagram으로 로그인하기');
+});
+
+test('인스타그램 로그인 · 토큰으로 잘 쓰던 계정에는 다시 연결하라고 하지 않는다', async () => {
+  for (const extra of [{ client: false, login: false, pick: true }, { client: false, login: false, expires_at: now + 9 }]) {
+    const s = screen(view({ accounts: [account('instagram', extra), account('threads'), account('facebook')] }), { hash: '#content-accounts', memo: { app: APP } });
+    await s.contentEnter();
+    assert.match(s.page(), /세 곳 모두 연결됐습니다/);
+    assert.doesNotMatch(s.page(), /다시 연결|다시 로그인|구성 ID/);
+    assert.deepEqual(s.calls.map((x) => x.op ?? x.action), ['overview']);
+  }
+});
+
+test('인스타그램 로그인 · 안 되면 토큰으로 연결하는 길이 남아 있고, 하던 토큰 단계도 이어진다', async () => {
+  const s = walk('instagram', { at: 'ig-login', extra: { client: true, login: true }, replies: { paste: { ok: true, channels: fresh('instagram', { choose: true, client: true, login: true }) }, pages: { pages: [{ id: '1', name: 'my_shop' }] }, page: { ok: true, channels: [account('instagram')] }, check: { ok: true, why: null } } });
+  await s.press('walk-open', { channel: 'instagram' });
+  assert.match(s.page(), /로그인이 안 되면<\/summary>[\s\S]*data-step="ig-token"[^>]*>토큰으로 연결하기/);
+  await s.press('walk-to', { step: 'ig-token' });
+  assert.equal(heading(s.page()), '토큰 만들기');
+  assert.match(s.page(), /1 \/ 2/);
+  await s.press('walk-back');
+  assert.equal(heading(s.page()), 'Instagram으로 로그인하기');
+  await s.press('walk-to', { step: 'ig-token' });
+  await s.send({});
+  await s.send({ token: TOKEN });
+  await s.press('walk-yes', { page: '1' });
+  assert.match(s.page(), /연결 끝![\s\S]*‘토큰 생성됨’ 상자는 이제/);
+  // 업데이트 전에 토큰 단계까지 간 사람
+  const mid = walk('instagram', { at: 'ig-token' });
+  assert.match(mid.page(), /하는 중 1\/2/);
+  await mid.press('walk-open', { channel: 'instagram' });
+  assert.equal(heading(mid.page()), '토큰 만들기');
+  // 로그인에서 실패하고 돌아오면 로그인 단추 앞에 까닭이 보인다. 메타의 토큰 상자 이야기는 하지 않는다.
+  for (const [social, said] of [['failed', /돌아올 주소와 시크릿 코드·구성 ID/], ['nopage', /공유한 인스타그램 계정이 없습니다/], ['cancelled', /로그인을 멈췄습니다/], ['late', /로그인 시간이 지났습니다/]]) {
+    const b = walk('instagram', { extra: { client: true, login: true } });
+    b.ctx.location.search = '?social=' + social + '&channel=instagram';
+    await b.contentEnter();
+    assert.equal(heading(b.page()), 'Instagram으로 로그인하기');
+    assert.match(b.page(), said);
+  }
+  const done = walk('instagram', { extra: { connected: true, account: 'my_shop', client: true, login: true }, replies: { check: { ok: true, why: null } } });
+  done.ctx.location.search = '?social=connected&channel=instagram';
+  await done.contentEnter();
+  assert.match(done.page(), /@my_shop 연결 끝!/);
+  assert.doesNotMatch(done.page(), /토큰 생성됨/);
 });

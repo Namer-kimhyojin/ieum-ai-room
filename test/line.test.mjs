@@ -9,7 +9,7 @@ const { IeumLine } = await import('../dist/server/index.js');
 const noPlace = IeumLine ? false : '이 묶음에는 선 자리가 없습니다';
 
 const hex = (n) => randomBytes(n).toString('hex');
-const PC = { 'User-Agent': 'ieum-connect/0.13.0' };
+const PC = { 'User-Agent': 'ieum-connect/0.13.1' };
 const LINE = { ...PC, 'X-Ieum-Line': '1' };
 function setup(t, { line = true } = {}) {
   const f = fixture(t);
@@ -32,7 +32,7 @@ function setup(t, { line = true } = {}) {
   const issue = async (role) => (await f.api('/api/rest', { action: 'issue', role, revision: null })).token;
   const poll = async (role, key, headers) => (await send('/api/v1/' + role + '/poll', { key, headers })).json();
   const job = (roles) => f.api('/api/jobs', { request_id: crypto.randomUUID(), title: '가상 업무', source: '가상 자료', roles, dispatch: true });
-  const report = (key, roles) => send('/api/v1/device/report', { key, body: { device: 'a'.repeat(32), host: 'PC', version: '0.13.0', roles, cli: {}, paused: false, runs: [], acked: [] } });
+  const report = (key, roles) => send('/api/v1/device/report', { key, body: { device: 'a'.repeat(32), host: 'PC', version: '0.13.1', roles, cli: {}, paused: false, runs: [], acked: [] } });
   return { ...f, send, issue, poll, job, report, rings, opens };
 }
 
@@ -152,6 +152,42 @@ test('잠자는 연결 · 연결 시험을 시작하면 PC를 선으로 바로 �
 const socket = (broken) => ({ sent: [], closed: null, send(m) { if (broken) throw new Error('끊긴 선'); this.sent.push(m); }, close(code) { this.closed = code; } });
 const place = (sockets) => new IeumLine({ getWebSockets: () => sockets, acceptWebSocket() {}, getTags: () => [] }, {});
 const ring = (line, body) => line.fetch(new Request('https://line/ring', { method: 'POST', body: JSON.stringify(body) }));
+
+test('잠자는 연결 · 쉬는 비서와 일시정지 중인 협업실도 선이 붙어 있으면 30분에 한 번만 확인한다', async (t) => {
+  const f = setup(t);
+  const key = await f.issue('muse');
+  await f.report(key, ['muse']);
+  await f.api('/api/runnerset', { role: 'muse', runner: 'app' });
+  const rest = await f.poll('muse', key, LINE);
+  assert.deepEqual([rest.resting, rest.line_seconds, rest.poll_after_seconds], [true, 1800, 300]);
+  assert.equal((await f.poll('muse', key, PC)).line_seconds, undefined, '선이 없으면 예전처럼 5분');
+  // 손으로 풀 때까지 멈춤 → 30분. 1시간 뒤로 멈춤 → 남은 시간이 30분보다 짧아지면 그때에 맞춘다
+  await f.api('/api/roompause', { action: 'pause', until: 'manual' });
+  assert.equal((await f.poll('muse', key, LINE)).line_seconds, 1800);
+  await f.api('/api/roompause', { action: 'pause', until: 'hour' });
+  f.sql.prepare('UPDATE ieum_room_pause SET until=? WHERE owner=?').run(Math.floor(Date.now() / 1000) + 600, owner);
+  const near = (await f.poll('muse', key, LINE)).line_seconds;
+  assert.ok(near > 590 && near <= 605, '풀리는 때에 맞춰 확인: ' + near);
+});
+
+test('잠자는 연결 · 쉬던 비서가 다시 일하게 되면 선으로 바로 부른다', async (t) => {
+  const f = setup(t);
+  const last = () => f.rings.at(-1)?.body.roles;
+  await f.api('/api/runnerset', { role: 'muse', runner: 'app' });
+  assert.equal(f.rings.length, 0, 'PC가 할 일이 아니면 부르지 않는다');
+  await f.api('/api/runnerset', { role: 'muse', runner: 'pc' });
+  assert.deepEqual(Object.keys(last()), ['muse']);
+  await f.api('/api/roleswitch', { action: 'set', role: 'dots', enabled: false });
+  assert.equal(f.rings.length, 1);
+  await f.api('/api/roleswitch', { action: 'set', role: 'dots', enabled: true });
+  assert.deepEqual(Object.keys(last()), ['dots']);
+  await f.api('/api/roompause', { action: 'pause', until: 'manual' });
+  assert.equal(f.rings.length, 2);
+  await f.api('/api/roompause', { action: 'resume' });
+  assert.deepEqual(Object.keys(f.rings[2].body.roles).sort(), ['dots', 'duet', 'gemini', 'grok', 'muse', 'pickle'], '다시 시작하면 모두');
+  await f.api('/api/roompause', { action: 'resume' });
+  assert.equal(f.rings.length, 3, '멈춘 적이 없으면 부르지 않는다');
+});
 
 test('선 자리 · 걸려 있는 모든 선에 같은 한 줄을 보내고, 끊긴 선은 닫는다', { skip: noPlace }, async () => {
   const a = socket(), b = socket(), dead = socket(true);

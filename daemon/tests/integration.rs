@@ -246,6 +246,30 @@ fn resting_role_never_runs_and_room_interval_wins() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 쉬는 비서도 선이 붙어 있으면 협업실이 알려 준 때에만 확인한다(다시 일하게 되면 협업실이 선으로 부른다). 선이 끊기면 5분
+#[test]
+fn resting_role_waits_for_the_line_and_falls_back_to_five_minutes() {
+    let server = MockServer::start();
+    let dir = temp_dir("restline");
+    let out = dir.join("runs.txt");
+    let control = Arc::new(Control::default());
+    let mut w = worker(Role::Dots, &server.origin, &dir, &out).with_control(control.clone());
+    let resting = |line: u64| BUSY.replace("\"needs_attention\":true", &format!("\"needs_attention\":true,\"resting\":true,\"runner\":\"app\",\"line_seconds\":{line}"));
+    control.set_line(true);
+    server.set(200, &resting(1800));
+    let s = w.step();
+    assert!(matches!(s, Step::Idle(d) if d.as_secs() == 1800), "{s:?}");
+    // 정한 때까지 멈춘 협업실은 풀리는 때에 맞춰 준다. 원래 간격(1시간)으로 늘리지 않는다
+    server.set(200, &resting(600));
+    let s = w.step();
+    assert!(matches!(s, Step::Idle(d) if d.as_secs() == 600), "{s:?}");
+    control.set_line(false);
+    let s = w.step();
+    assert!(matches!(s, Step::Idle(d) if d.as_secs() == 300), "{s:?}");
+    assert!(runs(&out).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 잠자는 연결이 붙어 있으면 조회에 표시를 달고 협업실이 알려 준 30분 간격을 쓴다. 끊기면 표시도 간격도 돌아간다
 #[test]
 fn line_marks_the_poll_and_stretches_the_wait_only_while_it_is_up() {

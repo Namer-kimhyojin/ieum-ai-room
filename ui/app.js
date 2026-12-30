@@ -1416,7 +1416,7 @@ function render() {
         top('results', '결과물' + shelfBadge(), 'folder', group === 'results', true) +
         top('operations', '협업 운영<span class="live-count" id="live-count" hidden></span>', 'team', group === 'ops')
       : tab('jobs', '업무함', 'box') +
-        (DEMO ? '' : tab('debate', 'AI 토론방', 'chat') + tab('compose', '문서 제작', 'paper') + tab('operations', '협업 운영<span class="live-count" id="live-count" hidden></span>', 'team'))) +
+        (DEMO ? '' : tab('debate', '의논방', 'chat') + tab('compose', '문서 파일 만들기', 'paper') + tab('operations', '협업 운영<span class="live-count" id="live-count" hidden></span>', 'team'))) +
     '</nav>' + (group === 'work' ? workNavigation() : group === 'ops' ? operationNavigation(operationSection()) : '') +
     '<div class="account">' +
     // Slot for the security badge (new connections, new sign-in countries).
@@ -1862,12 +1862,12 @@ function details(j) {
 }
 // Same sentences as the app approval page (worker/connect.js connectRolePermissions).
 const permissions = {
-  pickle: '모든 업무 원문·담당 결과·최종 보고 열람, 업무 등록·최종 보고 저장 (반려·재시도 포함), 댓글 작성, 파일 올리기, 문서 제작 단계 처리, 콘텐츠 업무의 올릴 글 확인',
-  duet: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표',
-  muse: '배정 업무 원문·내 결과 열람, 문안별 승인 없이 결과·파일 게시, 콘텐츠 업무의 올릴 글 올리기, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표',
-  dots: '배정 자료의 사실·수치 검토 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언',
-  gemini: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표·자료 등록',
-  grok: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 제작 단계 제출, 순차 업무 반려, 참여 토론 발언·투표·자료 등록',
+  pickle: '모든 업무 원문·담당 결과·최종 보고 열람, 업무 등록·최종 보고 저장 (반려·재시도 포함), 댓글 작성, 파일 올리기, 문서 파일 만들기 단계 처리, 콘텐츠 업무의 올릴 글 확인',
+  duet: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 파일 만들기 단계 제출, 순차 업무 반려, 참여 토론 발언·투표',
+  muse: '배정 업무 원문·내 결과 열람, 문안별 승인 없이 결과·파일 게시, 콘텐츠 업무의 올릴 글 올리기, 댓글 작성, 문서 파일 만들기 단계 제출, 순차 업무 반려, 참여 토론 발언·투표',
+  dots: '배정 자료의 사실·수치 검토 결과·파일 제출, 댓글 작성, 문서 파일 만들기 단계 제출, 순차 업무 반려, 참여 토론 발언',
+  gemini: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 파일 만들기 단계 제출, 순차 업무 반려, 참여 토론 발언·투표·자료 등록',
+  grok: '배정 업무 원문·내 결과 열람, 결과·파일 제출, 댓글 작성, 문서 파일 만들기 단계 제출, 순차 업무 반려, 참여 토론 발언·투표·자료 등록',
 };
 const forRole = (k) => 'data-value="' + k + '"';
 // A browser asked to connect (pair.waiting). The server never sends the number: the owner reads the 6 digits on
@@ -2374,14 +2374,14 @@ const operationSections = {
   update: ['업데이트', 'download', '지금 버전을 확인하고 새 버전으로 바꿉니다.'],
 };
 // 관리자 메뉴는 네 갈래다: 작업실 · 일감 · 결과물 · 협업 운영. 갈래 안의 화면은 아랫줄에 그 갈래에 있을 때만 보인다.
-// office 작업실 · results 결과물 선반을 연 작업실 · work 일감(업무함·AI 토론방·지식 노트·콘텐츠) · ops 협업 운영(여섯 화면)
+// office 작업실 · results 결과물 선반을 연 작업실 · work 일감(업무함·의논방·지식 노트·콘텐츠) · ops 협업 운영(여섯 화면)
 // 지식 노트(#notes)가 예전 ‘문서 제작’ 자리다. 문서 파일 만들기(#compose)는 지식 노트 화면에서 들어가므로 같은 칸에 불이 켜진다
 // ‘협업 운영’이라는 이름은 화면 곳곳의 안내문이 길잡이로 쓰고 있어 그대로 둔다
 function roomGroup() {
   if (mode === 'office') return location.hash === '#results' ? 'results' : 'office';
   return mode === 'operations' ? 'ops' : 'work';
 }
-const workScreens = [['jobs', '#jobs', '업무함', 'box'], ['debate', '#debate', 'AI 토론방', 'chat'], ['notes', '#notes', '지식 노트', 'paper'], ['content', '#content', '콘텐츠', 'post']];
+const workScreens = [['jobs', '#jobs', '업무함', 'box'], ['debate', '#debate', '의논방', 'chat'], ['notes', '#notes', '지식 노트', 'paper'], ['content', '#content', '콘텐츠', 'post']];
 function workNavigation() {
   return `<nav class="ops-nav" aria-label="일감 메뉴">${workScreens.map(([id, href, title, sym]) =>
     `<a href="${href}"${mode === id || (id === 'notes' && mode === 'compose') ? ' aria-current="page"' : ''}>${icon(sym)}<span>${title}</span></a>`).join('')}</nav>`;
@@ -2469,8 +2469,10 @@ function operationHead(section) {
 function operations() {
   const section = operationSection();
   const approvals = approvalsLeft();
+  const store = isOwner() && section === 'activity' && state?.storage ? officeStoreLine(state.storage, Date.now() / 1000) : '';
   return `<section class="ops-shell" data-section="${section}">
     ${operationHead(section)}
+    ${store ? `<p class="ops-store">${h(store)}</p>` : ''}
     <p id="ops-approvals" class="check-notice" role="status" ${approvals ? '' : 'hidden'}>${approvalText(approvals)}</p>
     <div class="ops-live" ${isOwner() && section !== 'activity' ? 'hidden' : ''}>${liveHub.page()}</div>
     ${automationCenter.page()}
@@ -2652,7 +2654,7 @@ async function openDebateForCompose(before) {
   dialog('토론에서 가져오기', `<div class="debate-picker">
     <p>피클의 최종 보고가 있는 토론을 고르세요. 발언과 보고에서 필요한 부분만 골라 현재 초안에 추가할 수 있습니다.</p>
     ${data.rooms.map(d => pickButton('#' + Number(d.id) + ' · ' + h(d.title),'open',Number(d.id))).join('') ||
-    '<p>최종 보고가 있는 토론이 없습니다. 진행 중인 토론은 AI 토론방에서 Word 초안으로 받을 수 있습니다.</p>'}
+    '<p>최종 보고가 있는 토론이 없습니다. 진행 중인 토론은 의논방에서 Word 초안으로 받을 수 있습니다.</p>'}
     <div class="actions">${before ? pickButton('처음으로','page',0) : ''}
       ${data.next ? pickButton('이전 토론 더 보기','page',Number(data.next)) : ''}
       ${action('닫기','close')}</div></div>`);

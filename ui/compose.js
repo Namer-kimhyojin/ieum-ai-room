@@ -254,7 +254,7 @@ const composer = (() => {
   const debateSource = (d) => /(?:^| · )토론 #\d+/.test(d.sources?.title || '');
   function checkDebate(id) {
     if (!isOwner() || DEMO || agentView || mode !== 'debate' || !Number.isSafeInteger(id) || id <= 0)
-      throw Error('관리자가 토론방에서 문서 초안을 만들 수 있습니다.');
+      throw Error('관리자가 의논방에서 문서 초안을 만들 수 있습니다.');
     if (u?.busy || suspended) throw Error('진행 중인 문서 작업을 먼저 마쳐 주세요.');
     if (!state?.compose_workspace || (u && (u.role !== role || u.workspace !== state.compose_workspace)))
       throw Error('문서를 작성한 계정으로 돌아가세요.');
@@ -1208,7 +1208,7 @@ const composer = (() => {
   }
   function rolePage() {
     if (readOnlyMuse())
-      return pageHead(names[role] + ' · 문서 제작') + note('읽기 전용 연결입니다. 관리자에게 새 연결을 요청하세요.');
+      return pageHead(names[role] + ' · 문서 파일 만들기') + note('읽기 전용 연결입니다. 관리자에게 새 연결을 요청하세요.');
     const t = u.task;
     const writable = !readOnlyMuse() && t?.status === 'ready';
     const tasks = (u.tasks || [])
@@ -1218,7 +1218,7 @@ const composer = (() => {
       )
       .join('');
     return `${pageHead(
-      names[role] + ' · 문서 제작',
+      names[role] + ' · 문서 파일 만들기',
       '관리자가 보여 준 항목을 읽고 비공개 초안을 냅니다.',
       button('맡은 일 확인', 'tasks', '', 'primary', 'refresh'),
     )}

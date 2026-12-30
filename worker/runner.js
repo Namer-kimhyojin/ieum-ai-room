@@ -98,6 +98,7 @@ async function runnerSet(env, owner, data) {
     if (data.server_interval) set.server_interval = data.server_interval;
   }
   if (Object.keys(set).length) await runnerSave(db, owner, role, set);
+  if (set.runner === 'pc') await lineWake(env, owner, [role]); // 쉬던 PC가 30분을 기다리지 않게
   if (role === 'duet' && Object.hasOwn(data, 'server_interval')) await runnerDuetCheck(db, owner, data.server_interval > 0);
   if (role === 'dots' && set.runner && set.runner !== 'pc') await runnerDotsCloud(db, owner, set.runner === 'server');
 }

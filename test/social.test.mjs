@@ -75,7 +75,7 @@ function fixture(t, keys = { IEUM_EVENTS_KEY: randomBytes(32).toString('hex') })
     if ((await one(channel)).choose) await confirm(channel);
   };
   const raw = (channel) => ({ ...sql.prepare('SELECT * FROM ieum_social WHERE owner=? AND channel=?').get('a', channel) });
-  const one = async (channel, owner = 'a') => (await s.socialList(env.DB, owner)).find((x) => x.channel === channel);
+  const one = async (channel, owner = 'a') => (await s.socialList(env.DB, owner, env)).find((x) => x.channel === channel);
   const send = async (channel, post, images = [], container = null) => {
     const kept = [];
     const target = { container };
@@ -703,19 +703,19 @@ test('게시 계정 · 토큰만으로 연결한 쓰레드는 앱을 저장하�
 
 test('게시 계정 · op app은 번호만 준다', async (t) => {
   const f = fixture(t), ask = () => f.act({ op: 'app', channel: 'threads' });
-  assert.deepEqual(await ask(), { ok: true, app: null });
+  assert.deepEqual(await ask(), { ok: true, app: null, apps: [] });
   // 쓰레드와 예전 인스타그램의 번호는 메타 앱 번호가 아니다.
   await f.act({ op: 'client', channel: 'threads', ...app });
   await f.act({ op: 'client', channel: 'instagram', ...app });
-  assert.deepEqual(await ask(), { ok: true, app: null });
+  assert.deepEqual(await ask(), { ok: true, app: null, apps: [] });
   await f.act({ op: 'client', channel: 'instagram', ...app, config_id });
-  assert.deepEqual(await ask(), { ok: true, app: app.client_id });
+  assert.deepEqual(await ask(), { ok: true, app: app.client_id, apps: [app.client_id] });
   await f.act({ op: 'client', channel: 'facebook', ...app });
-  assert.deepEqual(await ask(), { ok: true, app: app.client_id });
-  assert.deepEqual(await f.act({ op: 'app', channel: 'threads' }, 200, 'b'), { ok: true, app: null }, '다른 사람의 것은 모른다');
+  assert.deepEqual(await ask(), { ok: true, app: app.client_id, apps: [app.client_id] });
+  assert.deepEqual(await f.act({ op: 'app', channel: 'threads' }, 200, 'b'), { ok: true, app: null, apps: [] }, '다른 사람의 것은 모른다');
   // 저장한 것을 열 수 없으면 모른다고 한다.
   f.sql.exec("UPDATE ieum_social SET client_box='x'");
-  assert.deepEqual(await ask(), { ok: true, app: null });
+  assert.deepEqual(await ask(), { ok: true, app: null, apps: [] });
   await f.act({ op: 'app' }, 400);
 });
 
@@ -745,4 +745,86 @@ test('게시 계정 · 메타가 돌려준 말에 열쇠나 앱 비밀이 섞여
   f.meta.fail.push({ on: /\/me$/, error: { code: 100, error_user_msg: '확인하세요 ' + app.client_id + '|' + app.client_secret + ' ' + part } });
   const why = (await f.act({ op: 'paste', channel: 'threads', token: f.long('pasted') }, 502)).error;
   assert.match(why, /확인하세요 … …$/);
+});
+
+test('인스타그램 로그인 · 처음부터 게시까지 되고, 끊기면 저장한 앱으로 로그인만 다시 하면 묻지 않고 이어진다', async (t) => {
+  const f = fixture(t);
+  assert.equal((await f.one('instagram')).login, false);
+  await f.connect('instagram', { config_id });
+  const on = await f.one('instagram');
+  assert.deepEqual([on.connected, on.login, on.account, on.expires_at], [true, true, 'bakery', null]);
+  assert.equal((await f.act({ op: 'check', channel: 'instagram' })).why, null);
+  assert.ok((await f.send('instagram', { text: '로그인으로' }, ['https://ieum.example/1.jpg'])).result.remote_id);
+  f.sql.exec("UPDATE ieum_social SET problem='끊김'");
+  // 앱을 다시 넣지 않는다. 로그인 한 번이면 같은 계정으로 이어진다.
+  const state = new URL((await f.act({ op: 'start', channel: 'instagram' })).url).searchParams.get('state');
+  assert.equal(await f.back('instagram', 'state=' + state + '&code=good-code'), 'connected');
+  assert.deepEqual([(await f.one('instagram')).problem, (await f.one('instagram')).account], [null, 'bakery']);
+  // 구성이 없는 예전 앱은 이 단추로 로그인할 수 없다.
+  await f.act({ op: 'off', channel: 'instagram', forget: true });
+  await f.act({ op: 'client', channel: 'instagram', ...app });
+  assert.deepEqual([(await f.one('instagram')).client, (await f.one('instagram')).login], [true, false]);
+});
+
+test('인스타그램 로그인 · 같은 메타 앱의 시크릿이 이음에 있으면 구성 번호만 받는다', async (t) => {
+  const f = fixture(t), only = { op: 'client', channel: 'instagram', client_id: app.client_id, config_id };
+  assert.match((await f.act(only, 400)).error, /시크릿 코드 32자리/, '없으면 받아야 한다');
+  // 쓰레드 앱의 시크릿은 다른 값이라 쓰지 않는다.
+  await f.act({ op: 'client', channel: 'threads', ...app });
+  await f.act(only, 400);
+  await f.act({ op: 'client', channel: 'facebook', ...app });
+  await f.act({ ...only, client_id: '999999999999999' }, 400);
+  await f.act(only, 400, 'b');
+  await f.act({ op: 'client', channel: 'instagram', client_id: app.client_id }, 400);
+  await f.act({ op: 'client', channel: 'threads', client_id: app.client_id }, 400);
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM ieum_social WHERE channel='instagram' OR owner='b'").get().n, 0, '거절하면 아무것도 저장하지 않는다');
+  await f.act(only);
+  assert.doesNotMatch(JSON.stringify(f.raw('instagram')), /abcdef0123456789/, '암호문으로만 둔다');
+  const state = new URL((await f.act({ op: 'start', channel: 'instagram' })).url).searchParams.get('state');
+  assert.equal(await f.back('instagram', 'state=' + state + '&code=good-code'), 'choose');
+  // 반대로 인스타그램에 먼저 넣었으면 페이스북에서도 다시 묻지 않는다.
+  await f.act({ op: 'off', channel: 'facebook', forget: true });
+  await f.act({ op: 'client', channel: 'facebook', client_id: app.client_id });
+  assert.equal(await f.back('facebook', 'state=' + new URL((await f.act({ op: 'start', channel: 'facebook' })).url).searchParams.get('state') + '&code=good-code'), 'choose');
+  // 예전 인스타그램 앱의 시크릿은 메타 앱의 것이 아니다.
+  const old = fixture(t);
+  await old.act({ op: 'client', channel: 'instagram', ...app });
+  await old.act({ op: 'client', channel: 'facebook', client_id: app.client_id }, 400);
+});
+
+test('인스타그램 로그인 · 저장된 시크릿이 메타에서 바뀌었으면 새로 넣으라고 한다', async (t) => {
+  const f = fixture(t);
+  f.meta.fail.push({ on: /oauth\/access_token/, network: true }); // 메타가 답하지 않아 틀린 값이 저장된 때
+  await f.act({ op: 'client', channel: 'facebook', ...app, client_secret: '0'.repeat(32) });
+  const why = (await f.act({ op: 'client', channel: 'instagram', client_id: app.client_id, config_id }, 400)).error;
+  assert.match(why, /이음에 있던 앱 시크릿 코드가 맞지 않습니다/);
+  assert.doesNotMatch(why, /0{32}/);
+  await f.act({ op: 'client', channel: 'instagram', ...app, config_id });
+});
+
+test('인스타그램 로그인 · 연결된 채로 구성만 새로 만들어 바꿀 수 있고, 다른 앱으로는 못 바꾼다', async (t) => {
+  const f = fixture(t), next = '1111222233334444';
+  await f.connect('instagram', { config_id });
+  const was = f.raw('instagram');
+  await f.act({ op: 'client', channel: 'instagram', client_id: '999999999999999', client_secret: app.client_secret }, 409);
+  assert.deepEqual(f.raw('instagram'), was);
+  await f.act({ op: 'client', channel: 'instagram', client_id: app.client_id, config_id: next });
+  assert.equal(f.raw('instagram').token_box, was.token_box, '올리는 데 쓰는 열쇠는 그대로다');
+  const url = new URL((await f.act({ op: 'start', channel: 'instagram' })).url);
+  assert.equal(url.searchParams.get('config_id'), next);
+  assert.equal(await f.back('instagram', 'state=' + url.searchParams.get('state') + '&code=good-code'), 'connected');
+});
+
+test('인스타그램 로그인 · 토큰으로 연결해 둔 계정은 업데이트 뒤에도 그대로 올리고, 로그인으로 바꿔도 같은 계정이면 묻지 않는다', async (t) => {
+  const f = fixture(t);
+  await f.paste('instagram', f.long('suat'));
+  const was = f.raw('instagram'), view = await f.one('instagram');
+  assert.deepEqual([view.connected, view.problem, view.choose, view.client, view.login], [true, null, false, false, false]);
+  assert.equal((await f.act({ op: 'check', channel: 'instagram' })).why, null);
+  assert.ok((await f.send('instagram', { text: '그대로' }, ['https://ieum.example/1.jpg'])).result.remote_id);
+  assert.deepEqual(f.raw('instagram'), was, '저장한 줄이 바뀌지 않는다');
+  await f.act({ op: 'client', channel: 'instagram', ...app, config_id });
+  assert.deepEqual([(await f.one('instagram')).connected, f.raw('instagram').token_box], [true, was.token_box]);
+  const state = new URL((await f.act({ op: 'start', channel: 'instagram' })).url).searchParams.get('state');
+  assert.equal(await f.back('instagram', 'state=' + state + '&code=good-code'), 'connected');
 });

@@ -553,7 +553,7 @@ async function autoDownload(env, owner, d, p, format) {
   );
   if (['pptx', 'png', 'hwpx'].includes(format))
     ensure(env.IEUM_EXTENSIONS_DISABLED !== '1', 403, '확장 형식이 꺼져 있습니다.');
-  ensure(env.IEUM_COMPOSE_DISABLED !== '1', 403, '문서 제작이 꺼져 있습니다.');
+  ensure(env.IEUM_COMPOSE_DISABLED !== '1', 403, '문서 파일 만들기가 꺼져 있습니다.');
   const digest = await autoDigest(d);
   let bytes;
   if (format === 'docx') {

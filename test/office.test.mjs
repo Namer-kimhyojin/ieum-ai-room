@@ -10,7 +10,7 @@ const names = { owner: '관리자', pickle: '피클', duet: '듀엣', muse: '뮤
 const labels = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const pure = () => {
   const ctx = { names, labels, workers: labels.slice(1) };
-  runInNewContext(readFileSync('ui/office.js', 'utf8') + ';this.view=officeView;this.talk=officeTalk;this.chat=officeChat;this.act=officeAct;this.react=officeReact;this.hail=officeHail;this.call=officeCall;this.flow=officeFlow;this.trip=officeTrip;this.watch=officeWatch;this.storage=officeStorage;this.crew=officeCrew;this.ago=officeAgo;', ctx);
+  runInNewContext(readFileSync('ui/office.js', 'utf8') + ';this.view=officeView;this.talk=officeTalk;this.chat=officeChat;this.act=officeAct;this.react=officeReact;this.hail=officeHail;this.call=officeCall;this.flow=officeFlow;this.trip=officeTrip;this.watch=officeWatch;this.storage=officeStorage;this.crew=officeCrew;this.ago=officeAgo;this.line=officeStoreLine;', ctx);
   return ctx;
 };
 // 결과물 화면의 셈(ui/results.js)
@@ -328,7 +328,8 @@ test('작업실 화면 · 메뉴에 작업실이 있고, 연결 안 된 비서�
   const ui = await screen(f), html = ui.html();
   assert.equal(ui.ctx.now().mode, 'office');
   assert.match(html, /data-action="office"[^>]*aria-current="page"[^>]*>.*?작업실/s, '메뉴에서 지금 화면으로 표시한다');
-  for (const zone of ['of-meet', 'of-bench', 'of-rest', 'of-door']) assert.match(html, new RegExp('<section class="' + zone + ' of-zone"'), zone);
+  for (const zone of ['of-bench', 'of-rest', 'of-door']) assert.match(html, new RegExp('<section class="' + zone + ' of-zone"'), zone);
+  assert.doesNotMatch(html, /class="of-meet/, '의논이 없으면 빈 모임 탁자를 그리지 않는다');
   assert.match(part(html, 'of-bench'), /비서를 연결하면 여기서 일합니다/, '아무도 연결하지 않은 작업대는 비어 있다');
   assert.doesNotMatch(html, / style="/, '꾸밈은 CSS로만 한다');
   assert.equal(html.split('<span class="of-emote" aria-hidden="true"></span>').length - 1, 6, '비서마다 몸짓 표시 자리가 있다');
@@ -368,6 +369,7 @@ test('작업실 화면 · 메뉴를 줄이며 가려진 기능으로 가는 바�
     assert.match(quick, new RegExp('href="' + href + '"[^>]*>' + label + '<'), label);
   assert.match(quick, /data-pause="open"/, '일시정지도 첫 화면에서 누른다');
   assert.doesNotMatch(quick, / style=/, '꾸밈은 CSS 파일에만 둔다');
+  assert.doesNotMatch(ui.html(), /오늘 저장소/, '저장소 사용량은 협업 운영 → 활동 기록에서 본다');
   await ui.click('pick', 'duet');
   const card = ui.html().split('class="of-card"')[1].split('</aside>')[0];
   assert.match(card, /data-value="skill" data-id="duet"[^>]*>지침 보기/);
@@ -424,7 +426,7 @@ test('첫 화면 · 협업실을 주소만으로 열면 작업실이 나오고, 
   assert.equal(ui.ctx.location.hash, '#jobs', '업무함에도 자리 이름이 있어 새로 고쳐도 업무함이다');
 });
 
-test('메뉴 · 일감에 있으면 아랫줄이 업무함·AI 토론방·지식 노트·콘텐츠로 바뀌고, 작업실과 결과물에는 아랫줄이 없다', async (t) => {
+test('메뉴 · 일감에 있으면 아랫줄이 업무함·의논방·지식 노트·콘텐츠로 바뀌고, 작업실과 결과물에는 아랫줄이 없다', async (t) => {
   const f = fixture(t), ui = await screen(f, '#jobs');
   const head = (hash, to) => {
     ui.ctx.location.hash = hash;
@@ -435,11 +437,11 @@ test('메뉴 · 일감에 있으면 아랫줄이 업무함·AI 토론방·지식
   };
   const links = (h) => [...h.matchAll(/<a href="(#[^"]*)"( aria-current="page")?><svg[\s\S]*?<\/svg><span>([^<]+)<\/span><\/a>/g)].map((m) => m[1] + ' ' + m[3] + (m[2] ? ' *' : ''));
   const jobs = head('#jobs', 'jobs');
-  assert.deepEqual(links(jobs), ['#jobs 업무함 *', '#debate AI 토론방', '#notes 지식 노트', '#content 콘텐츠']);
+  assert.deepEqual(links(jobs), ['#jobs 업무함 *', '#debate 의논방', '#notes 지식 노트', '#content 콘텐츠']);
   assert.match(jobs, /<nav class="ops-nav" aria-label="일감 메뉴">/);
   assert.equal([...jobs.matchAll(/aria-current="page"/g)].length, 1);
   assert.match(jobs, /class="nav active" data-action="jobs"[^>]*aria-current="true"/, '위 갈래는 갈래 표시만 한다');
-  assert.deepEqual(links(head('#debate', 'debate')), ['#jobs 업무함', '#debate AI 토론방 *', '#notes 지식 노트', '#content 콘텐츠']);
+  assert.deepEqual(links(head('#debate', 'debate')), ['#jobs 업무함', '#debate 의논방 *', '#notes 지식 노트', '#content 콘텐츠']);
   for (const [hash, action] of [['#office', 'office'], ['#results', 'results']]) {
     const h = head(hash, 'office');
     assert.doesNotMatch(h, /class="ops-nav"/, hash);
@@ -706,7 +708,7 @@ test('결과물 선반 · 확인 전인 보고는 표시하고, 끝난 의논의
   await ui.res('back');
   // 의논을 넘기지 않고 지우고 되돌린다
   await ui.res('drop', 'room-' + other);
-  assert.match(ui.html('#modal'), /결과물 지우기.*?필요 없는 의논.*?의논 기록은 AI 토론방에 남고.*?data-value="drop-yes" data-id="room-/s);
+  assert.match(ui.html('#modal'), /결과물 지우기.*?필요 없는 의논.*?의논 기록은 의논방에 남고.*?data-value="drop-yes" data-id="room-/s);
   await ui.res('drop-yes', 'room-' + other);
   await ui.settle(() => /지운 결과물 1건/.test(page()));
   assert.deepEqual((await know()).gone.map((g) => g.room), [other]);
@@ -795,4 +797,30 @@ test('작업실 화면 · 좁은 화면에서 ‘바로 가기’가 두 줄이 
   const rule = readFileSync('ui/office.css', 'utf8').match(/^\.of-quick \{[^}]*\}/m)?.[0] || '';
   assert.match(rule, /flex-wrap: wrap/);
   assert.match(rule, /height: auto/);
+  assert.match(rule, /margin: 20px 0/, '위의 ‘지금 할 일’과 아래 판에서 떨어진다');
+});
+
+test('작업실 화면 · 왼쪽에는 일(일감 판·작업대), 오른쪽 한 줄에는 창고와 선반을 두고, 빈 자리는 그리지 않는다', async (t) => {
+  const f = fixture(t), ui = await screen(f), html = ui.html();
+  const aside = html.split('class="of-aside"')[1]?.split('class="of-side"')[0] || '';
+  assert.match(aside, /class="of-know"[\s\S]*class="of-done of-zone"/, '오른쪽 줄: 지식 창고 아래 결과물 선반');
+  assert.doesNotMatch(aside, /of-board|of-bench/);
+  // 꺼 둔 비서가 없으면 쉬는 자리도 없다. 끄면 오른쪽 줄에 생긴다
+  assert.doesNotMatch(html, /class="of-rest/);
+  assert.doesNotMatch(html, /쉬는 비서가 없습니다|모두 들어와 있습니다/);
+  const css = readFileSync('ui/office.css', 'utf8');
+  assert.match(css, /grid-template-areas: 'board aside' 'bench aside' 'meet meet'/);
+});
+
+test('활동 기록 · 저장소 사용량과 5분 점검을 한 줄로 알린다', () => {
+  const now = 1798770000, { line } = pure();
+  assert.equal(line({ percent: 12, resets: '오전 9시(한국 시각)', beat: { at: now - 180 } }, now), '오늘 저장소 12% 사용 · 오전 9시(한국 시각)에 새로 시작 · 마지막 5분 점검 3분 전');
+  assert.equal(line({ percent: null, beat: { at: now - 30 } }, now), '마지막 5분 점검 방금', '한도가 없는 설치본은 점검만');
+  assert.equal(line(null, now), '');
+});
+
+test('좁은 화면 · 오른쪽 줄의 마지막 칸도 아래로 내려가 옆으로 넘치지 않는다', () => {
+  const css = readFileSync('ui/office.css', 'utf8');
+  // 넓은 화면의 ‘마지막 칸은 남는 자리를 채운다’가 좁은 화면 규칙보다 세므로, 좁은 화면에서 마지막 칸을 따로 적어야 한다.
+  assert.match(css.split('.of-aside { flex-flow: row wrap; }')[1] || '', /^\s*\.of-aside > \*, \.of-aside > :last-child \{ flex: 1 1 240px; \}/);
 });

@@ -24,12 +24,12 @@ var autonomy = (() => {
   // 결과물(결과보고 문서)을 만드는 비서. 최종 보고는 두 곳 모두 피클이 한다.
   const makers = {
     job_maker: ['업무함', 'agent', '새 업무를 만들 때 먼저 골라 둘 담당'],
-    debate_maker: ['토론방', 'pickle', '다른 비서를 고르면 결론 뒤 문서 업무가 생깁니다'],
+    debate_maker: ['의논방', 'pickle', '다른 비서를 고르면 결론 뒤 문서 업무가 생깁니다'],
   };
   // 늦은 일 챙기기와 물음에 답이 없으면 넘기기는 값이 없으면 켜진 것이다.
   const isOn = (p, k) => ['manage', 'ask_hand'].includes(k) ? p[k] !== false : !!p[k];
   const makerText = v => v === 'pickle' ? '피클이 직접' : v === 'agent' ? '다른 비서 (자동 추천)' : names[v];
-  // 예: '결과물 담당 업무함=다른 비서 (자동 추천), 토론방=피클이 직접'
+  // 예: '결과물 담당 업무함=다른 비서 (자동 추천), 의논방=피클이 직접'
   const makerLine = (p) => '결과물 담당 ' + Object.keys(makers).map(k=>makers[k][0]+'='+makerText(makerOf(p,k))).join(', ');
   const makerOf = (p, k) => p?.[k] || makers[k][1];
   let identity, snapshot, expanded, notice, issue, pending, current;

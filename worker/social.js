@@ -1,6 +1,7 @@
 // 내 인스타그램·페이스북 페이지·쓰레드 연결과 게시. 비서에게는 열쇠를 주지 않는다. 실제 게시는 승인된 글만 이음 서버가 한다.
 // 연결은 두 가지다. ① 로그인: 내 메타 앱의 번호와 비밀을 넣고 메타 화면에서 허용한다(셋 다).
-// ② 토큰 붙여 넣기: 메타 개발자 화면의 '토큰 생성'으로 받은 열쇠를 넣는다(인스타그램·쓰레드).
+//    한 번 넣은 앱은 해제해도 남아서, 다시 연결할 때는 로그인만 하면 된다.
+// ② 토큰 붙여 넣기: 메타 개발자 화면의 '토큰 생성'으로 받은 열쇠를 넣는다(인스타그램·쓰레드). 로그인이 안 될 때의 다른 길이다.
 // 인스타그램은 새 메타 앱(통합 로그인)과 예전 앱(Instagram 로그인)이 서버와 열쇠부터 다르다. 2026년 10월 말부터 새로 만든 앱은 통합 로그인만 된다.
 // 60일짜리 열쇠(쓰레드, 예전 인스타그램)는 이음이 매주 늘리고, 페이스북 페이지와 새 인스타그램 열쇠는 만료일이 없다.
 // 암호화·대기 상태는 worker/drive.js의 것을 함께 쓴다(driveBox·drivePhase).
@@ -134,7 +135,7 @@ const socialToken = (v) => {
 const socialRow = (db, owner, channel) => first(db, 'SELECT * FROM ieum_social WHERE owner=? AND channel=?', owner, channel);
 const socialOpen = async (senv, owner, row) => JSON.parse(await driveBox(senv, owner, 'token', row.token_box, true));
 // 화면에 보내는 상태. 열쇠와 앱 비밀은 어떤 모양으로도 나가지 않는다.
-function socialView(channel, row) {
+function socialView(channel, row, login = false) {
   const phase = drivePhase(row);
   return {
     channel,
@@ -146,6 +147,7 @@ function socialView(channel, row) {
     // 확인 전이면 늘 고르고, 그 뒤에는 올릴 곳을 바꿀 수 있는 연결(페이스북 페이지, 새 방식의 인스타그램)만. 예전 인스타그램 열쇠에는 만료일이 있다.
     pick: !!row?.token_box && (!row.account_id || (channel !== 'threads' && !row.expires_at)),
     client: !!row?.client_box,
+    login, // 로그인 단추 하나로 연결할 수 있다(인스타그램은 구성 번호까지 있어야 한다)
     redirect_uri: socialReturn(channel),
     paste: !!socialKinds[channel].refresh,
     pending: phase.pending,
@@ -154,9 +156,11 @@ function socialView(channel, row) {
     problem: row?.problem ?? null,
   };
 }
-async function socialList(db, owner) {
-  const rows = await all(db, 'SELECT * FROM ieum_social WHERE owner=?', owner);
-  return socialChannels.map((c) => socialView(c, rows.find((r) => r.channel === c)));
+// 화면에 줄 때만 env를 받는다. 인스타그램 앱에 구성 번호가 있는지는 잠근 값을 열어 봐야 알고, 밖으로는 있다/없다만 준다.
+async function socialList(db, owner, env = null) {
+  const rows = await all(db, 'SELECT * FROM ieum_social WHERE owner=?', owner), of = (c) => rows.find((r) => r.channel === c);
+  const insta = env && of('instagram')?.client_box ? await socialClientOf(socialEnv(env, 'instagram'), owner, of('instagram')).catch(() => null) : null;
+  return socialChannels.map((c) => socialView(c, of(c), c === 'instagram' ? !!insta?.config : !!of(c)?.client_box));
 }
 // 열쇠가 어느 계정 것인지 메타에 묻는다. 예: @my_shop
 async function socialMe(kind, token) {
@@ -237,7 +241,7 @@ async function socialPaste(env, owner, channel, data) {
   ensure(linked, 409, (await socialStays(env.DB, owner, channel)) ?? socialMoved);
 }
 // 앱 번호와 비밀이 짝인지 메타에 묻는다. 메타가 분명히 거절할 때만 막는다.
-async function socialPaired(channel, id, secret, config) {
+async function socialPaired(channel, id, secret, config, kept) {
   const kind = socialWay(channel, config);
   if (kind === socialKinds.instagram) return; // 예전 인스타그램 앱은 확인하는 방법이 문서에 없다
   try {
@@ -246,6 +250,7 @@ async function socialPaired(channel, id, secret, config) {
     if (e?.refused)
       throw new Issue(400, channel === 'threads'
         ? 'Threads 앱 ID와 시크릿 코드가 서로 맞지 않습니다. 이름에 ‘Threads’가 붙은 두 값을 다시 복사하세요.'
+        : kept ? '이음에 있던 앱 시크릿 코드가 맞지 않습니다. 메타에서 바뀐 것일 수 있으니 새로 복사해 넣으세요.'
         : '앱 ID와 앱 시크릿 코드가 서로 맞지 않습니다. 앱 기본 설정 맨 위에 있는 값을 다시 복사하세요.');
   }
 }
@@ -254,18 +259,24 @@ async function socialClient(env, owner, channel, data) {
   const senv = socialEnv(env, channel);
   ensure(driveHasKey(senv), 503, socialNoKey);
   const text = (v) => (typeof v === 'string' ? v.trim() : '');
-  const id = text(data.client_id), secret = text(data.client_secret), config = text(data.config_id);
+  const id = text(data.client_id), config = text(data.config_id), apps = await socialApps(env, owner);
+  // 시크릿을 비워 보내면, 같은 번호의 메타 앱을 이미 넣어 둔 것이 있을 때만 그 값을 여기서 다시 쓴다. 밖으로는 내보내지 않는다.
+  const main = channel === 'facebook' || (channel === 'instagram' && !!config);
+  const kept = main && !text(data.client_secret) ? (apps.find((x) => x.id === id && x.channel === channel) ?? apps.find((x) => x.id === id)) : null;
+  const secret = kept?.secret ?? text(data.client_secret);
   ensure(/^\d{5,32}$/.test(id), 400, '앱 ID는 숫자입니다. 예: 1234567890123456');
   ensure(/^[\da-f]{32}$/i.test(secret), 400, '앱 시크릿 코드 32자리를 확인하세요.');
   ensure(!config || (channel !== 'threads' && /^\d{5,32}$/.test(config)), 400, '구성 ID는 숫자입니다. ' + (channel === 'instagram' ? '통합 로그인 화면에서 만든 구성의 번호를 넣으세요. 예전 방식 앱이면 비워 두세요.' : '없으면 비워 두세요.'));
-  await socialPaired(channel, id, secret, config);
+  await socialPaired(channel, id, secret, config, !!kept);
   // 정상 연결에 저장한 앱은 바꾸지 않는다. 저장한 앱이 없거나, 확인 전이거나, 끊겼으면 로그인할 수 있게 받는다.
+  // 같은 앱에서 구성만 새로 만든 인스타그램은 받는다(빠진 권한을 더할 때). 올리는 데 쓰는 열쇠는 그대로다.
+  const same = channel === 'instagram' && config ? (apps.find((x) => x.channel === channel && x.id === id)?.box ?? null) : null;
   const saved = await first(
     env.DB,
     `INSERT INTO ieum_social(owner,channel,client_box) VALUES(?,?,?)
      ON CONFLICT(owner,channel) DO UPDATE SET client_box=excluded.client_box,state_hash=NULL,state_until=NULL
-     WHERE (token_box IS NULL OR account_id IS NULL OR problem IS NOT NULL OR ieum_social.client_box IS NULL) AND NOT (coalesce(state_hash,'') LIKE 'processing:%' AND coalesce(state_until,0)>?) RETURNING owner`,
-    owner, channel, await driveBox(senv, owner, 'client', JSON.stringify([id, secret, config || null])), stamp(),
+     WHERE (token_box IS NULL OR account_id IS NULL OR problem IS NOT NULL OR ieum_social.client_box IS NULL OR ieum_social.client_box=?) AND NOT (coalesce(state_hash,'') LIKE 'processing:%' AND coalesce(state_until,0)>?) RETURNING owner`,
+    owner, channel, await driveBox(senv, owner, 'client', JSON.stringify([id, secret, config || null])), same, stamp(),
   );
   ensure(saved, 409, '이미 연결되어 있습니다. 앱을 바꾸려면 먼저 연결을 해제하세요.');
 }
@@ -277,15 +288,16 @@ async function socialClientOf(senv, owner, row) {
   const [id, secret, config] = JSON.parse(await driveBox(senv, owner, 'client', row.client_box, true));
   return { id, secret, config };
 }
-// 메타 화면 바로가기에 쓸 앱 번호만. 비밀은 보내지 않는다. 쓰레드와 예전 인스타그램의 번호는 다른 번호라 쓰지 않는다.
-async function socialApp(env, owner) {
+// 저장해 둔 메타 앱(기본 앱 ID). 쓰레드와 예전 인스타그램은 번호와 비밀이 다른 값이라 넣지 않는다. 비밀이 들어 있으니 서버 안에서만 쓴다.
+async function socialApps(env, owner) {
+  const found = [];
   for (const channel of ['facebook', 'instagram']) {
     const row = await socialRow(env.DB, owner, channel);
     if (!row?.client_box) continue;
     const app = await socialClientOf(socialEnv(env, channel), owner, row).catch(() => null);
-    if (app && (channel === 'facebook' || app.config)) return app.id;
+    if (app && (channel === 'facebook' || app.config)) found.push({ ...app, channel, box: row.client_box });
   }
-  return null;
+  return found;
 }
 async function socialStart(env, owner, channel) {
   const senv = socialEnv(env, channel), row = await socialRow(env.DB, owner, channel);
@@ -418,14 +430,18 @@ async function socialAction(env, owner, data) {
   else if (op === 'off') await socialOff(env.DB, owner, channel, data.forget === true);
   else if (op === 'client') await socialClient(env, owner, channel, data);
   else if (op === 'start') return socialStart(env, owner, channel);
-  else if (op === 'app') return { ok: true, app: await socialApp(env, owner) };
-  else if (op === 'check') return { ok: true, ...(await socialCheck(env, owner, channel)), channels: await socialList(env.DB, owner) };
+  else if (op === 'app') {
+    // 번호만 준다. app은 메타 화면 바로가기에, apps는 시크릿을 다시 묻지 않아도 되는지 보는 데 쓴다.
+    const apps = [...new Set((await socialApps(env, owner)).map((x) => x.id))];
+    return { ok: true, app: apps[0] ?? null, apps };
+  }
+  else if (op === 'check') return { ok: true, ...(await socialCheck(env, owner, channel)), channels: await socialList(env.DB, owner, env) };
   else {
     ensure(['pages', 'page'].includes(op), 400);
     const pages = await socialPages(env, owner, channel, op === 'page' ? String(data.page ?? '') : undefined);
-    return { ok: true, pages, channels: await socialList(env.DB, owner) };
+    return { ok: true, pages, channels: await socialList(env.DB, owner, env) };
   }
-  return { ok: true, channels: await socialList(env.DB, owner) };
+  return { ok: true, channels: await socialList(env.DB, owner, env) };
 }
 // 올라갔는지 모를 때 묻는 말. 지금 연결된 계정이 아니라 보낸 계정을 열어 봐야 한다.
 const socialAsk = (channel, name) => (!name ? socialKinds[channel].name : channel === 'facebook' ? `페이스북 ‘${name}’ 페이지` : `${socialKinds[channel].name} @${name}`) + '에 올라갔는지 열어 보고 알려 주세요.';

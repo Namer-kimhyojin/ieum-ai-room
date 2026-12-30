@@ -815,8 +815,8 @@ async function workspace(fixture, credentials, actor = 'owner') {
   const input = (cp, val) =>
     handlers.input({ target: { dataset: { cp }, value: String(val), checked: val === true } });
   const html = (id = '#root') => node(id).innerHTML;
-  // 소유자 화면은 ‘문서 파일 만들기’, 비서 화면은 지침이 가리키는 ‘문서 제작’
-  assert.match(html(), /문서 파일 만들기|문서 제작/);
+  // 소유자 화면과 비서 화면이 같은 이름을 쓴다
+  assert.match(html(), /문서 파일 만들기/);
   return { click, input, html, calls, downloads, node };
 }
 

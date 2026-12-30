@@ -36,7 +36,7 @@ async function setup(t, linked = ['duet', 'muse', 'dots']) {
   return { f, tool, refused, upload, policy, create, row, docs, tick: (n) => (now += n) };
 }
 
-test('결과물 담당 · 기본값은 업무함=다른 비서, 토론방=피클이고 이전 형식의 설정도 그대로 읽고 저장한다', async (t) => {
+test('결과물 담당 · 기본값은 업무함=다른 비서, 의논방=피클이고 이전 형식의 설정도 그대로 읽고 저장한다', async (t) => {
   const { f, policy } = await setup(t, []);
   const read = async () => (await f.api('/api/autonomy', { action: 'overview' })).policy;
   assert.deepEqual([(await read()).job_maker, (await read()).debate_maker], ['agent', 'pickle']);
@@ -157,7 +157,7 @@ test('업무함 · 순차 협업도 문서를 기다리고, 결과를 반려하�
   assert.equal(row(id).final_file, (await docs(id))[0].file_id);
 });
 
-test('토론방 · 기본은 피클이 결론을 보고하고, 다른 비서를 고르면 결론 뒤 문서 업무를 한 번 만든다', async (t) => {
+test('의논방 · 기본은 피클이 결론을 보고하고, 다른 비서를 고르면 결론 뒤 문서 업무를 한 번 만든다', async (t) => {
   const { f, tool, policy, row } = await setup(t);
   const debate = (data) => f.api('/api/debate', data);
   const lead = (data) => tool('pickle', 'ieum_debate', data);

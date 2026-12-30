@@ -227,7 +227,7 @@ const results = (() => {
       `<div class="rs-acts">${has ? '' : op('지식 창고로 넘기기', 'keep', j.id, 'primary') + op('지우기', 'drop', j.id, 'flat')}${op('업무함에서 열기', 'open', j.id, 'flat')}</div></div>` +
       `<div class="rs-two">${talkView(j)}${mdView(j)}</div></section>`;
   }
-  // 의논 하나: 피클이 정리한 결론을 칸마다 보인다. 오간 말은 AI 토론방에서 본다.
+  // 의논 하나: 피클이 정리한 결론을 칸마다 보인다. 오간 말은 의논방에서 본다.
   const openTalk = () => (typeof open === 'string' ? talks().find((d) => 'room-' + d.id === open) || (talk && 'room-' + talk.id === open ? talk : null) : null);
   function talkDetail(d) {
     const key = 'room-' + d.id, has = marks().kept.includes(key), full = talk?.id === d.id ? talk : null, labels = full?.conclusion?.labels || {};
@@ -369,7 +369,7 @@ const results = (() => {
         if (!count) return;
         return sure(store ? '지식 창고에서 지우기' : '결과물 지우기', store
           ? `<p>고른 <b>${n(count)}건</b>을 지식 창고에서 지웁니다. 이음에 넣어 둔 글이 지워지고, 비서들이 더는 참고하지 않습니다.</p><p class="of-tip">업무 기록은 일감의 업무함에 남습니다. 옵시디언에 이미 넣은 글은 그대로 있습니다.</p>`
-          : `<p>고른 <b>${n(count)}건</b>을 결과물 선반에서 지웁니다. 지식 창고에 넣지 않으며, 비서들이 다음 일에 참고하지 않습니다.</p><p class="of-tip">업무 기록은 일감의 업무함에, 의논 기록은 AI 토론방에 남고, 아래 ‘지운 결과물’에서 되돌릴 수 있습니다.</p>`,
+          : `<p>고른 <b>${n(count)}건</b>을 결과물 선반에서 지웁니다. 지식 창고에 넣지 않으며, 비서들이 다음 일에 참고하지 않습니다.</p><p class="of-tip">업무 기록은 일감의 업무함에, 의논 기록은 의논방에 남고, 아래 ‘지운 결과물’에서 되돌릴 수 있습니다.</p>`,
           store ? 'remove-picked-yes' : 'drop-picked-yes', '');
       }
       if (value === 'drop-picked-yes') {
@@ -392,7 +392,7 @@ const results = (() => {
       if (value === 'drop') {
         const r = shelfRows('').find((x) => x.k === key);
         return sure('결과물 지우기', `<p><b>${h(r?.title || '이 결과물')}</b>을(를) 결과물 선반에서 지웁니다. 지식 창고에 넣지 않으며, 비서들이 다음 일에 참고하지 않습니다.</p>` +
-          `<p class="of-tip">${room ? '의논 기록은 AI 토론방에 남고' : '업무 기록은 일감의 업무함에 남고'}, 아래 ‘지운 결과물’에서 되돌릴 수 있습니다.</p>`, 'drop-yes', key);
+          `<p class="of-tip">${room ? '의논 기록은 의논방에 남고' : '업무 기록은 일감의 업무함에 남고'}, 아래 ‘지운 결과물’에서 되돌릴 수 있습니다.</p>`, 'drop-yes', key);
       }
       if (value === 'drop-yes') {
         if (!(await api('knowledge', { action: 'drop', ...(room ? { room } : { job: num }) }))) return;
@@ -412,7 +412,7 @@ const results = (() => {
       if (value === 'remove') {
         const r = storeRows('').find((x) => x.id === num);
         return sure('지식 창고에서 지우기', `<p><b>${h(r?.title || '이 글')}</b>을(를) 지식 창고에서 지웁니다. 이음에 넣어 둔 글이 지워지고, 비서들이 더는 참고하지 않습니다.</p>` +
-          `<p class="of-tip">${r?.job ? '업무 기록은 일감의 업무함에 남습니다. ' : r?.room ? '의논 기록은 AI 토론방에 남습니다. ' : ''}옵시디언에 이미 넣은 글은 그대로 있으니, 필요하면 옵시디언에서 지우세요.</p>`, 'remove-yes', num);
+          `<p class="of-tip">${r?.job ? '업무 기록은 일감의 업무함에 남습니다. ' : r?.room ? '의논 기록은 의논방에 남습니다. ' : ''}옵시디언에 이미 넣은 글은 그대로 있으니, 필요하면 옵시디언에서 지우세요.</p>`, 'remove-yes', num);
       }
       if (value === 'remove-yes') return (await api('knowledge', { action: 'remove', id: num })) && (await after('지식 창고에서 지웠습니다.'));
     } catch (e) {

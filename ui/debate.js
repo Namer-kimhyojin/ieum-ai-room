@@ -145,7 +145,7 @@ const discussion = (() => {
   function listPage() {
     // 소유자의 기본 입구는 작업실의 한마디 창이다. 여기 단추는 ‘자세히 의논하기’(옅은 보조 단추)이고, 토론이 하나도 없을 때만 진하게 보인다
     const quiet = isOwner() && !(listing && !listing.rooms.length);
-    const head = pageHead('AI 토론방', '여러 비서가 번갈아 의견을 내고, ' + mainName() + '이 하나로 정리합니다', canPost() ? op(isOwner() ? '자세히 의논하기' : '새 토론', 'new', 'plus', quiet ? 'light' : 'primary') : '');
+    const head = pageHead('의논방', '여러 비서가 번갈아 의견을 내고, ' + mainName() + '이 하나로 정리합니다', canPost() ? op('자세히 의논하기', 'new', 'plus', quiet ? 'light' : 'primary') : '');
     if (!listing)
       return head + `<div class="band" role="status">토론 목록을 불러오는 중입니다 ${op('다시 불러오기', 'refresh', 'refresh')}</div>`;
     const how = `<h2>토론은 이렇게 이어집니다</h2>${flow()}<p>${hint}</p>`;
@@ -203,7 +203,7 @@ const discussion = (() => {
         <small ${k === 'pickle' ? 'id="dt-chair-role"' : ''}>${k === 'pickle' ? chairRole(f) : off.includes(k) ? '꺼짐 · 협업 운영에서 켜기' : a && !hasPath(a) ? '연결 확인 필요' : parts[k]}</small></span>
         <input type="checkbox" id="dt-include-${k}" data-draft="include-${k}" ${f['include-' + k] && !off.includes(k) ? 'checked' : ''} ${k === 'pickle' || off.includes(k) ? 'disabled' : ''}></label>`;
     };
-    return `${back()}${pageHead(isOwner() ? '자세히 의논하기' : '새 토론', '주제와 정하고 싶은 것만 적으세요. 나머지는 ' + mainName() + '이 알아서 정합니다')}
+    return `${back()}${pageHead('자세히 의논하기', '주제와 정하고 싶은 것만 적으세요. 나머지는 ' + mainName() + '이 알아서 정합니다')}
     <div class="tk-new"><div class="tk-form">
       ${field('title', '토론할 주제', 100, '예: 토요일 강연을 온라인으로도 열까?', f.title)}
       ${field('goal', '무엇을 정하고 싶나요?', 4000, '예: 비용과 참여 인원을 비교해서 한 가지 안을 골라 주세요.', f.goal, 4)}
@@ -635,7 +635,7 @@ const discussion = (() => {
     const text = step === 'duet-vote' ? duetVotePrompt(d) : step ? duetStep(d, step) : recipient === 'duet' ? duetPrompt(d) : [
       recipient === 'dots'
         ? `이음 토론 #${d.id}을 기존 닷츠 연결 한 곳에서 확인해 줘. 앱 연결(/mcp)이면 ieum_read_dots(action="get", id=${d.id}), 닷츠 전용 MCP면 ieum_read(action="get", id=${d.id})를 사용해 줘. 조회 전용 도구가 없으면 같은 연결의 토론 도구로 조회해 줘.`
-        : `이음 토론 #${d.id}을 조회 전용 ieum_read(action="get", id=${d.id})로 확인해 줘. 이 도구가 없으면 ${tool}의 같은 조회 기능이나 승인된 토론방을 사용해 줘.`,
+        : `이음 토론 #${d.id}을 조회 전용 ieum_read(action="get", id=${d.id})로 확인해 줘. 이 도구가 없으면 ${tool}의 같은 조회 기능이나 승인된 의논방을 사용해 줘.`,
       `인증된 역할이 ${who(recipient)}이고 지금도 ${d.round}라운드의 ${simultaneous(d) ? '동시 발언 단계에서 focus가 없고 pending에 본인 역할(' + recipient + ')이 포함되어 있을 때만' : turn(d) + '일 때만'} 진행해 줘. 다른 비서의 역할이나 발언을 대신하지 마.`,
       '최신 guide와 conclusion.questions를 읽고 관련 자료는 각 file.read_args로 확인해 줘. 확인하지 못한 자료는 미확인으로 표시해 줘.',
       task,

@@ -167,16 +167,17 @@ async function restReadNow(db, req, role, scheduled) {
   const extra = via === 'pc'
     ? { runner: lane?.runner ?? null, interval_set: !!lane?.pc_interval, ...(lane?.pc_interval ? { poll_after_seconds: lane.pc_interval } : {}),
       ...(lined && lane?.runner === 'pc' ? { line_seconds: lineFallback } : {}) } : {};
+  // 쉬는 동안에도 선이 붙은 PC는 30분에 한 번만 확인한다. 다시 일하게 되면 선으로 부른다(lineWake).
   const pause = await roomPause(db, owner);
   if (pause) {
     const kept = await keep();
-    return kept ? json({ ...restPaused(role, pause), ...extra, scheduled }) : rejected();
+    return kept ? json({ ...restPaused(role, pause), ...extra, ...(lined ? { line_seconds: lineRest(pause.until) } : {}), scheduled }) : rejected();
   }
   if (await roleIsOff(db, owner, role)) return (await keep()) ? restOff(role) : rejected();
   // 이 비서를 맡은 방식만 일을 받는다. 다른 방식의 정기 조회에는 '할 일 없음'으로 답하고 정기 조회로 세지 않는다.
   if (scheduled && runnerRests(lane, via)) {
     const kept = await keep();
-    return kept ? json({ ...restResting(role, lane.runner), ...extra, scheduled }) : rejected();
+    return kept ? json({ ...restResting(role, lane.runner), ...extra, ...(lined ? { line_seconds: lineRest() } : {}), scheduled }) : rejected();
   }
   const signal = { ...(await restSignals(db, owner, role, scheduled)), ...extra };
   const { checked_at: now, ready } = signal;

@@ -3,7 +3,7 @@
 function projectTool(dots = false) {
   return tool(
     dots ? 'ieum_project_dots' : 'ieum_project',
-    '문서 제작에서 이 역할에 허용된 단계만 처리합니다. list와 get으로 확인하세요. submit은 소유자 검토용 초안이며 전달·승인이 아닙니다. 변경에는 현재 version, step_id, generation, 새 request_id가 필요합니다. 일시 중단 단계만 재시도 시각 이후 next를 사용합니다.',
+    '문서 파일 만들기에서 이 역할에 허용된 단계만 처리합니다. list와 get으로 확인하세요. submit은 소유자 검토용 초안이며 전달·승인이 아닙니다. 변경에는 현재 version, step_id, generation, 새 request_id가 필요합니다. 일시 중단 단계만 재시도 시각 이후 next를 사용합니다.',
     {
       action: {
         type: 'string',
@@ -363,7 +363,7 @@ async function projectRender(env, owner, p, objects, useAccepted) {
     // 저장소가 쉬는 중이면 그 안내(503 storage_limit)가 그대로 가게 둔다.
     if (storageLimited(e)) throw e;
     const said = composeSaid(e);
-    if (said) throw new Issue(422, '문서 제작을 마치지 못했습니다. ' + said + ' 입력을 조정하거나 기기에서 초안을 확인하세요.');
+    if (said) throw new Issue(422, '문서 파일을 만들지 못했습니다. ' + said + ' 입력을 조정하거나 기기에서 초안을 확인하세요.');
     // 이음 안쪽 오류는 서버 기록(wrangler tail)에만 남기고, 사용자에게는 할 일만 말한다.
     console.error('compose', e?.stack || String(e));
     throw new Issue(500, '문서를 만들다가 이음 안에서 문제가 생겼습니다. 적은 내용은 그대로 있습니다. 잠시 뒤 다시 눌러 보고, 그래도 안 되면 만들 형식을 줄여 보세요.');
@@ -606,7 +606,7 @@ async function projectAction(env, user, path, a) {
   ensure(
     env.IEUM_COMPOSE_DISABLED !== '1',
     503,
-    '현재 문서 제작은 읽기 전용입니다. 기존 자료를 내려받을 수 있습니다.',
+    '현재 문서 파일 만들기는 읽기 전용입니다. 기존 자료를 내려받을 수 있습니다.',
   );
   ensure(
     typeof a.request_id === 'string' && /^[a-zA-Z0-9_-]{8,96}$/.test(a.request_id),

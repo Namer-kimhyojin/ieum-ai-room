@@ -67,6 +67,11 @@ function officeStorage(storage, now) {
     out.warn.push(`정해진 시간 일을 살피는 5분 점검이 ${idle}분째 멈춰 있습니다.` + (beat.note === 'storage_limit' ? ` 저장소가 쉬는 중이라 그렇습니다. ${storage.resets}에 저절로 다시 돕니다.` : ' 30분이 넘어가면 협업 운영의 업데이트 화면에서 서버 상태를 확인하세요.'));
   return out;
 }
+// 협업 운영 → 활동 기록에 적는 한 줄. 예) 오늘 저장소 12% 사용 · 오전 9시(한국 시각)에 새로 시작 · 마지막 5분 점검 3분 전
+function officeStoreLine(storage, now) {
+  if (!storage) return '';
+  return [storage.percent != null && `오늘 저장소 ${storage.percent}% 사용 · ${storage.resets}에 새로 시작`, storage.beat && '마지막 5분 점검 ' + officeAgo(now, storage.beat.at)].filter(Boolean).join(' · ');
+}
 function officeAgo(now, at) {
   if (!at) return '';
   const d = Math.max(0, now - at);
@@ -311,7 +316,7 @@ const office = (() => {
       return `<li class="of-crew-row of-crew-${c.mood}" data-crew="${c.k}"><button type="button" class="of-crew-who" data-action="office-op" data-value="pick" data-id="${c.k}" aria-label="${names[c.k]} 자세히">${avatar(c.k)}<b>${names[c.k]}</b>${c.main ? '<small class="of-main">메인</small>' : ''}</button>` +
         `<span class="of-crew-state">${h(c.state)}</span><span class="of-crew-what">${what}${c.step ? `<small>${h(c.step)}</small>` : ''}</span>` +
         `<span class="of-crew-count">${c.today == null ? '<small>읽는 중</small>' : `<span><b>오늘 ${c.today}건</b><small>7일 ${c.week}건</small></span>${usageBars(c.days)}`}</span>` +
-        `<small class="of-crew-seen">${c.seen ? c.seen + ' 다녀감' : '다녀간 기록 없음'}</small></li>`;
+        `<small class="of-crew-seen">${c.seen ? c.seen + ' 다녀감' : ''}</small></li>`;
     };
     return `<section class="of-crew" aria-label="비서별 작업 현황"><div class="of-crew-head"><h2>오늘 한 일${total == null ? '' : ` <small>모두 ${total}건</small>`}</h2>` +
       `<p>비서가 낸 결과와 의논에서 한 말을 셉니다. 막대는 최근 7일입니다</p></div><ul>${list.map(row).join('')}</ul></section>`;
@@ -320,9 +325,8 @@ const office = (() => {
   const quickLinks = [['#operations-skills', '비서 지침'], ['#operations', '비서 연결'], ['#operations-ways', 'PC 연결 도구'], ['#operations-activity', '활동 기록'],
     ['#operations-storage', '파일 보관함'], ['#operations-security', '보안'], ['#operations-update', '업데이트'], ['/guide', '사용 안내']];
   const storeNote = () => officeStorage(state?.storage, Math.floor(Date.now() / 1000));
-  const storeChip = () => { const c = storeNote().chip; return c ? `<span class="of-store${state?.storage?.saving ? ' is-high' : ''}" title="하루에 쓸 수 있는 저장소 가운데 오늘 쓴 양입니다. ${h(state.storage.resets)}에 새로 시작합니다.">${h(c)}</span>` : ''; };
   const storeWarn = () => storeNote().warn.map((w) => `<p class="of-warn" role="status">${h(w)}</p>`).join('');
-  const quick = () => `<nav class="of-quick" aria-label="바로 가기"><b>바로 가기</b>${quickLinks.map(([to, name]) => `<a href="${to}">${name}</a>`).join('')}${typeof pauseButton === 'function' ? pauseButton() : ''}${storeChip()}</nav>${storeWarn()}`;
+  const quick = () => `<nav class="of-quick" aria-label="바로 가기"><b>바로 가기</b>${quickLinks.map(([to, name]) => `<a href="${to}">${name}</a>`).join('')}${typeof pauseButton === 'function' ? pauseButton() : ''}</nav>`;
   function page() {
     if (!state?.agents) return '';
     // 결과물 메뉴: 작업실 판 대신 결과물 선반과 지식 창고를 그린다(ui/results.js)
@@ -334,12 +338,14 @@ const office = (() => {
     return `<div class="of-page" id="office">` +
       pageHead('작업실', note, op('함께 의논하기', 'talk') + op('자세히 맡기기', 'job')) + (typeof ask === 'undefined' ? '' : ask.box()) + (typeof todoBand === 'function' ? todoBand() : '') + (typeof manageBand === 'function' ? manageBand() : '') +
       // 휴대폰 알림이 멈춰 있으면 한 줄과 ‘다시 켜기’ 단추(ui/push.js). 멈춘 수는 사용량 답에 함께 온다
-      (typeof pushStoppedLine === 'function' ? pushStoppedLine(use?.push_stopped) : '') + quick() + crew(rows) +
-      `<div class="of-wrap"><div class="of-stage${live ? ' of-live' : ''}" role="group" aria-label="비서들의 작업실">` + board(f) + knowledge.card() +
-      zone('of-meet', '모임 탁자', at('meet'), liveRoom() ? '부른 비서가 오면 여기 모입니다' : '의논이 열리면 비서들이 여기로 모입니다', chat()) +
-      zone('of-bench', '작업대', at('bench'), '비서를 연결하면 여기서 일합니다') + shelf(f) +
-      zone('of-rest', '쉬는 자리', at('rest'), '쉬는 비서가 없습니다') +
-      zone('of-door', '문 밖', at('door'), '모두 들어와 있습니다', callBox(rows)) + `</div>` +
+      (typeof pushStoppedLine === 'function' ? pushStoppedLine(use?.push_stopped) : '') + storeWarn() + quick() + crew(rows) +
+      // 왼쪽은 일하는 자리(일감 판 → 작업대 → 의논이 있을 때만 모임 탁자), 오른쪽 한 줄은 창고 → 선반 → 쉬는 자리·문 밖(있을 때만)
+      `<div class="of-wrap"><div class="of-stage${live ? ' of-live' : ''}" role="group" aria-label="비서들의 작업실">` + board(f) +
+      zone('of-bench', '작업대', at('bench'), '비서를 연결하면 여기서 일합니다') +
+      (liveRoom() || at('meet').length ? zone('of-meet', '모임 탁자', at('meet'), '부른 비서가 오면 여기 모입니다', chat()) : '') +
+      `<div class="of-aside">` + knowledge.card() + shelf(f) +
+      (at('rest').length ? zone('of-rest', '쉬는 자리', at('rest'), '') : '') +
+      (at('door').length ? zone('of-door', '문 밖', at('door'), '', callBox(rows)) : '') + `</div></div>` +
       `<div class="of-side">${sel ? card(sel) : picked ? thing(picked, f) : ''}</div></div>` + (typeof vaultFoot === 'function' ? vaultFoot() : '') + `</div>`;
   }
   // 게임처럼 움직이기. 움직임을 줄여 달라고 한 기기에서는 하지 않는다.
@@ -393,7 +399,7 @@ const office = (() => {
     const zone = to.closest('.of-zone, .of-know') || to, a = reach(el), b = reach(to), z = reach(zone);
     const dx = b.x + b.w / 2 - (a.x + a.w / 2) + (labels.indexOf(el.dataset.id) - 2.5) * 14;
     el.style.setProperty('--of-x', Math.round(dx) + 'px');
-    el.style.setProperty('--of-y', Math.round(z.y + z.h - (a.y + a.h) + 28) + 'px');
+    el.style.setProperty('--of-y', Math.round(z.y + z.h - (a.y + a.h) + 36) + 'px');
     el.classList.toggle('of-left', dx < 0);
     el.classList.add('of-away', 'of-walk');
     setTimeout(() => {

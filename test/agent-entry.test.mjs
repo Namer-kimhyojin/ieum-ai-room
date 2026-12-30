@@ -104,11 +104,11 @@ test('새 업무 그림의 설명이 지금 새 업무 화면의 이름과 같�
 });
 
 // 최신 설명서 두 곳(자세한 사용법과 쉬운 쪽)은 지금 화면의 길과 낱말만 쓴다. 낱말의 기준은 docs/user-guide.md 끝의 ‘낱말 풀이’다.
-// README.md, docs/reference(옛 문서), 비서 지침은 여기서 보지 않는다.
+// 비서 지침·서버 글·자세한 문서까지는 바로 아래 시험이 본다. README.md의 지난 ‘바뀐 점’과 CHANGELOG.md는 기록이라 그대로 둔다.
 test('사용 설명서 · 맡기는 길은 작업실의 한 줄부터이고, 낱말이 화면과 같다', () => {
   const guide = read('docs/user-guide.md'), easy = read('website/pages/user-guide.html');
-  // 옛 이름: 협의(→ 의논), 받는 모양(→ 결과 문서), 업무함의 ‘새 업무’ 단추, ‘새 토론’ 단추, ‘새 콘텐츠 맡기기’, 관리자 화면의 ‘문서 제작’, 일감 판의 ‘하는 중·검토’, 지식 노트의 ‘다 쓴 글’
-  const old = /협의|받는 모양|업무함 → 새 업무|새 업무(?:의|에서) |새 업무 (?:창|화면)|새 토론|새 콘텐츠 맡기기|<b>문서 제작<\/b>|\*\*문서 제작\*\*|\*\*하는 중\*\*|\*\*검토\*\*|\*\*다 쓴 글\*\*|실시간 협업/;
+  // 옛 이름: 협의(→ 의논), 받는 모양(→ 결과 문서), 업무함의 ‘새 업무’ 단추, ‘새 토론’ 단추, ‘새 콘텐츠 맡기기’, ‘문서 제작’, ‘AI 토론방’, 일감 판의 ‘하는 중·검토’, 지식 노트의 ‘다 쓴 글’
+  const old = /협의|받는 모양|업무함 → 새 업무|새 업무(?:의|에서) |새 업무 (?:창|화면)|새 토론|새 콘텐츠 맡기기|문서 제작|토론방|\*\*하는 중\*\*|\*\*검토\*\*|\*\*다 쓴 글\*\*|실시간 협업/;
   // 낱말 풀이의 ‘이렇게는 쓰지 않습니다’ 칸은 옛 이름을 일부러 적으므로 뺀다
   for (const [path, text] of [['docs/user-guide.md', guide.slice(0, guide.indexOf('\n## 낱말 풀이'))], ['website/pages/user-guide.html', easy]])
     assert.deepEqual(text.split('\n').flatMap((line, i) => (old.test(line) ? [path + ':' + (i + 1)] : [])), []);
@@ -129,7 +129,25 @@ test('사용 설명서 · 맡기는 길은 작업실의 한 줄부터이고, 낱
   // 낱말 풀이: 헷갈리기 쉬운 말과 저장소 이름 넷의 뜻을 한곳에 적는다
   const words = guide.slice(guide.indexOf('\n## 낱말 풀이'));
   assert.ok(guide.includes('\n## 낱말 풀이'), '낱말 풀이 절');
-  for (const name of ['작업실', '한마디 창', '자세히 맡기기', '일감', '업무', '업무함', '일감 판', '의논', 'AI 토론방', '결과 문서', '문서 파일 만들기', '결과물 선반', '지식 창고', '옵시디언 보관함', '파일 보관함', '공동 자료실', '메인'])
+  for (const name of ['작업실', '한마디 창', '자세히 맡기기', '일감', '업무', '업무함', '일감 판', '의논', '의논방', '결과 문서', '문서 파일 만들기', '결과물 선반', '지식 창고', '옵시디언 보관함', '파일 보관함', '공동 자료실', '메인'])
     assert.match(words, new RegExp('^\\| \\*\\*' + name + '\\*\\* \\|', 'm'), name);
   for (const s of ['받음', '진행 중', '확인 필요', '완료']) assert.ok(words.includes('**' + s + '**'), s);
+});
+
+// 화면·비서 지침·서버 글·지금 쓰는 설명은 같은 이름을 쓴다: 의논방(← AI 토론방), 문서 파일 만들기(← 문서 제작), 자세히 의논하기(← ‘새 토론’)
+test('옛 이름 · 화면과 비서 지침, 서버가 보내는 글, 지금 쓰는 설명에 남아 있지 않다', () => {
+  const files = (dir, ext) => readdirSync(dir).filter((f) => ext.test(f)).map((f) => dir + '/' + f);
+  const list = [
+    ...files('ui', /\.(?:js|css|html|json)$/), ...files('worker', /\.js$/), 'shared/guide.json',
+    ...readdirSync('skills', { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => 'skills/' + d.name + '/SKILL.md'),
+    'skills/ieum/references/connect.md', ...files('skills/ieum-install/references', /\.md$/),
+    'docs/user-guide.md', 'docs/architecture.md', ...files('docs/reference', /\.md$/), ...files('website/pages', /\.html$/),
+  ];
+  // 일부러 적는 곳: 낱말 풀이의 옛 이름 칸, 지침 맨 위의 바뀐 점, 1.50.0 업데이트 기록, 예전 주소로 온 사람을 받는 자리(<a id>), 옛 자리를 밝힌 주석
+  const kept = (path, line) => (path === 'docs/user-guide.md' && /^\| \*\*(?:자세히 의논하기|문서 파일 만들기|의논방)\*\* \|/.test(line))
+    || (/^skills\/ieum-\w+\/SKILL\.md$/.test(path) && /^- .*\(예전 /.test(line))
+    || (path === 'docs/reference/cloudflare.md' && line.startsWith('1.49.0 → 1.50.0')) || /^<a id="[^"]*"><\/a>$/.test(line) || /^\s*\/\/ .*예전 /.test(line);
+  // ‘새 토론’은 화면 이름일 때만 옛 이름이다. ‘새 토론 기록’, ‘새 토론은 action=create에’처럼 새로 여는 토론은 그대로 쓴다
+  const old = /토론방|문서 제작|[‘']새 토론[’']|새 토론 화면|새 토론 →|→ 새 토론/;
+  assert.deepEqual(list.flatMap((path) => read(path).split('\n').flatMap((line, i) => (old.test(line) && !kept(path, line) ? [path + ':' + (i + 1)] : []))), []);
 });

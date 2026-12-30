@@ -272,7 +272,7 @@ test('비서 지침 · 여섯 지침의 개정 때가 같고, 피클은 업무�
   assert.equal(new Set(at).size, 1, at.join());
   const { pickle, ...rest } = skill;
   assert.match(pickle, /업무와 콘텐츠에서는 지시·독려·넘기기·확인만[^]*직접 쓰지 않습니다/);
-  assert.match(pickle, /## AI 토론방/);
+  assert.match(pickle, /## 의논방/);
   assert.doesNotMatch(pickle, /마지막을 muse로|마지막 글은 뮤즈가|target=muse와/);
   for (const [role, body] of Object.entries(rest)) {
     const part = body.split(/^(?=## )/m).find((x) => x.startsWith('## 콘텐츠 업무'));

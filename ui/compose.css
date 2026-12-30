@@ -1,4 +1,4 @@
-/* 문서 제작(ui/compose.js). 틀·제목 줄·band·state·fold·thread는 shell.css의 공통 부품을 쓴다.
+/* 문서 파일 만들기(ui/compose.js). 틀·제목 줄·band·state·fold·thread는 shell.css의 공통 부품을 쓴다.
    폭은 본문(main)이 그릇이라 @container로 잰다. .cp-confirm·.cp-note 등은 토론에서 이어 만드는 창(debate-handoff.js)도 쓴다. */
 .cp {
   min-width: 0;

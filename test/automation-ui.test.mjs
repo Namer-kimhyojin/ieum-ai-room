@@ -652,13 +652,13 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
 
   test('새 버전 알림 · 바뀐 점과 업데이트 문구를 보여 주고, 설치한 곳에 맞는 앱을 알려 준다', async () => {
     assert.doesNotMatch((await room()).html() + (await room()).node('#root').innerHTML, /새 버전/);
-    const release = { current: '1.21.0', latest: '1.51.0', changes: ['한마디 업데이트 <b>'] };
+    const release = { current: '1.21.0', latest: '1.52.0', changes: ['한마디 업데이트 <b>'] };
     for (const [sites, app, phrase] of [[false, 'Claude Code', '이음(https://example.test)을 최신 버전으로 업데이트해 줘.'],
       [true, 'ChatGPT', '$ieum-install 이음(https://example.test)을 최신 버전으로 업데이트해 줘.']]) {
       const f = await room({ sites, release });
       const html = f.node('#root').innerHTML;
       const box = html.slice(html.indexOf('class="release-note"')).split('</section>')[0];
-      assert.match(box, /새 버전 1\.51\.0/);
+      assert.match(box, /새 버전 1\.52\.0/);
       assert.match(box, /지금은 1\.21\.0/);
       assert.ok(box.includes('한마디 업데이트 &lt;b&gt;'));
       assert.ok(box.includes(app), app);
@@ -1476,16 +1476,16 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     assert.equal(f.timers.at(-1).ms, 60000);
   });
 
-  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.51.0', async () => {
+  test('안내 페이지 · 설치 두 가지, 기본 정책 순서, PC 연결 도구 선택 사항, 보안, 버전 1.52.0', async () => {
     const f = await room({ path: '/guide/detail' });
     const html = f.node('#root').innerHTML;
     const version = JSON.parse(read('package.json')).version;
-    assert.equal(version, '1.51.0');
+    assert.equal(version, '1.52.0');
     assert.equal(JSON.parse(read('shared/guide.json')).version, version);
     assert.ok(html.includes('버전 ' + version));
     for (const id of ['install', 'schedule', 'pc', 'security', 'connect', 'download']) assert.ok(html.includes('id="' + id + '"'), id);
     // 설치 두 가지.
-    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.51\.0[\s\S]*?ChatGPT Sites에 설치/);
+    assert.match(html, /id="install"[\s\S]*?Cloudflare에 설치[\s\S]*?v1\.52\.0[\s\S]*?ChatGPT Sites에 설치/);
     // 설치 스킬은 하나: 두 방법 모두 같은 ZIP을 받는다.
     assert.doesNotMatch(html, /ieum-install-cf/);
     assert.match(html, /href="\/ieum-install\.zip" download/);
@@ -1751,10 +1751,10 @@ test('네 카드마다 두 테스트를 분리하며 열기만 해서는 신호�
     const bad = await room({ items: [{ type: 'job', kind: 'manual', id: 4, title: 'x', actors: ['duet'], status: 'blocked', updated: clock }] });
     assert.match(bad.html(), /<details class="ops-issues band is-warn" id="ops-issues"/);
     for (const f of [ok, bad]) assert.ok(f.html().indexOf('id="ops-issues"') < f.html().indexOf('id="ac-agents"'));
-    runInContext('autonomy.policy = () => ({ enabled: true, auto_finalize: true, delay: 30, job_maker: "agent", debate_maker: "dots" }); autonomy.makerLine = () => "결과물 담당 업무함=닷츠, 토론방=피클이 직접";', ok.ctx);
+    runInContext('autonomy.policy = () => ({ enabled: true, auto_finalize: true, delay: 30, job_maker: "agent", debate_maker: "dots" }); autonomy.makerLine = () => "결과물 담당 업무함=닷츠, 의논방=피클이 직접";', ok.ctx);
     const said = runInContext('operationPolicyText()', ok.ctx);
     assert.match(said, /^자율 협업 켬 · /);
-    assert.match(said, /30분 뒤 자동 보고 · 결과물 담당: 업무함은 닷츠, 토론방은 피클이 직접$/);
+    assert.match(said, /30분 뒤 자동 보고 · 결과물 담당: 업무함은 닷츠, 의논방은 피클이 직접$/);
   });
 
   test('비서 카드 · 지금 상태와 다음 할 일 하나만 보이고, 시험·방식 바꾸기는 세부 설정의 ‘지금 상태’에 있다', async () => {

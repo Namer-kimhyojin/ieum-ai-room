@@ -336,8 +336,8 @@ test('자세한 안내 · 맡기는 길은 작업실의 한 줄 → 일감 → �
   const f = await open();
   let all = f.html;
   for (const k of ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok']) { f.go('#' + k); all += f.node('#prompts').innerHTML; }
-  // 옛 이름: 업무함의 ‘새 업무’ 단추, ‘새 토론’ 단추, ‘새 콘텐츠 맡기기’, 관리자 화면의 ‘문서 제작’
-  const old = /‘새 업무’|새 업무에서|새 업무 →|‘새 토론’|새 토론에서|새 콘텐츠|문서 제작 →|문서 제작은 워드|문서 제작 ·|<b>(?:새 업무|새 토론|문서 제작)<\/b>/;
+  // 옛 이름: 업무함의 ‘새 업무’ 단추, ‘새 토론’ 단추, ‘새 콘텐츠 맡기기’, ‘문서 제작’, ‘AI 토론방’
+  const old = /‘새 업무’|새 업무에서|새 업무 →|‘새 토론’|새 토론에서|새 콘텐츠|문서 제작|토론방|<b>(?:새 업무|새 토론)<\/b>/;
   assert.doesNotMatch(all, old);
   if (!personal) assert.doesNotMatch(read('shared/guide.json'), old);
   // 한눈에 보기: 협업실 그림은 메뉴 네 갈래를 차례로 보인다

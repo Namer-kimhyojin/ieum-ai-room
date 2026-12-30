@@ -261,7 +261,7 @@ fn target_word(t: &str) -> String {
     } else if let Some(n) = t.strip_prefix("debate ") {
         format!("토론 {n}")
     } else if let Some(n) = t.strip_prefix("project ") {
-        format!("문서 제작 {n}")
+        format!("문서 파일 만들기 {n}")
     } else {
         t.to_string()
     }

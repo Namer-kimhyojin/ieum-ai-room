@@ -1022,7 +1022,7 @@ function contentSteps(c) {
 }
 async function contentOverview(env, owner) {
   const db = env.DB, senv = socialEnv(env, 'instagram');
-  const [accounts, rule, reach, off] = [await socialList(db, owner), await contentRule(db, owner), await deliverableReach(db, owner), await roleOffList(db, owner)];
+  const [accounts, rule, reach, off] = [await socialList(db, owner, env), await contentRule(db, owner), await deliverableReach(db, owner), await roleOffList(db, owner)];
   const contents = await all(db, `SELECT c.id,c.title,c.body,c.job_id,c.created_at,j.flow,j.closed_at,j.deliverables,${deliverableStateSql('j')},pr.cancelled_at AS plan_cancelled,p.id AS post_id,p.status AS post_status,p.author AS post_author
     FROM ieum_content c LEFT JOIN ieum_job j ON j.owner=c.owner AND j.id=c.job_id LEFT JOIN ieum_plan_request pr ON pr.owner=c.owner AND pr.request_id=c.request_id
     LEFT JOIN ieum_post p ON p.content_id=c.id WHERE c.owner=? AND c.cancelled_at IS NULL ORDER BY c.id DESC LIMIT 20`, owner);

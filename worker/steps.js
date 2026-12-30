@@ -340,7 +340,7 @@ async function stepWork(p, role, s, action, a, now) {
   s.code = a.code;
   s.status = delay ? 'retry' : 'hold';
   s.reason = delay
-    ? '일시 중단되었습니다. 재시도 시각 이후 문서 제작에서 재시도 조회를 선택하세요.'
+    ? '일시 중단되었습니다. 재시도 시각 이후 문서 파일 만들기에서 재시도 조회를 선택하세요.'
     : '재시도 한도를 소진했습니다. 소유자가 다시 배정하세요.';
   if (delay) s.retry_at = new Date(now + delay).toISOString();
 }

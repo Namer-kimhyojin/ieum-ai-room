@@ -84,7 +84,7 @@ const debateFiles = (() => {
         <span id="dbf-ref-${h(n)}" hidden>토론 자료 #${h(n)} · ${h(file.name)}</span>
         ${deliveries(d, file)}
         ${isOwner() ? `<details class="dbf-remove"><summary>공유 해제</summary>
-          <p>${link ? '이 토론에서 링크만 삭제합니다. Drive 원본과 접근 권한은 유지됩니다.' : '토론방에서 파일과 추출 본문을 삭제합니다. 이미 받은 사본과 발언에 인용한 내용은 남습니다.'}</p>
+          <p>${link ? '이 토론에서 링크만 삭제합니다. Drive 원본과 접근 권한은 유지됩니다.' : '의논방에서 파일과 추출 본문을 삭제합니다. 이미 받은 사본과 발언에 인용한 내용은 남습니다.'}</p>
           ${button('공유 해제 확인', 'remove', n)}</details>` : ''}
       </details>
     </li>`;
@@ -338,7 +338,7 @@ const debateFiles = (() => {
     const message = (text) => (indicator.textContent = text);
     const current = () => area.isConnected && area.dataset.room === key(d.id);
     async function send(op, args) {
-      if (!current()) throw Error('토론방을 다시 확인하세요.');
+      if (!current()) throw Error('의논방을 다시 확인하세요.');
       const result = await api('debate', { action: 'file_' + op, id: d.id, ...args });
       if (!result || !current()) throw Error('자료 목록을 다시 확인하세요.');
       return result;

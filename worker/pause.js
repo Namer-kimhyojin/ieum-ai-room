@@ -93,7 +93,10 @@ async function roomPauseAction(env, req, owner, data) {
     await securityLog(db, owner, 'room_pause', req, { until });
   } else if (data.action === 'resume') {
     // 밀린 요청은 이 응답 뒤에 바로 이어서 보낸다.
-    if (await roomResume(db, owner, req)) env.liveOwner = owner;
+    if (await roomResume(db, owner, req)) {
+      env.liveOwner = owner;
+      await lineWake(env, owner);
+    }
   }
   return roomPauseView(await roomPause(db, owner));
 }
