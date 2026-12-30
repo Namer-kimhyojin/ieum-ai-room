@@ -20,7 +20,7 @@
 </section><div class="expand"><button type="button" data-expand>모두 펼치기</button></div><details class="sec"><summary><span class="pre">시작 전에</span></summary><div class="body">
 <p><a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/installation.md">개인 설치</a> · <a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/connections.md">AI별 연결</a> · <a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/user-guide.md">첫 업무 실습</a> · <a href="architecture.html">아키텍처</a></p>
 </div></details><details class="sec"><summary><h2 id="공개-범위와-버전">공개 범위와 버전</h2></summary><div class="body">
-<p>현재 설치 스킬 릴리스는 <strong>1.50.1</strong>입니다. 설치 스킬은 <code>ieum-install</code> 하나이며, Cloudflare에는 GitHub 태그 <code>v1.50.1</code>을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
+<p>현재 설치 스킬 릴리스는 <strong>1.51.0</strong>입니다. 설치 스킬은 <code>ieum-install</code> 하나이며, Cloudflare에는 GitHub 태그 <code>v1.51.0</code>을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 <code>sites-v12</code> 태그에 보관합니다. <code>package.json</code>의 <code>private: true</code>는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.</p>
 <p>공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. <code>.openai/hosting.json</code>의 <code>YOUR_SITES_PROJECT_ID</code>는 새 환경에서 채울 예시값입니다.</p>
 </div></details><details class="sec"><summary><h2 id="190-비서별-권장-방식-배포와-검증">1.9.0 비서별 권장 방식 배포와 검증</h2></summary><div class="body">
 <p><strong>협업 운영 → 비서 지침 → 지침 전문과 처음 설정 글 → 처음 설정 글까지 복사</strong>에 초기 설정 요청과 업무 지침이 함께 있는지 확인하세요. <strong>권장 문구 복사</strong>는 설정만 따로 요청할 때 사용합니다. 지침 전문을 한 번 전달한 뒤 매 실행마다 설정을 반복하거나 이미 있는 일정·구독을 변경하지 않아야 합니다. <a href="https://github.com/Namer-kimhyojin/ieum-ai-room/blob/main/docs/reference/connections.md#비서별-권장-방식">비서별 권장 방식</a>에서 피클(매일)·뮤즈(5분)의 REST 조회, 듀엣의 <a href="#듀엣-호출-서버-설정">Claude Code API 트리거</a>, 닷츠의 <a href="#닷츠-이벤트-설정">MCP Events</a>를 구분합니다. 복사 자체가 실제 활성화로 기록되지 않는지 확인하세요.</p>
@@ -32,6 +32,7 @@
 <p><code>drizzle/0055_knowledge.sql</code>은 지식 창고 표 <code>ieum_knowledge</code>(끝난 업무의 최종 보고와 고른 옵시디언 글)와 <code>ieum_knowledge_use</code>(새 업무에 붙인 글)를 더합니다. 기존 표는 바꾸지 않습니다. 표를 만들기 전의 서버에서도 업무는 그대로 돌고 지식 창고만 비어 보입니다. 낱말로 찾으며 바깥 서비스를 부르지 않습니다. 규칙은 <code>worker/knowledge.js</code>, 화면은 <code>ui/knowledge.js</code>, 시험은 <code>test/knowledge.test.mjs</code>와 <code>test/knowledge-ui.test.mjs</code>에 있습니다.</p>
 <p><code>drizzle/0056_line.sql</code>은 잠자는 연결을 위해 <code>ieum_rest_poll</code>과 <code>ieum_role_key</code>에 <code>line</code> 칸(PC 연결 도구가 선을 건 채 조회한 마지막 시각)을 더합니다. 새 코드는 이 칸을 읽으므로 <strong>배포 전에</strong> 적용합니다. 선 자리는 Cloudflare Durable Object <code>IeumLine</code>(<code>wrangler.toml</code>의 <code>[[durable_objects.bindings]]</code>와 <code>[[migrations]]</code>, <code>worker/line.js</code>)이고 저장하는 것이 없습니다. 선으로는 비서 이름과 시각만 가고(<code>{"t":"work","roles":{"duet":1798500000}}</code>), 업무 내용은 PC가 예전처럼 조회로 받습니다. 선 자리가 없는 설치본(ChatGPT Sites, 옛 <code>wrangler.toml</code>)은 <code>/api/v1/device/line</code>에 404로 답하고 PC는 정한 간격으로 묻습니다. 내 PC에서 끝에서 끝까지 보려면 <code>wrangler dev</code>로 연습용 협업실을 띄우고 <code>daemon/tests/line_live.rs</code>를 <code>IEUM_LINE_ORIGIN=http://127.0.0.1:&lt;포트&gt;</code>로 돌립니다.</p>
 <p><code>drizzle/0057_reads.sql</code>은 저장소 읽기를 줄이려고 찾는 길(색인) 여덟 개를 더합니다(<code>ieum_attention</code> 4, <code>ieum_connect_run</code> 2, <code>ieum_checkin</code> 2). 자료는 바뀌지 않습니다. Cloudflare D1 무료 요금의 하루 읽기 한도(500만 줄)를 넘지 않게 하려는 것으로, 줄어든 양은 <code>test/reads.test.mjs</code>가 질문 계획으로 확인합니다.</p>
+<p><code>drizzle/0058_storage.sql</code>은 저장소 사용량 표 <code>ieum_storage_day</code>(서버가 하루 동안 읽고 쓴 줄 수)와 5분 점검 기록 표 <code>ieum_beat</code>(마지막으로 돈 때)를 만듭니다. <code>worker/storage.js</code>가 저장소 답의 <code>meta.rows_read</code>를 세어 적고, 소유자 화면에 하루 한도의 몇 %인지 알려 줍니다. 80%를 넘으면 절약 모드가 됩니다. 한도는 <code>IEUM_DB_READ_LIMIT</code>로 바꿉니다(기본 500만, 0이면 한도 없음). 읽기만 한 조회가 자동 진행을 다시 돌리기까지 쉬는 시간은 <code>IEUM_PUMP_QUIET</code>(초, 기본 60, 0이면 조회마다)로 바꿉니다.</p>
 <p><code>drizzle/0053_manage.sql</code>은 늦은 일을 챙긴 기록 <code>ieum_manage</code>를 더합니다. 기존 표는 바꾸지 않습니다. 규칙은 <code>worker/manager.js</code>, 시험은 <code>test/manage.test.mjs</code>와 <code>test/manage-edge.test.mjs</code>(겹침·앞 버전·늦게 온 글)에 있습니다.</p>
 <ul>
 <li>처음 돌 때의 가장 큰 업무 번호를 기준으로 적고, 그보다 큰 업무만 챙깁니다. 콘텐츠 업무는 <code>ieum_content.body</code>의 <code>v</code>가 2일 때만 챙깁니다.</li>
@@ -394,7 +395,7 @@ python3 scripts/package-installer.py --check</code></pre>
 <li>공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 <code>python3 scripts/package-installer.py</code>를 사용합니다.</li>
 <li><code>git status --short</code>에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.</li>
 </ol>
-<h3 id="설치-zip-구성-1501">설치 ZIP 구성 (1.50.1)</h3>
+<h3 id="설치-zip-구성-1510">설치 ZIP 구성 (1.51.0)</h3>
 <p><code>scripts/package-installer.py</code>가 <code>assets/source.json</code>에 담는 범위입니다.</p>
 <ul>
 <li>소스: <code>FILES</code>에 적은 파일만. <code>scripts/build.mjs</code>가 읽는 파일 전부 + 함께 보내는 테스트와 보조 파일
@@ -654,5 +655,5 @@ node scripts/assess-assignments.mjs --score ../reply.json ../key.json</code></pr
 <p>닷츠의 계정 MCP는 동시에 도착한 업무를 번호별로 조회합니다. 이음은 이벤트 접수 후 10분이 지나도 닷츠가 개별 업무를 접수하지 않은 경우 다음 자동 점검에서 한 번만 다시 알립니다. 이미 접수했거나 결과를 저장한 건과 전달 시험은 제외합니다.</p>
 <p>계정 MCP의 업무 이벤트는 ieum_next_dots({id:data.id})로 해당 번호만 여세요. live.events의 next_args를 사용할 수 있습니다. 도구가 id를 지원하지 않거나 job이 null이거나 번호가 다르면 인자 없는 조회로 대체하지 말고 종료하세요. 지정 이벤트가 없는 일반 조회에만 빈 인자를 쓰세요. 통합 조회에 보이는 다른 요청을 대신 처리하지 마세요.</p>
 </div></details></article></div></main>
-<footer><div class="wrap"><span>이음 1.50.1 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.51.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>
