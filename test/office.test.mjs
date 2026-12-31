@@ -824,3 +824,9 @@ test('좁은 화면 · 오른쪽 줄의 마지막 칸도 아래로 내려가 옆
   // 넓은 화면의 ‘마지막 칸은 남는 자리를 채운다’가 좁은 화면 규칙보다 세므로, 좁은 화면에서 마지막 칸을 따로 적어야 한다.
   assert.match(css.split('.of-aside { flex-flow: row wrap; }')[1] || '', /^\s*\.of-aside > \*, \.of-aside > :last-child \{ flex: 1 1 240px; \}/);
 });
+test('작업실 · ‘이음이 챙긴 일’은 위의 ‘지금 할 일’ 상자와 떨어져 놓인다', () => {
+  // 업무함에서는 .board-top이 묶음 사이를 띄우지만 작업실에는 그 그릇이 없어, 작업실 쪽에 따로 적어야 한다.
+  const css = readFileSync('ui/office.css', 'utf8');
+  const top = Number(/\.of-page > \.managed-band \{ margin: (\d+)px 0/.exec(css)?.[1] || 0);
+  assert.ok(top >= 20, `위 간격 ${top}px`);
+});

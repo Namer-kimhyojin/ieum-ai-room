@@ -2,7 +2,7 @@
 
 **AI 여섯이 나눠 하고, 보고는 한 장으로.** 피클에게 업무를 한 번 맡기면 Claude, ChatGPT 같은 AI가 나눠서 하고 피클이 모아 보고합니다.
 
-**[그림으로 보는 설명서](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.52.0** · [설치 스킬 받기](downloads/ieum-install.zip)
+**[그림으로 보는 설명서](https://namer-kimhyojin.github.io/ieum-ai-room/)** · 현재 버전 **1.52.1** · [설치 스킬 받기](downloads/ieum-install.zip)
 
 ```mermaid
 flowchart LR
@@ -61,6 +61,11 @@ ChatGPT 사용자는 [설치 스킬 ZIP](downloads/ieum-install.zip)으로 [Chat
 
 - 여섯을 모두 연결하지 않아도 됩니다. PC를 켜 두지 않아도 됩니다
 - 업무와 파일은 내 계정에 저장됩니다. 업무를 맡은 AI 앱은 그 내용을 읽으니 개인정보는 넣지 마세요
+
+## 1.52.1에서 바뀐 점
+
+- **작업실 간격**: ‘이음이 챙긴 일’ 제목이 위의 ‘지금 할 일’ 상자에 바짝 붙어 보이던 것을 고쳤습니다
+- **업데이트할 때**: 마이그레이션 없음. 새 태그로 받아 배포만 하면 됩니다
 
 ## 1.52.0에서 바뀐 점
 

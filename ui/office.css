@@ -327,6 +327,8 @@ button.ask-chip[aria-pressed='true'] { border-color: var(--primary); background:
 .ask-more { display: grid; gap: 4px; margin: 0; font-size: 0.875rem; }
 .ask-more small { color: var(--muted); font-weight: 400; }
 .ask-more textarea { width: 100%; min-height: 56px; resize: vertical; font: inherit; }
+/* 이음이 챙긴 일: 위의 ‘지금 할 일’ 상자와 떨어뜨린다(업무함에서는 .board-top이 띄운다) */
+.of-page > .managed-band { margin: 24px 0 20px; }
 /* 바로 가기: 줄어든 메뉴에 가려진 기능을 첫 화면에서 연다 */
 .of-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; height: auto; margin: 20px 0; font-size: 0.875rem; }
 /* 좁은 화면에서는 한 줄로 두고 옆으로 민다(한마디 창과 작업실이 아래로 밀리지 않게) */
