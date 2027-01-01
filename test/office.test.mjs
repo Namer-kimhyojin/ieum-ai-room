@@ -833,3 +833,31 @@ test('작업실 · ‘이음이 챙긴 일’은 위의 ‘지금 할 일’ 상
   const top = Number(/\.of-page > \.managed-band \{ margin: (\d+)px 0/.exec(css)?.[1] || 0);
   assert.ok(top >= 20, `위 간격 ${top}px`);
 });
+
+test('메뉴 · 어느 화면에서나 ‘맡기기’를 누르면 작업실의 한마디 창으로 간다', async (t) => {
+  const ui = await screen(fixture(t), '#jobs');
+  assert.match(ui.html(), /class="room-ask[^"]*" data-action="ask-open"/);
+  await ui.ctx.click({ dataset: { action: 'ask-open' } });
+  assert.match(ui.html(), /id="ask-text"/);
+});
+
+test('작업실 · 아직 오지 않은 비서는 현황 판 아래에 한 줄로 모으고, 문 밖은 오른쪽 줄이 아니라 아래에 넓게 둔다', async (t) => {
+  const f = fixture(t);
+  await f.api('/role-api/state', undefined, await f.browser('duet'));
+  const ui = await screen(f), crew = part(ui.html(), 'of-crew"'), [inside, away] = crew.split('class="of-crew-away"');
+  assert.match(inside, /data-crew="duet"/);
+  assert.doesNotMatch(inside, /data-crew="grok"/);
+  assert.match(away, /data-crew="grok"/);
+  const aside = ui.html().split('class="of-aside"')[1];
+  assert.ok(ui.html().indexOf('<section class="of-door') > 0 && ui.html().indexOf('<section class="of-door') < ui.html().indexOf('class="of-side"'));
+  assert.doesNotMatch(aside.split('</div><section class="of-door')[0], /of-door/);
+});
+
+test('업무함 · 긴 일의 회차는 비서에게 보낸 지시문 대신 몇 회차에 무엇을 하는지 적는다', () => {
+  const js = readFileSync('ui/app.js', 'utf8'), from = js.indexOf('// 콘텐츠 업무는 비서용 고정'), to = js.indexOf('\n}\n', js.indexOf('function askLine')) + 3;
+  const askLine = new Function('h', js.slice(from, to) + ';return askLine')((s) => s);
+  const source = '[긴 일] 사업 안내서 · 3회차(모두 8회)\n[목표] 안내서\n[지킬 것] 다시 쓰지 않습니다.\n[이번에 할 일] 제출 서류 목록 만들기';
+  assert.equal(askLine('', source), '긴 일 8회 가운데 3회차 · 제출 서류 목록 만들기');
+  assert.equal(askLine('', '[긴 일] 안내서 · 8회차(모두 8회) · 마지막 회차\n[목표] 안내서'), '긴 일 8회 가운데 8회차');
+  assert.equal(askLine('', '안내문 써 줘'), '안내문 써 줘');
+});

@@ -127,3 +127,30 @@ test('작업실 · 이어 가는 일이 있을 때만 한 줄로 보이고, 멈�
   assert.match(ctx.strip(), /안내서 &lt;만들기>.*쉬는 중.*1\/4회/s);
   assert.match(ctx.hint(), /긴 일이 멈춰 있습니다\|안내서 &lt;만들기>/);
 });
+
+test('제안 · 날짜가 박힌 한 번짜리 일은 이어 가자고 권하지 않고, 이미 이어 가는 축은 접어 둔다', async () => {
+  const ctx = screen(), idea = (title) => plain(ctx.ideas({ jobs: [{ id: 1, title, final: '끝', brief: {} }] }))[2];
+  for (const title of ['토요일 강연 안내문 써 줘', '3월 2일 행사 초대장', '1. 15. 회의 자료 정리']) assert.match(idea(title).text, /지원사업 공고에서 바뀐 것/, title);
+  assert.match(idea('사업 안내서 정리').text, /매주 ‘사업 안내서 정리’ 일을 이어서/);
+  const busy = screen({ answer: () => ({ courses: [one({ axis: 'pile', way: 'split' }), one({ id: 8, axis: 'post', way: 'series' })] }) });
+  await busy.course.enter();
+  const [first, rest] = busy.course.page().split('<details class="co-more">');
+  assert.doesNotMatch(first, /지원사업 새 소식을 조사해/);
+  assert.match(first, /지원사업 공고에서 바뀐 것/);
+  assert.match(rest, /다른 제안 2건[\s\S]*지원사업 새 소식을 조사해/);
+  await busy.go('idea', 1);
+  assert.match(busy.ask.box(), /SNS에 8편 연재해 줘/, '접어 둔 제안도 제 번호로 열린다');
+});
+
+test('긴 일 화면 · 부탁 칸은 ‘부탁하기’를 누르거나 적어 둔 것이 있을 때만 펼친다', async () => {
+  const ctx = screen({ answer: () => ({ courses: [one()] }) });
+  await ctx.course.enter();
+  assert.doesNotMatch(ctx.course.page(), /id="co-tell-7"/);
+  await ctx.go('tell-open', 7);
+  assert.match(ctx.course.page(), /id="co-tell-7"/);
+  await ctx.go('tell-open', 7);
+  assert.doesNotMatch(ctx.course.page(), /id="co-tell-7"/);
+  const told = screen({ answer: () => ({ courses: [one({ tell: '표로 정리해 줘' })] }) });
+  await told.course.enter();
+  assert.match(told.course.page(), /value="표로 정리해 줘"/);
+});

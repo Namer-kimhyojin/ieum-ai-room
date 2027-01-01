@@ -37,7 +37,7 @@ FILES = (
     'ui/assignment-check.js', 'ui/connection-check.js', 'ui/auto-download.js', 'ui/automation.js', 'ui/qr.js', 'ui/easy.js', 'ui/easy.css',
     'ui/autonomy.js', 'ui/live.js', 'ui/pulse.js', 'ui/debate.js', 'ui/debate-files.js', 'ui/debate-handoff.js',
     'ui/debate-report.js', 'ui/security.js', 'ui/style.css', 'ui/compose.css', 'ui/debate.css', 'ui/debate-files.css',
-    'ui/debate-report.css', 'ui/debate-sources.css', 'ui/automation.css', 'ui/autonomy.css', 'ui/live.css', 'ui/security.css', 'ui/rich.js', 'ui/vault.js', 'ui/results.js', 'ui/notes.js', 'ui/course.js', 'ui/content.js', 'ui/content.css', 'ui/shell.css', 'ui/jobs.css', 'ui/connect.css', 'ui/ops.css', 'ui/help.css', 'ui/help.js', 'ui/home.css', 'ui/office.js', 'ui/office.css', 'ui/course.css', 'ui/ask.js', 'ui/knowledge.js',
+    'ui/debate-report.css', 'ui/debate-sources.css', 'ui/automation.css', 'ui/autonomy.css', 'ui/live.css', 'ui/security.css', 'ui/rich.js', 'ui/vault.js', 'ui/results.js', 'ui/notes.js', 'ui/course.js', 'ui/content.js', 'ui/content.css', 'ui/shell.css', 'ui/jobs.css', 'ui/connect.css', 'ui/ops.css', 'ui/help.css', 'ui/help.js', 'ui/home.css', 'ui/office.js', 'ui/office.css', 'ui/scene3d.js', 'ui/stage.js', 'ui/stage.css', 'ui/course.css', 'ui/ask.js', 'ui/knowledge.js',
     # usage and role skills
     'skills/ieum/SKILL.md', 'skills/ieum/agents/openai.yaml', 'skills/ieum/references/connect.md',
     'skills/ieum-pickle/SKILL.md', 'skills/ieum-duet/SKILL.md', 'skills/ieum-muse/SKILL.md', 'skills/ieum-dots/SKILL.md', 'skills/ieum-gemini/SKILL.md', 'skills/ieum-grok/SKILL.md',
@@ -66,7 +66,7 @@ FILES = (
     'test/workflow.test.mjs', 'test/devices.test.mjs', 'test/autorun.test.mjs', 'test/runner.test.mjs', 'test/route-test.test.mjs', 'test/ui-server-contract.test.mjs',
     'test/deliverables.test.mjs', 'test/result-maker.test.mjs', 'test/capabilities.test.mjs', 'test/role-switch.test.mjs', 'test/pause.test.mjs', 'test/care.test.mjs', 'test/vault.test.mjs', 'test/knowledge.test.mjs', 'test/knowledge-ui.test.mjs', 'test/vault-note.test.mjs', 'test/vault-shape.test.mjs', 'test/vault-ui.test.mjs', 'test/office.test.mjs', 'test/manage.test.mjs', 'test/manage-edge.test.mjs', 'test/manage-final.test.mjs', 'test/term.test.mjs', 'test/term-ui.test.mjs', 'test/main.test.mjs', 'test/main-ui.test.mjs', 'test/ask.test.mjs', 'test/manage-fixture.mjs', 'test/content-stages.test.mjs', 'test/content-guard.test.mjs', 'test/content-guard-fixture.mjs', 'test/content-photos.test.mjs', 'test/content-words.test.mjs', 'test/content-quality.test.mjs', 'test/content-answers.test.mjs', 'test/content-draft.test.mjs', 'test/content-robot.mjs', 'test/content-flow.test.mjs', 'test/course.test.mjs', 'test/course-ui.test.mjs', 'test/social-x.test.mjs', 'test/x-fixture.mjs', 'test/debate-pass.test.mjs', 'test/gemini.test.mjs', 'test/grok.test.mjs', 'test/guide-page.test.mjs',
     'test/pickle-signals.test.mjs',
-    'test/room-ui.test.mjs',
+    'test/room-ui.test.mjs', 'test/stage.test.mjs',
 )
 # Tests that only make sense in this repository or on Cloudflare: wrangler.toml, the installer skill itself,
 # or the passkey sign-in (IEUM_AUTH=passkey) against the neutral template origin. Sites signs the owner in.

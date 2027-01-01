@@ -5,6 +5,7 @@
 .co-axis { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 8px; background: var(--shade); color: var(--primary); font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
 .co-axis.co-pile { background: #e2f3ea; color: #1b6a44; }
 .co-axis.co-post { background: #fdeee0; color: #94500f; }
+.co-more summary { min-height: 36px; padding: 8px 0; color: var(--muted); font-size: 0.875rem; cursor: pointer; }
 .co-list, .co-ideas ul, .co-strip ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .co-card { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
 .co-is-hold, .co-is-done { background: #f5f7fb; }

@@ -1,10 +1,10 @@
 /* 작업실(ui/office.js): 한 판에 놓인 것 — 일감 판, 지식 창고(책장), 모임 탁자, 작업대, 결과물 선반, 쉬는 자리, 문 밖. 비서들이 그 사이를 걸어 다닌다 */
 .of-wrap { position: relative; }
-.of-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 264px); grid-template-areas: 'board aside' 'bench aside' 'meet meet'; grid-template-rows: auto 1fr auto; gap: 12px; padding: 12px;
+.of-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 264px); grid-template-areas: 'board aside' 'bench aside' 'meet meet' 'door door'; grid-template-rows: auto 1fr; gap: 12px; padding: 12px;
   border: 1px solid var(--line); border-radius: 24px; background: #eef1f7; }
 .of-zone, .of-know { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 12px 16px 16px; border-radius: 16px; background: #f9fafc; }
 .of-board { grid-area: board; } .of-bench { grid-area: bench; } .of-meet { grid-area: meet; }
-/* 오른쪽 한 줄: 지식 창고 → 결과물 선반 → 쉬는 자리 → 문 밖. 남는 높이는 맨 아래 칸이 채운다 */
+/* 오른쪽 한 줄: 지식 창고 → 결과물 선반 → 쉬는 자리. 남는 높이는 맨 아래 칸이 채운다. 문 밖은 판 아래에 넓게 둔다 */
 .of-aside { grid-area: aside; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .of-aside > :last-child { flex: 1; }
 /* 놓인 것 아래에는 찾아온 비서가 (조금 작게) 설 자리를 둔다 */
@@ -34,7 +34,12 @@ button.of-item:focus-visible, button.of-item[aria-pressed='true'] { outline: 2px
 .of-boxes i:nth-child(3n) { background: #cfd5e6; box-shadow: inset 0 -3px 0 #b3bcd4; }
 .of-stage h2 { margin: 0; color: var(--muted); font-size: 0.8125rem; font-weight: 600; }
 .of-live .of-meet { background: #fff; box-shadow: inset 0 0 0 1px var(--primary); }
-.of-door { border: 1px dashed #c5ccdb; background: none; }
+.of-door { grid-area: door; border: 1px dashed #c5ccdb; background: none; }
+/* 문 밖: 부르는 단추는 왼쪽, 아직 안 온 비서는 오른쪽에 한 줄로 */
+@media (min-width: 621px) {
+  .of-door:has(.of-call) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 24px; }
+  .of-door:has(.of-call) > h2 { grid-column: 1 / -1; }
+}
 .of-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 8px; }
 /* 가구: 작업대와 모임 탁자는 나무 판, 쉬는 자리는 소파 */
 .of-bench .of-row, .of-meet .of-row, .of-rest .of-row { position: relative; padding: 0 8px 16px; margin-bottom: 4px; }
@@ -236,7 +241,7 @@ button.of-item:focus-visible, button.of-item[aria-pressed='true'] { outline: 2px
   .of-meet:has(.of-chat) > .of-row { align-self: end; max-width: 344px; }
 }
 @media (max-width: 900px) {
-  .of-stage { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'board' 'bench' 'meet' 'aside'; grid-template-rows: none; }
+  .of-stage { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'board' 'bench' 'meet' 'aside' 'door'; grid-template-rows: none; }
   .of-aside { flex-flow: row wrap; }
   .of-aside > *, .of-aside > :last-child { flex: 1 1 240px; }
 }
@@ -299,9 +304,10 @@ button.of-item:focus-visible, button.of-item[aria-pressed='true'] { outline: 2px
 .ask form { display: grid; gap: 6px; margin: 0; }
 .ask form > label { margin: 0; font-size: 0.9375rem; font-weight: 600; }
 .ask-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-.ask-row input { width: 100%; min-height: 44px; margin: 0; padding: 0 14px; border: 1px solid #cfd5e2; border-radius: 12px; background: #fff; font-size: 1rem; }
-.ask-row input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; border-color: var(--primary); }
-.ask-row button { min-height: 44px; padding: 0 20px; white-space: nowrap; }
+.ask-row { align-items: end; }
+.ask-row textarea { width: 100%; min-height: 48px; max-height: 168px; margin: 0; padding: 11px 14px; border: 1px solid #cfd5e2; border-radius: 12px; background: #fff; font: inherit; font-size: 1rem; line-height: 1.5; resize: none; field-sizing: content; }
+.ask-row textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; border-color: var(--primary); }
+.ask-row button { min-height: 48px; padding: 0 20px; white-space: nowrap; }
 .ask-bad { margin: 0; color: #a52a21; font-size: 0.875rem; }
 .ask-bad:empty { display: none; }
 .ask-eg, .ask-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
@@ -310,7 +316,8 @@ button.of-item:focus-visible, button.of-item[aria-pressed='true'] { outline: 2px
 button.ask-chip { min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 16px; background: #fff; color: var(--text); font-size: 0.8125rem; font-weight: 500; }
 button.ask-chip:hover { border-color: var(--primary); background: #fff; color: var(--primary); }
 button.ask-chip[aria-pressed='true'] { border-color: var(--primary); background: var(--shade); color: var(--primary); font-weight: 600; }
-.ask-plan { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); animation: of-pop 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.ask-plan { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ask-plan[data-new] { animation: of-pop 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .ask-plan h2 { margin: 0; font-size: 0.9375rem; font-weight: 600; }
 .ask-steps { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; padding: 12px; border-radius: 12px; background: var(--soft, #f6f7f9); list-style: none; }
 .ask-steps li { position: relative; display: grid; grid-template-columns: auto auto; column-gap: 8px; align-items: center; }
@@ -319,10 +326,22 @@ button.ask-chip[aria-pressed='true'] { border-color: var(--primary); background:
 .ask-any { border: 1.5px dashed #b3bcd4; background: #fff; }
 .ask-steps b { font-size: 0.875rem; font-weight: 600; line-height: 1.2; }
 .ask-steps small { color: var(--muted); font-size: 0.75rem; line-height: 1.2; }
+/* 정해 둔 것: 접어 둔 칸에서 고른 것을 한눈에. 누르면 그 줄이 펼쳐진다 */
+.ask-facts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+button.ask-fact { display: grid; justify-items: start; gap: 0; min-height: 48px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--text); text-align: left; }
+button.ask-fact:hover { border-color: var(--primary); background: #fff; }
+.ask-fact small { color: var(--muted); font-size: 0.75rem; font-weight: 400; line-height: 1.4; }
+.ask-fact b { font-size: 0.875rem; font-weight: 600; line-height: 1.4; }
+button.ask-open { justify-self: start; min-height: 32px; padding: 0; border: 0; background: none; color: var(--primary); font-size: 0.875rem; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.ask-fold { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.ask-fold[hidden] { display: none; }
+/* 맡긴 뒤: 어디서 볼지 그 자리에 남긴다 */
+.ask-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin: 0; padding: 10px 14px; border-radius: 12px; background: #e2f3ea; color: #14583f; font-size: 0.9375rem; }
+.ask-said a { color: inherit; font-weight: 600; }
 .ask-note { margin: 0; color: var(--muted); font-size: 0.8125rem; }
 .ask-acts { display: flex; justify-content: flex-end; gap: 8px; }
 .ask-acts button { min-height: 40px; }
-@media (prefers-reduced-motion: reduce) { .ask-plan { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ask-plan[data-new] { animation: none; } }
 /* 계획 카드의 자세한 내용 칸 */
 .ask-more { display: grid; gap: 4px; margin: 0; font-size: 0.875rem; }
 .ask-more small { color: var(--muted); font-weight: 400; }
@@ -332,7 +351,7 @@ button.ask-chip[aria-pressed='true'] { border-color: var(--primary); background:
 /* 바로 가기: 줄어든 메뉴에 가려진 기능을 첫 화면에서 연다 */
 .of-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; height: auto; margin: 20px 0; font-size: 0.875rem; }
 /* 좁은 화면에서는 한 줄로 두고 옆으로 민다(한마디 창과 작업실이 아래로 밀리지 않게) */
-@media (max-width: 620px) { .of-quick { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; } .of-quick > * { flex: 0 0 auto; } }
+@media (max-width: 620px) { .of-quick { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; } .of-quick > * { flex: 0 0 auto; } }
 .of-quick b { margin-right: 4px; color: var(--muted); font-weight: 500; }
 /* 저장소 사용량은 활동 기록에 한 줄로 적고, 작업실에는 살필 일이 있을 때만 띠로 알린다 */
 .ops-store { margin: 0 0 16px; color: var(--muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
@@ -445,6 +464,20 @@ button.ask-chip[aria-pressed='true'] { border-color: var(--primary); background:
 
 /* 비서별 작업 현황(ui/office.js crew): 누가 무엇을 하고 오늘 얼마나 했는지 한 줄씩 */
 .of-crew { margin: 16px 0; padding: 16px 20px 20px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+/* 아직 오지 않은 비서: 카드 대신 짧은 이름표로 한 줄에 */
+.of-crew .of-crew-away { display: flex; flex-wrap: wrap; gap: 8px; }
+.of-crew ul + .of-crew-away { margin-top: 12px; }
+.of-crew-away .of-crew-row { display: inline-flex; gap: 8px; min-height: 44px; padding: 0 12px 0 4px; }
+@media (max-width: 620px) {
+  /* 좁은 화면: 이름표마다 적던 ‘아직 안 옴’을 줄 앞에 한 번만 적는다(읽어 주는 글에는 그대로 있다) */
+  .of-crew .of-crew-away { gap: 6px; }
+  .of-crew-away::before { flex: 1 0 100%; color: var(--muted); font-size: 0.8125rem; content: '아직 안 옴'; }
+  .of-crew-away .of-crew-row { padding-right: 8px; }
+  .of-crew-away .of-crew-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* 펼친 칸: 이름을 위에 두어 고를 것이 이름 밑으로 밀리지 않게 */
+  .ask-fold { padding: 12px; }
+  .ask-fold .ask-line > span { flex: 1 0 100%; }
+}
 .of-crew-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 12px; }
 .of-crew-head h2 { margin: 0; font-size: 1.0625rem; font-weight: 600; }
 .of-crew-head h2 small { margin-left: 4px; color: var(--muted); font-size: 0.875rem; font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -483,3 +516,9 @@ button.of-crew-job:hover { text-decoration-color: currentColor; }
   .of-crew-what { min-height: 0; padding-block: 4px; }
   .of-crew-rest { padding-bottom: 4px; }
 }
+/* 비서 카드 안의 늦은 일(ui/care.js careFor) */
+.of-care { display: grid; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
+.of-care .todo { display: grid; gap: 8px; margin: 0; padding: 12px; border: 1px solid #f0d3a8; border-radius: 10px; background: #fff9ef; }
+.of-care .todo-text { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font-size: 0.875rem; font-weight: 400; text-align: left; }
+.of-care .todo-text span, .of-care .todo-text .care-sign { display: block; }
+.of-care .todo-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }

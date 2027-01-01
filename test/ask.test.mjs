@@ -437,3 +437,60 @@ test('서버 · 한마디 창이 보내는 다섯 가지 글을 서버가 그대
   assert.deepEqual(waiting.map((p) => p.title).sort(), ['지식 노트 · 지원사업 최신 동향을 조사해 쌓아 줘', '참가자 명단 확인해 줘'], '보통 일과 쌓기는 메인의 계획을 기다린다');
   assert.ok(waiting.some((p) => /^지식 노트 · /.test(p.title)), '쌓기는 지식 노트로 간다');
 });
+
+// ── 1.54.0: 고를 것을 접어 두고 정해 둔 것만 보인다 ──
+test('화면 · 계획 카드는 정해 둔 것만 보이고, 하나를 누르면 그것을 바꾸는 칸이 펼쳐진다', async () => {
+  const ctx = screen(), { ask } = ctx;
+  ask.make({ text: '3월 운영 보고서 만들어 줘' });
+  let html = ask.box();
+  assert.match(html, /aria-label="이렇게 진행합니다" data-new>/);
+  assert.doesNotMatch(ask.box(), /data-new/, '다시 그릴 때는 떠오르지 않는다(누를 때마다 깜박이지 않게)');
+  const facts = (x) => [...(x.split('class="ask-facts"')[1]?.split('</ul>')[0] || '').matchAll(/<small>([^<]+)<\/small><b>([^<]+)<\/b>/g)].map((m) => m[1] + ' ' + m[2]);
+  assert.deepEqual(facts(html), ['시작 방법 바로 나누기', '함께할 비서 닷츠·듀엣·뮤즈', '결과 문서 워드 문서', '기다리는 시간 2시간']);
+  assert.match(html, /<div class="ask-fold" id="ask-fold" hidden>/, '고를 것은 접어 둔다');
+  assert.match(html, /aria-expanded="false" aria-controls="ask-fold"/);
+  await ask.click({ dataset: { value: 'open', id: '결과 문서' } });
+  assert.match(ask.box(), /<div class="ask-fold" id="ask-fold">/);
+  // 펼친 채로 바꾸면 그대로 펼쳐져 있고, 정해 둔 것도 함께 바뀐다
+  await ask.click({ dataset: { value: 'doc', id: 'html' } });
+  html = ask.box();
+  assert.match(html, /<div class="ask-fold" id="ask-fold">/);
+  assert.ok(facts(html).includes('결과 문서 웹 문서'));
+  await ask.click({ dataset: { value: 'fold' } });
+  assert.match(ask.box(), /id="ask-fold" hidden>/);
+  // 새로 적으면 다시 접힌다. 올릴 곳과 승인처럼 밖으로 나가는 일은 접혀 있어도 보인다
+  ctx.api = async () => contentRoom();
+  ask.make({ text: '봄 축제 홍보 글 써서 올려 줘' });
+  await ask.ready();
+  assert.deepEqual(facts(ask.box()), ['시작 방법 바로 나누기', '어디까지 게시까지', '올릴 곳 인스타그램·쓰레드', '올릴 때 다 되면 바로', '승인 승인 없이']);
+  await ask.click({ dataset: { value: 'when', id: 'at' } });
+  ask.input({ id: 'ask-at', value: '2099-03-02T09:00' });
+  assert.ok(facts(ask.box()).includes('올릴 때 3월 2일 09:00'));
+});
+
+test('화면 · 맡긴 뒤에는 어디서 볼지 그 자리에 남고, 지난번에 맡긴 말을 다시 고를 수 있다', async () => {
+  const ctx = screen(), { ask } = ctx;
+  ctx.api = async () => ({ ok: true, id: 1 });
+  ctx.state.jobs = [
+    { id: 1, title: '참가자 명단 확인해 줘', source: '참가자 명단 확인해 줘', final: '끝' },
+    { id: 2, title: '비서가 나눈 일', source: '원문 자료', final: '끝' },
+    { id: 3, title: '콘텐츠 · 소금빵', source: '[만들 것] 인스타그램에 올릴 글', final: '끝' },
+    { id: 4, title: '행사 예산표 정리해 줘', source: '행사 예산표 정리해 줘\n\n자세한 내용:\n3월 기준', final: null },
+    { id: 5, title: '행사 예산표 정리해 줘', source: '행사 예산표 정리해 줘', final: '끝' },
+  ];
+  let html = ask.box();
+  assert.match(html, /지난번처럼<\/span>.*행사 예산표 정리해 줘.*참가자 명단 확인해 줘/s);
+  assert.equal([...html.matchAll(/행사 예산표 정리해 줘/g)].length, 1, '같은 말은 한 번만');
+  assert.doesNotMatch(html, /비서가 나눈 일|소금빵/, '내가 적은 말만 보인다');
+  await ask.click({ dataset: { value: 'again', id: '1' } });
+  assert.match(ask.box(), />참가자 명단 확인해 줘<\/textarea>/);
+  assert.match(ask.box(), /class="ask-plan"/);
+  await ask.click({ dataset: { value: 'start' } });
+  html = ask.box();
+  assert.match(html, /class="ask-said" role="status"><span>맡겼습니다[^<]*<\/span><a class="inline-link" href="#jobs">업무함에서 보기<\/a>/);
+  ask.input({ id: 'ask-text', value: '새 일' });
+  assert.doesNotMatch(ask.box(), /ask-said/, '새로 적기 시작하면 치운다');
+  ask.make({ text: '매주 지원사업 소식을 조사해 쌓아 줘' });
+  await ask.click({ dataset: { value: 'start' } });
+  assert.match(ask.box(), /href="#course">긴 일에서 보기</);
+});

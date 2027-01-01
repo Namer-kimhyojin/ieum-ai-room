@@ -1824,3 +1824,32 @@ test('새 판의 글은 마지막 확인 없이 지금 하는 일만 보이고, 
   assert.match(late, /닷츠가 그리는 중/);
   assert.doesNotMatch(late.split('<ol class="thread"')[1].split('</ol>')[0], /피클/);
 });
+
+test('콘텐츠 화면 · 검수가 지적한 것은 단추 하나로 고쳐 달라고 하고, 자주 쓰는 말은 눌러서 적는다', async () => {
+  const level = { rows: [{ name: '구체적인 사실', ok: true }, { name: '비교나 판단', ok: false }], why: '소식이 3일보다 오래됐습니다' };
+  const s = screen(view({ posts: [post({ level })] }));
+  assert.match(s.page(), /data-ct="revise-level"[^>]*>지적한 것 고쳐 달라기</);
+  await s.press('revise-level');
+  const sent = s.calls.find((c) => c.action === 'revise');
+  assert.deepEqual([sent.id, sent.version], [5, 3]);
+  assert.match(sent.feedback, /소식이 3일보다 오래됐습니다[\s\S]*‘비교나 판단’이 모자랍니다/);
+  assert.doesNotMatch(sent.feedback, /구체적인 사실/);
+  // 지적이 없으면 단추도 없다. 직접 쓴 글도 마찬가지다
+  for (const p of [post(), post({ level: { rows: [{ name: '구체적인 사실', ok: true }] } }), post({ level, job_id: null })]) assert.doesNotMatch(screen(view({ posts: [p] })).page(), /revise-level/);
+  const w = screen(view({ posts: [post()] }));
+  w.page();
+  await w.press('word', { say: '더 짧게' });
+  await w.press('word', { say: '쉬운 말로' });
+  await w.press('word', { say: '더 짧게' });
+  assert.match(w.page(), /data-ct-field="feedback"[^>]*>더 짧게, 쉬운 말로<\/textarea>/);
+  assert.match(w.page(), /<div class="ct-revise"\s*>/);
+});
+
+test('콘텐츠 화면 · 긴 까닭은 앞부분만 보이고 나머지는 접으며, 올린 글이 있으면 자세히 맡기기도 접는다', () => {
+  const long = '저절로 올리지 않았습니다. 검수에서 고칠 것이 남았습니다: ' + '첫 문장이 길고 숫자의 출처가 없습니다. '.repeat(8);
+  const html = screen(view({ posts: [post({ note: long })] })).page();
+  assert.match(html, /<p>저절로 올리지 않았습니다\. 검수에서[^<]{20,120}…<\/p><details class="ct-rest" data-fold="note-5"><summary>모두 보기<\/summary>/);
+  assert.match(screen(view({ posts: [post({ note: '짧은 까닭입니다.' })] })).page(), /<p class="ct-warn">짧은 까닭입니다\.<\/p>/);
+  assert.match(html, /<details class="fold pane ct-ask-fold" data-fold="ask" ><summary>콘텐츠 자세히 맡기기<\/summary>[\s\S]*data-ct-form="start"/);
+  assert.doesNotMatch(screen(view()).page(), /ct-ask-fold/, '아직 아무 글도 없으면 펼쳐 둔다');
+});

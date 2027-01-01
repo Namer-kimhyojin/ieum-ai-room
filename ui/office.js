@@ -298,6 +298,8 @@ const office = (() => {
     return `<aside class="of-card" aria-label="${names[k]}"><div class="of-card-head">${avatar(k)}<div><h2>${names[k]}</h2><p>${h(r.say)}</p>${r.due ? '<p>' + (r.late ? '기한이 지났습니다' : '기한 ' + h(r.due)) + '</p>' : ''}${r.jobs ? '<p>맡은 일 ' + r.jobs + '건</p>' : ''}${count ? '<p>' + count + '</p>' : ''}</div>` +
       `${shut()}</div>` +
       (tip ? '<p class="of-tip">' + tip + '</p>' : '') +
+      // 늦은 일이 있으면 여기서 바로 넘기거나 다시 부른다(ui/care.js)
+      (typeof careFor === 'function' ? careFor(k) : '') +
       `<div class="of-acts">${acts.join('')}</div></aside>`;
   }
   // 작업 현황 판: 누가 무엇을 하고 오늘 얼마나 했는지 한 줄씩. 사용량은 1분에 한 번만 다시 읽는다
@@ -319,7 +321,9 @@ const office = (() => {
         `<small class="of-crew-seen">${c.seen ? c.seen + ' 다녀감' : ''}</small></li>`;
     };
     return `<section class="of-crew" aria-label="비서별 작업 현황"><div class="of-crew-head"><h2>오늘 한 일${total == null ? '' : ` <small>모두 ${total}건</small>`}</h2>` +
-      `<p>비서가 낸 결과와 의논에서 한 말을 셉니다. 막대는 최근 7일입니다</p></div><ul>${list.map(row).join('')}</ul></section>`;
+      `<p>비서가 낸 결과와 의논에서 한 말을 셉니다. 막대는 최근 7일입니다</p></div>` +
+      // 아직 오지 않은 비서는 적을 것이 없으니 아래에 한 줄로 모은다
+      `${list.some((c) => c.mood !== 'out') ? `<ul>${list.filter((c) => c.mood !== 'out').map(row).join('')}</ul>` : ''}${list.some((c) => c.mood === 'out') ? `<ul class="of-crew-away" aria-label="아직 오지 않은 비서">${list.filter((c) => c.mood === 'out').map(row).join('')}</ul>` : ''}</section>`;
   }
   // 바로 가기: 메뉴를 넷으로 줄이며 두 번 눌러야 닿게 된 것들을 첫 화면에서 한 번에 연다
   const quickLinks = [['#operations-skills', '비서 지침'], ['#operations', '비서 연결'], ['#operations-ways', 'PC 연결 도구'], ['#operations-activity', '활동 기록'],
@@ -331,23 +335,27 @@ const office = (() => {
     if (!state?.agents) return '';
     // 결과물 메뉴: 작업실 판 대신 결과물 선반과 지식 창고를 그린다(ui/results.js)
     if (picked === 'done' && typeof results !== 'undefined') return results.page();
-    const rows = view(), at = (place) => rows.filter((r) => r.place === place), sel = rows.find((r) => r.k === picked), f = flow();
+    const rows = view(), at = (place) => rows.filter((r) => r.place === place), f = flow();
     const count = (m) => rows.filter((r) => r.mood === m).length;
     const live = rooms.filter((d) => d.status === 'open').length;
     const note = `일하는 중 ${count('work')}명 · 의논 ${live}건 · 쉬는 중 ${count('rest')}명` + (count('lost') ? ` · 도움 필요 ${count('lost')}명` : '');
     return `<div class="of-page" id="office">` +
-      pageHead('작업실', note, op('함께 의논하기', 'talk') + op('자세히 맡기기', 'job')) + (typeof ask === 'undefined' ? '' : ask.box()) + (typeof todoBand === 'function' ? todoBand() : '') + (typeof manageBand === 'function' ? manageBand() : '') +
+      pageHead('작업실', note, '<button type="button" class="light" data-action="stage-op" data-value="open">3D 현황판</button>' + op('함께 의논하기', 'talk') + op('자세히 맡기기', 'job')) + (typeof ask === 'undefined' ? '' : ask.box()) + (typeof todoBand === 'function' ? todoBand() : '') + (typeof manageBand === 'function' ? manageBand() : '') +
       // 휴대폰 알림이 멈춰 있으면 한 줄과 ‘다시 켜기’ 단추(ui/push.js). 멈춘 수는 사용량 답에 함께 온다
       (typeof pushStoppedLine === 'function' ? pushStoppedLine(use?.push_stopped) : '') + storeWarn() + quick() + (typeof courseStrip === 'function' ? courseStrip() : '') + crew(rows) +
-      // 왼쪽은 일하는 자리(일감 판 → 작업대 → 의논이 있을 때만 모임 탁자), 오른쪽 한 줄은 창고 → 선반 → 쉬는 자리·문 밖(있을 때만)
+      // 왼쪽은 일하는 자리(일감 판 → 작업대 → 의논이 있을 때만 모임 탁자), 오른쪽 한 줄은 창고 → 선반 → 쉬는 자리, 맨 아래는 문 밖(있을 때만)
       `<div class="of-wrap"><div class="of-stage${live ? ' of-live' : ''}" role="group" aria-label="비서들의 작업실">` + board(f) +
       zone('of-bench', '작업대', at('bench'), '비서를 연결하면 여기서 일합니다') +
       (liveRoom() || at('meet').length ? zone('of-meet', '모임 탁자', at('meet'), '부른 비서가 오면 여기 모입니다', chat()) : '') +
       `<div class="of-aside">` + knowledge.card() + shelf(f) +
-      (at('rest').length ? zone('of-rest', '쉬는 자리', at('rest'), '') : '') +
-      (at('door').length ? zone('of-door', '문 밖', at('door'), '', callBox(rows)) : '') + `</div></div>` +
-      `<div class="of-side">${sel ? card(sel) : picked ? thing(picked, f) : ''}</div></div>` + (typeof vaultFoot === 'function' ? vaultFoot() : '') + `</div>`;
+      (at('rest').length ? zone('of-rest', '쉬는 자리', at('rest'), '') : '') + `</div>` +
+      (at('door').length ? zone('of-door', '문 밖', at('door'), '', callBox(rows)) : '') + `</div>` +
+      `<div class="of-side">${side()}</div></div>` + (typeof vaultFoot === 'function' ? vaultFoot() : '') + `</div>`;
   }
+  // 고른 비서나 일감의 카드. 3D 현황판(ui/stage.js)도 같은 것을 쓴다
+  const side = () => { const sel = picked && view().find((r) => r.k === picked); return sel ? card(sel) : picked && picked !== 'done' ? thing(picked, flow()) : ''; };
+  // 3D 현황판이 떠 있는 동안에는 밑에 깔린 그림을 움직이지 않는다
+  const covered = () => typeof board3d !== 'undefined' && board3d.isOpen();
   // 게임처럼 움직이기. 움직임을 줄여 달라고 한 기기에서는 하지 않는다.
   const calm = () => typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const seatOf = (k) => document.querySelector('.of-stage .of-seat[data-id="' + k + '"]');
@@ -358,7 +366,7 @@ const office = (() => {
   }
   // 자리가 바뀐 비서는 새 자리까지 걸어간다(지원하는 브라우저에서만). 다 그린 뒤에 끝난다.
   function redraw(walk, draw = render) {
-    if (!walk || calm() || typeof document.startViewTransition !== 'function') return Promise.resolve(draw());
+    if (!walk || calm() || covered() || typeof document.startViewTransition !== 'function') return Promise.resolve(draw());
     const root = document.documentElement, done = () => root.classList.remove('of-moving');
     root.classList.add('of-moving');
     try {
@@ -376,7 +384,7 @@ const office = (() => {
     if (calm()) return;
     beat = setTimeout(() => {
       if (!here()) return;
-      if (!document.hidden && !modal.open) {
+      if (!document.hidden && !modal.open && !covered()) {
         const seats = [...document.querySelectorAll('.of-stage .of-seat')].filter((el) => !/of-do-/.test(el.className));
         const el = seats[Math.floor(Math.random() * seats.length)];
         perform(el, officeAct(/of-(idle|work|listen|rest|out)( |$)/.exec(el?.className || '')?.[1], Math.floor(Math.random() * 12)));
@@ -428,7 +436,7 @@ const office = (() => {
     if (calm()) return;
     stroll = setTimeout(() => {
       if (!here()) return;
-      if (!document.hidden && !modal.open) {
+      if (!document.hidden && !modal.open && !covered()) {
         const list = rows(), r = list[next++ % (list.length || 1)], el = r && seatOf(r.k);
         if (el?.classList && !el.classList.contains('of-walk')) {
           if (el.classList.contains('of-away')) back(el);
@@ -638,5 +646,5 @@ const office = (() => {
     turn++;
   }
   // rooms: 읽어 둔 의논 목록. 결과물 선반이 끝난 의논을 놓을 때 쓴다(ui/results.js). 서버에 따로 묻지 않는다.
-  return { page, enter, refresh, click, submit, reset, rows, rooms: () => rooms };
+  return { page, enter, refresh, click, submit, reset, rows, rooms: () => rooms, side, flow, said: () => said, picked: () => picked, talks: () => officeChat({ messages: said }, 1) };
 })();

@@ -113,11 +113,21 @@ const contentPicks = (list, chosen, name) => `<div class="ct-picks" role="group"
   `<label class="ct-pick"><input type="checkbox" name="${name}" value="${a.channel}" ${chosen.includes(a.channel) ? 'checked' : ''}><span>${contentShort[a.channel]}</span></label>`).join('')}</div>`;
 const contentChoose = (name, label, items, now) => `<div class="ct-picks" role="radiogroup" aria-label="${label}">${items.map(([value, text]) =>
   `<label class="ct-pick"><input type="radio" name="${name}" value="${value}" ${value === now ? 'checked' : ''}><span>${text}</span></label>`).join('')}</div>`;
+// 긴 까닭은 앞부분만 보이고 나머지는 접는다. 검수의 지적이 통째로 올 수 있다. 예) ‘저절로 올리지 않았습니다. 검수에서 …’ [모두 보기]
+function contentBrief(text, key) {
+  const all = [...String(text)];
+  if (all.length <= 120) return `<p class="ct-warn">${h(text)}</p>`;
+  const cut = all.slice(0, 110).join(''), at = cut.lastIndexOf(' ');
+  return `<div class="ct-warn"><p>${h(at > 60 ? cut.slice(0, at) : cut)}…</p><details class="ct-rest" data-fold="${key}"><summary>모두 보기</summary><p>${h(text)}</p></details></div>`;
+}
 const contentOwn = (v) => (v.accounts.some((a) => a.connected) ? contentButton('비서 없이 직접 쓰기', 'write', 'flat') : '');
 function contentAsk(v) {
   if (!v.rule || v.missing.length) return contentOwn(v) && `<p class="ct-own">올릴 글이 이미 있나요? ${contentOwn(v)}</p>`;
   const chosen = contentNew.channels ?? v.rule.channels, auto = v.rule.mode === 'auto', draft = contentNew.goal === 'draft', cards = contentNew.shape === 'cards';
-  return `<form class="pane ct-ask" data-ct-form="start"><h2>콘텐츠 자세히 맡기기</h2>
+  // 이미 만든 글이 있으면 그 글이 먼저다. 맡기는 칸은 접어 두되, 적던 것이 있으면 펼쳐 둔다
+  const old = v.posts.length || v.contents.length, began = contentNew.topic || contentNew.at || contentNew.channels || draft || cards;
+  const wrap = (form) => (old ? `<details class="fold pane ct-ask-fold" data-fold="ask" ${began ? 'open' : ''}><summary>콘텐츠 자세히 맡기기</summary>${form}</details>` : form);
+  return wrap(`<form class="${old ? '' : 'pane '}ct-ask" data-ct-form="start">${old ? '' : '<h2>콘텐츠 자세히 맡기기</h2>'}
     ${auto ? `<p class="ct-warn ct-if-post" ${draft ? 'hidden' : ''}>승인 없이 올리기가 켜져 있습니다. 준비가 끝난 글은 정한 시각에 올라갑니다. <a class="inline-link" href="#content-rule">바꾸기</a></p>` : ''}
     <label class="ct-field"><span>무엇을 올릴까요 <small>비워 두면 비서들이 정합니다</small></span>
       <textarea name="topic" rows="2" maxlength="500" placeholder="예: 이번 주 새로 나온 소금빵">${h(contentNew.topic)}</textarea></label>
@@ -127,7 +137,7 @@ function contentAsk(v) {
         <label class="ct-if-cards" ${cards ? '' : 'hidden'}>사진 1장에 소식 1건, 모두 <select name="cards" aria-label="소식 수">${contentOptions(Array.from({ length: 9 }, (_, i) => [String(i + 2), i + 2 + '건']), contentNew.cards)}</select></label></div></div>
     <div class="ct-row"><div class="ct-field"><span>올릴 곳</span>${contentPicks(v.accounts, chosen, 'channels')}</div>
       <label class="ct-field ct-if-post" ${draft ? 'hidden' : ''}><span>올릴 시각 <small>${auto ? '비워 두면 다 되는 대로 올립니다' : '비워 두면 승인할 때 정합니다'}</small></span><input type="datetime-local" name="at" value="${h(contentNew.at)}"></label></div>
-    <div class="actions"><button class="${v.posts.some((p) => p.status === 'review' && !p.draft) ? 'light' : 'primary'}">비서들에게 맡기기</button>${contentOwn(v)}</div></form>`;
+    <div class="actions"><button class="${v.posts.some((p) => p.status === 'review' && !p.draft) ? 'light' : 'primary'}">비서들에게 맡기기</button>${contentOwn(v)}</div></form>`);
 }
 // 서버가 주는 차례 이름(worker/content.js contentSteps)을 쉬운 말로. [차례 이름, 하고 있을 때]
 const contentStepSay = { 배정: ['나눠 맡기기', '일을 나누는 중'], '조사·기획': ['조사·기획', '조사·기획 하는 중'], '글 업로드': ['글 쓰기', '글 쓰는 중'], 확인: ['마지막 확인', '확인하는 중'],
@@ -256,6 +266,13 @@ function contentMadeBy(p) {
 }
 // 검수 결과 전문. 접어 두고, 누르면 어느 비서가 무엇을 확인했는지 보인다.
 const contentProof = (p) => (p.proof ? `<details class="fold ct-seen-by" data-fold="proof-${p.id}"><summary>${avatar(p.proof_by)}${names[p.proof_by] ?? '비서'}의 검수 결과</summary><div class="rich">${rich(p.proof)}</div></details>` : '');
+// 검수가 지적한 것. 비서에게 그대로 전할 글로 묶는다. 지적이 없으면 ''
+// 예) { why: '소식이 3일보다 오래됐습니다', rows: [{ name: '비교나 판단', ok: false }] } → '- 소식이 3일보다 오래됐습니다\n- ‘비교나 판단’이 모자랍니다'
+function contentLacks(p) {
+  const v = p.level ?? {}, list = [v.why, ...(v.rows ?? []).filter((x) => x.ok === false).map((x) => `‘${x.name}’${contentDoes(x.name).slice(-1)} 모자랍니다`)].filter(Boolean);
+  return list.map((x) => '- ' + x).join('\n');
+}
+const contentWords = ['더 짧게', '쉬운 말로', '첫 문장을 눈에 띄게', '최신 소식으로', '숫자와 출처를 넣어서'];
 // 이 글이 기준에 맞는지. 검수한 비서의 답을 그대로 옮긴다. 예) '12월 25일 소식 · 원문 보기' · '비교나 판단 모자람'
 function contentLevel(p) {
   const v = p.level;
@@ -266,7 +283,7 @@ function contentLevel(p) {
     return `<p class="ct-news"><b>${list ? i + 1 + '. ' : ''}${m ? `${+m}월 ${+d}일 소식` : '소식'}</b> ${h(x.what ?? '')}${link ? ` <a class="inline-link" href="${h(x.url)}" target="_blank" rel="noopener noreferrer">원문 보기 ↗</a>` : ''}</p>`;
   };
   const done = v.polish ? [v.polish.n && v.polish.n + '곳을 고침', v.polish.note].filter(Boolean).map(h).join(' · ') : '';
-  return `<h4>글의 수준</h4>${v.why ? `<p class="ct-warn">${h(v.why)}</p>` : ''}${done ? `<p>검수: ${done}</p>` : ''}${v.note ? `<p>${h(v.note)}</p>` : ''}${v.news ? (list ?? [v.news]).map(say).join('') : ''}
+  return `<h4>글의 수준</h4>${v.why ? contentBrief(v.why, 'why-' + p.id) : ''}${done ? `<p>검수: ${done}</p>` : ''}${v.note ? `<p>${h(v.note)}</p>` : ''}${v.news ? (list ?? [v.news]).map(say).join('') : ''}
     <ul class="ct-level">${v.rows.map((x) => `<li><span>${h(x.name)}</span><b class="${x.ok ? 'is-ok' : 'is-bad'}">${x.ok ? '있음' : x.ok === false ? '모자람' : '답 없음'}</b></li>`).join('')}</ul>`;
 }
 // 고칠 점이 남은 글은 아직 그림을 그리지 않았다. 이 글이 괜찮으면 저장해서 확정하고, 그때 이음이 그림을 부탁한다.
@@ -280,14 +297,15 @@ function contentEditor(p) {
   const open = d.dirty || d.channels.some((c) => { const text = contentTextFor(d, c).trim(); return !text || contentLength(c, text) > contentView.limits[c].text; });
   return `<article class="ct-post" data-post="${p.id}"${lock ? ' inert' : ''}><div class="ct-title"><h3>${contentTitle(p.title)}</h3>${p.job_id ? contentButton('기획·검수 보기', 'job', 'flat', `data-id="${p.job_id}"`) : ''}</div>
     ${d.moved ? `<p class="ct-warn">그사이 글이나 사진이 바뀌었습니다. 아래는 고치던 글이고, 저장하면 이 글로 바뀝니다. ${contentButton('바뀐 글 불러오기', 'reset', 'flat')}</p>` : ''}
-    ${p.note ? `<p class="ct-warn">${h(p.note)}</p>` : ''}
+    ${p.note ? contentBrief(p.note, 'note-' + p.id) : ''}
     <div class="ct-desk"><div class="ct-look">${contentLook(p, d)}</div>
     <div class="ct-decide">${contentMadeBy(p)}${contentLevel(p)}${contentSeenBy(p)}${contentProof(p)}${contentSaw(p, d, off)}${contentUndrawn(p, off)}${contentPrompts('post-' + p.id, p.prompts ?? [])}
       <h4>올릴 곳</h4><ul class="ct-checks">${contentChecks(p, d)}</ul>
       ${p.draft ? '' : `<label class="ct-field ct-when"><span>올릴 시각 <small>비우면 바로 올립니다</small></span><input type="datetime-local" data-ct-field="at" value="${h(d.at)}"></label>`}
       <div class="ct-go">${still.length && !p.draft ? `<p class="ct-warn">사진 ${still.join(', ')}번은 아직 고치기 전 사진입니다.</p>` : ''}${p.draft ? contentButton('올리기 준비', 'ready', 'primary', off) + '<small>누르면 ‘승인 기다리는 글’로 갑니다. 승인하기 전에는 올라가지 않습니다.</small>' : contentButton(lock === 'approve' ? '올리는 중' : contentGoLabel(d), 'approve', 'primary', (still.length ? 'data-sure="고치기 전 사진으로 올리기" ' : '') + off)}
-        <div class="actions">${p.job_id ? contentButton('비서에게 고쳐 달라기', 'revise', 'light', off) : ''}${contentButton('버리기', 'remove', 'flat', 'data-sure="정말 버리기" ' + off)}</div></div>
+        <div class="actions">${p.job_id && contentLacks(p) ? contentButton(lock === 'revise-level' ? '보내는 중' : '지적한 것 고쳐 달라기', 'revise-level', 'light', off) : ''}${p.job_id ? contentButton('비서에게 고쳐 달라기', 'revise', 'light', off) : ''}${contentButton('버리기', 'remove', 'flat', 'data-sure="정말 버리기" ' + off)}</div></div>
       <div class="ct-revise" ${d.asking ? '' : 'hidden'}><label class="ct-field"><span>고칠 점</span><textarea rows="2" maxlength="1000" data-ct-field="feedback" placeholder="예: 첫 문장을 더 짧게, 영업시간을 넣어 주세요">${h(d.feedback)}</textarea></label>
+        <div class="ct-words" role="group" aria-label="자주 쓰는 말">${contentWords.map((w) => contentButton(w, 'word', 'ask-chip', `data-say="${w}"`)).join('')}</div>
         <div class="actions">${contentButton(lock === 'revise-send' ? '보내는 중' : '보내기', 'revise-send', 'primary', off)}</div></div>
       <details class="fold ct-edit" data-fold="edit-${p.id}" ${open ? 'open' : ''}><summary>글과 사진 직접 고치기</summary>
         ${d.split ? d.channels.map((c) => area(c, contentShort[c] + ' 글')).join('') : area('all', '글')}
@@ -1396,6 +1414,14 @@ async function contentClick(b) {
     if (!box.hidden) box.querySelector('textarea').focus();
     return;
   }
+  if (what === 'word') {
+    // 자주 쓰는 말을 고칠 점에 붙인다. 이미 적은 말은 겹쳐 적지 않는다
+    const d = contentDraft(contentPost(id)), say = b.dataset.say;
+    d.asking = true;
+    if (!d.feedback.includes(say)) d.feedback = [d.feedback.trim().replace(/,$/, ''), say].filter(Boolean).join(', ');
+    contentPaint();
+    return;
+  }
   if (what === 'photo-ask') {
     const d = contentDraft(contentPost(id)), image = Number(b.dataset.image);
     d.redo = d.redo === image ? 0 : image;
@@ -1438,6 +1464,12 @@ async function contentClick(b) {
       if (d.dirty && !(await contentSave(post, d))) return;
       if (await act({ action: 'ready', id: post.id })) toast('승인 기다리는 글로 옮겼습니다.');
     },
+    'revise-level': () => {
+      // 적어 둔 고칠 점이 있으면 앞에 그대로 두고, 지적한 것은 남는 만큼 붙인다. 보내지 못해 다시 눌러도 겹치지 않는다
+      const mine = d.feedback.trim(), told = '검수에서 지적한 것을 고쳐 주세요.\n' + contentLacks(post);
+      if (!mine.includes(told.slice(0, 40))) d.feedback = (mine ? mine + '\n' : '') + told.slice(0, Math.max(0, 999 - mine.length));
+      return calls['revise-send']();
+    },
     'revise-send': async () => {
       if (!d.feedback.trim()) throw Error('고칠 점을 적어 주세요. 예: 첫 문장을 더 짧게');
       if (d.dirty && !(await contentSave(post, d))) return;
@@ -1467,7 +1499,7 @@ async function contentClick(b) {
       return act({ action: 'account', channel, op: 'off', ...(contentLinked(channel).connected || contentLinked(channel).choose ? {} : { forget: true }) }); // 확인 전 연결을 해제해도 저장한 앱은 남긴다
     },
   };
-  const last = ['approve', 'revise-send'].includes(what), edits = last || ['save', 'photo-drop', 'photo-first'].includes(what);
+  const last = ['approve', 'revise-send', 'revise-level'].includes(what), edits = last || ['save', 'photo-drop', 'photo-first'].includes(what);
   const run = async () => {
     // 새로 읽지 못한 채 다시 그린 화면이면 먼저 읽는다. 못 본 사진이 있으면 그것을 보여 주고 멈춘다.
     if (contentOld && edits) {

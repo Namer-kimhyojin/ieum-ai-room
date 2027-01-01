@@ -6,7 +6,9 @@ const courseAxis = { pile: '지식 쌓기', post: 'SNS 게재', report: '이어 
 // 예) 지식 창고에 글 4건 → { end: 'post', text: '매주 월·목 지식 창고에 쌓은 글로 SNS 글을 8편 연재해 줘', why: '지식 창고의 글 4건을 …' }
 function courseIdeas({ jobs = [], kept = 0, courses = [] } = {}) {
   const busy = new Set(courses.map((c) => c.axis)), clean = (t) => [...String(t || '').replace(/^\s*(?:지식 노트|지식|콘텐츠)\s*·\s*/, '').replace(/\s*·\s*\d+회차$/, '').replace(/[‘’'"]/g, '').trim()].slice(0, 30).join('');
-  const study = jobs.find((j) => j.final && knowledgeJob(j)), last = jobs.find((j) => j.final && !knowledgeJob(j) && !/^(?:콘텐츠|지식)\s*·|회차$/.test(j.title));
+  // 날짜나 요일이 박힌 일은 그날로 끝나는 일이라 이어 가자고 하지 않는다. 예) ‘토요일 강연 안내문 써 줘’
+  const once = (t) => /[월화수목금토일]요일|\d+\s*월\s*\d+\s*일|\d+\.\s*\d+\.|오늘|내일|모레|초대장/.test(t);
+  const study = jobs.find((j) => j.final && knowledgeJob(j)), last = jobs.find((j) => j.final && !knowledgeJob(j) && !/^(?:콘텐츠|지식)\s*·|회차$/.test(j.title) && !once(j.title));
   const field = study && clean(study.title), work = last && clean(last.title);
   return [
     { end: 'pile', text: '매주 ' + (field || '지원사업') + ' 새 소식을 조사해 쌓아 줘', why: field ? '최근에 쌓은 ‘' + field + '’에 새 소식을 덧붙입니다' : '한 분야를 정해 매주 조금씩 쌓으면 다음 일의 자료가 됩니다' },
@@ -37,7 +39,7 @@ function courseHint() {
   return bad.length ? todoRow('긴 일이 멈춰 있습니다', h(bad[0].title) + ' · ' + h(bad[0].problem), '<a class="todo-go" href="#course">긴 일 보기</a>') : '';
 }
 const course = (() => {
-  let rows = null, daily = null, bad = '', busy = false, sure = 0, edit = null, tell = {};
+  let rows = null, daily = null, bad = '', busy = false, sure = 0, edit = null, tell = {}, telling = 0;
   const here = () => mode === 'course';
   const op = (label, value, id = '', cls = 'light', more = '') => `<button type="button" class="${cls}" data-action="course-op" data-value="${value}" data-id="${id}"${busy ? ' disabled' : ''}${more}>${label}</button>`;
   const chip = (label, value, id, on) => op(label, value, id, 'ask-chip', ` aria-pressed="${on}"`);
@@ -46,8 +48,13 @@ const course = (() => {
     try { take(await api('course', { action: 'overview' })); bad = ''; } catch (e) { bad = e.message; }
     if (here()) render();
   }
-  const ideas = () => `<section class="co-ideas" aria-label="이렇게 이어 가면 어때요"><h2>이렇게 이어 가면 어때요</h2><ul>${courseIdeas({ jobs: [...state.jobs].sort((a, b) => b.id - a.id), kept: state.shelf?.kept?.length || 0, courses: (rows || []).filter((c) => c.status !== 'done') })
-    .map((x, i) => `<li><p><span class="co-axis co-${x.end}">${courseAxis[x.end]}</span>${x.on ? '<small>이미 이어 가는 일이 있습니다</small>' : ''}</p><h3>${h(x.text)}</h3><p class="co-why"><b>${x.way.name}</b><span>${h(x.why)}</span></p><p class="co-fact">${x.every} · ${x.turns}회 · 회차마다 비서 ${x.way.cost}명쯤</p>${op('이대로 짜 보기', 'idea', i)}</li>`).join('')}</ul></section>`;
+  // 아직 이어 가지 않는 축만 펼쳐 권하고, 이미 하고 있는 축의 제안은 접어 둔다
+  function ideas() {
+    const list = courseIdeas({ jobs: [...state.jobs].sort((a, b) => b.id - a.id), kept: state.shelf?.kept?.length || 0, courses: (rows || []).filter((c) => c.status !== 'done') });
+    const item = (x) => `<li><p><span class="co-axis co-${x.end}">${courseAxis[x.end]}</span>${x.on ? '<small>이미 이어 가는 일이 있습니다</small>' : ''}</p><h3>${h(x.text)}</h3><p class="co-why"><b>${x.way.name}</b><span>${h(x.why)}</span></p><p class="co-fact">${x.every} · ${x.turns}회 · 회차마다 비서 ${x.way.cost}명쯤</p>${op('이대로 짜 보기', 'idea', list.indexOf(x))}</li>`, fresh = list.filter((x) => !x.on), rest = list.filter((x) => x.on);
+    return `<section class="co-ideas" aria-label="이렇게 이어 가면 어때요">${fresh.length ? `<h2>이렇게 이어 가면 어때요</h2><ul>${fresh.map(item).join('')}</ul>` : ''}` +
+      (rest.length ? `<details class="co-more"><summary>다른 제안 ${rest.length}건</summary><ul>${rest.map(item).join('')}</ul></details>` : '') + `</section>`;
+  }
   const editor = (c) => `<div class="co-edit" role="group" aria-label="바꾸기"><div class="ask-line"><span>요일</span>${[1, 2, 3, 4, 5, 6, 0].map((d) => chip(courseDays[d], 'day', d, edit.days.includes(d))).join('')}</div>` +
     `<label>시각 <input id="co-time" type="time" value="${edit.time}"></label><label>모두 <input id="co-turns" type="number" min="2" max="60" value="${edit.turns}"> 회</label>` +
     `<label class="co-wide">목표<textarea id="co-aim" rows="3" maxlength="2000">${h(edit.aim)}</textarea></label><div class="co-acts">${op('그만두기', 'edit', c.id, 'flat')}${op('저장', 'save', c.id, 'primary')}</div></div>`;
@@ -57,9 +64,9 @@ const course = (() => {
     return `<li class="co-card co-is-${c.status}"><div class="co-head"><p><span class="co-axis co-${c.axis}">${courseAxis[c.axis]}</span><small>${courseWays[c.axis][c.way].name} · ${courseEvery(c.repeat)}${c.review ? ' · 내 승인 뒤' : ''}</small></p>${courseDots(c.done, c.turns, !!c.now)}</div>` +
       `<h3>${h(c.title)}</h3><p class="co-now">${courseSay(c)} ${see}</p>` + (c.problem ? `<p class="of-warn" role="status">${h(c.problem)}</p>` : '') +
       (on && c.next ? `<p class="co-next"><b>다음 할 일</b>${h(c.next)}</p>` : '') +
-      (on ? `<div class="co-tell"><input id="co-tell-${c.id}" type="text" maxlength="500" autocomplete="off" aria-label="다음 회차에 부탁할 것" placeholder="다음 회차에 부탁할 것이 있으면 적으세요" value="${h(tell[c.id] ?? c.tell ?? '')}">${op('부탁 넣기', 'tell', c.id)}</div>` : '') +
+      (on && (telling === c.id || (tell[c.id] ?? c.tell)) ? `<div class="co-tell"><input id="co-tell-${c.id}" type="text" maxlength="500" autocomplete="off" aria-label="다음 회차에 부탁할 것" placeholder="다음 회차에 부탁할 것이 있으면 적으세요" value="${h(tell[c.id] ?? c.tell ?? '')}">${op('부탁 넣기', 'tell', c.id)}</div>` : '') +
       (edit?.id === c.id ? editor(c) : on ? `<div class="co-acts">${sure === c.id ? `<span>여기서 끝낼까요? 쌓인 결과는 그대로 남습니다</span>${op('그대로 두기', 'keep', c.id, 'flat')}${op('끝내기', 'finish', c.id, 'primary')}`
-        : `${c.now ? '' : op('지금 한 회차', 'now', c.id)}${c.status === 'hold' ? op('이어서 하기', 'resume', c.id, 'primary') : op('쉬기', 'hold', c.id, 'flat')}${op('바꾸기', 'edit', c.id, 'flat')}${op('여기서 끝내기', 'ask-end', c.id, 'flat')}`}</div>` : '') + log(c) + `</li>`;
+        : `${c.now ? '' : op('지금 한 회차', 'now', c.id)}${tell[c.id] ?? c.tell ? '' : op('부탁하기', 'tell-open', c.id, 'light', ` aria-expanded="${telling === c.id}"`)}${c.status === 'hold' ? op('이어서 하기', 'resume', c.id, 'primary') : op('쉬기', 'hold', c.id, 'flat')}${op('바꾸기', 'edit', c.id, 'flat')}${op('여기서 끝내기', 'ask-end', c.id, 'flat')}`}</div>` : '') + log(c) + `</li>`;
   }
   function page() {
     const live = (rows || []).filter((c) => c.status !== 'done'), past = (rows || []).filter((c) => c.status === 'done');
@@ -69,14 +76,7 @@ const course = (() => {
       (rows === null ? '<p class="of-none">읽는 중입니다</p>' : live.length ? `<ul class="co-list">${live.map(card).join('')}</ul>` : '<p class="of-none">이어 가는 일이 없습니다. 아래에서 하나를 골라 시작해 보세요</p>') +
       ideas() + (past.length ? `<details class="co-past"><summary>끝난 긴 일 ${past.length}건</summary><ul class="co-list">${past.map(card).join('')}</ul></details>` : '') + `</div>`;
   }
-  const toAsk = (words, set) => {
-    if (words) ask.fill(words, set);
-    history.replaceState(null, '', location.pathname + '#office');
-    switchBoard('office');
-    const el = document.querySelector('#ask-text');
-    el?.scrollIntoView?.({ block: 'center' });
-    el?.focus?.({ preventScroll: true });
-  };
+  const toAsk = (words, set) => ask.open(words, set);
   async function send(body, said) {
     busy = true;
     render();
@@ -96,13 +96,14 @@ const course = (() => {
     if (value === 'job') { pick = n; mobileDetail = true; history.replaceState(null, '', location.pathname + '#jobs'); return switchBoard('jobs'); }
     if (value === 'day') { const d = n, next = edit.days.includes(d) ? edit.days.filter((x) => x !== d) : [...edit.days, d].sort(); if (next.length) edit.days = next; return render(); }
     if (value === 'edit') { edit = edit?.id === n ? null : { id: n, days: [...c.repeat.days], time: c.repeat.time, turns: c.turns, aim: c.aim }; return render(); }
+    if (value === 'tell-open') { telling = telling === n ? 0 : n; render(); return document.querySelector('#co-tell-' + n)?.focus?.(); }
     if (value === 'ask-end' || value === 'keep') { sure = value === 'keep' ? 0 : n; return render(); }
     if (value === 'save') { const { days, time, turns, aim } = edit; if (await send({ action: 'edit', id: n, repeat: { days, time }, turns, aim }, '바꿨습니다.')) { edit = null; if (here()) render(); } return; }
-    if (value === 'tell') { if (await send({ action: 'tell', id: n, text: tell[n] ?? c.tell ?? '' }, '다음 회차에 전합니다.')) delete tell[n]; return; }
+    if (value === 'tell') { if (await send({ action: 'tell', id: n, text: tell[n] ?? c.tell ?? '' }, '다음 회차에 전합니다.')) { delete tell[n]; telling = 0; if (here()) render(); } return; }
     sure = 0;
     const said = { now: '한 회차를 시작했습니다.', hold: '쉽니다. 하던 회차는 마저 끝냅니다.', resume: '이어서 합니다.', finish: '긴 일을 끝냈습니다.' }[value];
     if (said) { await send({ action: value, id: n }, said); }
   }
-  function reset() { rows = null; daily = null; bad = ''; busy = false; sure = 0; edit = null; tell = {}; }
+  function reset() { rows = null; daily = null; bad = ''; busy = false; sure = 0; edit = null; tell = {}; telling = 0; }
   return { page, enter: load, load, click, input, reset };
 })();

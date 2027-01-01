@@ -188,8 +188,34 @@ function askDone(plan) {
   if (plan.kind === 'pile') return '맡겼습니다. ' + main + askJosa(main, '이', '가') + ' 조사할 영역을 나눠 맡기고, 다 쓰면 지식 창고에 저절로 쌓입니다.';
   return plan.lead ? '맡겼습니다. ' + main + askJosa(main, '이', '가') + ' 알맞은 비서에게 나눠 맡깁니다.' : '맡겼습니다. ' + list + askJosa(list, '이', '가') + ' 일을 시작합니다.';
 }
+// 정해 둔 것 한눈에: 접어 둔 칸에서 무엇을 골랐는지 [이름, 값]으로. 이름은 접어 둔 줄의 이름과 같다(누르면 그 줄로 간다)
+// 예) 보고 → [['시작 방법', '바로 나누기'], ['함께할 비서', '피클이 고름'], ['결과 문서', '한 장 보고'], ['기다리는 시간', '2시간']]
+function askFacts(plan, timed = false) {
+  const list = (ks) => ks.map((k) => names[k]).join('·'), places = () => ['올릴 곳', plan.to.map((k) => askPlaces[k]).join('·') || '정해 둔 곳'];
+  const approve = () => (plan.approve ? [['승인', plan.approve === 'auto' ? '승인 없이' : '내 승인 뒤']] : []), two = (n) => String(n).padStart(2, '0');
+  if (plan.kind === 'course') {
+    const c = plan.course;
+    return [['요일', courseEvery(c.repeat)], ['모두', c.turns + '회'], ['1회차', c.first === 'now' ? '지금 바로' : '정한 요일부터'], ...(plan.end === 'post' ? [places(), ...approve()] : plan.who.length ? [['함께할 비서', list(plan.who)]] : [])];
+  }
+  const start = ['시작 방법', plan.talk ? '의논부터' : '바로 나누기'], at = plan.at ? new Date(plan.at * 1000) : null;
+  if (plan.kind === 'content') return [start, ['어디까지', plan.post ? '게시까지' : '초안만'], places(), ...(plan.post ? [['올릴 때', at ? `${at.getMonth() + 1}월 ${at.getDate()}일 ${two(at.getHours())}:${two(at.getMinutes())}` : timed ? '시각을 고르세요' : '다 되면 바로'], ...approve()] : [])];
+  return [start, ['함께할 비서', plan.who.length ? list(plan.who) : names[plan.main] + askJosa(names[plan.main], '이', '가') + ' 고름'],
+    ...(plan.end === 'report' && !plan.talk ? [['결과 문서', plan.form ? askForms[plan.form] : '한 장 보고']] : []), ...(plan.wait ? [['기다리는 시간', askWaits.find(([m]) => m === plan.wait)[1]]] : [])];
+}
+// 지난번처럼: 내가 한마디로 적어 맡겼던 말 두 가지(새것부터). 비서가 나눈 일이나 저절로 만든 일은 원문이 제목으로 시작하지 않아 빠진다
+function askAgain(jobs) {
+  const out = [];
+  for (const j of [...(jobs || [])].sort((a, b) => b.id - a.id)) {
+    const title = String(j.title || '').trim();
+    if ([...title].length < 6 || /회차$/.test(title) || !String(j.source || '').replace(/\s+/g, ' ').trim().startsWith(title) || out.includes(title)) continue;
+    if (out.push(title) === 2) break;
+  }
+  return out;
+}
+// 맡긴 뒤 어디서 보나
+const askSee = { course: ['#course', '긴 일에서 보기'], talk: ['#debate', '의논방에서 보기'], content: ['#content', '게재에서 보기'] };
 const ask = (() => {
-  let text = '', plan = null, pick = {}, bad = '', busy = false, request = null, content, loading = null;
+  let text = '', plan = null, pick = {}, bad = '', busy = false, request = null, content, loading = null, fold = false, said = null, born = false;
   // 앞의 셋은 세 축(지식 쌓기 · SNS 게재 · 이어 가는 일), 뒤의 둘은 한 번에 끝나는 일
   const samples = ['매주 지원사업 소식을 조사해 쌓아 줘', '매주 월·목 우리 일 이야기를 SNS에 10편 연재해 줘', '두 달 동안 매주 사업 안내서를 한 장씩 써 줘', '토요일 강연 안내문 써 줘', '내년 행사 방향을 잡아 줘'];
   const posts = (p) => p?.kind === 'content' || p?.kind === 'course' && p.end === 'post';
@@ -253,30 +279,45 @@ const ask = (() => {
     const course = plan.long ? courseFields(line) : '';
     const wait = plan.wait ? line('기다리는 시간', askWaits.map(([m, name]) => chip(name, 'wait', m, plan.wait === m)).join('')) : '';
     const way = `<dl class="ask-way" aria-label="진행 방식">${plan.way.map(([k, v]) => `<dt>${k}</dt><dd>${h(v)}</dd>`).join('')}</dl>`;
+    const facts = `<ul class="ask-facts" aria-label="정해 둔 것">${askFacts(plan, timed).map(([k, v]) => `<li>${op(`<small>${k}</small><b>${h(v)}</b>`, 'open', k, 'ask-fact', ' aria-controls="ask-fold"')}</li>`).join('')}</ul>`;
+    const talk = plan.long ? '' : line('시작 방법', chip('바로 나누기', 'talk', 'no', !plan.talk) + chip('의논부터', 'talk', 'yes', plan.talk));
     const block = plan.block ? `<p class="ask-bad" role="alert">${h(plan.block)}. <a class="inline-link" href="#content-${content?.rule ? 'accounts' : 'rule'}">${content?.rule ? '계정 연결하기' : '콘텐츠 설정 열기'}</a></p>` : '';
-    return `<div class="ask-plan" role="group" aria-label="이렇게 진행합니다"><h2>이렇게 진행합니다</h2>` +
+    // 처음 펼칠 때만 떠오르게 한다. 고를 때마다 다시 그리므로 그대로 두면 누를 때마다 깜박인다
+    const first = born ? ' data-new' : '';
+    born = false;
+    return `<div class="ask-plan" role="group" aria-label="이렇게 진행합니다"${first}><h2>이렇게 진행합니다</h2>` +
       line('일의 끝', Object.entries(askEnds).map(([k, name]) => chip(name, 'end', k, plan.end === k)).join('')) +
-      long + course + (plan.long ? '' : line('시작 방법', chip('바로 나누기', 'talk', 'no', !plan.talk) + chip('의논부터', 'talk', 'yes', plan.talk))) +
-      `<ol class="ask-steps" aria-label="차례">${plan.steps.map(step).join('')}</ol>${who}${shape}${post}${where}${when}${approve}${plan.long ? '' : lead}${wait}${way}` +
+      long + (plan.long ? wayFields(line) : '') +
+      `<ol class="ask-steps" aria-label="차례">${plan.steps.map(step).join('')}</ol>${facts}<button type="button" class="ask-open" data-action="ask-op" data-value="fold" aria-expanded="${fold}" aria-controls="ask-fold">${fold ? '접기' : '세부 바꾸기'}</button>` +
+      `<div class="ask-fold" id="ask-fold"${fold ? '' : ' hidden'}>${talk}${course}${who}${shape}${post}${where}${when}${approve}${plan.long ? '' : lead}${wait}${way}</div>` +
       `<label class="ask-more" for="ask-more"><span>자세한 내용 <small>선택</small></span><textarea id="ask-more" rows="2" maxlength="2000" placeholder="예: 대상은 지역 소상공인, 분량은 한 쪽, 꼭 넣을 날짜와 장소">${h(pick.more || '')}</textarea></label>` +
       (plan.note ? `<p class="ask-note">${plan.note}</p>` : '') + block +
       `<div class="ask-acts">${op('그만두기', 'drop')}${op(busy ? '맡기는 중' : '시작', 'start', '', 'primary', busy || plan.block ? ' disabled' : '')}</div></div>`;
   }
   // 긴 일: 추천한 협업 방식과 까닭, 요일·시각·회차. 추천을 먼저 눌러 두고 다른 방식도 고를 수 있다
-  function courseFields(line) {
-    const c = plan.course, w = c.ways[c.way], counts = [...new Set([4, 8, 12, 24, c.turns])].sort((a, b) => a - b);
+  function wayFields(line) {
+    const c = plan.course, w = c.ways[c.way];
     return line('협업 방식', Object.entries(c.ways).map(([k, x]) => chip(x.name + (k === c.best ? ' · 추천' : ''), 'way', k, c.way === k)).join('')) +
-      `<p class="co-why"><b>${w.how}</b><span>${w.why}. 회차마다 비서 ${w.cost}명쯤 일합니다</span></p>` +
-      line('요일', [1, 2, 3, 4, 5, 6, 0].map((d) => chip(askWeek[d], 'day', d, c.repeat.days.includes(d))).join('') + `<input id="ask-time" type="time" aria-label="시각" value="${c.repeat.time}">`) +
+      `<p class="co-why"><b>${w.how}</b><span>${w.why}. 회차마다 비서 ${w.cost}명쯤 일합니다</span></p>`;
+  }
+  function courseFields(line) {
+    const c = plan.course, counts = [...new Set([4, 8, 12, 24, c.turns])].sort((a, b) => a - b);
+    return line('요일', [1, 2, 3, 4, 5, 6, 0].map((d) => chip(askWeek[d], 'day', d, c.repeat.days.includes(d))).join('') + `<input id="ask-time" type="time" aria-label="시각" value="${c.repeat.time}">`) +
       line('모두', counts.map((n) => chip(n + '회', 'turns', n, c.turns === n)).join('')) +
       line('1회차', chip('지금 바로', 'first', 'now', c.first === 'now') + chip('정한 요일부터', 'first', 'slot', c.first === 'slot'));
   }
+  // 맡겨 본 적이 있으면 그 말을 앞에 두고 예시는 셋으로 줄인다
+  function examples() {
+    const mine = askAgain(typeof state === 'undefined' ? [] : state?.jobs);
+    return (mine.length ? `<p class="ask-eg"><span>지난번처럼</span>${mine.map((s, i) => op(h(s), 'again', i, 'ask-chip')).join('')}</p>` : '') +
+      `<p class="ask-eg"><span>이렇게 적어 보세요</span>${samples.slice(0, mine.length ? 3 : 5).map((s, i) => op(s, 'sample', i, 'ask-chip')).join('')}</p>`;
+  }
   function box() {
     return `<section class="ask" aria-label="한마디로 맡기기"><form id="ask"><label for="ask-text">무엇을 맡길까요</label>` +
-      `<div class="ask-row"><input id="ask-text" name="text" type="text" maxlength="500" autocomplete="off" value="${h(text)}" placeholder="예: 토요일 강연 안내문 써 줘">` +
+      `<div class="ask-row"><textarea id="ask-text" name="text" rows="1" maxlength="500" autocomplete="off" enterkeyhint="go" placeholder="예: 토요일 강연 안내문 써 줘">${h(text)}</textarea>` +
       `<button class="primary">${plan ? '다시 짜기' : '맡기기'}</button></div></form>` +
       `<p class="ask-bad" role="alert">${h(bad)}</p>` +
-      (plan ? card() : `<p class="ask-eg"><span>이렇게 적어 보세요</span>${samples.map((s, i) => op(s, 'sample', i, 'ask-chip')).join('')}</p>`) + `</section>`;
+      (said ? `<p class="ask-said" role="status"><span>${h(said.text)}</span><a class="inline-link" href="${said.to[0]}">${said.to[1]}</a></p>` : '') + (plan ? card() : examples()) + `</section>`;
   }
   // 다시 그려도 적던 자리와 커서를 지킨다
   function keep() {
@@ -292,7 +333,12 @@ const ask = (() => {
   }
   // 자세한 내용은 적는 대로 계획에 담는다(다시 그리지 않는다)
   const input = (el) => {
-    if (el?.id === 'ask-text') text = el.value;
+    if (el?.id === 'ask-text') {
+      text = el.value;
+      // 적는 만큼 칸이 늘어난다(칸 크기를 저절로 맞추지 못하는 브라우저)
+      el.rows = Math.min(5, Math.max(1, Math.ceil([...text].length / 34)));
+      said = null;
+    }
     else if (el?.id === 'ask-more') { pick.more = el.value; if (plan) plan.more = [...el.value.trim()].slice(0, 2000).join(''); }
     else if (el?.id === 'ask-time') { pick.time = el.value; if (plan) draft(false); }
     else if (el?.id === 'ask-at') { pick.atText = el.value; if (plan) draft(false); }
@@ -301,6 +347,9 @@ const ask = (() => {
     text = String(new FormData(form).get('text') || '');
     pick = {};
     request = null;
+    fold = false;
+    said = null;
+    born = true;
     draft();
     render();
   }
@@ -317,12 +366,15 @@ const ask = (() => {
       request ??= crypto.randomUUID?.() || String(Date.now());
       const sent = askSend(plan, request), out = await api(sent.path, sent.body);
       if (!out) return;
-      toast(askDone(plan));
+      said = { text: askDone(plan), to: askSee[plan.kind] || ['#jobs', '업무함에서 보기'] };
+      toast(said.text);
+      fold = false;
       text = '';
       plan = null;
       pick = {};
       request = null;
       busy = false;
+      render();
       await load();
     } catch (e) {
       bad = e.message;
@@ -333,8 +385,16 @@ const ask = (() => {
   async function click(btn) {
     const { value, id } = btn.dataset;
     if (value === 'start') return start();
-    if (value === 'drop') { plan = null; pick = {}; bad = ''; request = null; }
-    else if (value === 'sample') { text = samples[Number(id)] || ''; pick = {}; request = null; draft(); }
+    if (value === 'fold') { fold = !fold; return render(); }
+    if (value === 'open') {
+      fold = true;
+      render();
+      const at = '.ask-fold [aria-label="' + id + '"] button', el = document.querySelector?.(at + '[aria-pressed="true"]') || document.querySelector?.(at);
+      el?.scrollIntoView?.({ block: 'nearest' });
+      return el?.focus?.({ preventScroll: true });
+    }
+    if (value === 'drop') { plan = null; pick = {}; bad = ''; request = null; fold = false; }
+    else if (value === 'sample' || value === 'again') { text = (value === 'again' ? askAgain(state?.jobs) : samples)[Number(id)] || ''; pick = {}; request = null; fold = false; said = null; born = true; draft(); }
     else if (plan) {
       // 끝을 바꾸면 나머지는 적은 말로 다시 가린다. 의논이나 결과 문서를 바꾸면 함께할 비서가 달라지므로 고른 비서를 푼다
       if (value === 'end') pick = { end: id, ...(typeof pick.long === 'boolean' ? { long: pick.long } : {}), ...(pick.more ? { more: pick.more } : {}) };
@@ -360,7 +420,16 @@ const ask = (() => {
     render();
   }
   // 다른 화면의 제안을 한마디 창에 채운다(ui/course.js). 예) ask.fill('매주 지원사업 소식을 쌓아 줘', { end: 'pile', long: true })
-  function fill(words, set = {}) { text = words; pick = { ...set }; request = null; draft(); }
-  function reset() { text = ''; plan = null; pick = {}; bad = ''; busy = false; request = null; content = undefined; }
-  return { box, keep, input, make, click, reset, ready, fill };
+  function fill(words, set = {}) { text = words; pick = { ...set }; request = null; fold = false; said = null; born = true; draft(); }
+  // 어느 화면에서든 한마디 창으로: 메뉴의 ‘맡기기’와 긴 일의 제안이 쓴다
+  function open(words, set) {
+    if (words) fill(words, set);
+    history.replaceState(null, '', location.pathname + '#office');
+    switchBoard('office');
+    const el = document.querySelector('#ask-text');
+    el?.scrollIntoView?.({ block: 'center' });
+    el?.focus?.({ preventScroll: true });
+  }
+  function reset() { text = ''; plan = null; pick = {}; bad = ''; busy = false; request = null; content = undefined; fold = false; said = null; }
+  return { box, keep, input, make, click, reset, ready, fill, open };
 })();

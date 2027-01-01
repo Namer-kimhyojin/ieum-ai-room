@@ -113,6 +113,15 @@ function careLinks() {
   // 두 줄까지만 보이고, 더 있으면 있다고 말한다
   return rows.slice(0, 2).join('') + (rows.length > 2 ? todoRow('그 밖에 ' + (rows.length - 2) + '명 더', '연결을 확인할 비서입니다.', '<a class="todo-go" href="#operations">비서 연결 보기</a>') : '');
 }
+// 한 비서 때문에 멈춘 일만. 작업실 카드와 3D 현황판에서 그 비서를 누르면 바로 넘기거나 다시 부를 수 있다(ui/office.js card).
+// 예) 뮤즈 카드 → '#4 안내문 · 뮤즈의 결과가 오지 않음. 듀엣에게 넘길까요? [듀엣에게 넘기기] [계속 기다리기]'
+function careFor(k) {
+  if (DEMO || !isOwner()) return '';
+  const asks = [...new Set((state?.managed || []).filter((m) => m.kind === 'ask' && m.id && m.role === k).map((m) => m.id))];
+  const late = (Array.isArray(state?.care) ? state.care : []).filter((c) => ['waiting', 'late', 'blocked'].includes(c.kind) && c.roles?.includes(k) && !asks.includes(c.id));
+  const rows = [...asks.map((id) => askRow(askOf(id))), ...late.map(careRow)];
+  return rows.length ? `<ul class="of-care" aria-label="${names[k]}의 늦은 일">${rows.slice(0, 2).join('')}</ul>` : '';
+}
 // ‘지금 할 일’(app.js todoBand)에 들어가는 줄들. 세 건이 넘으면 나머지는 접는다.
 function careBand() {
   if (DEMO) return '';

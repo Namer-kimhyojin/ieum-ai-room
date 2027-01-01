@@ -32,6 +32,8 @@ dialog, #notice { box-shadow: var(--float); }
 /* 메뉴 ‘결과물’ 옆의 수: 아직 선반에 있어 넘길지 정할 건수 */
 .room .nav .nav-count { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 10px; background: #e6e7f8; color: #3b3aa8; font-size: 0.8125rem; font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .room-bar .brand span { display: none; }
+/* 어디서나 맡기기 */
+.room .room-ask { flex: none; min-height: 44px; padding: 0 16px; gap: 6px; font-size: 1rem; }
 .room-bar .account { margin: 0; font-size: 1rem; }
 .room-bar .account .icon { width: 40px; height: 40px; }
 .room-bar .account .avatar { width: 28px; height: 28px; }
@@ -135,6 +137,7 @@ details.fold[open] { padding-bottom: 20px; }
   }
   .room:not(.is-demo) .room-bar { flex-direction: column; align-items: stretch; gap: 0; width: auto; height: auto; min-height: 100%; padding: 20px 12px 12px; }
   .room:not(.is-demo) .brand { padding: 0 8px 20px; }
+  .room:not(.is-demo) .room-ask { width: 100%; margin: 16px 0 8px; }
   .room:not(.is-demo) .room-nav { flex-direction: column; align-items: stretch; gap: 2px; height: auto; }
   .room:not(.is-demo) .nav, .room:not(.is-demo) .ops-nav a { justify-content: flex-start; height: auto; min-height: 42px; padding: 0 12px; font-size: 1rem; }
   .room:not(.is-demo) .nav.active, .ops-nav a[aria-current] { background: #e6e7f8; }
@@ -177,6 +180,7 @@ details.fold[open] { padding-bottom: 20px; }
   .room-bar .security-badge:not([hidden]) { order: 3; flex: 1 0 100%; max-width: none; margin-bottom: 8px; padding: 0 4px 0 12px; }
   .security-badge .sec-badge-open { min-height: 44px; padding-block: 8px; }
   .security-badge .sec-badge-ack { min-width: 44px; min-height: 44px; }
+  .room .room-ask { order: 1; min-height: 40px; margin-left: auto; padding: 0 12px; }
   .room-bar .account { display: contents; }
   .room-bar .account .icon { width: 44px; height: 44px; }
   .room-bar .account > .icon { margin-left: auto; }

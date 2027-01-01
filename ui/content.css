@@ -16,6 +16,13 @@
 .ct .pane h2 + .ct-lead { margin-top: -12px; }
 .ct-lead small { font-size: 0.875rem; }
 .ct-warn { margin: 0 0 16px; padding: 14px 16px; border-radius: 12px; background: #fff3e6; color: #7a3410; line-height: 1.6; }
+div.ct-warn > p { margin: 0; }
+.ct-rest summary { min-height: 32px; padding: 4px 0; font-weight: 600; cursor: pointer; }
+.ct-rest p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+/* 만든 글이 있으면 맡기는 칸은 접어 둔다 */
+.ct .ct-ask-fold { padding: 4px 20px; border: 1px solid var(--line); }
+.ct-ask-fold > summary { font-size: 1.0625rem; }
+.ct-words { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .ct .ct-warn .flat { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .ct .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; margin: 16px 0 0; }
 .ct button:not(.icon) { min-height: 42px; }

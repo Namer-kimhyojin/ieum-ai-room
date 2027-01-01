@@ -1237,6 +1237,9 @@ function contentGoal(directive, source) {
 const ownWords = (directive) => (directive && !contentGoal(directive) && !/\bieum_[a-z]+/.test(directive) ? directive.trim() : '');
 // 무엇을 부탁했는지 한 줄. 화면에서는 두 줄까지만 보인다. 예) 인스타그램·쓰레드·페이스북에 올릴 글
 function askLine(directive, source = '') {
+  // 긴 일의 회차(worker/course.js courseSource). 예) 긴 일 8회 가운데 3회차 · 제출 서류 목록 만들기
+  const turn = /^\[긴 일\] [^\n]*?(\d+)회차\(모두 (\d+)회\)/.exec(source || ''), now = turn && /\n\[이번에 할 일\] ([^\n]+)/.exec(source);
+  if (turn) return h(`긴 일 ${turn[2]}회 가운데 ${turn[1]}회차` + (now ? ' · ' + now[1] : ''));
   const to = contentGoal(directive, source);
   return h(to ? to + '에 올릴 글' : ownWords(directive) || source.trim());
 }
@@ -1411,6 +1414,7 @@ function render() {
       : '') +
     '<div class="room' + (DEMO ? ' is-demo' : '') + '" data-mode="' + (mode === 'automation' ? 'operations' : mode) + '"><header><div class="wrap bar room-bar">' +
     brand +
+    (own ? action('맡기기', 'ask-open', 'plus', 'room-ask primary') : '') +
     '<nav class="room-nav" aria-label="협업실 메뉴">' +
     (own
       ? top('office', '작업실', 'table', group === 'office', true) + top('jobs', '일감', 'box', group === 'work') +
@@ -3502,6 +3506,9 @@ async function click(btn) {
     case 'office-op':
       if (!DEMO && isOwner() && mode === 'office') await office.click(btn);
       break;
+    case 'stage-op':
+      if (!DEMO && isOwner() && mode === 'office') await board3d.click(btn);
+      break;
     case 'knowledge-op':
       if (!DEMO && isOwner()) await knowledge.click(btn);
       break;
@@ -3513,6 +3520,11 @@ async function click(btn) {
       break;
     case 'course-op':
       if (!DEMO && isOwner()) await course.click(btn);
+      break;
+    case 'ask-open':
+      // 어느 화면에서나 한마디 창으로(ui/ask.js). 의논을 옮기는 중이면 마저 끝낸다
+      if (DEMO || !isOwner() || (mode === 'debate' && discussion.holdTransfer())) break;
+      ask.open();
       break;
     case 'ask-op':
       if (!DEMO && isOwner() && mode === 'office') await ask.click(btn);
@@ -3812,6 +3824,12 @@ document.addEventListener('click', async (e) => {
   } finally {
     b.disabled = false;
   }
+});
+// 한마디 창: Enter는 맡기기, Shift+Enter는 줄 바꾸기. 한글을 조합하는 중의 Enter는 세지 않는다
+document.addEventListener('keydown', (e) => {
+  if (e?.target?.id !== 'ask-text' || e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  e.target.form?.requestSubmit?.();
 });
 document.addEventListener('input', (e) => {
   if (mode === 'automation' || (mode === 'operations' && e.target.closest?.('#automation')))
