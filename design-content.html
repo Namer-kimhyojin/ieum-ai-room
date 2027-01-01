@@ -8,7 +8,7 @@
 <body id="top"><a class="skip" href="#content">본문 바로가기</a>
 <header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음</a>
 <nav aria-label="설명서"><a href="cloudflare.html">설치</a><a href="connections.html">연결</a><a href="user-guide.html">사용</a><a href="troubleshooting.html">문제 해결</a><a href="more.html" aria-current="page">자세한 문서</a></nav><a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room">GitHub</a></div></header>
-<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="목표" href="#목표">목표</a><a data-section="하지-않는-것" href="#하지-않는-것">하지 않는 것</a><a data-section="순서" href="#순서">순서</a><a data-section="방법-비교" href="#방법-비교">방법 비교</a><a data-section="한-번만-올리기" href="#한-번만-올리기">한 번만 올리기</a><a data-section="계정과-토큰" href="#계정과-토큰">계정과 토큰</a><a data-section="사진" href="#사진">사진</a><a data-section="저장-표" href="#저장-표">저장 표</a><a data-section="확인하지-못한-것" href="#확인하지-못한-것">확인하지 못한 것</a></aside><article><h1 id="콘텐츠-발행-인스타그램쓰레드페이스북">콘텐츠 발행: 인스타그램·쓰레드·페이스북</h1><section class="glance" aria-label="한눈에 보기"><h2>한눈에 보기</h2><p>피클이 나눠 맡기고, 비서들이 조사·기획하고, 뮤즈가 글을 올리면 이음이 게시하는 구조입니다.</p>
+<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="목표" href="#목표">목표</a><a data-section="하지-않는-것" href="#하지-않는-것">하지 않는 것</a><a data-section="앞으로만-가는-흐름-1530부터" href="#앞으로만-가는-흐름-1530부터">앞으로만 가는 흐름 (1.53.0부터)</a><a data-section="x" href="#x">X</a><a data-section="순서-1521까지-시작한-글" href="#순서-1521까지-시작한-글">순서 (1.52.1까지 시작한 글)</a><a data-section="방법-비교" href="#방법-비교">방법 비교</a><a data-section="한-번만-올리기" href="#한-번만-올리기">한 번만 올리기</a><a data-section="계정과-토큰" href="#계정과-토큰">계정과 토큰</a><a data-section="사진" href="#사진">사진</a><a data-section="저장-표" href="#저장-표">저장 표</a><a data-section="확인하지-못한-것" href="#확인하지-못한-것">확인하지 못한 것</a></aside><article><h1 id="콘텐츠-발행-인스타그램쓰레드페이스북x">콘텐츠 발행: 인스타그램·쓰레드·페이스북·X</h1><section class="glance" aria-label="한눈에 보기"><h2>한눈에 보기</h2><p>피클이 나눠 맡기고, 비서들이 조사·기획하고, 뮤즈가 글을 올리면 이음이 게시하는 구조입니다.</p>
 <ul class="facts">
  <li><b>승인한 글만</b>기본은 내가 승인한 글만 게시</li>
  <li><b>한 번만</b>답을 못 받으면 다시 보내지 않고 물어봄</li>
@@ -32,7 +32,27 @@
 <li>비서가 직접 게시하기. 비서에게는 메타의 토큰을 주지 않는다.</li>
 <li>메타 화면을 대신 눌러 주기. 메타 약관이 화면 자동 조작을 금지한다. 이음은 화면을 열어 주고 무엇을 누를지만 알려 준다.</li>
 </ul>
-</div></details><details class="sec"><summary><h2 id="순서">순서</h2></summary><div class="body">
+</div></details><details class="sec"><summary><h2 id="앞으로만-가는-흐름-1530부터">앞으로만 가는 흐름 (1.53.0부터)</h2></summary><div class="body">
+<p><code>worker/content-flow.js</code>에 있다. 새로 만드는 콘텐츠에만 <code>flow.std.ed = 2</code>가 붙는다. 그 전에 시작한 글은 아래 ‘순서’의 옛 기준으로 끝난다.</p>
+<ul>
+<li>까닭: 12월 31일과 1월 1일 글이 검수의 작은 지적을 고치다 되돌릴 횟수를 다 써서, 그림도 못 그리고 내 승인에 멈췄다. 올라간 글의 그림에는 내용이 없었다.</li>
+<li>순서: 이음이 바로 배정 → 기획(원문에서 본 문장까지) → 글 → 검수(바로 고치기) → 그림 → 게시. 되돌리지 않고 피클을 부르지 않는다.</li>
+<li>검수의 답: <code>합격</code> 아래에 <code>바꾸기 | 글의 말 | 고친 말</code>, <code>빼기 | 글의 말</code>, <code>사진 | 번호 | 제목 / 정보 … | 장면</code>, <code>멈춤 | 까닭</code>. 이음이 글에 그대로 옮긴다(<code>contentPolish</code>). 읽지 못한 줄은 버리고 간다.</li>
+<li>멈추는 것은 <code>멈춤</code> 한 가지뿐이다. 맞바꿈: 검수 의견이 남아도 <code>멈춤</code>이 아니면 올라간다.</li>
+<li>그림에 들어갈 글이 모자라면 올릴 글에서 뽑아 채운다(<code>contentShotFill</code>). 사진마다 제목 하나와 정보 셋 이상이 늘 들어간다.</li>
+<li>글이 넘치면 쓰레드와 X는 앞에서부터 들어가는 문장까지만 쓴다(<code>contentFit</code>).</li>
+<li>준비가 안 된 곳만 빼고 올린다(<code>contentReadyEach</code>). 예: 사진이 안 오면 인스타그램만 ‘올리지 못함’.</li>
+<li>토큰: 검수가 원문을 다시 열지 않고 고칠 줄만 적는다. 피클의 배정·확인 두 번과 되돌리기가 없다.</li>
+</ul>
+</div></details><details class="sec"><summary><h2 id="x">X</h2></summary><div class="body">
+<p><code>worker/social-x.js</code>에 있다. 사용자가 자기 X 개발자 앱(OAuth 2.0, <code>tweet.write</code>)을 만들어 한 번 연결한다. 그록은 글만 쓰고 게시는 이음 서버가 한다.</p>
+<ul>
+<li>X 화면을 자동으로 누르지 않는다. 계정이 멈출 수 있다. 공식 API만 쓴다.</li>
+<li>접속 열쇠는 두 시간마다 바뀐다. 한꺼번에 둘이 바꾸지 않도록 표의 시각으로 잠근다.</li>
+<li>올린 뒤 답을 못 받으면 내 최근 글을 읽어 올라갔는지 확인한다. 같은 글을 두 번 올리지 않는다.</li>
+<li>요금이 드는 일은 게시와 반응 읽기뿐이다. ‘올릴 준비 확인’은 돈이 드는 요청을 보내지 않는다.</li>
+</ul>
+</div></details><details class="sec"><summary><h2 id="순서-1521까지-시작한-글">순서 (1.52.1까지 시작한 글)</h2></summary><div class="body">
 <div class="scroll" role="region" aria-label="가로로 볼 수 있는 표" tabindex="0"><table>
 <thead>
 <tr>
@@ -292,6 +312,8 @@
 <p>새 마이그레이션 <code>0050_content</code>가 표만 더한다: <code>ieum_social</code>(계정), <code>ieum_content_rule</code>(자동 설정), <code>ieum_content</code>(만드는 중), <code>ieum_post</code>·<code>ieum_post_image</code>·<code>ieum_post_target</code>(올릴 글, 사진, 올릴 곳).</p>
 </div></details><details class="sec"><summary><h2 id="확인하지-못한-것">확인하지 못한 것</h2></summary><div class="body">
 <ul>
+<li>X는 X의 답을 흉내 낸 서버로만 시험했다(2027-01-01). 단계 이름은 X 공식 문서의 것이고 실제 화면은 보지 못했다.</li>
+<li>새 흐름은 비서 답을 흉내 낸 하루치 모의 실행으로 확인했다. 실제 비서가 쓴 글의 수준은 올려 봐야 안다.</li>
 <li>세 곳 모두 실제 계정으로 연결까지 확인했다(2026-12-24, 1.32.1). 실제 계정에 글을 올리는 것은 아직 확인하지 못했다. 게시와 올릴 준비 확인은 메타의 답을 흉내 낸 서버로 시험했다.</li>
 <li>연결 안내는 이미 있던 메타 앱의 화면 기록으로 만들었다. 새 앱을 만들어 처음부터 끝까지 따라 해 보지는 않았다. 앱 만들기 화면과 쓰레드의 허락 화면은 글자를 보지 못해 단추 이름을 적지 않았다.</li>
 <li>인스타그램은 토큰 붙여 넣기로만 실제 연결을 확인했다. 구성 ID로 로그인하는 길은 메타의 답을 흉내 낸 서버로만 끝까지 시험했다. 돌아올 주소를 페이스북 로그인 설정에 넣으면 되는지, 로그인 화면의 단추가 토큰을 만들 때와 같은지, ‘구성’ 목록에 구성 ID가 보이는지는 실제 메타 화면에서 확인해야 한다. 또 앱을 소유한 포트폴리오와 인스타그램 계정의 포트폴리오가 같아야 하는지 메타 문서가 분명하지 않다. 막히면 ‘로그인이 안 되면’의 토큰 붙여 넣기를 쓴다.</li>
@@ -300,5 +322,5 @@
 <li>쓰레드는 2027년 3월 22일부터 18세 이상의 공개 계정만 된다(2026-12-22 메타 공지). 이음은 나이와 공개 여부를 알 수 없어 안내만 한다.</li>
 </ul>
 </div></details></article></div></main>
-<footer><div class="wrap"><span>이음 1.52.1 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.53.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>
