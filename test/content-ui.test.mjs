@@ -1519,11 +1519,15 @@ test('콘텐츠 화면 · 승인 화면에서 소식의 날짜와 원문, 기준
 
 test('콘텐츠 화면 · 그림이 아직 없는 글은 이 글로 그리게 하고, 그리는 중이면 몇 장 왔는지 알린다', async () => {
   const p = post({ images: [], undrawn: true, level: { rows: [] } }), s = screen(view({ posts: [p] })), html = s.page();
-  assert.match(html, /그림은 글이 확정된 뒤에 그립니다[^]*data-ct="save"[^>]*>이 글로 그림 그리기/);
+  assert.match(html, /아직 그림을 부탁하지 않았습니다[^]*data-ct="save"[^>]*>이 글로 그림 그리기/);
   await s.press('save');
   assert.equal(s.calls[0].action, 'save');
   assert.doesNotMatch(screen(view({ posts: [post({ undrawn: true, level: { rows: [] } })] })).page(), /이 글로 그림 그리기/, '내가 사진을 넣었으면 묻지 않는다');
   assert.match(screen(view({ posts: [post({ prompts: [1, 2, 3].map((cut) => ({ cut, prompt: 'x' })) })] })).page(), /그림 3장 가운데 1장이 왔습니다/);
+  const prompts = [1, 2, 3].map((cut) => ({ cut, prompt: 'x' })), at = Date.parse('2027-01-01T19:08:00+09:00') / 1000, wait = (role, images = []) => screen(view({ posts: [post({ images, prompts, draw: { role, at } })] })).page();
+  assert.match(wait('muse'), /뮤즈에게 [^<]*19:08[^<]*그림 3장을 부탁했습니다/);
+  assert.match(wait('pickle'), /그림을 그릴 비서가 없습니다/);
+  assert.doesNotMatch(wait('pickle'), /오면 여기에 붙습니다/);
 });
 
 test('콘텐츠 화면 · 자동 설정에서 소식 나이와 사진 화풍을 고르고, 고르지 않았으면 지금 값을 보여 준다', async () => {

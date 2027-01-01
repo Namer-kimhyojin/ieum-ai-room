@@ -345,7 +345,9 @@ function contentLevelWhy(flow, job, check) {
 function contentLevelState(flow, job) {
   if (!flow?.std) return {};
   const check = contentCheckOf(flow, job), rows = check ? contentCheckLines(job[flow.team.check]).rows : [];
-  return { ...(contentCells(job).length && !flow.photo_at && !job.closed_at ? { undrawn: true } : {}), level: { ...(flow.news?.url ? { news: { date: flow.news.date, url: flow.news.url, what: flow.news.what, ...(flow.news.list ? { list: flow.news.list } : {}) } } : {}),
+  // undrawn 아직 그림을 부탁하지 않음 · draw 누구에게 언제 부탁했나(그릴 비서가 없으면 pickle)
+  const cell = contentPhoto(job), draw = !cell || job.closed_at ? {} : flow.photo_at ? { draw: { role: cell.role, at: flow.photo_at } } : { undrawn: true };
+  return { ...draw, level: { ...(flow.news?.url ? { news: { date: flow.news.date, url: flow.news.url, what: flow.news.what, ...(flow.news.list ? { list: flow.news.list } : {}) } } : {}),
     ...(flow.polish ? { polish: flow.polish } : {}), ...(flow.news?.note ? { note: flow.news.note } : {}),
     ...(flow.news?.why || flow.shots?.why ? { why: flow.news?.why || '사진 줄이 모자랐습니다. ' + flow.shots.why } : {}),
     rows: contentNew(flow) ? [] : contentLevelNames(flow).map((name) => { const said = contentSaid(rows, name); return { name, ok: said.length ? said.every((r) => contentRowOk(name, r)) && !(name === '원문 확인' && contentProofs(flow, rows)) : null }; }) } };
@@ -362,16 +364,17 @@ async function contentLock(db, owner, job = null) {
   for (const row of rows) done = (await contentLockOne(db, owner, row)) || done;
   return done;
 }
-// 처음 그림을 부탁할 때, 그동안 이 업무에서 답이 없어 넘겨졌거나 꺼졌거나 불러도 오지 않은 비서가 맡은 칸은 다른 비서에게 준다. 바꿀 비서가 없으면 그대로 둔다. 바꾼 칸을 돌려준다.
+// 처음 그림을 부탁할 때, 그동안 이 업무에서 답이 없어 넘겨졌거나 꺼졌거나 요즘 오지 않는 비서가 맡은 칸은 다른 비서에게 준다. 바꿀 비서가 없으면 그대로 둔다. 바꾼 칸을 돌려준다.
 async function contentRedraw(db, owner, job, team, spec) {
   const past = await manageSafe(() => all(db, "SELECT role FROM ieum_manage WHERE owner=? AND scope='job' AND item_id=? AND kind='hand' AND undone_at IS NULL", owner, job), []), view = await contentView(db, null, owner);
-  const gone = [...past.map((r) => r.role), ...view.off, ...view.silent], next = contentPainters(view, view.drew, gone)[0], out = [];
+  const away = workers.some((r) => contentComes(view, r)) ? workers.filter((r) => !contentComes(view, r)) : []; // 아무도 스스로 오지 않으면 가리지 않는다
+  const gone = [...past.map((r) => r.role), ...view.off, ...view.silent, ...away], next = contentPainters(view, view.drew, gone)[0], out = [];
   if (next) spec.forEach((d, position) => { if (d.photo && gone.includes(d.role)) { Object.assign(d, { role: next, look: d.look === null ? null : contentLookers(view, team, next)[0] ?? null }); out.push({ role: next, position }); } });
   return out;
 }
 async function contentLockOne(db, owner, row) {
-  const flow = contentFlow(row), body = JSON.parse(row.body), texts = JSON.parse(row.texts), text = contentPostText(texts), check = contentCheckOf(flow, row);
-  if (check?.fix && !body.mine) return false; // 고칠 점이 남은 글은 확정된 글이 아니다. 내가 고쳐 저장하면 그때 만든다
+  // 검수에 고칠 점이 남아도 부탁한다. 더 고쳐 쓸 차례가 없어 내 승인만 기다리는 글이라, 여기서 막으면 그림이 끝내 오지 않는다. 내가 글을 고치면 달라진 사진만 다시 그린다.
+  const flow = contentFlow(row), body = JSON.parse(row.body), texts = JSON.parse(row.texts), text = contentPostText(texts);
   // 고쳐 달라고 해서 이어진 업무의 사진 칸은 앞 업무에 있다.
   const home = await first(db, `SELECT * FROM ieum_job WHERE owner=? AND id IN (${contentChain}) AND closed_at IS NULL AND EXISTS (SELECT 1 FROM json_each(deliverables) x WHERE json_extract(x.value,'$.photo')=1) ORDER BY id DESC LIMIT 1`, owner, owner, row.id, owner);
   const from = contentFlow(home), shots = flow.shots ?? from?.shots, same = 'EXISTS (SELECT 1 FROM ieum_post WHERE content_id=? AND version=?)', args = [row.content, row.post_version], h = await hash(text);

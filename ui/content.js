@@ -286,10 +286,11 @@ function contentLevel(p) {
   return `<h4>글의 수준</h4>${v.why ? contentBrief(v.why, 'why-' + p.id) : ''}${done ? `<p>검수: ${done}</p>` : ''}${v.note ? `<p>${h(v.note)}</p>` : ''}${v.news ? (list ?? [v.news]).map(say).join('') : ''}
     <ul class="ct-level">${v.rows.map((x) => `<li><span>${h(x.name)}</span><b class="${x.ok ? 'is-ok' : 'is-bad'}">${x.ok ? '있음' : x.ok === false ? '모자람' : '답 없음'}</b></li>`).join('')}</ul>`;
 }
-// 고칠 점이 남은 글은 아직 그림을 그리지 않았다. 이 글이 괜찮으면 저장해서 확정하고, 그때 이음이 그림을 부탁한다.
+// 그림이 아직 없으면 까닭을 적는다: 부탁하기 전(단추로 바로 부탁) · 그리는 중(누구에게 언제) · 그릴 비서가 없음
 const contentUndrawn = (p, off) => { const all = p.prompts?.length ?? 0, came = p.images.length;
-  return p.undrawn && !came ? `<div class="ct-undrawn"><p>그림은 글이 확정된 뒤에 그립니다. 이 글이 괜찮으면 누르세요.</p>${contentButton('이 글로 그림 그리기', 'save', 'light', off)}</div>`
-    : all > came ? `<p class="ct-undrawn">그림 ${all}장 가운데 ${came}장이 왔습니다. 오면 여기에 붙습니다. 아래 지시문으로 직접 그려 넣어도 됩니다.</p>` : ''; };
+  return p.undrawn && !came ? `<div class="ct-undrawn"><p>아직 그림을 부탁하지 않았습니다. 검수가 끝나면 이음이 저절로 부탁합니다. 바로 그리게 하려면 누르세요.</p>${contentButton('이 글로 그림 그리기', 'save', 'light', off)}</div>`
+    : all <= came ? '' : `<p class="ct-undrawn">${p.draw?.role === 'pickle' ? `그림을 그릴 비서가 없습니다. 뮤즈·제미나이·그록·닷츠 가운데 하나를 연결하거나, 아래 지시문으로 직접 그려 넣어 주세요.`
+      : `${p.draw && !came ? `${h(names[p.draw.role] ?? '비서')}에게 ${contentDay(p.draw.at)}에 그림 ${all}장을 부탁했습니다. 아직 오지 않았습니다.` : `그림 ${all}장 가운데 ${came}장이 왔습니다.`} 오면 여기에 붙습니다. 아래 지시문으로 직접 그려 넣어도 됩니다.`}</p>`; };
 const contentGoLabel = (d) => (d.at ? '승인하고 ' + contentDay(contentStamp(d.at)) + '에 올리기' : '승인하고 지금 올리기');
 function contentEditor(p) {
   const d = contentDraft(p), still = p.images.flatMap((x, i) => (x.redo || x.alone ? [i + 1] : [])), off = contentSending.has(p.id) ? 'disabled' : '', lock = contentLocks.get(p.id), area = (c, label) => `<label class="ct-field"><span>${label}</span><textarea rows="${c === 'all' ? 7 : 5}" data-ct-field="text" data-channel="${c}">${h(c === 'all' ? d.texts.all ?? '' : contentTextFor(d, c))}</textarea></label>`;

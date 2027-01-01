@@ -53,10 +53,12 @@ function contentOrderFit(view, picked, order = null) {
   const before = [...line.slice(0, at), ...after].filter((r) => r !== check && manageServes(r, 'plan', view)).slice(0, order ? undefined : 1);
   return { plan: before[0] ?? write, write, check, order: [...before, write, ...(check ? [check] : [])], why: null };
 }
-// 사진을 그릴 비서를 맡길 순서로. drew 이 협업실에서 사진을 낸 적이 있는 비서(먼저) · tried 이 사진을 이미 맡았던 비서(뺌)
+// 이음이 부르면 스스로 오는 비서인가. 휴대폰 알림(phone)은 내가 앱을 열어야 하므로 아니다.
+const contentComes = (view, role) => ['server', 'pc', 'app'].includes(view.reach[role]);
+// 사진을 그릴 비서를 맡길 순서로. drew 이 협업실에서 사진을 낸 적이 있는 비서(먼저) · tried 이 사진을 이미 맡았던 비서(뺌). 요즘 오지 않는 비서는 오는 비서 뒤에 둔다.
 function contentPainters(view, drew = [], tried = []) {
   const able = contentReach(view).filter((r) => contentPaintOrder.includes(r) && !tried.includes(r) && !(r === 'dots' && view.cloud));
-  const rank = (r) => contentPaintOrder.indexOf(r) - (drew.includes(r) ? 10 : 0) + (view.silent.includes(r) ? 20 : 0);
+  const rank = (r) => contentPaintOrder.indexOf(r) - (drew.includes(r) ? 10 : 0) + (contentComes(view, r) ? 0 : 20) + (view.silent.includes(r) ? 40 : 0);
   return able.sort((a, b) => rank(a) - rank(b));
 }
 // 배정할 때 사진 칸에 그릴 비서와 볼 비서를 적는다. 그릴 비서가 없으면 pickle로 두고 나에게 부탁한다(피클의 할 일에는 넣지 않는다).
@@ -475,7 +477,8 @@ const contentCalls = (db, owner) => manageOrNone(db, `WITH k AS (
   SELECT id,title,what,role,item,ref,revision,deadline,since,since>at AS handed,
     (SELECT count(*) FROM ieum_manage m WHERE m.owner=s.owner AND m.scope='job' AND m.item_id=s.id AND m.kind=s.what||'_call' AND m.role=s.role AND m.at>=s.since) AS calls,
     (SELECT count(*) FROM ieum_manage m WHERE m.owner=s.owner AND m.scope='job' AND m.item_id=s.id AND ((m.kind=s.what||'_call' AND m.role=s.role) OR (m.kind=s.what AND m.target=s.role))) AS n,
-    (SELECT max(m.at) FROM ieum_manage m WHERE m.owner=s.owner AND m.scope='job' AND m.item_id=s.id AND m.kind=s.what||'_call' AND m.role=s.role AND m.at>=s.since) AS last FROM s`, owner, stamp());
+    (SELECT max(m.at) FROM ieum_manage m WHERE m.owner=s.owner AND m.scope='job' AND m.item_id=s.id AND m.kind=s.what||'_call' AND m.role=s.role AND m.at>=s.since) AS last,
+    (SELECT max(a.seen) FROM ieum_attention a WHERE a.owner=s.owner AND a.scope='job' AND a.item_id=s.id AND a.role=s.role AND a.kind='job' AND a.ref=s.ref) AS seen FROM s`, owner, stamp());
 // 한 비서가 한 업무에서 맡은 칸을 한 요청으로 묶는다. 시간은 가장 늦게 맡은 칸부터 센다.
 const contentAsks = (rows) => [...rows.reduce((list, r) => {
   const key = [r.id, r.what, r.role].join(':'), old = list.get(key);
@@ -520,7 +523,7 @@ async function contentPass(db, owner, id, what, from, why, view = null) {
 }
 // 사진 칸만 따로 챙긴다: 정한 시간의 절반에 한 번 다시 부르고, 시간이 다 되면 다음 비서에게. 꺼진 비서는 바로 넘긴다.
 async function contentCare(env, owner) {
-  const db = env.DB, now = stamp(), rows = contentAsks(await contentCalls(db, owner)).map((r) => ({ ...r, T: contentSpan(r.since, r.deadline, 1) }));
+  const db = env.DB, now = stamp(), rows = contentAsks(await contentCalls(db, owner)).map((r) => ({ ...r, T: contentSpan(r.since, r.deadline <= r.since && r.seen ? null : r.deadline, 1) })); // 게시 시각이 지난 글은 30분이지만, 부탁을 받아 본 비서에게는 두 시간을 준다. 세 장을 그리는 중에 빼앗지 않는다
   if (!rows.length) return 0;
   // 30분을 기다려 이제 보게 할 사진은 아직 부르지 않았다. 한 번 불러 준다(부르면 ieum_attention에 남는다).
   const fresh = (await Promise.all(rows.filter((r) => r.what === 'look').map((r) => first(db, "SELECT 1 AS y FROM ieum_attention WHERE owner=? AND scope='job' AND item_id=? AND role=? AND kind='job' AND ref=? AND done IS NULL", owner, r.id, r.role, r.ref)))).some((x) => !x);

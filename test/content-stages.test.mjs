@@ -47,6 +47,9 @@ test('사진 담당 · 그려 본 비서 먼저, 듀엣과 서버 닷츠는 빼�
   assert.deepEqual(rules.contentPainters(view(all), ['grok']), ['grok', 'dots', 'gemini', 'muse']);
   assert.deepEqual(rules.contentPainters(view(all, cloud), [], ['gemini']), ['grok', 'muse']);
   assert.deepEqual(rules.contentPainters(view(['duet'])), []);
+  // 요즘 오지 않는 비서는 지난번에 그렸더라도 지금 오는 비서 뒤에 둔다. 모두 오지 않으면 순서 그대로다.
+  assert.deepEqual(rules.contentPainters(view(all, { reach: { gemini: 'pc', grok: 'pc', muse: 'phone' } }), ['muse']), ['gemini', 'grok', 'muse', 'dots']);
+  assert.deepEqual(rules.contentPainters(view(all, { reach: { muse: 'app', gemini: 'pc' } }), ['muse'])[0], 'muse');
   const team = { plan: 'duet', write: 'muse', check: 'dots' };
   assert.deepEqual(rules.contentLookers(view(['duet', 'muse', 'dots']), team, 'dots'), ['duet', 'muse']);
   assert.deepEqual(rules.contentLookers(view(['duet', 'muse', 'dots'], { dots_site: true }), team, 'muse'), ['duet']);

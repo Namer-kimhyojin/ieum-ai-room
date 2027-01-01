@@ -174,16 +174,65 @@ test('수준 · ‘고칠 것’은 한 번 돌려보내고, 고친 글이 합�
     if (!count) assert.match(s.row().note, /고칠 점이 남았습니다/);
   }
 });
-test('수준 · 고칠 점이 남아 그림을 그리지 않은 글은 내가 저장하면(고치지 않아도) 그때 그림을 부탁한다', async (t) => {
+test('수준 · 검수에 고칠 점이 남아도 그림은 바로 부탁하고, 글은 내 승인을 기다린다', async (t) => {
+  const s = await stage(t, { start: NIGHT, channels: ['instagram'] }), id = await s.make(24 * 60), bad = pass.replace('합격', '고칠 것').replace('비교나 판단 | 일치', '비교나 판단 | 고칠 것');
+  await s.submit('duet', id, '기획');
+  await s.write('muse', id); await s.submit('dots', id, bad);
+  await s.f.cron();
+  assert.equal(s.f.flow(id).photo_at, undefined, '고쳐 쓰는 동안에는 그리지 않는다');
+  await s.write('muse', id); await s.submit('dots', id, bad);
+  await s.f.cron();
+  const cell = s.cells(id)[0];
+  assert.ok(s.f.flow(id).photo_at, '더 고쳐 쓸 차례가 없으면 그림을 부탁한다');
+  assert.deepEqual(s.asked(), [[cell.role, cell.id]]);
+  assert.match((await s.get(cell.role, id)).brief.task, /그림 지시문/);
+  await s.photo(cell.role, id);
+  await at(s, 24 * 60 + 10);
+  const p = (await s.overview()).posts[0];
+  assert.deepEqual([p.status, p.images.length, p.undrawn], ['review', 1, undefined]);
+  assert.match(p.note, /고칠 점이 남았습니다/);
+  assert.deepEqual(posted(s), [], '저절로 올리지 않는다');
+});
+test('수준 · 게시 시각이 지난 글의 그림은 받아 본 비서에게는 두 시간을 주고, 보지도 않으면 30분 만에 넘긴다', async (t) => {
+  for (const seen of [true, false]) {
+    const s = await stage(t, { start: NIGHT, channels: ['instagram'], roles: ['duet', 'muse', 'dots', 'gemini'] }), id = await s.make(60), bad = pass.replace('합격', '고칠 것').replace('비교나 판단 | 일치', '비교나 판단 | 고칠 것'), { team: who } = s.f.flow(id);
+    await at(s, 2 * 60);
+    await s.submit(who.plan, id, '기획');
+    for (let i = 0; i < 2; i++) { await s.write(who.write, id); await s.submit(who.check, id, bad); }
+    await s.f.cron();
+    const { role } = s.cells(id)[0], from = s.f.flow(id).photo_at;
+    assert.ok(from);
+    if (seen) s.f.sql.prepare("UPDATE ieum_attention SET seen=? WHERE scope='job' AND item_id=? AND role=? AND ref IS NOT NULL").run(s.f.now(), id, role);
+    await s.wait(50);
+    assert[seen ? 'equal' : 'notEqual'](s.cells(id)[0].role, role, seen ? '그리는 중에 빼앗지 않는다' : '받아 보지 않았으면 다른 비서에게 넘긴다');
+    if (!seen) continue;
+    await s.wait(80);
+    assert.notEqual(s.cells(id)[0].role, role, '두 시간이 지나도 안 오면 넘긴다');
+  }
+});
+test('수준 · 그림을 부탁할 때 요즘 오지 않는 비서의 칸은 지금 오는 비서에게 준다', async (t) => {
+  const s = await stage(t, { start: NIGHT, channels: ['instagram'], roles: ['duet', 'muse', 'dots', 'gemini', 'grok'] }), id = await s.make(24 * 60), { team: who } = s.f.flow(id);
+  await s.submit(who.plan, id, '기획');
+  await s.write(who.write, id);
+  assert.equal(s.cells(id)[0].role, 'dots');
+  s.f.sql.prepare('INSERT INTO ieum_rest_native(owner,role,last_poll) VALUES(?,?,?)').run('test-owner', 'grok', s.f.now());
+  await s.submit(who.check, id, pass);
+  assert.equal(s.cells(id)[0].role, 'grok');
+  assert.deepEqual(s.asked(), [['grok', s.cells(id)[0].id]]);
+});
+test('수준 · 아직 그림을 부탁하지 않은 글은 내가 저장하면(고치지 않아도) 그때 그림을 부탁한다', async (t) => {
   const s = await stage(t, { start: NIGHT, channels: ['instagram'] }), id = await s.make(24 * 60), bad = pass.replace('합격', '고칠 것').replace('비교나 판단 | 일치', '비교나 판단 | 고칠 것');
   await s.submit('duet', id, '기획');
   for (let i = 0; i < 2; i++) { await s.write('muse', id); await s.submit('dots', id, bad); }
-  await at(s, 23 * 60 + 1);
+  // 앞 판(1.54.0까지)에서 그림을 부르지 않은 채 남은 글
+  s.f.sql.exec("UPDATE ieum_job SET flow=json_remove(flow,'$.photo_at')");
+  s.f.sql.exec("UPDATE ieum_content SET body=json_remove(body,'$.lock')");
   const p = (await s.overview()).posts[0];
-  assert.deepEqual([p.status, p.undrawn, p.prompts], ['review', true, undefined]);
+  assert.deepEqual([p.undrawn, p.draw], [true, undefined]);
   await s.content({ action: 'save', id: p.id, version: p.version, texts: p.texts, channels: p.channels, ai_label: true });
   const after = (await s.overview()).posts[0];
   assert.deepEqual([after.undrawn, after.prompts?.length > 0], [undefined, true]);
+  assert.deepEqual(after.draw, { role: s.cells(id)[0].role, at: s.f.flow(id).photo_at }, '누구에게 언제 부탁했는지 화면에 알린다');
   assert.match((await s.get(s.cells(id)[0].role, id)).brief.task, /그림 지시문/);
 });
 test('수준 · 업데이트하기 전에 시작한 글은 옛 기준 그대로 저절로 올라간다', async (t) => {
