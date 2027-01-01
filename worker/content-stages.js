@@ -60,11 +60,11 @@ function contentPainters(view, drew = [], tried = []) {
   return able.sort((a, b) => rank(a) - rank(b));
 }
 // 배정할 때 사진 칸에 그릴 비서와 볼 비서를 적는다. 그릴 비서가 없으면 pickle로 두고 나에게 부탁한다(피클의 할 일에는 넣지 않는다).
-function contentPhotoSeat({ view, team }, items) {
+function contentPhotoSeat({ view, team, std }, items) {
   const d = items.find((x) => x.kind === 'image');
   if (!d) return;
   Object.assign(d, { role: contentPainters(view, view.drew)[0] ?? 'pickle', fixed: false, fallback: false, reason: '', photo: true });
-  d.look = d.role === 'pickle' ? null : contentLookers(view, team, d.role)[0] ?? null;
+  d.look = d.role === 'pickle' || std?.ed === 2 ? null : contentLookers(view, team, d.role)[0] ?? null;
 }
 // 사진을 볼 비서를 맡길 순서로: 기획 → 검수 → 글 → 그 밖. 그린 비서와 서버가 돌리는 닷츠, 콘텐츠 도구가 없는 연결(ChatGPT 사이트의 닷츠)은 뺀다.
 function contentLookers(view, team, painter, tried = []) {
@@ -84,19 +84,22 @@ function contentWait({ since, deadline = null, left = 1 }) {
   const T = contentSpan(since, deadline, left);
   return { T, nudges: contentNudges(T).map((s) => since + s), hand: since + T, D: deadline };
 }
+// 새 판의 글은 피클을 기다리지 않고 이음이 바로 나눈다(0).
 // 피클의 배정을 기다리는 시간: 보통 1시간. 게시가 급하면 남은 시간의 6분의 1(10분~1시간)
 const contentPlanWait = (created, at) => (at ? Math.min(3600, Math.max(600, Math.trunc((at - contentLead - created) / 6))) : 3600);
-const contentPlanWaitSql = (p) => `coalesce((SELECT min(3600,max(600,(json_extract(c.body,'$.publish_at')-${contentLead}-${p}.created_at)/6)) FROM ieum_content c
+const contentPlanWaitSql = (p) => `coalesce((SELECT CASE WHEN json_extract(c.body,'$.std.ed')=2 THEN 0 ELSE min(3600,max(600,(json_extract(c.body,'$.publish_at')-${contentLead}-${p}.created_at)/6)) END FROM ieum_content c
   WHERE c.owner=${p}.owner AND c.request_id=${p}.request_id),3600)`;
 
 // ── 단계와 할 일 ───────────────────────────────────────────────
+// 끊기지 않고 올리는 새 판의 글인가(worker/content-flow.js). 앞 판의 글은 앞 순서로 끝난다.
+const contentNew = (flow) => flow?.std?.ed === 2;
 const contentFlow = (job) => (job?.flow ? (typeof job.flow === 'string' ? JSON.parse(job.flow) : job.flow) : null);
 // 새 방식의 업무인가. 담당표(flow.team)는 새 방식만 적는다.
 const contentStaged = (flow) => !!flow?.team?.write;
 // 검수 답에서 고칠 것 줄만. 예) '날짜: 14일이 아니라 15일'
 const contentCheckWhy = (text) => contentCheckLines(text).rows.filter((r) => r[3] === 'fix').map((r) => r[0] + (r[2] ? ': ' + r[2] : '')).slice(0, 3).join(' · ');
 // 글 뒤에서 한 검수만 센다. 고쳐 달라고 한 뒤 글보다 먼저 본 비서의 답은 이 글의 검수가 아니다. 아직 답이 없으면 null
-const contentCheckOf = (flow, row) => { const { write, check } = flow.team; return check && row[check] && flow.sequence.indexOf(check) > flow.sequence.indexOf(write) ? contentCheckRead(row[check]) : null; };
+const contentCheckOf = (flow, row) => { const { write, check } = flow.team; return check && row[check] && flow.sequence.indexOf(check) > flow.sequence.indexOf(write) ? (contentNew(flow) ? contentPolished : contentCheckRead)(row[check]) : null; };
 const contentStageOf = (flow, role) => (flow.team.write === role ? 'write' : flow.team.check === role ? 'check' : flow.sequence.indexOf(role) > flow.sequence.indexOf(flow.team.write) ? 'check' : 'plan');
 const contentCells = (job) => (job?.deliverables ? (typeof job.deliverables === 'string' ? JSON.parse(job.deliverables) : job.deliverables).filter((d) => d.photo) : []);
 const contentPhoto = (job) => contentCells(job)[0] ?? null;
@@ -234,7 +237,7 @@ function contentStageState(c) {
 // 승인할 글을 누가 쓰고 검수했는지. passed: 합격 true · 고칠 것, 미확인, 풀리지 않은 남긴 말이 있음 false · 아직 안 냄 null. 예) { write: 'duet', check: 'dots', passed: true }
 // proof: 승인을 기다리는 글의 검수 결과 전문(3,000자까지)
 function contentTeamState(p) {
-  const flow = contentFlow(p), { write = null, check = null } = flow?.team ?? {}, read = write && contentCheckOf(flow, p), told = !read || !p.body || !JSON.parse(p.body).told || contentToldRead(p[check]) === true;
+  const flow = contentFlow(p), { write = null, check = null } = flow?.team ?? {}, read = write && contentCheckOf(flow, p), told = !read || contentNew(flow) || !p.body || !JSON.parse(p.body).told || contentToldRead(p[check]) === true;
   return !write ? {} : { team: { write, check, passed: read ? !!read.ok && !read.unknown.length && told && !contentLevelWhy(flow, p, read) : check ? null : false }, ...(read && p.status === 'review' ? { proof: p[check].slice(0, 3000), proof_by: check } : {}) };
 }
 // 기획 글에서 사진 줄을 뺀 것. 사진 줄은 번호마다 따로 보여 준다.
@@ -252,17 +255,16 @@ const contentPromptState = (p) => { const list = ['review', 'scheduled'].include
 // 배정할 때 보내는 지시. 담당 이름은 적지 않는다. 담당은 바뀌므로, 할 일은 업무를 열 때 만든다(contentStageTask).
 // draft 초안만 만들기 · photo 사진 칸이 있음
 const contentStageDirective = (channels, mode, { draft = false, photo = channels.includes('instagram') } = {}) => [
-  '콘텐츠 업무입니다. 올릴 곳: ' + contentNames(channels) + '. 기획 → 글 → 검수 → ' + (photo ? '그림 → ' : '') + '피클 확인 순서로 갑니다.',
+  '콘텐츠 업무입니다. 올릴 곳: ' + contentNames(channels) + '. 기획 → 글 → 검수(직접 고침) → ' + (photo ? '그림 → ' : '') + '게시 순서로 이음이 이어 갑니다.',
   '담당은 이음이 맞추고, 늦으면 다른 비서에게 넘깁니다. 각자 자기 차례의 할 일(brief.task)만 하세요.',
-  '피클은 나누고, 재촉하고, 넘기기만 합니다. 글을 직접 쓰지 않고, 고칠 것이 있으면 되돌리세요(return).',
-  draft ? '초안만 만드는 콘텐츠입니다. 이음은 어디에도 올리지 않습니다. 비서도 인스타그램·페이스북·쓰레드에 직접 올리지 마세요.' : '게시는 ' + (mode === 'auto' ? '검수나 피클 확인 뒤' : '사용자가 승인한 뒤') + ' 이음 서버가 합니다. 비서는 인스타그램·페이스북·쓰레드에 직접 올리지 마세요.',
+  draft ? '초안만 만드는 콘텐츠입니다. 이음은 어디에도 올리지 않습니다. 비서도 인스타그램·페이스북·쓰레드에 직접 올리지 마세요.' : '게시는 ' + (mode === 'auto' ? '글과 사진이 다 되면' : '사용자가 승인한 뒤') + ' 이음 서버가 합니다. 비서는 인스타그램·페이스북·쓰레드에 직접 올리지 마세요.',
 ].join('\n');
 // 검수 답의 옳은 예 둘과 틀린 예 하나. 할 일 글과 다시 묻는 글에 같이 쓴다.
 const contentCheckSample = '맞는 예) ① 12월 10일 출시 | 일치 | 발표문 첫 줄 ② 가격 4,500원 | 일치 | 원문에 4,500원이라고 적힘. 틀린 예) 12월 10일 출시 | 일치 | 원문에 없음 → ‘일치’가 아니라 ‘미확인’으로 적으세요.';
 const contentCheckGuide = '첫 줄에 ‘합격’ 또는 ‘고칠 것’만 쓰고, 다음 줄부터 한 줄에 하나씩 ‘항목 | 일치·고칠 것·미확인 | 근거’로 적으세요. 항목에는 글에 있는 값을, 근거에는 원문에서 본 자리나 그 값을 적으세요. ' + contentCheckSample + ' 결과 칸에는 이 세 말만 쓰고, 근거가 비었거나 ‘확인 필요’처럼 분명하지 않으면 ‘일치’로 치지 않습니다. 줄이 하나도 없으면 합격으로 치지 않습니다. 그 밖의 문장이나 다른 말(예: 일치하지 않음)을 쓰면 사용자가 직접 확인합니다.';
 function contentStageTask(flow, role, id, photo = false) {
   const stage = contentStageOf(flow, role), before = stage === 'check' && flow.sequence.indexOf(role) < flow.sequence.indexOf(flow.team.write);
-  if (flow.std && !before) return contentLevelTask(flow, role, id, photo);
+  if (flow.std && !before) return (contentNew(flow) ? contentFlowTask : contentLevelTask)(flow, role, id, photo);
   const both = stage === 'write' && flow.team.plan === role && !flow.plan;
   const plan = '주제, 핵심 메시지, 글의 구성, 사진에 담을 장면을 정해 바로 글로 옮길 수 있게 적으세요. 공개된 웹에서 사실을 찾아도 됩니다. 찾은 주소를 적으세요.';
   const write = (flow.feedback ? '고칠 점(flow.feedback)을 반영해 ' : '') + '올릴 글을 완성해 ieum_post {"op":"upload","id":' + id + ',"text":"…"}로 올린 뒤, 같은 글을 ieum_submit으로 제출하세요. ' +
@@ -309,7 +311,7 @@ async function contentPacket(db, row, f, key, value, handoff) {
     if (told) f.told = told;
     else delete f.told;
     const post = await first(db, `SELECT p.texts FROM ieum_post p JOIN ieum_content c ON c.id=p.content_id WHERE c.owner=? AND c.job_id=? AND c.cancelled_at IS NULL AND p.author=? AND p.status IN ('uploaded','review')`, row.owner, row.id, key);
-    return post ? contentPostText(JSON.parse(post.texts)) : value;
+    return post ? contentPostText(JSON.parse(post.texts)) : contentNew(f) ? contentPostText(contentFitted(await contentOfJob(db, row.owner, row.id), { all: value })) : value;
   }
   // 새 기준의 기획은 사실과 주소가 빠지지 않게, 낸 글과 넘길 글 가운데 긴 쪽을 그대로 준다.
   if (f.std) return [...(typeof handoff === 'string' && handoff.length > value.length ? handoff : value)].slice(0, 8000).join('');
@@ -402,12 +404,12 @@ function contentStepSql(db, user, row, f, { action, target, fix, body }, when, a
 // 예) 피클이 보고해 예약된 뒤 “가격이 틀렸어요”(issue) → 예약을 풀고 그 말을 까닭으로 보여 줌. 옛 방식은 피클의 보고가 있는 업무만. 반대가 아니거나 콘텐츠가 아니면 null
 async function contentObject(db, user, row, f, data, action) {
   if (!contentStaged(f) && !row.final) return null;
-  const { owner, role } = user, lead = isLeadRole(role), again = action === 'submit' && role === f.team?.check && !!row[role] && data.text !== row[role] && f.active !== role ? contentCheckRead(data.text) : null;
+  const { owner, role } = user, lead = isLeadRole(role), again = action === 'submit' && role === f.team?.check && !!row[role] && data.text !== row[role] && f.active !== role ? (contentNew(f) ? contentPolished : contentCheckRead)(data.text) : null;
   if (lead ? !row.final || !['issue', 'return'].includes(action) : again ? again.ok && !again.unknown.length : !['issue', 'return'].includes(action) || !row[role] || (f.active === role && !row.final)) return null;
   const content = await contentOfJob(db, owner, row.id), body = JSON.parse(content?.body ?? '{}');
   if (!content) return null;
   ensure(role === 'owner' || !body.mine, 409, '사용자가 직접 고치거나 승인한 글입니다. 고칠 점은 사용자에게 알리세요.');
-  const why = (role === 'owner' ? '내가 직접' : contentWho(role)) + (again ? ' 다시 검수했습니다: ' + (contentCheckWhy(data.text) || contentCheckLines(data.text).head) : ' 문제를 알렸습니다: ' + valid(data.reason ?? data.text, 1000, '사유(text)'));
+  const why = (role === 'owner' ? '내가 직접' : contentWho(role)) + (again ? ' 다시 검수했습니다: ' + (again.stop || contentCheckWhy(data.text) || contentCheckLines(data.text).head) : ' 문제를 알렸습니다: ' + valid(data.reason ?? data.text, 1000, '사유(text)'));
   const stop = [...(body.mode === 'auto' ? '저절로 올리지 않았습니다. ' : '') + why].slice(0, 500).join('');
   const moved = await contentToMe(db, owner, row.id, stop, { stop, self: role === 'owner', mark: !!f.active && f.active !== 'pickle' });
   const post = moved ? null : await first(db, 'SELECT status FROM ieum_post WHERE content_id=?', content.id);
@@ -418,10 +420,11 @@ async function contentObject(db, user, row, f, data, action) {
 
 // 넘어간 뒤에 온 예전 검수의 ‘고칠 것’(worker/manager.js manageLate). 새 검수가 합격이라 해도 저절로 올리지 않고 내가 정한다. 넘겼으면 true
 async function contentLateCheck(db, { owner, role }, id, text) {
-  if (!contentCheckRead(text)?.fix) return false;
+  const fix = contentCheckRead(text)?.fix, { stop: bad } = contentPolishRead(text);
+  if (!fix && !bad) return false;
   const [job, content] = [await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND id=?', owner, id), await contentOfJob(db, owner, id)], flow = contentFlow(job), body = JSON.parse(content?.body ?? '{}');
-  if (!content || !contentStaged(flow)) return false;
-  const why = (body.mode === 'auto' ? '저절로 올리지 않았습니다. ' : '') + '앞서 검수를 맡았던 ' + contentWho(role) + ' 고칠 점을 늦게 보냈습니다: ' + contentCheckWhy(text);
+  if (!content || !contentStaged(flow) || !(contentNew(flow) ? bad : fix)) return false;
+  const why = (body.mode === 'auto' ? '저절로 올리지 않았습니다. ' : '') + '앞서 검수를 맡았던 ' + contentWho(role) + ' 고칠 점을 늦게 보냈습니다: ' + (contentNew(flow) ? bad : contentCheckWhy(text));
   const stop = body.stop ?? [...why].slice(0, 500).join('');
   await contentToMe(db, owner, id, why, { stop, mark: !!flow.active && flow.active !== 'pickle' });
   return true;
@@ -491,7 +494,7 @@ async function contentPass(db, owner, id, what, from, why, view = null) {
   // 누가 맡았었는지 적은 표(0053)가 아직 없으면 비서끼리 주고받기만 하지 않게 바로 나에게 부탁한다.
   const past = await manageSafe(() => all(db, "SELECT role FROM ieum_manage WHERE owner=? AND scope='job' AND item_id=? AND kind=?", owner, id, what), null), logged = !!past, tried = [...(past ?? []).map((r) => r.role), from], now = stamp();
   if (!logged && !image) return null;
-  const looker = (painter, more = []) => contentLookers(view, flow.team, painter, more)[0] ?? null, next = image && logged ? contentPainters(view, view.drew, tried)[0] ?? null : null;
+  const looker = (painter, more = []) => contentNew(flow) ? null : contentLookers(view, flow.team, painter, more)[0] ?? null, next = image && logged ? contentPainters(view, view.drew, tried)[0] ?? null : null;
   if (image) for (const { position } of cells) Object.assign(spec[position], { role: next ?? 'pickle', look: next && looker(next) });
   // 그린 비서는 자기 사진을 보지 않으므로, 사진마다 볼 비서가 다를 수 있다. 아직 안 온 사진의 자리도 함께 바꾼다.
   else for (const d of spec) if (d.photo && d.look === from) d.look = looker(d.role, tried);
@@ -571,6 +574,9 @@ const contentSame = (s) => String(s ?? '').replace(/\r\n?/g, '\n').trim();
 function contentAgainst(job, body, post, by) {
   const flow = contentFlow(job), { write, check: who } = flow.team, check = contentCheckOf(flow, job), { odd: [odd] } = contentCheckLines(check ? job[who] : '');
   if (body.stop) return body.stop;
+  // 새 판은 오래된 소식과 검수한 글과 다른 글만 막는다. 그 밖의 아쉬운 점은 적어 두고 올린다.
+  if (contentNew(flow)) return contentLevelWhy(flow, job, check) ?? contentNewsStale(flow, Math.max(stamp(), body.publish_at ?? 0))
+    ?? (check && contentSame(flow.packets?.[write]) !== contentSame(contentPostText(JSON.parse(post.texts))) ? '검수한 글과 올라갈 글이 다릅니다.' : null);
   if (check?.fix) return '검수에서 고칠 점이 남았습니다. ' + contentCheckWhy(job[who]);
   if (check && !check.ok) return '검수에서 합격 여부를 확인하지 못했습니다.' + (flow.std ? ' ' + (contentCheckGaps(flow, job[who], !!body.told) ?? '') : odd ? ' 검수의 말: ' + [...odd].slice(0, 100).join('') : '');
   // 어느 숫자가 문제인지 아는 까닭을 먼저 보인다. 수준 줄은 피클이 보고해도 풀리지 않는다.
@@ -592,6 +598,7 @@ async function contentPhotoShort(db, owner, job) {
 }
 // 사진을 막는 까닭. 다시 그리는 중이거나 고칠 점이 남은 사진은 누구도 저절로 올리지 않는다(내가 결과물에서 확정한 사진은 빼고). 이음 혼자 예약하면(ieum) 비서가 만든 사진은 다른 비서가 ‘ok’로 본 것만 된다.
 async function contentPhotoAgainst(db, owner, job, body, images, by) {
+  if (body.std?.ed === 2) return null; // 새 판은 그린 비서가 스스로 맞춰 본다. 기다릴지는 contentFlowJudge가 정한다
   // 새 기준의 글은 온 사진만으로 올리지 않는다. 장마다 다른 정보가 들어 있기 때문이다.
   const short = body.std && await contentPhotoShort(db, owner, job);
   if (short) return short;
@@ -631,6 +638,7 @@ async function contentGuard(db, owner, post, images) {
 // 지금 이 글을 어떻게 할지: { do: 'schedule'(at) | 'ask'(why) | 'wait'(what) }. row는 contentDecide가 읽은 줄, post는 발행안(없으면 null)
 async function contentJudge(env, owner, row, post) {
   const db = env.DB, body = JSON.parse(row.body), flow = JSON.parse(row.flow), now = stamp(), auto = contentAuto(body);
+  if (contentNew(flow)) return contentFlowJudge(env, owner, row, post);
   if (!post || post.author === 'draft') return { do: 'wait', what: 'text' };
   if (body.stop) return { do: 'ask', why: body.stop };
   const ask = (why, stop = false) => ({ do: 'ask', why: (auto ? '저절로 올리지 않았습니다. ' : '') + why, stop });
@@ -665,7 +673,7 @@ async function contentJudge(env, owner, row, post) {
 // 결정할 때가 된 콘텐츠: 게시 1시간 전이 지났거나, 게시 시각 없이 검수가 끝나고 3시간이 지났다. 내가 손댔거나 피클이 보고한 글은 뺀다.
 // 이미 나에게 넘겨 더 할 일이 없는 글(stop)과 글이나 사진을 그대로 기다리는 글은 세지 않고, 아직 넘기지 않은 글부터 본다. 옛 글이 쌓여도 새 글이 밀리지 않는다.
 const contentDueSql = () => `SELECT c.id,c.body,c.job_id,j.flow,j.deliverables,${workers.map((r) => 'j.' + r).join(',')},p.id AS post_id FROM ieum_content c JOIN ieum_job j ON j.owner=c.owner AND j.id=c.job_id LEFT JOIN ieum_post p ON p.content_id=c.id
-  WHERE c.owner=?1 AND c.cancelled_at IS NULL AND json_extract(c.body,'$.v')=2 AND json_extract(c.body,'$.mine') IS NULL AND j.final IS NULL AND j.closed_at IS NULL AND json_extract(j.flow,'$.team.write') IS NOT NULL
+  WHERE c.owner=?1 AND c.cancelled_at IS NULL AND json_extract(c.body,'$.v')=2 AND json_extract(c.body,'$.std.ed') IS NOT 2 AND json_extract(c.body,'$.mine') IS NULL AND j.final IS NULL AND j.closed_at IS NULL AND json_extract(j.flow,'$.team.write') IS NOT NULL
   AND (p.id IS NULL OR p.status IN ('uploaded','review')) AND (json_extract(c.body,'$.publish_at')-${contentLead}<=?2
     OR (json_extract(c.body,'$.publish_at') IS NULL AND json_extract(j.flow,'$.active')='pickle' AND ${manageSince('j', "'pickle'")}+${contentPassive}<=?2))
   AND NOT (json_extract(c.body,'$.stop') IS NOT NULL AND p.status IS 'review')
@@ -679,7 +687,7 @@ async function contentDecide(env, owner) {
   const idle = await manageSafe(() => first(db, `UPDATE ieum_content SET body=json_set(body,'$.wait','text') WHERE owner=? AND job_id IS NULL AND cancelled_at IS NULL AND json_extract(body,'$.v')=2 AND json_extract(body,'$.wait') IS NULL
     AND json_extract(body,'$.publish_at')-${contentLead}<=? AND EXISTS (SELECT 1 FROM ieum_plan_request p WHERE p.owner=ieum_content.owner AND p.request_id=ieum_content.request_id AND p.cancelled_at IS NULL) RETURNING id`, owner, stamp()), null);
   if (idle) return 'wait';
-  for (const row of await manageOrNone(db, contentDueSql(), owner, stamp())) {
+  for (const row of [...await all(db, contentFlowDueSql(), owner, stamp()), ...await manageOrNone(db, contentDueSql(), owner, stamp())]) {
     const body = JSON.parse(row.body), post = row.post_id && await first(db, 'SELECT * FROM ieum_post WHERE id=?', row.post_id), now = await contentJudge(env, owner, row, post);
     if (now.do === 'schedule') {
       try {
@@ -724,6 +732,7 @@ const contentClose = (db, owner, job, text, close) => q(db, `UPDATE ieum_job SET
 text, ...(close ? [stamp()] : []), owner, job);
 const contentClosing = (by, job) => {
   const flow = contentFlow(job), who = flow.team.check, check = contentCheckOf(flow, job);
+  if (contentNew(flow)) return (by === 'owner' ? '사용자가 승인해 게시했습니다.' : '정한 시각에 이음이 올렸습니다.') + (who ? ' 검수: ' + roleNames[who] + (flow.polish?.n ? ', ' + flow.polish.n + '곳 고침' : '') : '');
   return (by === 'owner' ? '사용자가 승인해 게시했습니다.' : '이음이 마감했습니다.') + ' 검수: ' + (!check ? '없음' : roleNames[who] + (check.fix ? ' 고칠 것 있음' : check.ok ? ' 합격' : ' 합격 여부 모름')) + ', 피클 확인 없음';
 };
 // 내가 손댄 글이라고 적는 문장(새 방식만). 글을 바꾸는 문장과 한 묶음으로, 그 글이 읽은 번호 그대로일 때만 적는다.

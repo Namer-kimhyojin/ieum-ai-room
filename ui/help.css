@@ -196,7 +196,9 @@ header:has(+ .hp) .bar { width: auto; height: 64px; padding-inline: 24px; }
 .hp-papers li svg { width: 32px; height: 32px; margin-bottom: 4px; color: var(--primary); }
 
 /* 글 올리기 */
-.hp-phones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.hp-phones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+@container help (min-width: 820px) { .hp-phones { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.hp-phone { max-width: 260px; }
 .hp-phone { display: flex; flex-direction: column; gap: 10px; height: 288px; margin-bottom: 16px; padding: 14px 14px 20px; border: 6px solid #2a3245; border-radius: 26px; background: #fff; font-size: 0.875rem; line-height: 1.5; }
 .hp-phone > b { padding-bottom: 8px; border-bottom: 1px solid var(--line); text-align: center; }
 .hp-phone .p-me { display: flex; align-items: center; gap: 8px; font-weight: 600; }
@@ -208,12 +210,13 @@ header:has(+ .hp) .bar { width: auto; height: 64px; padding-inline: 24px; }
 .hp-phones li li { position: relative; padding-left: 14px; }
 .hp-phones h3 { margin-bottom: 4px; }
 .hp-once { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px 40px; align-items: center; }
-.hp-once li { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.hp-once li { display: grid; grid-template-columns: 84px auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .hp-once li:first-child { border-top: 1px solid var(--line); }
 .hp-count { display: flex; align-items: center; gap: 0; }
+.hp-once li small { white-space: nowrap; }
 .hp-count i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
-.hp-count i + i { margin-left: 12px; box-shadow: none; position: relative; }
-.hp-count i + i::before { content: ''; position: absolute; top: 4px; right: 10px; width: 12px; height: 2px; background: var(--primary); }
+.hp-count i + i { margin-left: 9px; box-shadow: none; position: relative; }
+.hp-count i + i::before { content: ''; position: absolute; top: 4px; right: 10px; width: 9px; height: 2px; background: var(--primary); }
 .hp-once .hp-go { margin-top: 16px; }
 .hp-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 40px; }
 .hp-list h3 { padding-bottom: 10px; border-bottom: 2px solid currentColor; }

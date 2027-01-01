@@ -338,7 +338,7 @@ const office = (() => {
     return `<div class="of-page" id="office">` +
       pageHead('작업실', note, op('함께 의논하기', 'talk') + op('자세히 맡기기', 'job')) + (typeof ask === 'undefined' ? '' : ask.box()) + (typeof todoBand === 'function' ? todoBand() : '') + (typeof manageBand === 'function' ? manageBand() : '') +
       // 휴대폰 알림이 멈춰 있으면 한 줄과 ‘다시 켜기’ 단추(ui/push.js). 멈춘 수는 사용량 답에 함께 온다
-      (typeof pushStoppedLine === 'function' ? pushStoppedLine(use?.push_stopped) : '') + storeWarn() + quick() + crew(rows) +
+      (typeof pushStoppedLine === 'function' ? pushStoppedLine(use?.push_stopped) : '') + storeWarn() + quick() + (typeof courseStrip === 'function' ? courseStrip() : '') + crew(rows) +
       // 왼쪽은 일하는 자리(일감 판 → 작업대 → 의논이 있을 때만 모임 탁자), 오른쪽 한 줄은 창고 → 선반 → 쉬는 자리·문 밖(있을 때만)
       `<div class="of-wrap"><div class="of-stage${live ? ' of-live' : ''}" role="group" aria-label="비서들의 작업실">` + board(f) +
       zone('of-bench', '작업대', at('bench'), '비서를 연결하면 여기서 일합니다') +

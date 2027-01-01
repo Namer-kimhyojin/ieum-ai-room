@@ -484,6 +484,8 @@ async function state(db, user) {
           note_fields: await noteFields(db, owner),
           managed: await manageRecent(db, owner),
           content_waiting: await contentWaiting(db, owner),
+          // 긴 일(worker/course.js): 작업실과 메뉴에 보일 짧은 목록
+          courses: await courseState(db, owner),
           // 결과물 선반 표시: 넘긴 것과 지운 것의 번호만(worker/knowledge.js). 작업실·메뉴·업무 화면이 같은 건수를 보이게 한다.
           shelf: await knowledgeShelf(db, owner),
           // 첫 화면의 '파일 보관함 연결하기' 안내는 업무가 하나도 없을 때만 묻는다.
@@ -856,6 +858,11 @@ async function route(db, req, agent, path, data, env) {
   if (role !== 'owner') throw permission();
   if (path === 'vault') return json(await vaultAction(env, owner, data));
   if (path === 'knowledge') return json(await knowledgeAction(env, owner, data));
+  if (path === 'course') {
+    const out = await courseAction(env, owner, data);
+    if (data.action !== 'overview') env.liveOwner = owner; // 맡긴 비서를 바로 부른다
+    return json(out);
+  }
   if (path === 'content') {
     if (ownerStepUpWhen(path, data)) requireStepUp(env);
     env.contentOwner = owner;
@@ -1257,12 +1264,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.52.1',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.53.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.52.1',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.53.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1271,11 +1278,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 비서 연결 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.52.1',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.53.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.52.1',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.53.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},
@@ -1571,6 +1578,12 @@ async function roomFetch(req, bindings, ctx) {
     if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
     else await work;
   }
+  // 긴 일의 회차도 5분 점검이 없는 설치본에서 여기로 이어진다. 1분에 한 번만 본다.
+  if(response.ok && owner && env.DB) {
+    const work=courseTick(env,owner,!!env.liveOwner).catch(()=>console.warn('Courses will continue on the next check'));
+    if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
+    else await work;
+  }
   if(env.DB && storageFlushDue(env.DB)) {
     const work=storageFlush(env.DB);
     if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
@@ -1602,7 +1615,7 @@ export default {
     const others=[quiet(()=>testTick(env,false)),quiet(()=>pairSweep(env.DB,stamp())),quiet(()=>deviceSweep(env.DB)),quiet(()=>keySweep(env.DB,stamp())),quiet(()=>autorunCron(env)),quiet(()=>pushTick(env)),quiet(()=>carePush(env)),quiet(()=>contentCron(env))];
     // 닷츠 클라우드의 테스트만 그 실행이 끝난 뒤에 판정한다: 성공과 실패를 함께 본다.
     // 늦은 일 챙기기는 나머지가 끝난 뒤에 한다. AI를 기다리는 닷츠 클라우드는 기다리지 않는다.
-    const work=Promise.all([(async()=>{await quiet(()=>dotsCloudTick(env)); await quiet(()=>testTick(env,true));})(),Promise.all(others).then(()=>quiet(()=>manageCron(env)))]).then(async()=>{ if(env.DB){ await beatMark(env.DB,skipped,limited); await storageFlush(env.DB,true); } });
+    const work=Promise.all([(async()=>{await quiet(()=>dotsCloudTick(env)); await quiet(()=>testTick(env,true));})(),Promise.all(others).then(()=>quiet(()=>courseCron(env))).then(()=>quiet(()=>manageCron(env)))]).then(async()=>{ if(env.DB){ await beatMark(env.DB,skipped,limited); await storageFlush(env.DB,true); } });
     if(typeof ctx?.waitUntil==='function')ctx.waitUntil(work);
     else await work;
   },

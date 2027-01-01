@@ -196,7 +196,7 @@ details.fold[open] { padding-bottom: 20px; }
   .room .nav .nav-count { position: absolute; top: 0; left: calc(50% + 9px); min-width: 18px; margin: 0; padding: 0 5px; line-height: 18px; }
   .ops-nav { display: flex; flex-wrap: wrap; padding: 6px 0; }
   .ops-nav a { flex: 1 1 30%; min-height: 44px; padding: 0 4px; }
-  .ops-nav[aria-label='일감 메뉴'] a { flex-basis: 22%; }
+  .ops-nav[aria-label='지식 메뉴'] a { flex-basis: 45%; }
   .dialog-head .icon { width: 44px; height: 44px; margin: -5px -10px -5px 0; }
   dialog button:is(.primary, .light, .flat) { min-height: 44px; }
   .page-head { padding: 24px 0 20px; }

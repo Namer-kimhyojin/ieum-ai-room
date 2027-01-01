@@ -520,7 +520,7 @@ const connectEasy = (x) => {
         : '새 업무 알림이 아직 꺼져 있습니다. 메시지를 한 번 더 보내 보세요.<br>계정에 따라 안 켜질 수 있습니다. 안 켜져도 메시지를 보내면 일합니다.'}</p>` : ''}${asleep ? `<p class="easy-alert">${h(E.relink.wake)}</p>` : ''}${deaf ? '<p class="easy-alert"><b>혼자 일하지 않아요</b><br>Claude가 듀엣 열쇠를 거절했습니다. 열쇠를 새로 넣으면 다시 저절로 부릅니다.</p>' : ''}</div>
       <div class="easy-row">${x.roomPaused() ? resume('primary') : alerts?.ready && !alerts.active && !autoLeft(k) ? send('message') : ''}
         ${asleep ? command('Claude 열쇠 넣기', 'duet-key', 'lock', x.roomPaused() ? 'light' : 'primary', 'data-role="duet"') : ''}${deaf ? command('Claude 열쇠 넣기', 'duet-key', 'lock', x.roomPaused() ? 'light' : 'primary', 'data-role="duet"') : ''}${back('다른 비서 연결하기')}
-        ${k === 'all' ? '' : command('자세한 설정', 'toggle', '', 'flat', `data-role="${k}"`)}</div>${k === 'all' || pc || asleep || deaf ? '' : autoBox()}${mend(pc)}`;
+        ${k === 'grok' ? '<a class="easy-link light" href="#content-accounts">X 계정 연결하기</a>' : ''}${k === 'all' ? '' : command('자세한 설정', 'toggle', '', 'flat', `data-role="${k}"`)}</div>${k === 'grok' ? '<p class="easy-note">그록은 X용 짧은 글을 쓰고, 올리는 일은 이음이 합니다. X 계정은 ‘콘텐츠 → 계정 연결’에서 한 번만 연결하세요.</p>' : ''}${k === 'all' || pc || asleep || deaf ? '' : autoBox()}${mend(pc)}`;
   }
   // 이음에는 연결돼 있는데 앱에서 안 될 때 누르는 단추. 까닭을 고르게 하지 않고 겪은 일로 적는다
   function mend(pc) {

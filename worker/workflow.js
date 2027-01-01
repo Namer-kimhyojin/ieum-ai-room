@@ -297,17 +297,20 @@ async function takeStep(db, user, row, data, action, systemRetry = false, fileId
   const late = contentStaged(f) || row.final ? await contentObject(db, user, row, f, data, action) : null;
   if (late) return late;
   ensure(flowSame(f, actor, data.version) && f.active && !row.final, 409, sorryStale);
-  const staged = contentStaged(f), check = staged && action === 'submit' && actor === f.team.check && f.active === actor ? contentCheckRead(data.text) : null;
+  const staged = contentStaged(f), fresh = staged && contentNew(f);
+  // 새 판의 검수가 한 번 더 되돌리려 하면 그 말을 남기고 이어 간다. 글은 검수가 직접 고친다(worker/content-flow.js).
+  if (fresh && action === 'return' && actor === f.team.check && f.active === actor && contentBackFull(f, actor)) { action = 'submit'; data = { ...data, text: data.reason ?? data.text }; }
+  const mine = staged && action === 'submit' && actor === f.team.check && f.active === actor, check = mine && !fresh ? contentCheckRead(data.text) : null, polish = mine && fresh && actor !== f.team.write ? contentPolishRead(data.text) : null;
   // fit: 다시 낸 기획에 맞춘 사진 칸(contentCutsSpec) · again: 기준에 안 맞아 같은 비서에게 다시 맡기는 까닭(worker/content-level.js)
-  let told = null, limit = null, fit = null, again = null, redraft = false;
+  let told = null, limit = null, fit = null, again = null, redraft = false, polished = null;
   // 내가 손댄 글은 비서가 되돌리지 못한다. 예) 사용자가 12시로 승인한 글을 피클이 되돌림 → 거절
-  const kept = staged && actor !== 'owner' && (action === 'return' || check?.fix) && JSON.parse((await contentOfJob(db, user.owner, row.id))?.body ?? '{}').mine;
+  const kept = staged && actor !== 'owner' && (action === 'return' || check?.fix || polish?.redo) && JSON.parse((await contentOfJob(db, user.owner, row.id))?.body ?? '{}').mine;
   ensure(!kept || action !== 'return', 409, '사용자가 직접 고치거나 승인한 글입니다. 고칠 점은 사용자에게 알리세요.');
   if (staged && action === 'return' && !(actor === 'owner')) limit = contentBackFull(f, actor);
   // 되돌릴 만큼 되돌린 글은 다시 쓰게 하지 않고 내가 정한다.
   if (limit) ensure(actor === 'pickle', 409, '이미 한 번 되돌렸습니다. ' + (actor === f.team.check ? '검수 결과를 제출하세요. 남은 고칠 점은 사용자가 정합니다.' : '지금 있는 기획으로 이어서 하세요.'));
   if (limit) return contentAskMe(db, row, f, valid(data.reason ?? data.text, 1000, '사유(text)'), action);
-  if (check?.fix && !kept && !contentBackFull(f, actor) && f.sequence.indexOf(f.team.write) < f.sequence.indexOf(actor) && row[f.team.write]) {
+  if ((check?.fix || polish?.redo) && !kept && !contentBackFull(f, actor) && f.sequence.indexOf(f.team.write) < f.sequence.indexOf(actor) && row[f.team.write]) {
     // 검수가 ‘고칠 것’이면 글 담당에게 바로 돌려보낸다. 검수 글은 고칠 점으로 함께 간다.
     const text = valid(data.text, 20000, '본문(text)');
     data = { ...data, target: f.team.write, reason: [...text].slice(0, 1000).join('') };
@@ -393,7 +396,7 @@ async function takeStep(db, user, row, data, action, systemRetry = false, fileId
         '현재 담당자만 결과를 제출할 수 있습니다.',
       );
       const next = f.sequence[f.sequence.indexOf(key) + 1], writes = staged && key === f.team.write;
-      if (staged && f.std) again = contentLevelTake(f, key, { text: writes ? await contentPacket(db, row, f, key, value) : value, handoff: data.handoff, photo: !!contentPhoto(row), told: !!check && !!JSON.parse((await contentOfJob(db, user.owner, row.id))?.body ?? '{}').told, now: t });
+      if (staged && f.std) again = (fresh ? contentFlowTake : contentLevelTake)(f, key, { text: writes ? await contentPacket(db, row, f, key, value) : value, handoff: data.handoff, photo: !!contentPhoto(row), told: !!check && !!JSON.parse((await contentOfJob(db, user.owner, row.id))?.body ?? '{}').told, now: t });
       if (again) {
         // 처음 어긋난 제출은 저장하지 않고, 까닭을 알려 같은 비서가 한 번 다시 낸다. 소식을 다시 고르면 올린 글도 다시 쓴다.
         f.archive = [...f.archive, { role: key, text: value, at: t, version: f.version, via: originLabel(user) }].slice(-12);
@@ -423,6 +426,7 @@ async function takeStep(db, user, row, data, action, systemRetry = false, fileId
           changes.deliverables = JSON.stringify(fit.spec);
         }
       }
+      if (polish) polished = await contentPolishStep(db, row, f, polish, t);
       event.role = key;
       changes[key] = value;
       changes[key + '_file'] = fileId;
@@ -437,7 +441,7 @@ async function takeStep(db, user, row, data, action, systemRetry = false, fileId
   // 되돌리면 올라온 콘텐츠 글도 같은 순간에 ‘다시 쓸 글’로 바꾼다.
   // 새 방식에서는 다시 검수, 피클과 내가 알린 문제, 두 번째 ‘고칠 것’도 글의 예약과 한 번에 저장한다(worker/content-stages.js contentStepSql).
   const content=(action==='return' || (staged && ((lead && ['issue','retry'].includes(action)) || check?.fix))) && await contentOfJob(db,user.owner,row.id);
-  const saved=await commitStep(db,row,f,changes,event,receipt,content||fit||redraft?(when,args)=>[...(content?contentStepSql(db,user,row,f,{action,target:data.target,fix:check?.fix?data.text:null,body:JSON.parse(content.body)},when,args):[]),...(fit?contentCutsSql(db,row.owner,row.id,fit,when,args):[]),...(redraft?contentReturned(db,row.owner,row.id,when,args):[])]:null);
+  const saved=await commitStep(db,row,f,changes,event,receipt,content||fit||redraft||polished?(when,args)=>[...(polished?polished(when,args):[]),...(content?contentStepSql(db,user,row,f,{action,target:data.target,fix:check?.fix?data.text:null,body:JSON.parse(content.body)},when,args):[]),...(fit?contentCutsSql(db,row.owner,row.id,fit,when,args):[]),...(redraft?contentReturned(db,row.owner,row.id,when,args):[])]:null);
   if(action==='return' && row.deliverables)await reportReopen(db,user.owner,row.id);
   if(action==='return')await trackProgress(db,user.owner,'job',row.id,data.target,'returned',user.role==='owner'?'owner':checkVia(user));
   if(again){
@@ -446,6 +450,11 @@ async function takeStep(db, user, row, data, action, systemRetry = false, fileId
   }
   // 검수가 끝나 글이 확정됐으면 그 글로 그림 지시문을 만들고, 그때부터 그릴 비서를 부른다.
   if(staged && f.std && f.active==='pickle')await contentSafe(()=>contentLock(db,row.owner,row.id),null);
+  // 새 판에서 비서가 못 한다고 알리면 기다리지 않고 다른 비서에게 넘긴다. 맡을 비서가 없으면 그대로 두었다가 다시 해 본다.
+  if(fresh && action==='issue' && workers.includes(actor) && f.active===actor){
+    const went=await contentSafe(()=>manageAway(db,user.owner,row.id,actor,null,'비서가 못 한다고 알림'),null);
+    if(went)return {...saved,version:went.version,active:went.active,message:'알려 줘서 고맙습니다. '+(went.to?roleNames[went.to]+'에게 넘겼습니다.':'다음 단계로 넘어갔습니다.')};
+  }
   // 되돌려 받을 비서가 꺼져 있으면 기다리지 않고 바로 다른 비서에게 넘긴다(worker/manager.js).
   const passed=action==='return'?await manageReturned(db,user.owner,row.id,data.target):null;
   if(passed)return {...saved,version:passed.version,active:passed.active,message:passed.message};

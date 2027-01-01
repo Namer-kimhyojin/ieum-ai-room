@@ -543,7 +543,7 @@ async function manageUndo(db, owner, id, actor = 'owner') {
 }
 // 꺼진 비서의 일을 바로 넘긴다. 이음이 챙기지 않는 업무이거나 맡을 비서가 없으면 null(부른 쪽이 정한다).
 // 꺼진 비서는 기다려도 오지 않으므로 내가 고른 담당이어도 묻지 않고, 넘긴 횟수도 따지지 않는다.
-async function manageAway(db, owner, id, role, view = null) {
+async function manageAway(db, owner, id, role, view = null, reason = '비서가 꺼져 있음') {
   if (!(await manageOwns(db, owner, id))) return null;
   view ??= await manageView(db, null, owner);
   for (let tries = view.on ? 3 : 0; tries; tries--) {
@@ -554,7 +554,7 @@ async function manageAway(db, owner, id, role, view = null) {
     view.linked ??= await deliverableReach(db, owner);
     const facts = job && (await manageFacts(db, owner, [id])).get(id), pick = facts && manageChoose(view, facts, role);
     if (!pick || pick.ask) return null;
-    const done = await manageHand(db, { owner, job: facts.job, from: role, to: pick.to, mode: pick.mode, n: pick.n, reason: '비서가 꺼져 있음', cause: 'off' });
+    const done = await manageHand(db, { owner, job: facts.job, from: role, to: pick.to, mode: pick.mode, n: pick.n, reason, cause: 'off' });
     if (done.ok) return done;
   }
   return null;
@@ -798,7 +798,7 @@ async function manageAssign(env, owner, view = null) {
       const { roles, order, tasks } = team, workflow = p.workflow || (p.flow_order && order.length > 1 ? 'sequential' : 'parallel');
       const plan = { ...p, roles: JSON.stringify(roles), flow_order: p.flow_order && JSON.stringify(order) };
       const log = q(db, `INSERT INTO ieum_manage(owner,scope,item_id,kind,actor,reason,body,event_key,at)
-        SELECT ?1,'plan',?2,'assign','system','피클이 한 시간 안에 배정하지 않음',?3,?4,?5 FROM ieum_job WHERE owner=?1 AND request_id=?6 AND created_via=?7 ON CONFLICT DO NOTHING`,
+        SELECT ?1,'plan',?2,'assign','system',${wait === 0 ? "'콘텐츠라 이음이 바로 나눔'" : "'피클이 한 시간 안에 배정하지 않음'"},?3,?4,?5 FROM ieum_job WHERE owner=?1 AND request_id=?6 AND created_via=?7 ON CONFLICT DO NOTHING`,
       owner, p.id, JSON.stringify({ roles, ...(team.out.length ? { out: team.out } : {}) }), ['assign', 'plan', p.id].join(':'), now, p.request_id, manageBy);
       try {
         return (await create(db, { owner, role: 'pickle' }, { plan_id: p.id, roles, workflow, tasks, ...(workflow === 'sequential' ? { order } : {}) }, null, { plan, log })).id;
@@ -821,7 +821,7 @@ async function manageAssigned(db, user, plan, job = null) {
   if (job?.created_via !== manageBy) return null;
   await deliverableEnsure(db, user.owner, job);
   return { ok: true, id: job.id, plan_id: plan.id, automatic: true, roles: JSON.parse(job.roles), receipt: receiptFor(job, user.role),
-    message: '이미 나눠 맡겼습니다(#' + job.id + '). 피클이 한 시간 안에 오지 않아 이음이 맡겼으니 다시 등록하지 마세요.' };
+    message: '이미 나눠 맡겼습니다(#' + job.id + '). ' + (contentNew(job.flow ? JSON.parse(job.flow) : null) ? '콘텐츠는 이음이 바로 나눕니다.' : '피클이 한 시간 안에 오지 않아 이음이 맡겼으니') + ' 다시 등록하지 마세요.' };
 }
 // 밤에 이음이 맡긴 업무의 첫 요청. 휴대폰은 아침에 울린다(worker/push.js). 업무 번호 → 맡긴 때
 const manageQuiet = (db, owner) => manageSafe(async () => new Map((await all(db, `SELECT p.job_id AS id,m.at FROM ieum_manage m JOIN ieum_plan_request p ON p.owner=m.owner AND p.id=m.item_id

@@ -10,7 +10,7 @@ import { accounts, app, config_id, metaServer } from './meta-fixture.mjs';
 const source = (name) => readFileSync('worker/' + name, 'utf8');
 const build = compileFunction(
   source('index.js').split('const cookie =')[0] + '\n' + source('oauth.js') + '\n' +
-    ['workflow.js', 'extract.js', 'files.js', 'debate-files.js', 'drive.js', 'content-stages.js', 'social.js'].map(source).join('\n') +
+    ['workflow.js', 'extract.js', 'files.js', 'debate-files.js', 'drive.js', 'content-stages.js', 'social.js', 'social-x.js'].map(source).join('\n') +
     '\nconst securityLog = async () => {}; /* 보안 기록은 test/content.test.mjs에서 본다 */\nreturn {driveBox,socialEnv,socialAction,socialEndpoint,socialSenders,socialKinds,socialAccount,socialRefresh,socialReaction,socialList,socialRow,socialTiming,SocialIssue,Issue,oauthIssuer};',
   ['claudeDocument', 'fetch'],
 );
@@ -605,7 +605,7 @@ test('올릴 준비 확인 · 점검은 글을 올리지 않는다', async (t) =
   const why = async (channel, fail) => {
     if (fail) f.meta.fail.push({ on, ...fail });
     const { ok, why, left, channels: list } = await f.act({ op: 'check', channel });
-    assert.deepEqual([ok, list.length], [true, 3]);
+    assert.deepEqual([ok, list.length], [true, 4]);
     return [why, left];
   };
   assert.deepEqual([await why('instagram'), await why('threads'), await why('facebook')], [[null, 48], [null, 48], [null, null]]);

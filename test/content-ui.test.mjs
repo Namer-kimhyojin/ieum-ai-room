@@ -5,17 +5,17 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
 const now = 1766534400;
-const limits = { instagram: { text: 2200, hint: '사진 1~10장' }, threads: { text: 500, hint: '글 500자 이하' }, facebook: { text: 5000, hint: '글 5,000자 이하' } };
+const limits = { instagram: { text: 2200, hint: '사진 1~10장' }, threads: { text: 500, hint: '글 500자 이하' }, facebook: { text: 5000, hint: '글 5,000자 이하' }, x: { text: 280, hint: '글 한글 140자 이하' } };
 const names = { pickle: '피클', duet: '듀엣', muse: '뮤즈', dots: '닷츠', owner: '관리자' };
-const account = (channel, extra = {}) => ({ channel, name: { instagram: '인스타그램', threads: '쓰레드', facebook: '페이스북 페이지' }[channel], account: 'bakery', connected: true, problem: null,
-  choose: false, pick: channel === 'facebook', pending: false, client: true, paste: channel !== 'facebook', token: true, redirect_uri: 'https://room.example/api/social/' + channel + '/callback', ...(channel === 'facebook' ? { page: '555' } : {}), ...extra });
+const account = (channel, extra = {}) => ({ channel, name: { instagram: '인스타그램', threads: '쓰레드', facebook: '페이스북 페이지', x: 'X' }[channel], account: 'bakery', connected: true, problem: null,
+  choose: false, pick: channel === 'facebook', pending: false, client: true, paste: !['facebook', 'x'].includes(channel), token: true, redirect_uri: 'https://room.example/api/social/' + channel + '/callback', ...(channel === 'facebook' ? { page: '555' } : {}), ...extra });
 const good = { problems: [], convert: false };
 const post = (extra = {}) => ({ id: 5, content_id: 2, job_id: 9, title: '콘텐츠 · 소금빵', status: 'review', author: 'muse', version: 3, texts: { all: '오늘 구운 소금빵' }, channels: ['instagram', 'threads'],
   images: [{ id: 71, mime: 'image/jpeg', size: 1000, width: 1080, height: 1350, alt: null }], ai_label: true, note: null, checked: '확인했습니다.',
   checks: { instagram: good, threads: good, facebook: good }, publish_at: null, approved_by: null, targets: [], ...extra });
 const target = (channel, status, extra = {}) => ({ channel, status, url: null, error: null, done_at: null, next_at: now, reaction: null, ...extra });
 const rule = { about: '동네 빵집', audience: '', tone: '', avoid: '', topics: '', channels: ['instagram', 'threads'], mode: 'review', repeat: null, next_at: null, problem: null };
-const view = (extra = {}) => ({ now, accounts: ['instagram', 'threads', 'facebook'].map((c) => account(c)), key_ready: true, limits, rule, missing: [], contents: [], posts: [], ...extra });
+const view = (extra = {}) => ({ now, accounts: ['instagram', 'threads', 'facebook', 'x'].map((c) => account(c)), key_ready: true, limits, rule, missing: [], contents: [], posts: [], ...extra });
 
 const box = (first = {}, broken = false) => {
   const data = { ...first }, no = () => { throw Error('저장소를 쓸 수 없음'); };
@@ -56,10 +56,10 @@ const button = (what, data = {}, id = 5) => ({ dataset: { ct: what, ...data }, t
 test('콘텐츠 화면 · 준비가 덜 되면 할 일만 보여 주고, 끝나면 맡기기 칸을 보여 준다', () => {
   const first = screen(view({ accounts: ['instagram', 'threads', 'facebook'].map((c) => account(c, { connected: false })), rule: null, missing: ['muse'] })).page();
   assert.match(first, /시작 준비[\s\S]*올릴 계정 연결하기[\s\S]*#content-accounts[\s\S]*소개 적기[\s\S]*#content-rule[\s\S]*뮤즈 연결하기[\s\S]*#connect-muse/);
-  assert.doesNotMatch(first, /피클에게 맡기기/);
+  assert.doesNotMatch(first, /비서들에게 맡기기/);
   const ready = screen(view()).page();
   assert.doesNotMatch(ready, /시작 준비/);
-  assert.match(ready, /data-ct-form="start"[\s\S]*피클에게 맡기기/);
+  assert.match(ready, /data-ct-form="start"[\s\S]*비서들에게 맡기기/);
 });
 
 test('콘텐츠 화면 · 만드는 중인 글은 누구 차례인지 보인다', () => {
@@ -650,13 +650,13 @@ test('콘텐츠 화면 · 연결 상태가 바뀌면 펼친 안내를 새로 정
 // ── 계정 연결 따라 하기 ───────────────────────────────────────
 const filled = (html) => (html.match(/class="(?:easy-link )?primary"/g) ?? []).length;
 const APP = '123456789012345', SECRET = 'ab'.repeat(16), TOKEN = 'EAA' + 'x'.repeat(60);
-const fresh = (channel, extra = {}) => ['instagram', 'threads', 'facebook'].map((c) => account(c, c === channel ? { connected: false, account: null, client: false, ...extra } : {}));
+const fresh = (channel, extra = {}) => ['instagram', 'threads', 'facebook', 'x'].map((c) => account(c, c === channel ? { connected: false, account: null, client: false, ...extra } : {}));
 const walk = (channel, { extra = {}, at, app = APP, me = {}, ...more } = {}) => screen(view({ accounts: fresh(channel, extra) }), { hash: '#content-accounts', memo: { app, me, at: at ? { [channel]: at } : {} }, ...more });
 const heading = (html) => /<h3[^>]*>([^<]*)</.exec(html)?.[1];
 
 test('계정 연결 · 단계 문구는 짧고 갈 곳이 있다', () => {
   const { contentPath, contentSteps } = screen(view()), all = Object.keys(contentSteps);
-  assert.equal(all.length, 24);
+  assert.equal(all.length, 28);
   // 시크릿 코드가 이미 있을 때의 모습도 같은 규칙을 지킨다.
   const shapes = Object.entries(contentSteps).flatMap(([name, s]) => [[name, s], ...(s.have ? [[name + ' · 이미 있음', { ...s, ...s.have }]] : [])]);
   for (const [name, s] of shapes) {
@@ -988,7 +988,7 @@ test('계정 연결 · 기기에 토큰·시크릿을 남기지 않고, 물어�
     const one = walk(channel, { at: step, extra: { client: true, login: true }, me: { instagram: 'my_shop', threads: 'my_shop' }, app: ['app', 'address'].includes(step) ? '' : APP });
     await one.press('walk-open', { channel });
     assert.equal(/data-copy="ask"/.test(one.page()), !one.contentSteps[step].secret, step);
-    if (one.contentSteps[step].secret) { assert.doesNotMatch(one.page().replace(/type="password"/g, ''), /name="(?:token|secret)"[^>]* value=/); continue; }
+    if (one.contentSteps[step].secret) { assert.doesNotMatch(one.page().replace(/type="password"/g, ''), /name="(?:token|secret|x-secret)"[^>]* value=/); continue; }
     await one.press('walk-copy', { copy: 'ask' });
     assert.match(one.copied[0], /단계야\.\n내가 할 일: [\s\S]*대신 누르거나 로그인하지 마/);
     assert.doesNotMatch(one.copied[0], new RegExp(`${APP}|my_shop|room\\.example|\\{`), step);
@@ -1255,7 +1255,7 @@ test('콘텐츠 화면 · 할 일 → 만드는 중 → 맡기기 → 예약 →
   const broken = post({ id: 8, status: 'failed', targets: [target('threads', 'failed')] });
   before(screen(view({ posts: [broken, ...posts], contents: [making()] })).page(), '확인이 필요한 글', '승인 기다리는 글', '비서들이 만드는 중', '콘텐츠 자세히 맡기기');
   // 처음이면 누가 어떤 차례로 하는지 그림으로 보여 준다.
-  assert.match(screen(view()).page(), /이렇게 만들어집니다[\s\S]*<ol class="thread"[\s\S]*주제 적기[\s\S]*나눠 맡기기[\s\S]*글 쓰기[\s\S]*보고 승인하기/);
+  assert.match(screen(view()).page(), /이렇게 만들어집니다[\s\S]*<ol class="thread"[\s\S]*주제 적기[\s\S]*글 쓰기[\s\S]*그림[\s\S]*보고 승인하기/);
   assert.doesNotMatch(screen(view({ contents: [making()] })).page(), /이렇게 만들어집니다/);
 });
 
@@ -1348,7 +1348,7 @@ test('계정 연결 · 몇 곳이 연결됐는지 먼저 말하고, 연결된 �
   assert.match(insta, /연결됨[\s\S]*@bakery[\s\S]*<details class="ct-more"[^>]*><summary[^>]*>관리<\/summary>[\s\S]*올릴 준비 확인[\s\S]*연결 해제/);
   assert.match(threads, /class="primary" data-ct="walk-open"[^>]*>연결하기/);
   assert.match(facebook, /class="light" data-ct="walk-open"[^>]*>연결하기/);
-  assert.match(screen(view(), { hash: '#content-accounts' }).page(), /세 곳 모두 연결됐습니다/);
+  assert.match(screen(view(), { hash: '#content-accounts' }).page(), /모두 연결됐습니다/);
   assert.doesNotMatch(screen(view(), { hash: '#content-accounts' }).page(), /한 번에 하나씩 따라 하면/);
   const none = screen(view({ accounts: ['instagram', 'threads', 'facebook'].map((x) => account(x, { connected: false, account: null })) }), { hash: '#content-accounts' }).page();
   assert.match(none, /아직 연결된 곳이 없습니다/);
@@ -1474,11 +1474,11 @@ test('콘텐츠 화면 · 고치기 전 사진이 남아 있으면 승인할 때
 
 test('콘텐츠 화면 · 피클 없이 이음이 올린 글은 그렇다고 적고, 맡기기 칸은 언제 올라가는지 알려 준다', () => {
   const html = (approved_by) => screen(view({ posts: [post({ status: 'done', approved_by, targets: [target('threads', 'done')] })] })).page();
-  assert.match(html('ieum'), /승인 없이 올림 · 피클 확인 없음/);
-  assert.doesNotMatch(html('pickle'), /피클 확인 없음/);
+  assert.match(html('ieum'), /승인 없이 올림/);
+  assert.doesNotMatch(html('ieum') + html('pickle'), /피클 확인 없음/);
   const auto = { rule: { ...rule, mode: 'auto' } };
-  assert.match(screen(view(auto)).page(), /검수를 통과했거나 피클이 확인한 글은 정한 시각에 올라갑니다/);
-  assert.match(screen(view(auto), { hash: '#content-rule' }).page(), /고칠 것이 남았거나 소식·사실이 모자란 글은 나에게 먼저 묻습니다/);
+  assert.match(screen(view(auto)).page(), /준비가 끝난 글은 정한 시각에 올라갑니다/);
+  assert.match(screen(view(auto), { hash: '#content-rule' }).page(), /멈춘 글만 나에게 먼저 묻습니다/);
   assert.match(screen(view({}), { state: { content_waiting: { review: 0, problem: 0, ask: 2 } } }).contentHint(), /사진이나 글이 필요한 콘텐츠 2건/);
 });
 
@@ -1743,7 +1743,7 @@ test('인스타그램 로그인 · 토큰으로 잘 쓰던 계정에는 다시 �
   for (const extra of [{ client: false, login: false, pick: true }, { client: false, login: false, expires_at: now + 9 }]) {
     const s = screen(view({ accounts: [account('instagram', extra), account('threads'), account('facebook')] }), { hash: '#content-accounts', memo: { app: APP } });
     await s.contentEnter();
-    assert.match(s.page(), /세 곳 모두 연결됐습니다/);
+    assert.match(s.page(), /모두 연결됐습니다/);
     assert.doesNotMatch(s.page(), /다시 연결|다시 로그인|구성 ID/);
     assert.deepEqual(s.calls.map((x) => x.op ?? x.action), ['overview']);
   }
@@ -1781,4 +1781,46 @@ test('인스타그램 로그인 · 안 되면 토큰으로 연결하는 길이 �
   await done.contentEnter();
   assert.match(done.page(), /@my_shop 연결 끝!/);
   assert.doesNotMatch(done.page(), /토큰 생성됨/);
+});
+
+// ── X ───────────────────────────────────────────────────────────
+const XID = 'bWFrZS1pdC11cC1mb3ItdGVzdA', XSECRET = 'made-up-secret_for-tests-only-0123456789ABCDEF';
+test('X 연결 · 앱 만들기 → 주소 → 번호 두 개 → 로그인으로 가고, 받은 값을 그대로 한 번만 보낸다', async () => {
+  const s = walk('x', { at: 'x-app', app: '', extra: { connected: false, client: false }, replies: { app: { ok: true, channels: fresh('x', { client: true, connected: false }) }, start: { url: 'https://x.com/i/oauth2/authorize?x=1' } } });
+  await s.press('walk-open', { channel: 'x' });
+  assert.equal(heading(s.page()), 'X 개발자 앱 만들기');
+  assert.match(s.page(), /요금을 받습니다/, '돈이 드는 것을 첫 단계에서 말한다');
+  await s.send({});
+  assert.match(s.page(), /<code>https:\/\/room\.example\/api\/social\/x\/callback<\/code>/);
+  await s.send({});
+  assert.equal(heading(s.page()), '번호 두 개 넣기');
+  assert.match(s.page(), /name="x-secret"[^>]*|type="password"/);
+  await assert.rejects(s.send({ 'x-id': 'short', 'x-secret': XSECRET }), /Client ID가 아닙니다/);
+  assert.equal(s.calls.filter((c) => c.client_id).length, 0, '모양이 틀리면 보내지 않는다');
+  await s.send({ 'x-id': ' ' + XID + ' ', 'x-secret': XSECRET });
+  const sent = s.calls.filter((c) => c.client_id);
+  assert.equal(sent.length, 1);
+  assert.deepEqual([sent[0].client_id, sent[0].client_secret, sent[0].channel], [XID, XSECRET, 'x']);
+  assert.ok(!JSON.stringify(s.ctx.localStorage.data).includes(XSECRET));
+  assert.equal(heading(s.page()), 'X로 로그인하기');
+  await s.send({});
+  assert.deepEqual(s.went, ['https://x.com/i/oauth2/authorize?x=1']);
+});
+test('X 글 · 한글은 두 자, 주소는 23자로 세고, 넘치면 한글로 몇 자를 줄일지 말한다', () => {
+  const s = screen(view());
+  assert.equal(s.contentLength('x', '가나다 abc'), 10);
+  assert.equal(s.contentLength('x', 'https://example.com/' + 'a'.repeat(80)), 23);
+  assert.equal(s.contentLength('x', '🍞👨‍👩‍👧'), 4);
+  const bad = screen(view({ posts: [post({ channels: ['x'], texts: { all: '가'.repeat(150) }, checks: { x: { problems: ['길어요'] } } })] })).page();
+  assert.match(bad, /X/);
+});
+test('새 판의 글은 마지막 확인 없이 지금 하는 일만 보이고, 검수에서 고친 곳을 알려 준다', () => {
+  const steps = [{ role: 'pickle', state: 'done', label: '배정' }, { role: 'duet', state: 'done', label: '기획' }, { role: 'muse', state: 'now', label: '글' }, { role: 'pickle', state: 'next', label: '확인' }];
+  const html = screen(view({ contents: [{ id: 2, title: '콘텐츠 · 식빵', job_id: 9, channels: ['threads'], mode: 'auto', publish_at: null, stopped: false, light: true, draws: true, stage: 'write', steps }] })).page();
+  const line = html.split('<ol class="thread"')[1].split('</ol>')[0];
+  assert.doesNotMatch(line, /피클|마지막 확인/);
+  assert.match(line, /듀엣[^]*뮤즈[^]*그림[^]*나/);
+  const late = screen(view({ contents: [{ id: 2, title: '콘텐츠 · 식빵', job_id: 9, channels: ['threads'], mode: 'auto', publish_at: null, stopped: false, light: true, draws: true, stage: 'photo', photos: [{ id: 1, cut: 1, role: 'dots', status: 'requested', ask: false }], steps: steps.map((s) => ({ ...s, state: s.label === '확인' ? 'now' : 'done' })) }] })).page();
+  assert.match(late, /닷츠가 그리는 중/);
+  assert.doesNotMatch(late.split('<ol class="thread"')[1].split('</ol>')[0], /피클/);
 });

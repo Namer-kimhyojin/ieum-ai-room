@@ -62,9 +62,10 @@ test('개인정보 안내 · 보관 기간이 실제 코드와 같다', () => {
   assert.match(read('worker/push.js'), /'Content-Length': '0'/);
   assert.match(html, /업무 내용은 넣지 않습니다/);
   // SNS 연결: 저장하는 것, 보내는 것, 끊는 법이 실제 동작과 같다.
-  assert.match(html, /인스타그램·쓰레드·페이스북 연결[^]*계정 이름과 잠근 접속 열쇠[^]*연결을 해제할 때까지/);
+  assert.match(html, /인스타그램·쓰레드·페이스북·X 연결[^]*계정 이름과 잠근 접속 열쇠[^]*연결을 해제할 때까지/);
   assert.match(html, /메타 \(인스타그램·쓰레드·페이스북\) 직접 연결했을 때만/);
-  assert.match(html, /인스타그램·쓰레드·페이스북 끊기 ‘콘텐츠 → 계정 연결’에서 ‘연결 해제’를 두 번[^]*저장한 앱 지우기[^]*이미 올라간 글은 남습니다/);
+  assert.match(html, /X 직접 연결했을 때만/);
+  assert.match(html, /인스타그램·쓰레드·페이스북·X 끊기 ‘콘텐츠 → 계정 연결’에서 ‘연결 해제’를 두 번[^]*저장한 앱 지우기[^]*이미 올라간 글은 남습니다/);
   assert.match(read('worker/social.js'), /UPDATE ieum_social SET token_box=NULL,account_id=NULL,account_name=NULL[^]*client_box=NULL/);
   assert.match(read('ui/content.js'), /'연결 해제', 'off'[^]*data-sure="한 번 더 누르면 해제"/);
   assert.match(read('ui/content.js'), /'저장한 앱 지우기', 'off'/);
@@ -113,7 +114,7 @@ test('쉬운 안내 · 맡기는 길은 한마디 창 → 일감 → 결과물 �
   // 안내가 부르는 이름은 실제 화면의 글자와 같다
   const ask = read('ui/ask.js'), office = read('ui/office.js'), results = read('ui/results.js'), app = read('ui/app.js');
   assert.ok(ask.includes('<label for="ask-text">무엇을 맡길까요</label>') && ask.includes("'맡기기'") && ask.includes("'시작'"));
-  assert.ok(app.includes("top('jobs', '일감'") && app.includes("top('results', '결과물'"));
+  assert.ok(app.includes("top('jobs', '일감'") && app.includes("top('results', '지식'"));
   assert.ok(office.includes('<h2>결과물 선반</h2>') && results.includes("op('지식 창고로 넘기기'"));
   for (const [name, src] of [['자세히 맡기기', office], ['함께 의논하기', office], ['내가 고르기', app], ['자세히 의논하기', read('ui/debate.js')], ['문서 파일 만들기', read('ui/notes.js')]])
     assert.ok(easy.includes('‘' + name + '’') && src.includes(name), name);

@@ -128,11 +128,11 @@ test('자세한 안내 · 주제마다 질문, 한 줄 답, 그림, 바로 가�
 test('자세한 안내 · 글 올리기: 순서, 세 곳의 다른 점, 꼭 알 일을 그림과 짧은 글로 보여 준다', async () => {
   const f = await open('#content');
   const html = f.topic('content'), seen = visible(html);
-  const order = ['주제 적기', '일 나누기', '기획', '글 쓰기', '검수', '확인', '승인', '올리기'];
+  const order = ['주제 적기', '기획', '글 쓰기', '고치기', '그림', '승인', '올리기'];
   let at = html.indexOf('class="thread"');
   for (const t of order) { const next = html.indexOf(t, at); assert.ok(next > at, t + ' 순서'); at = next; }
-  assert.equal((html.match(/class="hp-phone"/g) || []).length, 3, '휴대폰 그림 셋');
-  for (const t of ['인스타그램', '쓰레드', '페이스북 페이지', '2,200자', '500자', '5,000자', '사진 1장 이상', '해시태그 30개', '사진 없이도', '10장',
+  assert.equal((html.match(/class="hp-phone"/g) || []).length, 4, '휴대폰 그림 넷');
+  for (const t of ['인스타그램', '쓰레드', '페이스북 페이지', '2,200자', '500자', '5,000자', '한글 140자', '사진 1장 이상', '해시태그 30개', '사진 없이도', '10장',
     '내가 승인한 뒤 올리기', '승인 없이 올리기', '영상·릴스·스토리', 'AI로 만듦', '올릴 준비 확인', '하루 넘게']) assert.ok(seen.includes(t), t);
   assert.match(seen, /고치거나 지우/);
   assert.match(html, /확인 필요/);
@@ -328,7 +328,7 @@ test('자세한 안내 · 그림을 만들고 검수하는 것은 비서이고, 
   for (const name of ['ui/content.js', 'ui/care.js', 'ui/help.js', 'shared/guide.json', 'docs/user-guide.md'].filter((p) => existsSync(p)))
     assert.doesNotMatch(read(name), /이음 검수|이음이 (?:직접 )?(?:검수|사진을 (?:만들|그)|그림을 (?:만들|그))/, name);
   assert.match(topic, /기획\/구성[^]*작성\/검수[^]*피드백\/수정[^]*게재/);
-  assert.match(topic, /검수를 통과했거나 피클이 확인한 글만/);
+  assert.match(topic, /멈춘 글만 나에게 먼저 묻습니다/);
   assert.doesNotMatch(topic, /뮤즈에게 (?:다시 부탁|고쳐)|뮤즈가 글을 완성/);
 });
 
@@ -343,7 +343,7 @@ test('자세한 안내 · 맡기는 길은 작업실의 한 줄 → 일감 → �
   // 한눈에 보기: 협업실 그림은 메뉴 네 갈래를 차례로 보인다
   assert.match(f.topic('overview'), /<b>작업실<\/b>[\s\S]*?<b>일감<\/b>[\s\S]*?<b>결과물<\/b>[\s\S]*?<b>협업 운영<\/b>/);
   const app = read('ui/app.js');
-  assert.match(app, /top\('office', '작업실'[\s\S]{0,200}?top\('jobs', '일감'[\s\S]{0,200}?top\('results', '결과물'/); // 줄이 나뉘어도 차례만 본다
+  assert.match(app, /top\('office', '작업실'[\s\S]{0,200}?top\('jobs', '일감'[\s\S]{0,200}?top\('results', '지식'/); // 줄이 나뉘어도 차례만 본다
   // 일 맡기기: 차례대로
   const work = visible(f.topic('workflow'));
   const order = ['‘맡기기’', '‘시작’', '‘일감’', '‘완료 확정’', '결과물 선반', '‘지식 창고로 넘기기’', '옵시디언 폴더'];
@@ -367,5 +367,5 @@ test('자세한 안내 · 맡기는 길은 작업실의 한 줄 → 일감 → �
   assert.ok(talk.includes('‘함께 의논하기’') && talk.includes('‘자세히 의논하기’') && office.includes("op('함께 의논하기'"));
   assert.match(talk, /<h2>문서 파일 만들기 · 행사 서류를 한 번에 만듭니다<\/h2>/);
   // 글 올리기: 화면의 제목 그대로
-  assert.ok(f.topic('content').includes('‘일감 → 콘텐츠’의 ‘콘텐츠 자세히 맡기기’') && read('ui/content.js').includes('<h2>콘텐츠 자세히 맡기기</h2>'));
+  assert.ok(f.topic('content').includes('‘게재’의 ‘콘텐츠 자세히 맡기기’') && read('ui/content.js').includes('<h2>콘텐츠 자세히 맡기기</h2>'));
 });

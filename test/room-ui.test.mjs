@@ -322,13 +322,13 @@ test('진한 단추는 하나 · 안 해도 되는 파일 보관함은 옅게, �
   assert.deepEqual([...paper.html().matchAll(/class="primary"[^>]*data-value="([\w-]+)"/g)].map((m) => m[1]), ['save']);
   const v = { rule: { mode: 'review', channels: ['instagram'] }, missing: [], accounts: [{ channel: 'instagram', connected: true }], posts: [], contents: [] };
   const ask = (posts) => ui.run(`contentAsk(${JSON.stringify({ ...v, posts })})`);
-  assert.match(ask([]), /<button class="primary">피클에게 맡기기/);
-  assert.match(ask([{ status: 'review' }]), /<button class="light">피클에게 맡기기/);
+  assert.match(ask([]), /<button class="primary">비서들에게 맡기기/);
+  assert.match(ask([{ status: 'review' }]), /<button class="light">비서들에게 맡기기/);
 });
 
 test('모양 · 옅어진 단추도 자리를 그대로 채우고, 휴대폰에서 누를 곳은 44px다', () => {
   const css = (name) => readFileSync('ui/' + name + '.css', 'utf8'), phone = (name, from) => css(name).split(from).at(-1);
-  // 승인할 글이 있어 ‘피클에게 맡기기’가 옅어져도 휴대폰에서는 줄 전체를 채운다.
+  // 승인할 글이 있어 ‘비서들에게 맡기기’가 옅어져도 휴대폰에서는 줄 전체를 채운다.
   const content = phone('content', '@container room (max-width: 640px)');
   assert.match(content, /\.ct-ask :is\(\.primary, \.light\)[^{}]*\{ width: 100%; \}/);
   assert.match(content, /\.ct button:not\(\.icon\) \{ min-height: 44px; \}/);

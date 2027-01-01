@@ -364,7 +364,7 @@ test('최근 글 · 세 곳에 올린 글은 한 줄로 묶고, 만드는 중인
 test('페이스북 · 페이지 번호는 관리자 화면에만 가고, 비서와 다른 계정 줄에는 없다', async (t) => {
   const s = await stage(t, { start: NIGHT, channels: ['facebook', 'threads'] }), id = await s.make(24 * 60);
   const page = s.f.sql.prepare("SELECT account_id FROM ieum_social WHERE channel='facebook'").get().account_id, { accounts } = await s.overview();
-  assert.deepEqual(accounts.map((a) => [a.channel, a.page]), [['instagram', undefined], ['threads', undefined], ['facebook', page]]);
+  assert.deepEqual(accounts.map((a) => [a.channel, a.page]), [['instagram', undefined], ['threads', undefined], ['facebook', page], ['x', undefined]]);
   assert.match(page, /^\d+$/);
   await s.submit('duet', id, '기획');
   await s.write('muse', id);

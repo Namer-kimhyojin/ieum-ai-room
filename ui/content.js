@@ -1,4 +1,4 @@
-// 콘텐츠: 피클이 나눠 맡기고 → 비서들이 기획·글·검수를 하면 → 내가 승인한 글(승인 없이 올리기면 검수를 통과했거나 피클이 확인한 글)을 이음이 게시한다.
+// 콘텐츠: 피클이 나눠 맡기고 → 비서들이 기획·글·검수를 하면 → 내가 승인한 글(승인 없이 올리기면 준비가 끝난 글)을 이음이 게시한다.
 // 화면 셋  #content 올릴 글 · #content-rule 자동 설정 · #content-accounts 계정 연결
 // 단추는 data-ct 속성만 쓰고 app.js의 data-action 처리와 섞지 않는다(ui/care.js와 같은 방식).
 let contentView = null, contentTimer, contentPhotos = null, contentFocus = '', contentLetters = null;
@@ -11,7 +11,7 @@ const contentSending = new Map(); // 글 번호 → 올리고 있는 사진. 예
 const contentLocks = new Map(); // 글 번호 → 잠근 까닭(approve 승인, revise-send 고칠 점 보내기)
 const contentSeen = new Map(); // 업무 번호 → 피클 전용 화면에서 읽은 글
 const contentNew = { topic: '', at: '', channels: null, request: null, goal: 'post', shape: 'one', cards: '5' };
-const contentShort = { instagram: '인스타그램', threads: '쓰레드', facebook: '페이스북' };
+const contentShort = { instagram: '인스타그램', threads: '쓰레드', facebook: '페이스북', x: 'X' };
 const contentWeek = ['일', '월', '화', '수', '목', '금', '토'];
 const contentNow = () => contentView?.now ?? now();
 const contentButton = (label, what, kind = 'light', attrs = '') => `<button type="button" class="${kind}" data-ct="${what}" ${attrs}>${label}</button>`;
@@ -27,7 +27,10 @@ const contentLocal = (t) => {
 const contentStamp = (value) => (value ? Math.floor(new Date(value).getTime() / 1000) : null);
 const contentDay = (t, timeZone) => new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(new Date(t * 1000));
 // 서버(worker/content.js contentCount)와 같은 셈: 쓰레드는 그림 글자를 바이트로 센다.
-const contentLength = (channel, text) => channel === 'threads'
+// X는 한글과 이모지를 2자, 주소를 23자로 센다.
+const contentWeigh = (text) => [...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(text.normalize('NFC').replace(/https?:\/\/\S+/gi, 'x'.repeat(23)))].reduce((n, { segment }) =>
+  n + (/\p{Extended_Pictographic}/u.test(segment) ? 2 : [...segment].reduce((m, c) => { const p = c.codePointAt(0); return m + (p <= 4351 || (p >= 8192 && p <= 8205) || (p >= 8208 && p <= 8223) || (p >= 8242 && p <= 8247) ? 1 : 2); }, 0)), 0);
+const contentLength = (channel, text) => channel === 'x' ? contentWeigh(text) : channel === 'threads'
   ? [...text].reduce((n, c) => n + (/\p{Extended_Pictographic}/u.test(c) ? new TextEncoder().encode(c).length : 1), 0) : [...text].length;
 
 // ── 고치는 중인 글 ───────────────────────────────────────────
@@ -93,19 +96,19 @@ const contentGroup = (title, cards, note = '', cls = '', show = cards.length) =>
 function contentTodo(v) {
   const who = v.missing.length ? v.missing.map((k) => names[k]).join('·') : '비서';
   const steps = [
-    ['올릴 계정 연결하기', '인스타그램·쓰레드·페이스북 중 한 곳이면 됩니다', v.accounts.some((a) => a.connected), '#content-accounts', '연결하기'],
+    ['올릴 계정 연결하기', '인스타그램·쓰레드·페이스북·X 중 한 곳이면 됩니다', v.accounts.some((a) => a.connected), '#content-accounts', '연결하기'],
     ['소개 적기', '어떤 가게인지, 어떤 말투로 쓸지 비서들에게 알려 줍니다', !!v.rule, '#content-rule', '적기'],
-    [who + ' 연결하기', '피클은 일을 나누고, 다른 비서가 글을 쓰고 검수합니다', !v.missing.length, '#connect-' + (v.missing[0] || 'muse'), '연결하기'],
+    [who + ' 연결하기', '비서 한 명이면 시작합니다. 둘이면 서로 글을 봐 줍니다', !v.missing.length, '#connect-' + (v.missing[0] || 'muse'), '연결하기'],
   ];
   const left = steps.filter((s) => !s[2]).length, first = steps.findIndex((s) => !s[2]);
   if (!left) return '';
   return `<section class="pane ct-todo"><h2>시작 준비 <small>${left}가지 남음</small></h2><ol>${steps.map(([label, why, ok, to, act], i) =>
     `<li class="${ok ? 'is-done' : ''}">${ok ? icon('check') : `<i>${i + 1}</i>`}<span><b>${label}</b><small>${why}</small></span>${ok ? '<small>끝남</small>' : `<a class="${i === first ? 'ct-open' : 'inline-link'}" href="${to}">${act}</a>`}</li>`).join('')}</ol></section>`;
 }
-// 아직 만든 글이 없을 때만: 누가 어떤 차례로 하는지. 가운데 비서는 피클이 그때그때 정하므로 예라고 적는다.
+// 아직 만든 글이 없을 때만: 누가 어떤 차례로 하는지. 가운데 비서는 이음이 연결 상태를 보고 정하므로 예라고 적는다.
 const contentHow = (v) => (v.posts.length || v.contents.length ? '' : `<section class="ct-group"><h2 class="section-title">이렇게 만들어집니다</h2>${threadLine([
-  { role: 'owner', title: '나', note: '주제 적기' }, { role: 'pickle', title: names.pickle, note: '비서들에게 나눠 맡기기' }, { role: 'duet', title: names.duet, note: '예: 기획' },
-  { role: 'muse', title: names.muse, note: '예: 글 쓰기' }, { role: 'dots', title: names.dots, note: '예: 검수' }, { role: 'pickle', title: names.pickle, note: '마지막 확인' }, { role: 'owner', title: '나', note: v.rule?.mode === 'auto' ? '올라간 글 보기' : '보고 승인하기' }], '콘텐츠를 만드는 차례')}</section>`);
+  { role: 'owner', title: '나', note: '주제 적기' }, { role: 'duet', title: names.duet, note: '예: 기획' },
+  { role: 'muse', title: names.muse, note: '예: 글 쓰기' }, { role: 'dots', title: names.dots, note: '예: 틀린 곳 고치기' }, { role: 'gemini', title: names.gemini, note: '예: 그림' }, { role: 'owner', title: '나', note: v.rule?.mode === 'auto' ? '올라간 글 보기' : '보고 승인하기' }], '콘텐츠를 만드는 차례')}</section>`);
 const contentPicks = (list, chosen, name) => `<div class="ct-picks" role="group" aria-label="올릴 곳">${list.map((a) =>
   `<label class="ct-pick"><input type="checkbox" name="${name}" value="${a.channel}" ${chosen.includes(a.channel) ? 'checked' : ''}><span>${contentShort[a.channel]}</span></label>`).join('')}</div>`;
 const contentChoose = (name, label, items, now) => `<div class="ct-picks" role="radiogroup" aria-label="${label}">${items.map(([value, text]) =>
@@ -115,7 +118,7 @@ function contentAsk(v) {
   if (!v.rule || v.missing.length) return contentOwn(v) && `<p class="ct-own">올릴 글이 이미 있나요? ${contentOwn(v)}</p>`;
   const chosen = contentNew.channels ?? v.rule.channels, auto = v.rule.mode === 'auto', draft = contentNew.goal === 'draft', cards = contentNew.shape === 'cards';
   return `<form class="pane ct-ask" data-ct-form="start"><h2>콘텐츠 자세히 맡기기</h2>
-    ${auto ? `<p class="ct-warn ct-if-post" ${draft ? 'hidden' : ''}>승인 없이 올리기가 켜져 있습니다. 검수를 통과했거나 피클이 확인한 글은 정한 시각에 올라갑니다. <a class="inline-link" href="#content-rule">바꾸기</a></p>` : ''}
+    ${auto ? `<p class="ct-warn ct-if-post" ${draft ? 'hidden' : ''}>승인 없이 올리기가 켜져 있습니다. 준비가 끝난 글은 정한 시각에 올라갑니다. <a class="inline-link" href="#content-rule">바꾸기</a></p>` : ''}
     <label class="ct-field"><span>무엇을 올릴까요 <small>비워 두면 비서들이 정합니다</small></span>
       <textarea name="topic" rows="2" maxlength="500" placeholder="예: 이번 주 새로 나온 소금빵">${h(contentNew.topic)}</textarea></label>
     <div class="ct-row"><div class="ct-field"><span>어디까지 할까요</span>${contentChoose('goal', '어디까지 할까요', [['post', '올리기까지'], ['draft', '초안만']], draft ? 'draft' : 'post')}
@@ -123,8 +126,8 @@ function contentAsk(v) {
       <div class="ct-field"><span>모양</span>${contentChoose('shape', '모양', [['one', '보통 글'], ['cards', '카드뉴스']], cards ? 'cards' : 'one')}
         <label class="ct-if-cards" ${cards ? '' : 'hidden'}>사진 1장에 소식 1건, 모두 <select name="cards" aria-label="소식 수">${contentOptions(Array.from({ length: 9 }, (_, i) => [String(i + 2), i + 2 + '건']), contentNew.cards)}</select></label></div></div>
     <div class="ct-row"><div class="ct-field"><span>올릴 곳</span>${contentPicks(v.accounts, chosen, 'channels')}</div>
-      <label class="ct-field ct-if-post" ${draft ? 'hidden' : ''}><span>올릴 시각 <small>${auto ? '비워 두면 피클이 확인하는 대로 올립니다' : '비워 두면 승인할 때 정합니다'}</small></span><input type="datetime-local" name="at" value="${h(contentNew.at)}"></label></div>
-    <div class="actions"><button class="${v.posts.some((p) => p.status === 'review' && !p.draft) ? 'light' : 'primary'}">피클에게 맡기기</button>${contentOwn(v)}</div></form>`;
+      <label class="ct-field ct-if-post" ${draft ? 'hidden' : ''}><span>올릴 시각 <small>${auto ? '비워 두면 다 되는 대로 올립니다' : '비워 두면 승인할 때 정합니다'}</small></span><input type="datetime-local" name="at" value="${h(contentNew.at)}"></label></div>
+    <div class="actions"><button class="${v.posts.some((p) => p.status === 'review' && !p.draft) ? 'light' : 'primary'}">비서들에게 맡기기</button>${contentOwn(v)}</div></form>`;
 }
 // 서버가 주는 차례 이름(worker/content.js contentSteps)을 쉬운 말로. [차례 이름, 하고 있을 때]
 const contentStepSay = { 배정: ['나눠 맡기기', '일을 나누는 중'], '조사·기획': ['조사·기획', '조사·기획 하는 중'], '글 업로드': ['글 쓰기', '글 쓰는 중'], 확인: ['마지막 확인', '확인하는 중'],
@@ -164,15 +167,17 @@ const contentDrawing = (c) => {
   return list.some((p) => p.ask) ? '사진이 필요합니다' : left ? contentDoes(names[left.role]) + ' 그리는 중' : '비서가 사진을 보는 중';
 };
 function contentMaking(c) {
-  // 나누기 전이라도 피클이 마지막에 확인하는 것은 정해져 있다.
-  const steps = c.steps.length === 1 && c.steps[0].state === 'now' ? [...c.steps, { role: 'pickle', state: 'next', label: '확인' }] : c.steps;
+  // 나누기 전이라도 피클이 마지막에 확인하는 것은 정해져 있다. 새 판(light)에는 그 확인이 없다.
+  const steps = !c.light && c.steps.length === 1 && c.steps[0].state === 'now' ? [...c.steps, { role: 'pickle', state: 'next', label: '확인' }] : c.steps;
   const asks = c.photos?.some((p) => p.ask), at = steps.find((s) => ['now', 'blocked', 'stopped'].includes(s.state)), say = (s) => contentStepSay[s.label] ?? [s.label, s.label + ' 하는 중'];
-  const [tone, text] = !at ? ['', '마무리하는 중'] : at.state === 'now' ? ['is-now', (c.stage ? contentStages[c.stage] + ' · ' : '') + (c.stage === 'photo' ? contentDrawing(c) : contentDoes(names[at.role]) + ' ' + say(at)[1])] : ['is-bad', at.state === 'stopped' ? '취소됨' : names[at.role] + ' 차례에서 멈춤'];
+  // 새 판에서 피클 차례는 나누기와 게시를 기다리는 자리일 뿐이라 그리지 않는다. 그림은 그리는 비서를 보여 준다.
+  const painter = (c.photos ?? []).find((p) => !p.ask && names[p.role])?.role, chain = !c.light ? steps : [...steps.filter((s) => s.role !== 'pickle'), ...(c.draws ? [{ role: painter ?? 'logo', label: '그림', state: c.stage === 'photo' ? 'now' : c.stage === 'post' ? 'done' : 'next' }] : [])];
+  const [tone, text] = !at ? ['', '마무리하는 중'] : c.light && at.role === 'pickle' && at.state === 'now' && c.stage !== 'photo' ? ['is-now', c.stage ? '올릴 준비를 하는 중' : '이음이 나눠 맡기는 중'] : at.state === 'now' ? ['is-now', (c.stage ? contentStages[c.stage] + ' · ' : '') + (c.stage === 'photo' ? contentDrawing(c) : contentDoes(names[at.role]) + ' ' + say(at)[1])] : ['is-bad', at.state === 'stopped' ? '취소됨' : names[at.role] + ' 차례에서 멈춤'];
   return `<article class="pane ct-making"><div class="ct-title"><h3>${contentTitle(c.title)}</h3><span class="state ${tone}">${text}</span>
       <small>${contentNamesOf(c.channels)}${c.publish_at ? ' · ' + contentDay(c.publish_at) + '에 올릴 예정' : ''}${c.cards ? ' · 카드뉴스 ' + c.cards + '장' : ''}${c.draft ? ' · 초안만' : c.mode === 'auto' ? ' · 승인 없이 올림' : ''}${contentPainting(c)}</small></div>
     ${contentStageBar(c)}
     ${c.late || asks || c.why ? `<div class="ct-need">${c.why ? `<p class="ct-warn">멈춘 까닭: ${h(c.why)}</p>` : ''}${c.late ? '<p class="ct-warn">올릴 시각이 가까운데 글이 아직 없습니다. 직접 쓰거나 그만둘 수 있습니다.</p>' : ''}${asks ? contentPhotoAsk(c) : ''}</div>` : ''}${asks ? '' : contentPrompts(c.id, (c.photos ?? []).filter((p) => p.prompt))}
-    ${threadLine([...steps.map((s) => ({ role: s.role, title: names[s.role], note: c.stage === 'photo' && s === at ? '그림을 기다리는 중' : h(say(s)[0]) + (contentStepState[s.state] ?? ''), state: s.state === 'next' ? '' : s.state })),
+    ${threadLine([...chain.map((s) => ({ role: s.role, title: names[s.role] ?? '그림', note: s.label === '그림' ? '그림' + (contentStepState[s.state] ?? '') : c.stage === 'photo' && s === at ? '그림을 기다리는 중' : h(say(s)[0]) + (contentStepState[s.state] ?? ''), state: s.state === 'next' ? '' : s.state })),
       { role: 'owner', title: '나', note: c.draft ? '초안 보기' : c.mode === 'auto' ? '올라간 글 보기' : '보고 승인하기' }], '만드는 차례')}
     <div class="actions">${c.late ? contentButton('직접 쓰기', 'take', 'primary', `data-id="${c.id}"`) : ''}${c.job_id ? contentButton('자세히 보기', 'job', 'light', `data-id="${c.job_id}"`) : ''}${contentButton('그만두기', 'drop', 'flat', `data-id="${c.id}" data-sure="정말 그만두기"`)}</div></article>`;
 }
@@ -182,12 +187,12 @@ function contentIssues(p, d, a) {
   if (a.choose) bad.push(`올릴 ${c === 'facebook' ? '페이지를' : '계정을'} 먼저 고르세요.`);
   else if (!a.connected || a.problem) bad.push('계정을 먼저 연결하세요.');
   const link = bad.length ? ` <a class="inline-link" href="#content-accounts">${a.choose ? '고르기' : '연결하기'}</a>` : '';
-  if (n > max) bad.push(n - max + '자를 줄이세요.');
+  if (n > max) bad.push(c === 'x' ? '한글 ' + Math.ceil((n - max) / 2) + '자쯤 줄이세요.' : n - max + '자를 줄이세요.');
   if (!text && !p.images.length) bad.push('글이나 사진이 필요합니다.');
   // 글자 수 말고 서버가 알려 준 것(해시태그·링크·사진 수)은 저장된 글 기준으로 보여 준다.
   if (!d.dirty) bad.push(...(p.checks[c]?.problems || []).filter((x) => !/글이 [\d,]+자|글이나 사진/.test(x)));
   else if (c === 'instagram' && !p.images.length) bad.push('사진이 한 장은 있어야 합니다.');
-  return { bad, link, count: `${n.toLocaleString('ko-KR')} / ${max.toLocaleString('ko-KR')}자 · 사진 ${p.images.length}장` };
+  return { bad, link, count: `${n.toLocaleString('ko-KR')} / ${max.toLocaleString('ko-KR')}자${c === 'x' ? '(한글은 2자)' : ''} · 사진 ${p.images.length}장` };
 }
 function contentChecks(p, d) {
   return contentView.accounts.map((a) => {
@@ -222,7 +227,7 @@ function contentLook(p, d) {
   return `${d.channels.length > 1 ? `<div class="ct-tabs" role="group" aria-label="어디에 올라갈 모습인지">${d.channels.map((x) => contentButton(contentShort[x], 'look', '', `data-channel="${x}" aria-pressed="${x === c}"`)).join('')}</div>`
     : `<p class="ct-look-note"><b>${contentShort[c]}</b>에 올라갈 모습</p>`}
     <div class="ct-phone-view is-${c}"><div class="ct-by"><i aria-hidden="true">${h([...(a?.account ?? '나')][0] ?? '')}</i><b>${who}</b></div>${c === 'instagram' ? photos + said : said + photos}</div>
-    ${differ ? '<p class="ct-look-note">올릴 곳마다 글이 다릅니다. 이름을 눌러 하나씩 보세요.</p>' : ''}${d.ai && c !== 'threads' ? '<p class="ct-look-note">‘AI로 만듦’ 표시가 함께 붙습니다.</p>' : ''}${contentFixes(p, d)}
+    ${differ ? '<p class="ct-look-note">올릴 곳마다 글이 다릅니다. 이름을 눌러 하나씩 보세요.</p>' : ''}${d.ai && c !== 'threads' && (c !== 'x' || p.images.length) ? '<p class="ct-look-note">‘AI로 만듦’ 표시가 함께 붙습니다.</p>' : ''}${contentFixes(p, d)}
     <small>간단히 그린 모습입니다. 실제 앱과 조금 다를 수 있습니다.</small>`;
 }
 // 피클의 확인이 짧으면 그대로, 길면 접어 둔다.
@@ -254,13 +259,14 @@ const contentProof = (p) => (p.proof ? `<details class="fold ct-seen-by" data-fo
 // 이 글이 기준에 맞는지. 검수한 비서의 답을 그대로 옮긴다. 예) '12월 25일 소식 · 원문 보기' · '비교나 판단 모자람'
 function contentLevel(p) {
   const v = p.level;
-  if (!v || !(v.news || v.rows.length)) return '';
+  if (!v || !(v.news || v.polish || v.note || v.rows.length)) return '';
   // 카드뉴스는 소식마다 한 줄이다. 사진 k번이 소식 k번을 다룬다.
   const list = v.news?.list, say = (x, i) => {
     const [, m, d] = /^\d{4}-(\d\d)-(\d\d)$/.exec(x.date ?? '') ?? [], link = /^https?:\/\//.test(x.url ?? '');
     return `<p class="ct-news"><b>${list ? i + 1 + '. ' : ''}${m ? `${+m}월 ${+d}일 소식` : '소식'}</b> ${h(x.what ?? '')}${link ? ` <a class="inline-link" href="${h(x.url)}" target="_blank" rel="noopener noreferrer">원문 보기 ↗</a>` : ''}</p>`;
   };
-  return `<h4>글의 수준</h4>${v.why ? `<p class="ct-warn">${h(v.why)}</p>` : ''}${v.news ? (list ?? [v.news]).map(say).join('') : ''}
+  const done = v.polish ? [v.polish.n && v.polish.n + '곳을 고침', v.polish.note].filter(Boolean).map(h).join(' · ') : '';
+  return `<h4>글의 수준</h4>${v.why ? `<p class="ct-warn">${h(v.why)}</p>` : ''}${done ? `<p>검수: ${done}</p>` : ''}${v.note ? `<p>${h(v.note)}</p>` : ''}${v.news ? (list ?? [v.news]).map(say).join('') : ''}
     <ul class="ct-level">${v.rows.map((x) => `<li><span>${h(x.name)}</span><b class="${x.ok ? 'is-ok' : 'is-bad'}">${x.ok ? '있음' : x.ok === false ? '모자람' : '답 없음'}</b></li>`).join('')}</ul>`;
 }
 // 고칠 점이 남은 글은 아직 그림을 그리지 않았다. 이 글이 괜찮으면 저장해서 확정하고, 그때 이음이 그림을 부탁한다.
@@ -333,7 +339,7 @@ function contentFbSent(p) {
 function contentSent(p) {
   const text = contentTextFor({ split: true, texts: p.texts }, p.channels[0]), going = p.targets.some((t) => t.status !== 'wait');
   return `<article class="ct-sent" data-post="${p.id}">${p.images[0] ? `<img src="/api/content/image?id=${p.images[0].id}" alt="" loading="lazy" width="72" height="72">` : `<span class="ct-sent-none">${icon('note')}</span>`}
-    <div><div class="ct-title"><h3>${contentTitle(p.title)}</h3><small>${p.publish_at ? contentDay(p.publish_at) : ''}${{ pickle: ' · 승인 없이 올림', ieum: ' · 승인 없이 올림 · 피클 확인 없음' }[p.approved_by] ?? ''}</small></div>
+    <div><div class="ct-title"><h3>${contentTitle(p.title)}</h3><small>${p.publish_at ? contentDay(p.publish_at) : ''}${{ pickle: ' · 승인 없이 올림', ieum: ' · 승인 없이 올림' }[p.approved_by] ?? ''}</small></div>
       <p class="ct-text">${h(text)}</p>${contentTargets(p)}${contentFbSent(p)}
       ${p.status === 'scheduled' && !going ? `<div class="actions">${contentButton('멈추고 고치기', 'hold')}</div>` : ''}
       ${p.status === 'failed' && p.targets.every((t) => t.status === 'failed') ? `<div class="actions">${contentButton('고치기', 'hold')}${contentButton('버리기', 'remove', 'flat', 'data-sure="정말 버리기"')}</div>` : ''}</div></article>`;
@@ -355,8 +361,8 @@ function contentWarn(v) {
   const broken = v.accounts.filter((a) => a.connected && a.problem).map((a) => a.name);
   return (broken.length ? `<p class="ct-warn">${broken.join('·')} 연결이 끊겼습니다. <a class="inline-link" href="#content-accounts">다시 연결하기</a></p>` : '') +
     (v.rule?.problem ? `<p class="ct-warn">${h(v.rule.problem)}</p>` : '') +
-    (contentPhotos === false && v.accounts.some((a) => a.connected && a.channel !== 'facebook')
-      ? '<p class="ct-warn">이 협업실은 로그인한 사람만 열 수 있어, 인스타그램·쓰레드가 사진을 가져가지 못합니다. 쓰레드 글과 페이스북은 올릴 수 있습니다.</p>' : '');
+    (contentPhotos === false && v.accounts.some((a) => a.connected && !['facebook', 'x'].includes(a.channel))
+      ? '<p class="ct-warn">이 협업실은 로그인한 사람만 열 수 있어, 인스타그램·쓰레드가 사진을 가져가지 못합니다. 쓰레드 글과 페이스북, X는 올릴 수 있습니다.</p>' : '');
 }
 
 // ── 자동 설정 ────────────────────────────────────────────────
@@ -396,7 +402,7 @@ function contentRulePage(v) {
     <div class="ct-field"><span>올릴 곳</span>${contentPicks(v.accounts, r.channels, 'channels')}</div>
     <div class="ct-field"><span>누가 확인하나요</span><div class="ct-modes" role="radiogroup" aria-label="누가 확인하나요">
       <label><input type="radio" name="mode" value="review" ${r.mode === 'auto' ? '' : 'checked'}><span><b>내가 승인한 뒤 올리기</b><small>글과 사진을 보고 누른 것만 올라갑니다</small></span></label>
-      <label><input type="radio" name="mode" value="auto" ${r.mode === 'auto' ? 'checked' : ''}><span><b>승인 없이 올리기</b><small>검수를 통과했거나 피클이 확인하면 정한 시각에 올라갑니다. 고칠 것이 남았거나 소식·사실이 모자란 글은 나에게 먼저 묻습니다. 올린 글은 이음에서 지울 수 없습니다</small></span></label></div></div>
+      <label><input type="radio" name="mode" value="auto" ${r.mode === 'auto' ? 'checked' : ''}><span><b>승인 없이 올리기</b><small>검수 비서가 틀린 곳을 바로 고치고, 정한 시각에 올립니다. 내용을 믿기 어렵다고 멈춘 글만 나에게 먼저 묻습니다. 올린 글은 이음에서 지울 수 없습니다</small></span></label></div></div>
     <div class="ct-field"><span>언제 만드나요</span><label class="ct-check"><input type="checkbox" name="repeat" ${r.repeat ? 'checked' : ''}> 정한 요일마다 저절로 한 건씩 만들기</label></div>
     <div class="ct-repeat" ${r.repeat ? '' : 'hidden'}><div class="ct-field"><span>올릴 요일</span><div class="ct-picks ct-week" role="group" aria-label="올릴 요일">${contentWeek.map((d, i) =>
       `<label class="ct-pick"><input type="checkbox" name="days" value="${i}" ${rep.days.includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join('')}</div></div>
@@ -419,6 +425,7 @@ const contentPath = {
   instagram: ['app', 'address', 'ig-perm', 'ig-invite', 'ig-accept', 'ig-config', 'ig-return', 'ig-keys', 'ig-login'],
   threads: ['app', 'address', 'th-perm', 'th-invite', 'th-accept', 'th-return', 'th-keys', 'th-login'],
   facebook: ['app', 'address', 'fb-perm', 'fb-return', 'fb-secret', 'fb-login'],
+  x: ['x-app', 'x-auth', 'x-keys', 'x-login'],
 };
 // 올린 페이스북 글이 다른 사람에게 안 보일 때: 메타 앱을 게시하는 길. 연결을 마친 뒤에만 쓴다.
 const contentLive = ['fb-live-url', 'fb-live-go', 'fb-live-see'];
@@ -587,6 +594,36 @@ const contentSteps = {
     ok: '이음이 페이지 이름을 보여 주고, 맞는지 묻습니다.',
     help: [['내 페이지가 없어요', '개인 프로필에는 올릴 수 없습니다. 페이스북에서 페이지를 먼저 만드세요.'], ['페이지 고르는 화면이 안 나와요', '전에 고른 것이 남아 있습니다. 페이스북 설정의 ‘비즈니스 통합’에서 내 앱의 ‘보기 및 수정하기’를 누르세요.', 'https://www.facebook.com/settings/?tab=business_tools'], ['주소가 잘못됐다는 화면이 나와요', '돌아올 주소가 저장되지 않은 것입니다.', 'fb-return']] },
 
+  // X 공식 문서(docs.x.com, 2027년 1월)에 적힌 이름이다. 실제 화면은 아직 열어 보지 못했다.
+  'x-app': { title: 'X 개발자 앱 만들기', keep: true,
+    do: ['글을 올릴 X 계정으로 들어가 개발자 가입을 마치세요', '‘Apps’에서 새 앱을 만드세요. 이름 예: 내 이음', '‘Credits’에서 쓸 만큼만 충전하세요'],
+    note: 'X는 글마다 요금을 받습니다. 2027년 1월 기준 0.015달러, 주소가 든 글은 0.2달러입니다.',
+    open: ['X 개발자 화면 열기', 'https://console.x.com/'], next: '만들었습니다', skip: ['앱이 이미 있습니다', 'x-auth'],
+    mock: [['Apps', [['button', 'Create App', 'hit'], ['field', '앱 이름', 'hit']]], ['Credits', [['button', '충전', 'hit'], ['text', '자동 충전은 꺼 두기', 'look']]]],
+    ok: '앱 목록에 방금 만든 앱이 보입니다.',
+    help: [['얼마를 충전하나요', '하루 한 건이면 한 달에 0.5달러쯤입니다. 금액과 결제는 직접 정하세요.'], ['영어로만 나와요', '브라우저의 번역을 켜도 됩니다. 단추 자리는 같습니다.'], ['다른 계정으로 들어갔어요', 'X에서 내 계정으로 바꾼 뒤 다시 여세요.', 'https://x.com/']] },
+  'x-auth': { title: '글쓰기 허락과 돌아올 주소 정하기', keep: true, back: true,
+    do: ['‘User authentication settings → Set up’에서 ‘Read and write’와 ‘Web App’을 고르세요', '이음에서 ‘주소 복사’를 누르고 ‘Callback URI’에 붙여 넣으세요', '‘Website URL’에 내 블로그나 X 프로필 주소를 적고 저장하세요'],
+    open: ['X 개발자 화면 열기', 'https://console.x.com/'], next: '저장했습니다',
+    mock: [['App permissions', [['radio', 'Read', 'no'], ['radio', 'Read and write', 'hit'], ['radio', 'Read and write and Direct message', 'no']]], ['Type of App', [['radio', 'Native App', 'no'], ['radio', 'Web App, Automated App or Bot', 'hit']]],
+      ['App info', [['field', 'Callback URI / Redirect URL', 'hit'], ['field', 'Website URL', 'hit'], ['button', 'Save', 'hit']]]],
+    ok: '‘Client ID’와 ‘Client Secret’이 보입니다. 이 창은 닫지 마세요.',
+    help: [['‘Set up’이 안 보여요', '앱 이름을 먼저 누르세요. 이미 정했으면 ‘Edit’로 보입니다.'], ['주소를 안 받아요', '빈칸 없이 그대로 붙여 넣었는지 보세요. 한 글자만 달라도 로그인이 안 됩니다.']] },
+  'x-keys': { title: '번호 두 개 넣기', secret: true, keep: true,
+    do: ['‘Client ID’를 복사해 넣으세요', '‘Client Secret’을 복사해 넣으세요'],
+    note: '한 번만 넣으면 됩니다. 다음부터는 로그인 단추만 누릅니다.',
+    open: ['X 개발자 화면 열기', 'https://console.x.com/'], next: '저장하고 다음', fields: [['x-id', 'Client ID'], ['x-secret', 'Client Secret']],
+    mock: [['OAuth 2.0 Client ID and Client Secret', [['row', 'Client ID', 'hit', '복사하기'], ['row', 'Client Secret', 'hit', '복사하기'], ['row', 'API Key · Bearer Token', 'no']]]],
+    ok: '다음 단계로 넘어갑니다. 두 값이 맞는지는 로그인할 때 확인됩니다.',
+    help: [['창을 닫아 버렸어요', 'Client Secret은 한 번만 보입니다. 앱의 ‘Keys and tokens’에서 새로 만들어 넣으세요.'], ['비슷한 값이 많아요', '이름이 ‘Client ID’, ‘Client Secret’인 것만 씁니다. ‘API Key’와 ‘Bearer Token’은 아닙니다.']] },
+  'x-login': { title: 'X로 로그인하기',
+    do: ['‘X로 로그인’을 누르세요', '열린 화면의 계정이 내 계정인지 보세요', '맞으면 허락하세요. 이음으로 저절로 돌아옵니다'],
+    stop: '다른 계정이 보이면 허락하지 말고 이음으로 돌아오세요. X에서 내 계정으로 바꾼 뒤 다시 누르세요.',
+    next: 'X로 로그인',
+    mock: [['X 화면', [['row', '{me}', 'look'], ['button', 'Authorize app', 'hit']]]],
+    ok: '이음이 어느 계정인지 보여 주고, 맞는지 묻습니다.',
+    help: [['문제가 생겼다는 화면이 나와요', '돌아올 주소나 권한이 저장되지 않은 것입니다.', 'x-auth'], ['돌아왔는데 연결이 안 됐어요', 'Client ID와 Client Secret을 다시 복사해 넣으세요.', 'x-keys'], ['다른 계정이 보여요', 'X에서 내 계정으로 바꾼 뒤 다시 누르세요.', 'https://x.com/']] },
+
   // 2026년 12월에 실제 메타 화면에서 확인한 이름이다. 약관이나 심사는 묻지 않았다.
   'fb-live-url': { title: '메타에 안내 주소 넣기', icon: true,
     do: ['‘개인정보처리방침 URL’ 칸에 이음이 주는 첫 주소를 붙여 넣으세요', '칸 밖을 한 번 누르세요', '화면 맨 밑에 나온 ‘Save changes’를 누르세요'],
@@ -611,7 +648,7 @@ const contentSteps = {
     ok: '로그인하지 않아도 글이 보입니다.',
     help: [['아직 안 보여요', '앱 목록에 ‘모드: 라이브됨’이 보이는지 확인하세요. 아니면 게시를 다시 하세요.', 'fb-live-go'], ['페이지가 안 열려요', '페이스북에서 페이지가 공개로 되어 있는지 보세요.']] },
 };
-const contentNeed = { instagram: '프로페셔널 계정만 됩니다.', threads: '공개 계정만 됩니다.', facebook: '페이지에만 올릴 수 있습니다. 개인 프로필은 안 됩니다.' };
+const contentNeed = { instagram: '프로페셔널 계정만 됩니다.', threads: '공개 계정만 됩니다.', facebook: '페이지에만 올릴 수 있습니다. 개인 프로필은 안 됩니다.', x: '글을 올릴 때마다 X에 요금을 조금 냅니다.' };
 // 그림의 표시. 글자를 적는 칸은 ‘누르기’ 대신 ‘넣기’라고 한다.
 const contentMark = (kind, m, say) => say || (kind === 'field' && { hit: '넣기', no: '비워 두기' }[m]) || { hit: '누르기', no: '누르지 않기', look: '확인' }[m];
 // 지금 보여 줄 단계. 시크릿 코드가 이미 있으면 묻지 않는 모습으로 바꾼다.
@@ -620,13 +657,13 @@ const contentPanel = (panels, title, i) => (panels.length > 1 ? i + 1 + '. ' : '
 const contentMockText = (panels) => panels.map(([title, rows], i) => contentPanel(panels, title, i) + ': ' + rows.map(([kind, text, m, say]) => text + (m ? ' (' + contentMark(kind, m, say) + ')' : '')).join(', ')).join('. ');
 // 그림이 없는 곳(비서에게 물어볼 말)에서는 그림 내용을 글로 붙인다.
 const contentDo = (s) => s.do.join('. ') + '.' + (s.do.some((x) => x.includes('그림')) ? ' 그림 내용 → ' + contentMockText(s.mock) + '.' : '');
-// 사용 안내에도 같은 순서를 그림과 함께 보여 준다. 세 곳이 똑같이 하는 앱 만들기는 한 번만 적는다.
+// 사용 안내에도 같은 순서를 그림과 함께 보여 준다. 메타 세 곳이 똑같이 하는 앱 만들기는 한 번만 적는다.
 const contentGuide = () => {
-  const both = contentPath.instagram.filter((k) => Object.values(contentPath).every((path) => path.includes(k)));
+  const both = contentPath.instagram.filter((k) => ['threads', 'facebook'].map((c) => contentPath[c]).every((path) => path.includes(k)));
   const part = (title, need, steps) => `<details class="guide-extra"><summary>${title}</summary>${need ? `<p>${need}</p>` : ''}<ol class="hp-walk">${steps.map((k) =>
     `<li><b>${h(contentSteps[k].title)}</b><ul>${contentSteps[k].do.map((x) => `<li>${h(x)}</li>`).join('')}</ul>${contentMock(contentSteps[k].mock)}</li>`).join('')}</ol></details>`;
   return '<p>콘텐츠 → 계정 연결에서 ‘연결하기’를 누르면 아래 그림이 하나씩 나옵니다. 간단히 그린 것이라 실제 화면과 글자가 조금 다를 수 있습니다.</p>' +
-    part('먼저 한 번만 · 메타 앱 만들기', '', both) +
+    part('먼저 한 번만 · 메타 앱 만들기', '인스타그램·쓰레드·페이스북에 같이 씁니다. X는 따로 만듭니다.', both) +
     Object.entries(contentPath).map(([c, path]) => part(contentShort[c] + ' 연결하기', contentNeed[c], path.filter((k) => !both.includes(k)))).join('') +
     part('인스타그램 로그인이 안 될 때', '토큰을 만들어 붙여 넣어도 연결됩니다.', contentToken) +
     part('페이스북 글이 나에게만 보일 때', '메타 앱을 공개하면 다른 사람에게도 보입니다. 연결을 마친 뒤에 하세요.', contentLive);
@@ -649,6 +686,8 @@ const contentKind = (raw) => {
   return ['other', s];
 };
 function contentWrong(want, [kind, value], app) {
+  if (want === 'x-id') return /^[\w-]{15,80}$/.test(value) ? '' : value ? 'Client ID가 아닙니다. 다시 복사하세요.' : 'Client ID를 붙여 넣으세요.';
+  if (want === 'x-secret') return /^[\w-]{30,120}$/.test(value) ? '' : value ? 'Client Secret이 아닙니다. 가려진 점이나 빈칸이 섞이지 않았는지 보세요.' : 'Client Secret을 붙여 넣으세요.';
   if (want === 'app') return ['app', 'number'].includes(kind) ? '' : ['secret', 'token', 'dots'].includes(kind) ? '이건 비밀 값입니다. 여기에는 주소창의 주소를 넣으세요.'
     : !value ? '주소를 붙여 넣으세요.' : '앱을 누르기 전 주소입니다. 내 앱을 누른 다음 주소를 복사하세요.';
   if (want === 'config') return kind !== 'number' ? (['secret', 'dots', 'token'].includes(kind) ? '이건 번호가 아닙니다. ‘구성 ID’를 복사하세요.' : '구성 ID는 숫자입니다.') : value === app ? '이건 ‘앱 ID’입니다. ‘구성 ID’를 복사하세요.' : '';
@@ -661,7 +700,7 @@ function contentWrong(want, [kind, value], app) {
 }
 // 프로필 주소나 @를 붙여 넣어도 아이디만 남긴다. 예: https://www.instagram.com/My_Shop/ → my_shop
 function contentMe(raw) {
-  const s = String(raw ?? '').replace(/[\s\u200b-\u200f\u2060]+/g, '').replace(/^(?:https?:\/\/)?(?:www\.|m\.)?(?:instagram\.com|threads\.(?:com|net))\//i, '').replace(/^@/, '').split(/[/?#]/)[0].toLowerCase();
+  const s = String(raw ?? '').replace(/[\s\u200b-\u200f\u2060]+/g, '').replace(/^(?:https?:\/\/)?(?:www\.|m\.)?(?:instagram\.com|threads\.(?:com|net)|x\.com|twitter\.com)\//i, '').replace(/^@/, '').split(/[/?#]/)[0].toLowerCase();
   return /^[a-z0-9._]{1,30}$/.test(s) ? s : '';
 }
 
@@ -690,14 +729,14 @@ const contentLinked = (channel) => contentView?.accounts.find((a) => a.channel =
 // 로그인 단추 하나로 이을 수 있는지. 인스타그램은 저장한 앱에 구성 번호까지 있어야 한다.
 const contentReady = (a) => !!(a?.channel === 'instagram' ? a.login : a?.client);
 // 다시 연결할 때 갈 단계. 저장한 앱이 있으면 로그인만 하면 된다. 토큰으로 연결했던 인스타그램은 권한과 구성이 이미 있다.
-const contentAgain = (a) => contentPath[a.channel].at(contentReady(a) ? -1 : a.channel === 'instagram' ? -3 : 2);
+const contentAgain = (a) => contentPath[a.channel].at(contentReady(a) ? -1 : a.channel === 'x' ? 0 : a.channel === 'instagram' ? -3 : 2);
 const contentOldWay = (a) => a.channel === 'instagram' && !!a.expires_at && !contentReady(a); // 예전 앱에는 통합 로그인 화면이 없다
 function contentWalkFirst(a) {
   const path = contentPath[a.channel], at = contentMemo().at[a.channel];
   if (a.choose) return 'confirm';
   if (a.problem) return contentAgain(a);
   if (at) return at.endsWith('-login') && !contentReady(a) ? path.at(-2) : at;
-  return contentReady(a) ? path.at(-1) : 'app';
+  return contentReady(a) ? path.at(-1) : path[0];
 }
 // 이음에 있는 메타 앱의 번호를 한 번만 묻는다. 시크릿 코드는 오지 않는다.
 async function contentAppsAsk(channel) {
@@ -734,7 +773,7 @@ async function contentWalkGo(channel, step, { next = [], say = '', anew = false 
   // 앱 번호가 있어야 여는 화면이면 주소부터 받고, 하려던 단계로 간다.
   if (contentSteps[step].open?.[1].startsWith('{app}') && !(await contentApp(channel))) [step, next, say, later] = ['address', [step, ...next], '', say];
   // 다른 곳을 연결할 때 넣은 시크릿 코드가 있으면 다시 묻지 않는다.
-  if (contentSteps[step].have && contentView.accounts.some((a) => a.channel !== 'threads' && contentReady(a))) await contentAppsAsk(channel);
+  if (contentSteps[step].have && contentView.accounts.some((a) => !['threads', 'x'].includes(a.channel) && contentReady(a))) await contentAppsAsk(channel);
   if (contentWalk !== w) return;
   const at = (['app', 'address'].includes(step) && next[0]) || step;
   if (!contentLive.includes(at)) contentRememberAt(channel, at, channel);
@@ -749,7 +788,7 @@ function contentWalkNext(w) {
 async function contentWalkOpen(channel, restart = false) {
   const a = contentLinked(channel), w = contentWalk;
   if (!a) return;
-  let step = restart && !a.choose ? 'app' : contentWalkFirst(a);
+  let step = restart && !a.choose ? contentPath[channel][0] : contentWalkFirst(a);
   if (step === 'confirm') return contentConfirm(channel);
   // 앱 번호를 알면 앱 만들기와 주소는 건너뛴다.
   if (['app', 'address'].includes(step) && (await contentApp(channel))) step = contentPath[channel][2];
@@ -821,7 +860,7 @@ function contentMeOf(channel, raw) {
 }
 // 옛 구성으로 토큰을 만들면 더한 권한이 들어가지 않는다.
 const contentAnew = { 'ig-config': '전에 만든 구성에는 이 권한이 없습니다. 새로 만드세요.', 'ig-keys': '방금 만든 구성의 번호를 넣으세요.', 'ig-token': '1번 칸에서 방금 만든 구성을 고르세요.' };
-const contentRetry = { instagram: '이번에는 ‘Instagram으로 계속하기’를 누르세요. 내 이름이 적힌 단추는 다른 계정으로 갈 수 있습니다.', threads: '쓰레드에서 내 계정으로 바꾼 뒤 다시 로그인하세요.', facebook: '이번에는 내 페이지에만 체크하세요.' };
+const contentRetry = { instagram: '이번에는 ‘Instagram으로 계속하기’를 누르세요. 내 이름이 적힌 단추는 다른 계정으로 갈 수 있습니다.', threads: '쓰레드에서 내 계정으로 바꾼 뒤 다시 로그인하세요.', facebook: '이번에는 내 페이지에만 체크하세요.', x: 'X에서 내 계정으로 바꾼 뒤 다시 로그인하세요.' };
 async function contentWalkClick(b) {
   const w = contentWalk, what = b.dataset.ct.slice(5), channel = b.dataset.channel ?? w?.channel;
   if (what === 'open' || what === 'restart') return contentWalkOpen(channel, what === 'restart');
@@ -847,7 +886,7 @@ async function contentWalkClick(b) {
   if (what === 'to') {
     // 도움말로 앞 단계에 다녀오면 하던 단계로 돌아온다. 끝낸 단계를 다시 하지 않게 한다.
     const step = b.dataset.step, back = w.view === 'step' && path.indexOf(step) < path.indexOf(w.step);
-    const next = w.view === 'done' ? (w.check?.why === 'write' && (channel === 'instagram' || contentLinked(channel)?.client) ? [{ instagram: 'ig-config', threads: 'th-login', facebook: 'fb-login' }[channel]] : []) : back ? [w.step, ...w.next] : w.step === 'app' ? w.next : [];
+    const next = w.view === 'done' ? (w.check?.why === 'write' && (channel === 'instagram' || contentLinked(channel)?.client) ? [{ instagram: 'ig-config', threads: 'th-login', facebook: 'fb-login', x: 'x-login' }[channel]] : []) : back ? [w.step, ...w.next] : w.step === 'app' ? w.next : [];
     return path.includes(step) && contentWalkGo(channel, step, { next, anew: w.anew || (w.view === 'done' && w.check?.why === 'write') });
   }
   if (what === 'copy') return contentWalkCopy(w, b.dataset.copy);
@@ -878,7 +917,7 @@ async function contentWalkClick(b) {
     return contentWalk === w ? contentWalkGo(channel, channel === 'instagram' && !contentReady(linked) ? 'ig-token' : contentAgain(linked), { say: contentRetry[channel] }) : contentPaint();
   }
 }
-const contentKeySteps = ['th-keys', 'fb-secret', 'ig-keys']; // 메타 앱을 저장하는 단계
+const contentKeySteps = ['th-keys', 'fb-secret', 'ig-keys', 'x-keys']; // 메타나 X의 앱을 저장하는 단계
 // 단계 화면에서 다음 단추나 Enter를 눌렀을 때
 async function contentWalkSubmit(form, text) {
   const w = contentWalk, { channel, step } = w ?? {}, s = contentSteps[step] && contentStep(step), app = contentMemo().app, got = {};
@@ -886,7 +925,7 @@ async function contentWalkSubmit(form, text) {
   form.querySelectorAll?.('[aria-invalid]').forEach((x) => x.removeAttribute('aria-invalid'));
   for (const [name] of s.fields ?? []) {
     if (name === 'me') { got.me = contentMeOf(channel, text('me')); continue; }
-    const kind = contentKind(text(name)), wrong = contentWrong(name, kind, app), field = form.querySelector?.(`[name="${name}"]`);
+    const kind = name.startsWith('x-') ? ['plain', String(text(name)).trim()] : contentKind(text(name)), wrong = contentWrong(name, kind, app), field = form.querySelector?.(`[name="${name}"]`);
     // 주소 칸은 글자가 그대로 보인다. 비밀 값이 들어왔으면 지운다.
     if (wrong && name === 'app' && ['secret', 'token'].includes(kind[0]) && field) field.value = '';
     if (wrong) throw Object.assign(Error(wrong), { field: name });
@@ -904,19 +943,19 @@ async function contentWalkSubmit(form, text) {
   // 쓴 비밀 값은 화면에 남기지 않는다. 그사이 다시 그려졌으면 새 칸에 옮겨 담겨 있다.
   const wipe = () => { for (const x of [form, document.querySelector(`[data-ct-form="walk"][data-channel="${channel}"]`)]) x?.reset?.(); };
   if (contentKeySteps.includes(step)) {
-    const sent = { client_id: got['th-id'] ?? app, ...(got.secret ? { client_secret: got.secret } : {}), ...(got.config ? { config_id: got.config } : {}) };
+    const secret = got.secret ?? got['x-secret'], sent = { client_id: got['x-id'] ?? got['th-id'] ?? app, ...(secret ? { client_secret: secret } : {}), ...(got.config ? { config_id: got.config } : {}) };
     try {
       if (!(await api('content', { action: 'account', op: 'client', channel, ...sent }))) return;
     } catch (e) {
       // 이음에 있던 시크릿 코드를 쓸 수 없으면 새로 받는다. 적은 구성 번호는 그대로 둔다.
-      if (!got.secret && /시크릿 코드/.test(e.message)) {
+      if (!secret && /시크릿 코드/.test(e.message)) {
         contentApps = (contentApps ?? []).filter((x) => x !== app);
         if (contentWalk === w) contentPaint();
       }
       throw e;
     }
     wipe();
-    if (channel !== 'threads') contentApps?.push(app);
+    if (!['threads', 'x'].includes(channel)) contentApps?.push(app);
     const a = contentLinked(channel);
     if (a) Object.assign(a, { client: true, login: true });
   }
@@ -968,14 +1007,14 @@ const contentWalkBox = (w, id, body) => `<section class="pane easy ct-walk" data
     ${body}</section>`;
 const contentSlot = (text = '') => `<p class="error ct-walk-error" id="ct-walk-error" role="alert">${h(text)}</p>`;
 const contentField = ([name, label], value) => {
-  const kind = { token: 'type="password"', secret: 'type="password"', 'th-id': 'inputmode="numeric"', config: 'inputmode="numeric"' }[name] ?? 'type="text" autocapitalize="none"';
+  const kind = { token: 'type="password"', secret: 'type="password"', 'x-secret': 'type="password"', 'th-id': 'inputmode="numeric"', config: 'inputmode="numeric"' }[name] ?? 'type="text" autocapitalize="none"';
   return `<div class="ct-fill"><label class="ct-field"><span>${label}</span><input name="${name}" ${value ? `value="${h(value)}"` : ''} ${kind} autocomplete="off" spellcheck="false" aria-describedby="ct-walk-error"></label>${name === 'me' ? contentButton('복사', 'walk-copy', 'light', 'data-copy="me" aria-label="아이디 복사"') : ''}</div>`;
 };
 function contentStepPage(a, w) {
   const c = w.channel, path = contentPathOf(c, w.step), at = path.indexOf(w.step), s = contentStep(w.step), memo = contentMemo();
   const other = contentLinked({ instagram: 'threads', threads: 'instagram' }[c]), me = memo.me[c] ?? (other?.connected ? contentMe(other.account) : '');
   const say = w.say || (w.anew && contentAnew[w.step]) || '', skip = w.anew && w.step === 'ig-config' ? null : s.skip;
-  const tab = w.step === 'ig-paste' ? '메타 탭은 이음에 연결된 뒤에 닫으세요.' : !s.open ? '' : s.keep ? '메타 탭은 닫지 마세요. 다음에도 씁니다.' : '새 탭이 열립니다. 다 하면 그 탭은 닫고 여기로 돌아오세요.';
+  const tab = w.step === 'ig-paste' ? '메타 탭은 이음에 연결된 뒤에 닫으세요.' : !s.open ? '' : s.keep ? (c === 'x' ? 'X 개발자' : '메타') + ' 탭은 닫지 마세요. 다음에도 씁니다.' : '새 탭이 열립니다. 다 하면 그 탭은 닫고 여기로 돌아오세요.';
   const go = (to, q) => (!to ? '' : contentSteps[to] ? contentButton(`‘${h(contentSteps[to].title)}’로 가기`, 'walk-to', 'light', `data-step="${to}"`) : contentOut('열기', contentUrl(to), 'light', `aria-label="열기: ${h(q)}"`));
   return contentWalkBox(w, w.step, `<div class="easy-bar" role="img" aria-label="${path.length}단계 중 ${at + 1}단계">${path.map((_, i) => `<i class="${i <= at ? 'on' : ''}"></i>`).join('')}<span>${at + 1} / ${path.length}</span></div>
     ${say ? `<p class="easy-alert" id="ct-walk-say">${h(say)}</p>` : ''}
@@ -1013,7 +1052,7 @@ function contentConfirmPage(w) {
   if (!w.pages) return box(`${what} 확인`, '<p role="status">어느 ' + (fb ? '페이지' : '계정') + '인지 읽고 있습니다.</p>', '');
   if (!w.pages.length) return box(`${what === '계정' ? '계정을' : '페이지를'} 읽지 못했습니다`, '<p>아직 아무 글도 올라가지 않았습니다.</p>', `<div class="easy-row">${contentButton('다시 확인', 'walk-open', 'primary')}${contentButton('다시 연결하기', 'walk-no', 'light')}</div>`);
   const mine = (x) => !!me && contentMe(x.name) === me, name = (x) => (fb ? '' : '@') + h(x.name ?? x.id);
-  const see = (x) => (fb || !contentMe(x.name) || /^\d+$/.test(x.name) ? '' : `<a class="inline-link" href="${h((c === 'threads' ? 'https://www.threads.com/@' : 'https://www.instagram.com/') + encodeURIComponent(x.name) + (c === 'threads' ? '' : '/'))}" target="_blank" rel="noopener noreferrer" aria-label="${name(x)} 프로필 열어 보기">프로필 열어 보기 ↗</a>`);
+  const see = (x) => (fb || !contentMe(x.name) || /^\d+$/.test(x.name) ? '' : `<a class="inline-link" href="${h({ threads: 'https://www.threads.com/@', instagram: 'https://www.instagram.com/', x: 'https://x.com/' }[c] + encodeURIComponent(x.name) + (c === 'instagram' ? '/' : ''))}" target="_blank" rel="noopener noreferrer" aria-label="${name(x)} 프로필 열어 보기">프로필 열어 보기 ↗</a>`);
   const yes = (x, label, kind) => contentButton(label, 'walk-yes', kind, `data-page="${h(x.id)}"`);
   if (w.pages.length > 1) {
     const list = [...w.pages].sort((x, y) => mine(y) - mine(x));
@@ -1037,20 +1076,20 @@ function contentDonePage(a, w) {
     ${contentPasted && c === 'instagram' && w.fresh && why !== 'link' ? '<p><small>메타의 ‘토큰 생성됨’ 상자는 이제 ‘완료’를 눌러 닫아도 됩니다.</small></p>' : ''}`;
   const to = (step, label) => contentButton(label, 'walk-to', 'primary', `data-step="${step}"`);
   if (why === 'link') return page('연결이 끊겼습니다', '<p>다시 연결하면 됩니다. 앞에서 한 준비는 그대로입니다.</p>', contentOldWay(a) ? contentButton('다시 연결하기', 'walk-exit', 'primary') : c === 'instagram' && contentReady(a) ? contentButton('Instagram으로 다시 로그인', 'walk-login', 'primary') : to(contentAgain(a), '다시 연결하기'), after);
-  if (why === 'write') return page('글쓰기 권한이 빠져 있습니다', '<p>권한을 더한 뒤 한 번 더 연결하세요.</p>', contentOldWay(a) ? end : to(contentPath[c][2], '권한 더하러 가기'), after);
+  if (why === 'write') return page('글쓰기 권한이 빠져 있습니다', '<p>권한을 더한 뒤 한 번 더 연결하세요.</p>', contentOldWay(a) ? end : to(c === 'x' ? 'x-auth' : contentPath[c][2], '권한 더하러 가기'), after);
   if (why === 'full') return page('오늘 올릴 수 있는 수를 다 썼습니다', '<p>연결은 그대로입니다. 하루 뒤에 다시 올릴 수 있습니다.</p>', end, after);
   if (why === 'busy') return page('지금은 확인하지 못했습니다', '<p>연결은 그대로입니다. 조금 뒤 다시 확인하세요.</p>', contentButton('다시 확인', 'walk-check', 'primary'), after);
-  if (contentPhotos === false && c !== 'facebook') return page(c === 'instagram' ? '연결됐지만 사진을 보낼 수 없습니다' : who + ' 연결 끝!',
+  if (contentPhotos === false && !['facebook', 'x'].includes(c)) return page(c === 'instagram' ? '연결됐지만 사진을 보낼 수 없습니다' : who + ' 연결 끝!',
     `<p class="easy-alert">이 협업실은 로그인한 사람만 열 수 있어 메타가 사진을 가져가지 못합니다. ${c === 'instagram' ? '인스타그램은 사진이 꼭 필요합니다.' : '글만은 올릴 수 있습니다.'}</p>`, end + more, after);
   return page(who + ' 연결 끝!', `<p>확인한 것은 모두 괜찮습니다. 글은 올리지 않았습니다.${left === null ? '' : ` 지금부터 ${left}건을 더 올릴 수 있습니다.`}</p>`, end + more, after);
 }
 
 // 익숙한 사람과 예전 앱을 위한 칸
 function contentDirect(a, open, main) {
-  const insta = a.channel === 'instagram';
-  const login = `<form data-ct-form="client" data-channel="${a.channel}" class="ct-login">${insta ? '<p>인스타그램 계정이 내 비즈니스 포트폴리오에 들어 있어야 고를 수 있습니다. 로그인 창에 다른 계정이 먼저 골라져 있을 수 있으니 계정 이름을 꼭 확인하세요. ‘돌아올 주소’는 통합 로그인 화면의 ‘새 리디렉션 URL 등록’에 넣습니다.</p>' : ''}<div class="ct-row"><label class="ct-field"><span>${a.channel === 'threads' ? 'Threads 앱 ID' : '앱 ID'}</span><input name="client_id" inputmode="numeric" autocomplete="off" spellcheck="false"></label>
-      <label class="ct-field"><span>앱 시크릿 코드</span><input name="client_secret" type="password" autocomplete="off" spellcheck="false"></label></div>
-      ${a.channel === 'threads' ? '' : `<label class="ct-field"><span>구성 ID${a.channel === 'facebook' ? ' (없으면 비워 두세요)' : ''}</span><input name="config_id" inputmode="numeric" autocomplete="off" spellcheck="false"></label>`}
+  const insta = a.channel === 'instagram', x = a.channel === 'x';
+  const login = `<form data-ct-form="client" data-channel="${a.channel}" class="ct-login">${insta ? '<p>인스타그램 계정이 내 비즈니스 포트폴리오에 들어 있어야 고를 수 있습니다. 로그인 창에 다른 계정이 먼저 골라져 있을 수 있으니 계정 이름을 꼭 확인하세요. ‘돌아올 주소’는 통합 로그인 화면의 ‘새 리디렉션 URL 등록’에 넣습니다.</p>' : ''}<div class="ct-row"><label class="ct-field"><span>${x ? 'Client ID' : a.channel === 'threads' ? 'Threads 앱 ID' : '앱 ID'}</span><input name="client_id" ${x ? '' : 'inputmode="numeric"'} autocomplete="off" spellcheck="false"></label>
+      <label class="ct-field"><span>${x ? 'Client Secret' : '앱 시크릿 코드'}</span><input name="client_secret" type="password" autocomplete="off" spellcheck="false"></label></div>
+      ${x || a.channel === 'threads' ? '' : `<label class="ct-field"><span>구성 ID${a.channel === 'facebook' ? ' (없으면 비워 두세요)' : ''}</span><input name="config_id" inputmode="numeric" autocomplete="off" spellcheck="false"></label>`}
       ${insta ? '<p>예전 방식(Instagram 로그인)으로 만든 앱이면 Instagram 앱 ID를 적고 구성 ID는 비워 두세요.</p>' : ''}
       <div class="ct-copy"><span>돌아올 주소</span><code id="ct-return-${a.channel}">${h(a.redirect_uri)}</code>${contentButton('복사', 'copy-return', 'light', `data-channel="${a.channel}"`)}</div>
       <div class="actions"><button class="light">저장하고 로그인</button></div></form>`;
@@ -1094,7 +1133,7 @@ function contentAccounts(v) {
   return contentWarn({ ...v, rule: null, accounts: v.accounts.map((a) => ({ ...a, problem: null })) }) +
     (v.key_ready ? '' : '<p class="ct-warn">토큰을 잠가 둘 암호화 열쇠가 아직 없습니다. <a class="inline-link" href="#operations-storage">파일 보관함</a>에 준비 방법이 있습니다.</p>') +
     (a ? (w.view === 'step' ? contentStepPage(a, w) : w.view === 'confirm' ? contentConfirmPage(w) : contentDonePage(a, w))
-      : `<h2 class="section-title">${on === 3 ? '세 곳 모두 연결됐습니다' : on || v.accounts.some((x) => x.connected) ? `${v.accounts.length}곳 중 ${on}곳 연결됨` : '아직 연결된 곳이 없습니다'}</h2>
+      : `<h2 class="section-title">${on === v.accounts.length ? '모두 연결됐습니다' : on || v.accounts.some((x) => x.connected) ? `${v.accounts.length}곳 중 ${on}곳 연결됨` : '아직 연결된 곳이 없습니다'}</h2>
     ${first ? '<p class="ct-lead">한 번에 하나씩 따라 하면 됩니다. 중간에 멈춰도 하던 곳부터 이어집니다.<span class="ct-phone"> 메타 화면은 컴퓨터에서 하는 것이 쉽습니다.</span></p>' : ''}
     <div class="ct-accounts">${v.accounts.map((x) => contentAccount(x, x.channel === first)).join('')}</div>
     <p class="ct-safe">${icon('lock')}<span>토큰과 앱 시크릿은 이음에 잠가서 보관하고, 비서에게는 주지 않습니다. 자세한 순서는 <a class="inline-link" href="/guide/detail#content">안내</a>에 있습니다.</span></p>`);
@@ -1107,7 +1146,7 @@ function contentBody() {
   return { posts: contentPosts, rule: contentRulePage, accounts: contentAccounts }[contentSection()](v);
 }
 // 설정을 읽기 전에는 누가 승인하는지 말하지 않는다.
-const contentSay = (v) => '주제만 적으면 비서들이 글과 사진을 준비하고, ' + (v ? (v.rule?.mode === 'auto' ? '검수를 거쳐 ' : '내가 승인한 뒤 ') : '') + '이음이 인스타그램·쓰레드·페이스북에 올립니다.';
+const contentSay = (v) => '주제만 적으면 비서들이 글과 사진을 준비하고, ' + (v ? (v.rule?.mode === 'auto' ? '검수를 거쳐 ' : '내가 승인한 뒤 ') : '') + '이음이 인스타그램·쓰레드·페이스북·X에 올립니다.';
 function contentPage() {
   const here = contentSection(), tabs = { posts: ['', '올릴 글'], rule: ['-rule', '자동 설정'], accounts: ['-accounts', '계정 연결'] };
   return `<div class="ct">${pageHead('콘텐츠', `<span id="ct-say">${contentSay(contentView)}</span>`)}

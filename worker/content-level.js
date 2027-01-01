@@ -332,6 +332,7 @@ function contentLevelTake(f, role, { text, handoff = '', photo, told, now }) {
 function contentLevelWhy(flow, job, check) {
   if (!flow?.std) return null;
   if (flow.news?.why) return flow.news.why + '. 글을 보고 정해 주세요.';
+  if (contentNew(flow)) return null;
   if (!check) return flow.std.news ? '검수할 비서가 없어 원문을 확인하지 못했습니다.' : null;
   const { rows } = contentCheckLines(job[flow.team.check]), names = contentLevelNames(flow);
   const none = names.filter((n) => !contentSaid(rows, n).length), open = names.filter((n) => contentSaid(rows, n).some((r) => !contentRowOk(n, r)));
@@ -345,8 +346,9 @@ function contentLevelState(flow, job) {
   if (!flow?.std) return {};
   const check = contentCheckOf(flow, job), rows = check ? contentCheckLines(job[flow.team.check]).rows : [];
   return { ...(contentCells(job).length && !flow.photo_at && !job.closed_at ? { undrawn: true } : {}), level: { ...(flow.news?.url ? { news: { date: flow.news.date, url: flow.news.url, what: flow.news.what, ...(flow.news.list ? { list: flow.news.list } : {}) } } : {}),
+    ...(flow.polish ? { polish: flow.polish } : {}), ...(flow.news?.note ? { note: flow.news.note } : {}),
     ...(flow.news?.why || flow.shots?.why ? { why: flow.news?.why || '사진 줄이 모자랐습니다. ' + flow.shots.why } : {}),
-    rows: contentLevelNames(flow).map((name) => { const said = contentSaid(rows, name); return { name, ok: said.length ? said.every((r) => contentRowOk(name, r)) && !(name === '원문 확인' && contentProofs(flow, rows)) : null }; }) } };
+    rows: contentNew(flow) ? [] : contentLevelNames(flow).map((name) => { const said = contentSaid(rows, name); return { name, ok: said.length ? said.every((r) => contentRowOk(name, r)) && !(name === '원문 확인' && contentProofs(flow, rows)) : null }; }) } };
 }
 
 // ── 글이 확정되면 그림 지시문을 만든다 ─────────────────────────────
@@ -364,7 +366,7 @@ async function contentLock(db, owner, job = null) {
 async function contentRedraw(db, owner, job, team, spec) {
   const past = await manageSafe(() => all(db, "SELECT role FROM ieum_manage WHERE owner=? AND scope='job' AND item_id=? AND kind='hand' AND undone_at IS NULL", owner, job), []), view = await contentView(db, null, owner);
   const gone = [...past.map((r) => r.role), ...view.off, ...view.silent], next = contentPainters(view, view.drew, gone)[0], out = [];
-  if (next) spec.forEach((d, position) => { if (d.photo && gone.includes(d.role)) { Object.assign(d, { role: next, look: contentLookers(view, team, next)[0] ?? null }); out.push({ role: next, position }); } });
+  if (next) spec.forEach((d, position) => { if (d.photo && gone.includes(d.role)) { Object.assign(d, { role: next, look: d.look === null ? null : contentLookers(view, team, next)[0] ?? null }); out.push({ role: next, position }); } });
   return out;
 }
 async function contentLockOne(db, owner, row) {
@@ -381,7 +383,8 @@ async function contentLockOne(db, owner, row) {
   const spec = JSON.parse(home.deliverables), old = spec.filter((d) => d.photo && d.prompt), plan = from.plan ?? from.packets?.[from.team.plan];
   const kept = old.length ? old.map((d) => ({ n: d.cut ?? 1, at: d.cut ?? 1, line: d.line ?? '', shot: d.shot ?? '' })) : null, dropped = [];
   // 이미 지시문으로 쓴 사진 줄이면 지금 칸에 적힌 것(고친 숫자까지)에서 이어 간다.
-  const cuts = ((kept && body.lock?.s === shots?.at ? kept : shots?.cuts) ?? kept ?? contentCutsRead(plan, flow.std.cards || contentCutMax) ?? [{ n: 1, at: 1, line: '', shot: '' }]).map((c) => { const { cut, dropped: out } = contentShotFit(c, body.lock?.f, text, contentYears(flow.news ? flow : from, stamp())); dropped.push(...out); return cut; });
+  const news = (flow.news ?? from.news)?.list ?? [], fill = contentNew(flow) ? (list) => contentShotFill(list, texts, flow.std.cards ? news : []) : (list) => list;
+  const cuts = fill(((kept && body.lock?.s === shots?.at ? kept : shots?.cuts) ?? kept ?? contentCutsRead(plan, flow.std.cards || contentCutMax) ?? [{ n: 1, at: 1, line: '', shot: '' }]).map((c) => { const { cut, dropped: out } = contentShotFit(c, body.lock?.f, text, contentYears(flow.news ? flow : from, stamp())); dropped.push(...out); return cut; }));
   const fit = contentCutsSpec(spec, cuts, await all(db, 'SELECT position,status,file_id FROM ieum_deliverable WHERE owner=? AND job_id=?', owner, home.id), flow.std.cards || contentCutMax);
   // 카드뉴스는 사진 k번이 알릴 것이 소식 k번이다.
   const told = flow.std.cards ? (flow.news ?? from.news)?.list ?? [] : [];
@@ -389,9 +392,9 @@ async function contentLockOne(db, owner, row) {
   for (const d of cells) {
     const was = old.find((x) => (x.cut ?? 1) === (d.cut ?? 1));
     if (was && was.line === d.line && was.shot === d.shot) d.prompt = was.prompt;
-    else { d.prompt = contentPromptOf({ n: d.cut ?? 1, total: cells.length, items: contentShotItems(d.line), shot: d.shot, style, gist: told[(d.cut ?? 1) - 1]?.what || gist, version: row.post_version }); delete d.saw; }
+    else { d.prompt = (contentNew(flow) ? contentFlowPrompt : contentPromptOf)({ n: d.cut ?? 1, total: cells.length, items: contentShotItems(d.line), shot: d.shot, style, gist: told[(d.cut ?? 1) - 1]?.what || gist, source: contentSourceLine(text), version: row.post_version }); delete d.saw; }
   }
-  const why = dropped.length ? '사진에 넣을 ‘' + [...new Set(dropped)].slice(0, 3).join('’, ‘') + '’이(가) 글에 없어 뺐습니다. 사진을 보고 정해 주세요.' : cells.every((d) => !d.line) ? '사진에 넣을 정보를 받지 못했습니다. 사진을 보고 정해 주세요.' : null;
+  const why = contentNew(flow) ? null : dropped.length ? '사진에 넣을 ‘' + [...new Set(dropped)].slice(0, 3).join('’, ‘') + '’이(가) 글에 없어 뺐습니다. 사진을 보고 정해 주세요.' : cells.every((d) => !d.line) ? '사진에 넣을 정보를 받지 못했습니다. 사진을 보고 정해 주세요.' : null;
   const next = JSON.stringify(fit.spec), when = `EXISTS (SELECT 1 FROM ieum_job WHERE owner=? AND id=? AND deliverables=?) AND ${same}`, seen = [owner, home.id, home.deliverables, ...args];
   const saved = await db.batch([
     ...contentCutsSql(db, owner, home.id, fit, when, seen, '글이 바뀌었습니다. 새 그림 지시문으로 다시 그려 주세요.'),

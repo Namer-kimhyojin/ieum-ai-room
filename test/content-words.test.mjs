@@ -38,10 +38,10 @@ test('지침 · 배정 요청과 붙여 넣는 안내문도 ‘기획 담당은 
   assert.deepEqual(bad, []);
 });
 
-test('지침 · ‘미확인’이 남은 글도 피클이 보고 확인하면 올라간다. 도움말·화면·지침도 그렇게 말한다', async (t) => {
+test('지침 · 앞 버전의 글은 ‘미확인’이 남아도 피클이 보고 확인하면 올라간다. 도움말·화면은 새 흐름을 말한다', async (t) => {
   for (const file of ['ui/help.js', 'ui/content.js', 'skills/ieum-pickle/SKILL.md']) {
     assert.doesNotMatch(read(file), /검수를 통과한 글[만은] (정한 시각에 )?올라갑니다/, file);
-    assert.match(read(file), /피클이 (보고 )?확인한 글/, file);
+    assert.match(read(file), file.startsWith('ui') ? /멈춘 글만/ : /앞 버전에서 시작한 글은 검수를 통과했거나 피클이 보고 확인해야 올라갑니다/, file);
   }
   const s = await stage(t, { start: NIGHT }), { f } = s, id = await s.make(24 * 60);
   await s.submit('duet', id, '기획');

@@ -7,8 +7,8 @@ const shots = [1, 2, 3].map((n) => `사진 | ${n} | 비서 고르기 ${['하나'
 const plan = (now) => '기획\n소식 | ' + DAY(now - 86400) + ' | https://example.com/news/1 | 예약까지 해 줌\n화풍 | 종이 공예. 크림색\n사실: 9곳';
 const check = '합격\n12월 10일 출시 | 일치 | 발표문 첫 줄\n9곳 | 일치 | 발표문 둘째 줄\n새 소식 | 일치 | 1월 13일\n원문 확인 | 일치 | https://example.com/news/1\n구체적인 사실 | 일치 | 날짜와 수\n비교나 판단 | 일치 | 있음\n바로 해 볼 것 | 일치 | 있음\n사진 줄 | 일치 | 글과 같음\n올릴 글만 있음 | 일치 | 있음';
 // every: { 비서: 분 간격 } 0이면 오지 않음 · say: 비서의 답을 바꾸는 함수들
-async function robots(t, { every, say = {}, roles = Object.keys(every), channels = ['instagram', 'threads', 'facebook'], paints = ['dots', 'gemini', 'grok', 'muse'], minutes = 1500, rule = {}, setup } = {}) {
-  const s = await stage(t, { start: NIGHT - 600, roles, channels, rule: { about: 'AI를 배우는 사람', topics: 'AI관련 새로운 기술과 이슈사항', repeat: { days: [0, 1, 2, 3, 4, 5, 6], time: '09:00', lead: 24 }, ...rule } }), { f } = s, log = [];
+async function robots(t, { every, say = {}, roles = Object.keys(every), channels = ['instagram', 'threads', 'facebook'], paints = ['dots', 'gemini', 'grok', 'muse'], minutes = 1500, rule = {}, ed = 1, setup } = {}) {
+  const s = await stage(t, { start: NIGHT - 600, roles, channels, ed, rule: { about: 'AI를 배우는 사람', topics: 'AI관련 새로운 기술과 이슈사항', repeat: { days: [0, 1, 2, 3, 4, 5, 6], time: '09:00', lead: 24 }, ...rule } }), { f } = s, log = [];
   await setup?.(s);
   const start = f.now(), put = (x) => log.push(String(Math.floor((f.now() - start) / 60)).padStart(4) + '분 ' + x);
   const jobs = () => f.sql.prepare('SELECT id FROM ieum_job WHERE closed_at IS NULL AND final IS NULL ORDER BY id').all().map((x) => x.id);

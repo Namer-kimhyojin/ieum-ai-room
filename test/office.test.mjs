@@ -420,13 +420,13 @@ test('첫 화면 · 협업실을 주소만으로 열면 작업실이 나오고, 
   assert.equal(ui.ctx.now().mode, 'office');
   assert.deepEqual(ui.log.replaced, ['/room#office'], '주소에 자리 이름을 붙인다');
   const html = ui.html(), nav = html.slice(html.indexOf('<nav class="room-nav"'), html.indexOf('</nav>'));
-  assert.deepEqual([...nav.matchAll(/data-action="(\w+)"/g)].map((m) => m[1]), ['office', 'jobs', 'results', 'operations']);
+  assert.deepEqual([...nav.matchAll(/data-action="(\w+)"/g)].map((m) => m[1]), ['office', 'jobs', 'results', 'content', 'operations']);
   await ui.ctx.click({ dataset: { action: 'jobs' } });
   assert.equal(ui.ctx.now().mode, 'jobs');
   assert.equal(ui.ctx.location.hash, '#jobs', '업무함에도 자리 이름이 있어 새로 고쳐도 업무함이다');
 });
 
-test('메뉴 · 일감에 있으면 아랫줄이 업무함·의논방·지식 노트·콘텐츠로 바뀌고, 작업실과 결과물에는 아랫줄이 없다', async (t) => {
+test('메뉴 · 다섯 갈래다. 일감 아래에는 업무함·긴 일·의논방, 지식 아래에는 결과물·지식 노트가 있고, 작업실과 게재에는 아랫줄이 없다', async (t) => {
   const f = fixture(t), ui = await screen(f, '#jobs');
   const head = (hash, to) => {
     ui.ctx.location.hash = hash;
@@ -437,13 +437,16 @@ test('메뉴 · 일감에 있으면 아랫줄이 업무함·의논방·지식 �
   };
   const links = (h) => [...h.matchAll(/<a href="(#[^"]*)"( aria-current="page")?><svg[\s\S]*?<\/svg><span>([^<]+)<\/span><\/a>/g)].map((m) => m[1] + ' ' + m[3] + (m[2] ? ' *' : ''));
   const jobs = head('#jobs', 'jobs');
-  assert.deepEqual(links(jobs), ['#jobs 업무함 *', '#debate 의논방', '#notes 지식 노트', '#content 콘텐츠']);
+  assert.deepEqual(links(jobs), ['#jobs 업무함 *', '#course 긴 일', '#debate 의논방']);
   assert.match(jobs, /<nav class="ops-nav" aria-label="일감 메뉴">/);
   assert.equal([...jobs.matchAll(/aria-current="page"/g)].length, 1);
   assert.match(jobs, /class="nav active" data-action="jobs"[^>]*aria-current="true"/, '위 갈래는 갈래 표시만 한다');
-  assert.deepEqual(links(head('#debate', 'debate')), ['#jobs 업무함', '#debate 의논방 *', '#notes 지식 노트', '#content 콘텐츠']);
-  for (const [hash, action] of [['#office', 'office'], ['#results', 'results']]) {
-    const h = head(hash, 'office');
+  assert.deepEqual(links(head('#debate', 'debate')), ['#jobs 업무함', '#course 긴 일', '#debate 의논방 *']);
+  assert.deepEqual(links(head('#course', 'course')), ['#jobs 업무함', '#course 긴 일 *', '#debate 의논방']);
+  assert.deepEqual(links(head('#results', 'office')), ['#results 결과물 *', '#notes 지식 노트']);
+  for (const [hash, to] of [['#notes', 'notes'], ['#compose', 'compose']]) assert.deepEqual(links(head(hash, to)), ['#results 결과물', '#notes 지식 노트 *'], hash);
+  for (const [hash, action] of [['#office', 'office'], ['#content', 'content']]) {
+    const h = head(hash, action);
     assert.doesNotMatch(h, /class="ops-nav"/, hash);
     assert.equal([...h.matchAll(/aria-current=/g)].length, 1, hash);
     assert.match(h, new RegExp('class="nav active" data-action="' + action + '"[^>]*aria-current="page"'), hash);
@@ -461,7 +464,7 @@ test('작업실 화면 · 한마디로 맡기면 계획이 펼쳐지고, 시작�
     assert.match(page(), new RegExp('<section class="' + cls + '"[^>]*data-spot="' + spot + '"'), spot + ': 비서가 찾아올 수 있게 자리 이름이 있다');
   assert.match(part(page(), 'of-board'), /맡기면 여기에 놓입니다/);
   assert.match(part(page(), 'of-done'), /끝난 일이 여기에 놓입니다/);
-  await ui.ask('sample', '0');
+  await ui.ask('sample', '3');
   assert.match(page(), /class="ask-plan"[^>]*>.*?일의 끝.*?aria-pressed="true">보고<.*?aria-pressed="true">바로 나누기<.*?data-value="start"/s, '보내기 전에 계획을 보여 준다');
   assert.equal((await f.api('/api/state')).jobs.length, 0, '시작을 누르기 전에는 아무것도 보내지 않는다');
   await ui.ask('start');
@@ -567,7 +570,7 @@ test('결과물 화면 · 선반에서 확인하고 넘기거나 지우며, 지�
   const know = () => f.api('/api/knowledge', { action: 'list' });
   await ui.settle(() => /넘길지 정할|<h3>/.test(page()) && !/불러오는 중/.test(page()));
   assert.equal(ui.ctx.now().mode, 'office');
-  assert.match(ui.html(), /class="nav active" data-action="results"[^>]*aria-current="page"/);
+  assert.match(ui.html(), /class="nav active" data-action="results"[^>]*aria-current="true"/);
   assert.match(page(), /<h1[^>]*>결과물<\/h1>/);
   assert.doesNotMatch(page(), /class="of-stage/, '결과물 화면에는 작업실 판을 그리지 않는다');
   assert.match(page(), /aria-pressed="true">결과물 선반 <small>2<\/small>.*?aria-pressed="false">지식 창고 <small>0<\/small>/s);
@@ -650,7 +653,7 @@ test('한 흐름 · 작업실 선반, 메뉴, 지금 할 일, 결과물 탭이 �
   await ui.settle(() => /넘길지 정할 결과물 2건/.test(ui.html()));
   const html = ui.html();
   assert.match(part(html, 'of-done'), /넘길지 정할 결과물 2건/, '끝난 일 여섯 건 가운데 넘기지도 지우지도 않은 업무 하나와 의논 하나');
-  assert.match(html, /data-action="results"[^>]*>(?:(?!<\/button>).)*결과물<span class="nav-count" aria-label="넘길 결과물 2건">2<\/span>/s, '메뉴에도 같은 수');
+  assert.match(html, /data-action="results"[^>]*>(?:(?!<\/button>).)*지식<span class="nav-count" aria-label="넘길 결과물 2건">2<\/span>/s, '메뉴에도 같은 수');
   const todo = html.split('class="todo-band"')[1]?.split('</section>')[0] || '';
   assert.match(todo, /<b>넘길 결과물 2건<\/b>.*?href="#results"/s, '지금 할 일에도 같은 수');
   assert.doesNotMatch(html, / style="/);

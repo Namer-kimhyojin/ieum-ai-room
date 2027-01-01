@@ -35,7 +35,7 @@ const askDocTask = {
 // 답을 기다리는 시간(분, 자세히 맡기기의 waitTimes와 같은 네 가지) · 문서 모양(결과 문서 형식) · 올릴 곳 이름
 const askWaits = [[30, '30분'], [120, '2시간'], [360, '6시간'], [1440, '하루']];
 const askForms = { docx: '워드 문서', html: '웹 문서' };
-const askPlaces = { instagram: '인스타그램', threads: '쓰레드', facebook: '페이스북' };
+const askPlaces = { instagram: '인스타그램', threads: '쓰레드', facebook: '페이스북', x: 'X' };
 const askWeek = ['일', '월', '화', '수', '목', '금', '토'];
 // 정기 발행을 한 줄로. 예) { days: [1, 4], time: '09:00' } → 매주 월·목 09:00
 const askRepeat = (r) => (r.days.length === 7 ? '매일' : '매주 ' + [1, 2, 3, 4, 5, 6, 0].filter((d) => r.days.includes(d)).map((d) => askWeek[d]).join('·')) + ' ' + r.time;
@@ -50,16 +50,19 @@ function askPlan(raw, room, pick = {}) {
   const on = workers.filter((k) => (room.on || []).includes(k));
   if (!on.length) throw Error('켜 둔 비서가 없습니다. 쉬는 비서를 먼저 깨워 주세요.');
   const end = Object.hasOwn(askEnds, pick.end) ? pick.end : askEnd(text), main = room.main || 'pickle';
-  const talk = typeof pick.talk === 'boolean' ? pick.talk : askHard(text);
-  const doc = end === 'report' && !talk && (typeof pick.doc === 'boolean' ? pick.doc : askDoc(text));
-  const kind = talk ? 'talk' : end === 'post' ? 'content' : end === 'pile' ? 'pile' : doc ? 'doc' : 'job';
+  // 긴 일: ‘매주·꾸준히·10편 연재’처럼 여러 날 이어지는 일은 회차로 나눠 이어 간다(ui/course.js · worker/course.js)
+  const long = typeof pick.long === 'boolean' ? pick.long : courseLong(text);
+  const talk = long ? false : typeof pick.talk === 'boolean' ? pick.talk : askHard(text);
+  const doc = end === 'report' && !talk && !long && (typeof pick.doc === 'boolean' ? pick.doc : askDoc(text));
+  const kind = long ? 'course' : talk ? 'talk' : end === 'post' ? 'content' : end === 'pile' ? 'pile' : doc ? 'doc' : 'job';
   const chosen = Array.isArray(pick.who) ? on.filter((k) => pick.who.includes(k)) : null;
   const more = [...String(pick.more || '').trim()].slice(0, 2000).join('');
-  const plan = { end, talk, doc, kind, text, more, title: [...text].slice(0, kind === 'talk' ? 120 : 160).join(''), who: [], pickable: kind === 'content' ? [] : on, main, mains: [main, ...(main === 'pickle' ? [] : ['pickle']), ...on.filter((k) => k !== main && (room.here || []).includes(k))], lead: false, post: false, cards: 0, note: '',
-    wait: ['talk', 'content'].includes(kind) ? null : askWaits.some(([m]) => m === pick.wait) ? pick.wait : 120, form: null, way: [], places: [], to: [], sent: {}, approve: null, at: null, block: '' };
+  const plan = { end, talk, long, doc, kind, text, more, title: [...text].slice(0, kind === 'talk' ? 120 : 160).join(''), who: [], pickable: kind === 'content' ? [] : on, main, mains: [main, ...(main === 'pickle' ? [] : ['pickle']), ...on.filter((k) => k !== main && (room.here || []).includes(k))], lead: false, post: false, cards: 0, note: '',
+    wait: ['talk', 'content', 'course'].includes(kind) ? null : askWaits.some(([m]) => m === pick.wait) ? pick.wait : 120, form: null, way: [], places: [], to: [], sent: {}, approve: null, at: null, block: '' };
   const M = names[main], Mi = M + askJosa(M, '이', '가'), list = (ks) => ks.map((k) => names[k]).join('·');
   const waited = plan.wait && askWaits.find(([m]) => m === plan.wait)[1], again = ' 뒤 다시 부르고 30분 뒤 한 번 더 부릅니다. 그래도 없으면 ';
-  if (kind === 'job') {
+  if (kind === 'course') askCourse(plan, room, pick, chosen);
+  else if (kind === 'job') {
     // 고르지 않으면 메인이 일을 나눈다. 한 명에게 바로 보내면 할 일도 확인 단계도 없이 가서 결과가 얕아진다
     plan.who = chosen || [];
     plan.lead = !plan.who.length;
@@ -124,6 +127,34 @@ function askPlan(raw, room, pick = {}) {
   }
   return plan;
 }
+// 긴 일의 계획: 적은 말에서 협업 방식·요일·회차를 골라 제안하고, 사용자가 바꾼 것(pick.way·days·time·turns·first·approve)을 따른다
+// 예) ‘매주 월·목 빵 이야기를 10편 연재해 줘’ + 게재 → 이어지는 글 · 매주 월·목 09:00 · 10회
+function askCourse(plan, room, pick, chosen) {
+  const { end, text, main } = plan, ways = courseWays[end], best = courseSuggest(text, end), way = Object.hasOwn(ways, pick.way) ? pick.way : best, w = ways[way];
+  const said = courseRepeat(text, end), days = Array.isArray(pick.days) && pick.days.length ? [...pick.days].sort() : said.days;
+  const repeat = { days, time: /^([01]\d|2[0-3]):[0-5]\d$/.test(pick.time || '') ? pick.time : said.time };
+  const turns = Number.isInteger(pick.turns) ? pick.turns : courseTurns(text, repeat);
+  plan.course = { way, best, ways, repeat, turns, first: pick.first === 'slot' ? 'slot' : 'now' };
+  const M = names[main], able = chosen?.length ? chosen : plan.pickable, seats = courseSeats(w, able);
+  plan.who = chosen || [];
+  if (end === 'post') {
+    const c = room.content, rule = c?.rule;
+    plan.pickable = [];
+    plan.who = [];
+    plan.steps = [{ k: null, does: way === 'digest' ? '창고의 글로 쓰기' : '이야기 골라 쓰기' }, { k: null, does: '다듬기' }, { k: null, does: '그림 만들기' }];
+    plan.places = c ? c.accounts.filter((a) => a.connected).map((a) => a.channel) : [];
+    plan.to = plan.places.filter((k) => rule?.channels.includes(k));
+    plan.loose = rule?.mode === 'auto';
+    plan.approve = plan.loose && pick.approve === 'review' ? 'review' : rule?.mode ?? null;
+    plan.block = !c ? '' : !rule ? '콘텐츠 화면에서 계정 소개와 올릴 곳을 먼저 저장해야 글을 맡길 수 있습니다' : plan.places.length ? '' : '올릴 계정이 연결되어 있지 않습니다. 콘텐츠 화면에서 한 곳 이상 연결하세요';
+    if (rule?.repeat) plan.note = '정기 발행도 ' + askRepeat(rule.repeat) + '에 따로 올라갑니다. 하나만 쓰려면 콘텐츠 설정에서 정기 발행을 끄세요';
+  } else if (seats.length) plan.steps = seats.map((s) => ({ k: s.role, does: s.does }));
+  else plan.steps = [{ k: main, does: '부분 나누기' }, ...(plan.who.length ? plan.who.map((k) => ({ k, does: '맡은 부분 하기' })) : [{ k: null, does: '맡은 부분 하기' }]), { k: main, does: '모아서 마치기' }];
+  plan.way = [['언제', courseEvery(repeat) + ' · 모두 ' + turns + '회' + (plan.course.first === 'now' ? '. 1회차는 바로 시작합니다' : '')],
+    ['이어 가기', '끝난 회차의 요점과 다음 할 일만 다음 회차에 넘깁니다. 지난 글을 통째로 다시 읽지 않아 토큰을 아낍니다'],
+    ['막히면', '답이 없는 비서는 다시 부르고 다른 비서에게 넘깁니다. 두 회차가 잇달아 끝나지 못하면 쉬면서 나에게 묻습니다'],
+    ['마치면', end === 'post' ? '정한 시각에 이음이 내 계정으로 올립니다. 앞에서 다룬 이야기는 다음 글에서 뺍니다' : (seats.length ? '마지막 비서의 글을 이음이 바로 마감합니다. ' : M + askJosa(M, '이', '가') + ' 모아서 마칩니다. ') + (end === 'pile' ? '회차마다 지식 창고에 저절로 쌓입니다' : '회차마다 결과물 선반에 놓이고, 내가 넘긴 것만 지식 창고에 쌓입니다')]];
+}
 // 받침에 맞춘 조사만. 예) askJosa('듀엣', '이', '가') → 이
 const askJosa = (word, a, b) => ((word.charCodeAt(word.length - 1) - 0xac00) % 28 ? a : b);
 // 서버에 보낼 것. 길마다 지금 있는 것을 그대로 쓴다. 예) 의논 → { path: 'debate', body: { action: 'create', … } }
@@ -131,6 +162,8 @@ function askSend(plan, request) {
   const { kind, title, text, who, more } = plan, source = text + (more ? '\n\n자세한 내용:\n' + more : '');
   // 기다리는 시간: 2시간은 서버 기본값이라 바꿨을 때만 보낸다
   const wait = plan.wait && plan.wait !== 120 ? { delay_minutes: plan.wait } : {};
+  if (kind === 'course') { const c = plan.course; return { path: 'course', body: { action: 'create', request_id: request, title: [...title].slice(0, 120).join(''), aim: [...source].slice(0, 2000).join(''), axis: plan.end, way: c.way, repeat: c.repeat, turns: c.turns,
+    ...(who.length ? { roles: who } : {}), ...(c.first === 'slot' ? { first: 'slot' } : {}), ...(plan.end === 'post' && plan.loose && plan.approve === 'review' ? { review: true } : {}) } }; }
   if (kind === 'talk') return { path: 'debate', body: { ...officeTalk({ title, goal: [text === title ? '' : text, more].filter(Boolean).join('\n\n'), roles: who, rounds: 2 }), request_id: request } };
   if (kind === 'content') return { path: 'content', body: { action: 'start', request_id: request, topic: [...(text + (more ? ' · ' + more.replace(/\s+/g, ' ') : ''))].slice(0, 500).join(''), ...(plan.sent.channels ? { channels: plan.sent.channels } : {}), ...(plan.sent.publish_at ? { publish_at: plan.sent.publish_at } : {}), ...(plan.sent.mode ? { mode: plan.sent.mode } : {}),
     ...(plan.post ? {} : { draft: true }), ...(plan.cards ? { cards: plan.cards } : {}) } };
@@ -148,6 +181,7 @@ function askSend(plan, request) {
 // 맡긴 뒤 알림. 예) 보고 → ‘맡겼습니다. 닷츠가 일을 시작합니다.’
 function askDone(plan) {
   const list = plan.who.map((k) => names[k]).join('·'), main = names[plan.steps[plan.steps.length - 1].k] || '피클';
+  if (plan.kind === 'course') return '긴 일을 시작했습니다. ' + (plan.course.first === 'now' ? '1회차를 바로 맡겼고, ' : '') + courseEvery(plan.course.repeat) + '에 이어 갑니다.';
   if (plan.kind === 'talk') return '의논을 열었습니다. ' + list + askJosa(list, '이', '가') + ' 차례가 오면 의견을 냅니다.';
   if (plan.kind === 'content') return '맡겼습니다. ' + (plan.post ? '글이 준비되면 콘텐츠 화면에서 볼 수 있습니다.' : '다 되면 콘텐츠 화면의 초안에 남습니다.');
   if (plan.kind === 'doc') return '맡겼습니다. ' + names[plan.who[0]] + '부터 차례로 하고, 다 되면 문서로 받습니다.';
@@ -156,7 +190,9 @@ function askDone(plan) {
 }
 const ask = (() => {
   let text = '', plan = null, pick = {}, bad = '', busy = false, request = null, content, loading = null;
-  const samples = ['토요일 강연 안내문 써 줘', '내년 행사 방향을 잡아 줘', '봄 축제 홍보 글 써 줘', '지원사업 자료를 조사해 쌓아 줘'];
+  // 앞의 셋은 세 축(지식 쌓기 · SNS 게재 · 이어 가는 일), 뒤의 둘은 한 번에 끝나는 일
+  const samples = ['매주 지원사업 소식을 조사해 쌓아 줘', '매주 월·목 우리 일 이야기를 SNS에 10편 연재해 줘', '두 달 동안 매주 사업 안내서를 한 장씩 써 줘', '토요일 강연 안내문 써 줘', '내년 행사 방향을 잡아 줘'];
+  const posts = (p) => p?.kind === 'content' || p?.kind === 'course' && p.end === 'post';
   const op = (label, value, id = '', cls = 'light', more = '') => `<button type="button" class="${cls}" data-action="ask-op" data-value="${value}"${id === '' ? '' : ` data-id="${id}"`}${more}>${label}</button>`;
   const chip = (label, value, id, on) => op(label, value, id, 'ask-chip', ` aria-pressed="${on}"`);
   // 지금 방의 모습: 메인, 켜 둔 비서, 들어와 있는 비서
@@ -173,7 +209,7 @@ const ask = (() => {
   function settings() {
     if (loading || typeof api !== 'function') return loading;
     loading = Promise.resolve().then(() => api('content', { action: 'overview' })).then((v) => { content = v ? { rule: v.rule ?? null, accounts: v.accounts || [] } : content; }, () => {})
-      .then(() => { loading = null; if (plan?.kind === 'content') { draft(false); render(); } });
+      .then(() => { loading = null; if (posts(plan)) { draft(false); render(); } });
     return loading;
   }
   const ready = () => loading || Promise.resolve();
@@ -183,7 +219,7 @@ const ask = (() => {
       const at = pick.when === 'at' && pick.atText ? Math.floor(new Date(pick.atText).getTime() / 1000) : null;
       plan = askPlan(text, room(), { ...pick, at: Number.isFinite(at) ? at : null });
       bad = '';
-      if (read && plan.kind === 'content' && content === undefined) settings();
+      if (read && posts(plan) && content === undefined) settings();
     } catch (e) {
       // 끝이나 의논을 바꿔 비서가 맞지 않게 됐으면 고른 비서를 풀고 다시 짠다
       if (pick.who) { delete pick.who; return draft(read); }
@@ -206,23 +242,34 @@ const ask = (() => {
     const timed = pick.when === 'at';
     const when = plan.kind === 'content' && plan.post && plan.places.length ? line('올릴 때', chip('다 되면 바로', 'when', 'now', !timed) + chip('시각 정하기', 'when', 'at', timed) +
       (timed ? `<input id="ask-at" type="datetime-local" aria-label="올릴 시각" value="${h(pick.atText || '')}">` : '')) : '';
-    const approve = plan.kind === 'content' && plan.post && plan.approve ? line('승인', chip('내 승인 뒤', 'approve', 'review', plan.approve === 'review') +
+    const approve = posts(plan) && (plan.post || plan.long) && plan.approve ? line('승인', chip('내 승인 뒤', 'approve', 'review', plan.approve === 'review') +
       (plan.loose ? chip('승인 없이', 'approve', 'auto', plan.approve === 'auto') : '<button type="button" class="ask-chip" disabled>승인 없이 · 콘텐츠 설정에서 켭니다</button>')) : '';
     // 메인은 협업실에 한 명이다. 다른 비서를 누르면 작업실의 ‘메인으로 삼기’ 확인으로 간다
     const lead = `<div class="ask-line" role="group" aria-label="메인"><span>메인</span>` + plan.mains.map((k) => (k === plan.main
       ? `<button type="button" class="ask-chip" aria-pressed="true">${names[k]}</button>`
       : `<button type="button" class="ask-chip" data-action="office-op" data-value="main" data-id="${k}" aria-pressed="false">${names[k]}</button>`)).join('') +
       `<small class="ask-hint">메인은 협업실에 한 명입니다. 바꾸면 진행 중인 일도 새 메인이 챙깁니다</small></div>`;
+    const long = line('얼마나', chip('한 번', 'long', 'no', !plan.long) + chip('꾸준히 이어서', 'long', 'yes', plan.long));
+    const course = plan.long ? courseFields(line) : '';
     const wait = plan.wait ? line('기다리는 시간', askWaits.map(([m, name]) => chip(name, 'wait', m, plan.wait === m)).join('')) : '';
     const way = `<dl class="ask-way" aria-label="진행 방식">${plan.way.map(([k, v]) => `<dt>${k}</dt><dd>${h(v)}</dd>`).join('')}</dl>`;
     const block = plan.block ? `<p class="ask-bad" role="alert">${h(plan.block)}. <a class="inline-link" href="#content-${content?.rule ? 'accounts' : 'rule'}">${content?.rule ? '계정 연결하기' : '콘텐츠 설정 열기'}</a></p>` : '';
     return `<div class="ask-plan" role="group" aria-label="이렇게 진행합니다"><h2>이렇게 진행합니다</h2>` +
       line('일의 끝', Object.entries(askEnds).map(([k, name]) => chip(name, 'end', k, plan.end === k)).join('')) +
-      line('시작 방법', chip('바로 나누기', 'talk', 'no', !plan.talk) + chip('의논부터', 'talk', 'yes', plan.talk)) +
-      `<ol class="ask-steps" aria-label="차례">${plan.steps.map(step).join('')}</ol>${who}${shape}${post}${where}${when}${approve}${lead}${wait}${way}` +
+      long + course + (plan.long ? '' : line('시작 방법', chip('바로 나누기', 'talk', 'no', !plan.talk) + chip('의논부터', 'talk', 'yes', plan.talk))) +
+      `<ol class="ask-steps" aria-label="차례">${plan.steps.map(step).join('')}</ol>${who}${shape}${post}${where}${when}${approve}${plan.long ? '' : lead}${wait}${way}` +
       `<label class="ask-more" for="ask-more"><span>자세한 내용 <small>선택</small></span><textarea id="ask-more" rows="2" maxlength="2000" placeholder="예: 대상은 지역 소상공인, 분량은 한 쪽, 꼭 넣을 날짜와 장소">${h(pick.more || '')}</textarea></label>` +
       (plan.note ? `<p class="ask-note">${plan.note}</p>` : '') + block +
       `<div class="ask-acts">${op('그만두기', 'drop')}${op(busy ? '맡기는 중' : '시작', 'start', '', 'primary', busy || plan.block ? ' disabled' : '')}</div></div>`;
+  }
+  // 긴 일: 추천한 협업 방식과 까닭, 요일·시각·회차. 추천을 먼저 눌러 두고 다른 방식도 고를 수 있다
+  function courseFields(line) {
+    const c = plan.course, w = c.ways[c.way], counts = [...new Set([4, 8, 12, 24, c.turns])].sort((a, b) => a - b);
+    return line('협업 방식', Object.entries(c.ways).map(([k, x]) => chip(x.name + (k === c.best ? ' · 추천' : ''), 'way', k, c.way === k)).join('')) +
+      `<p class="co-why"><b>${w.how}</b><span>${w.why}. 회차마다 비서 ${w.cost}명쯤 일합니다</span></p>` +
+      line('요일', [1, 2, 3, 4, 5, 6, 0].map((d) => chip(askWeek[d], 'day', d, c.repeat.days.includes(d))).join('') + `<input id="ask-time" type="time" aria-label="시각" value="${c.repeat.time}">`) +
+      line('모두', counts.map((n) => chip(n + '회', 'turns', n, c.turns === n)).join('')) +
+      line('1회차', chip('지금 바로', 'first', 'now', c.first === 'now') + chip('정한 요일부터', 'first', 'slot', c.first === 'slot'));
   }
   function box() {
     return `<section class="ask" aria-label="한마디로 맡기기"><form id="ask"><label for="ask-text">무엇을 맡길까요</label>` +
@@ -234,7 +281,7 @@ const ask = (() => {
   // 다시 그려도 적던 자리와 커서를 지킨다
   function keep() {
     const el = document.activeElement;
-    if (!['ask-text', 'ask-more', 'ask-at', 'rs-find'].includes(el?.id)) return null;
+    if (!['ask-text', 'ask-more', 'ask-at', 'ask-time', 'rs-find'].includes(el?.id)) return null;
     const at = [el.selectionStart, el.selectionEnd], id = el.id;
     return () => {
       const now = document.querySelector('#' + id);
@@ -247,6 +294,7 @@ const ask = (() => {
   const input = (el) => {
     if (el?.id === 'ask-text') text = el.value;
     else if (el?.id === 'ask-more') { pick.more = el.value; if (plan) plan.more = [...el.value.trim()].slice(0, 2000).join(''); }
+    else if (el?.id === 'ask-time') { pick.time = el.value; if (plan) draft(false); }
     else if (el?.id === 'ask-at') { pick.atText = el.value; if (plan) draft(false); }
   };
   function make(form) {
@@ -289,7 +337,12 @@ const ask = (() => {
     else if (value === 'sample') { text = samples[Number(id)] || ''; pick = {}; request = null; draft(); }
     else if (plan) {
       // 끝을 바꾸면 나머지는 적은 말로 다시 가린다. 의논이나 결과 문서를 바꾸면 함께할 비서가 달라지므로 고른 비서를 푼다
-      if (value === 'end') pick = { end: id, ...(pick.more ? { more: pick.more } : {}) };
+      if (value === 'end') pick = { end: id, ...(typeof pick.long === 'boolean' ? { long: pick.long } : {}), ...(pick.more ? { more: pick.more } : {}) };
+      else if (value === 'long') { pick.long = id === 'yes'; delete pick.who; }
+      else if (value === 'way') pick.way = id;
+      else if (value === 'day') { const d = Number(id), had = plan.course.repeat.days, next = had.includes(d) ? had.filter((x) => x !== d) : [...had, d]; if (next.length) pick.days = next; }
+      else if (value === 'turns') pick.turns = Number(id);
+      else if (value === 'first') pick.first = id;
       else if (value === 'talk') { pick.talk = id === 'yes'; delete pick.who; }
       else if (value === 'doc') { pick.doc = id !== 'no'; if (Object.hasOwn(askForms, id)) pick.form = id; delete pick.who; }
       else if (value === 'wait') pick.wait = Number(id);
@@ -306,6 +359,8 @@ const ask = (() => {
     }
     render();
   }
+  // 다른 화면의 제안을 한마디 창에 채운다(ui/course.js). 예) ask.fill('매주 지원사업 소식을 쌓아 줘', { end: 'pile', long: true })
+  function fill(words, set = {}) { text = words; pick = { ...set }; request = null; draft(); }
   function reset() { text = ''; plan = null; pick = {}; bad = ''; busy = false; request = null; content = undefined; }
-  return { box, keep, input, make, click, reset, ready };
+  return { box, keep, input, make, click, reset, ready, fill };
 })();

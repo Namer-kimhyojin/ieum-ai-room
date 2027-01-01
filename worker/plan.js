@@ -101,7 +101,10 @@ async function planViews(db, owner, rows) {
   return rows.map((r) => planView(r, connected, contents.get(r.request_id) ?? null));
 }
 async function pendingPlans(db, owner) {
-  return all(db, 'SELECT * FROM ieum_plan_request WHERE owner=? AND job_id IS NULL AND cancelled_at IS NULL ORDER BY id', owner);
+  const rows = await all(db, 'SELECT * FROM ieum_plan_request WHERE owner=? AND job_id IS NULL AND cancelled_at IS NULL ORDER BY id', owner);
+  // 새 판의 콘텐츠는 이음이 바로 나눈다(worker/manager.js manageAssign). 30분이 지나도 못 나눈 것만 피클에게 보인다.
+  const own = !rows.length ? [] : await contentSafe(() => all(db, "SELECT request_id FROM ieum_content WHERE owner=? AND job_id IS NULL AND cancelled_at IS NULL AND json_extract(body,'$.std.ed')=2 AND created_at>?", owner, stamp() - 1800), []);
+  return rows.filter((r) => !own.some((c) => c.request_id === r.request_id));
 }
 async function planAction(db, user, data) {
   const { owner, role } = user;
@@ -183,7 +186,7 @@ async function planMerge(db, user, data, ours = null) {
   if (content?.v === 2) {
     std = content.std ? JSON.parse(content.std) : undefined;
     // 글이 확정된 뒤에 그리고 보는 두 단계의 시간을 남겨 둔다.
-    tail = std && p.deliverables && JSON.parse(p.deliverables).some((d) => d.kind === 'image') ? 2 : undefined;
+    tail = std && p.deliverables && JSON.parse(p.deliverables).some((d) => d.kind === 'image') ? (std.ed === 2 ? 1 : 2) : undefined;
     const view = { ...(await contentView(db, null, user.owner)), web: !!std?.news }, line = Array.isArray(order) && order.every((r) => roles.includes(r)) ? order : null;
     const seats = contentOrderFit(view, roles, line);
     ensure(seats.write, 409, seats.why);
@@ -192,7 +195,7 @@ async function planMerge(db, user, data, ours = null) {
     team = { plan: seats.plan, write: seats.write, check: seats.check };
     deadline = content.at ? content.at - contentLead : null;
     delay = Math.round(contentSpan(stamp(), deadline, order.length + (tail ?? 0)) / 60);
-    photo = { view, team };
+    photo = { view, team, std };
   } else if (content) ({ order, team, deadline } = contentOrder(roles, order));
   // 소유자가 정한 결과물: 종류·형식·정한 옵션·정한 담당은 고정, 피클은 빈 옵션과 담당만 채웁니다.
   const fixed = p.deliverables ? JSON.parse(p.deliverables) : [];

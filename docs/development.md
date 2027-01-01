@@ -4,7 +4,7 @@
 
 ## 공개 범위와 버전
 
-현재 설치 스킬 릴리스는 **1.52.1**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.52.1`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
+현재 설치 스킬 릴리스는 **1.53.0**입니다. 설치 스킬은 `ieum-install` 하나이며, Cloudflare에는 GitHub 태그 `v1.53.0`을 받아 설치하고 ChatGPT Sites에는 ZIP에 든 소스로 설치합니다. 기존 사이트 배포 순번 12에 해당하는 코드는 `sites-v12` 태그에 보관합니다. `package.json`의 `private: true`는 npm 패키지 발행을 막는 옵션입니다. 사이트의 공개 범위는 ChatGPT Sites에서 별도로 관리합니다.
 
 공개본에는 애플리케이션 코드, 스키마와 마이그레이션, 가상 데이터 기반 시험, 사용 자료가 포함됩니다. 운영 DB의 행, 연결 키, 세션, 실제 인증 토큰, 이전 저장소의 Git 이력은 포함하지 않았습니다. `.openai/hosting.json`의 `YOUR_SITES_PROJECT_ID`는 새 환경에서 채울 예시값입니다.
 
@@ -29,6 +29,8 @@
 `drizzle/0057_reads.sql`은 저장소 읽기를 줄이려고 찾는 길(색인) 여덟 개를 더합니다(`ieum_attention` 4, `ieum_connect_run` 2, `ieum_checkin` 2). 자료는 바뀌지 않습니다. Cloudflare D1 무료 요금의 하루 읽기 한도(500만 줄)를 넘지 않게 하려는 것으로, 줄어든 양은 `test/reads.test.mjs`가 질문 계획으로 확인합니다.
 
 `drizzle/0058_storage.sql`은 저장소 사용량 표 `ieum_storage_day`(서버가 하루 동안 읽고 쓴 줄 수)와 5분 점검 기록 표 `ieum_beat`(마지막으로 돈 때)를 만듭니다. `worker/storage.js`가 저장소 답의 `meta.rows_read`를 세어 적고, 소유자 화면에 하루 한도의 몇 %인지 알려 줍니다. 80%를 넘으면 절약 모드가 됩니다. 한도는 `IEUM_DB_READ_LIMIT`로 바꿉니다(기본 500만, 0이면 한도 없음). 읽기만 한 조회가 자동 진행을 다시 돌리기까지 쉬는 시간은 `IEUM_PUMP_QUIET`(초, 기본 60, 0이면 조회마다)로 바꿉니다.
+
+`drizzle/0059_course.sql`은 긴 일 표 `ieum_course`(요일·회차·상태)와 `ieum_course_turn`(회차마다 요점과 다음 할 일)을 더합니다. 기존 표는 바꾸지 않습니다. `worker/course.js`가 1분에 한 번 이하로 살펴 회차를 하나씩 시작하고, 업무·지식 노트·콘텐츠의 기존 길로 맡깁니다. 협업 방식과 제안 규칙은 `shared/course-ways.js` 한 곳에 있고 화면과 서버가 함께 씁니다. 표가 아직 없으면 긴 일만 쉬고 나머지는 그대로 돕니다.
 
 `drizzle/0053_manage.sql`은 늦은 일을 챙긴 기록 `ieum_manage`를 더합니다. 기존 표는 바꾸지 않습니다. 규칙은 `worker/manager.js`, 시험은 `test/manage.test.mjs`와 `test/manage-edge.test.mjs`(겹침·앞 버전·늦게 온 글)에 있습니다.
 
@@ -260,7 +262,7 @@ python3 scripts/package-installer.py --check
 2. 공개 저장소에서 위 검증 명령으로 빌드, 테스트, 생성 파일 검사를 실행하세요. 설치 ZIP만 다시 만들려면 `python3 scripts/package-installer.py`를 사용합니다.
 3. `git status --short`에서 원본과 생성 파일을 함께 확인하세요. ZIP의 생성 환경이 달라지면 압축 결과가 바뀔 수 있습니다.
 
-### 설치 ZIP 구성 (1.52.1)
+### 설치 ZIP 구성 (1.53.0)
 
 `scripts/package-installer.py`가 `assets/source.json`에 담는 범위입니다.
 

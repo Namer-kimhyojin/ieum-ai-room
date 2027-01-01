@@ -13,7 +13,7 @@ const workers = labels.slice(1);
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const pure = () => {
   const ctx = { names, labels, workers };
-  runInNewContext(read('shared/classify.js') + ';' + read('shared/vault-note.js') + ';' + read('ui/office.js') + ';' + read('ui/ask.js') +
+  runInNewContext(read('shared/classify.js') + ';' + read('shared/vault-note.js') + ';' + read('shared/course-ways.js') + ';' + read('ui/office.js') + ';' + read('ui/ask.js') +
     ';this.end=askEnd;this.hard=askHard;this.plan=askPlan;this.send=askSend;this.done=askDone;this.suggest=suggestRoles;', ctx);
   return ctx;
 };
@@ -297,7 +297,7 @@ const screen = () => {
   const ctx = { names, labels, workers, h: (s) => String(s ?? ''), avatar: (k) => `<i data-k="${k}"></i>`, state: { role_off: [] }, drawn: 0,
     FormData: class { constructor(form) { this.form = form; } get(k) { return this.form[k]; } }, document: { activeElement: null }, crypto: globalThis.crypto, toast: () => {}, load: async () => {} };
   ctx.render = () => { ctx.drawn++; };
-  runInNewContext(read('shared/classify.js') + ';' + read('ui/office.js') + ';' + read('ui/ask.js') + ';this.ask=ask;', ctx);
+  runInNewContext(read('shared/classify.js') + ';' + read('shared/course-ways.js') + ';' + read('ui/office.js') + ';' + read('ui/ask.js') + ';this.ask=ask;', ctx);
   return ctx;
 };
 const pressed = (html, group) => {

@@ -15,7 +15,7 @@ async function liveSources(db, owner, targetRole = null) {
       j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,j.gemini IS NOT NULL AS gemini,j.grok IS NOT NULL AS grok,
       json_extract(j.flow,'$.version') AS version,json_extract(j.flow,'$.active') AS active,
       json_extract(j.flow,'$.blocked') AS blocked,json_extract(j.flow,'$.retry_at') AS retry_at,
-      json_extract(j.flow,'$.updated_at') AS updated,
+      json_extract(j.flow,'$.updated_at') AS updated,json_extract(j.flow,'$.std.ed') AS ed,
       CASE WHEN json_extract(j.flow,'$.returns')>1 AND json_extract(j.flow,'$.team.write') IS NULL THEN
         (SELECT json_group_array(json(h.value)) FROM json_each(j.flow,'$.history') h WHERE json_extract(h.value,'$.action')='return') END AS backs,
       (${reportWaitSql('rd.id')}) AS report_id,(${reportWaitSql('rd.role')}) AS report_role
@@ -81,6 +81,7 @@ async function liveSources(db, owner, targetRole = null) {
     if (back && back.from !== 'pickle') add('pickle', 'job', j.id, 'returned_out', back.first, 0, back.first);
     const todo = j.version ? [j.active] : participants.filter((k) => !j[k]);
     if (!todo.length) todo.push('pickle');
+    if (todo[0] === 'pickle' && j.ed === 2) continue; // 새 판의 콘텐츠는 이음이 마무리한다(worker/content-flow.js). 피클을 부르지 않는다
     // 담당 결과가 모두 모였고 결과보고 문서를 기다리는 중이면 피클 대신 문서 담당을 부른다.
     if (todo[0] === 'pickle' && j.report_role && participants.every((k) => j[k]) && (j.automatic || j.report_requested)) {
       add(j.report_role, 'job', j.id, 'job', j.report_id, j.version || 0);
@@ -106,7 +107,7 @@ async function liveSources(db, owner, targetRole = null) {
       }
   }
   // 맡은 비서의 결과가 늦은 단계. 피클에게 단계마다 한 번 알린다(ref는 그 단계를 맡은 때). 결과가 오거나 넘기면 닫히고, 새 담당이 또 늦으면 새 신호가 된다.
-  for (const r of lates) if (tasks.has(r.id)) add('pickle', 'job', r.id, 'late', r.since, 0, r.at);
+  for (const r of lates) if (tasks.has(r.id) && tasks.get(r.id).ed !== 2) add('pickle', 'job', r.id, 'late', r.since, 0, r.at);
   // 콘텐츠 사진을 그리거나 볼 비서. 차례와 상관없이 부르고, 다시 부르면 횟수가 붙어 새 요청이 된다. ref는 결과물(그리기)이나 파일(보기) 번호다. 여러 장이어도 한 비서에게 한 번만 부탁한다.
   for (const p of contentAsks(photos)) add(p.role, 'job', p.id, 'job', p.ref, p.what + ':' + p.revision + '#' + p.n, p.last ?? p.since, p.last ? 'nudge' : p.handed ? 'hand' : null);
   for (const d of debates) {
@@ -131,6 +132,7 @@ async function liveSources(db, owner, targetRole = null) {
     if (!j) continue;
     for (const k of JSON.parse(f.roles)) {
       if (!roles.includes(k) || f.author === k || (f.received || '').split(',').includes(k)) continue;
+      if (k === 'pickle' && j.ed === 2) continue;
       if (k !== 'pickle' && (!j.participants.includes(k) || (j.version && !j[k] && k !== j.active))) continue;
       add(k, 'job', f.job_id, 'file', f.file_id, 0, f.created_at);
     }

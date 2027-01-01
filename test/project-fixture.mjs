@@ -161,6 +161,10 @@ function fixture(t, beforeUpgrade) {
     sql.exec(readFileSync('drizzle/' + file, 'utf8'));
   }
   const objects = new Map();
+  // 앞 판의 콘텐츠 시험: 새 판 표시(std.ed)를 떼어, 업데이트할 때 만들던 글이 앞 순서 그대로 끝나는지 본다.
+  // 새 판을 보는 시험(content-flow.test.mjs)은 newContent(sql)로 이 표시를 남긴다.
+  if (sql.prepare("SELECT 1 AS y FROM sqlite_master WHERE name='ieum_content'").get())
+    sql.exec("CREATE TRIGGER test_old_content AFTER INSERT ON ieum_content BEGIN UPDATE ieum_content SET body=json_remove(body,'$.std.ed') WHERE id=new.id; END");
   const env = { DB: projectDatabase(sql), BUCKET: projectBucket(objects) };
   let serial = 0;
   const requestId = () => 'project-request-' + ++serial;
@@ -355,3 +359,5 @@ async function everyStep(f, act, other, check, sql = /ieum_(job|content|post|pla
 const moved = '그사이 담당이나 차례가 바뀌었습니다. 다시 확인하세요.';
 
 export { everyStep, overlap, moved, fixture, account, owner, other, education, permission, checkPackage, sha, origin, worker, pickleMakes };
+// 새 판의 콘텐츠로 시험한다.
+export const newContent = (sql) => sql.exec('DROP TRIGGER IF EXISTS test_old_content');

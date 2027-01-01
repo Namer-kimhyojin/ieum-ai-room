@@ -2137,7 +2137,7 @@ test('콘텐츠 · 쌓인 글 3건으로 쉬던 글도 하나를 치우면 이�
 
   // 실패를 적으려는 순간 내가 반복을 끄면 꺼진 그대로다.
   t.mock.timers.setTime((slot + 60) * 1000);
-  s.between(/^SELECT count\(\*\) AS n FROM ieum_content c/, () => s.f.sql.prepare("UPDATE ieum_content_rule SET body=json_set(body,'$.repeat',NULL),next_at=NULL,problem=NULL").run());
+  s.between(/^SELECT count\(\*\) AS n,/, () => s.f.sql.prepare("UPDATE ieum_content_rule SET body=json_set(body,'$.repeat',NULL),next_at=NULL,problem=NULL").run());
   await s.tick();
   assert.deepEqual([(await s.overview()).rule.next_at, (await s.overview()).rule.problem], [null, null]);
 });
@@ -2403,7 +2403,7 @@ test('콘텐츠 · 다시 해 보는 중에 말투만 고쳐 저장해도 그 �
   await save({ tone: '담백하게' });
   assert.deepEqual(await rule(), [slot, true]);
   // 시작을 해 보는 순간 말투를 저장해도 같다.
-  s.between(/^SELECT count\(\*\) AS n FROM ieum_content c/, () => s.f.sql.prepare("UPDATE ieum_content_rule SET body=json_set(body,'$.tone','더 담백하게')").run());
+  s.between(/^SELECT count\(\*\) AS n,/, () => s.f.sql.prepare("UPDATE ieum_content_rule SET body=json_set(body,'$.tone','더 담백하게')").run());
   await s.tick();
   assert.deepEqual(await rule(), [slot, true]);
   await turn(s, 'muse', true);
@@ -2429,7 +2429,7 @@ test('콘텐츠 · 두 점검이 이틀치 글을 하나씩 잡고 함께 실패
     t.mock.timers.setTime((slot - day + 60) * 1000);
     // 두 점검을 ‘기다리는 콘텐츠 세기’에서 멈춘다. 앞은 월요일, 뒤는 화요일 글을 잡고 있다.
     const db = s.f.env.DB, { prepare } = db, waits = [], until = async (n) => { while (waits.length < n) await new Promise((go) => setImmediate(go)); };
-    db.prepare = (sql) => !/^SELECT count\(\*\) AS n FROM ieum_content c/.test(sql.trim()) ? prepare(sql)
+    db.prepare = (sql) => !/^SELECT count\(\*\) AS n,/.test(sql.trim()) ? prepare(sql)
       : { bind: (...args) => ({ first: () => new Promise((go) => waits.push(() => go(prepare(sql).bind(...args).first()))) }) };
     const ticks = [s.tick()];
     await until(1);

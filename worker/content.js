@@ -10,6 +10,8 @@ const contentLimits = {
     hint: '글 500자 이하, 링크 5개 이하, 사진은 없어도 됨' },
   facebook: { text: 5000, min: 0, images: 10, bytes: 4 * 1024 * 1024, mimes: ['image/jpeg', 'image/png'],
     hint: '글 5,000자 이하, 사진은 없어도 됨(한 장 4MB 이하)' },
+  x: { text: 280, min: 0, images: 10, bytes: 5 * 1024 * 1024, mimes: ['image/jpeg', 'image/png'],
+    hint: '한글 140자(영문 280자) 이하, 주소는 빼기(넣으면 게시 비용이 크게 오름), 사진은 없어도 됨' },
 };
 const contentTextMax = 5000;
 const contentDay = 86400;
@@ -30,8 +32,11 @@ async function contentSafe(work, none) {
 
 // ── 글과 사진 검사 ───────────────────────────────────────────
 // 쓰레드는 그림 글자(이모지)를 바이트 수로 센다. 예: 😀 = 4자
+// X는 한글과 이모지를 2자, 주소를 길이와 상관없이 23자로 센다. 예: 안녕 = 4자
+const contentWeigh = (text) => [...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(text.normalize('NFC').replace(/https?:\/\/\S+/gi, 'x'.repeat(23)))].reduce((n, { segment }) =>
+  n + (/\p{Extended_Pictographic}/u.test(segment) ? 2 : [...segment].reduce((m, c) => { const p = c.codePointAt(0); return m + (p <= 4351 || (p >= 8192 && p <= 8205) || (p >= 8208 && p <= 8223) || (p >= 8242 && p <= 8247) ? 1 : 2); }, 0)), 0);
 const contentCount = (channel, text) =>
-  channel === 'threads'
+  channel === 'x' ? contentWeigh(text) : channel === 'threads'
     ? [...text].reduce((n, c) => n + (/\p{Extended_Pictographic}/u.test(c) ? new TextEncoder().encode(c).length : 1), 0)
     : [...text].length;
 const contentTextOf = (texts, channel) => String(texts[channel] ?? texts.all ?? '').trim();
@@ -40,7 +45,7 @@ function contentCheck(channel, text, images) {
   const limit = contentLimits[channel], problems = [];
   if (!text && !images.length) problems.push('글이나 사진이 필요합니다.');
   const n = contentCount(channel, text);
-  if (n > limit.text) problems.push('글이 ' + n.toLocaleString('ko-KR') + '자입니다. ' + limit.text.toLocaleString('ko-KR') + '자 이하로 줄이세요.');
+  if (n > limit.text) problems.push('글이 ' + n.toLocaleString('ko-KR') + '자입니다' + (channel === 'x' ? '(한글은 2자로 셉니다)' : '') + '. ' + limit.text.toLocaleString('ko-KR') + '자 이하로 줄이세요.');
   if (images.length < limit.min) problems.push('사진이 한 장은 있어야 합니다.');
   if (images.length > limit.images) problems.push('사진은 ' + limit.images + '장까지 올릴 수 있습니다.');
   if (channel === 'instagram') {
@@ -189,7 +194,8 @@ async function contentRecent(db, owner) {
 //   draft 1: 초안만. 다 되면 초안으로 남고, 내가 [올리기 준비]를 눌러야 승인 대기로 간다 · by 'pickle': 피클이 등록함. 언제나 내 승인을 기다린다 · ask 피클이 보낸 내용의 지문(같은 요청 번호인지 본다)
 //   둘 다 mode를 'review'로 둔다. 표시를 모르는 앞 버전으로 되돌려도 저절로 올라가지 않는다.
 // by: 피클이 등록할 때 { title, text 원문, directive, ask }
-async function contentStart(env, owner, input, by = null) {
+// note: 지식 창고에서 꺼낸 글(worker/course.js). 이 글로 쓰므로 새 소식을 찾지 않는다
+async function contentStart(env, owner, input, by = null, note = null) {
   const db = env.DB, rule = await contentRule(db, owner);
   ensure(rule, 409, '먼저 계정 소개와 올릴 곳을 저장하세요.');
   const request = valid(input.request_id, 128), topic = contentLine(input.topic, 500, '주제');
@@ -213,7 +219,7 @@ async function contentStart(env, owner, input, by = null) {
   const name = by?.title ?? topic, title = '콘텐츠 · ' + (name ? [...name.replace(/\s+/g, ' ')].slice(0, 60).join('') : at ? contentKst(at) + ' 게시' : '주제 정하기부터');
   const recent = await contentRecent(db, owner);
   // 카드뉴스는 소식마다 날짜를 본다. 설정에 나이가 없으면 맡긴 말에 뉴스·동향이 있을 때 3일, 아니면 30일
-  const news = rule.news_now || (cards ? (rule.news === 0 ? 0 : contentNewsAuto({ about: (name + ' ' + (by?.text ?? '')).replace(/카드\s?뉴스/g, '') })) || 30 : 0);
+  const news = note ? 0 : rule.news_now || (cards ? (rule.news === 0 ? 0 : contentNewsAuto({ about: (name + ' ' + (by?.text ?? '')).replace(/카드\s?뉴스/g, '') })) || 30 : 0);
   const line = (name, value) => (value ? ['[' + name + '] ' + value] : []);
   const source = [
     '[만들 것] ' + contentNames(channels) + '에 올릴 글 1건' + (cards ? ' · 카드뉴스 ' + cards + '장(사진 1장에 소식 1건)' : '') + (draft ? ' · 초안만(올리지 않음)' : '') + (at ? ' · 게시 예정 ' + contentKst(at) + '(한국 시간)' : ''),
@@ -221,12 +227,13 @@ async function contentStart(env, owner, input, by = null) {
     ...(by ? ['[사용자가 맡긴 일] ' + by.title, by.text, ...line('꼭 지킬 것', by.directive)] : []),
     ...line('다룰 주제', topic ? '' : rule.topics), ...line('계정 소개', rule.about), ...line('읽는 사람', rule.audience),
     ...line('말투', rule.tone), ...line('피할 것', rule.avoid), ...line('다룰 소식', news ? '최근 ' + news + '일 안에 나온 것' : ''), ...line('사진 화풍', photo ? rule.style : ''),
+    ...(note ? ['[지식 창고 #' + note.id + '] ' + note.title, [...note.body].slice(0, 4000).join(''), '[쓰는 법] 위 글의 사실과 출처를 그대로 씁니다. 처음부터 다시 조사하지 않고, 바뀌었을 수 있는 숫자만 확인합니다.'] : []),
     '[올릴 곳 규칙]', ...channels.map((c) => '- ' + socialKinds[c].name + ': ' + contentLimits[c].hint),
     ...(recent.length ? ['[최근 올린 글과 반응]', ...recent] : []),
   ].join('\n');
   // 기록을 먼저 남겨, 피클이 배정 요청을 읽는 순간부터 콘텐츠 업무로 알아본다.
   const row = old || await first(db, 'INSERT INTO ieum_content(owner,request_id,title,body,created_at) VALUES(?,?,?,?,?) RETURNING id',
-    owner, request, title, JSON.stringify({ v: 2, channels, mode, publish_at: at, topic, std: { news, given: !!topic, style: rule.style, ...(cards ? { cards } : {}) }, ...(draft ? { draft: 1 } : {}), ...(by ? { by: 'pickle', ask: by.ask } : {}) }), stamp());
+    owner, request, title, JSON.stringify({ v: 2, channels, mode, publish_at: at, topic, std: { ed: 2, news, given: !!topic, style: rule.style, ...(cards ? { cards } : {}) }, ...(draft ? { draft: 1 } : {}), ...(by ? { by: 'pickle', ask: by.ask } : {}) }), stamp());
   try {
     await planAction(db, { owner, role: 'owner' }, {
       action: 'create', request_id: request, title, source, directive: contentStageDirective(channels, mode, { draft, photo }),
@@ -535,7 +542,7 @@ function contentTool() {
   return tool('ieum_post',
     '콘텐츠 업무(제목이 ‘콘텐츠 ·’)의 올릴 글을 이음에 올리고 확인합니다. 외부에 게시하는 도구가 아닙니다. 게시는 승인 뒤 이음 서버가 합니다. ' +
       'op=get: 올릴 곳 규칙, 쓸 수 있는 사진 번호, 지금 올라온 글. op=image: 사진 보기(id, file_id). ' +
-      'op=look: 연 사진을 확인하고 남기기(id, file_id, result, text). op=upload: 글 올리기(id, text). 올릴 곳마다 다르게 쓰려면 instagram·threads·facebook에 각각 적습니다. file_ids를 빼면 업무의 결과 사진을 쓰고, 이미 붙은 사진이 있으면 그대로 둡니다. 사진 없이 둔 글에는 그 뒤에 온 사진만 붙습니다. 다시 올리면 글이 바뀝니다.',
+      'op=look: 연 사진을 확인하고 남기기(id, file_id, result, text). op=upload: 글 올리기(id, text). 올릴 곳마다 다르게 쓰려면 instagram·threads·facebook·x에 각각 적습니다. file_ids를 빼면 업무의 결과 사진을 쓰고, 이미 붙은 사진이 있으면 그대로 둡니다. 사진 없이 둔 글에는 그 뒤에 온 사진만 붙습니다. 다시 올리면 글이 바뀝니다.',
     {
       op: { type: 'string', enum: ['get', 'image', 'look', 'upload'] },
       id: num,
@@ -545,6 +552,7 @@ function contentTool() {
       instagram: { ...str, maxLength: contentTextMax, description: '인스타그램에만 쓰는 글. 2,200자 이하' },
       threads: { ...str, maxLength: contentTextMax, description: '쓰레드에만 쓰는 글. 500자 이하' },
       facebook: { ...str, maxLength: contentTextMax, description: '페이스북에만 쓰는 글' },
+      x: { ...str, maxLength: contentTextMax, description: 'X에만 쓰는 글. 한글 140자 이하, 주소 없이' },
       file_ids: { type: 'array', items: num, maxItems: 10, description: '사진 번호. 적은 순서대로 올라갑니다.' },
       alt: { ...str, maxLength: 1000, description: '사진 설명(눈이 불편한 분에게 읽어 주는 글)' },
       real_photo: { type: 'boolean', description: '사용자가 준 실제 사진만 썼으면 true. 아니면 AI 표시가 붙습니다.' },
@@ -567,7 +575,7 @@ function contentPostView(post, images, body) {
 }
 // 이미 다른 비서에게 넘긴 콘텐츠에 올린 글은 보관만 한다(worker/manager.js).
 const contentToolRun = (env, user, args) => manageOrLate(() => contentToolWork(env, user, args), () => (args.op === 'upload'
-  ? manageLate(env.DB, user, args.id, [args.text, args.instagram, args.threads, args.facebook].filter((x) => typeof x === 'string' && x.trim()).join('\n\n')) : null));
+  ? manageLate(env.DB, user, args.id, [args.text, args.instagram, args.threads, args.facebook, args.x].filter((x) => typeof x === 'string' && x.trim()).join('\n\n')) : null));
 async function contentToolWork(env, user, args) {
   const db = env.DB, { owner, role } = user;
   ensure(roles.includes(role), 403);
@@ -600,7 +608,7 @@ async function contentToolWork(env, user, args) {
     ensure(!body.mine, 409, '사용자가 직접 고치거나 승인한 글이라 바꿀 수 없습니다. 고칠 점은 사용자에게 알리세요.');
     ensure(flow && flow.active === role && !flow.blocked && !job.final && !job.closed_at, 409,
       role === writer ? roleNames[role] + ' 차례일 때만 올릴 수 있습니다. 이미 제출했다면 피클의 확인을 기다리세요.' : '피클이 확인할 차례일 때만 고칠 수 있습니다.');
-    const texts = contentTexts({ all: args.text, instagram: args.instagram, threads: args.threads, facebook: args.facebook });
+    const given = contentTexts({ all: args.text, instagram: args.instagram, threads: args.threads, facebook: args.facebook, x: args.x }), texts = contentNew(flow) ? contentFit(given, body.channels) : given;
     ensure(body.channels.every((c) => contentTextOf(texts, c)), 400, '올릴 글을 적어 주세요. 예: "text":"오늘 구운 소금빵을 소개합니다."');
     ensure(args.file_ids === undefined || (Array.isArray(args.file_ids) && args.file_ids.every((x) => Number.isSafeInteger(x))), 400);
     const over = body.channels.flatMap((c) => contentCheck(c, contentTextOf(texts, c), []).problems.filter((p) => !/사진/.test(p)).map((p) => socialKinds[c].name + ': ' + p));
@@ -626,7 +634,7 @@ async function contentToolWork(env, user, args) {
     ...(body.told && role === 'pickle' && !body.mine ? { told: '글 담당이 남긴 말: ' + body.told + ' 풀렸는지 확인하세요. 풀리지 않았으면 보고하지 말고 문제를 알리세요(issue). 사용자가 정합니다.' } : {}),
     ...(saved?.kept ? { photos_kept: '사용자가 직접 넣은 사진이 있어 사진은 그대로 두었습니다.' } : {}),
     ...(view?.images.some((x) => x.locked) ? { photos_locked: 'locked 사진은 나에게 공유되지 않았거나 1MB가 넘어 볼 수 없습니다. 글만 확인하세요. 사진은 사용자가 확인합니다.' } : {}),
-    publish: body.draft ? '초안입니다. 이음은 올리지 않습니다. 직접 게시하지 마세요.' : '이음 서버가 ' + (body.publish_at ? contentKst(body.publish_at) + '(한국 시간)에 ' : '') + (contentAuto(body) ? '피클 확인 뒤 저절로' : '사용자가 승인한 뒤') + ' 게시합니다. 직접 게시하지 마세요.',
+    publish: body.draft ? '초안입니다. 이음은 올리지 않습니다. 직접 게시하지 마세요.' : '이음 서버가 ' + (body.publish_at ? contentKst(body.publish_at) + '(한국 시간)에 ' : '') + (contentAuto(body) ? (body.std?.ed === 2 ? '저절로' : '피클 확인 뒤 저절로') : '사용자가 승인한 뒤') + ' 게시합니다. 직접 게시하지 마세요.',
     ...(saved ? { next: role === writer ? '이제 ieum_submit으로 같은 글을 제출하세요.' : '이제 최종 보고를 저장하세요.' } : {}),
   };
 }
@@ -642,9 +650,9 @@ async function contentSettle(env, owner) {
   for (const c of rows) {
     try {
       const writer = contentWriter(c);
-      if (c.written && (!c.post_id || c.author === 'draft')) await contentPut(env, owner, c, { texts: { all: [...c.written].slice(0, contentTextMax).join('') }, author: 'submitted', writer,
+      if (c.written && (!c.post_id || c.author === 'draft')) await contentPut(env, owner, c, { texts: contentFitted(c, { all: [...c.written].slice(0, contentTextMax).join('') }), author: 'submitted', writer,
         note: contentWho(writer) + ' 제출한 글로 이음이 만들었습니다. 안내 문장이 섞였는지 확인하세요.', given: { text: c.written, version: c.version ?? 0 } });
-      if (c.final) await contentReview(env, owner, c);
+      if (c.final && !contentNew(contentFlow(c))) await contentReview(env, owner, c); // 새 판은 contentFlowJudge가 정한다
     } catch (e) {
       // 그사이 피클이 고쳤거나, 되돌렸거나, 고쳐 달라고 한 것이면 그쪽을 따른다. 남은 일은 다음 점검에서 바뀐 대로 다시 본다.
       if (!(e instanceof Issue && e.code === 409)) console.warn('Content will be settled later', c.id, e?.message);
@@ -768,8 +776,8 @@ async function contentSchedule(db, owner, post, at, by, { flow = 0, body = null 
     q(db, `UPDATE ieum_post SET status='scheduled',publish_at=?,approved_by=?,approved_at=?,updated_at=? WHERE owner=? AND id=? AND version=?
       AND status IN ('uploaded','review','scheduled') AND NOT EXISTS (${contentBusy})
       ${by === 'pickle' ? `AND EXISTS (SELECT 1 FROM ieum_content c WHERE c.id=content_id AND ${open})` : by === 'ieum' ? `AND author<>'draft' AND status<>'scheduled' AND EXISTS (SELECT 1 FROM ieum_content c
-        JOIN ieum_job j ON j.owner=c.owner AND j.id=c.job_id WHERE c.id=content_id AND ${open} AND c.cancelled_at IS NULL AND j.final IS NULL AND j.closed_at IS NULL
-        AND json_extract(j.flow,'$.active')='pickle' AND NOT coalesce(json_extract(j.flow,'$.blocked'),0) AND json_extract(j.flow,'$.version')=?)` : ''} RETURNING id`, at, by, now, now, owner, post.id, post.version, ...(by === 'owner' ? [] : [body]), ...(by === 'ieum' ? [flow] : [])),
+        JOIN ieum_job j ON j.owner=c.owner AND j.id=c.job_id WHERE c.id=content_id AND ${open} AND c.cancelled_at IS NULL AND j.closed_at IS NULL
+        AND (json_extract(j.flow,'$.active')='pickle' AND j.final IS NULL OR j.final IS NOT NULL AND json_extract(j.flow,'$.std.ed')=2) AND NOT coalesce(json_extract(j.flow,'$.blocked'),0) AND json_extract(j.flow,'$.version')=?)` : ''} RETURNING id`, at, by, now, now, owner, post.id, post.version, ...(by === 'owner' ? [] : [body]), ...(by === 'ieum' ? [flow] : [])),
     // 예약했으면 기다리던 표시를 지운다. 내가 승인했으면 내 글이다.
     q(db, `UPDATE ieum_content SET body=json_remove(${by === 'owner' ? "CASE WHEN json_extract(body,'$.v')=2 THEN json_set(body,'$.mine',1) ELSE body END,'$.seal'" : "json_set(body,'$.seal',?)"},'$.sent','$.wait','$.stop') WHERE id=? AND ${contentFixed}`, ...(seal ? [seal] : []), post.content_id ?? 0, post.id, post.version),
     q(db, `DELETE FROM ieum_post_target WHERE post_id=? AND status IN ('wait','failed') AND ${contentFixed}`, post.id, post.id, post.version),
@@ -833,8 +841,15 @@ async function contentPublish(env, owner) {
       await contentFinish(db, owner, post);
       return true;
     }
+    // 새 판의 글은 올릴 수 없는 곳만 까닭을 남기고 건너뛴다. 나머지 곳은 그대로 올린다.
+    const unfit = !socialSent(container) && post.approved_by === 'ieum' && post.content_id && (await first(db, "SELECT 1 AS y FROM ieum_content WHERE id=? AND json_extract(body,'$.std.ed')=2", post.content_id)) ? (await contentReadyEach(db, owner, post, images))[channel] : null;
+    if (unfit) {
+      await stop('failed', unfit);
+      await contentFinish(db, owner, post);
+      return true;
+    }
     account = await socialAccount(env, owner, channel);
-    if (channel !== 'facebook' && images.length) await contentPublic(db, images);
+    if (!['facebook', 'x'].includes(channel) && images.length) await contentPublic(db, images); // 페이스북과 X에는 사진 파일을 직접 보낸다
     const bucket = images.length ? libraryStorage(env) : null;
     const done = await socialSenders[channel](
       account.kind, account, { text: contentTextOf(JSON.parse(post.texts), channel), ai: !!post.ai_label },
@@ -915,14 +930,15 @@ async function contentRepeat(env, owner) {
   // 다음 차례로 먼저 넘긴 쪽만 만든다.
   const mine = await first(db, `UPDATE ieum_content_rule SET next_at=?${late ? '' : ',problem=NULL'} WHERE owner=? AND next_at=? RETURNING body`, next, owner, slot);
   if (!mine || late || slot <= now) return;
-  const busy = await first(db, `SELECT count(*) AS n FROM ieum_content c LEFT JOIN ieum_post p ON p.content_id=c.id LEFT JOIN ieum_job j ON j.id=c.job_id
-    WHERE c.owner=? AND c.cancelled_at IS NULL AND j.closed_at IS NULL AND json_extract(c.body,'$.wait') IS NOT 'photo' AND json_extract(c.body,'$.draft') IS NULL AND coalesce(p.status,'uploaded') IN ('uploaded','review')
-      AND NOT (p.status IS 'review' AND coalesce(p.note,'') LIKE '%${contentShortSaid}%')`, owner); // 초안, 사진만 기다리거나 사진이 덜 와서 멈춘 글은 다음 글을 막지 않는다
+  const busy = await first(db, `SELECT count(*) AS n,coalesce(sum(json_extract(c.body,'$.mode') IS NOT 'auto' OR coalesce(json_extract(c.body,'$.publish_at'),?2)>=?2),0) AS fresh FROM ieum_content c LEFT JOIN ieum_post p ON p.content_id=c.id LEFT JOIN ieum_job j ON j.id=c.job_id
+    WHERE c.owner=?1 AND c.cancelled_at IS NULL AND j.closed_at IS NULL AND json_extract(c.body,'$.wait') IS NOT 'photo' AND json_extract(c.body,'$.draft') IS NULL AND coalesce(p.status,'uploaded') IN ('uploaded','review')
+      AND NOT (p.status IS 'review' AND coalesce(p.note,'') LIKE '%${contentShortSaid}%')`, owner, now); // 초안, 사진만 기다리거나 사진이 덜 와서 멈춘 글은 다음 글을 막지 않는다
   const request = 'content-' + slot;
   try {
     // 배정 요청까지 보내고 끊긴 이번 글은 새 글이 아니다. 기다리는 글 수에 넣지 않고 그대로 이어 간다.
-    ensure(busy.n < 3 || (await first(db, 'SELECT 1 AS y FROM ieum_content WHERE owner=? AND request_id=?', owner, request)), 409,
-      '확인을 기다리는 콘텐츠가 3건이라 새로 만들지 않았습니다. 먼저 승인하거나 취소하세요.');
+    // 승인 없이 올리는 글은 올릴 때가 이미 지났으면 다음 글을 막지 않는다. 그래도 모두 10건이 쌓이면 쉰다.
+    ensure((busy.fresh < 3 && busy.n < 10) || (await first(db, 'SELECT 1 AS y FROM ieum_content WHERE owner=? AND request_id=?', owner, request)), 409,
+      '확인을 기다리는 콘텐츠가 ' + busy.n + '건이라 새로 만들지 않았습니다. 먼저 승인하거나 취소하세요.');
     await contentStart(env, owner, { request_id: request, publish_at: slot });
   } catch (e) {
     // 게시 3시간 전까지는 이번 차례로 되돌려 다음 점검에서 다시 한다(요청 번호가 같아 두 벌은 안 생긴다). 그사이 내가 요일·시각을 바꿨으면 바꾼 설정을 따른다.
@@ -1047,11 +1063,11 @@ async function contentOverview(env, owner) {
     key_ready: driveHasKey(senv),
     limits: Object.fromEntries(socialChannels.map((c) => [c, { text: contentLimits[c].text, hint: contentLimits[c].hint }])),
     rule,
-    // 글을 쓸 비서가 아무도 없을 때만 뮤즈를 연결하라고 한다. 피클이 없어도 이음이 나눠 맡긴다.
-    missing: [...(reach.includes('pickle') ? [] : ['pickle']), ...(workers.some((r) => reach.includes(r) && !off.includes(r)) ? [] : ['muse'])],
+    // 글을 쓸 비서가 아무도 없을 때만 뮤즈를 연결하라고 한다. 피클은 없어도 된다. 이음이 나눠 맡긴다.
+    missing: workers.some((r) => reach.includes(r) && !off.includes(r)) ? [] : ['muse'],
     contents: contents.filter((c) => !c.closed_at && !['scheduled', 'done', 'failed', 'cancelled', 'review'].includes(c.post_status)).map((c) => {
       const body = JSON.parse(c.body);
-      return { id: c.id, title: c.title, job_id: c.job_id, channels: body.channels, mode: body.mode, publish_at: body.publish_at, created_at: c.created_at, ...(body.draft ? { draft: true } : {}), ...(body.std?.cards ? { cards: body.std.cards } : {}),
+      return { id: c.id, title: c.title, job_id: c.job_id, channels: body.channels, mode: body.mode, publish_at: body.publish_at, created_at: c.created_at, ...(body.draft ? { draft: true } : {}), ...(body.std?.cards ? { cards: body.std.cards } : {}), ...(body.std?.ed === 2 ? { light: true } : {}),
         stopped: !!c.plan_cancelled, steps: contentSteps(c), ...contentStageState(c), ...contentPhotoState(c),
         // 게시 1시간 전까지 글이 없으면 내가 직접 쓰거나 그만둘 수 있다.
         ...(body.wait === 'text' && (!c.post_id || c.post_author === 'draft') ? { late: true } : {}) };
@@ -1103,7 +1119,14 @@ async function contentAction(env, req, owner, data) {
     return out;
   }
   if (action === 'rule') { await contentRuleSave(env, owner, data, req); return { ok: true }; }
-  if (action === 'start') return contentStart(env, owner, data);
+  if (action === 'start') {
+    const made = await contentStart(env, owner, data);
+    // 새 판의 글은 다음 점검을 기다리지 않고 바로 나눠 맡긴다. 못 나누면 5분 점검이 이어 한다.
+    await contentSafe(async () => {
+      if (await first(db, "SELECT 1 AS y FROM ieum_content WHERE owner=? AND id=? AND job_id IS NULL AND json_extract(body,'$.std.ed')=2", owner, made.id) && await manageStep(env, owner)) await pumpLive(env, owner, true);
+    }, null);
+    return made;
+  }
   if (action === 'save') return contentSave(env, owner, data);
   if (action === 'write') return contentWrite(db, owner, data.id);
   if (action === 'drop') {

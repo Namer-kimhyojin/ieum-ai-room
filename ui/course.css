@@ -1,0 +1,68 @@
+/* 긴 일 화면(ui/course.js)과 작업실의 ‘이어 가는 일’ 줄, 한마디 창의 협업 방식 제안 */
+.co-page { display: grid; gap: 16px; }
+.co-page h2, .co-strip h2 { margin: 0; font-size: 1rem; font-weight: 600; }
+.co-strip h2 small { margin-left: 4px; color: var(--muted); font-weight: 400; }
+.co-axis { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 8px; background: var(--shade); color: var(--primary); font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
+.co-axis.co-pile { background: #e2f3ea; color: #1b6a44; }
+.co-axis.co-post { background: #fdeee0; color: #94500f; }
+.co-list, .co-ideas ul, .co-strip ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.co-card { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.co-is-hold, .co-is-done { background: #f5f7fb; }
+.co-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.co-head p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.co-head small, .co-run small { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.co-card h3 { margin: 0; font-size: 1.125rem; font-weight: 600; }
+.co-now { margin: 0; }
+.co-run { display: inline-flex; align-items: center; gap: 8px; }
+.co-dots { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.co-dots i { width: 12px; height: 12px; border: 1.5px solid #c3cad9; border-radius: 50%; background: #fff; }
+.co-dots .is-done { border-color: var(--primary); background: var(--primary); }
+.co-dots .is-now { border-color: var(--primary); background: var(--shade); box-shadow: inset 0 0 0 2px #fff; }
+.co-next { display: grid; gap: 4px; margin: 0; padding: 12px 16px; border-radius: 12px; background: #f5f7fb; font-size: 0.9375rem; }
+.co-next b { color: var(--muted); font-size: 0.8125rem; font-weight: 500; }
+.co-tell { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.co-tell input, .co-edit input, .co-edit textarea { min-height: 40px; margin: 0; padding: 0 12px; border: 1px solid #cfd5e2; border-radius: 10px; background: #fff; font-size: 0.9375rem; }
+.co-tell input { width: 100%; }
+.co-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.co-acts span { margin-right: auto; font-size: 0.875rem; }
+.co-acts button, .co-tell button { min-height: 40px; }
+.co-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding-top: 12px; border-top: 1px solid var(--line); }
+.co-edit .ask-line, .co-wide, .co-edit .co-acts { width: 100%; }
+.co-edit label { margin: 0; font-size: 0.875rem; }
+.co-edit input[type='number'] { width: 80px; }
+.co-wide { display: grid; gap: 4px; }
+.co-edit textarea { width: 100%; padding: 8px 12px; resize: vertical; font: inherit; }
+.co-log summary, .co-past summary { min-height: 36px; padding: 8px 0; color: var(--muted); font-size: 0.875rem; cursor: pointer; }
+.co-log ol { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.co-log li { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; align-items: baseline; }
+.co-log small { color: var(--muted); font-size: 0.8125rem; }
+.co-log p { grid-column: 1 / -1; margin: 0; font-size: 0.9375rem; }
+.co-log .is-lost { color: #a52a21; }
+.co-daily { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 0.9375rem; }
+/* 제안 */
+.co-ideas { display: grid; gap: 12px; }
+.co-ideas ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.co-ideas li { display: grid; grid-template-rows: auto 1fr auto auto auto; gap: 8px; align-content: start; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.co-ideas li > p { margin: 0; }
+.co-ideas li > p:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.co-ideas small, .co-fact { color: var(--muted); font-size: 0.8125rem; }
+.co-ideas h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+.co-ideas button { min-height: 40px; justify-self: start; }
+.co-why { display: grid; gap: 4px; margin: 0; padding: 12px; border-radius: 12px; background: var(--shade); font-size: 0.875rem; }
+.co-why b { font-weight: 600; }
+.co-why span { color: var(--muted); }
+#ask-time { min-height: 32px; margin: 0; padding: 0 8px; border: 1px solid #cfd5e2; border-radius: 10px; background: #fff; font-size: 0.875rem; }
+/* 작업실의 한 줄 */
+.co-strip { display: grid; gap: 8px; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.co-strip ul { gap: 0; }
+.co-strip a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 4px 12px; min-height: 44px; color: inherit; text-decoration: none; }
+.co-strip .co-axis { min-width: 76px; justify-content: center; }
+.co-strip a:hover b { color: var(--primary); }
+.co-strip b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.co-strip a > small { color: var(--muted); font-size: 0.8125rem; }
+@media (max-width: 860px) {
+  .co-ideas ul { grid-template-columns: minmax(0, 1fr); }
+  .co-strip a { grid-template-columns: auto minmax(0, 1fr) auto; padding: 8px 0; }
+  .co-strip .co-run { grid-column: 1 / -1; }
+  .co-acts button, .co-tell button, .co-tell input { min-height: 44px; }
+}
