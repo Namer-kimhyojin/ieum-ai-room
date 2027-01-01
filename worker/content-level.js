@@ -342,11 +342,11 @@ function contentLevelWhy(flow, job, check) {
   return none.length ? '검수 답에 ‘' + none.join('’, ‘') + '’이(가) 빠졌습니다.' : null;
 }
 // 승인 카드에 보일 것. 예) { news: { date, url, what }, rows: [{ name: '새 소식', ok: true }], why }
-function contentLevelState(flow, job) {
+function contentLevelState(flow, job, handed = 0) {
   if (!flow?.std) return {};
   const check = contentCheckOf(flow, job), rows = check ? contentCheckLines(job[flow.team.check]).rows : [];
   // undrawn 아직 그림을 부탁하지 않음 · draw 누구에게 언제 부탁했나(그릴 비서가 없으면 pickle)
-  const cell = contentPhoto(job), draw = !cell || job.closed_at ? {} : flow.photo_at ? { draw: { role: cell.role, at: flow.photo_at } } : { undrawn: true };
+  const cell = contentPhoto(job), draw = !cell || job.closed_at ? {} : flow.photo_at ? { draw: { role: cell.role, at: Math.max(flow.photo_at, handed) } } : { undrawn: true };
   return { ...draw, level: { ...(flow.news?.url ? { news: { date: flow.news.date, url: flow.news.url, what: flow.news.what, ...(flow.news.list ? { list: flow.news.list } : {}) } } : {}),
     ...(flow.polish ? { polish: flow.polish } : {}), ...(flow.news?.note ? { note: flow.news.note } : {}),
     ...(flow.news?.why || flow.shots?.why ? { why: flow.news?.why || '사진 줄이 모자랐습니다. ' + flow.shots.why } : {}),

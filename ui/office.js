@@ -1,5 +1,5 @@
-// 작업실: 비서들이 한 방에서 일하고 의논하는 모습을 실제 기록으로 그린다.
-// 자리 — meet: 모임 탁자(의논 중) · bench: 작업대 · rest: 꺼 두어 쉬는 중 · door: 아직 연결하지 않음
+// 작업실: 비서마다 지금 하는 일과 오늘 한 일을 실제 기록으로 보인다. 움직이는 모습은 3D 현황판(ui/stage.js)이 같은 기록으로 그린다.
+// 자리 — meet: 모임 탁자(의논 중) · bench: 책상 · rest: 꺼 두어 쉬는 중 · door: 아직 연결하지 않음
 // 모습 — talk: 말할 차례 · work: 맡은 일 하는 중 · listen: 의논 듣는 중 · idle: 기다림 · lost: 연결 끊김 · rest · out
 // tag는 이름 아래 짧은 말, note는 말풍선에 넣을 말(하는 일이나 의논 주제)
 // 예) 듀엣이 의논 ‘봄 행사 날짜’에서 말할 차례 → { k: 'duet', place: 'meet', mood: 'talk', say: '말할 차례 · 봄 행사 날짜', tag: '말할 차례', note: '봄 행사 날짜' }
@@ -135,8 +135,6 @@ function officeReact(before, after, heard, said) {
 const officeCall = (rows) => rows.filter((r) => r.mood === 'out' || r.mood === 'lost').map((r) => r.k);
 // 받침에 맞춘 조사. 예) officeJosa('듀엣', '이', '가') → 듀엣이 · officeJosa('뮤즈', '을', '를') → 뮤즈를
 const officeJosa = (word, a, b) => word + ((word.charCodeAt(word.length - 1) - 0xac00) % 28 ? a : b);
-// 대답: 누른 비서가 말풍선으로 하는 말
-const officeHail = (r) => (r.lead ? '쉬고 있어요. 메인은 ' + officeJosa(names[r.lead], '이에요', '예요') : null) || ({ idle: '네, 부르셨어요?', work: '지금 하는 중이에요', talk: '제가 말할 차례예요', listen: '듣고 있어요', rest: '쿨쿨… 깨워 주세요', out: '아직 밖이에요', lost: '연결이 끊겼어요' })[r.mood] || '';
 // 함께 의논하기: 진행자 없이 모두 같은 자격으로 한꺼번에 말하고(parallel), 합의한 것과 남은 차이를 찾는다(consensus).
 // 피클은 말하는 차례 없이 기록과 보고를 맡는다. 예) roles ['dots','duet'], rounds 2 → participants ['pickle','duet','dots']
 function officeTalk({ title, goal, roles, rounds }) {
@@ -183,29 +181,7 @@ function officeTrip(r, world, n) {
   return stops[(Math.max(1, n) - 1) % stops.length];
 }
 const office = (() => {
-  let rooms = [], said = [], picked = null, turn = 0, timer = null, beat = null, seen = false, called = null, stroll = null, lap = {}, next = 0, use = null, stateAt = 0, useAt = 0;
-  const col = { pickle: ['#43b092', '#2c8f75'], duet: ['#ee8c66', '#c9633c'], muse: ['#b583e2', '#8f55c2'], dots: ['#66a1ea', '#3f7fcf'], gemini: ['#edc64f', '#b98f14'], grok: ['#66758a', '#475366'] };
-  const eyes = (y, c = '#1a2436', d = 10) => `<g class="of-lid" fill="${c}"><ellipse cx="${-d}" cy="${y}" rx="3.4" ry="4.4"/><ellipse cx="${d}" cy="${y}" rx="3.4" ry="4.4"/></g>` +
-    `<path class="of-shut" d="M${-d - 5} ${y}q5 4 10 0M${d - 5} ${y}q5 4 10 0" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>` +
-    `<path class="of-mouth" d="M-5 ${y + 9}q5 5 10 0z" fill="${c}"/>`;
-  const shape = {
-    pickle: ([a, b]) => `<rect x="-24" y="-94" width="48" height="82" rx="24" fill="${a}"/><g fill="${b}"><circle cx="-13" cy="-76" r="2.6"/><circle cx="12" cy="-82" r="2.6"/><circle cx="15" cy="-34" r="2.6"/><circle cx="-14" cy="-28" r="2.6"/><circle cx="1" cy="-24" r="2.2"/></g>${eyes(-60)}`,
-    duet: ([a, b]) => `<g fill="${b}">${[[-21, 14], [-9, 24], [3, 18], [15, 28]].map(([x, h]) => `<rect class="of-bar" x="${x}" y="${-66 - h}" width="8" height="${h + 8}" rx="4"/>`).join('')}</g><rect x="-28" y="-68" width="56" height="56" rx="20" fill="${a}"/>${eyes(-44)}`,
-    muse: ([a, b]) => `<path d="M0-74c-8-14-26-16-26-3s18 11 26 3c8 8 26 10 26-3S8-88 0-74Z" fill="none" stroke="${b}" stroke-width="7" stroke-linejoin="round"/><ellipse cx="0" cy="-41" rx="28" ry="30" fill="${a}"/>${eyes(-46)}`,
-    dots: ([a, b]) => `<g fill="${b}"><circle cx="-20" cy="-74" r="14"/><circle cx="20" cy="-74" r="14"/></g><circle cx="0" cy="-42" r="30" fill="${a}"/>${eyes(-46)}`,
-    gemini: ([a]) => `<path d="M0-92Q8-60 37-50 8-40 0-15-8-40-37-50-8-60 0-92Z" fill="${a}" stroke="${a}" stroke-width="15" stroke-linejoin="round"/>${eyes(-53, '#1a2436', 9)}`,
-    grok: ([a, b]) => `<path d="M-24-86h12l6-10 9 18 6-8h15" fill="none" stroke="${b}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><rect x="-30" y="-76" width="60" height="62" rx="15" fill="${a}"/><rect x="-22" y="-66" width="44" height="34" rx="9" fill="#26303f"/>${eyes(-53, '#fff')}`,
-  };
-  // 캐릭터 그림. 팔·눈·입은 모습(of-work, of-talk …)에 따라 CSS가 움직인다.
-  const figure = (k) => {
-    const c = col[k];
-    return `<svg class="of-fig" viewBox="-48 -116 96 120" aria-hidden="true" focusable="false"><g class="of-body">` +
-      `<g stroke="${c[1]}" stroke-width="7" stroke-linecap="round" fill="none"><path class="of-arm of-l" d="M-27-40l-7 14"/><path class="of-arm of-r" d="M27-40l7 14"/></g>${shape[k](c)}</g>` +
-      `<g class="of-spark" fill="#edc64f"><circle cx="-34" cy="-30" r="3"/><circle cx="36" cy="-34" r="2.4"/><circle cx="-30" cy="-52" r="2"/></g>` +
-      `<rect class="of-paper" x="24" y="-46" width="16" height="20" rx="2" fill="#fff" stroke="#8f9bd9" stroke-width="2"/><rect class="of-tome" x="24" y="-44" width="18" height="16" rx="2" fill="#43b092" stroke="#2c8f75" stroke-width="2"/>` +
-      `<g class="of-zz" fill="#637083" font-size="17" font-weight="700"><text x="26" y="-84">z</text><text x="34" y="-96">z</text></g>` +
-      `<g class="of-mark"><circle cx="32" cy="-98" r="13" fill="#c8372d"/><text x="32" y="-92" text-anchor="middle" font-size="17" font-weight="800" fill="#fff">!</text></g></svg>`;
-  };
+  let rooms = [], said = [], picked = null, turn = 0, timer = null, use = null, stateAt = 0, useAt = 0;
   const stamps = (o) => Object.entries(o || {}).some(([k, v]) => /^last_/.test(k) && v);
   // 운영 화면 자료를 아직 읽지 않았을 때도 그릴 수 있게, 판정이 안 되면 아니라고 본다
   const safe = (f) => { try { return !!f(); } catch { return false; } };
@@ -215,52 +191,22 @@ const office = (() => {
   };
   const view = () => officeView(state, rooms, probe, typeof dueTag === 'function' ? dueTag : null), rows = () => (state?.agents ? view() : []);
   const op = (label, value, id = '', cls = 'light') => `<button type="button" class="${cls}" data-action="office-op" data-value="${value}"${id === '' ? '' : ` data-id="${id}"`}>${label}</button>`;
-  // 말풍선: 말할 차례면 점 세 개, 일하는 중이면 하는 일
-  const bubble = (r) => (picked === r.k ? `<span class="of-bub of-hail"><span>${officeHail(r)}</span></span>`
-    : r.mood === 'talk' ? '<span class="of-bub of-dots" aria-hidden="true"><i></i><i></i><i></i></span>'
-    : r.note && ['work', 'lost'].includes(r.mood) ? `<span class="of-bub"><span>${h(r.note)}</span></span>` : '');
-  const seat = (r) => `<button type="button" class="of-seat of-${r.mood}${r.lead ? ' of-spare' : ''}" data-action="office-op" data-value="pick" data-id="${r.k}"` +
-    ` aria-label="${names[r.k]}${r.main ? ', 메인 비서' : ''}, ${h(r.say)}${r.due ? ', ' + h(r.due) : ''}" aria-pressed="${picked === r.k}">${bubble(r)}<span class="of-emote" aria-hidden="true"></span>${figure(r.k)}<b>${names[r.k]}${r.main ? '<small class="of-main">메인</small>' : ''}</b>` +
-    // 기한이 있으면 아랫줄을 기한으로 바꾼다(줄을 더하지 않아 자리 높이가 그대로다). 예) 일하는 중 → 15:00까지
-    (r.due ? `<span class="of-say of-due${r.late ? ' of-late' : ''}">${h(r.due)}</span>` : `<span class="of-say">${h(r.tag)}</span>`) + `</button>`;
-  const zone = (cls, title, rows, empty, extra = '') => `<section class="${cls} of-zone" aria-label="${title}"><h2>${title}</h2>${extra}` +
-    `${rows.length ? `<div class="of-row">${rows.map(seat).join('')}</div>` : `<p class="of-none">${empty}</p>`}</section>`;
   const liveRoom = () => rooms.filter((d) => d.status === 'open' || d.status === 'report').sort((a, b) => b.id - a.id)[0];
-  // 문 밖의 ‘모두 부르기’: 누르면 밖에 있는 비서를 차례로 연결한다(ui/easy.js). 한 명뿐이면 그 비서 이름으로
+  // 모두 부르기: 누르면 아직 안 왔거나 끊긴 비서를 차례로 연결한다(ui/easy.js). 한 명뿐이면 그 비서 이름으로
   function callBox(rows) {
     const list = officeCall(rows);
     if (!list.length) return '';
     return `<div class="of-call">${op(list.length > 1 ? '모두 부르기' : names[list[0]] + ' 부르기', 'call', '', 'primary')}` +
-      `<p>${list.length > 1 ? list.length + '명을 차례로 연결합니다. 한 명이 들어오면 저절로 다음으로 넘어갑니다' : '연결 화면을 엽니다. 들어오면 작업대로 옵니다'}</p></div>`;
+      `<p>${list.length > 1 ? list.length + '명을 차례로 연결합니다. 한 명이 들어오면 저절로 다음으로 넘어갑니다' : '연결 화면을 엽니다. 들어오면 여기에 나타납니다'}</p></div>`;
   }
-  // 모임 탁자 위: 지금 의논하는 주제와 오간 말
+  // 의논에서 오간 말(최근 네 마디). 그 의논의 카드에 함께 보인다
   function chat() {
-    const d = liveRoom();
-    if (!d) return '';
     const lines = officeChat({ messages: said });
-    return `<p class="of-topic"><span class="of-kind">${d.status === 'report' ? '정리' : '의논'}</span><b>${h(d.title)}</b>${op('열기', 'room', '', 'flat')}</p>` +
-      (lines.length ? `<ol class="of-chat" aria-label="오간 말">${lines.map((x) => `<li class="of-${x.side}">${avatar(x.k)}<p><b>${names[x.k]}</b>${h(x.text)}</p></li>`).join('')}</ol>`
-        : '<p class="of-none">아직 나온 의견이 없습니다. 비서들이 차례가 오면 의견을 냅니다</p>');
+    return lines.length ? `<ol class="of-chat" aria-label="오간 말">${lines.map((x) => `<li class="of-${x.side}">${avatar(x.k)}<p><b>${names[x.k]}</b>${h(x.text)}</p></li>`).join('')}</ol>`
+      : '<p class="of-none">아직 나온 의견이 없습니다. 비서들이 차례가 오면 의견을 냅니다</p>';
   }
   const flow = () => officeFlow(state, rooms);
   const colNames = { got: '받음', doing: '진행 중', check: '확인 필요', done: '완료' };
-  // 일감 판: 받음 · 진행 중 · 확인 필요. 칸마다 새 것부터 세 건까지 보이고, 누르면 옆에 내용이 나온다
-  function board(f) {
-    const item = (it) => `<button type="button" class="of-item" data-action="office-op" data-value="thing" data-id="${it.id}" data-spot="${it.id}" aria-pressed="${picked === it.id}">` +
-      `<span class="of-kind">${it.kind}</span><b>${h(it.title)}</b><small>${h(it.note)}</small></button>`;
-    const col = (key, empty) => `<div class="of-col" role="group" aria-label="${colNames[key]} ${f[key].length}건"><h3>${colNames[key]}<small>${f[key].length}</small></h3>` +
-      (f[key].length ? f[key].slice(0, 3).map(item).join('') + (f[key].length > 3 ? `<p class="of-none">외 ${f[key].length - 3}건</p>` : '') : `<p class="of-none">${empty}</p>`) + `</div>`;
-    return `<section class="of-board of-zone" aria-label="일감 판" data-spot="board"><h2>일감 판</h2><div class="of-cols">` +
-      col('got', '맡기면 여기에 놓입니다') + col('doing', '하는 일이 없습니다') + col('check', '확인할 것이 없습니다') + `</div></section>`;
-  }
-  // 결과물 선반: 끝난 일이 상자로 쌓인다. 건수는 결과물 화면과 같은 셈(ui/results.js)으로, 넘기거나 지운 것은 빼고 아직 선반에 있는 것만 센다.
-  // 예) 끝난 일 6건 가운데 2건 넘기고 1건 지움 → ‘넘길지 정할 결과물 3건’
-  function shelf(f) {
-    const n = typeof results !== 'undefined' ? results.count() : f.done.length, see = `<div class="of-acts">${op('결과물 보기', 'thing', 'done')}</div>`;
-    return `<section class="of-done of-zone" aria-label="결과물 선반" data-spot="done"><h2>결과물 선반</h2>` +
-      (n ? `<div class="of-boxes" aria-hidden="true">${'<i></i>'.repeat(Math.min(10, n))}</div><p class="of-none">넘길지 정할 결과물 ${n}건</p>${see}`
-        : f.done.length ? `<p class="of-none">끝난 일을 모두 넘기거나 지웠습니다</p>${see}` : '<p class="of-none">끝난 일이 여기에 놓입니다</p>') + `</section>`;
-  }
   const shut = () => `<button type="button" class="icon" data-action="office-op" data-value="close" aria-label="닫기">${icon('close')}</button>`;
   const openOp = (it, label = '열기', cls = 'flat') => op(label, it.id.startsWith('room-') ? 'room' : it.id.startsWith('plan-') ? 'jobs' : 'open', it.n, cls);
   // 놓인 것을 눌렀을 때의 카드: 일감 하나
@@ -274,6 +220,7 @@ const office = (() => {
       `<ol class="of-track" aria-label="어디까지 왔나">${Object.entries(colNames).map(([key, name]) => `<li${key === at ? ' aria-current="step"' : ''}>${name}</li>`).join('')}</ol>` +
       (it.who.length ? `<ul class="of-list">${it.who.map((k) => `<li>${avatar(k)}<b>${names[k]}</b><small>${doing(k)}</small></li>`).join('')}</ul>`
         : `<p class="of-tip">${officeJosa(names[main], '이', '가')} 알맞은 비서에게 나눠 맡길 차례입니다</p>`) +
+      (liveRoom() && id === 'room-' + liveRoom().id ? chat() : '') +
       `<div class="of-acts">${openOp(it, it.kind === '의논' ? '의논 보기' : id.startsWith('plan-') ? '업무함에서 보기' : '업무 열기', 'primary')}</div></aside>`;
   }
   function card(r) {
@@ -311,19 +258,21 @@ const office = (() => {
   const crewList = (rows) => officeCrew(rows, state, use, Math.floor(Date.now() / 1000));
   const crewCount = (c) => (c.today == null ? '' : `오늘 ${c.today}건 · 7일 ${c.week}건` + (c.seen ? ` · ${c.seen} 다녀감` : ''));
   function crew(rows) {
-    const list = crewList(rows), total = use ? list.reduce((s, c) => s + c.today, 0) : null;
+    // 고른 비서나 일감의 카드는 그 줄 바로 아래에 펼친다. 목록에 없는 일감이면 맨 아래에
+    const list = crewList(rows), at = picked && (list.find((c) => c.k === picked) || list.find((c) => c.open === picked))?.k, detail = side(), total = use ? list.reduce((s, c) => s + c.today, 0) : null;
     const row = (c) => {
+      const r = rows.find((x) => x.k === c.k), due = r?.due ? `<span class="of-due${r.late ? ' of-late' : ''}">${h(r.due)}</span>` : '';
       const what = !c.doing ? '<span class="of-crew-none">맡은 일 없음</span>'
-        : c.open?.startsWith('job-') ? `<button type="button" class="of-crew-job" data-action="office-op" data-value="thing" data-id="${c.open}">${h(c.doing)}</button>` : `<span class="of-crew-job">${h(c.doing)}</span>`;
+        : c.open ? `<button type="button" class="of-crew-job" data-action="office-op" data-value="thing" data-id="${c.open}">${h(c.doing)}</button>` : `<span class="of-crew-job">${h(c.doing)}</span>`;
       return `<li class="of-crew-row of-crew-${c.mood}" data-crew="${c.k}"><button type="button" class="of-crew-who" data-action="office-op" data-value="pick" data-id="${c.k}" aria-label="${names[c.k]} 자세히">${avatar(c.k)}<b>${names[c.k]}</b>${c.main ? '<small class="of-main">메인</small>' : ''}</button>` +
-        `<span class="of-crew-state">${h(c.state)}</span><span class="of-crew-what">${what}${c.step ? `<small>${h(c.step)}</small>` : ''}</span>` +
+        `<span class="of-crew-state">${h(c.state)}</span><span class="of-crew-what">${what}${c.step || due ? `<small>${[h(c.step), due].filter(Boolean).join(' · ')}</small>` : ''}</span>` +
         `<span class="of-crew-count">${c.today == null ? '<small>읽는 중</small>' : `<span><b>오늘 ${c.today}건</b><small>7일 ${c.week}건</small></span>${usageBars(c.days)}`}</span>` +
-        `<small class="of-crew-seen">${c.seen ? c.seen + ' 다녀감' : ''}</small></li>`;
+        `<small class="of-crew-seen">${c.seen ? c.seen + ' 다녀감' : ''}</small></li>` + (at === c.k && detail ? `<li class="of-side">${detail}</li>` : '');
     };
     return `<section class="of-crew" aria-label="비서별 작업 현황"><div class="of-crew-head"><h2>오늘 한 일${total == null ? '' : ` <small>모두 ${total}건</small>`}</h2>` +
       `<p>비서가 낸 결과와 의논에서 한 말을 셉니다. 막대는 최근 7일입니다</p></div>` +
       // 아직 오지 않은 비서는 적을 것이 없으니 아래에 한 줄로 모은다
-      `${list.some((c) => c.mood !== 'out') ? `<ul>${list.filter((c) => c.mood !== 'out').map(row).join('')}</ul>` : ''}${list.some((c) => c.mood === 'out') ? `<ul class="of-crew-away" aria-label="아직 오지 않은 비서">${list.filter((c) => c.mood === 'out').map(row).join('')}</ul>` : ''}</section>`;
+      `${list.some((c) => c.mood !== 'out') ? `<ul>${list.filter((c) => c.mood !== 'out').map(row).join('')}</ul>` : ''}${list.some((c) => c.mood === 'out') ? `<ul class="of-crew-away" aria-label="아직 오지 않은 비서">${list.filter((c) => c.mood === 'out').map(row).join('')}</ul>` : ''}${!at && detail ? `<div class="of-side">${detail}</div>` : ''}${callBox(rows)}</section>`;
   }
   // 바로 가기: 메뉴를 넷으로 줄이며 두 번 눌러야 닿게 된 것들을 첫 화면에서 한 번에 연다
   const quickLinks = [['#operations-skills', '비서 지침'], ['#operations', '비서 연결'], ['#operations-ways', 'PC 연결 도구'], ['#operations-activity', '활동 기록'],
@@ -333,123 +282,20 @@ const office = (() => {
   const quick = () => `<nav class="of-quick" aria-label="바로 가기"><b>바로 가기</b>${quickLinks.map(([to, name]) => `<a href="${to}">${name}</a>`).join('')}${typeof pauseButton === 'function' ? pauseButton() : ''}</nav>`;
   function page() {
     if (!state?.agents) return '';
-    // 결과물 메뉴: 작업실 판 대신 결과물 선반과 지식 창고를 그린다(ui/results.js)
+    // 결과물 메뉴: 작업실 대신 결과물 선반과 지식 창고를 그린다(ui/results.js)
     if (picked === 'done' && typeof results !== 'undefined') return results.page();
-    const rows = view(), at = (place) => rows.filter((r) => r.place === place), f = flow();
+    const rows = view(), f = flow();
     const count = (m) => rows.filter((r) => r.mood === m).length;
     const live = rooms.filter((d) => d.status === 'open').length;
-    const note = `일하는 중 ${count('work')}명 · 의논 ${live}건 · 쉬는 중 ${count('rest')}명` + (count('lost') ? ` · 도움 필요 ${count('lost')}명` : '');
+    const note = `일하는 중 ${count('work')}명 · 의논 ${live}건` + (count('rest') ? ` · 쉬는 중 ${count('rest')}명` : '') + (count('lost') ? ` · 도움 필요 ${count('lost')}명` : '') + (f.got.length ? ` · 받은 일 ${f.got.length}건` : '') + (f.check.length ? ` · 확인 필요 ${f.check.length}건` : '');
     return `<div class="of-page" id="office">` +
       pageHead('작업실', note, '<button type="button" class="light" data-action="stage-op" data-value="open">3D 현황판</button>' + op('함께 의논하기', 'talk') + op('자세히 맡기기', 'job')) + (typeof ask === 'undefined' ? '' : ask.box()) + (typeof todoBand === 'function' ? todoBand() : '') + (typeof manageBand === 'function' ? manageBand() : '') +
       // 휴대폰 알림이 멈춰 있으면 한 줄과 ‘다시 켜기’ 단추(ui/push.js). 멈춘 수는 사용량 답에 함께 온다
-      (typeof pushStoppedLine === 'function' ? pushStoppedLine(use?.push_stopped) : '') + storeWarn() + quick() + (typeof courseStrip === 'function' ? courseStrip() : '') + crew(rows) +
-      // 왼쪽은 일하는 자리(일감 판 → 작업대 → 의논이 있을 때만 모임 탁자), 오른쪽 한 줄은 창고 → 선반 → 쉬는 자리, 맨 아래는 문 밖(있을 때만)
-      `<div class="of-wrap"><div class="of-stage${live ? ' of-live' : ''}" role="group" aria-label="비서들의 작업실">` + board(f) +
-      zone('of-bench', '작업대', at('bench'), '비서를 연결하면 여기서 일합니다') +
-      (liveRoom() || at('meet').length ? zone('of-meet', '모임 탁자', at('meet'), '부른 비서가 오면 여기 모입니다', chat()) : '') +
-      `<div class="of-aside">` + knowledge.card() + shelf(f) +
-      (at('rest').length ? zone('of-rest', '쉬는 자리', at('rest'), '') : '') + `</div>` +
-      (at('door').length ? zone('of-door', '문 밖', at('door'), '', callBox(rows)) : '') + `</div>` +
-      `<div class="of-side">${side()}</div></div>` + (typeof vaultFoot === 'function' ? vaultFoot() : '') + `</div>`;
+      (typeof pushStoppedLine === 'function' ? pushStoppedLine(use?.push_stopped) : '') + storeWarn() + quick() + (typeof courseStrip === 'function' ? courseStrip() : '') + crew(rows) + (typeof vaultFoot === 'function' ? vaultFoot() : '') + `</div>`;
   }
   // 고른 비서나 일감의 카드. 3D 현황판(ui/stage.js)도 같은 것을 쓴다
   const side = () => { const sel = picked && view().find((r) => r.k === picked); return sel ? card(sel) : picked && picked !== 'done' ? thing(picked, flow()) : ''; };
-  // 3D 현황판이 떠 있는 동안에는 밑에 깔린 그림을 움직이지 않는다
-  const covered = () => typeof board3d !== 'undefined' && board3d.isOpen();
-  // 게임처럼 움직이기. 움직임을 줄여 달라고 한 기기에서는 하지 않는다.
-  const calm = () => typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const seatOf = (k) => document.querySelector('.of-stage .of-seat[data-id="' + k + '"]');
-  function perform(el, act, ms = 1600) {
-    if (!el?.classList || !act) return;
-    el.classList.add('of-do-' + act);
-    setTimeout(() => el.classList.remove('of-do-' + act), ms);
-  }
-  // 자리가 바뀐 비서는 새 자리까지 걸어간다(지원하는 브라우저에서만). 다 그린 뒤에 끝난다.
-  function redraw(walk, draw = render) {
-    if (!walk || calm() || covered() || typeof document.startViewTransition !== 'function') return Promise.resolve(draw());
-    const root = document.documentElement, done = () => root.classList.remove('of-moving');
-    root.classList.add('of-moving');
-    try {
-      const move = document.startViewTransition(() => draw());
-      move.finished.then(done, done);
-      return move.updateCallbackDone.catch(() => {});
-    } catch {
-      done();
-      return Promise.resolve(draw());
-    }
-  }
-  // 1.4초마다 한 비서가 몸짓을 한다.
-  function play() {
-    clearTimeout(beat);
-    if (calm()) return;
-    beat = setTimeout(() => {
-      if (!here()) return;
-      if (!document.hidden && !modal.open && !covered()) {
-        const seats = [...document.querySelectorAll('.of-stage .of-seat')].filter((el) => !/of-do-/.test(el.className));
-        const el = seats[Math.floor(Math.random() * seats.length)];
-        perform(el, officeAct(/of-(idle|work|listen|rest|out)( |$)/.exec(el?.className || '')?.[1], Math.floor(Math.random() * 12)));
-      }
-      play();
-    }, 1400);
-  }
   const here = () => mode === 'office' && isOwner() && !DEMO;
-  // 걸어 다니기: 1.5초마다 한 비서씩 차례가 온다. 자리에 있으면 놓인 것(일감 카드·책장·선반)으로 걸어가고, 가 있으면 들고 돌아온다.
-  const spot = (id) => document.querySelector('.of-stage [data-spot="' + id + '"]');
-  const reach = (el) => {
-    let x = 0, y = 0;
-    for (let e = el; e && !e.classList?.contains('of-stage'); e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; }
-    return { x, y, w: el.offsetWidth, h: el.offsetHeight };
-  };
-  function send(el, trip) {
-    const to = spot(trip.to) || spot('board');
-    if (!to || !el.style?.setProperty) return;
-    // 놓인 것을 가리지 않게 그 구역 아래쪽 빈 자리에 선다. 일감 카드는 보는 동안 테두리로 표시한다
-    const zone = to.closest('.of-zone, .of-know') || to, a = reach(el), b = reach(to), z = reach(zone);
-    const dx = b.x + b.w / 2 - (a.x + a.w / 2) + (labels.indexOf(el.dataset.id) - 2.5) * 14;
-    el.style.setProperty('--of-x', Math.round(dx) + 'px');
-    el.style.setProperty('--of-y', Math.round(z.y + z.h - (a.y + a.h) + 36) + 'px');
-    el.classList.toggle('of-left', dx < 0);
-    el.classList.add('of-away', 'of-walk');
-    setTimeout(() => {
-      el.classList.remove('of-walk');
-      if (!el.isConnected || !el.classList.contains('of-away')) return;
-      perform(el, trip.act, 2200);
-      if (trip.get) el.classList.add('of-has-' + trip.get);
-      if (to !== zone) {
-        to.classList.add('of-held');
-        setTimeout(() => to.classList.remove('of-held'), 2200);
-      }
-    }, 1700);
-  }
-  function back(el) {
-    el.classList.toggle('of-left');
-    el.classList.remove('of-away');
-    el.classList.add('of-walk');
-    setTimeout(() => {
-      const got = el.classList.contains('of-has-paper') || el.classList.contains('of-has-book');
-      el.classList.remove('of-walk', 'of-left', 'of-has-paper', 'of-has-book');
-      if (got && el.isConnected) perform(el, 'spark', 1200);
-    }, 1700);
-  }
-  function wander() {
-    clearTimeout(stroll);
-    if (calm()) return;
-    stroll = setTimeout(() => {
-      if (!here()) return;
-      if (!document.hidden && !modal.open && !covered()) {
-        const list = rows(), r = list[next++ % (list.length || 1)], el = r && seatOf(r.k);
-        if (el?.classList && !el.classList.contains('of-walk')) {
-          if (el.classList.contains('of-away')) back(el);
-          // 작업대가 텅 비지 않게, 자리를 비우는 비서는 작업대에 있는 비서의 절반까지다(두 명이면 한 명씩)
-          else if (picked !== r.k && document.querySelectorAll('.of-stage .of-away').length < Math.max(1, Math.floor(list.filter((x) => x.place === 'bench').length / 2))) {
-            const f = flow(), trip = officeTrip(r, { board: f.got.length + f.doing.length + f.check.length, books: knowledge.summary?.()?.count || 0, done: f.done.length }, (lap[r.k] = (lap[r.k] || 0) + 1));
-            if (trip) send(el, trip);
-          }
-        }
-      }
-      wander();
-    }, 1500);
-  }
   async function refresh(quiet = false, full = true) {
     if (!here()) return;
     const n = ++turn;
@@ -457,7 +303,7 @@ const office = (() => {
       if (quiet && full) stateAt = Date.now();
       const [board, list] = await Promise.all([quiet && full ? api('state') : null, api('debate', { action: 'list' })]);
       if (n !== turn || !here()) return;
-      const was = view(), heard = said, before = JSON.stringify([was, rooms.length, said.length]) + useMark();
+      const before = JSON.stringify([view(), rooms.length, said.length]) + useMark();
       if (Date.now() - useAt > 60000) await loadUse();
       if (board?.role === 'owner') state = board;
       if (list?.rooms) rooms = list.rooms;
@@ -469,13 +315,8 @@ const office = (() => {
       if (n !== turn || !here()) return;
       said = got?.messages || [];
       // 창을 열어 둔 동안이나 달라진 것이 없을 때는 다시 그리지 않는다
-      const now = view();
-      if (quiet && (modal.open || before === JSON.stringify([now, rooms.length, said.length]) + useMark())) return;
-      // 처음 그릴 때는 걸어가거나 반응하지 않는다
-      const acts = seen ? officeReact(was, now, heard, said) : {};
-      await redraw(seen && was.some((r, i) => r.place !== now[i].place));
-      seen = true;
-      for (const [k, act] of Object.entries(acts)) perform(seatOf(k), act, 2600);
+      if (quiet && (modal.open || before === JSON.stringify([view(), rooms.length, said.length]) + useMark())) return;
+      render();
     } catch (e) {
       if (!quiet) toast('작업실을 새로 읽지 못했습니다. ' + e.message);
     }
@@ -491,17 +332,11 @@ const office = (() => {
   }
   async function enter() {
     watch();
-    play();
-    wander();
     // 결과물 메뉴로 왔으면 결과물 화면을 열고, 작업실로 돌아왔으면 닫는다
     if (location.hash === '#results') picked = 'done';
     else if (picked === 'done') picked = null;
-    const before = called;
-    called = null;
     await Promise.all([refresh(), loadUse(), knowledge.load(), picked === 'done' && typeof results !== 'undefined' ? results.load().catch(() => false) : null]);
     if (here() && !modal.open) render();
-    // 모두 부르기에서 돌아왔으면 그사이 들어온 비서가 인사한다. 다 그린 뒤에 해야 지워지지 않는다
-    if (before && here()) for (const [k, act] of Object.entries(officeReact(before, view(), [], []))) if (act === 'hi') perform(seatOf(k), 'hi', 2600);
   }
   function talkForm(only) {
     const rows = view(), off = state.role_off || [], lead = rows.find((r) => r.main)?.k || 'pickle';
@@ -540,9 +375,7 @@ const office = (() => {
     toast(on ? it + ' 깨웠습니다. 새 일과 새 의논부터 다시 함께합니다.'
       : it + ' 쉬게 했습니다.' + (d.handed ? ' 하던 일 ' + d.handed + '건은 다른 비서에게 넘겼습니다.' : ''));
     picked = null;
-    // 쉬는 자리로 걸어가거나, 깨어나 기지개를 켜며 돌아온다
-    await redraw(true, load);
-    if (on) perform(seatOf(k), 'stretch', 2600);
+    await load();
   }
   // 메인 바꾸기: 한 번 묻고 바꾼다. 예) 듀엣을 메인 비서로 삼을까요?
   function mainAsk(k) {
@@ -562,8 +395,7 @@ const office = (() => {
       if (modal.open) modal.close();
       toast(out.message || officeJosa(names[k], '을', '를') + ' 메인 비서로 삼았습니다.');
       picked = null;
-      // 피클이 쉬는 자리로 걸어가거나 작업대로 돌아온다
-      await redraw(true, load);
+      await load();
     } catch (e) {
       error(e.message);
     }
@@ -609,10 +441,8 @@ const office = (() => {
     else if (value === 'skill') return void (location.hash = '#operations-skills');
     else if (value === 'setup') return void (location.hash = '#operations-' + id);
     else if (value === 'call') {
-      const rows = view(), roles = officeCall(rows);
+      const roles = officeCall(view());
       if (!roles.length) return;
-      // 돌아왔을 때 새로 들어온 비서가 인사하도록 부르기 전 모습을 적어 둔다
-      called = rows;
       return void (location.hash = '#connect-' + ((typeof automationCenter !== 'undefined' && automationCenter.call?.(roles)) || roles[0]));
     }
     else if (value === 'room') {
@@ -636,10 +466,6 @@ const office = (() => {
   }
   function reset() {
     clearTimeout(timer);
-    clearTimeout(beat);
-    clearTimeout(stroll);
-    lap = {};
-    seen = false;
     rooms = [];
     said = [];
     picked = null;

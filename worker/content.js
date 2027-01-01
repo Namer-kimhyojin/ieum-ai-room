@@ -966,6 +966,7 @@ async function contentTick(env, owner, force = false) {
     if (await roomPause(db, owner)) return;
     const quiet = (f) => f().catch((e) => console.warn('Content step skipped', e?.message));
     await quiet(() => contentPhotos(env, owner));
+    await quiet(async () => { if (await contentBack(env, owner)) await pumpLive(env, owner, true); }); // 다시 온 비서에게 놓친 그림을 돌려준다
     await quiet(async () => { if (await contentCare(env, owner)) await pumpLive(env, owner, true); }); // 새 담당을 바로 부른다
     await quiet(() => contentSettle(env, owner));
     await quiet(async () => { if (await contentLock(db, owner)) await pumpLive(env, owner, true); }); // 확정된 글로 그림 지시문을 만들고 그릴 비서를 부른다
@@ -1046,6 +1047,8 @@ async function contentOverview(env, owner) {
     LEFT JOIN ieum_job j ON j.owner=p.owner AND j.id=c.job_id WHERE p.owner=? AND p.status<>'cancelled'
     ORDER BY CASE WHEN EXISTS (SELECT 1 FROM ieum_post_target WHERE post_id=p.id AND status='check') THEN 0 WHEN p.status='done' THEN 2 ELSE 1 END,p.id DESC LIMIT 30`, owner);
   const ids = JSON.stringify(posts.map((p) => p.id));
+  // 그림을 지금 맡은 비서에게 부탁한 때. 다른 비서에게 넘겼으면 넘긴 때다
+  const drawn = await manageSafe(() => all(db, `SELECT item_id AS id,max(at) AS at FROM ieum_manage WHERE owner=? AND scope='job' AND kind='image' AND target IS NOT NULL AND item_id IN (SELECT value FROM json_each(?)) GROUP BY item_id`, owner, JSON.stringify(posts.map((p) => p.job_id).filter(Boolean))), []);
   // by 올린 비서(내 사진은 owner) · seen 비서가 사진에서 본 것 · again 다시 부탁할 수 있음 · redo 다시 그리는 비서 · alone 고쳐 달라고 했지만 그릴 비서가 없음
   const images = (await all(db, `SELECT i.id,i.post_id,i.mime,i.size,i.width,i.height,i.alt,f.author AS by,json_extract(c.body,'$.look.f'||i.file_id) AS look,d.status,d.role,d.revision,d.uploaded_by,k.closed_at,k.id IS j.id AS here
     FROM ieum_post_image i JOIN ieum_post p ON p.id=i.post_id LEFT JOIN ieum_content c ON c.id=p.content_id LEFT JOIN ieum_job j ON j.owner=i.owner AND j.id=c.job_id
@@ -1076,7 +1079,7 @@ async function contentOverview(env, owner) {
       const own = images.filter((x) => x.post_id === p.id).map(({ post_id, ...x }) => x), body = p.body ? JSON.parse(p.body) : null;
       const { version, texts, ai_label, note, checks } = contentPostView(p, own, null);
       return { id: p.id, content_id: p.content_id, job_id: p.job_id ?? null, title: p.title ?? '직접 쓴 글', status: p.status, author: p.author, version, texts,
-        channels: JSON.parse(p.channels), ...(body?.draft && p.status === 'review' ? { draft: true } : {}), images: own, ai_label, note, checked: p.checked ?? null, ...contentTeamState(p), ...contentLevelState(contentFlow(p), p), ...contentPromptState(p), checks, publish_at: p.publish_at ?? body?.publish_at ?? null, approved_by: p.approved_by,
+        channels: JSON.parse(p.channels), ...(body?.draft && p.status === 'review' ? { draft: true } : {}), images: own, ai_label, note, checked: p.checked ?? null, ...contentTeamState(p), ...contentLevelState(contentFlow(p), p, drawn.find((x) => x.id === p.job_id)?.at), ...contentPromptState(p), checks, publish_at: p.publish_at ?? body?.publish_at ?? null, approved_by: p.approved_by,
         targets: targets.filter((t) => t.post_id === p.id).map(({ post_id, ...t }) => ({ ...t, reaction: t.reaction ? JSON.parse(t.reaction) : null })) };
     }),
   };

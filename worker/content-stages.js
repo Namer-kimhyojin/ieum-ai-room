@@ -486,7 +486,7 @@ const contentAsks = (rows) => [...rows.reduce((list, r) => {
 }, new Map()).values()];
 // 그 비서가 맡은 남은 사진 칸을 모두 다음 비서에게 넘긴다. 그릴 비서가 더 없으면 나에게 부탁하고(role='pickle'), 볼 비서가 더 없으면 내가 본다(look=null).
 // 업무의 단계 번호는 건드리지 않아, 글을 쓰던 비서는 그대로 낸다. 넘긴 비서는 ieum_manage(kind 'image'·'look')에서 읽는다.
-async function contentPass(db, owner, id, what, from, why, view = null) {
+async function contentPass(db, owner, id, what, from, why, view = null, back = null) {
   const job = await first(db, 'SELECT * FROM ieum_job WHERE owner=? AND id=? AND closed_at IS NULL', owner, id), flow = contentFlow(job);
   if (!contentPhoto(job)) return null;
   const spec = JSON.parse(job.deliverables), image = what === 'image', open = image ? "d.status IN ('requested','accepted','revision')" : contentLookFrom;
@@ -497,7 +497,7 @@ async function contentPass(db, owner, id, what, from, why, view = null) {
   // 누가 맡았었는지 적은 표(0053)가 아직 없으면 비서끼리 주고받기만 하지 않게 바로 나에게 부탁한다.
   const past = await manageSafe(() => all(db, "SELECT role FROM ieum_manage WHERE owner=? AND scope='job' AND item_id=? AND kind=?", owner, id, what), null), logged = !!past, tried = [...(past ?? []).map((r) => r.role), from], now = stamp();
   if (!logged && !image) return null;
-  const looker = (painter, more = []) => contentNew(flow) ? null : contentLookers(view, flow.team, painter, more)[0] ?? null, next = image && logged ? contentPainters(view, view.drew, tried)[0] ?? null : null;
+  const looker = (painter, more = []) => contentNew(flow) ? null : contentLookers(view, flow.team, painter, more)[0] ?? null, next = image && logged ? back ?? contentPainters(view, view.drew, tried)[0] ?? null : null;
   if (image) for (const { position } of cells) Object.assign(spec[position], { role: next ?? 'pickle', look: next && looker(next) });
   // 그린 비서는 자기 사진을 보지 않으므로, 사진마다 볼 비서가 다를 수 있다. 아직 안 온 사진의 자리도 함께 바꾼다.
   else for (const d of spec) if (d.photo && d.look === from) d.look = looker(d.role, tried);
@@ -520,6 +520,29 @@ async function contentPass(db, owner, id, what, from, why, view = null) {
     q(db, `UPDATE ieum_job SET deliverables=? WHERE owner=? AND id=? AND deliverables=? AND ${noted} RETURNING id`, JSON.stringify(spec), owner, id, job.deliverables, ...proof),
   ]);
   return saved.at(-1).results.length && (!logged || saved[0].results.length) ? { to } : null;
+}
+// 제때 오지 않아 그림을 놓친 비서가 다시 오면 그 비서에게 돌려준다. 지금 맡은 비서가 부탁을 받아 보았으면 그리는 중이니 두고, 한 글에서 같은 비서에게는 두 번까지만 돌려준다.
+// 예) 뮤즈가 저녁 내내 안 와 닷츠·제미나이를 거쳐 ‘그릴 비서가 없음’이 된 글 → 밤에 뮤즈가 다시 오면 세 장 모두 뮤즈에게
+const contentBackWhy = '다시 와서 맡김';
+async function contentBack(env, owner) {
+  const db = env.DB, now = stamp();
+  const gone = (await manageSafe(() => all(db, `SELECT j.id,d.role AS holder,m.role,m.reason,max(m.at) AS at,
+      (SELECT count(*) FROM ieum_manage b WHERE b.owner=j.owner AND b.scope='job' AND b.item_id=j.id AND b.kind='image' AND b.target=m.role AND b.reason=?2) AS backs
+    FROM ieum_job j JOIN ieum_deliverable d ON d.owner=j.owner AND d.job_id=j.id AND d.kind='image' AND d.status='requested' JOIN ieum_manage m ON m.owner=j.owner AND m.scope='job' AND m.item_id=j.id AND m.kind='image' AND m.role<>d.role AND m.role<>'pickle'
+    WHERE j.owner=?1 AND j.closed_at IS NULL AND json_extract(j.flow,'$.photo_at') IS NOT NULL AND json_extract(j.deliverables,'$['||d.position||'].photo')=1 AND NOT ${contentSettled('j')}
+      AND NOT EXISTS (SELECT 1 FROM ieum_attention a WHERE a.owner=j.owner AND a.scope='job' AND a.item_id=j.id AND a.role=d.role AND a.kind='job' AND a.ref IS NOT NULL AND a.done IS NULL AND a.seen IS NOT NULL)
+    GROUP BY j.id,d.role,m.role`, owner, contentBackWhy), [])).filter((r) => r.backs < 2 && ['제때 오지 않음', '비서가 꺼져 있음'].includes(r.reason));
+  if (!gone.length) return 0;
+  const { policy } = await autoSettings(db, owner);
+  if (!manageOn(policy)) return 0;
+  const view = await contentView(db, env, owner, await manageView(db, env, owner, policy));
+  if (manageRests(view, now)) return 0;
+  let done = 0;
+  for (const key of new Set(gone.map((r) => r.id + ':' + r.holder))) {
+    const list = gone.filter((r) => r.id + ':' + r.holder === key && (view.life[r.role] || 0) > r.at && contentComes(view, r.role)), to = contentPainters(view, view.drew).find((r) => list.some((x) => x.role === r));
+    if (to) done += Number(!!(await contentPass(db, owner, list[0].id, 'image', list[0].holder, contentBackWhy, view, to)));
+  }
+  return done;
 }
 // 사진 칸만 따로 챙긴다: 정한 시간의 절반에 한 번 다시 부르고, 시간이 다 되면 다음 비서에게. 꺼진 비서는 바로 넘긴다.
 async function contentCare(env, owner) {

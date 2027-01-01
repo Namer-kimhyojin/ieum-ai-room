@@ -354,7 +354,7 @@ test('자세한 안내 · 맡기는 길은 작업실의 한 줄 → 일감 → �
   // 안내가 부르는 이름은 실제 화면의 글자와 같다
   const ask = read('ui/ask.js'), office = read('ui/office.js'), debate = read('ui/debate.js');
   assert.ok(ask.includes("'맡기기'") && ask.includes("'시작'") && ask.includes('자세한 내용'));
-  assert.ok(read('ui/results.js').includes("op('지식 창고로 넘기기'") && office.includes('<h2>결과물 선반</h2>'));
+  assert.ok(read('ui/results.js').includes("op('지식 창고로 넘기기'") && read('ui/results.js').includes("['shelf', '결과물 선반'"));
   const words = Object.fromEntries(GUIDE.workflow);
   assert.match(words['피클에게 맡기기'], /^작업실 맨 위에 부탁할 일을 한 줄만 적으면 됩니다/);
   for (const t of ['내가 직접 고르기', '결과 문서']) assert.ok(words[t].includes('‘자세히 맡기기’') && office.includes("op('자세히 맡기기'"), t);

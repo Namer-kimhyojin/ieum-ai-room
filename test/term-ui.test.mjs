@@ -184,19 +184,19 @@ test('작업실 · 일하는 비서 자리에 기한을 적고, 기한을 모르
   assert.deepEqual({ ...officeReact(plainRows, rows, [], []) }, {}, '기한이 생긴 것만으로는 몸짓을 하지 않는다');
 });
 
-test('작업실 · 자리의 아랫줄을 기한으로 바꿔 줄 수가 늘지 않고, 누르면 카드에도 보인다', async () => {
+test('작업실 · 일하는 비서의 줄에 기한이 나오고, 지난 기한은 눈에 띄며, 누르면 카드에도 보인다', async () => {
   // 화면은 접속한 적이 있는 비서를 들어와 있다고 본다
   const board = { agents: agents(['pickle', 'duet', 'dots']).map((a) => (a.on ? { ...a, monitor: { last_seen: 1 } } : a)), role_off: [], jobs: [job(7, { duet: null }), job(9, { dots: null })] };
   const { office } = room({
     state: board, DEMO: false, mode: 'office', isOwner: () => true, h: (s) => String(s), avatar: () => '', icon: () => '',
-    pageHead: (title) => '<h1>' + title + '</h1>', knowledge: { card: () => '' }, modal: { open: false }, render() {},
+    pageHead: (title) => '<h1>' + title + '</h1>', modal: { open: false }, render() {},
     dueTag: (ids, role) => (role === 'duet' ? { text: '15:00까지', late: false } : role === 'dots' ? { text: '기한 지남', late: true } : null),
   });
   const html = office.page();
-  assert.match(html, /data-id="duet" aria-label="듀엣, 업무 7 하는 중, 15:00까지"[\s\S]*?<b>듀엣<\/b><span class="of-say of-due">15:00까지<\/span><\/button>/);
-  assert.match(html, /data-id="dots" aria-label="닷츠, 업무 9 하는 중, 기한 지남"[\s\S]*?<span class="of-say of-due of-late">기한 지남<\/span>/);
-  assert.match(html, /data-id="muse"[\s\S]*?<span class="of-say">아직 안 옴<\/span>/, '다른 자리는 그대로다');
-  assert.equal([...html.matchAll(/class="of-say/g)].length, 6, '자리마다 아랫줄은 하나다');
+  const line = (k) => html.split('data-crew="' + k + '"')[1].split('</li>')[0];
+  assert.match(line('duet'), />업무 7<\/button><small>1명 중 0명 냄 · <span class="of-due">15:00까지<\/span><\/small>/);
+  assert.match(line('dots'), />업무 9<\/button><small>1명 중 0명 냄 · <span class="of-due of-late">기한 지남<\/span><\/small>/);
+  assert.equal([...html.matchAll(/class="of-due/g)].length, 2, '일하는 비서에게만 기한을 적는다');
   await office.click({ dataset: { value: 'pick', id: 'duet' } });
   assert.match(office.page(), /<aside class="of-card"[\s\S]*?<p>업무 7 하는 중<\/p><p>기한 15:00까지<\/p>/);
 });

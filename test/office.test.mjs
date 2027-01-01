@@ -10,7 +10,7 @@ const names = { owner: '관리자', pickle: '피클', duet: '듀엣', muse: '뮤
 const labels = ['pickle', 'duet', 'muse', 'dots', 'gemini', 'grok'];
 const pure = () => {
   const ctx = { names, labels, workers: labels.slice(1) };
-  runInNewContext(readFileSync('ui/office.js', 'utf8') + ';this.view=officeView;this.talk=officeTalk;this.chat=officeChat;this.act=officeAct;this.react=officeReact;this.hail=officeHail;this.call=officeCall;this.flow=officeFlow;this.trip=officeTrip;this.watch=officeWatch;this.storage=officeStorage;this.crew=officeCrew;this.ago=officeAgo;this.line=officeStoreLine;', ctx);
+  runInNewContext(readFileSync('ui/office.js', 'utf8') + ';this.view=officeView;this.talk=officeTalk;this.chat=officeChat;this.act=officeAct;this.react=officeReact;this.call=officeCall;this.flow=officeFlow;this.trip=officeTrip;this.watch=officeWatch;this.storage=officeStorage;this.crew=officeCrew;this.ago=officeAgo;this.line=officeStoreLine;', ctx);
   return ctx;
 };
 // 결과물 화면의 셈(ui/results.js)
@@ -128,12 +128,6 @@ test('반응 · 새로 온 비서는 인사하고, 일을 받으면 놀라고, �
   assert.deepEqual({ ...react([], after, [], said) }, {}, '처음 그릴 때는 반응하지 않는다');
   const broke = after.map((r) => (r.k === 'muse' ? row('muse', 'bench', 'lost', 0) : r));
   assert.equal(react(after, broke, said, said).muse, undefined, '끊겨서 일이 줄어든 것은 기뻐할 일이 아니다');
-});
-
-test('대답 · 누른 비서는 지금 모습에 맞는 말로 대답한다', () => {
-  const { hail } = pure();
-  assert.deepEqual(['idle', 'work', 'talk', 'listen', 'rest', 'out', 'lost'].map((mood) => hail({ mood })),
-    ['네, 부르셨어요?', '지금 하는 중이에요', '제가 말할 차례예요', '듣고 있어요', '쿨쿨… 깨워 주세요', '아직 밖이에요', '연결이 끊겼어요']);
 });
 
 test('말풍선 · 의논에서 오간 말을 최근 네 마디까지 짧게 보이고, 말하는 비서가 바뀔 때마다 좌우로 번갈아 놓는다', () => {
@@ -269,8 +263,6 @@ test('작업실 화면 · 작업 현황 판에 비서마다 하는 일과 오늘
   await ui.settle(() => /오늘 3건/.test(ui.html()));
   const crew = part(ui.html(), 'of-crew"');
   assert.match(crew, /aria-label="비서별 작업 현황"/);
-  // 첫 화면에서 바로 보이도록 작업실 그림 위에 놓는다
-  assert.ok(ui.html().indexOf('class="of-crew"') < ui.html().indexOf('class="of-wrap"'));
   assert.match(crew, /오늘 한 일 <small>모두 3건<\/small>/);
   const duet = crew.split('data-crew="duet"')[1].split('</li>')[0];
   assert.match(duet, /듀엣/);
@@ -284,9 +276,9 @@ test('작업실 화면 · 작업 현황 판에 비서마다 하는 일과 오늘
   assert.match(grok, /아직 안 옴/);
   assert.match(grok, /오늘 0건/);
   assert.doesNotMatch(ui.html(), / style="/);
-  // 하는 일을 누르면 옆에 그 일감이 열린다
+  // 하는 일을 누르면 그 줄 아래에 그 일감이 열린다
   await ui.click('thing', 'job-' + job.id);
-  assert.match(part(ui.html(), 'of-side'), /안내문 다듬기/);
+  assert.match(part(ui.html(), 'of-side'), /^"><aside class="of-card" aria-label="안내문 다듬기"/);
 });
 
 async function screen(f, hash = '#office') {
@@ -309,12 +301,12 @@ async function screen(f, hash = '#office') {
     window: { addEventListener() {}, scrollTo() {}, getSelection: () => null }, history: { replaceState: (a, b, to) => { log.replaced.push(to); location.hash = new URL(to, site).hash; } },
     fetch: (url, o = {}) => worker.fetch(new Request(site + url, { ...o, headers: { ...o.headers, Origin: site, ...account(owner) } }), f.env),
   };
-  await runInNewContext('this.now=()=>({mode,off:state?.role_off,pick});this.refresh=()=>office.refresh();this.seek=(value)=>results.input({id:"rs-find",value});this.choose=(id,on)=>results.choose(id,on);this.look=(id)=>{pick=id;mobileDetail=true;draw();};' + js, ctx);
+  await runInNewContext('this.now=()=>({mode,off:state?.role_off,pick});this.refresh=()=>office.refresh();this.reload=()=>load();this.seek=(value)=>results.input({id:"rs-find",value});this.choose=(id,on)=>results.choose(id,on);this.look=(id)=>{pick=id;mobileDetail=true;draw();};' + js, ctx);
   const say = ctx.toast;
   ctx.toast = (s) => { log.toasts.push(s); say(s); };
   const html = (s = '#root') => node(s).innerHTML;
   const settle = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 10)); };
-  await settle(() => html().includes(hash === '#jobs' ? 'board-top' : hash === '#results' ? 'rs-page' : 'of-stage'));
+  await settle(() => html().includes(hash === '#jobs' ? 'board-top' : hash === '#results' ? 'rs-page' : 'of-crew'));
   // 양식 내기: 화면이 듣고 있는 submit을 그대로 부른다
   const submit = (form) => heard.submit.find((fn) => String(fn).includes("f.id === 'review'"))({ preventDefault() {}, target: { querySelector: () => ({ disabled: false }), ...form } });
   return { ctx, html, log, settle, submit, click: (value, id) => ctx.click({ dataset: { action: 'office-op', value, id } }), ask: (value, id) => ctx.click({ dataset: { action: 'ask-op', value, id } }),
@@ -322,21 +314,19 @@ async function screen(f, hash = '#office') {
 }
 const part = (html, cls) => html.split('class="' + cls)[1]?.split('</section>')[0] || '';
 
-test('작업실 화면 · 메뉴에 작업실이 있고, 연결 안 된 비서는 문 밖에, 꺼 둔 비서는 쉬는 자리에 그린다', async (t) => {
+test('작업실 화면 · 움직이는 모습은 3D 현황판 한 곳에만 있고, 작업실에는 비서별 한 일과 들어가는 단추만 둔다', async (t) => {
   const f = fixture(t);
   await f.api('/api/roleswitch', { action: 'set', role: 'muse', enabled: false });
-  const ui = await screen(f), html = ui.html();
+  const ui = await screen(f), html = ui.html(), [inside, away] = part(html, 'of-crew"').split('class="of-crew-away"');
   assert.equal(ui.ctx.now().mode, 'office');
   assert.match(html, /data-action="office"[^>]*aria-current="page"[^>]*>.*?작업실/s, '메뉴에서 지금 화면으로 표시한다');
-  for (const zone of ['of-bench', 'of-rest', 'of-door']) assert.match(html, new RegExp('<section class="' + zone + ' of-zone"'), zone);
-  assert.doesNotMatch(html, /class="of-meet/, '의논이 없으면 빈 모임 탁자를 그리지 않는다');
-  assert.match(part(html, 'of-bench'), /비서를 연결하면 여기서 일합니다/, '아무도 연결하지 않은 작업대는 비어 있다');
+  assert.match(html, /data-action="stage-op" data-value="open">3D 현황판</);
+  // 예전 2D 그림판(일감 판 · 작업대 · 모임 탁자 · 선반 · 문 밖)은 그리지 않는다
+  assert.doesNotMatch(html, /of-stage|of-seat|of-board|of-bench|of-meet|of-door|of-done|of-know/);
+  assert.doesNotMatch(readFileSync('ui/office.css', 'utf8') + readFileSync('ui/office.js', 'utf8'), /of-stage|of-seat|of-bench|startViewTransition/, '쓰지 않는 그림과 꾸밈도 남기지 않는다');
+  assert.match(inside, /data-crew="muse"[\s\S]*?쉬는 중/, '꺼 둔 뮤즈');
+  assert.match(away, /data-crew="duet"/, '연결한 적 없는 듀엣');
   assert.doesNotMatch(html, / style="/, '꾸밈은 CSS로만 한다');
-  assert.equal(html.split('<span class="of-emote" aria-hidden="true"></span>').length - 1, 6, '비서마다 몸짓 표시 자리가 있다');
-  assert.match(part(html, 'of-rest'), /data-id="muse"/, '꺼 둔 뮤즈는 쉬는 자리');
-  assert.match(part(html, 'of-door'), /data-id="duet"/, '연결한 적 없는 듀엣은 문 밖');
-  assert.doesNotMatch(part(html, 'of-door'), /data-id="muse"/);
-  assert.match(html, /aria-label="뮤즈, 쉬는 중"/);
   const words = html.split('class="of-page')[1].replace(/<[^>]+>/g, ' ');
   assert.doesNotMatch(words, /REST|MCP|OAuth|API|폴링|트리거|토큰|커넥터|CLI|D1|Worker|엔드포인트|배정|취합|조회|HTTP|JSON/, '쉬운 말만 쓴다');
 });
@@ -345,12 +335,10 @@ test('작업실 화면 · 비서를 누르면 할 수 있는 일이 나오고, �
   const f = fixture(t), ui = await screen(f);
   await ui.click('pick', 'dots');
   assert.match(ui.html(), /class="of-card"[^>]*>.*?닷츠.*?data-value="connect".*?data-value="rest"/s, '연결 전에는 연결하기가 먼저 나온다');
-  assert.match(part(ui.html(), 'of-door'), /data-id="dots"[^>]*aria-pressed="true"><span class="of-bub of-hail"><span>아직 밖이에요<\/span><\/span>/, '누른 비서가 말풍선으로 대답한다');
-  assert.equal(ui.html().split('of-hail').length - 1, 1, '대답은 누른 비서만 한다');
   await ui.click('rest', 'dots');
-  await ui.settle(() => /data-id="dots"/.test(part(ui.html(), 'of-rest')));
+  await ui.settle(() => /of-crew-rest" data-crew="dots"/.test(ui.html()));
   assert.deepEqual([...ui.ctx.now().off], ['dots']);
-  assert.match(part(ui.html(), 'of-rest'), /data-id="dots"/);
+  assert.match(ui.html(), /of-crew-rest" data-crew="dots"/);
   await ui.click('pick', 'dots');
   assert.match(ui.html(), /class="of-card"[^>]*>.*?data-value="wake"/s);
   assert.doesNotMatch(ui.html().split('class="of-card"')[1].split('</aside>')[0], /data-value="rest"/, '쉬는 비서에게는 깨우기만 보인다');
@@ -376,7 +364,7 @@ test('작업실 화면 · 메뉴를 줄이며 가려진 기능으로 가는 바�
   assert.match(card, /data-value="setup" data-id="duet"[^>]*>연결 설정/);
 });
 
-test('작업실 화면 · 함께 의논하기를 누르면 주제만 적는 창이 열리고, 연 의논이 탁자 위에 보인다', async (t) => {
+test('작업실 화면 · 함께 의논하기를 누르면 주제만 적는 창이 열리고, 연 의논과 오간 말이 비서를 거쳐 보인다', async (t) => {
   const f = fixture(t), ui = await screen(f);
   await ui.click('talk');
   const form = ui.html('#modal');
@@ -387,25 +375,25 @@ test('작업실 화면 · 함께 의논하기를 누르면 주제만 적는 창�
   const { talk } = pure();
   const room = await f.api('/api/debate', { ...talk({ title: '봄 행사 날짜', goal: '평일 저녁과 토요일 오후 중 고릅니다', roles: ['duet', 'dots'], rounds: 2 }), request_id: 'round-2' });
   await ui.ctx.refresh();
-  await ui.settle(() => ui.html().includes('봄 행사 날짜'));
-  assert.match(part(ui.html(), 'of-board'), new RegExp('data-id="room-' + room.id + '"[^>]*>.*?봄 행사 날짜.*?의논 중', 's'), '일감 판의 진행 중에 의논이 놓인다');
-  assert.match(part(ui.html(), 'of-meet'), /봄 행사 날짜/, '모임 탁자에 주제가 걸린다');
-  assert.match(part(ui.html(), 'of-meet'), /아직 나온 의견이 없습니다/);
-  assert.match(part(ui.html(), 'of-door'), /aria-label="듀엣, 불렀지만 아직 안 왔어요"/, '의논에 불렸는데 연결 전이면 문 밖에서 그 사실을 알린다');
+  await ui.settle(() => ui.html().includes('의논 1건'));
+  await ui.click('thing', 'room-' + room.id);
+  assert.match(ui.html().split('class="of-card"')[1], /봄 행사 날짜.*?의논 중.*?아직 나온 의견이 없습니다.*?의논 보기/s, '의논 카드');
   // 듀엣이 의견을 내면 말풍선으로 보인다.
   const key = (await f.api('/api/key', { role: 'duet' })).key, duet = f.client('duet', '/bridge', 'ieum_debate', { Authorization: 'Bearer ' + key });
   const mine = await duet({ action: 'get', id: room.id });
   await duet({ action: 'speak', ...mine.speak_args, text: '**토요일 오후**가 좋습니다. 가족 단위가 오기 쉽습니다.' });
+  await ui.ctx.reload();
   await ui.ctx.refresh();
   await ui.settle(() => ui.html().includes('of-chat'));
-  assert.match(part(ui.html(), 'of-meet'), /<ol class="of-chat"[^>]*><li class="of-l"><span class="avatar duet">.*?<p><b>듀엣<\/b>토요일 오후가 좋습니다\. 가족 단위가 오기 쉽습니다\.<\/p><\/li>/s);
+  assert.match(part(ui.html(), 'of-crew"'), new RegExp('data-value="thing" data-id="room-' + room.id + '"[^>]*>봄 행사 날짜'), '비서가 하는 의논도 눌러서 연다');
+  assert.match(ui.html().split('class="of-card"')[1], /<ol class="of-chat"[^>]*><li class="of-l"><span class="avatar duet">.*?<p><b>듀엣<\/b>토요일 오후가 좋습니다\. 가족 단위가 오기 쉽습니다\.<\/p><\/li>/s);
 });
 
-test('작업실 화면 · 문 밖에 비서가 있으면 모두 부르기 단추가 나오고, 누르면 첫 비서의 연결 화면으로 간다', async (t) => {
+test('작업실 화면 · 아직 안 온 비서가 있으면 모두 부르기 단추가 나오고, 누르면 첫 비서의 연결 화면으로 간다', async (t) => {
   const f = fixture(t);
   await f.api('/api/roleswitch', { action: 'set', role: 'muse', enabled: false });
-  const ui = await screen(f), door = part(ui.html(), 'of-door');
-  assert.match(door, /data-value="call"[^>]*>모두 부르기</, '문 밖에 여럿이면 모두 부르기');
+  const ui = await screen(f), door = part(ui.html(), 'of-crew"');
+  assert.match(door, /data-value="call"[^>]*>모두 부르기</, '여럿이면 모두 부르기');
   assert.match(door, /5명을 차례로 연결합니다/, '꺼 둔 뮤즈는 세지 않는다');
   assert.doesNotMatch(ui.html(), / style="/);
   await ui.click('call');
@@ -456,23 +444,19 @@ test('메뉴 · 다섯 갈래다. 일감 아래에는 업무함·긴 일·의논
   await new Promise((r) => setTimeout(r, 300));
 });
 
-test('작업실 화면 · 한마디로 맡기면 계획이 펼쳐지고, 시작하면 일감 판에 카드로 올라와 누르면 내용이 나온다', async (t) => {
+test('작업실 화면 · 한마디로 맡기면 계획이 펼쳐지고, 시작하면 받은 일로 세고 그 일의 카드를 연다', async (t) => {
   const f = fixture(t), ui = await screen(f);
   const page = () => ui.html().split('class="of-page')[1];
-  assert.ok(page().indexOf('<form id="ask">') < page().indexOf('class="of-stage'), '한마디 창이 방 위에 있다');
-  for (const [cls, spot] of [['of-board of-zone', 'board'], ['of-know', 'know'], ['of-done of-zone', 'done']])
-    assert.match(page(), new RegExp('<section class="' + cls + '"[^>]*data-spot="' + spot + '"'), spot + ': 비서가 찾아올 수 있게 자리 이름이 있다');
-  assert.match(part(page(), 'of-board'), /맡기면 여기에 놓입니다/);
-  assert.match(part(page(), 'of-done'), /끝난 일이 여기에 놓입니다/);
+  assert.ok(page().indexOf('<form id="ask">') < page().indexOf('class="of-crew'), '한마디 창이 맨 위에 있다');
   await ui.ask('sample', '3');
   assert.match(page(), /class="ask-plan"[^>]*>.*?일의 끝.*?aria-pressed="true">보고<.*?aria-pressed="true">바로 나누기<.*?data-value="start"/s, '보내기 전에 계획을 보여 준다');
   assert.equal((await f.api('/api/state')).jobs.length, 0, '시작을 누르기 전에는 아무것도 보내지 않는다');
   await ui.ask('start');
-  await ui.settle(() => /class="of-item"/.test(page()));
+  await ui.settle(() => !/class="ask-plan"/.test(page()));
   const { jobs, plans } = await f.api('/api/state');
   assert.equal(jobs.length + plans.filter((p) => p.status === 'pending').length, 1, '한 건만 맡겨진다');
   const id = jobs.length ? 'job-' + jobs[0].id : 'plan-' + plans[0].id;
-  assert.match(part(page(), 'of-board'), new RegExp('data-value="thing" data-id="' + id + '" data-spot="' + id + '" aria-pressed="false">.*?토요일 강연 안내문 써 줘', 's'));
+  if (!jobs.length) assert.match(page(), /받은 일 1건/, '아직 나누지 않은 일도 맨 위에서 센다');
   assert.doesNotMatch(page(), /class="ask-plan"/, '맡긴 뒤에는 계획 카드를 접는다');
   await ui.click('thing', id);
   const card = page().split('class="of-card"')[1].split('</aside>')[0];
@@ -480,10 +464,8 @@ test('작업실 화면 · 한마디로 맡기면 계획이 펼쳐지고, 시작�
   assert.match(card, new RegExp('<li aria-current="step">' + (jobs.length ? '진행 중' : '받음') + '</li>'), '어디까지 왔는지 알린다');
   // 상태 말은 업무함과 같은 한 벌이다: 받음 → 진행 중 → 확인 필요 → 완료
   assert.deepEqual([...card.matchAll(/<li(?: aria-current="step")?>([^<]+)<\/li>/g)].map((m) => m[1]), ['받음', '진행 중', '확인 필요', '완료']);
-  assert.deepEqual([...part(page(), 'of-board').matchAll(/<h3>([^<]+)<small>/g)].map((m) => m[1]), ['받음', '진행 중', '확인 필요']);
   if (jobs.length) assert.match(card, />업무 열기<\/button>/, '한 건은 업무라고 부른다');
   assert.match(card, new RegExp('data-value="' + (jobs.length ? 'open' : 'jobs') + '"'));
-  assert.match(part(page(), 'of-board'), new RegExp('data-id="' + id + '"[^>]*aria-pressed="true"'));
   await ui.click('thing', id);
   assert.doesNotMatch(page(), /class="of-card"/, '다시 누르면 닫힌다');
   assert.doesNotMatch(page(), / style="/, '꾸밈은 CSS로만 한다');
@@ -572,7 +554,7 @@ test('결과물 화면 · 선반에서 확인하고 넘기거나 지우며, 지�
   assert.equal(ui.ctx.now().mode, 'office');
   assert.match(ui.html(), /class="nav active" data-action="results"[^>]*aria-current="true"/);
   assert.match(page(), /<h1[^>]*>결과물<\/h1>/);
-  assert.doesNotMatch(page(), /class="of-stage/, '결과물 화면에는 작업실 판을 그리지 않는다');
+  assert.doesNotMatch(page(), /class="of-crew"/, '결과물 화면에는 작업실 판을 그리지 않는다');
   assert.match(page(), /aria-pressed="true">결과물 선반 <small>2<\/small>.*?aria-pressed="false">지식 창고 <small>0<\/small>/s);
   assert.deepEqual(titles(page()), ['예산 점검', '토요일 강연 안내문'], '끝난 일만 새 것부터');
   assert.match(page(), /<p class="rs-text">시청 강당에서 토요일 2시에 엽니다<\/p>/, '보고의 앞부분이 보인다');
@@ -636,13 +618,13 @@ test('결과물 화면 · 선반에서 확인하고 넘기거나 지우며, 지�
 
   await ui.click('close');
   assert.equal(ui.ctx.location.hash, '#office');
-  assert.match(ui.html(), /class="of-stage/, '돌아가면 작업실 판이 다시 보인다');
+  assert.match(ui.html(), /class="of-crew"/, '돌아가면 작업실 판이 다시 보인다');
   assert.match(ui.html(), /class="nav active" data-action="office"[^>]*aria-current="page"/);
   await new Promise((r) => setTimeout(r, 300));
 });
 
 // ── 한 흐름으로: 맡기기 → 완료 확정 → 넘기기 → 옵시디언 ──
-test('한 흐름 · 작업실 선반, 메뉴, 지금 할 일, 결과물 탭이 아직 선반에 있는 건수를 똑같이 센다', async (t) => {
+test('한 흐름 · 메뉴, 지금 할 일, 결과물 탭이 아직 선반에 있는 건수를 똑같이 센다', async (t) => {
   const f = fixture(t);
   const kept = await finalJob(f, '넘긴 일'), dropped = await finalJob(f, '지운 일'), left = await finalJob(f, '선반에 남은 일'), old = await finalJob(f, '고쳐 달라고 한 옛 보고');
   await f.api('/api/review', { id: old.id, action: 'followup', roles: ['duet'], feedback: '시각을 고쳐 주세요' });
@@ -650,10 +632,9 @@ test('한 흐름 · 작업실 선반, 메뉴, 지금 할 일, 결과물 탭이 �
   await f.api('/api/knowledge', { action: 'keep', jobs: [kept.id], rooms: [keptTalk] });
   await f.api('/api/knowledge', { action: 'drop', job: dropped.id });
   const ui = await screen(f);
-  await ui.settle(() => /넘길지 정할 결과물 2건/.test(ui.html()));
+  await ui.settle(() => /넘길 결과물 2건/.test(ui.html()));
   const html = ui.html();
-  assert.match(part(html, 'of-done'), /넘길지 정할 결과물 2건/, '끝난 일 여섯 건 가운데 넘기지도 지우지도 않은 업무 하나와 의논 하나');
-  assert.match(html, /data-action="results"[^>]*>(?:(?!<\/button>).)*지식<span class="nav-count" aria-label="넘길 결과물 2건">2<\/span>/s, '메뉴에도 같은 수');
+  assert.match(html, /data-action="results"[^>]*>(?:(?!<\/button>).)*지식<span class="nav-count" aria-label="넘길 결과물 2건">2<\/span>/s, '끝난 일 여섯 건 가운데 넘기지도 지우지도 않은 업무 하나와 의논 하나');
   const todo = html.split('class="todo-band"')[1]?.split('</section>')[0] || '';
   assert.match(todo, /<b>넘길 결과물 2건<\/b>.*?href="#results"/s, '지금 할 일에도 같은 수');
   assert.doesNotMatch(html, / style="/);
@@ -671,7 +652,7 @@ test('한 흐름 · 작업실 선반, 메뉴, 지금 할 일, 결과물 탭이 �
   await ui.settle(() => /결과물 선반 <small>0</.test(ui.html()));
   assert.doesNotMatch(ui.html(), /nav-count/, '넘길 것이 없으면 수를 붙이지 않는다');
   await ui.click('close');
-  assert.match(part(ui.html(), 'of-done'), /끝난 일을 모두 넘기거나 지웠습니다/);
+  assert.match(ui.html(), /class="of-crew"/, '닫으면 작업실로 돌아온다');
   assert.doesNotMatch(ui.html(), /넘길 결과물 \d+건/);
   await new Promise((r) => setTimeout(r, 300));
 });
@@ -803,18 +784,6 @@ test('작업실 화면 · 좁은 화면에서 ‘바로 가기’가 두 줄이 
   assert.match(rule, /margin: 20px 0/, '위의 ‘지금 할 일’과 아래 판에서 떨어진다');
 });
 
-test('작업실 화면 · 왼쪽에는 일(일감 판·작업대), 오른쪽 한 줄에는 창고와 선반을 두고, 빈 자리는 그리지 않는다', async (t) => {
-  const f = fixture(t), ui = await screen(f), html = ui.html();
-  const aside = html.split('class="of-aside"')[1]?.split('class="of-side"')[0] || '';
-  assert.match(aside, /class="of-know"[\s\S]*class="of-done of-zone"/, '오른쪽 줄: 지식 창고 아래 결과물 선반');
-  assert.doesNotMatch(aside, /of-board|of-bench/);
-  // 꺼 둔 비서가 없으면 쉬는 자리도 없다. 끄면 오른쪽 줄에 생긴다
-  assert.doesNotMatch(html, /class="of-rest/);
-  assert.doesNotMatch(html, /쉬는 비서가 없습니다|모두 들어와 있습니다/);
-  const css = readFileSync('ui/office.css', 'utf8');
-  assert.match(css, /grid-template-areas: 'board aside' 'bench aside' 'meet meet'/);
-});
-
 test('활동 기록 · 저장소 사용량과 5분 점검을 한 줄로 알린다', () => {
   const now = 1798770000, { line } = pure();
   assert.equal(line({ percent: 12, resets: '오전 9시(한국 시각)', beat: { at: now - 180 } }, now), '오늘 저장소 12% 사용 · 오전 9시(한국 시각)에 새로 시작 · 마지막 5분 점검 3분 전');
@@ -822,11 +791,6 @@ test('활동 기록 · 저장소 사용량과 5분 점검을 한 줄로 알린�
   assert.equal(line(null, now), '');
 });
 
-test('좁은 화면 · 오른쪽 줄의 마지막 칸도 아래로 내려가 옆으로 넘치지 않는다', () => {
-  const css = readFileSync('ui/office.css', 'utf8');
-  // 넓은 화면의 ‘마지막 칸은 남는 자리를 채운다’가 좁은 화면 규칙보다 세므로, 좁은 화면에서 마지막 칸을 따로 적어야 한다.
-  assert.match(css.split('.of-aside { flex-flow: row wrap; }')[1] || '', /^\s*\.of-aside > \*, \.of-aside > :last-child \{ flex: 1 1 240px; \}/);
-});
 test('작업실 · ‘이음이 챙긴 일’은 위의 ‘지금 할 일’ 상자와 떨어져 놓인다', () => {
   // 업무함에서는 .board-top이 묶음 사이를 띄우지만 작업실에는 그 그릇이 없어, 작업실 쪽에 따로 적어야 한다.
   const css = readFileSync('ui/office.css', 'utf8');
@@ -841,16 +805,19 @@ test('메뉴 · 어느 화면에서나 ‘맡기기’를 누르면 작업실의
   assert.match(ui.html(), /id="ask-text"/);
 });
 
-test('작업실 · 아직 오지 않은 비서는 현황 판 아래에 한 줄로 모으고, 문 밖은 오른쪽 줄이 아니라 아래에 넓게 둔다', async (t) => {
+test('작업실 · 아직 오지 않은 비서는 현황 판 아래에 한 줄로 모으고, 누른 비서의 카드는 그 줄 바로 아래에 펼친다', async (t) => {
   const f = fixture(t);
   await f.api('/role-api/state', undefined, await f.browser('duet'));
-  const ui = await screen(f), crew = part(ui.html(), 'of-crew"'), [inside, away] = crew.split('class="of-crew-away"');
+  const ui = await screen(f), [inside, away] = part(ui.html(), 'of-crew"').split('class="of-crew-away"');
   assert.match(inside, /data-crew="duet"/);
   assert.doesNotMatch(inside, /data-crew="grok"/);
   assert.match(away, /data-crew="grok"/);
-  const aside = ui.html().split('class="of-aside"')[1];
-  assert.ok(ui.html().indexOf('<section class="of-door') > 0 && ui.html().indexOf('<section class="of-door') < ui.html().indexOf('class="of-side"'));
-  assert.doesNotMatch(aside.split('</div><section class="of-door')[0], /of-door/);
+  for (const k of ['duet', 'grok']) {
+    await ui.click('pick', k);
+    const crew = part(ui.html(), 'of-crew"');
+    assert.match(crew.split('data-crew="' + k + '"')[1], /^(?:(?!data-crew=)[\s\S])*?<\/li><li class="of-side"><aside class="of-card"/, k);
+    assert.equal(crew.split('class="of-card"').length, 2, '카드는 하나만 연다');
+  }
 });
 
 test('업무함 · 긴 일의 회차는 비서에게 보낸 지시문 대신 몇 회차에 무엇을 하는지 적는다', () => {

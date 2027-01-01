@@ -65,25 +65,11 @@ async function screen(f) {
   await runInNewContext('this.know=()=>knowledge;' + js, ctx);
   const html = (s = '#root') => node(s).innerHTML;
   const settle = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 10)); };
-  await settle(() => html().includes('of-know'));
+  await settle(() => html().includes('of-crew'));
   return { ctx, html, log, settle, click: (value, id) => ctx.click({ dataset: { action: 'knowledge-op', value, id } }) };
 }
-const part = (html, cls) => html.split('<section class="' + cls + '"')[1]?.split('</section>')[0] || '';
 const words = (html) => html.replace(/<[^>]+>/g, ' ');
 const hard = /REST|MCP|OAuth|API|폴링|트리거|토큰|커넥터|CLI|D1|Worker|엔드포인트|배정|취합|조회|HTTP|JSON|RAG/;
-
-test('원탁 · 지식 창고 칸에 점수와 글 수를 보이고, 글이 없으면 어떻게 쌓이는지 알린다', async (t) => {
-  const f = fixture(t), empty = await screen(f);
-  assert.match(part(empty.html(), 'of-know'), /아직 넘긴 글이 없습니다/);
-  assert.match(part(empty.html(), 'of-know'), /data-action="office-op" data-value="store"/, '지식 창고 열기는 결과물 화면의 지식 창고로 간다');
-  await f.api('/api/knowledge', { action: 'import', consent: true, notes: [{ path: '이차전지.md', text: battery }] });
-  const ui = await screen(f), card = part(ui.html(), 'of-know');
-  assert.match(card, /<b>10<\/b>점/);
-  assert.match(card, /1단계/);
-  assert.match(card, /<progress max="100" value="10"/);
-  assert.match(words(card), /글 1건 · 새 업무에 쓰임 0번/);
-  assert.doesNotMatch(words(card), hard, '쉬운 말만 쓴다');
-});
 
 test('지식 창고 창 · 쌓인 글, 찾아보기, 옵시디언 글 읽어 오기가 한 창에 있고, 글마다 쓰기를 끌 수 있다', async (t) => {
   const f = fixture(t);
@@ -111,7 +97,7 @@ test('지식 창고 창 · 쌓인 글, 찾아보기, 옵시디언 글 읽어 오
   const id = Number(/data-know="use" data-id="(\d+)"/.exec(win)[1]);
   await ui.ctx.know().use(id, false);
   assert.match(ui.html('#modal'), new RegExp('data-know="use" data-id="' + id + '">'), '끈 글은 표시가 풀린다');
-  assert.match(part(ui.html(), 'of-know'), /아직 넘긴 글이 없습니다/, '원탁의 점수도 바로 바뀐다');
+  assert.match(ui.html('#modal'), /<b>0<\/b>점 · 1단계/, '끈 글은 점수에서도 빠진다');
   // 읽어 보기
   await ui.click('read', String(id));
   await ui.settle(() => ui.html('#modal').includes('kn-text'));
@@ -138,5 +124,5 @@ test('읽어 오기 · 고른 글을 보여 주고, 동의한 뒤에만 보내�
   assert.deepEqual(notes.map((n) => n.ref), ['보관함/포항/이차전지.md']);
   assert.deepEqual(summary, { count: 1, used: 0, points: 10 });
   assert.match(ui.html('#modal'), /이차전지 특화단지 현황/);
-  assert.match(part(ui.html(), 'of-know'), /<b>10<\/b>점/);
+  assert.match(ui.html('#modal'), /<b>10<\/b>점/);
 });

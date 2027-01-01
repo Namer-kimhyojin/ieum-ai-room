@@ -115,7 +115,7 @@ test('쉬운 안내 · 맡기는 길은 한마디 창 → 일감 → 결과물 �
   const ask = read('ui/ask.js'), office = read('ui/office.js'), results = read('ui/results.js'), app = read('ui/app.js');
   assert.ok(ask.includes('<label for="ask-text">무엇을 맡길까요</label>') && ask.includes("'맡기기'") && ask.includes("'시작'"));
   assert.ok(app.includes("top('jobs', '일감'") && app.includes("top('results', '지식'"));
-  assert.ok(office.includes('<h2>결과물 선반</h2>') && results.includes("op('지식 창고로 넘기기'"));
+  assert.ok(read('ui/results.js').includes("['shelf', '결과물 선반'") && results.includes("op('지식 창고로 넘기기'"));
   for (const [name, src] of [['자세히 맡기기', office], ['함께 의논하기', office], ['내가 고르기', app], ['자세히 의논하기', read('ui/debate.js')], ['문서 파일 만들기', read('ui/notes.js')]])
     assert.ok(easy.includes('‘' + name + '’') && src.includes(name), name);
   // 업무함의 상태 말도 화면과 같다

@@ -153,12 +153,11 @@ function room(state, { fail = null, reply = null } = {}) {
     },
     toast: (s) => toasts.push(s), error: (s) => errors.push(s), load: async () => { loads.push(1); },
   };
-  runInNewContext(read('ui/office.js') + '\nthis.ui={officeView,officeHail,office};', ctx);
+  runInNewContext(read('ui/office.js') + '\nthis.ui={officeView,office};', ctx);
   return { ...ctx.ui, ctx, calls, toasts, errors, dialogs, loads, modal };
 }
 const probe = { linked: (a) => !!a.on, lost: (a) => !!a.broken };
-const seatOf = (html, k) => new RegExp('<button type="button" class="(of-seat[^"]*)" data-action="office-op" data-value="pick" data-id="' + k + '" aria-label="([^"]*)"[\\s\\S]*?<b>(.*?)</b><span class="of-say[^"]*">([^<]*)</span></button>').exec(html)?.slice(1);
-const zoneOf = (html, cls) => new RegExp('<section class="' + cls + ' of-zone"[\\s\\S]*?</section>').exec(html)[0];
+const seatOf = (html, k) => new RegExp('<li class="of-crew-row of-crew-(\\w+)" data-crew="' + k + '">[\\s\\S]*?<b>([^<]*)</b>(<small class="of-main">메인</small>)?</button><span class="of-crew-state">([^<]*)</span>').exec(html)?.slice(1).map((x) => x ?? '');
 const cardOf = async (r, k) => { await r.office.click({ dataset: { value: 'pick', id: k } }); const html = /<aside class="of-card"[\s\S]*?<\/aside>/.exec(r.office.page())[0]; await r.office.click({ dataset: { value: 'close' } }); return html; };
 const buttons = (html) => [...html.matchAll(/<button type="button" class="(\w+)" data-action="office-op" data-value="([\w-]+)"(?: data-id="(\w+)")?>([^<]+)<\/button>/g)].map((m) => [m[4], m[2], m[3] || '']);
 
@@ -200,35 +199,19 @@ test('작업실 자리 · 메인을 맡은 비서가 모아서 보고하는 일�
   assert.deepEqual([seat(lost, 'gemini').mood, seat(lost, 'gemini').main, seat(lost, 'pickle').lead], ['lost', true, 'gemini']);
 });
 
-test('작업실 화면 · 메인 자리에 꼬리표를 달고, 쉬는 피클은 꺼 둔 비서와 다르게 보인다', () => {
-  const old = room({ agents: crew(), role_off: ['dots'], jobs: [] }).office.page();
-  assert.deepEqual(seatOf(old, 'pickle'), ['of-seat of-idle', '피클, 메인 비서, 기다리는 중', '피클<small class="of-main">메인</small>', '기다리는 중']);
-  assert.deepEqual(seatOf(old, 'duet'), ['of-seat of-idle', '듀엣, 기다리는 중', '듀엣', '기다리는 중'], '다른 자리는 그대로다');
-  // 꼬리표는 메인 한 명에게만: 작업실 자리에 하나, ‘오늘 한 일’ 카드에 하나
-  assert.equal([...old.matchAll(/class="of-main"/g)].length, 2);
-
-  const r = room({ agents: crew(), role_off: ['dots'], jobs: [], main: 'duet' });
-  const html = r.office.page();
-  assert.deepEqual(seatOf(html, 'duet'), ['of-seat of-idle', '듀엣, 메인 비서, 기다리는 중', '듀엣<small class="of-main">메인</small>', '기다리는 중']);
-  assert.deepEqual(seatOf(html, 'pickle'), ['of-seat of-rest of-spare', '피클, 쉬는 중 · 메인은 듀엣', '피클', '쉬는 중']);
-  assert.deepEqual(seatOf(html, 'dots'), ['of-seat of-rest', '닷츠, 쉬는 중', '닷츠', '쉬는 중']);
-  assert.equal([...html.matchAll(/class="of-main"/g)].length, 2);
-  const rest = zoneOf(html, 'of-rest');
-  assert.match(rest, /data-id="pickle"/);
-  assert.match(rest, /data-id="dots"/);
-  assert.doesNotMatch(zoneOf(html, 'of-bench'), /data-id="pickle"/);
+test('작업실 화면 · 메인 비서에게만 꼬리표를 달고, 피클은 쉬는 중으로 보인다', () => {
+  const tag = '<small class="of-main">메인</small>', old = room({ agents: crew(), role_off: ['dots'], jobs: [] }).office.page();
+  assert.deepEqual(seatOf(old, 'pickle'), ['idle', '피클', tag, '기다리는 중']);
+  assert.deepEqual(seatOf(old, 'duet'), ['idle', '듀엣', '', '기다리는 중']);
+  assert.equal([...old.matchAll(/class="of-main"/g)].length, 1);
+  const r = room({ agents: crew(), role_off: ['dots'], jobs: [], main: 'duet' }), html = r.office.page();
+  assert.deepEqual(seatOf(html, 'duet'), ['idle', '듀엣', tag, '기다리는 중']);
+  assert.deepEqual(seatOf(html, 'pickle'), ['rest', '피클', '', '쉬는 중']);
+  assert.deepEqual(seatOf(html, 'dots'), ['rest', '닷츠', '', '쉬는 중']);
+  assert.equal([...html.matchAll(/class="of-main"/g)].length, 1);
   assert.match(html, /쉬는 중 2명/);
   assert.doesNotMatch(html, /style=/, '꾸밈은 CSS 파일에만 둔다');
   assert.doesNotMatch(text(html), hard);
-  assert.equal(r.officeHail({ mood: 'rest', lead: 'duet' }), '쉬고 있어요. 메인은 듀엣이에요');
-  assert.equal(r.officeHail({ mood: 'rest', lead: 'muse' }), '쉬고 있어요. 메인은 뮤즈예요');
-  assert.equal(r.officeHail({ mood: 'rest' }), '쿨쿨… 깨워 주세요');
-  // 꾸밈: 꼬리표와 쉬는 피클의 모습. 좁은 화면에서는 꼬리표가 이름 아래로 내려간다
-  const css = read('ui/office.css');
-  assert.match(css, /\.of-seat > b \{[^}]*flex-wrap: wrap;[^}]*justify-content: center;/);
-  assert.match(css, /\.of-seat > b \.of-main \{[^}]*white-space: nowrap;/);
-  assert.match(css, /\.of-seat\.of-spare \.of-zz[^{]*\{ display: none; \}/);
-  assert.match(css, /\.of-seat\.of-spare \.of-body \{ opacity: 1; \}/);
 });
 
 test('작업실 카드 · 비서의 상태에 따라 메인 단추가 달라진다', async () => {
@@ -288,7 +271,7 @@ test('메인으로 삼기 · 한 번 묻고, 그렇다고 하면 서버에 알�
   assert.deepEqual(r.calls, [['main', { role: 'muse' }]]);
   assert.deepEqual(r.toasts, ['뮤즈를 메인 비서로 삼았습니다. 피클은 쉽니다.']);
   assert.deepEqual([state.main, r.modal.open, r.loads.length, r.errors.length], ['muse', false, 1, 0], '창을 닫고 새로 읽는다');
-  assert.deepEqual(seatOf(r.office.page(), 'muse')[2], '뮤즈<small class="of-main">메인</small>');
+  assert.deepEqual(seatOf(r.office.page(), 'muse')[2], '<small class="of-main">메인</small>');
 
   // 피클에게 돌려주기
   await r.office.click({ dataset: { value: 'main', id: 'pickle' } });

@@ -220,6 +220,49 @@ test('수준 · 그림을 부탁할 때 요즘 오지 않는 비서의 칸은 �
   assert.equal(s.cells(id)[0].role, 'grok');
   assert.deepEqual(s.asked(), [['grok', s.cells(id)[0].id]]);
 });
+// 비서가 이음에 다녀간 때를 적는다(스스로 조회하는 앱과 같다)
+const came = (s, role) => s.f.sql.prepare('INSERT INTO ieum_rest_native(owner,role,last_poll) VALUES(?,?,?) ON CONFLICT(owner,role) DO UPDATE SET last_poll=excluded.last_poll').run('test-owner', role, s.f.now());
+test('수준 · 제때 오지 않아 그림을 놓친 비서가 다시 오면 그 비서에게 돌려주고, 부탁한 때를 새로 알린다', async (t) => {
+  for (const seen of [false, true]) {
+    const s = await stage(t, { start: NIGHT, channels: ['instagram'], roles: ['duet', 'muse', 'dots', 'gemini'] }), id = await s.make(60), { team: who } = s.f.flow(id);
+    await at(s, 2 * 60);
+    await s.submit(who.plan, id, '기획'); for (let i = 0; i < 2; i++) { await s.write(who.write, id); await s.submit(who.check, id, pass.replace('합격', '고칠 것').replace('비교나 판단 | 일치', '비교나 판단 | 고칠 것')); }
+    await s.f.cron();
+    const first = s.cells(id)[0].role;
+    assert.ok(s.f.flow(id).photo_at);
+    await s.wait(40);
+    const next = s.cells(id)[0].role;
+    assert.notEqual(next, first, '오지 않으면 넘긴다');
+    const p = (await s.overview()).posts[0], handed = s.f.sql.prepare("SELECT max(at) AS at FROM ieum_manage WHERE kind='image'").get().at;
+    assert.deepEqual(p.draw, { role: next, at: handed }, '처음 부탁한 때가 아니라 지금 맡은 비서에게 부탁한 때');
+    assert.ok(handed > s.f.flow(id).photo_at);
+    if (seen) s.f.sql.prepare("UPDATE ieum_attention SET seen=? WHERE scope='job' AND item_id=? AND role=? AND done IS NULL").run(s.f.now(), id, next);
+    s.f.go(5); came(s, first); await s.f.cron();
+    assert.equal(s.cells(id)[0].role, seen ? next : first, seen ? '받아 본 비서가 그리는 중이면 빼앗지 않는다' : '아직 아무도 시작하지 않았으면 돌려준다');
+    if (seen) continue;
+    assert.deepEqual(s.asked(), [[first, s.cells(id)[0].id]], '돌아온 비서를 새로 부른다');
+    assert.match((await s.get(first, id)).brief.task, /그림 지시문/);
+    await s.photo(first, id);
+    assert.equal((await s.overview()).posts[0].images.length, 1);
+  }
+});
+test('수준 · 그릴 비서가 없다고 한 글도 놓친 비서가 다시 오면 맡기고, 오기만 하고 그리지 않으면 두 번까지만 한다', async (t) => {
+  const s = await stage(t, { start: NIGHT, channels: ['instagram'] }), id = await s.make(60), { team: who } = s.f.flow(id);
+  await at(s, 2 * 60);
+  await s.submit(who.plan, id, '기획'); await s.write(who.write, id); await s.submit(who.check, id, pass);
+  await s.f.cron();
+  const first = s.cells(id)[0].role;
+  await s.wait(180);
+  assert.equal(s.cells(id)[0].role, 'pickle', '모두 오지 않으면 나에게 부탁한다');
+  await s.wait(60);
+  assert.equal(s.cells(id)[0].role, 'pickle', '아무도 오지 않으면 그대로다');
+  for (const again of [true, true, false]) {
+    s.f.go(5); came(s, first); await s.f.cron();
+    assert.equal(s.cells(id)[0].role, again ? first : 'pickle');
+    await s.wait(60);
+    assert.equal(s.cells(id)[0].role, 'pickle');
+  }
+});
 test('수준 · 아직 그림을 부탁하지 않은 글은 내가 저장하면(고치지 않아도) 그때 그림을 부탁한다', async (t) => {
   const s = await stage(t, { start: NIGHT, channels: ['instagram'] }), id = await s.make(24 * 60), bad = pass.replace('합격', '고칠 것').replace('비교나 판단 | 일치', '비교나 판단 | 고칠 것');
   await s.submit('duet', id, '기획');

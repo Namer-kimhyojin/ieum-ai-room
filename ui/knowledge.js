@@ -42,17 +42,6 @@ const knowledge = (() => {
   const act = (label, value, id = '', cls = 'light') => `<button type="button" class="${cls}" data-action="knowledge-op" data-value="${value}"${id !== '' ? ` data-id="${id}"` : ''}>${label}</button>`;
   const kind = (source) => `<span class="of-kind">${source === 'job' ? '업무' : source === 'debate' ? '의논' : '옵시디언'}</span>`;
   const summary = () => sum;
-  // 작업실 옆 칸
-  function card() {
-    if (!sum) return '';
-    const lv = knowledgeLevel(sum.points);
-    return `<section class="of-know" aria-label="지식 창고" data-spot="know"><h2>지식 창고</h2>` +
-      (sum.count || sum.points
-        ? `<div class="of-books" aria-hidden="true">${'<i></i>'.repeat(Math.min(14, sum.count))}</div><p class="of-know-pts"><b>${n(sum.points)}</b>점<span>${lv.level}단계</span></p><progress max="100" value="${lv.into}" aria-label="다음 단계까지 ${lv.next}점"></progress>` +
-          `<p class="of-none">글 ${n(sum.count)}건 · 새 업무에 쓰임 ${n(sum.used)}번</p>`
-        : '<p class="of-none">아직 넘긴 글이 없습니다. 결과물 선반에서 남길 것을 넘기면 여기에 쌓입니다</p>') +
-      `<div class="of-acts"><button type="button" class="light" data-action="office-op" data-value="store">지식 창고 열기</button></div></section>`;
-  }
   async function load() {
     try {
       const got = await api('knowledge', { action: 'summary' });
@@ -198,7 +187,7 @@ const knowledge = (() => {
       error(e.message);
     }
   }
-  return { card, load, open, find, use, picked, send, submit, click, summary };
+  return { load, open, find, use, picked, send, submit, click, summary };
 })();
 document.addEventListener('change', (e) => {
   const el = e?.target;
