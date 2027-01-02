@@ -233,6 +233,9 @@ test('Pickle finishes the discussion, minutes include dissent and handoffs are o
   assert.doesNotMatch(f.html(), /업무로 만들기|문서 파일 만들기로/);
   const g = await workspace('owner', f.room);
   assert.match(g.html(), /업무로 만들기/);
+  const linked = (await workspace('owner', { ...f.room, job_id: 41 })).html();
+  assert.match(linked, /data-value="linked"[^>]*>(?:(?!<\/button>).)*연결 업무 #41 열기/s, '만든 업무를 눌러 바로 연다');
+  assert.doesNotMatch(linked, /업무로 만들기/);
   assert.match(g.html(), /문서 파일 만들기로 가져가기/);
   assert.doesNotMatch(g.html(), /문서 제작/, '소유자 화면에는 옛 이름이 없다');
   await g.click('minutes');

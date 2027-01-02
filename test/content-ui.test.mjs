@@ -1857,3 +1857,12 @@ test('콘텐츠 화면 · 긴 까닭은 앞부분만 보이고 나머지는 접�
   assert.match(html, /<details class="fold pane ct-ask-fold" data-fold="ask" ><summary>콘텐츠 자세히 맡기기<\/summary>[\s\S]*data-ct-form="start"/);
   assert.doesNotMatch(screen(view()).page(), /ct-ask-fold/, '아직 아무 글도 없으면 펼쳐 둔다');
 });
+
+test('지금 할 일 · 그림을 그릴 비서가 없으면 몇 건이 막혔는지와 푸는 길을 알린다', () => {
+  const hint = (content_waiting) => screen(view(), { state: { content_waiting } }).contentHint();
+  const html = hint({ review: 3, problem: 0, draw: 2 });
+  assert.match(html, /승인할 글 3건/);
+  assert.match(html, /2건은 그림을 그릴 비서가 없어 사진이 비어 있습니다/);
+  assert.match(html, /href="#operations">비서 연결 보기</);
+  assert.doesNotMatch(hint({ review: 3, problem: 0 }), /그릴 비서|#operations/);
+});

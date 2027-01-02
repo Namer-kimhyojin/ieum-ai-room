@@ -494,3 +494,17 @@ test('화면 · 맡긴 뒤에는 어디서 볼지 그 자리에 남고, 지난�
   await ask.click({ dataset: { value: 'start' } });
   assert.match(ask.box(), /href="#course">긴 일에서 보기</);
 });
+
+test('이어서 맡기기 · 이어 갈 글을 비서가 읽을 글에 붙이고, 게재는 번호만 보내 서버가 글을 꺼낸다', () => {
+  const ctx = pure(), from = { ref: { job: 7 }, label: '업무 #7', title: '지원 조사', text: '대상은 5명 미만' };
+  const plan = (text, pick = {}) => ctx.plan(text, room(ctx, { content: contentRoom() }), { from, ...pick });
+  const job = plain(ctx.send(plan('표로 바꿔 줘'), 'r')).body;
+  assert.equal(job.title, '표로 바꿔 줘 · ‘지원 조사’에 이어서');
+  assert.match(job.source, /^표로 바꿔 줘\n\n\[이어 갈 글 · 업무 #7\] 지원 조사\n대상은 5명 미만$/);
+  assert.match(plain(ctx.send(plan('이 안을 의논해 줘'), 'r')).body.goal, /\[이어 갈 글 · 업무 #7\]/);
+  assert.match(plain(ctx.send(plan('더 조사해 쌓아 줘'), 'r')).body.source, /\[이어 갈 글 · 업무 #7\]/);
+  const post = plain(ctx.send(plan('SNS 글 써 줘', { end: 'post', talk: false }), 'r')).body;
+  assert.deepEqual([post.from, /대상은/.test(post.topic)], [{ job: 7 }, false]);
+  const long = plan('표로 바꿔 줘', { from: { ...from, text: '가'.repeat(9000) } });
+  assert.ok(plain(ctx.send(long, 'r')).body.source.length < 6200, '긴 글은 앞부분만 붙인다');
+});

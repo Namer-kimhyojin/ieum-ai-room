@@ -1717,7 +1717,7 @@ function contentHint() {
   const w = !DEMO && isOwner() ? state?.content_waiting : null;
   if (!w) return '';
   return `<li class="todo ct-hint"><div class="todo-text"><b>${[w.review && '승인할 글 ' + w.review + '건', w.ask && '사진이나 글이 필요한 콘텐츠 ' + w.ask + '건', w.problem && '확인이 필요한 글 ' + w.problem + '건'].filter(Boolean).join(' · ')}</b>
-    <span>${w.review ? '글과 사진을 보고 승인하면 올라갑니다.' : w.ask ? '사진을 올리거나 글을 직접 쓸 수 있습니다.' : '올리지 못한 까닭을 확인하세요.'}</span></div><div class="todo-actions"><a class="todo-go" href="#content">콘텐츠 열기</a></div></li>`;
+    <span>${w.review ? '글과 사진을 보고 승인하면 올라갑니다.' : w.ask ? '사진을 올리거나 글을 직접 쓸 수 있습니다.' : '올리지 못한 까닭을 확인하세요.'}${w.draw ? ` 이 가운데 ${w.draw}건은 그림을 그릴 비서가 없어 사진이 비어 있습니다. 비서를 연결하거나 사진을 직접 넣어 주세요(인스타그램은 사진이 있어야 올라갑니다).` : ''}</span></div><div class="todo-actions"><a class="todo-go" href="#content">콘텐츠 열기</a>${w.draw ? '<a class="todo-go" href="#operations">비서 연결 보기</a>' : ''}</div></li>`;
 }
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
   const guard = async (el, work) => {

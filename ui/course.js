@@ -5,10 +5,10 @@ const courseAxis = { pile: '지식 쌓기', post: 'SNS 게재', report: '이어 
 // room = { jobs 업무 목록(새것부터), kept 지식 창고에 넣은 글 수, courses 이미 이어 가는 일 }
 // 예) 지식 창고에 글 4건 → { end: 'post', text: '매주 월·목 지식 창고에 쌓은 글로 SNS 글을 8편 연재해 줘', why: '지식 창고의 글 4건을 …' }
 function courseIdeas({ jobs = [], kept = 0, courses = [] } = {}) {
-  const busy = new Set(courses.map((c) => c.axis)), clean = (t) => [...String(t || '').replace(/^\s*(?:지식 노트|지식|콘텐츠)\s*·\s*/, '').replace(/\s*·\s*\d+회차$/, '').replace(/[‘’'"]/g, '').trim()].slice(0, 30).join('');
+  const busy = new Set(courses.map((c) => c.axis)), clean = (t) => [...String(t || '').replace(/^\s*(?:지식 노트|지식|콘텐츠 초안|콘텐츠)\s*·\s*/, '').replace(/\s*·\s*\d+회차$/, '').replace(/[‘’'"]/g, '').trim()].slice(0, 30).join('');
   // 날짜나 요일이 박힌 일은 그날로 끝나는 일이라 이어 가자고 하지 않는다. 예) ‘토요일 강연 안내문 써 줘’
   const once = (t) => /[월화수목금토일]요일|\d+\s*월\s*\d+\s*일|\d+\.\s*\d+\.|오늘|내일|모레|초대장/.test(t);
-  const study = jobs.find((j) => j.final && knowledgeJob(j)), last = jobs.find((j) => j.final && !knowledgeJob(j) && !/^(?:콘텐츠|지식)\s*·|회차$/.test(j.title) && !once(j.title));
+  const study = jobs.find((j) => j.final && knowledgeJob(j)), last = jobs.find((j) => j.final && !knowledgeJob(j) && !/^(?:콘텐츠 초안|콘텐츠|지식)\s*·|회차$/.test(j.title) && !once(j.title));
   const field = study && clean(study.title), work = last && clean(last.title);
   return [
     { end: 'pile', text: '매주 ' + (field || '지원사업') + ' 새 소식을 조사해 쌓아 줘', why: field ? '최근에 쌓은 ‘' + field + '’에 새 소식을 덧붙입니다' : '한 분야를 정해 매주 조금씩 쌓으면 다음 일의 자료가 됩니다' },
@@ -58,7 +58,7 @@ const course = (() => {
   const editor = (c) => `<div class="co-edit" role="group" aria-label="바꾸기"><div class="ask-line"><span>요일</span>${[1, 2, 3, 4, 5, 6, 0].map((d) => chip(courseDays[d], 'day', d, edit.days.includes(d))).join('')}</div>` +
     `<label>시각 <input id="co-time" type="time" value="${edit.time}"></label><label>모두 <input id="co-turns" type="number" min="2" max="60" value="${edit.turns}"> 회</label>` +
     `<label class="co-wide">목표<textarea id="co-aim" rows="3" maxlength="2000">${h(edit.aim)}</textarea></label><div class="co-acts">${op('그만두기', 'edit', c.id, 'flat')}${op('저장', 'save', c.id, 'primary')}</div></div>`;
-  const log = (c) => (c.log.length ? `<details class="co-log"><summary>지난 회차 ${c.log.length}건</summary><ol>${c.log.map((x) => `<li${x.ok ? '' : ' class="is-lost"'}><b>${x.n}회차</b><small>${x.at ? courseWhen(x.at) : ''}</small><p>${h(x.brief || '')}</p></li>`).join('')}</ol></details>` : '');
+  const log = (c) => (c.log.length ? `<details class="co-log"><summary>지난 회차 ${c.log.length}건</summary><ol>${c.log.map((x) => `<li${x.ok ? '' : ' class="is-lost"'}><b>${x.n}회차</b><small>${x.at ? courseWhen(x.at) : ''}</small><p>${h(x.brief || '')}</p>${x.job ? op('결과 보기', 'result', x.job, 'flat', ` aria-label="${x.n}회차 결과 보기"`) : ''}</li>`).join('')}</ol></details>` : '');
   function card(c) {
     const on = c.status !== 'done', see = c.now ? (c.axis === 'post' ? '<a class="inline-link" href="#content">콘텐츠에서 보기</a>' : c.now.job ? op('업무 열기', 'job', c.now.job, 'flat') : '') : '';
     return `<li class="co-card co-is-${c.status}"><div class="co-head"><p><span class="co-axis co-${c.axis}">${courseAxis[c.axis]}</span><small>${courseWays[c.axis][c.way].name} · ${courseEvery(c.repeat)}${c.review ? ' · 내 승인 뒤' : ''}</small></p>${courseDots(c.done, c.turns, !!c.now)}</div>` +
@@ -94,6 +94,8 @@ const course = (() => {
     if (value === 'new') return toAsk();
     if (value === 'idea') { const x = courseIdeas({ jobs: [...state.jobs].sort((a, b) => b.id - a.id), kept: state.shelf?.kept?.length || 0 })[n]; return toAsk(x.text, { end: x.end, long: true }); }
     if (value === 'job') { pick = n; mobileDetail = true; history.replaceState(null, '', location.pathname + '#jobs'); return switchBoard('jobs'); }
+    // 지난 회차의 결과: 결과물 화면에서 그 글을 연다(ui/results.js)
+    if (value === 'result') return results.click({ dataset: { value: 'goto', id } });
     if (value === 'day') { const d = n, next = edit.days.includes(d) ? edit.days.filter((x) => x !== d) : [...edit.days, d].sort(); if (next.length) edit.days = next; return render(); }
     if (value === 'edit') { edit = edit?.id === n ? null : { id: n, days: [...c.repeat.days], time: c.repeat.time, turns: c.turns, aim: c.aim }; return render(); }
     if (value === 'tell-open') { telling = telling === n ? 0 : n; render(); return document.querySelector('#co-tell-' + n)?.focus?.(); }

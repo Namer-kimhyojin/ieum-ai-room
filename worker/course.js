@@ -44,6 +44,9 @@ const courseOne = async (db, owner, id) => {
   return courseRow(r);
 };
 const courseTurnsOf = (db, id) => all(db, 'SELECT * FROM ieum_course_turn WHERE course_id=? ORDER BY n', id);
+// 회차마다 그 회차의 업무 번호(job)까지. 메인이 나눈 회차와 글은 배정 요청을 거쳐 업무가 된다
+const courseJobsOf = (db, id) => all(db, `SELECT t.*,coalesce((SELECT j.id FROM ieum_job j WHERE j.owner=t.owner AND j.request_id=t.request_id),(SELECT p.job_id FROM ieum_plan_request p WHERE p.owner=t.owner AND p.request_id=t.request_id)) AS job
+  FROM ieum_course_turn t WHERE t.course_id=? ORDER BY t.n`, id);
 const courseSet = (db, c, set) => run(db, `UPDATE ieum_course SET ${Object.keys(set).map((k) => k + '=?').join(',')},updated_at=? WHERE id=?`, ...Object.values(set), stamp(), c.id);
 // 일할 수 있는 비서: 켜 두었고 연결된 비서
 async function courseAble(db, owner) {
@@ -110,6 +113,8 @@ async function courseEnd(db, c, t, got) {
   if (!(await first(db, "UPDATE ieum_course_turn SET status=?,brief=?,next=?,done_at=? WHERE course_id=? AND n=? AND status='open' RETURNING n", got.done ? 'done' : 'lost', carry.brief, carry.next || null, now, c.id, t.n))) return;
   // 쌓기는 지식 노트라 저절로 들어간다. 나머지는 고른 대로 회차 결과를 지식 창고에 넣는다.
   if (got.done && c.body.keep && got.job) await contentSafe(() => knowledgeKeep(db, c.owner, [got.job]), 0);
+  // 회차마다 완료 확정을 누르지 않게 닫는다. 결과는 결과물 선반에서 기다리고, 고칠 것은 다음 회차에 부탁한다.
+  if (got.done && got.job && c.body.axis !== 'post') await knowledgeClose(db, c.owner, [got.job], 'system');
   if (t.n >= c.body.turns) return courseSet(db, c, { status: 'done', next_at: null, problem: null });
   const before = got.done ? null : await first(db, 'SELECT status FROM ieum_course_turn WHERE course_id=? AND n=?', c.id, t.n - 1);
   if (before?.status === 'lost') await courseSet(db, c, { status: 'hold', problem: '두 회차가 잇달아 끝나지 못해 쉬고 있습니다. ' + got.lost + '. 살펴본 뒤 이어서 하세요.' });
@@ -158,12 +163,12 @@ async function coursePush(env, owner) {
 }
 // 화면에 보일 모양. 회차마다 무엇을 했고 어디로 이어지는지
 async function courseView(db, c, full = true) {
-  const turns = await courseTurnsOf(db, c.id), open = turns.find((t) => t.status === 'open'), now = open ? await courseLook(db, c, open) : null, b = c.body;
+  const turns = await courseJobsOf(db, c.id), open = turns.find((t) => t.status === 'open'), now = open ? await courseLook(db, c, open) : null, b = c.body;
   const done = turns.filter((t) => t.status === 'done').length;
   return { id: c.id, title: c.title, axis: b.axis, way: b.way, aim: b.aim, repeat: b.repeat, turns: b.turns, keep: !!b.keep, status: c.status, problem: c.problem, next_at: c.status === 'on' ? c.next_at : null, done, n: turns.length,
     ...(b.tell ? { tell: b.tell } : {}), ...(b.review ? { review: true } : {}), next: b.tell || turns.filter((t) => t.status !== 'open').at(-1)?.next || null,
     now: open ? { n: open.n, job: now.job ?? null, state: now.state ?? 'work', at: open.at } : null,
-    ...(full ? { log: turns.filter((t) => t.status !== 'open').reverse().map((t) => ({ n: t.n, ok: t.status === 'done', brief: t.brief, at: t.done_at })) } : {}) };
+    ...(full ? { log: turns.filter((t) => t.status !== 'open').reverse().map((t) => ({ n: t.n, ok: t.status === 'done', brief: t.brief, at: t.done_at, job: t.status === 'done' ? t.job ?? null : null })) } : {}) };
 }
 const courseRows = (db, owner) => all(db, "SELECT * FROM ieum_course WHERE owner=? ORDER BY status='done',id DESC LIMIT 30", owner);
 // 작업실과 메뉴가 쓰는 짧은 목록(state.courses). 끝난 것은 빼고, 표가 아직 없으면 빈 목록

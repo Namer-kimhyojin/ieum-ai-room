@@ -145,6 +145,7 @@ test('콘텐츠 · 옛 방식 · 피클 배정 → 조사 → 기획 → 뮤즈 
   assert.deepEqual([posts[0].status, posts[0].images.length, posts[0].images[0].alt], ['review', 1, '갓 구운 소금빵']);
   const home = await s.f.api('/api/state');
   assert.deepEqual([home.care, home.content_waiting], [[], { review: 1, problem: 0 }], '같은 글을 업무함에서 한 번 더 확인하게 하지 않는다');
+  assert.deepEqual(home.posting, { [id]: 'review' }, '승인을 기다리는 글의 업무는 게재에만 놓는다');
   await s.tick();
   assert.equal(s.meta.posts.length, 0, '내가 승인하기 전에는 아무것도 올라가지 않는다');
 

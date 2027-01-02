@@ -301,7 +301,7 @@ async function screen(f, hash = '#office') {
     window: { addEventListener() {}, scrollTo() {}, getSelection: () => null }, history: { replaceState: (a, b, to) => { log.replaced.push(to); location.hash = new URL(to, site).hash; } },
     fetch: (url, o = {}) => worker.fetch(new Request(site + url, { ...o, headers: { ...o.headers, Origin: site, ...account(owner) } }), f.env),
   };
-  await runInNewContext('this.now=()=>({mode,off:state?.role_off,pick});this.refresh=()=>office.refresh();this.reload=()=>load();this.seek=(value)=>results.input({id:"rs-find",value});this.choose=(id,on)=>results.choose(id,on);this.look=(id)=>{pick=id;mobileDetail=true;draw();};' + js, ctx);
+  await runInNewContext('this.now=()=>({mode,off:state?.role_off,pick,life:(id)=>state.jobs.find((j)=>j.id===id)?.lifecycle});this.fill=(s)=>ask.fill(s);this.know=()=>results.load();this.visit=(hash)=>{location.hash=hash;results.show("shelf");switchBoard("office");};this.refresh=()=>office.refresh();this.reload=()=>load();this.seek=(value)=>results.input({id:"rs-find",value});this.choose=(id,on)=>results.choose(id,on);this.look=(id)=>{pick=id;mobileDetail=true;draw();};' + js, ctx);
   const say = ctx.toast;
   ctx.toast = (s) => { log.toasts.push(s); say(s); };
   const html = (s = '#root') => node(s).innerHTML;
@@ -668,8 +668,8 @@ test('결과물 선반 · 확인 전인 보고는 표시하고, 끝난 의논의
   const know = () => f.api('/api/knowledge', { action: 'list' });
   await ui.settle(() => /<h3>봄 행사 날짜/.test(page()) && !/불러오는 중/.test(page()));
   assert.match(row('아직 확인하지 않은 일'), /<span class="state is-wait">확인 전<\/span>/);
-  assert.match(row('아직 확인하지 않은 일'), /data-value="open" data-id="\d+">완료 확정하러 가기/, '확인 전인 것은 업무함으로 바로 간다');
-  assert.doesNotMatch(row('확정한 일'), /확인 전|완료 확정하러 가기/);
+  assert.match(row('아직 확인하지 않은 일'), /data-value="open" data-id="\d+">고칠 곳 말하기/, '고쳐 달라고 하려면 업무함으로 바로 간다');
+  assert.doesNotMatch(row('확정한 일'), /확인 전|고칠 곳 말하기/);
   assert.match(row('봄 행사 날짜'), /<span class="of-kind">의논<\/span>.*?<p class="rs-text">토요일 오후 2시에 열고, 먼저 대관을 확인합니다\.<\/p>/s, '의논은 결론 한 줄을 보인다');
   for (const value of ['view', 'keep', 'drop']) assert.match(row('봄 행사 날짜'), new RegExp('data-value="' + value + '" data-id="room-' + talk + '"'), value);
   // 넘긴 뒤: 폴더를 연결할 수 없는 기기에서는 그 글을 옵시디언으로 보내는 단추가 함께 나온다
@@ -827,4 +827,83 @@ test('업무함 · 긴 일의 회차는 비서에게 보낸 지시문 대신 몇
   assert.equal(askLine('', source), '긴 일 8회 가운데 3회차 · 제출 서류 목록 만들기');
   assert.equal(askLine('', '[긴 일] 안내서 · 8회차(모두 8회) · 마지막 회차\n[목표] 안내서'), '긴 일 8회 가운데 8회차');
   assert.equal(askLine('', '안내문 써 줘'), '안내문 써 줘');
+});
+
+// ── 메뉴 사이를 잇는 길(1.56.0) ──
+test('작업실 · 끝내지 않고 닫은 일은 누구의 할 일로도 보이지 않는다', () => {
+  const { view } = pure(), on = { agents: agents(['pickle', 'duet', 'dots']), role_off: [] };
+  const job = (lifecycle) => ({ id: 11, title: '12월 27일 글', results: { duet: '끝', dots: '끝' }, final: null, lifecycle, flow: { active: 'pickle', sequence: ['duet', 'dots', 'pickle'] } });
+  assert.equal(seat(view({ ...on, jobs: [job('active')] }, [], probe), 'pickle').mood, 'work');
+  assert.equal(seat(view({ ...on, jobs: [job('closed')] }, [], probe), 'pickle').mood, 'idle');
+  const open = { ...job('closed'), results: { duet: null }, flow: null };
+  assert.equal(seat(view({ ...on, jobs: [open] }, [], probe), 'duet').mood, 'idle', '비서가 내지 않은 채 닫은 일도 마찬가지다');
+});
+
+test('게재할 글 · 승인을 기다리는 동안은 게재에만 있고, 업무함의 확인할 일과 결과물 선반에는 놓지 않는다', () => {
+  const job = { id: 16, title: '콘텐츠 · 1. 1. 게시', results: { muse: '끝' }, final: '보고', lifecycle: 'awaiting_review' };
+  const got = plain(pure().flow({ jobs: [job], posting: { 16: 'review' } }, []));
+  assert.deepEqual([got.check.length, got.doing.map((x) => x.note)], [0, ['게재에서 승인 기다림']]);
+  assert.deepEqual(plain(pure().flow({ jobs: [job], posting: { 16: 'scheduled' } }, [])).doing.map((x) => x.note), ['올릴 때를 기다림']);
+  const { shelf } = pureResults(), none = { kept: [], gone: [] };
+  assert.equal(shelf([job], [], none, '', { 16: 'review' }).length, 0);
+  assert.equal(shelf([job], [], none, '', {}).length, 1, '올렸거나 버린 글은 선반에 놓인다');
+});
+
+test('넘기기 · 선반에서 넘기거나 지우면 완료 확정까지 한 번에 끝난다', async (t) => {
+  const f = fixture(t), one = await finalJob(f, '강연 안내문'), two = await finalJob(f, '필요 없는 글'), three = await finalJob(f, '고쳐 달라고 한 글');
+  await f.api('/api/review', { id: three.id, action: 'followup', roles: ['duet'], feedback: '짧게' });
+  const life = (id) => f.sql.prepare('SELECT closed_at FROM ieum_job WHERE id=?').get(id).closed_at;
+  const ui = await screen(f, '#results'), page = () => ui.html().split('class="of-page')[1];
+  await ui.settle(() => /<h3>강연 안내문/.test(page()));
+  assert.match(page(), /넘기거나 지우면 완료 확정도 함께 됩니다/);
+  await ui.res('keep', one.id);
+  await ui.settle(() => /class="rs-said"/.test(page()));
+  assert.ok(life(one.id), '넘긴 업무는 완료로 정리된다');
+  assert.match(page(), /지식 창고로 1건을 넘겼습니다\.<\/b> 업무도 완료로 정리했습니다/);
+  assert.equal(ui.ctx.now().life(one.id), 'closed', '다시 읽지 않아도 업무함이 완료로 보인다');
+  await ui.res('drop-yes', two.id);
+  await ui.settle(() => !/<h3>필요 없는 글/.test(page()));
+  assert.ok(life(two.id), '지운 업무도 확인할 일로 남지 않는다');
+  const got = await f.api('/api/knowledge', { action: 'keep', jobs: [three.id] });
+  assert.deepEqual([got.closed ?? [], life(three.id)], [[], null], '새 업무로 이어진 보고는 완료로 바꾸지 않는다');
+  await new Promise((r) => setTimeout(r, 300));
+});
+
+test('이어서 맡기기 · 결과물과 의논, 지식 창고의 글에서 다음 일로 바로 간다', async (t) => {
+  const f = fixture(t), one = await finalJob(f, '소상공인 지원 조사', '지원 대상은 상시 5명 미만 업체입니다.'), talk = finalTalk(f.sql, '봄 행사 날짜');
+  const ui = await screen(f, '#results'), page = () => ui.html().split('class="of-page')[1];
+  await ui.settle(() => /<h3>소상공인 지원 조사/.test(page()));
+  await ui.res('view', one.id);
+  await ui.settle(() => /rs-detail/.test(page()));
+  assert.match(page(), new RegExp('data-value="next" data-id="' + one.id + '">이어서 맡기기<.*?data-value="next-post" data-id="' + one.id + '">SNS 글로 만들기<', 's'));
+  await ui.res('next', one.id);
+  await ui.settle(() => /class="ask-from"/.test(ui.html()));
+  assert.equal(ui.ctx.location.hash, '#office');
+  assert.match(ui.html(), /class="ask-from"[^>]*>.*?소상공인 지원 조사.*?data-value="from-off"/s);
+  ui.ctx.fill('표 하나로 바꿔 줘');
+  await ui.ask('start');
+  await ui.settle(() => /class="ask-said"/.test(ui.html()));
+  const row = f.sql.prepare('SELECT title,source FROM ieum_plan_request ORDER BY id DESC LIMIT 1').get();
+  assert.match(row.title, /표 하나로 바꿔 줘 · ‘소상공인 지원 조사’에 이어서/);
+  assert.match(row.source, /\[이어 갈 글 · 업무 #\d+\] 소상공인 지원 조사\n지원 대상은 상시 5명 미만 업체입니다\./);
+  assert.doesNotMatch(ui.html(), /class="ask-from"/, '맡긴 뒤에는 떼어 둔다');
+  // 의논의 결론과 지식 창고의 글에서도
+  await ui.ctx.visit('#results');
+  await ui.res('view', 'room-' + talk);
+  await ui.settle(() => /추천안과 다음 조치/.test(page()));
+  assert.match(page(), new RegExp('data-value="next" data-id="room-' + talk + '"'));
+  await ui.res('next-post', 'room-' + talk);
+  await ui.settle(() => /class="ask-plan"/.test(ui.html()));
+  assert.match(ui.html(), /봄 행사 날짜/);
+  assert.match(ui.html(), /aria-pressed="true">게재</, 'SNS 글로 만들기는 게재로 끝나는 계획이 바로 펼쳐진다');
+  await f.api('/api/knowledge', { action: 'import', consent: true, notes: [{ path: '분야/창업.md', text: '# 창업 메모\n\n상가 임대 조건 정리' }] });
+  const note = (await f.api('/api/knowledge', { action: 'list' })).notes.find((n) => n.source === 'vault');
+  await ui.ctx.visit('#results');
+  await ui.res('tab', 'store');
+  await ui.ctx.know();
+  await ui.res('read', note.id);
+  assert.match(ui.html('#modal'), new RegExp('data-value="next" data-id="note-' + note.id + '">이어서 맡기기'));
+  await ui.res('next', 'note-' + note.id);
+  await ui.settle(() => /class="ask-from"[^>]*>.*?창업 메모/s.test(ui.html()));
+  await new Promise((r) => setTimeout(r, 300));
 });

@@ -154,3 +154,15 @@ test('긴 일 화면 · 부탁 칸은 ‘부탁하기’를 누르거나 적어 
   await told.course.enter();
   assert.match(told.course.page(), /value="표로 정리해 줘"/);
 });
+
+test('긴 일 화면 · 지난 회차에서 그 결과를 바로 연다', async () => {
+  const log = [{ n: 2, ok: true, brief: '2장', at: 1, job: 32 }, { n: 1, ok: false, brief: '그만둠', at: 1, job: null }], opened = [];
+  const ctx = screen({ answer: () => ({ courses: [one({ log })] }) });
+  ctx.results = { click: (b) => opened.push([b.dataset.value, b.dataset.id]) };
+  await ctx.course.enter();
+  const html = ctx.course.page();
+  assert.match(html, /<b>2회차<\/b>.*?data-value="result" data-id="32"[^>]*>결과 보기</s);
+  assert.equal(html.match(/data-value="result"/g).length, 1, '결과가 없는 회차에는 단추가 없다');
+  await ctx.go('result', 32);
+  assert.deepEqual(opened, [['goto', '32']]);
+});

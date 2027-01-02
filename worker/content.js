@@ -194,8 +194,10 @@ async function contentRecent(db, owner) {
 //   draft 1: 초안만. 다 되면 초안으로 남고, 내가 [올리기 준비]를 눌러야 승인 대기로 간다 · by 'pickle': 피클이 등록함. 언제나 내 승인을 기다린다 · ask 피클이 보낸 내용의 지문(같은 요청 번호인지 본다)
 //   둘 다 mode를 'review'로 둔다. 표시를 모르는 앞 버전으로 되돌려도 저절로 올라가지 않는다.
 // by: 피클이 등록할 때 { title, text 원문, directive, ask }
-// note: 지식 창고에서 꺼낸 글(worker/course.js). 이 글로 쓰므로 새 소식을 찾지 않는다
+// note: 바탕이 되는 글. 지식 창고에서 꺼냈거나(worker/course.js) 내가 고른 결과물(input.from). 이 글로 쓰므로 새 소식을 찾지 않는다
+// 예) { topic: '…', from: { job: 7 } } → 업무 7의 최종 보고로 쓴다 · { room: 3 } 의논의 결론 · { note: 12 } 지식 창고의 글
 async function contentStart(env, owner, input, by = null, note = null) {
+  if (input.from !== undefined) note = await knowledgeBase(env.DB, owner, input.from);
   const db = env.DB, rule = await contentRule(db, owner);
   ensure(rule, 409, '먼저 계정 소개와 올릴 곳을 저장하세요.');
   const request = valid(input.request_id, 128), topic = contentLine(input.topic, 500, '주제');
@@ -227,7 +229,7 @@ async function contentStart(env, owner, input, by = null, note = null) {
     ...(by ? ['[사용자가 맡긴 일] ' + by.title, by.text, ...line('꼭 지킬 것', by.directive)] : []),
     ...line('다룰 주제', topic ? '' : rule.topics), ...line('계정 소개', rule.about), ...line('읽는 사람', rule.audience),
     ...line('말투', rule.tone), ...line('피할 것', rule.avoid), ...line('다룰 소식', news ? '최근 ' + news + '일 안에 나온 것' : ''), ...line('사진 화풍', photo ? rule.style : ''),
-    ...(note ? ['[지식 창고 #' + note.id + '] ' + note.title, [...note.body].slice(0, 4000).join(''), '[쓰는 법] 위 글의 사실과 출처를 그대로 씁니다. 처음부터 다시 조사하지 않고, 바뀌었을 수 있는 숫자만 확인합니다.'] : []),
+    ...(note ? ['[' + (note.from ?? '지식 창고 #' + note.id) + '] ' + note.title, [...note.body].slice(0, 4000).join(''), '[쓰는 법] 위 글의 사실과 출처를 그대로 씁니다. 처음부터 다시 조사하지 않고, 바뀌었을 수 있는 숫자만 확인합니다.'] : []),
     '[올릴 곳 규칙]', ...channels.map((c) => '- ' + socialKinds[c].name + ': ' + contentLimits[c].hint),
     ...(recent.length ? ['[최근 올린 글과 반응]', ...recent] : []),
   ].join('\n');
@@ -1321,14 +1323,21 @@ async function contentImageEndpoint(req, env, url) {
   if (old) await contentForget(env, [old]);
   return json({ ok: true, version: saved.version });
 }
-// 업무함 첫 화면에 보여 줄 숫자: 승인할 글(초안은 빼고) · 올리지 못한 글
+// 게재에서 내 승인이나 올릴 때를 기다리거나 올리지 못한 글의 업무. 초안은 뺀다(올리지 않으므로 결과물 선반에 놓인다)
+// 올리거나 그만두면 업무도 함께 닫히므로, 그동안 업무함의 ‘확인할 차례’와 결과물 선반에는 놓지 않는다. 예) { 16: 'review' }
+const contentPosting = (db, owner) => contentSafe(async () => Object.fromEntries((await all(db, `SELECT c.job_id AS id,p.status FROM ieum_post p JOIN ieum_content c ON c.id=p.content_id
+  WHERE p.owner=? AND p.status IN ('review','scheduled','failed') AND c.job_id IS NOT NULL AND c.cancelled_at IS NULL AND json_extract(c.body,'$.draft') IS NULL`, owner)).map((r) => [r.id, r.status])), {});
+// 업무함 첫 화면에 보여 줄 숫자: 승인할 글(초안은 빼고) · 올리지 못한 글 · draw 승인할 글 가운데 그릴 비서가 없어 사진이 빈 글
 const contentWaiting = (db, owner) => contentSafe(async () => {
   const r = await first(db, `SELECT (SELECT count(*) FROM ieum_post p WHERE p.owner=? AND p.status='review' AND p.content_id IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM ieum_content d WHERE d.id=p.content_id AND json_extract(d.body,'$.draft') IS NOT NULL)) AS review,
+    (SELECT count(*) FROM ieum_post p JOIN ieum_content c ON c.id=p.content_id WHERE p.owner=? AND p.status='review' AND c.cancelled_at IS NULL AND json_extract(c.body,'$.draft') IS NULL
+      AND NOT EXISTS (SELECT 1 FROM ieum_post_image i WHERE i.post_id=p.id)
+      AND EXISTS (SELECT 1 FROM ieum_deliverable d WHERE d.owner=p.owner AND d.job_id=c.job_id AND d.kind='image' AND d.role='pickle' AND d.file_id IS NULL AND d.status IN ('requested','accepted','revision'))) AS draw,
     (SELECT count(DISTINCT t.post_id) FROM ieum_post_target t JOIN ieum_post p ON p.id=t.post_id WHERE t.owner=? AND t.status IN ('failed','check') AND p.status<>'cancelled') AS problem,
     (SELECT count(*) FROM ieum_content c LEFT JOIN ieum_job j ON j.owner=c.owner AND j.id=c.job_id LEFT JOIN ieum_post p ON p.content_id=c.id WHERE c.owner=? AND c.cancelled_at IS NULL AND j.closed_at IS NULL AND coalesce(p.status,'uploaded')='uploaded'
       AND ((json_extract(c.body,'$.wait')='text' AND coalesce(p.author,'draft')='draft') OR (json_extract(c.body,'$.v')=2 AND EXISTS (SELECT 1 FROM ieum_deliverable d,json_each(j.deliverables) x WHERE d.owner=c.owner AND d.job_id=j.id AND d.position=x.key
-        AND json_extract(x.value,'$.photo')=1 AND d.status IN ('requested','accepted','revision') AND (d.role='pickle' OR json_extract(c.body,'$.wait')='photo'))))) AS ask`, owner, owner, owner);
-  const { ask, ...rest } = r;
-  return r.review || r.problem || ask ? { ...rest, ...(ask ? { ask } : {}) } : null;
+        AND json_extract(x.value,'$.photo')=1 AND d.status IN ('requested','accepted','revision') AND (d.role='pickle' OR json_extract(c.body,'$.wait')='photo'))))) AS ask`, owner, owner, owner, owner);
+  const { ask, draw, ...rest } = r;
+  return r.review || r.problem || ask ? { ...rest, ...(ask ? { ask } : {}), ...(draw ? { draw } : {}) } : null;
 }, null);

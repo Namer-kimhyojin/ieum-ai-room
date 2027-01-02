@@ -34,9 +34,10 @@ function resultsMarks(notes, gone) {
 // k: 고르고 누를 때 쓰는 열쇠(업무는 번호, 의논은 'room-번호') · wait: 아직 완료를 확정하지 않은 보고(확인 전)
 // 예) resultsShelf([{ id: 7, title: '안내문', results: { duet: '끝' }, final: '토요일 2시', lifecycle: 'closed' }], [{ id: 3, title: '날짜', status: 'final', participants: ['pickle', 'duet'], result: '토요일' }], { kept: [], gone: [] })
 //   → [{ k: 7, n: 7, kind: '업무', title: '안내문', who: ['duet'], text: '토요일 2시', wait: false, files: [] }, { k: 'room-3', n: 3, kind: '의논', title: '날짜', who: ['duet'], text: '토요일', wait: false, files: [] }]
-function resultsShelf(jobs, rooms, marks, q = '') {
+// posting: 게재에서 승인이나 올릴 때를 기다리는 글의 업무(state.posting). 게재에서 끝내므로 선반에는 놓지 않는다
+function resultsShelf(jobs, rooms, marks, q = '', posting = null) {
   const seen = new Set([...(marks?.kept || []), ...(marks?.gone || [])]), auto = (j) => typeof knowledgeJob === 'function' && knowledgeJob(j);
-  const work = (jobs || []).filter((j) => j.final && !j.delivery_test && j.lifecycle !== 'followup' && !auto(j) && !seen.has('job-' + j.id)).map((j) => {
+  const work = (jobs || []).filter((j) => j.final && !j.delivery_test && j.lifecycle !== 'followup' && !(posting?.[j.id] && !j.closed_at) && !auto(j) && !seen.has('job-' + j.id)).map((j) => {
     const [kind, title] = resultsKind(j.title), who = Object.keys(j.results || {});
     const files = Object.entries(j.result_files || {}).sort(([a], [b]) => (b === 'final') - (a === 'final'))
       .map(([k, id]) => ({ id, label: k === 'final' ? '최종 파일' : (names[k] || k) + ' 파일' }));
@@ -88,7 +89,7 @@ const results = (() => {
     const key = 'job-' + Number(id), m = marks();
     if (m.kept.includes(key)) return 'kept';
     if (m.gone.includes(key)) return 'gone';
-    return resultsShelf(state.jobs, [], m).some((r) => r.k === Number(id)) ? 'shelf' : null;
+    return resultsShelf(state.jobs, [], m, '', state.posting).some((r) => r.k === Number(id)) ? 'shelf' : null;
   }
   // 서버에 다시 묻지 않고 표시만 고친다. 예) 완료 확정과 함께 넘긴 업무 7 → mark('job-7', 'kept')
   function mark(key, to) {
@@ -113,7 +114,7 @@ const results = (() => {
   const talks = () => (typeof office !== 'undefined' && typeof office.rooms === 'function' ? office.rooms() : []);
   // 옵시디언에 넣기 전에(ui/vault.js) 무엇을 넘겼는지 알아야 한다. 한 번만 읽고, 읽는 중이면 함께 기다린다.
   const ready = () => (loaded ? Promise.resolve(true) : (waiting ||= load().finally(() => { waiting = null; })));
-  const shelfRows = (q = find) => resultsShelf(state.jobs, talks(), marks(), q), storeRows = (q = find) => resultsStore(notes, q);
+  const shelfRows = (q = find) => resultsShelf(state.jobs, talks(), marks(), q, state.posting), storeRows = (q = find) => resultsStore(notes, q);
   // 번호 묶음을 서버에 보낼 모양으로. 예) pack([7, 'room-3']) → { jobs: [7], rooms: [3] }
   const pack = (keys) => {
     const jobs = keys.filter((k) => typeof k === 'number'), rooms = keys.filter((k) => typeof k === 'string').map((k) => Number(k.slice(5)));
@@ -161,17 +162,17 @@ const results = (() => {
       : d === 'ask' ? vaultButton('다시 잇기', 'relink', 0, 'primary')
       : (can ? vaultButton('옵시디언 폴더 연결', 'link', 0, 'primary') : '') + send + (send ? '' : vaultButton('한꺼번에 받기', 'all'));
     const more = d === 'off' && can ? ' 보관함 폴더를 한 번만 연결하면 넘길 때마다 저절로 들어갑니다.' : d === 'ask' ? ' 브라우저가 물으면 ‘방문할 때마다 허용’ 쪽을 고르세요.' : '';
-    return `<div class="rs-said" role="status"><p><b>지식 창고로 ${n(handed.count)}건을 넘겼습니다.</b> ${h(handNote())}${more}</p><div class="rs-acts">${acts}${op('닫기', 'said-close', '', 'flat')}</div></div>`;
+    return `<div class="rs-said" role="status"><p><b>지식 창고로 ${n(handed.count)}건을 넘겼습니다.</b> ${handed.closed ? '업무도 완료로 정리했습니다. ' : ''}${h(handNote())}${more}</p><div class="rs-acts">${acts}${one !== null ? op('이어서 맡기기', 'next', one) : ''}${op('닫기', 'said-close', '', 'flat')}</div></div>`;
   }
   function shelfView() {
     const rows = shelfRows(), all = find ? shelfRows('').length : rows.length;
-    // 확인 전: 아직 완료를 확정하지 않은 보고. 업무함으로 가면 완료 확정과 넘기기를 한 번에 한다
+    // 확인 전: 아직 완료를 확정하지 않은 보고. 여기서 넘기거나 지우면 완료 확정도 함께 되고, 고쳐 달라고 하려면 업무함으로 간다
     const row = (r) => `<li class="rs-row">${tick(r.k, r.title)}<div class="rs-main"><p class="rs-meta"><span class="of-kind">${r.kind}</span>${r.wait ? '<span class="state is-wait">확인 전</span>' : ''}<small>${h(stamp(r))}</small></p>` +
       `<h3>${h(r.title)}</h3>${r.text ? `<p class="rs-text">${h(r.text)}</p>` : ''}</div>` +
-      `<div class="rs-acts">${op('내용 보기', 'view', r.k)}${r.wait ? op('완료 확정하러 가기', 'open', r.k) : ''}${r.files.slice(0, 2).map((f) => op(h(f.label), 'file', r.k, 'light', ` data-file="${Number(f.id)}"`)).join('')}` +
+      `<div class="rs-acts">${op('내용 보기', 'view', r.k)}${r.wait ? op('고칠 곳 말하기', 'open', r.k) : ''}${r.files.slice(0, 2).map((f) => op(h(f.label), 'file', r.k, 'light', ` data-file="${Number(f.id)}"`)).join('')}` +
       `${op('지식 창고로 넘기기', 'keep', r.k, 'primary')}${op('지우기', 'drop', r.k, 'flat')}</div></li>`;
     const lost = gone.length ? `<details class="rs-gone"><summary>지운 결과물 ${n(gone.length)}건</summary><ul>${gone.map((g) => `<li><span>${g.room != null ? '의논 · ' : ''}${h(resultsKind(g.title)[1])}</span>${op('되돌리기', 'restore', g.room != null ? 'room-' + g.room : g.job, 'flat')}</li>`).join('')}</ul></details>` : '';
-    return `<section class="rs-sec" aria-label="결과물 선반"><p class="rs-how">끝난 일과 끝난 의논이 여기에 놓입니다. 남길 것은 <b>지식 창고로 넘기고</b>, 필요 없는 것은 지우세요. 넘긴 글만 비서들이 다음 일에 참고하고 옵시디언에 들어갑니다. 지식 노트만은 다 쓰면 지식 창고에 저절로 들어갑니다.</p>` +
+    return `<section class="rs-sec" aria-label="결과물 선반"><p class="rs-how">끝난 일과 끝난 의논이 여기에 놓입니다. 남길 것은 <b>지식 창고로 넘기고</b>, 필요 없는 것은 지우세요. 넘기거나 지우면 완료 확정도 함께 됩니다. 넘긴 글만 비서들이 다음 일에 참고하고 옵시디언에 들어갑니다. 지식 노트만은 다 쓰면 지식 창고에 저절로 들어갑니다.</p>` +
       (rows.length ? `<div class="rs-bulk" id="rs-bulk">${bulk()}</div>` : '') +
       (rows.length ? `<ul class="rs-list">${rows.map(row).join('')}</ul>`
         : `<p class="of-none">${find && all ? '찾는 결과물이 없습니다' : loaded ? '넘길지 정할 결과물이 없습니다. 일이 끝나면 여기에 놓입니다' : '결과물을 불러오는 중입니다'}</p>`) + lost + `</section>`;
@@ -220,11 +221,13 @@ const results = (() => {
       (note ? `<p class="rs-path">${h(note.path)}</p><pre class="kn-text" id="rs-md-text">${h(note.text)}</pre>` : '<p class="of-none">글을 만드는 중입니다</p>') +
       `<p class="of-tip">${where}</p><div class="rs-acts">${acts}</div></section>`;
   }
+  // 이 결과로 다음 일 맡기기: 작업실의 한마디 창에 이 글을 붙여 연다. 이미 SNS 글이면 ‘SNS 글로 만들기’는 두지 않는다
+  const nextView = (id, post = false) => `<div class="rs-next" role="group" aria-label="이 결과로 다음 일"><span>이 결과로 다음 일</span>${op('이어서 맡기기', 'next', id)}${post ? '' : op('SNS 글로 만들기', 'next-post', id)}</div>`;
   function detailView(j) {
     const [kind, title] = resultsKind(j.title), who = Object.keys(j.results || {}), has = kept(j.id);
     return `<section class="rs-detail" aria-label="${h(title)}"><div class="rs-detail-head">${op('목록으로', 'back', '', 'flat')}<div><p class="rs-meta"><span class="of-kind">${kind}</span>` +
       `${has ? '<span class="state is-ok">지식 창고에 있음</span>' : ''}<small>${h(stamp({ n: j.id, at: j.created_at, who }))}</small></p><h2>${h(title)}</h2></div>` +
-      `<div class="rs-acts">${has ? '' : op('지식 창고로 넘기기', 'keep', j.id, 'primary') + op('지우기', 'drop', j.id, 'flat')}${op('업무함에서 열기', 'open', j.id, 'flat')}</div></div>` +
+      `<div class="rs-acts">${has ? '' : op('지식 창고로 넘기기', 'keep', j.id, 'primary') + op('지우기', 'drop', j.id, 'flat')}${op('업무함에서 열기', 'open', j.id, 'flat')}</div></div>` + nextView(j.id, kind === '콘텐츠') +
       `<div class="rs-two">${talkView(j)}${mdView(j)}</div></section>`;
   }
   // 의논 하나: 피클이 정리한 결론을 칸마다 보인다. 오간 말은 의논방에서 본다.
@@ -235,7 +238,7 @@ const results = (() => {
     const parts = full ? ['recommendation', 'summary', 'agreement', 'dissent', 'pending'].filter((k) => full.report?.[k]).map((k) => `<div class="rs-part"><h4>${h(labels[k] || k)}</h4>${richBox(full.report[k])}</div>`).join('') : '';
     return `<section class="rs-detail" aria-label="${h(d.title)}"><div class="rs-detail-head">${op('목록으로', 'back', '', 'flat')}<div><p class="rs-meta"><span class="of-kind">의논</span>` +
       `${has ? '<span class="state is-ok">지식 창고에 있음</span>' : ''}<small>${h(stamp({ n: d.id, kind: '의논', at: d.updated, who }))}</small></p><h2>${h(d.title)}</h2></div>` +
-      `<div class="rs-acts">${has ? '' : op('지식 창고로 넘기기', 'keep', key, 'primary') + op('지우기', 'drop', key, 'flat')}${op('의논 열기', 'room', d.id, 'flat')}</div></div>` +
+      `<div class="rs-acts">${has ? '' : op('지식 창고로 넘기기', 'keep', key, 'primary') + op('지우기', 'drop', key, 'flat')}${op('의논 열기', 'room', d.id, 'flat')}</div></div>` + nextView(key) +
       `<section class="rs-md" aria-label="의논의 결론"><h3>의논의 결론</h3>${parts || `<p class="of-none">${full ? '적어 둔 결론이 없습니다' : '결론을 불러오는 중입니다'}</p>`}</section></section>`;
   }
   async function loadTalk(id) {
@@ -296,9 +299,16 @@ const results = (() => {
     return typeof vaultDiskSync === 'function' ? (wait ? await vaultDiskSync() : void vaultDiskSync()) : 0;
   }
   // 넘긴 뒤: 넘겼다는 말에 옵시디언에도 들어갔는지를 붙이고, 못 넣었으면 그 자리에 단추를 보인다
+  // 함께 완료 확정된 업무를 화면의 목록에도 적는다(서버에 다시 묻지 않는다). 몇 건인지 돌려준다
+  function closed(got) {
+    const done = new Set(got.closed || []);
+    for (const j of state.jobs) if (done.has(j.id)) { j.lifecycle = 'closed'; j.closed_at = now(); }
+    if (done.size && Array.isArray(state.care)) state.care = state.care.filter((c) => !(c.kind === 'review' && done.has(c.id)));
+    return done.size;
+  }
   async function afterKeep(got, keys) {
     if (!got.kept) { handed = null; return void (await after('넘긴 글이 없습니다.')); }
-    handed = { count: got.kept, keys, failed: false };
+    handed = { count: got.kept, keys, failed: false, closed: closed(got) };
     const on = disk() === 'on';
     await after(`지식 창고로 ${n(got.kept)}건을 넘겼습니다.` + (on || disk() === 'none' ? '' : ' ' + handNote()), on);
     if (!on || !handed) return;
@@ -308,6 +318,20 @@ const results = (() => {
     // 허락이 풀리거나 폴더를 못 찾으면 넣지 못했다고 알린다(까닭은 ui/vault.js가 따로 알린다)
     handed.failed = !handPut();
     paint();
+  }
+  // 이어 갈 글: 업무의 최종 보고 · 의논의 결론 · 지식 창고의 글. 예) base('7') → { ref: { job: 7 }, label: '업무 #7', title: '지원 조사', text: '…' }
+  async function base(id) {
+    const [, kind, num] = /^(?:(room|note)-)?(\d+)$/.exec(id || '') || [], n = Number(num);
+    if (kind === 'room') {
+      const d = talk?.id === n ? talk : await api('debate', { action: 'get', id: n }), labels = d?.conclusion?.labels || {};
+      return d && { ref: { room: n }, label: '의논 #' + n, title: d.title, text: ['recommendation', 'summary', 'agreement', 'dissent', 'pending'].filter((k) => d.report?.[k]).map((k) => (labels[k] || k) + ': ' + d.report[k]).join('\n\n') };
+    }
+    if (kind === 'note') {
+      const got = await api('knowledge', { action: 'get', id: n });
+      return got && { ref: { note: n }, label: '지식 창고', title: got.title, text: got.text };
+    }
+    const j = state.jobs.find((x) => x.id === n);
+    return j?.final ? { ref: { job: n }, label: '업무 #' + n, title: resultsKind(j.title)[1], text: j.final } : null;
   }
   async function click(btn) {
     const { value, id } = btn.dataset, key = keyOf(id), room = typeof key === 'string' ? Number(key.slice(5)) : null, num = room ?? Number(id);
@@ -339,6 +363,13 @@ const results = (() => {
       if (value === 'obsidian') {
         const j = state.jobs.find((x) => x.id === num), path = (md?.id === num ? md : vaultMake(j)).path.replace(/\.md$/, '');
         return void (location.href = 'obsidian://open?vault=' + encodeURIComponent(vaultDir?.name || '') + '&file=' + encodeURIComponent(path));
+      }
+      if (value === 'next' || value === 'next-post') {
+        const from = await base(id);
+        if (!from) return;
+        if (modal.open) modal.close();
+        handed = null;
+        return ask.open(value === 'next' ? '' : `‘${[...from.title].slice(0, 60).join('')}’ 내용으로 SNS 글 써 줘`, value === 'next' ? { from } : { from, end: 'post', talk: false, long: false });
       }
       if (value === 'room') {
         history.replaceState(null, '', location.pathname + '#debate');
@@ -375,6 +406,7 @@ const results = (() => {
       if (value === 'drop-picked-yes') {
         const keys = shelfRows().filter((r) => chosen.has(r.k)).slice(0, 50).map((r) => r.k);
         const got = keys.length && (await api('knowledge', { action: 'drop', ...pack(keys) }));
+        if (got) closed(got);
         return got ? await after(`결과물 선반에서 ${n(got.dropped)}건을 지웠습니다.`) : undefined;
       }
       if (value === 'remove-picked-yes') {
@@ -395,7 +427,9 @@ const results = (() => {
           `<p class="of-tip">${room ? '의논 기록은 의논방에 남고' : '업무 기록은 일감의 업무함에 남고'}, 아래 ‘지운 결과물’에서 되돌릴 수 있습니다.</p>`, 'drop-yes', key);
       }
       if (value === 'drop-yes') {
-        if (!(await api('knowledge', { action: 'drop', ...(room ? { room } : { job: num }) }))) return;
+        const got = await api('knowledge', { action: 'drop', ...(room ? { room } : { job: num }) });
+        if (!got) return;
+        closed(got);
         if (open === key) { open = null; md = null; talk = null; }
         return await after('결과물 선반에서 지웠습니다.');
       }
@@ -407,7 +441,7 @@ const results = (() => {
         const got = await api('knowledge', { action: 'get', id: num });
         if (!got) return;
         return dialog(h(got.title), `<div class="kn"><p class="of-none">${h(got.from)}${got.off ? ' · 비서가 참고하지 않는 글' : ''}</p><pre class="kn-text">${h(got.text)}</pre>` +
-          `<div class="actions"><button type="button" class="light" data-action="close">닫기</button></div></div>`);
+          `<div class="actions"><button type="button" class="light" data-action="close">닫기</button>${op('이어서 맡기기', 'next', 'note-' + num)}${op('SNS 글로 만들기', 'next-post', 'note-' + num)}</div></div>`);
       }
       if (value === 'remove') {
         const r = storeRows('').find((x) => x.id === num);

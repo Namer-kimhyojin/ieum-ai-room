@@ -974,3 +974,32 @@ test('화면 · 합격이라고 적었어도 확인하지 못한 항목이 남�
   await at(s, 23 * 60 + 1);
   assert.deepEqual([s.row().status, (await s.overview()).posts[0].team], ['review', { write: 'muse', check: 'dots', passed: false }]);
 });
+
+test('첫 화면 · 그릴 비서가 없어 사진이 빈 글을 세고, 그 글을 지식 창고로 넘겨도 승인 전에는 완료로 닫지 않는다', async (t) => {
+  const s = await stage(t, { roles: ['duet'], channels: ['instagram', 'threads'], mode: 'review' }), id = await s.make(24 * 60), { f } = s;
+  await s.submit('duet', id, '기획');
+  await s.write('duet', id, post);
+  for (let i = 0; i < 26; i++) await s.wait(60);
+  const home = async () => f.api('/api/state');
+  assert.deepEqual([(await home()).content_waiting, (await home()).posting], [{ review: 1, problem: 0, draw: 1 }, { [id]: 'review' }]);
+  await s.submit('pickle', id, '보고합니다.');
+  const kept = await f.api('/api/knowledge', { action: 'keep', jobs: [id] });
+  assert.deepEqual([kept.kept, kept.closed, f.row(id).closed_at], [1, [], null], '올리거나 그만둘 때 함께 닫힌다');
+});
+
+test('이어 쓰기 · 고른 결과물을 서버가 꺼내 바탕 글로 붙이고, 없는 것과 남의 것은 받지 않는다', async (t) => {
+  const s = await stage(t), { f } = s;
+  const { id } = await f.api('/api/jobs', { title: '지원 조사', source: '조사', roles: ['duet'], request_id: 'base-1' });
+  const start = (from) => ({ action: 'start', request_id: crypto.randomUUID(), topic: '지원 조사로 글 써 줘', draft: true, from });
+  await f.denied('/api/content', start({ job: id }), undefined, 404);
+  await f.api('/api/result', { id, role: 'duet', text: '조사했습니다' });
+  await f.api('/api/final', { id, text: '지원 대상은 상시 5명 미만 업체입니다.' });
+  await s.content(start({ job: id }));
+  const { source } = f.sql.prepare('SELECT source FROM ieum_plan_request ORDER BY id DESC LIMIT 1').get();
+  assert.match(source, new RegExp(`\\[업무 #${id}\\] 지원 조사\\n지원 대상은 상시 5명 미만 업체입니다\\.\\n\\[쓰는 법\\]`));
+  await f.api('/api/knowledge', { action: 'keep', jobs: [id] });
+  const note = (await f.api('/api/knowledge', { action: 'list' })).notes[0].id;
+  await s.content(start({ note }));
+  for (const [bad, status] of [[{}, 400], [{ job: id, note }, 400], [{ job: '1' }, 400], [null, 400], [{ file: 1 }, 400], [{ room: 999 }, 404], [{ note: 999 }, 404]]) await f.denied('/api/content', start(bad), undefined, status);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ieum_content').get().n, 2, '받지 않은 요청은 아무것도 남기지 않는다');
+});

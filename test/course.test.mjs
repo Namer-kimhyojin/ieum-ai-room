@@ -206,3 +206,15 @@ test('지식에서 꺼내 쓰기 · 창고의 글을 원문으로 주고, 한 �
   await f.api('/api/course', { action: 'now', id });
   assert.notEqual(/\[지식 창고 #(\d+)\]/.exec(source(2))[1], first);
 });
+
+test('회차 결과 · 끝난 회차는 완료로 정리되고, 지난 회차마다 결과로 가는 업무 번호가 있다', async (t) => {
+  const s = await setup(t), { f } = s, { id } = await s.course(base()), one = s.job(id, 1);
+  await s.submit('duet', one.id, '초안');
+  await s.submit('dots', one.id, '# 1장\n\n완성본');
+  f.at(5);
+  await f.cron();
+  assert.ok(f.row(one.id).closed_at, '회차마다 완료 확정을 누르지 않는다');
+  const [c] = await s.all();
+  assert.deepEqual(c.log.map((x) => [x.n, x.ok, x.job]), [[1, true, one.id]]);
+  assert.deepEqual((await f.api('/api/state')).shelf.kept, [], '결과는 결과물 선반에서 기다린다');
+});

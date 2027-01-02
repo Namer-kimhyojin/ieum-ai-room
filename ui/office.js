@@ -11,7 +11,8 @@ function officeView(board, rooms, probe, due) {
   // 값이 없거나 모르는 이름, 꺼 둔 비서이면 피클이 메인이다
   const main = workers.includes(board?.main) && !off.includes(board.main) ? board.main : 'pickle';
   const gather = (j) => { const keys = Object.keys(j.results || {}); return keys.length > 0 && keys.every((r) => j.results[r]); };
-  const jobs = (board?.jobs || []).filter((j) => !j.final);
+  // 끝내지 않고 닫은 일은 누구의 할 일도 아니다
+  const jobs = (board?.jobs || []).filter((j) => !j.final && j.lifecycle !== 'closed');
   const open = (rooms || []).filter((d) => d.status === 'open');
   const closing = (rooms || []).filter((d) => d.status === 'report');
   return labels.map((k) => {
@@ -147,6 +148,8 @@ function officeTalk({ title, goal, roles, rounds }) {
 // 일감 판: 일이 어디까지 왔는지 나눈다. got 받음(메인이 나눌 차례) · doing 진행 중 · check 확인 필요(보고 정리, 내가 확인) · done 완료(결과물 선반)
 // 상태 말은 업무함의 묶음(ui/app.js draw: 진행 중 · 확인 필요 · 완료)과 같은 한 벌을 쓴다(docs/user-guide.md의 ‘낱말 풀이’)
 // 예) 닷츠만 결과를 낸 ‘안내문’ → doing { id: 'job-1', kind: '업무', title: '안내문', who: ['duet', 'dots'], note: '2명 중 1명 냄' }
+// 게재에서 내 승인이나 올릴 때를 기다리는 글(board.posting)은 게재에서 끝내므로 확인 필요에 두지 않는다
+const officePosting = { review: '게재에서 승인 기다림', scheduled: '올릴 때를 기다림', failed: '올리지 못함' };
 function officeFlow(board, rooms) {
   const out = { got: [], doing: [], check: [], done: [] };
   const kind = (t) => (/^콘텐츠 · /.test(t || '') ? '콘텐츠' : '업무'), name = (t) => String(t || '').replace(/^콘텐츠 · /, '');
@@ -154,7 +157,8 @@ function officeFlow(board, rooms) {
   for (const j of board?.jobs || []) {
     const who = Object.keys(j.results || {}), sent = who.filter((k) => j.results[k]).length;
     const it = (note) => ({ id: 'job-' + j.id, n: j.id, kind: kind(j.title), title: name(j.title), who, note });
-    if (j.final) (j.lifecycle === 'awaiting_review' ? out.check : out.done).push(it(j.lifecycle === 'awaiting_review' ? '확인해 주세요' : '끝남'));
+    if (j.final && board.posting?.[j.id]) out.doing.push(it(officePosting[board.posting[j.id]]));
+    else if (j.final) (j.lifecycle === 'awaiting_review' ? out.check : out.done).push(it(j.lifecycle === 'awaiting_review' ? '확인해 주세요' : '끝남'));
     else if (j.lifecycle === 'closed') continue;
     else if (j.flow ? j.flow.active === 'pickle' : who.length > 0 && sent === who.length) out.check.push(it('보고 정리 중'));
     else out.doing.push(it(j.flow && names[j.flow.active] ? names[j.flow.active] + ' 차례' : who.length + '명 중 ' + sent + '명 냄'));

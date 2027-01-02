@@ -38,7 +38,7 @@ test('넘기기 · 끝난 업무는 저절로 쌓이지 않고, 결과물 선반
   assert.deepEqual(await s.know({ action: 'summary' }), { summary: { count: 0, used: 0, points: 0 } }, '끝났다고 저절로 들어가지 않는다');
   assert.deepEqual((await s.know({ action: 'list' })).notes, []);
   // 넘기기: 고른 업무의 최종 보고가 지식 창고에 들어간다.
-  assert.deepEqual(await s.know({ action: 'keep', jobs: [job.id] }), { kept: 1, summary: { count: 1, used: 0, points: 10 } });
+  assert.deepEqual(await s.know({ action: 'keep', jobs: [job.id] }), { kept: 1, closed: [job.id], summary: { count: 1, used: 0, points: 10 } });
   const got = await s.know({ action: 'list' });
   assert.equal(got.notes.length, 1);
   assert.deepEqual(got.gone, []);
@@ -92,7 +92,7 @@ test('지우기 · 선반에서 지운 결과물은 지식이 되지 않고, 지
   const s = await setup(t);
   const a = await s.done('봄 축제 홍보 문구', festival), b = await s.kept('이차전지 현황', battery);
   // 넘기지 않고 지우기
-  assert.deepEqual(await s.know({ action: 'drop', job: a.id }), { summary: { count: 1, used: 0, points: 10 } });
+  assert.deepEqual(await s.know({ action: 'drop', job: a.id }), { closed: [a.id], summary: { count: 1, used: 0, points: 10 } });
   let got = await s.know({ action: 'list' });
   assert.deepEqual(got.notes.map((n) => n.ref), [String(b.id)]);
   assert.deepEqual(got.gone.map((g) => [g.job, g.title]), [[a.id, '봄 축제 홍보 문구']]);
@@ -124,7 +124,7 @@ test('정리 · 여러 건을 한꺼번에 지울 수 있다. 선반에서는 �
   const a = await s.done('봄 축제 안내문', '4월 5일 시청 광장에서 봄 축제를 엽니다. 무대는 오후 2시에 시작합니다.');
   const b = await s.done('여름 캠프 모집 글', '7월 20일부터 사흘 동안 여름 캠프를 엽니다. 모집은 6월 말까지입니다.');
   const open = await s.make({ title: '아직 하는 일' });
-  assert.deepEqual(await s.know({ action: 'drop', jobs: [a.id, b.id, open.id, 999] }), { dropped: 2, summary: { count: 0, used: 0, points: 0 } }, '끝난 업무 두 건만 지운다');
+  assert.deepEqual(await s.know({ action: 'drop', jobs: [a.id, b.id, open.id, 999] }), { dropped: 2, closed: [a.id, b.id], summary: { count: 0, used: 0, points: 0 } }, '끝난 업무 두 건만 지운다');
   assert.deepEqual((await s.know({ action: 'list' })).gone.map((g) => g.job).sort(), [a.id, b.id].sort());
   for (const bad of [{ jobs: [] }, { jobs: Array.from({ length: 51 }, (_, i) => i + 1) }, { jobs: [a.id], job: a.id }, { jobs: ['1'] }])
     await s.f.denied('/api/knowledge', { action: 'drop', ...bad }, undefined, 400);
@@ -314,7 +314,7 @@ test('의논 · 끝난 의논의 결론도 지식 창고로 넘기고, 지우고
   assert.deepEqual((await s.know({ action: 'list' })).gone.map((g) => g.room), [done]);
   await s.know({ action: 'restore', room: done });
   const two = await s.done('이차전지 현황', battery);
-  assert.deepEqual(await s.know({ action: 'drop', jobs: [two.id], rooms: [done, open] }), { dropped: 2, summary: { count: 1, used: 0, points: 10 } }, '끝난 업무와 끝난 의논만 지운다');
+  assert.deepEqual(await s.know({ action: 'drop', jobs: [two.id], rooms: [done, open] }), { dropped: 2, closed: [two.id], summary: { count: 1, used: 0, points: 10 } }, '끝난 업무와 끝난 의논만 지운다');
   for (const [bad, status] of [[{ action: 'keep' }, 400], [{ action: 'keep', rooms: [] }, 400], [{ action: 'keep', rooms: ['1'] }, 400], [{ action: 'drop', room: open }, 404], [{ action: 'drop', room: theirs }, 404],
     [{ action: 'drop', job: two.id, room: done }, 400], [{ action: 'restore', room: 999 }, 404], [{ action: 'restore' }, 400]])
     await s.f.denied('/api/knowledge', bad, undefined, status);

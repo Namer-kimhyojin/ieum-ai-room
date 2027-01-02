@@ -288,7 +288,7 @@ test('폴더 연결 · 결과물 선반에서 넘기면 그 자리에서 옵시�
   assert.equal(pc.files().includes(first), false, '넘기기 전에는 넣지 않는다');
   await ui.click('results-op', 'keep', String(one.id));
   assert.ok(pc.files().includes(first), '넘기면 기다리지 않아도 들어간다');
-  assert.match(ui.ctx.resultsPage(), /class="rs-said" role="status"><p><b>지식 창고로 1건을 넘겼습니다\.<\/b> 옵시디언 폴더 ‘내 보관함’에도 넣었습니다\./);
+  assert.match(ui.ctx.resultsPage(), /class="rs-said" role="status"><p><b>지식 창고로 1건을 넘겼습니다\.<\/b> 업무도 완료로 정리했습니다\. 옵시디언 폴더 ‘내 보관함’에도 넣었습니다\./);
   assert.doesNotMatch(ui.ctx.resultsPage().split('rs-said')[1].split('</div></div>')[0], /data-vault="(link|send)"/, '이미 들어갔으면 넣으라는 단추를 보이지 않는다');
   // 의논의 결론
   await ui.click('results-op', 'keep', 'room-' + room);

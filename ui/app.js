@@ -267,10 +267,13 @@ function flowAlert(j) {
   if (!j.flow?.active || j.final || j.closed_at) return '';
   return j.flow.blocked ? '문제 발생' : j.flow.stalled ? '지연' : '';
 }
+// 게재에서 승인이나 올릴 때를 기다리는 글. 올리거나 그만두면 업무도 저절로 닫히므로 여기서 또 확인하게 하지 않는다. 예) 'review'
+const postingOf = (j) => (isOwner() && j.final && !j.closed_at && state?.posting?.[j.id]) || '';
 function stage(j) {
   if (careShut(j)) return '닫음';
   if (reportTurn(j)) return '정리 차례';
   if (reportOnly(j)) return '완료';
+  if (postingOf(j)) return '게재 차례';
   if (canPost() && j.final) {
     if (j.lifecycle === 'awaiting_review') return '확인 대기';
     if (j.lifecycle === 'followup') return '수정 요청';
@@ -301,7 +304,7 @@ function tag(j) {
   const tone = flowAlert(j) ? 'is-bad'
     : ['취합 대기', '확인 대기'].includes(label) ? 'is-wait'
     : label === '완료' ? 'is-ok'
-    : ['진행 중', '정리 차례', '검토 대기'].includes(label) ? 'is-now' : '';
+    : ['진행 중', '정리 차례', '검토 대기', '게재 차례'].includes(label) ? 'is-now' : '';
   return '<span class="state ' + tone + '">' + text + '</span>';
 }
 function job() {
@@ -1510,6 +1513,7 @@ const reportOnly = (j) => !canPost() && !Object.keys(j.results).length;
 // 목록의 한 줄: 지금 누가 무엇을 하고 있는지
 function jobCue(j) {
   if (careShut(j)) return '끝내지 않고 닫았습니다';
+  if (postingOf(j)) return { review: '게재에서 승인을 기다립니다', scheduled: '올릴 때를 기다립니다', failed: '올리지 못했습니다. 게재에서 확인하세요' }[postingOf(j)];
   if (reportTurn(j)) return '결과 문서를 정리할 차례입니다';
   if (reportOnly(j)) return '결과 문서를 정리했습니다';
   if (canPost() && reportDoc(j) && !j.flow?.blocked) return whoDoes(reportDoc(j).role) + ' 결과 문서를 정리하는 중';
@@ -1606,7 +1610,7 @@ function shelfStep(j) {
     // 옵시디언: 폴더를 연결해 두었으면 저절로 들어간다. 연결할 수 있는데 안 했으면 그 자리에서 연결한다(글 하나만 보내는 단추는 아래 ‘옵시디언으로 보내기’)
     const auto = typeof vaultAuto === 'function' && vaultAuto(j), link = !auto && typeof vaultDiskCan === 'function' && vaultDiskCan() && vaultDisk === 'off';
     return { note: '<span class="state is-ok">지식 창고로 넘김</span> 비서들이 다음 일에 참고합니다.' + (auto ? ' 옵시디언 폴더에도 저절로 들어갑니다.' : ''),
-      actions: go('결과물에서 보기') + (link ? vaultButton('옵시디언 폴더 연결', 'link') : '') };
+      actions: go('결과물에서 보기') + action('이어서 맡기기', 'results-op', null, 'light', props('next')) + (link ? vaultButton('옵시디언 폴더 연결', 'link') : '') };
   }
   if (at === 'shelf') return { note: '<span class="state is-wait">결과물 선반에 있음</span> 넘기면 비서들이 다음 일에 참고하고 옵시디언에 들어갑니다.',
     actions: action('지식 창고로 넘기기', 'results-op', null, 'primary', props('keep')) + go('결과물 선반에서 보기') };
@@ -1624,6 +1628,12 @@ function nextStep(j) {
       return { ...wait('완료한 업무입니다', [j.closed_at ? time(j.closed_at) + '에 완료를 확정했습니다.' : '', shelf.note].filter(Boolean).join(' '), shelf.actions), tone: 'is-ok' };
     }
     if (j.lifecycle === 'followup') return wait('고쳐 달라고 했습니다', '새 업무 #' + j.followup_id + '에서 이어집니다.', relatedJob(j.followup_id, '새 업무'));
+    if (canReview(j) && postingOf(j)) {
+      const open = '<a class="todo-go" href="#content">콘텐츠 열기</a>', ends = ' 올리거나 올리지 않기로 하면 이 업무도 저절로 완료됩니다.';
+      return postingOf(j) === 'scheduled' ? wait('올릴 때를 기다립니다', '정한 때가 되면 이음이 올립니다.' + ends, open)
+        : postingOf(j) === 'failed' ? todo('올리지 못한 글을 확인하세요', '까닭과 다시 올리기는 콘텐츠 화면에 있습니다.' + ends, open)
+        : todo('올릴 글을 확인하고 승인하세요', '글과 사진은 콘텐츠 화면에서 보고 승인합니다.' + ends, open + action('수정 요청', 'reportreview', null, 'light', 'data-id="' + j.id + '" data-value="followup"'));
+    }
     if (canReview(j)) {
       const props = 'data-id="' + j.id + '" data-value=', only = contentDraftOnly(j.source), post = contentGoal(j.brief?.request, j.source) && (only || state.content_waiting?.review);
       const both = action('수정 요청', 'reportreview', null, 'light', props + '"followup"') +
@@ -1702,7 +1712,7 @@ function jobLine(j) {
   }
   if (isOwner() && !DEMO && !shut) {
     const state = ['closed', 'followup'].includes(j.lifecycle) && j.final ? 'done' : j.final ? 'now' : '';
-    items.push({ role: 'owner', title: '나', state, note: state === 'done' ? (j.lifecycle === 'closed' ? '완료함' : '수정 요청함') : state === 'now' ? '확인할 차례' : '확인' });
+    items.push({ role: 'owner', title: '나', state, note: state === 'done' ? (j.lifecycle === 'closed' ? '완료함' : '수정 요청함') : state === 'now' ? (postingOf(j) ? '게재에서 확인' : '확인할 차례') : '확인' });
   }
   return `<div class="jb-line${items.length > 6 ? ' many' : ''}" data-crew="${f ? 0 : crew.length}">${threadLine(items, '누가 어디까지 했는지')}</div>`;
 }

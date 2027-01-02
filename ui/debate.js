@@ -406,7 +406,7 @@ const discussion = (() => {
       ${['summary', 'agreement', 'dissent', 'pending'].map((k) => part(k)).join('')}
       <small>${h(c.signal)} ${h(c.caution)}</small>
       <div class="tk-act">${isOwner() ? op('문서 파일 만들기로 가져가기', 'document', 'paper', 'primary') : ''}<div class="tk-quick">
-        ${isOwner() ? d.job_id ? `<b>연결 업무 #${h(d.job_id)}</b>` : op('업무로 만들기', 'job', 'box') : ''}${quick(d)}</div></div>
+        ${isOwner() ? d.job_id ? op('연결 업무 #' + h(d.job_id) + ' 열기', 'linked', 'box') : op('업무로 만들기', 'job', 'box') : ''}${quick(d)}</div></div>
       </section>`;
     }
     if (d.status !== 'report' || role !== 'pickle') return '';
@@ -968,6 +968,12 @@ const discussion = (() => {
     if (!d) return;
     if (opName.startsWith('file-')) return debateFiles.click(btn, d, () => refresh(true));
     if (opName === 'comments' && typeof liveHub !== 'undefined') return liveHub.open('debate', d.id);
+    if (opName === 'linked') {
+      pick = d.job_id;
+      mobileDetail = true;
+      history.replaceState(null, '', location.pathname + '#jobs');
+      return switchBoard('jobs');
+    }
     if (opName === 'job') return debateHandoff.job(d, () => refresh());
     if (opName === 'document') return debateHandoff.document(d);
     if (opName === 'duet-vote' && canAskDuetVote(d)) return copyPrompt(d, opName, 'duet');

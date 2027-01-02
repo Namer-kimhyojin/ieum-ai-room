@@ -33,7 +33,7 @@ function board(state, { role = 'owner' } = {}) {
     handoffRecipients: () => [], canRequestReport: (j) => !!j.askable, relatedJob: () => '', contentDraftOnly: () => false, contentGoal: () => null,
     complete: (j) => !!j.final,
   };
-  runInNewContext([...helpers, 'whoDoes', 'ready', 'earlierRoles', 'threadLine', 'howItGoes', 'jobCue', 'flowNextStep', 'nextStep', 'jobLine', 'reportRequest'].map(cut).join('\n') +
+  runInNewContext([...helpers, 'postingOf', 'whoDoes', 'ready', 'earlierRoles', 'threadLine', 'howItGoes', 'jobCue', 'flowNextStep', 'nextStep', 'jobLine', 'reportRequest'].map(cut).join('\n') +
     '\nthis.ui={mainRole,mainName,seatName,seatFace,seatDoes,byMain,howItGoes,jobCue,flowNextStep,nextStep,jobLine,reportRequest};', ctx);
   return ctx.ui;
 }
@@ -75,6 +75,15 @@ test('업무 목록 · ‘피클’ 차례를 맡은 비서 이름으로 적고,
     assert.equal(now.jobCue(j), after);
     assert.doesNotMatch(now.jobCue(j), hard);
   }
+});
+
+test('게재할 글 · 보고가 끝나 승인을 기다리는 동안은 업무함에서도 게재로 안내한다', () => {
+  const j = { ...flowJob('pickle'), final: '보고', review: true, lifecycle: 'awaiting_review' }, at = (posting, more = {}) => board({ posting }).jobCue({ ...j, ...more });
+  assert.deepEqual([at({ 7: 'review' }), at({ 7: 'scheduled' }), at({ 7: 'failed' })], ['게재에서 승인을 기다립니다', '올릴 때를 기다립니다', '올리지 못했습니다. 게재에서 확인하세요']);
+  const say = (x) => JSON.stringify(x), next = say(board({ posting: { 7: 'review' } }).nextStep(j)).replaceAll('\\"', '"');
+  assert.match(next, /올릴 글을 확인하고 승인하세요[\s\S]*href="#content">콘텐츠 열기/);
+  assert.doesNotMatch(next, /완료 확정/);
+  assert.match(say(board({}).nextStep(j)), /완료 확정/);
 });
 
 test('업무 자세히 · 차례 줄의 마지막 칸에 맡은 비서 이름과 얼굴을 보인다', () => {

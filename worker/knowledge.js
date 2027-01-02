@@ -47,6 +47,32 @@ async function knowledgeKeep(db, owner, jobs) {
     ON CONFLICT(owner,source,ref) DO UPDATE SET title=excluded.title,body=excluded.body WHERE ieum_knowledge.off<2 RETURNING id`, owner, JSON.stringify(jobs));
   return rows.length;
 }
+// 선반에서 넘기거나 지우면 내가 본 것이므로 완료 확정도 함께 한다. 같은 일을 업무함에서 한 번 더 누르지 않게.
+// 고쳐 달라고 해서 새 업무로 이어진 보고와, 게재에서 승인·예약을 기다리는 글은 닫지 않는다. 예) knowledgeClose(db, 'me', [7, 9]) → [7]
+async function knowledgeClose(db, owner, jobs, via = 'owner') {
+  const now = stamp(), busy = Object.keys(await contentPosting(db, owner)).map(Number);
+  const ids = (await all(db, `UPDATE ieum_job SET closed_at=? WHERE owner=? AND final IS NOT NULL AND closed_at IS NULL AND id IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT value FROM json_each(?))
+    AND NOT EXISTS (SELECT 1 FROM ieum_job c WHERE c.owner=ieum_job.owner AND c.parent_id=ieum_job.id) RETURNING id`, now, owner, JSON.stringify(jobs), JSON.stringify(busy))).map((r) => r.id);
+  // 진행 기록은 한 번에 적는다(업무마다 따로 물으면 무료 저장소의 조회 한도를 넘는다). 못 적어도 완료 확정은 그대로다
+  if (ids.length) await run(db, "INSERT OR IGNORE INTO ieum_progress(owner,scope,item_id,role,stage,at,via) SELECT ?,'job',value,'owner','closed',?,? FROM json_each(?)", owner, now, via, JSON.stringify(ids)).catch(() => {});
+  return ids;
+}
+// 다음 일의 바탕이 될 글 하나: 업무의 최종 보고(job) · 의논의 결론(room) · 지식 창고의 글(note). 번호만 받고 글은 여기서 꺼낸다.
+// 예) knowledgeBase(db, 'me', { job: 7 }) → { from: '업무 #7', title: '지원 조사', body: '…' }
+async function knowledgeBase(db, owner, from) {
+  const keys = from && typeof from === 'object' && !Array.isArray(from) ? Object.keys(from) : [], n = from?.[keys[0]];
+  ensure(keys.length === 1 && ['job', 'room', 'note'].includes(keys[0]) && Number.isSafeInteger(n) && n > 0, 400, '이어 갈 글(from)은 업무(job)·의논(room)·지식 창고 글(note) 가운데 하나를 번호로 고르세요.');
+  if (keys[0] === 'room') {
+    const d = await first(db, "SELECT body FROM ieum_debate WHERE owner=? AND status='final' AND id=?", owner, n);
+    ensure(d, 404, '끝난 의논을 찾을 수 없습니다.');
+    const { room } = JSON.parse(d.body);
+    return { from: '의논 #' + n, title: room.title, body: knowledgeTalkBody(room) };
+  }
+  const r = keys[0] === 'job' ? await first(db, 'SELECT title,final AS body FROM ieum_job WHERE owner=? AND id=? AND final IS NOT NULL', owner, n)
+    : await first(db, 'SELECT title,body FROM ieum_knowledge WHERE owner=? AND id=? AND off<2', owner, n);
+  ensure(r, 404, keys[0] === 'job' ? '끝난 업무를 찾을 수 없습니다.' : '글을 찾을 수 없습니다.');
+  return { from: keys[0] === 'job' ? '업무 #' + n : '지식 창고 #' + n, title: r.title, body: r.body };
+}
 // 끝난 의논의 결론을 글 하나로. 추천안이 먼저 오고, 칸 이름은 의논 방식에 맞춘 것을 쓴다(shared/debate.js).
 // 예) { mode: 'free', report: { recommendation: '토요일 2시', summary: '두 안을 견줌' } } → '## 추천안과 다음 조치\n\n토요일 2시\n\n## 토론 요약\n\n두 안을 견줌'
 function knowledgeTalkBody(room) {
@@ -299,7 +325,7 @@ async function knowledgeAction(env, owner, data) {
     knowledgeKeys(data, 'jobs', 'rooms');
     ensure('jobs' in data || 'rooms' in data, 400, '넘길 업무(jobs)나 의논(rooms)을 번호로 고르세요.');
     const kept = ('jobs' in data ? await knowledgeKeep(db, owner, data.jobs) : 0) + ('rooms' in data ? await knowledgeKeepTalks(db, owner, data.rooms) : 0);
-    return { kept, summary: await knowledgeSummary(db, owner) };
+    return { kept, ...(data.jobs ? { closed: await knowledgeClose(db, owner, data.jobs) } : {}), summary: await knowledgeSummary(db, owner) };
   }
   if (data.action === 'drop' && ('jobs' in data || 'rooms' in data)) {
     // 정리: 여러 건을 한꺼번에 지운다. 끝난 업무와 끝난 의논만 센다.
@@ -309,7 +335,7 @@ async function knowledgeAction(env, owner, data) {
     const rows = jobs.length ? await all(db, `INSERT INTO ieum_knowledge(owner,source,ref,title,body,off,at)
       SELECT owner,'job',CAST(id AS TEXT),title,'',2,created_at FROM ieum_job WHERE owner=? AND id IN (SELECT value FROM json_each(?)) AND final IS NOT NULL
       ON CONFLICT(owner,source,ref) DO UPDATE SET body='',off=2 RETURNING id`, owner, JSON.stringify(jobs)) : [];
-    return { dropped: rows.length + ('rooms' in data ? await knowledgeDropTalks(db, owner, data.rooms) : 0), summary: await knowledgeSummary(db, owner) };
+    return { dropped: rows.length + ('rooms' in data ? await knowledgeDropTalks(db, owner, data.rooms) : 0), ...(jobs.length ? { closed: await knowledgeClose(db, owner, jobs) } : {}), summary: await knowledgeSummary(db, owner) };
   }
   if (data.action === 'drop' && 'room' in data) {
     knowledgeKeys(data, 'room');
@@ -320,7 +346,7 @@ async function knowledgeAction(env, owner, data) {
   if (data.action === 'drop') {
     knowledgeKeys(data, 'job');
     await knowledgeDrop(db, owner, data.job);
-    return { summary: await knowledgeSummary(db, owner) };
+    return { closed: await knowledgeClose(db, owner, [data.job]), summary: await knowledgeSummary(db, owner) };
   }
   if (data.action === 'restore') {
     // 업무는 job, 의논은 room 하나만 넣는다. 예) { action: 'restore', room: 3 }

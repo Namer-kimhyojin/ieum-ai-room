@@ -119,6 +119,10 @@ button.ask-open { justify-self: start; min-height: 32px; padding: 0; border: 0; 
 .ask-fold { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
 .ask-fold[hidden] { display: none; }
 /* 맡긴 뒤: 어디서 볼지 그 자리에 남긴다 */
+.ask-from { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; padding: 8px 12px; border-radius: 12px; background: #eef1f6; font-size: 0.9375rem; }
+.ask-from > span, .ask-from > small { color: var(--muted); font-size: 0.8125rem; }
+.ask-from > b { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.ask-from > button { margin-left: auto; }
 .ask-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin: 0; padding: 10px 14px; border-radius: 12px; background: #e2f3ea; color: #14583f; font-size: 0.9375rem; }
 .ask-said a { color: inherit; font-weight: 600; }
 .ask-note { margin: 0; color: var(--muted); font-size: 0.8125rem; }
@@ -183,6 +187,8 @@ button.ask-open { justify-self: start; min-height: 32px; padding: 0; border: 0; 
 /* 결과물 하나: 비서들의 대화와 옵시디언 글 */
 .rs-detail { display: grid; gap: 16px; }
 .rs-detail-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px 16px; }
+.rs-next { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 0; }
+.rs-next > span { margin-right: 4px; color: var(--muted); font-size: 0.8125rem; }
 .rs-detail-head h2 { margin: 0; font-size: 1.25rem; font-weight: 600; }
 .rs-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 16px; }
 .rs-chat, .rs-md { display: grid; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
