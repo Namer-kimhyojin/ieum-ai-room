@@ -421,6 +421,13 @@
       "when": 1798822800000,
       "tag": "0059_course",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "6",
+      "when": 1798909200000,
+      "tag": "0060_field",
+      "breakpoints": true
     }
   ]
 }

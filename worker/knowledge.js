@@ -195,11 +195,12 @@ const knowledgeView = (x) => ({ id: x.note.id, title: x.note.title, from: knowle
 const knowledgeForJob = (db, owner, job) => contentSafe(async () => {
   // 끝난 업무에는 붙이지 않는다(비서에게 보이는 업무에는 최종 보고가 빠져 있을 수 있어 표에서 확인한다).
   if (!(await first(db, 'SELECT 1 AS y FROM ieum_job WHERE owner=? AND id=? AND final IS NULL', owner, job.id))) return null;
-  let rows = await all(db, 'SELECT note_id,part FROM ieum_knowledge_use WHERE owner=? AND job_id=? ORDER BY rowid', owner, job.id);
+  const post = /^콘텐츠(?: 초안)? · /, again = / · 다시 확인$/.test(job.title); // 콘텐츠에 앞 콘텐츠의 보고서를 붙이지 않는다. 다시 확인하는 답에는 옛 답을 붙이지 않는다
+  let rows = again ? [{ note_id: 0 }] : await all(db, 'SELECT note_id,part FROM ieum_knowledge_use WHERE owner=? AND job_id=? ORDER BY rowid', owner, job.id);
   if (!rows.length) {
     await knowledgeSync(db, owner);
-    const found = (await knowledgeFind(db, owner, job.title + '\n' + String(job.source || '').slice(0, 600), { limit: knowledgeMax.attach + 1, min: 0.4, strict: true }))
-      .filter((x) => !(x.note.source === 'job' && x.note.ref === String(job.id))).slice(0, knowledgeMax.attach);
+    const found = (await knowledgeFind(db, owner, job.title + '\n' + String(job.source || '').slice(0, 600), { limit: knowledgeMax.attach + (post.test(job.title) ? 12 : 1), min: 0.4, strict: true }))
+      .filter((x) => !(x.note.source === 'job' && (x.note.ref === String(job.id) || post.test(job.title) && post.test(x.note.title)))).slice(0, knowledgeMax.attach);
     rows = found.length ? found.map((x) => ({ note_id: x.note.id, part: x.part })) : [{ note_id: 0, part: 0 }];
     await db.batch(rows.map((r) => q(db, 'INSERT OR IGNORE INTO ieum_knowledge_use(owner,job_id,note_id,part,at) VALUES(?,?,?,?,?)', owner, job.id, r.note_id, r.part, stamp())));
   }
@@ -314,6 +315,13 @@ async function knowledgeAction(env, owner, data) {
   }
   if (data.action === 'import') return knowledgeImport(db, owner, data);
   if (data.action === 'set') {
+    if ('ids' in data) {
+      // 여러 글을 한꺼번에 쓰지 않게(또는 다시 쓰게) 한다. 지우지 않는다. 예) { action: 'set', ids: [3, 4], off: true }
+      knowledgeKeys(data, 'ids', 'off');
+      ensure(typeof data.off === 'boolean', 400, '쓸지 말지(off)를 true나 false로 넣으세요.');
+      const rows = await all(db, 'UPDATE ieum_knowledge SET off=? WHERE owner=? AND off<2 AND id IN (SELECT value FROM json_each(?)) RETURNING id', data.off ? 1 : 0, owner, JSON.stringify(knowledgeMany(data.ids, '바꿀 글을')));
+      return { changed: rows.length, summary: await knowledgeSummary(db, owner) };
+    }
     knowledgeKeys(data, 'id', 'off');
     knowledgeId(data.id);
     ensure(typeof data.off === 'boolean', 400, '쓰지 않으려면 off에 true, 다시 쓰려면 false를 넣으세요.');

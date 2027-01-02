@@ -295,7 +295,7 @@ const office = (() => {
     return `<div class="of-page" id="office">` +
       pageHead('작업실', note, '<button type="button" class="light" data-action="stage-op" data-value="open">3D 현황판</button>' + op('함께 의논하기', 'talk') + op('자세히 맡기기', 'job')) + (typeof ask === 'undefined' ? '' : ask.box()) + (typeof todoBand === 'function' ? todoBand() : '') + (typeof manageBand === 'function' ? manageBand() : '') +
       // 휴대폰 알림이 멈춰 있으면 한 줄과 ‘다시 켜기’ 단추(ui/push.js). 멈춘 수는 사용량 답에 함께 온다
-      (typeof pushStoppedLine === 'function' ? pushStoppedLine(use?.push_stopped) : '') + storeWarn() + quick() + (typeof courseStrip === 'function' ? courseStrip() : '') + crew(rows) + (typeof vaultFoot === 'function' ? vaultFoot() : '') + `</div>`;
+      (typeof pushStoppedLine === 'function' ? pushStoppedLine(use?.push_stopped) : '') + storeWarn() + quick() + (typeof fieldStrip === 'function' ? fieldStrip() : '') + (typeof courseStrip === 'function' ? courseStrip() : '') + crew(rows) + (typeof vaultFoot === 'function' ? vaultFoot() : '') + `</div>`;
   }
   // 고른 비서나 일감의 카드. 3D 현황판(ui/stage.js)도 같은 것을 쓴다
   const side = () => { const sel = picked && view().find((r) => r.k === picked); return sel ? card(sel) : picked && picked !== 'done' ? thing(picked, flow()) : ''; };

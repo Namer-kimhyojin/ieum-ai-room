@@ -6,7 +6,7 @@ const agentView = location.pathname === '/agent';
 const operationHash = /^#(?:operations(?:-(?:activity|report|errors|skills|storage|security(?:-login)?|update|ways|(?:pickle|duet|muse|dots|gemini|grok)(?:-key)?|pc-[A-Z0-9]{8}))?|connect-(?:(?:pickle|duet|muse|dots|gemini|grok)(?:-(?:app|pc|key|wake|fix))?|all(?:-pc)?)(?:-t[0-9a-z]{6,7})?|automation|live|agents|security)$/;
 const contentHash = /^#content(?:-(?:accounts|rule))?$/;
 // 협업실에서 열 수 있는 자리(주소의 # 뒤)만. 모르는 글은 빈 글이 된다. 작업실(#office)은 첫 화면이라 넣지 않는다
-const roomSpot = (hash) => (['#compose', '#notes', '#course', '#debate', '#results', '#jobs'].includes(hash) || operationHash.test(hash) || contentHash.test(hash) || /^#job-\d{1,9}$/.test(hash) ? hash : '');
+const roomSpot = (hash) => (['#compose', '#notes', '#course', '#field', '#debate', '#results', '#jobs'].includes(hash) || operationHash.test(hash) || contentHash.test(hash) || /^#job-\d{1,9}$/.test(hash) ? hash : '');
 // 로그인하면 돌아올 자리. 옛 주소로 왔는데 할 일을 아직 못 했으면 그 주소다(cameBy). 예) #operations-pickle-key
 const backSpot = () => roomSpot(cameBy?.to === location.hash ? cameBy.from : location.hash);
 // 로그인하러 가는 주소. 화면을 불러온 때가 아니라 누르는 때에 정한다.
@@ -1016,6 +1016,7 @@ async function load() {
   if (mode === 'office') await office.enter();
   if (mode === 'notes') await notes.enter();
   if (mode === 'course') await course.enter();
+  if (mode === 'field') await field.enter();
 }
 // 기한(ui/care.js dueSync)이 달라져 오면 업무함을 다시 그린다. 적는 중이거나 창이 열려 있으면 다음에 그릴 때 보인다.
 // 작업실은 스스로 맞춘다(ui/office.js refresh).
@@ -1243,6 +1244,9 @@ function askLine(directive, source = '') {
   // 긴 일의 회차(worker/course.js courseSource). 예) 긴 일 8회 가운데 3회차 · 제출 서류 목록 만들기
   const turn = /^\[긴 일\] [^\n]*?(\d+)회차\(모두 (\d+)회\)/.exec(source || ''), now = turn && /\n\[이번에 할 일\] ([^\n]+)/.exec(source);
   if (turn) return h(`긴 일 ${turn[2]}회 가운데 ${turn[1]}회차` + (now ? ' · ' + now[1] : ''));
+  // 분야의 회차(worker/field.js fieldSource). 예) 분야 ‘빵 굽기’ · 비용은 얼마나 드나
+  const mine = /^\[분야\] ([^\n]*) · [^\n·]+\n/.exec(source || ''), asked = mine && /\n\[이번 질문\] ([^\n]+)/.exec(source);
+  if (mine) return h('분야 ‘' + mine[1] + '’' + (asked ? ' · ' + asked[1] : ' · 질문 지도'));
   const to = contentGoal(directive, source);
   return h(to ? to + '에 올릴 글' : ownWords(directive) || source.trim());
 }
@@ -1277,7 +1281,7 @@ function shelfHint() {
   return n ? todoRow('넘길 결과물 ' + n + '건', '남길 것은 지식 창고로 넘기고, 필요 없는 것은 지우세요. 넘긴 글만 비서들이 다음 일에 참고합니다.', '<a class="todo-go" href="#results">결과물 선반 열기</a>') : '';
 }
 function todoBand() {
-  const rows = [!DEMO && isOwner() && typeof automationCenter !== 'undefined' && automationCenter.testHint?.(), typeof careLinks === 'function' && careLinks(), typeof contentHint === 'function' && contentHint(), typeof careBand === 'function' && careBand(), checkNotice(), typeof courseHint === 'function' && courseHint(), shelfHint(), connectHint(),
+  const rows = [!DEMO && isOwner() && typeof automationCenter !== 'undefined' && automationCenter.testHint?.(), typeof careLinks === 'function' && careLinks(), typeof contentHint === 'function' && contentHint(), typeof careBand === 'function' && careBand(), checkNotice(), typeof fieldHint === 'function' && fieldHint(), typeof courseHint === 'function' && courseHint(), shelfHint(), connectHint(),
     typeof storageHint === 'function' && storageHint()].filter(Boolean).join('');
   if (!rows) return '';
   return `<section class="todo-band" aria-label="지금 할 일"><h2>지금 할 일 <small>${rows.match(/<li class="todo[ "]/g).length}</small></h2><ul>${rows}</ul></section>`;
@@ -1448,6 +1452,8 @@ function render() {
       ? notes.page()
       : mode === 'course'
       ? course.page()
+      : mode === 'field'
+      ? field.page()
       : mode === 'content'
       ? contentPage()
       : jobForm
@@ -2396,7 +2402,7 @@ const operationSections = {
 // ‘협업 운영’이라는 이름은 화면 곳곳의 안내문이 길잡이로 쓰고 있어 그대로 둔다
 function roomGroup() {
   if (mode === 'office') return location.hash === '#results' ? 'know' : 'office';
-  return mode === 'operations' ? 'ops' : mode === 'content' ? 'post' : ['notes', 'compose'].includes(mode) ? 'know' : 'work';
+  return mode === 'operations' ? 'ops' : mode === 'content' ? 'post' : ['notes', 'compose', 'field'].includes(mode) ? 'know' : 'work';
 }
 const roomScreens = {
   work: ['일감 메뉴', [['jobs', '#jobs', '업무함', 'box'], ['course', '#course', '긴 일', 'refresh'], ['debate', '#debate', '의논방', 'chat']]],
@@ -2405,7 +2411,7 @@ const roomScreens = {
 function roomNavigation(group) {
   const [label, screens] = roomScreens[group];
   return `<nav class="ops-nav" aria-label="${label}">${screens.map(([id, href, title, sym]) =>
-    `<a href="${href}"${mode === id || (id === 'notes' && mode === 'compose') ? ' aria-current="page"' : ''}>${icon(sym)}<span>${title}</span></a>`).join('')}</nav>`;
+    `<a href="${href}"${mode === id || (id === 'notes' && mode === 'compose') || (href === '#results' && mode === 'field') ? ' aria-current="page"' : ''}>${icon(sym)}<span>${title}</span></a>`).join('')}</nav>`;
 }
 function operationNavigation(section) {
   return `<nav class="ops-nav" aria-label="협업 운영 메뉴">${Object.entries(operationSections).map(([key, [title, sym]]) =>
@@ -2726,6 +2732,7 @@ function switchBoard(next) {
   else if (mode === 'office') office.enter();
   else if (mode === 'notes') notes.enter();
   else if (mode === 'course') course.enter();
+  else if (mode === 'field') field.enter();
   else if (!DEMO) syncOpenBoard();
 }
 // 받지 않는 꼬리가 붙은 연결 주소는 그 비서의 첫 단계로, 비서를 모르면 협업 운영으로. 예) #connect-grok-abc → #connect-grok, #connect-all-key → #operations
@@ -2746,6 +2753,7 @@ function boardForUrl() {
   if (location.hash === '#compose') return 'compose';
   if (!DEMO && !agentView && location.hash === '#notes') return 'notes';
   if (!DEMO && !agentView && location.hash === '#course') return 'course';
+  if (!DEMO && !agentView && location.hash === '#field') return 'field';
   return 'jobs';
 }
 if (location.pathname === '/room' || agentView) {
@@ -3528,6 +3536,9 @@ async function click(btn) {
     case 'notes-op':
       if (!DEMO && isOwner()) await notes.click(btn);
       break;
+    case 'field-op':
+      if (!DEMO && isOwner()) await field.click(btn);
+      break;
     case 'course-op':
       if (!DEMO && isOwner()) await course.click(btn);
       break;
@@ -3566,6 +3577,7 @@ async function click(btn) {
       if (mode === 'content') return contentLoad();
       if (mode === 'office') return office.refresh();
       if (mode === 'course') return course.load();
+      if (mode === 'field') return field.load();
       await load();
       if (role) toast('새로고침했습니다.');
       break;
@@ -3849,6 +3861,7 @@ document.addEventListener('input', (e) => {
   if (e.target.form?.id === 'knowledge') return knowledgeInput(e.target);
   if (mode === 'compose') return composer.input(e.target);
   if (mode === 'course') return course.input(e.target);
+  if (mode === 'field') return field.input(e.target);
   if (mode === 'office' && e.target.id === 'rs-find') return results.input(e.target);
   if (mode === 'office' && typeof ask !== 'undefined') return ask.input(e.target);
   if (e.target.id === 'search') {

@@ -168,7 +168,7 @@ const contentFlowShots = ({ cards } = {}) => [
 function contentFlowPlan({ std }, photo, role) {
   const today = contentToday(stamp()), day = (d) => new Date(d * 86400000).toISOString().slice(0, 10), { news, cards } = std, span = '최근 ' + news + '일(' + day(today - news) + '~' + day(today) + ', 한국 날짜)';
   return ['기억으로 쓰지 말고 웹에서 직접 연 것과 원문(source)에 있는 것만 적으세요. ' + contentTrust,
-    '① ' + (!news ? '읽는 사람에게 쓸모 있는 이야기 하나' : std.given && !cards ? '정해진 주제에서 ' + span + ' 소식, 없으면 가장 최근에 확인되는 사실' : span + ' 소식 가운데 읽는 사람에게 가장 쓸모 있는 ' + (cards ? cards + '건' : '하나')) + '을 고르세요. 최근 올린 글, 만드는 중인 글과 겹치면 빼세요.',
+    '① ' + (std.cite ? '원문(source)의 ‘확인된 사실’로 풀 이야기 하나' : !news ? '읽는 사람에게 쓸모 있는 이야기 하나' : std.given && !cards ? '정해진 주제에서 ' + span + ' 소식, 없으면 가장 최근에 확인되는 사실' : span + ' 소식 가운데 읽는 사람에게 가장 쓸모 있는 ' + (cards ? cards + '건' : '하나')) + '을 고르세요. 최근 올린 글, 만드는 중인 글과 겹치면 빼세요.',
     ...(news ? ['② 소식 줄 · ' + (std.given && !cards ? '소식을 찾았으면 ' : '') + (cards ? '소식마다 한 줄씩 ‘소식 번호 | 날짜 | 원문 주소 | 무엇이 새로운가’' : '‘소식 | 날짜 | 원문 주소 | 무엇이 새로운가’ 한 줄') + '. 날짜는 연도까지, 주소는 첫 화면이 아니라 그 소식이 실린 글. 예) 소식' + (cards ? ' 1' : '') + ' | 2026-12-25 | https://example.com/news/1 | 예약까지 해 주는 기능이 나옴'] : []),
     '③ 원문 발췌 · ' + (cards ? '소식마다 ' : '') + '날짜·숫자·이름이 든 문장 ' + (cards ? '2~3개' : '4~6개') + '를 원문 그대로 짧게. 글과 검수는 이 발췌만 보고 일합니다.',
     '④ 핵심 한 문장, 비교나 판단 하나, 읽는 사람이 바로 해 볼 것 하나. 글은 쓰지 마세요.',
@@ -179,7 +179,7 @@ function contentFlowWrite(flow, id, photo) {
   const { std } = flow, fix = contentFixIn(flow);
   return [(fix && fix + '반영해 ') + '전문가가 쓴 글을 완성하세요. 말투는 설정대로, 사실은 기획의 발췌에 있는 것만 씁니다.',
     std.cards ? '- 첫 문장에 무엇을 알게 되는지, 이어서 소식 ' + std.cards + '건을 번호 순서대로 두세 문장씩(언제 무엇이 나왔고 무엇이 달라지는지)' : '- 첫 문장에 새로운 점과 결론, 이어서 날짜·숫자·이름이 든 사실 3개쯤',
-    '- 비교나 판단 하나(‘저는 이렇게 봅니다’처럼), 오늘 바로 해 볼 것 하나' + (std.news ? ', 끝에 ‘출처: 발표한 곳, 날짜’ 한 줄' : ''),
+    '- 비교나 판단 하나(‘저는 이렇게 봅니다’처럼), 오늘 바로 해 볼 것 하나' + (std.news || std.cite ? ', 끝에 ‘출처: 발표한 곳, 날짜’ 한 줄' : ''),
     '- 뻔한 말로 채우지 말고, 겪지 않은 일을 겪은 것처럼 쓰지 마세요.',
     '올리기: ieum_post {"op":"upload","id":' + id + ',"text":"…"} → 같은 글을 ieum_submit으로 제출' + (photo ? '(handoff에 사진 줄)' : '') + '. 곳마다 다르게 쓰려면 instagram·threads·facebook·x 칸을 쓰세요. 쓰레드는 500자, X는 한글 140자에 주소 없이. 길면 이음이 앞부분만 씁니다.',
     ...(photo ? [contentFlowShots(std)] : [])].join('\n');

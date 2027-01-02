@@ -130,9 +130,11 @@ const results = (() => {
     const store = tab === 'store', rows = store ? storeRows() : shelfRows(), ids = rows.map((r) => (store ? r.id : r.k));
     const picked = ids.filter((id) => chosen.has(id)).length;
     const aged = store ? rows.filter((r) => !r.used).length : rows.filter((r) => r.at && now() - r.at > old).length;
+    const read = store ? rows.filter((r) => r.kind === '옵시디언' && !r.off).length : 0; // 예전에 읽어 온 글. 지우지 않고 한꺼번에 빼 둘 수 있다
     const quick = op(picked === ids.length ? '고르기 풀기' : '모두 고르기', 'pick-all', '', 'flat') +
-      (aged ? op(store ? `쓰인 적 없는 글 ${n(aged)}건 고르기` : `30일 넘은 것 ${n(aged)}건 고르기`, 'pick-old', '', 'flat') : '');
-    const acts = picked ? `<b>고른 ${n(picked)}건</b>` + (store ? '' : op('지식 창고로 넘기기', 'keep-picked', '', 'primary')) + op('지우기', store ? 'remove-picked' : 'drop-picked')
+      (aged ? op(store ? `쓰인 적 없는 글 ${n(aged)}건 고르기` : `30일 넘은 것 ${n(aged)}건 고르기`, 'pick-old', '', 'flat') : '') +
+      (read ? op(`옵시디언에서 읽어 온 글 ${n(read)}건 고르기`, 'pick-read', '', 'flat') : '');
+    const acts = picked ? `<b>고른 ${n(picked)}건</b>` + (store ? op('참고하지 않기', 'rest-picked', '', 'primary') : op('지식 창고로 넘기기', 'keep-picked', '', 'primary')) + op('지우기', store ? 'remove-picked' : 'drop-picked')
       : store ? '<span>정리할 글을 고르세요</span>' : op('모두 넘기기', 'keep-all');
     return `<div class="rs-quick"><span>${find ? '찾은 ' : ''}${n(rows.length)}건</span>${quick}</div><div class="rs-acts">${acts}</div>`;
   }
@@ -266,8 +268,9 @@ const results = (() => {
       // 못 읽으면 화면에 있는 것으로 만든 글을 그대로 둔다
     }
   }
-  const tabs = () => `<div class="rs-tabs" role="group" aria-label="보기">` + [['shelf', '결과물 선반', shelfRows('').length], ['store', '지식 창고', notes.length]]
-    .map(([k, name, count]) => `<button type="button" data-action="results-op" data-value="tab" data-id="${k}" aria-pressed="${tab === k}">${name} <small>${n(count)}</small></button>`).join('') + `</div>`;
+  // 분야 칸은 따로 그리는 화면이다(ui/field.js). 칸 줄만 함께 쓴다
+  const tabs = (on = tab) => `<div class="rs-tabs" role="group" aria-label="보기">` + [...(typeof field === 'undefined' ? [] : [['field', '분야', (state.fields || []).length]]), ['shelf', '결과물 선반', shelfRows('').length], ['store', '지식 창고', loaded ? notes.length : marks().kept.length]]
+    .map(([k, name, count]) => `<button type="button" data-action="results-op" data-value="tab" data-id="${k}" aria-pressed="${on === k}">${name} <small>${n(count)}</small></button>`).join('') + `</div>`;
   function page() {
     const head = `<div class="of-page rs-page" id="office">` +
       pageHead('결과물', '끝난 일을 확인하고, 남길 것은 지식 창고로 넘깁니다', '<button type="button" class="light" data-action="office-op" data-value="close">작업실로 돌아가기</button>');
@@ -336,6 +339,11 @@ const results = (() => {
   async function click(btn) {
     const { value, id } = btn.dataset, key = keyOf(id), room = typeof key === 'string' ? Number(key.slice(5)) : null, num = room ?? Number(id);
     try {
+      if (value === 'tab' && (id === 'field' || !here())) {
+        history.replaceState(null, '', location.pathname + (id === 'field' ? '#field' : '#results'));
+        if (id !== 'field') show(id);
+        return switchBoard(id === 'field' ? 'field' : 'office');
+      }
       if (value === 'tab') { show(id); return render(); }
       if (value === 'said-close') { handed = null; return paint(); }
       if (value === 'back') chosen.clear();
@@ -369,7 +377,7 @@ const results = (() => {
         if (!from) return;
         if (modal.open) modal.close();
         handed = null;
-        return ask.open(value === 'next' ? '' : `‘${[...from.title].slice(0, 60).join('')}’ 내용으로 SNS 글 써 줘`, value === 'next' ? { from } : { from, end: 'post', talk: false, long: false });
+        return ask.open(value === 'next' ? '' : `‘${[...from.title.replace(/^지식 · /, '')].slice(0, 60).join('')}’ 내용으로 SNS 글 써 줘`, value === 'next' ? { from } : { from, end: 'post', talk: false, long: false });
       }
       if (value === 'room') {
         history.replaceState(null, '', location.pathname + '#debate');
@@ -387,9 +395,15 @@ const results = (() => {
         pick = num;
         return await handleFileAction({ dataset: { value: 'locate-file', id: btn.dataset.file } });
       }
-      if (value === 'pick-all' || value === 'pick-old') {
+      if (value === 'rest-picked') {
+        // 한 번에 50건까지 보내므로 나눠 보낸다
+        const ids = storeRows().filter((r) => chosen.has(r.id) && !r.off).map((r) => r.id);
+        for (let i = 0; i < ids.length; i += 50) if (!(await api('knowledge', { action: 'set', ids: ids.slice(i, i + 50), off: true }))) return;
+        return await after(ids.length ? `${n(ids.length)}건을 비서들이 더는 참고하지 않습니다. 글은 그대로 있습니다.` : '이미 참고하지 않는 글입니다.');
+      }
+      if (['pick-all', 'pick-old', 'pick-read'].includes(value)) {
         const store = tab === 'store', rows = store ? storeRows() : shelfRows(), keyFor = (r) => (store ? r.id : r.k);
-        const want = value === 'pick-all' ? rows : rows.filter((r) => (store ? !r.used : r.at && now() - r.at > old));
+        const want = value === 'pick-all' ? rows : value === 'pick-read' ? rows.filter((r) => r.kind === '옵시디언' && !r.off) : rows.filter((r) => (store ? !r.used : r.at && now() - r.at > old));
         const all = want.length > 0 && want.every((r) => chosen.has(keyFor(r)));
         chosen.clear();
         if (!all) want.forEach((r) => chosen.add(keyFor(r)));
@@ -465,7 +479,7 @@ const results = (() => {
   // 넘긴 의논의 글: 옵시디언 폴더에 넣을 때 쓴다(ui/vault.js). 예) [{ id: 12, room: 3, title: '봄 행사 날짜', at: 1798000000 }]
   const keptTalks = () => notes.filter((x) => x.source === 'debate' && !x.off).map((x) => ({ id: x.id, room: Number(x.ref), title: x.title, at: x.at }));
   // count: 아직 결과물 선반에 있는 건수. 작업실 선반·메뉴·지금 할 일·결과물 탭이 모두 이 수를 쓴다.
-  return { page, load, ready, kept, where, mark, keptTalks, link: linkView, isLoaded: () => loaded, input, click, use, choose, show, redraw, reset, count: () => shelfRows('').length };
+  return { page, tabs, load, ready, kept, where, mark, keptTalks, link: linkView, isLoaded: () => loaded, input, click, use, choose, show, redraw, reset, count: () => shelfRows('').length };
 })();
 document.addEventListener('change', (e) => {
   const el = e?.target;

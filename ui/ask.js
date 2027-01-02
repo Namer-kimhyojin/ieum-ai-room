@@ -292,7 +292,9 @@ const ask = (() => {
     // 처음 펼칠 때만 떠오르게 한다. 고를 때마다 다시 그리므로 그대로 두면 누를 때마다 깜박인다
     const first = born ? ' data-new' : '';
     born = false;
-    return `<div class="ask-plan" role="group" aria-label="이렇게 진행합니다"${first}><h2>이렇게 진행합니다</h2>` +
+    // 쌓아서 올리기까지 적었으면 둘을 잇는 ‘분야’를 권한다(ui/field.js)
+    const both = typeof field !== 'undefined' && !from && fieldSaid(text) ? `<p class="ask-field"><span>쌓기와 글쓰기를 이어서 하려면 분야로 시작하세요. 질문을 하나씩 파고, 쌓은 답으로 글을 씁니다</span>${op('분야로 시작', 'field')}</p>` : '';
+    return `<div class="ask-plan" role="group" aria-label="이렇게 진행합니다"${first}><h2>이렇게 진행합니다</h2>${both}` +
       line('일의 끝', Object.entries(askEnds).map(([k, name]) => chip(name, 'end', k, plan.end === k)).join('')) +
       long + (plan.long ? wayFields(line) : '') +
       `<ol class="ask-steps" aria-label="차례">${plan.steps.map(step).join('')}</ol>${facts}<button type="button" class="ask-open" data-action="ask-op" data-value="fold" aria-expanded="${fold}" aria-controls="ask-fold">${fold ? '접기' : '세부 바꾸기'}</button>` +
@@ -393,6 +395,7 @@ const ask = (() => {
   }
   async function click(btn) {
     const { value, id } = btn.dataset;
+    if (value === 'field') return field.open(fieldName(text));
     if (value === 'start') return start();
     if (value === 'fold') { fold = !fold; return render(); }
     if (value === 'open') {

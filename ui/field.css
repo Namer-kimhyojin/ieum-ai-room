@@ -1,0 +1,46 @@
+/* 분야 화면(ui/field.js). 카드·단추·칩은 긴 일(course.css)과 한마디 창의 것을 그대로 쓴다 */
+.fd-none { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0; padding: 12px 16px; border-radius: 12px; background: var(--bg); color: var(--muted); font-size: 0.9375rem; }
+.fd-none b { margin-right: 8px; color: var(--text); font-weight: 600; }
+.fd-form { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.co-card .fd-form { padding: 16px; background: var(--bg); }
+.fd-form label { display: grid; gap: 4px; margin: 0; font-size: 0.9375rem; }
+.fd-form label small, .co-now small { color: var(--muted); font-weight: 400; }
+.fd-form input, .fd-form textarea { min-height: 44px; margin: 0; padding: 8px 12px; border: 1px solid #cfd5e2; border-radius: 10px; background: #fff; font: inherit; }
+.fd-form input[type='text'], .fd-form textarea { width: 100%; }
+.fd-form .fd-time { display: flex; align-items: center; gap: 8px; }
+.fd-tip { margin: -4px 0 0; color: var(--muted); font-size: 0.875rem; }
+.fd-steps { display: grid; gap: 4px; margin: 0; padding: 12px 16px 12px 36px; border-radius: 12px; background: var(--bg); font-size: 0.9375rem; }
+.fd-name { overflow-wrap: anywhere; }
+.co-page .fd-name { font-size: 1.25rem; }
+.fd-count { color: var(--muted); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+.fd-count b { color: var(--text); font-weight: 600; }
+.fd-bar { width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--shade); accent-color: var(--primary); appearance: none; }
+.fd-bar::-webkit-progress-bar { background: var(--shade); }
+.fd-bar::-webkit-progress-value { border-radius: 4px; background: var(--primary); }
+.fd-bar::-moz-progress-bar { border-radius: 4px; background: var(--primary); }
+.fd-link { margin: 0; padding: 12px 16px; border-radius: 12px; background: #f5f7fb; font-size: 0.9375rem; }
+.fd-part { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+.co-card .fd-part h3 { font-size: 1rem; }
+.fd-part h3 small { margin-left: 4px; color: var(--muted); font-weight: 400; }
+.fd-list, .fd-asks { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.fd-ans { display: grid; gap: 4px; min-width: 0; }
+.fd-ans h4 { margin: 0; font-size: 1rem; font-weight: 500; overflow-wrap: anywhere; }
+.fd-meta { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; color: var(--muted); font-size: 0.875rem; }
+.fd-mine { margin: 4px 0 0; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.fd-mine b { margin-right: 4px; color: var(--muted); font-size: 0.8125rem; font-weight: 500; }
+.fd-acts { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.fd-acts button { min-height: 36px; padding-inline: 8px; }
+.fd-ans .fd-acts button:first-child { margin-left: -8px; }
+.fd-asks { gap: 8px; }
+.fd-asks li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 16px; }
+.fd-asks p { margin: 0; overflow-wrap: anywhere; }
+.fd-asks p b { font-weight: 400; }
+.fd-asks small { grid-column: 1; color: var(--muted); font-size: 0.875rem; }
+.fd-asks .fd-acts { grid-column: 2; grid-row: 1 / span 2; flex-wrap: nowrap; }
+.fd-tag { display: inline-block; margin-left: 8px; padding: 0 8px; border-radius: 8px; background: var(--shade); color: var(--primary); font-size: 0.8125rem; line-height: 1.75; white-space: nowrap; }
+.fd-now { color: var(--primary); font-size: 0.875rem; }
+.ask-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0; padding: 12px 16px; border-radius: 12px; background: #e2f3ea; font-size: 0.9375rem; }
+@media (max-width: 600px) {
+  .fd-asks li { grid-template-columns: minmax(0, 1fr); }
+  .fd-asks .fd-acts { grid-column: 1; grid-row: auto; margin-left: -8px; }
+}

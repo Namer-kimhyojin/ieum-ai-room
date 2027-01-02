@@ -829,7 +829,7 @@ test('업무함 · 긴 일의 회차는 비서에게 보낸 지시문 대신 몇
   assert.equal(askLine('', '안내문 써 줘'), '안내문 써 줘');
 });
 
-// ── 메뉴 사이를 잇는 길(1.56.0) ──
+// ── 메뉴 사이를 잇는 길(1.57.0) ──
 test('작업실 · 끝내지 않고 닫은 일은 누구의 할 일로도 보이지 않는다', () => {
   const { view } = pure(), on = { agents: agents(['pickle', 'duet', 'dots']), role_off: [] };
   const job = (lifecycle) => ({ id: 11, title: '12월 27일 글', results: { duet: '끝', dots: '끝' }, final: null, lifecycle, flow: { active: 'pickle', sequence: ['duet', 'dots', 'pickle'] } });

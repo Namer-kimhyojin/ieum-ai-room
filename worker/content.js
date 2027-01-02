@@ -196,8 +196,12 @@ async function contentRecent(db, owner) {
 // by: 피클이 등록할 때 { title, text 원문, directive, ask }
 // note: 바탕이 되는 글. 지식 창고에서 꺼냈거나(worker/course.js) 내가 고른 결과물(input.from). 이 글로 쓰므로 새 소식을 찾지 않는다
 // 예) { topic: '…', from: { job: 7 } } → 업무 7의 최종 보고로 쓴다 · { room: 3 } 의논의 결론 · { note: 12 } 지식 창고의 글
-async function contentStart(env, owner, input, by = null, note = null) {
-  if (input.from !== undefined) note = await knowledgeBase(env.DB, owner, input.from);
+// seed: 정기 발행이 내 분야에서 고른 것(worker/field.js fieldSeed) { note, mark 어느 분야의 어느 질문인지, steer 새 소식을 고를 내 분야 }
+async function contentStart(env, owner, input, by = null, note = null, seed = null) {
+  // 분야의 답으로 쓰는 글은 확인된 사실만 추려 준다(내가 고른 글이든, 지식에서 꺼낸 글이든 같다)
+  const mine = seed ?? (input.from || note?.id ? await fieldFrom(env.DB, owner, input.from ?? { note: note.id }) : null), mark = mine?.mark;
+  if (mine?.note) note = mine.note;
+  else if (input.from !== undefined) note = await knowledgeBase(env.DB, owner, input.from);
   const db = env.DB, rule = await contentRule(db, owner);
   ensure(rule, 409, '먼저 계정 소개와 올릴 곳을 저장하세요.');
   const request = valid(input.request_id, 128), topic = contentLine(input.topic, 500, '주제');
@@ -227,15 +231,16 @@ async function contentStart(env, owner, input, by = null, note = null) {
     '[만들 것] ' + contentNames(channels) + '에 올릴 글 1건' + (cards ? ' · 카드뉴스 ' + cards + '장(사진 1장에 소식 1건)' : '') + (draft ? ' · 초안만(올리지 않음)' : '') + (at ? ' · 게시 예정 ' + contentKst(at) + '(한국 시간)' : ''),
     '[주제] ' + (topic || (by ? '사용자가 맡긴 일을 보고 정하세요.' : '정해지지 않았습니다. 아래 소개와 최근 글을 보고 겹치지 않게 정하세요.')),
     ...(by ? ['[사용자가 맡긴 일] ' + by.title, by.text, ...line('꼭 지킬 것', by.directive)] : []),
+    ...line('내 분야', !topic && seed?.steer ? seed.steer + ' — 소식은 이 분야에서 먼저 고르고, 마땅한 것이 없을 때만 다룰 주제에서 고르세요.' : ''),
     ...line('다룰 주제', topic ? '' : rule.topics), ...line('계정 소개', rule.about), ...line('읽는 사람', rule.audience),
     ...line('말투', rule.tone), ...line('피할 것', rule.avoid), ...line('다룰 소식', news ? '최근 ' + news + '일 안에 나온 것' : ''), ...line('사진 화풍', photo ? rule.style : ''),
-    ...(note ? ['[' + (note.from ?? '지식 창고 #' + note.id) + '] ' + note.title, [...note.body].slice(0, 4000).join(''), '[쓰는 법] 위 글의 사실과 출처를 그대로 씁니다. 처음부터 다시 조사하지 않고, 바뀌었을 수 있는 숫자만 확인합니다.'] : []),
+    ...(note ? ['[' + (note.from ?? '지식 창고 #' + note.id) + '] ' + note.title, [...note.body].slice(0, 4000).join(''), '[쓰는 법] ' + (note.how ?? '위 글의 사실과 출처를 그대로 씁니다. 처음부터 다시 조사하지 않고, 바뀌었을 수 있는 숫자만 확인합니다.')] : []),
     '[올릴 곳 규칙]', ...channels.map((c) => '- ' + socialKinds[c].name + ': ' + contentLimits[c].hint),
     ...(recent.length ? ['[최근 올린 글과 반응]', ...recent] : []),
   ].join('\n');
   // 기록을 먼저 남겨, 피클이 배정 요청을 읽는 순간부터 콘텐츠 업무로 알아본다.
   const row = old || await first(db, 'INSERT INTO ieum_content(owner,request_id,title,body,created_at) VALUES(?,?,?,?,?) RETURNING id',
-    owner, request, title, JSON.stringify({ v: 2, channels, mode, publish_at: at, topic, std: { ed: 2, news, given: !!topic, style: rule.style, ...(cards ? { cards } : {}) }, ...(draft ? { draft: 1 } : {}), ...(by ? { by: 'pickle', ask: by.ask } : {}) }), stamp());
+    owner, request, title, JSON.stringify({ v: 2, channels, mode, publish_at: at, topic, std: { ed: 2, news, given: !!topic, style: rule.style, ...(cards ? { cards } : {}), ...(mark?.ask ? { cite: 1 } : {}) }, ...(mark ? { field: mark } : {}), ...(draft ? { draft: 1 } : {}), ...(by ? { by: 'pickle', ask: by.ask } : {}) }), stamp());
   try {
     await planAction(db, { owner, role: 'owner' }, {
       action: 'create', request_id: request, title, source, directive: contentStageDirective(channels, mode, { draft, photo }),
@@ -941,7 +946,9 @@ async function contentRepeat(env, owner) {
     // 승인 없이 올리는 글은 올릴 때가 이미 지났으면 다음 글을 막지 않는다. 그래도 모두 10건이 쌓이면 쉰다.
     ensure((busy.fresh < 3 && busy.n < 10) || (await first(db, 'SELECT 1 AS y FROM ieum_content WHERE owner=? AND request_id=?', owner, request)), 409,
       '확인을 기다리는 콘텐츠가 ' + busy.n + '건이라 새로 만들지 않았습니다. 먼저 승인하거나 취소하세요.');
-    await contentStart(env, owner, { request_id: request, publish_at: slot });
+    // 내 분야에 쌓아 둔 답이 있으면 그것으로, 없으면 내 분야의 새 소식으로 쓴다. 분야가 없으면 지금까지처럼 설정대로
+    const seed = await fieldSeed(db, owner, request);
+    await contentStart(env, owner, { request_id: request, publish_at: slot, ...(seed?.topic ? { topic: seed.topic } : {}) }, null, null, seed);
   } catch (e) {
     // 게시 3시간 전까지는 이번 차례로 되돌려 다음 점검에서 다시 한다(요청 번호가 같아 두 벌은 안 생긴다). 그사이 내가 요일·시각을 바꿨으면 바꾼 설정을 따른다.
     // 다른 점검이 더 앞선 글로 이미 되돌려 놓았으면 그대로 둔다. 거기서부터 차례로 다시 한다.

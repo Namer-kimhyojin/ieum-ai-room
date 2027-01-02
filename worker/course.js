@@ -62,7 +62,14 @@ async function courseBegin(env, c, { again = null, slot = null } = {}) {
     ON CONFLICT DO NOTHING RETURNING n`, c.id, n, owner, request, now, c.id))) return false;
   const user = { owner, role: 'owner' }, way = courseWays[b.axis][b.way];
   try {
-    if (b.axis === 'post') {
+    // 분야의 쌓기(worker/field.js): 무엇을 팔지는 분야가 정한다. 팔 질문이 없으면 이번 차례를 쉰다.
+    if (b.field) {
+      if (!(await fieldBegin(db, c, n, request, user, again))) {
+        await run(db, "DELETE FROM ieum_course_turn WHERE course_id=? AND n=? AND status='open'", c.id, n);
+        await courseSet(db, c, { problem: null, next_at: courseSlot(b.repeat, now) });
+        return false;
+      }
+    } else if (b.axis === 'post') {
       // 지식에서 꺼내 쓰기: 아직 쓰지 않은 가까운 글 하나. 없으면 목표만으로 쓴다.
       const note = b.way === 'digest' ? (await knowledgeFind(db, owner, b.aim, { limit: 20, min: 0.1 })).map((x) => x.note).find((x) => !(b.used || []).includes(x.id)) : null;
       await contentStart(env, owner, { request_id: request, topic: courseTopic(c, n, past, note), ...(b.channels ? { channels: b.channels } : {}), ...(slot ? { publish_at: slot } : {}), ...(b.review ? { mode: 'review' } : {}) }, null, note);
@@ -112,12 +119,13 @@ async function courseEnd(db, c, t, got) {
   const carry = got.done ? courseCarry(got.text) : { brief: got.lost, next: '' }, now = stamp();
   if (!(await first(db, "UPDATE ieum_course_turn SET status=?,brief=?,next=?,done_at=? WHERE course_id=? AND n=? AND status='open' RETURNING n", got.done ? 'done' : 'lost', carry.brief, carry.next || null, now, c.id, t.n))) return;
   // 쌓기는 지식 노트라 저절로 들어간다. 나머지는 고른 대로 회차 결과를 지식 창고에 넣는다.
+  if (c.body.field) await fieldEnd(db, c, t, got);
   if (got.done && c.body.keep && got.job) await contentSafe(() => knowledgeKeep(db, c.owner, [got.job]), 0);
   // 회차마다 완료 확정을 누르지 않게 닫는다. 결과는 결과물 선반에서 기다리고, 고칠 것은 다음 회차에 부탁한다.
   if (got.done && got.job && c.body.axis !== 'post') await knowledgeClose(db, c.owner, [got.job], 'system');
   if (t.n >= c.body.turns) return courseSet(db, c, { status: 'done', next_at: null, problem: null });
   const before = got.done ? null : await first(db, 'SELECT status FROM ieum_course_turn WHERE course_id=? AND n=?', c.id, t.n - 1);
-  if (before?.status === 'lost') await courseSet(db, c, { status: 'hold', problem: '두 회차가 잇달아 끝나지 못해 쉬고 있습니다. ' + got.lost + '. 살펴본 뒤 이어서 하세요.' });
+  if (before?.status === 'lost' && c.status !== 'done') await courseSet(db, c, { status: 'hold', problem: '두 회차가 잇달아 끝나지 못해 쉬고 있습니다. ' + got.lost + '. 살펴본 뒤 이어서 하세요.' });
 }
 const courseSeen = new Map();
 async function courseTick(env, owner, force = false) {
@@ -125,7 +133,8 @@ async function courseTick(env, owner, force = false) {
   if (!force && now - (courseSeen.get(owner) || 0) < 60) return false;
   courseSeen.set(owner, now);
   return contentSafe(async () => {
-    if (!(await first(db, "SELECT 1 AS y FROM ieum_course WHERE owner=? AND status<>'done' LIMIT 1", owner)) || (await roomPause(db, owner))) return false;
+    // 끝낸 긴 일이라도 하던 회차는 마저 거둔다
+    if (!(await first(db, "SELECT 1 AS y WHERE EXISTS (SELECT 1 FROM ieum_course WHERE owner=?1 AND status<>'done') OR EXISTS (SELECT 1 FROM ieum_course_turn WHERE owner=?1 AND status='open')", owner)) || (await roomPause(db, owner))) return false;
     for (const t of await all(db, "SELECT * FROM ieum_course_turn WHERE owner=? AND status='open' LIMIT 10", owner)) {
       const c = await courseOne(db, owner, t.course_id), look = await courseLook(db, c, t);
       let got = look;
@@ -133,7 +142,7 @@ async function courseTick(env, owner, force = false) {
         try { await save(db, { owner, role: 'pickle', system: courseBy }, { id: look.job, ...look.ready }, true); got = { done: true, job: look.job, text: look.ready.text }; } catch (e) { if (!(e instanceof Issue)) throw e; } // 그사이 차례가 바뀌었다. 다음 점검에서 다시 본다
       }
       if (got.done || got.lost) await courseEnd(db, c, t, got);
-      else if (got.none && now - t.at > courseMax.stuck) await courseBegin(env, c, { again: t, slot: null });
+      else if (got.none && now - t.at > courseMax.stuck) await (c.status === 'done' ? courseEnd(db, c, t, { lost: '시작하지 못한 채 끝냈습니다' }) : courseBegin(env, c, { again: t, slot: null }));
     }
     // 한 번에 하나만 시작한다(무료 저장소의 조회 한도). 나머지는 다음 점검에서 이어 간다.
     const due = await first(db, `SELECT * FROM ieum_course c WHERE owner=?1 AND status='on' AND next_at-CASE json_extract(body,'$.axis') WHEN 'post' THEN ${courseMax.lead} ELSE 0 END<=?2 AND coalesce(json_extract(body,'$.retry'),0)<=?2
@@ -148,7 +157,7 @@ async function courseTick(env, owner, force = false) {
   }, false);
 }
 async function courseCron(env) {
-  for (const { owner } of await contentSafe(() => all(env.DB, "SELECT DISTINCT owner FROM ieum_course WHERE status<>'done' LIMIT 20"), [])) {
+  for (const { owner } of await contentSafe(() => all(env.DB, "SELECT owner FROM ieum_course WHERE status<>'done' UNION SELECT owner FROM ieum_course_turn WHERE status='open' LIMIT 20"), [])) {
     await courseTick(env, owner, true);
     await coursePush(env, owner);
   }
@@ -170,10 +179,12 @@ async function courseView(db, c, full = true) {
     now: open ? { n: open.n, job: now.job ?? null, state: now.state ?? 'work', at: open.at } : null,
     ...(full ? { log: turns.filter((t) => t.status !== 'open').reverse().map((t) => ({ n: t.n, ok: t.status === 'done', brief: t.brief, at: t.done_at, job: t.status === 'done' ? t.job ?? null : null })) } : {}) };
 }
-const courseRows = (db, owner) => all(db, "SELECT * FROM ieum_course WHERE owner=? ORDER BY status='done',id DESC LIMIT 30", owner);
+// 분야의 쌓기는 분야 화면(worker/field.js)에서 보이므로 긴 일 목록에서 뺀다
+const courseOwn = "json_extract(body,'$.field') IS NULL";
+const courseRows = (db, owner) => all(db, "SELECT * FROM ieum_course WHERE owner=? AND " + courseOwn + " ORDER BY status='done',id DESC LIMIT 30", owner);
 // 작업실과 메뉴가 쓰는 짧은 목록(state.courses). 끝난 것은 빼고, 표가 아직 없으면 빈 목록
 const courseState = (db, owner) => contentSafe(async () => (await all(db, `SELECT c.id,c.title,c.status,c.problem,c.next_at,json_extract(c.body,'$.axis') AS axis,json_extract(c.body,'$.turns') AS turns,
-  (SELECT count(*) FROM ieum_course_turn t WHERE t.course_id=c.id AND t.status='done') AS done,(SELECT n FROM ieum_course_turn t WHERE t.course_id=c.id AND t.status='open') AS n FROM ieum_course c WHERE c.owner=? AND c.status<>'done' ORDER BY c.id DESC LIMIT 10`, owner)), []);
+  (SELECT count(*) FROM ieum_course_turn t WHERE t.course_id=c.id AND t.status='done') AS done,(SELECT n FROM ieum_course_turn t WHERE t.course_id=c.id AND t.status='open') AS n FROM ieum_course c WHERE c.owner=? AND c.status<>'done' AND ${courseOwn} ORDER BY c.id DESC LIMIT 10`, owner)), []);
 function courseRepeatOf(r) {
   ensure(r && Array.isArray(r.days) && r.days.length && new Set(r.days).size === r.days.length && r.days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6), 400, '요일을 하나 이상 고르세요.');
   ensure(typeof r.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(r.time), 400, '시각을 확인하세요. 예: 09:00');
@@ -181,11 +192,12 @@ function courseRepeatOf(r) {
 }
 const courseCount = (n) => (ensure(Number.isInteger(n) && n >= 2 && n <= courseMax.turns, 400, '회차는 2회에서 ' + courseMax.turns + '회 사이로 정하세요.'), n);
 // POST /api/course (소유자만): overview 목록 · create 만들기 · now 지금 한 회차 · tell 다음 회차에 부탁 · edit 주기·회차 바꾸기 · hold 쉬기 · resume 이어서 · finish 여기서 끝내기
-async function courseAction(env, owner, data) {
+// quiet: 목록 없이 동작만 한다(worker/field.js가 쓴다)
+async function courseAction(env, owner, data, quiet = false) {
   const db = env.DB, { action } = data || {}, now = stamp();
   const only = (...keys) => ensure(Object.keys(data).every((k) => k === 'action' || keys.includes(k)), 400, '이 요청에는 ' + keys.join(', ') + '만 넣으세요.');
   // daily: 콘텐츠의 정기 발행(따로 돈다). 긴 일 화면에서 함께 보인다
-  const list = async () => ({ now: stamp(), daily: (await contentRule(db, owner))?.repeat ?? null, courses: await Promise.all((await courseRows(db, owner)).map((r) => courseView(db, courseRow(r)))) });
+  const list = async () => quiet ? {} : ({ now: stamp(), daily: (await contentRule(db, owner))?.repeat ?? null, courses: await Promise.all((await courseRows(db, owner)).map((r) => courseView(db, courseRow(r)))) });
   if (action === 'overview') { only(); return contentSafe(list, { now, courses: [], pending: true }); }
   if (action === 'create') {
     only('request_id', 'title', 'aim', 'axis', 'way', 'repeat', 'turns', 'roles', 'keep', 'review', 'channels', 'first');
@@ -197,7 +209,7 @@ async function courseAction(env, owner, data) {
     if (data.axis === 'post') ensure(await contentRule(db, owner), 409, '먼저 콘텐츠 화면에서 계정 소개와 올릴 곳을 저장하세요.');
     const old = await first(db, 'SELECT id FROM ieum_course WHERE owner=? AND request_id=?', owner, request);
     if (old) return { ok: true, id: old.id, ...(await list()) };
-    const { n } = await first(db, "SELECT count(*) AS n FROM ieum_course WHERE owner=? AND status<>'done'", owner);
+    const { n } = await first(db, "SELECT count(*) AS n FROM ieum_course WHERE owner=? AND status<>'done' AND " + courseOwn, owner);
     ensure(n < courseMax.open, 409, '긴 일은 한꺼번에 ' + courseMax.open + '개까지 이어 갑니다. 하나를 끝낸 뒤 만드세요.');
     const repeat = courseRepeatOf(data.repeat), body = { axis: data.axis, way: data.way, aim, repeat, turns: courseCount(data.turns), keep: data.axis === 'report' ? data.keep === true : data.way === 'deepen', ...(data.roles?.length ? { roles: data.roles } : {}), ...(data.review ? { review: 1 } : {}), ...(data.channels ? { channels: contentChannels(data.channels) } : {}) };
     const row = await first(db, 'INSERT INTO ieum_course(owner,request_id,title,body,status,next_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) RETURNING *', owner, request, title, JSON.stringify(body), 'on', courseSlot(repeat, now + (data.axis === 'post' ? 3 * 3600 : 0)), now, now);
