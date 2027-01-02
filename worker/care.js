@@ -17,6 +17,7 @@ function careState(row, now, lastSubmit, reportAfter) {
     ({ id: row.id, title: row.title, kind, roles, since, days: since ? Math.floor(Math.max(0, now - since) / 86400) : null, ...extra });
   if (row.final) return item('review', ['owner'], null);
   const flow = row.flow ? JSON.parse(row.flow) : null;
+  if (shareGoing(flow)) return null; // 몫을 나눠 하는 중은 멈춘 것이 아니다(worker/share.js)
   if (flow?.blocked) return flow.retry_at && flow.retry_at > now - 3600 ? null : item('blocked', [flow.active], flow.updated_at, { version: flow.version, problem: flow.problem });
   if (flow && flow.active !== 'pickle')
     return flow.due_at <= now ? item('late', [flow.active], flow.updated_at, { version: flow.version }) : null;

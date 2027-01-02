@@ -147,7 +147,7 @@ test('자동 보고는 직접 허용한 설정을 저장한 뒤에만 적용한�
   await f.click('save');
   assert.deepEqual(f.calls[1],{
     action:'policy',confirm:true,
-    policy:{enabled:true,compile:true,documents:true,escalate:true,auto_finalize:true,delay:60,job_maker:'dots',debate_maker:'pickle',manage:true,ask_hand:true},
+    policy:{enabled:true,compile:true,documents:true,escalate:true,auto_finalize:true,delay:60,job_maker:'dots',debate_maker:'pickle',manage:true,ask_hand:true,crew:3},
   });
   // 결과물 담당: 업무함은 다른 비서, 의논방은 피클이 기본값. 저장하면 요약 줄에 나온다.
   assert.match(f.html(),/결과물 담당 · 업무함 닷츠 · 의논방 피클이 직접/);

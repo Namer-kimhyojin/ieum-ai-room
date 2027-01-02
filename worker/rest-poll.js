@@ -179,7 +179,9 @@ async function restReadNow(db, req, role, scheduled) {
     const kept = await keep();
     return kept ? json({ ...restResting(role, lane.runner), ...extra, ...(lined ? { line_seconds: lineRest() } : {}), scheduled }) : rejected();
   }
-  const signal = { ...(await restSignals(db, owner, role, scheduled)), ...extra };
+  // PC에는 겹치지 않는 할 일 목록(queue)과 동시에 할 사람 수(crew)도 준다. 대표 한 명이 조회해 나눠 주므로 조회 횟수는 그대로다.
+  const crew = via === 'pc' ? (['pickle', 'muse'].includes(role) ? 1 : (await autoSettings(db, owner)).policy.crew) : 0;
+  const signal = { ...(await restSignals(db, owner, role, scheduled, false, crew)), ...extra };
   const { checked_at: now, ready } = signal;
   await usageCheck(db, owner, role, ready);
   // Use the live credential in the final conditional update to catch a key
@@ -235,7 +237,7 @@ const restChanged = async (db, owner, role) => {
 };
 // cloud: 닷츠 클라우드 실행(worker/dots-cloud.js)이 묻는 것. 거기에는 파일 도구가 없어, 업무 파일을 만들거나 읽는 일은 빼고
 // 그런 일이 남은 업무 번호만 file_jobs로 준다.
-async function restSignals(db, owner, role, scheduled, cloud = false) {
+async function restSignals(db, owner, role, scheduled, cloud = false, crew = 0) {
   // 메인 자리: 다른 비서가 맡았으면 피클은 쉬고, 맡은 비서는 그 자리(pickle)의 신호와 나눠 맡기기도 함께 듣는다(worker/role-switch.js).
   const main = cloud ? 'pickle' : await mainRole(db, owner), seat = main !== 'pickle' && main === role;
   if (role === 'pickle' && main !== 'pickle') return { ...restResting(role, null), runner: undefined, note: mainRestMessage(main) };
@@ -275,12 +277,17 @@ async function restSignals(db, owner, role, scheduled, cloud = false) {
   const rank = (e) => (rests(e) ? 8 : 0) + (priorities.has(e.event_id) ? 0 : 4) + (report(e) ? 0 : e.kind === 'mention' ? 1 : isTask(e) ? 2 : 3);
   const firstEvent = events.sort((a, b) => rank(a) - rank(b) || a.at - b.at || a.id - b.id)[0];
   const ready = events.filter(isTask).length;
+  const one = (e) => ({ scope: e.scope, id: e.id, ...(report(e) ? { action: 'finalize' } : {}) });
   const plans = role === 'pickle' || seat ? await pendingPlans(db, owner) : [];
   // 결과물: 새 요청·수정 요청만 알립니다(접수한 건은 진행 중이라 다시 깨우지 않음). 처리는 통합 조회·ieum_files로.
   const made = (await deliverableQueue(db, owner, role)).filter((d) => d.status !== 'accepted');
   // 켠 까닭(앞에 적은 것부터 처리)과 마지막으로 바뀐 때, 늦은 업무 수. 늦은 단계가 새로 생기면 피클만 한 번 켠다(why의 late, worker/live.js).
   const why = [...(plans.length ? ['assign'] : []), ...restWhy.filter((k) => lit.some((e) => e.kind === k)), ...(!cloud && made.length ? ['deliverable'] : []), ...(refresh ? ['guidance'] : [])];
   const [changed, late] = cloud ? [] : await Promise.all([restChanged(db, owner, role), manageLateRows(db, owner)]);
+  // 같은 업무의 신호가 여럿이어도 한 줄이다. 예) 업무 41의 새 일과 지목 질문 → {scope:'job', id:41} 하나
+  // turn은 같은 번호가 새 차례로 다시 왔는지 알리는 값이다. 예) 일을 나눈 비서에게 합치기로 돌아온 업무. PC 도구는 차례가 같으면 잠시 쉬고, 다르면 바로 한다
+  const queue = !crew ? null : [...new Map([...plans.map((p) => ({ scope: 'plan', id: p.id, action: 'assign' })), ...lit.sort((a, b) => rank(a) - rank(b) || a.at - b.at || a.id - b.id).map((e) => ({ ...one(e), turn: e.event_id.slice(0, 12) }))]
+    .map((x) => [x.scope + x.id, x]).reverse()).values()].reverse().slice(0, 12);
   return {
     role,
     checked_at: now,
@@ -300,6 +307,7 @@ async function restSignals(db, owner, role, scheduled, cloud = false) {
     ...(plans.length ? { action: 'assign' } : report(firstEvent) ? {action:'finalize'} : {}),
     next: plans.length ? { scope: 'plan', id: plans[0].id } : firstEvent ? { scope: firstEvent.scope, id: firstEvent.id } : null,
     revision: roleSkills[role].revision,
+    ...(crew ? { crew, queue } : {}),
     ...(cloud ? { file_jobs: [...new Set([...found.filter(byFile), ...made].map((x) => x.job_id ?? x.id))], newest: Math.max(0, ...lit.map((e) => e.at)) } : {}),
   };
 }

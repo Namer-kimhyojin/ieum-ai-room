@@ -25,6 +25,8 @@ function newFlow(assigned, data, actor, now) {
     // 콘텐츠의 수준 기준(worker/content-level.js)과, 글 뒤에 남은 그림 단계 수
     ...(data.std ? { std: data.std } : {}),
     ...(data.tail ? { tail: data.tail } : {}),
+    // 여럿이 나눠 하기(worker/share.js)
+    ...(data.share ? { share: data.share } : {}),
     auto_assign: data.auto_assign === true,
     attempts: 0,
     blocked: false,
@@ -85,6 +87,8 @@ function visibleJob(row, role) {
   if (!workers.includes(role)) return false;
   // 콘텐츠 사진을 그리거나 보는 비서는 차례와 상관없이 연다(worker/content-stages.js).
   if (contentHelper(row, role)) return true;
+  // 나눈 몫을 맡은 비서(worker/share.js)
+  if (shareSeat(row, role)) return true;
   // 배정하지 않은 정리 담당은 결과가 모두 모인 뒤에만 본다(worker/deliverables.js).
   if (!JSON.parse(row.roles).includes(role)) return reportReader(row, role);
   return !row.flow || !!row[role] || JSON.parse(row.flow).active === role;
@@ -94,6 +98,8 @@ function flowView(row, role) {
     primary = isLeadRole(role),
     current = f.active === role;
   const canSee = primary || current;
+  // 몫을 나눠 하는 중은 사람과 피클에게 ‘멈춤’으로 보이지 않게 한다(worker/share.js)
+  const going = primary && shareGoing(f);
   const end = primary ? f.sequence.length : Math.max(0, f.sequence.indexOf(role));
   const staged = contentStaged(f);
   // Only the designated review packets are shared downstream. Never reuse the
@@ -110,9 +116,11 @@ function flowView(row, role) {
     auto_assign: f.auto_assign,
     attempts: f.attempts,
     stalled: !!(f.active && !f.blocked && stamp() >= f.due_at),
-    blocked: f.blocked,
+    blocked: f.blocked && !going,
+    ...(going ? { sharing: true } : {}),
     retry_at: f.retry_at,
-    problem: canSee ? f.problem : null,
+    ...(f.share && canSee ? { share: shareView(f.share) } : {}),
+    problem: canSee && !going ? f.problem : null,
     feedback: canSee ? f.feedback : null,
     // 콘텐츠의 검수에게는 올릴 글을 맨 앞에 둔다. 자료가 길어 뒤가 잘려도 글은 남는다(worker/content-stages.js).
     inputs: staged ? contentInputs(f, end) : f.sequence
@@ -330,6 +338,8 @@ async function takeStep(db, user, row, data, action, systemRetry = false, fileId
       ensure(actor === f.active && f.retry_at && t >= f.retry_at, 409);
       event.automatic = true;
     }
+    // 몫이 도는 중이면 남은 몫을 빼고 지금까지 모인 것으로 합치게 한다(worker/share.js)
+    if (shareGoing(f)) shareClose(f, t);
     clearFlowProblem(f);
     f.attempts++;
   } else if (action === 'issue' || action === 'return') {

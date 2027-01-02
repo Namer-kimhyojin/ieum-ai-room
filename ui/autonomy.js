@@ -54,6 +54,8 @@ var autonomy = (() => {
   const refused = (c) => /^http_40[134]$/.test(c?.last_outcome || '');
   const refusedText = 'Claude가 열쇠나 주소를 거절했습니다. Claude 열쇠를 넣으면 밀린 일로 한 번 다시 부릅니다.';
   const newKey = (c) => btn('Claude 열쇠 넣기','connect','link',refused(c) ? 'primary' : 'flat');
+  // PC에서 도는 비서를 동시에 몇 명까지 쓰나(worker/rest-poll.js)
+  const crews = [1, 2, 3, 5], crewOf = (p) => (crews.includes(p?.crew) ? p.crew : 3);
   const waitText = n => delays.includes(n) ? n+'분' : '미설정';
   const elapsed = n => !(Number.isFinite(n) && n >= 0) ? '—' :
     n < 60 ? Math.round(n)+'초' : n < 3600 ? Math.floor(n/60)+'분' : Math.floor(n/3600)+'시간 '+Math.floor(n/60)%60+'분';
@@ -308,6 +310,9 @@ var autonomy = (() => {
       <section class="od-part"><h3>비서가 스스로 일하기</h3>
         ${field('enabled')}
         <div class="od-sub">${['compile','documents','escalate','manage','ask_hand'].map(field).join('')}</div>
+        <label class="od-row"><span><b>한 비서를 동시에 몇 명까지</b><small>PC에서 도는 비서가 서로 다른 일을 함께 합니다. 많을수록 빨리 끝나지만 사용 한도에 일찍 닿을 수 있습니다. 피클과 뮤즈는 늘 한 명입니다.</small></span>
+          <select id="au-crew">${crews.map(n=>`<option value="${n}" ${n===crewOf(p)?'selected':''}>${n}명</option>`).join('')}</select>
+        </label>
         <p class="od-tip">듀엣을 5분마다 부르려면 자율 협업과 서버 자동 실행을 둘 다 켜야 합니다. <a class="inline-link" href="/guide/detail#automation">사용 안내</a></p>
       </section>
       <section class="od-part"><h3>결과물 담당</h3>
@@ -596,6 +601,7 @@ var autonomy = (() => {
   function policyBody() {
     const policy = Object.fromEntries(Object.keys(settings).map(k=>[k, $('#au-'+k).checked===true]));
     policy.delay = Number($('#au-delay').value);
+    policy.crew = Number($('#au-crew')?.value) || crewOf(snapshot?.policy);
     for (const k of Object.keys(makers)) policy[k] = $('#au-'+k).value || makerOf(snapshot?.policy,k);
     if (!delays.includes(policy.delay)) {
       error('보고 전 대기 시간을 선택하세요.');

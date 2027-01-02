@@ -67,7 +67,8 @@ pub struct StateStore {
     path: PathBuf,
     inner: Mutex<State>,
     /// 지금 에이전트를 실행 중인 역할 (파일에 저장하지 않음, 트레이 표시용)
-    busy: Mutex<std::collections::BTreeSet<Role>>,
+    /// 비서마다 지금 일하는 사람 수
+    busy: Mutex<std::collections::BTreeMap<Role, usize>>,
 }
 
 impl State {
@@ -96,18 +97,16 @@ impl StateStore {
             Ok(g) => g,
             Err(p) => p.into_inner(),
         };
-        if on {
-            g.insert(role);
-        } else {
-            g.remove(&role);
-        }
+        let n = g.entry(role).or_insert(0);
+        *n = if on { *n + 1 } else { n.saturating_sub(1) };
+        g.retain(|_, n| *n > 0);
     }
 
     /// 지금 실행 중인 역할
     pub fn busy_roles(&self) -> Vec<Role> {
         match self.busy.lock() {
-            Ok(g) => g.iter().copied().collect(),
-            Err(p) => p.into_inner().iter().copied().collect(),
+            Ok(g) => g.keys().copied().collect(),
+            Err(p) => p.into_inner().keys().copied().collect(),
         }
     }
 

@@ -52,8 +52,11 @@ pub enum Source {
 
 /// 이번 실행만의 표 (영문 소문자·숫자)
 pub fn tag() -> String {
+    // 같은 비서가 여러 명 함께 시작해도 겹치지 않게 순번을 더한다
+    static NTH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
-    format!("{:x}", (n ^ u128::from(std::process::id())) & 0xff_ffff_ffff)
+    let nth = NTH.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 4096;
+    format!("{:x}{nth:x}", (n ^ u128::from(std::process::id())) & 0xff_ffff_ffff)
 }
 
 /// 실행 지시문에 붙이는 안내. 큰따옴표를 쓰지 않는다.

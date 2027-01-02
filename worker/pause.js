@@ -36,6 +36,7 @@ function roomPauseSaves(name, a) {
   // 독려와 넘기기는 비서를 새로 부르는 일이라 쉬는 동안에는 받지 않는다(worker/manager.js).
   if (['finalize', 'final'].includes(op)) return !['nudge', 'hand'].includes(a?.action);
   if (['submit', 'debate_speak', 'result'].includes(op)) return true;
+  if (op === 'share') return a?.op === 'submit';
   if (op === 'debate') return ['speak', 'vote', 'conclude'].includes(a?.action);
   // 맡은 결과 파일은 올리기를 시작하는 것부터 받는다. 담당·차례는 파일 도구가 확인하고, 멈춘 동안에는 업무를 새로 읽을 수 없어
   // 여기까지 온 것은 멈추기 전에 만든 것뿐이다. 다른 비서와 나누는 자료(source)는 새 일이라 받지 않는다.

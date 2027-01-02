@@ -260,6 +260,8 @@ async function automationCheck(db, user, params = {}) {
   const plans = role === 'pickle' ? await planViews(db, owner, await pendingPlans(db, owner)) : [];
   // 지금 처리할 내 결과물(요청됨·수정 요청·접수됨). 없으면 응답에 넣지 않습니다.
   const made = await deliverableQueue(db, owner, role);
+  // 나를 부른 몫(worker/share.js). 앱으로 오는 비서는 한 번 올 때 차례로 할 수 있다.
+  const pieces = workers.includes(role) && !user.seat ? await shareMineList(db, owner, role) : [];
   const suggested_next = plans.length
     ? {
         scope: 'plan',
@@ -279,6 +281,8 @@ async function automationCheck(db, user, params = {}) {
             ? '토론 번호로 최신 내용과 자료를 확인하고 본인 차례에 한 번 진행하세요.'
             : '다음 업무의 최신 상태와 배정 내용을 확인하세요. 번호가 다르면 새로 확인한 업무 한 건만 처리하세요.',
       }
+    : pieces.length
+    ? { scope: 'piece', id: pieces[0].piece, requires_approval: false, next: shareHow(pieces[0].piece) }
     : null;
   const [mentions,reviews] = await Promise.all([
     openMentions(db, user),
@@ -304,7 +308,8 @@ async function automationCheck(db, user, params = {}) {
     role,
     now,
     ...(seat ? { main: seat } : {}),
-    ready: ready + plans.length,
+    ready: ready + plans.length + pieces.length,
+    ...(pieces.length ? { pieces, pieces_how: shareHow(pieces[0].piece) } : {}),
     ...(plans.length ? { assign_plans: plans.length } : {}),
     scheduled,
     suggested_next,

@@ -43,7 +43,7 @@ test('결과물 담당 · 기본값은 업무함=다른 비서, 의논방=피클
   await policy({ job_maker: 'muse', debate_maker: 'agent' });
   // 담당 항목을 모르는 이전 화면이 저장해도 담당 설정은 남는다.
   await policy({ delay: 60 });
-  assert.deepEqual(await read(), { ...base, delay: 60, job_maker: 'muse', debate_maker: 'agent', manage: true, ask_hand: true });
+  assert.deepEqual(await read(), { ...base, delay: 60, job_maker: 'muse', debate_maker: 'agent', manage: true, ask_hand: true, crew: 3 });
   for (const bad of [{ job_maker: 'owner' }, { debate_maker: true }, { other: 'duet' }])
     await f.denied('/api/autonomy', { action: 'policy', confirm: true, policy: { ...base, ...bad } }, undefined, 400);
 });

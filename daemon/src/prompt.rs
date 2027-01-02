@@ -20,7 +20,7 @@ pub fn build_prompt(role: Role, work: &Work) -> String {
     let r = role.as_str();
     let name = role.label();
     let (target, task) = match work {
-        Work::Item { scope, id, action } => {
+        Work::Item { scope, id, action, .. } => {
             let target = format!("{scope} #{id}");
             let task = match action.as_deref() {
                 Some("assign") => format!(
@@ -28,6 +28,10 @@ pub fn build_prompt(role: Role, work: &Work) -> String {
                 ),
                 Some("finalize") => format!(
                     "{target}의 최종 보고만 작성해 저장하세요. 새 업무를 만들지 마세요."
+                ),
+                _ if scope == "piece" => format!(
+                    "여럿이 나눠 하는 일의 몫 {id}번 하나만 하세요. 먼저 ieum_share(op는 take, piece는 {id})로 집고, 집지 못하면 이미 다른 비서가 하는 것이니 바로 끝내세요. \
+받은 mine에 적힌 것만 하고 ieum_share(op는 submit)로 한 번 내세요. 할 수 없으면 op를 pass로 해 까닭을 알리세요."
                 ),
                 _ => format!(
                     "{target} 한 건만 처리하세요. 다른 번호로 바꾸거나 다른 요청을 대신 처리하지 마세요."
@@ -76,16 +80,25 @@ mod tests {
                 scope: "debate".into(),
                 id: 12345678901,
                 action: None,
+                turn: None,
             },
             Work::Item {
                 scope: "plan".into(),
                 id: 3,
                 action: Some("assign".into()),
+                turn: None,
             },
             Work::Item {
                 scope: "job".into(),
                 id: 4,
                 action: Some("finalize".into()),
+                turn: None,
+            },
+            Work::Item {
+                scope: "piece".into(),
+                id: 123456708,
+                action: None,
+                turn: None,
             },
             Work::Guidance {
                 revision: "x".into(),
@@ -122,9 +135,12 @@ mod tests {
                 scope: "job".into(),
                 id: 7,
                 action: None,
+                turn: None,
             },
         );
         assert!(p.contains("job #7 한 건만"));
+        let piece = build_prompt(Role::Duet, &Work::Item { scope: "piece".into(), id: 4102, action: None, turn: None });
+        assert!(piece.contains("몫 4102번 하나만") && piece.contains("ieum_share"));
         assert!(p.contains("ieum_checkin_dots"));
         let p = build_prompt(
             Role::Pickle,
@@ -132,6 +148,7 @@ mod tests {
                 scope: "plan".into(),
                 id: 2,
                 action: Some("assign".into()),
+                turn: None,
             },
         );
         assert!(p.contains("피클 계획(plan #2)"));

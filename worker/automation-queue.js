@@ -35,7 +35,7 @@ async function automationQueue(db, user) {
       ${lead ? 'j.roles,j.duet IS NOT NULL AS duet,j.muse IS NOT NULL AS muse,j.dots IS NOT NULL AS dots,j.gemini IS NOT NULL AS gemini,j.grok IS NOT NULL AS grok,' : ''}
       c.id AS followup_id, j.flow IS NOT NULL AS sequential,
       ${lead ? `(${reportWaitSql('rd.role')})` : `(CASE WHEN j.${role} IS NOT NULL OR instr(j.roles,'"${role}"')=0 THEN '${role}' END)`} AS report_role,
-      json_extract(j.flow,'$.active') AS active, json_extract(j.flow,'$.blocked') AS blocked,
+      json_extract(j.flow,'$.active') AS active, (json_extract(j.flow,'$.blocked') AND NOT ${shareGoingSql('j')}) AS blocked, ${shareGoingSql('j')} AS sharing,
       json_extract(j.flow,'$.due_at') AS due_at, json_extract(j.flow,'$.retry_at') AS retry_at,
       coalesce(j.closed_at,c.created_at,json_extract(j.flow,'$.updated_at'),j.created_at) AS updated
       FROM ieum_job j LEFT JOIN ieum_job c ON c.owner=j.owner AND c.parent_id=j.id
@@ -87,6 +87,7 @@ async function automationQueue(db, user) {
       // 피클 차례 앞에 결과보고 문서를 기다리면 문서 담당의 차례로 보여 준다.
       if (j.report_role && (!lead || (actors[0] === 'pickle' && JSON.parse(j.roles).every((k) => j[k])))) actors = [j.report_role];
       if (j.blocked) status = 'blocked';
+      else if (j.sharing) status = 'waiting';
       else if (actors.includes('pickle')) status = 'finalize';
       else if (role === 'pickle') status = 'waiting';
       else status = 'ready';
@@ -109,7 +110,7 @@ async function automationQueue(db, user) {
       due_at: j.due_at,
       retry_at,
       retry_due: retry_at != null && retry_at <= now,
-      stalled: !!(j.active && !j.blocked && j.due_at != null && j.due_at <= now),
+      stalled: !!(j.active && !j.blocked && !j.sharing && j.due_at != null && j.due_at <= now),
       updated: j.updated,
     };
   }

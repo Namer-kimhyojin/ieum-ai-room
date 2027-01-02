@@ -120,6 +120,13 @@ button.todo-text:hover b { text-decoration: underline; text-underline-offset: 3p
 .jb-next h3 { margin-top: 2px; }
 .jb-next p { margin: 4px 0 0; color: inherit; font-size: 0.9375rem; line-height: 1.6; }
 .jb-next:not(.is-warn, .is-ok) p { color: #4c566a; }
+.jb-share { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.jb-share li { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: center; color: var(--ink, #172033); }
+.jb-share .avatar { width: 28px; height: 28px; border-radius: 50%; }
+.jb-share b { min-width: 0; font-size: 0.9375rem; font-weight: 500; overflow-wrap: anywhere; }
+.jb-share small { color: #4c566a; font-size: 0.875rem; white-space: nowrap; }
+.jb-share .is-held small { color: #1d4ed8; font-weight: 600; }
+.jb-share .is-done b, .jb-share .is-drop b { color: #4c566a; }
 .jb-next .prose { margin-top: 8px; color: inherit; font-size: 0.9375rem; }
 .jb-next .actions { flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
 .jb-next .actions :is(button, a) { min-height: 44px; padding-inline: 16px; font-size: 0.9375rem; }

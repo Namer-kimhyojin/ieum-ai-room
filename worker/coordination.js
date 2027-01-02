@@ -40,6 +40,7 @@ function coordination(row, role, keys) {
   const made = deliverableItems(row);
   const own = (k) => made.filter((d) => d.role === k && !d.report);
   const staged = !!flow && contentStaged(flow), given = (k) => (tasks[k] && meceTaskText(tasks[k])) || '';
+  const sharing = flow?.share && role === flow.active ? flow : null;
   const taskOf = (k) => (staged ? contentStageTask(flow, k, row.id, !!contentPhoto(row)) + (given(k) ? '\n피클의 지시: ' + given(k) : '') : tasks[k] && meceTaskText(tasks[k])) || (own(k).length ? deliverableTask(own(k)) : taskByRole[k]);
   // 앞 담당 대신 맡은 비서(worker/manager.js). 앞 담당의 지시를 받으므로 자기 관점만 다루라는 말은 빼고, 할 일을 먼저 알린다.
   const covers = tasks.covers?.[role] ?? null;
@@ -62,7 +63,7 @@ function coordination(row, role, keys) {
   const late = doc && !tidied && doc.role !== 'pickle' && deliverableOpen.includes(doc.status) ? doc : null;
   const shut = '사용자가 끝내지 않고 닫은 업무입니다. 다시 열기 전에는 처리하거나 보고하지 마세요.';
   let action = 'submit',
-    task = taskOf(role);
+    task = sharing ? shareTask(flow, row.id) : taskOf(role);
   if (primary) {
     action =
       lifecycle === 'closed'
@@ -95,6 +96,9 @@ function coordination(row, role, keys) {
   } else if (duty && lifecycle !== 'closed' && flow.active !== role) {
     action = 'photo';
     task = contentHelperTask(duty.what, duty.cells);
+  } else if (!keys.includes(role) && shareSeat(row, role)) {
+    action = 'piece';
+    task = '이 업무의 몫을 맡았습니다. ieum_share로 몫을 집고(take) 그 몫만 내세요(submit).';
   } else if (row[role] || !keys.includes(role)) {
     action = docReady ? 'report' : 'submitted';
     task = docReady
@@ -107,7 +111,7 @@ function coordination(row, role, keys) {
     task = shut;
   } else if (flow?.blocked) {
     action = 'blocked';
-    task = '중단된 단계입니다. 재개되기 전에는 제출하지 마세요.';
+    task = shareGoing(flow) ? shareWaitText : '중단된 단계입니다. 재개되기 전에는 제출하지 마세요.';
   }
   if (covers && action === 'submit') task = '앞 담당 대신 맡았습니다. 할 일: ' + task;
   // 담당별 지시를 쓴 사람: 소유자가 직접 등록했으면 owner(사용자 요청과 같은 무게), 아니면 피클.
@@ -144,6 +148,7 @@ function coordination(row, role, keys) {
       ...(docReady ? { report_sources: Object.fromEntries(keys.filter((k) => k !== role).map((k) => [k, row[k]])) } : {}),
       ...(helper && !flow.std ? { plan: flow.packets?.[flow.team.plan] && flow.team.plan !== flow.team.write ? flow.packets[flow.team.plan] : flow.plan ?? '기획이 따로 없습니다. 주제와 원문(source)에 맞추세요.' } : {}),
       ...(duty?.what === 'look' ? { look: { file_id: duty.cells[0].file_id, open: 'ieum_post {"op":"image","id":' + row.id + ',"file_id":' + duty.cells[0].file_id + '}', files: duty.cells.map((d) => ({ cut: d.cut ?? 1, file_id: d.file_id, ...(d.shot ? { shot: d.shot, line: d.line } : {}) })) } } : {}),
+      ...(sharing && flow.share.at && !flow.blocked && flow.share.pieces.length ? { pieces: sharePieces(flow) } : {}),
       ...(shown.length ? deliverableBrief(shown, role, row.id) : {}),
     },
   };

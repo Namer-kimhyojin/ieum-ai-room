@@ -860,3 +860,109 @@ fn quota_and_repeated_failures_hold_runs() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// 할 일 목록과 인원수를 담은 답. 예) crowd(3, &[7, 8]) → 3명이 7번과 8번을 나눠 한다
+fn crowd(crew: u64, ids: &[u64]) -> String {
+    let queue: Vec<String> = ids.iter().map(|n| format!(r#"{{"scope":"job","id":{n}}}"#)).collect();
+    BUSY.replace(r#""id":7"#, &format!(r#""id":{}"#, ids[0]))
+        .replace("\"needs_attention\":true", &format!("\"needs_attention\":true,\"crew\":{crew},\"queue\":[{}]", queue.join(",")))
+}
+fn slow(out: &Path, ms: u64) -> Vec<String> {
+    let mut command = fake_command(out);
+    command.insert(command.len() - 1, format!("{FAKE_SLEEP_PREFIX}{ms}"));
+    command
+}
+fn did(out: &Path) -> Vec<String> {
+    let mut all: Vec<String> = runs(out).iter().filter_map(|l| Some(l.split("대상: ").nth(1)?.split("\\n").next()?.to_string())).collect();
+    all.sort();
+    all
+}
+
+/// 한 비서를 여러 명 띄우면 서로 다른 일을 동시에 하고, 조회는 대표 한 명만 하며, 실행 폴더는 사람마다 따로다
+#[test]
+fn a_crew_does_different_items_at_the_same_time() {
+    let server = MockServer::start();
+    let dir = temp_dir("crew");
+    let out = dir.join("runs.txt");
+    let mut w = worker_with(Role::Dots, &server.origin, &dir, slow(&out, 2000));
+    server.set(200, &crowd(3, &[7, 8, 9, 7]));
+    let began = std::time::Instant::now();
+    assert!(matches!(w.step(), Step::Ran { .. }));
+    assert!(began.elapsed() < Duration::from_millis(5500), "차례로 했다: {:?}", began.elapsed());
+    assert_eq!(did(&out), ["job #7", "job #8", "job #9"]);
+    assert_eq!(server.requests().len(), 1);
+    for name in ["dots", "dots-2", "dots-3"] {
+        assert!(dir.join("work").join(name).is_dir(), "{name}");
+    }
+    // 방금 한 일만 남았으면 다시 하지 않는다
+    assert!(matches!(w.step(), Step::Deduped(_)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 같은 번호라도 차례가 바뀌어 다시 온 일(나눈 비서에게 합치기로 돌아온 업무)은 10분을 기다리지 않는다
+#[test]
+fn a_new_turn_of_the_same_item_runs_at_once() {
+    let server = MockServer::start();
+    let dir = temp_dir("crewturn");
+    let out = dir.join("runs.txt");
+    let mut w = worker_with(Role::Dots, &server.origin, &dir, fake_command(&out));
+    let turn = |n: u64| crowd(3, &[7]).replace(r#"{"scope":"job","id":7}"#, &format!(r#"{{"scope":"job","id":7,"turn":"{n}"}}"#));
+    server.set(200, &turn(1));
+    assert!(matches!(w.step(), Step::Ran { .. }));
+    assert!(matches!(w.step(), Step::Deduped(_)));
+    server.set(200, &turn(4));
+    assert!(matches!(w.step(), Step::Ran { .. }));
+    assert_eq!(did(&out), ["job #7", "job #7"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 인원이 1이면 전처럼 조회 한 번에 하나만 한다. 방금 한 일이 아직 맨 앞이어도 다음 조회에서 그다음 일로 넘어간다
+#[test]
+fn a_crew_of_one_does_one_item_per_poll() {
+    let server = MockServer::start();
+    let dir = temp_dir("crewone");
+    let out = dir.join("runs.txt");
+    let mut w = worker_with(Role::Dots, &server.origin, &dir, fake_command(&out));
+    server.set(200, &crowd(1, &[7, 8]));
+    w.step();
+    assert_eq!(did(&out), ["job #7"]);
+    w.step();
+    assert_eq!(did(&out), ["job #7", "job #8"]);
+    assert!(!dir.join("work").join("dots-2").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 한 사람이 오래 일하는 동안 손이 빈 사람은 새로 온 일을 물어봐서 한다. 하고 있는 일은 다시 집지 않는다
+#[test]
+fn a_free_hand_picks_up_new_work_while_another_is_busy() {
+    let server = MockServer::start();
+    let dir = temp_dir("crewmore");
+    let out = dir.join("runs.txt");
+    let mut w = worker_with(Role::Dots, &server.origin, &dir, slow(&out, 2500)).with_refill(Duration::from_millis(600));
+    server.set(200, &crowd(2, &[7]));
+    let origin = server.reply.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(900));
+        origin.lock().unwrap().body = crowd(2, &[7, 12]);
+    });
+    w.step();
+    assert_eq!(did(&out), ["job #12", "job #7"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 사용 한도에 걸리면 남은 일을 새로 시작하지 않는다
+#[test]
+fn a_crew_stops_starting_work_when_the_limit_is_hit() {
+    let server = MockServer::start();
+    let dir = temp_dir("crewquota");
+    let out = dir.join("runs.txt");
+    let mut command = fake_command(&out);
+    command.insert(command.len() - 1, FAKE_QUOTA.into());
+    // 보류는 PC 전체에서 공유되므로 다른 시험이 쓰지 않는 역할로
+    let mut w = worker_with(Role::Gemini, &server.origin, &dir, command);
+    server.set(200, &crowd(2, &[7, 8, 9, 10, 11]).replace("\"role\":\"dots\"", "\"role\":\"gemini\""));
+    w.step();
+    let log = std::fs::read_to_string(dir.join("test.log")).unwrap();
+    assert!(log.matches("실행: job").count() <= 2, "{log}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

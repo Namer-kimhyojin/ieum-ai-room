@@ -172,6 +172,7 @@ function roleTools(role, workOAuth = false) {
     );
   }
   defs.push(contentTool());
+  if (!primary) defs.push(shareTool());
   // 메인 자리를 맡은 비서가 그 자리의 도구를 부르는 길(worker/role-switch.js ‘메인 자리’). 메인이 아니면 거절한다.
   if (!primary)
     defs.push(tool('ieum_main', '메인 비서를 맡았을 때만 씁니다. 메인 자리의 도구를 name에 적어 부릅니다. 예) name:"ieum_checkin" → 나눌 일·모아서 보고할 일, name:"ieum_finalize" → 최종 보고. 내 업무 결과는 전처럼 ieum_submit으로 냅니다.',
@@ -322,6 +323,7 @@ async function roleOperation(db, user, name, args, env) {
     return withRevised(db, user, job);
   }
   if (name === 'ieum_create') return create(db, user, args);
+  if (name === 'ieum_share') return shareRun(env, db, user, args);
   if (name === 'ieum_post') return contentToolRun(env, user, args);
   if (name === 'ieum_finalize') return saveFinal(env, user, args);
   if (name === 'ieum_submit') {

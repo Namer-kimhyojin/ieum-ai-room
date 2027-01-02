@@ -1527,6 +1527,7 @@ function jobCue(j) {
     const k = j.flow.active;
     if (j.flow.blocked) return seatName(k) + ' 단계에서 멈췄습니다';
     if (j.flow.stalled) return seatName(k) + ' 차례가 늦어지고 있습니다';
+    if (j.flow.sharing) return '여럿이 나눠 하는 중 · ' + j.flow.share.pieces.length + '개 중 ' + j.flow.share.pieces.filter((p) => p.state === 'done').length + '개 끝냄';
     return k === role ? '내가 할 차례입니다' : k === 'pickle' ? mainName() + '이 보고할 차례입니다' : names[k] + ' 차례입니다';
   }
   if (!canPost()) return complete(j) ? '내 결과를 냈습니다' : '내가 할 차례입니다';
@@ -1556,10 +1557,10 @@ function readOnlyMuse() {
 function flowActionAllowed(j, type) {
   const f = j?.flow;
   if (!f?.active || j.final || j.closed_at || readOnlyMuse()) return false;
-  if (type === 'retry') return canPost() && (f.blocked || f.stalled);
+  if (type === 'retry') return canPost() && (f.blocked || f.stalled || f.sharing);
   if (!canPost() && role !== f.active) return false;
   if (type === 'return') return earlierRoles(f).length > 0;
-  return type === 'issue' && !f.blocked;
+  return type === 'issue' && !f.blocked && !f.sharing;
 }
 function flowCanWrite(j, k) {
   return !j.flow || (!j.final && !j.flow.blocked && j.flow.active === k);
@@ -1573,6 +1574,7 @@ function flowNextStep(j) {
       : '아래 ‘다시 시도’를 눌러야 이어 갑니다.';
     return canPost() ? retry + (f.retry_at ? ' 문제를 풀었다면 지금 다시 시도해도 됩니다.' : '') : f.retry_at ? retry : '관리자나 ' + mainName() + '이 다시 열면 이어 갑니다.';
   }
+  if (f.sharing) return '비서들이 하나씩 맡아 동시에 합니다. 다 모이면 ' + seatDoes(f.active) + ' 하나로 합칩니다.';
   if (f.stalled) return '그 비서의 앱에서 마지막 실행과 승인 요청을 확인하세요. 늦어도 결과는 낼 수 있습니다.';
   if (role === f.active) {
     if (role === 'pickle') return '원문과 모은 결과를 비교한 뒤 최종 보고를 쓰세요.';
@@ -1597,7 +1599,7 @@ const flowControls = (j) => {
   const call = typeof careNudge === 'function' ? careNudge(j) : '';
   return call + [['retry', '다시 시도', 'refresh', 'primary'], ['return', returnName(), null, 'flat'], ['issue', '문제 알리기', null, 'flat']]
     .filter(([event]) => flowActionAllowed(j, event) && !(call && event === 'retry'))
-    .map(([event, title, symbol, cls]) => action(title, event, symbol, cls)).join('');
+    .map(([event, title, symbol, cls]) => (event === 'retry' && j.flow.sharing ? action('지금까지로 마무리', event, null, 'light') : action(title, event, symbol, cls))).join('');
 };
 // 순차 업무의 문제·다시 볼 이유·연결 상태(다음에 할 일 안에 붙는다)
 function flowMore(j) {
@@ -1606,6 +1608,12 @@ function flowMore(j) {
   return (f.problem ? '<div class="prose">' + h(f.problem) + '</div>' : '') +
     (connection ? '<p>' + names[f.active] + ' · ' + connection + ' <a class="inline-link" href="/room#operations">비서 연결 보기</a></p>' : '') +
     (f.feedback && (role === f.active || canPost()) ? '<p><b>다시 볼 이유</b></p><div class="prose">' + h(f.feedback) + '</div>' : '');
+}
+// 여럿이 나눠 하는 업무의 몫: 누가 무엇을 하고 있는지(worker/share.js)
+const shareWords = { open: '기다림', held: '하는 중', done: '끝냄', drop: '빠짐' };
+function shareList(j) {
+  const s = j.flow?.share;
+  return s?.at && s.pieces.length ? '<ul class="jb-share" aria-label="나눈 일">' + s.pieces.map((p) => '<li class="is-' + p.state + '">' + avatar(p.who) + '<b>' + h(p.title) + '</b><small>' + names[p.who] + ' · ' + shareWords[p.state] + '</small></li>').join('') + '</ul>' : '';
 }
 // 완료한 업무의 결과물이 어디에 있나: 지식 창고로 넘겼는지, 아직 결과물 선반에 있는지와 바로 가는 단추(ui/results.js).
 // 예) 넘긴 업무 → { note: ‘지식 창고로 넘김’ 표시, actions: [결과물에서 보기] } · 선반에 있는 업무 → { note: ‘결과물 선반에 있음’, actions: [지식 창고로 넘기기][결과물 선반에서 보기] }
@@ -1656,9 +1664,11 @@ function nextStep(j) {
   const docNote = doc && '문서가 오면 ' + mainName() + '이 붙여서 최종 보고를 합니다. 모인 뒤 2시간이 지나면 문서 없이 보고할 수 있습니다.';
   if (f?.active) {
     const alert = flowAlert(j), mine = role === f.active;
-    const step = { note: flowNextStep(j), actions: write + finish + flowControls(j), more: flowMore(j) + reportProgress(j) };
+    const step = { note: flowNextStep(j), actions: write + finish + flowControls(j), more: flowMore(j) + shareList(j) + reportProgress(j) };
     if (alert) return { tone: 'is-warn', head: '확인 필요', title: seatName(f.active) + (f.blocked ? ' 단계에서 멈췄습니다' : ' 차례가 늦어지고 있습니다'), ...step };
     if (doc) return { ...wait(names[doc.role] + '의 정리 문서를 기다리고 있습니다'), ...step, note: docNote };
+    if (f.sharing) return { ...wait('일을 ' + f.share.pieces.length + '개로 나눠 함께 하고 있습니다'), ...step };
+    if (f.share?.at && f.share.pieces.length && f.active !== 'pickle' && !mine) return { ...wait('몫이 모두 모였습니다'), ...step, note: seatDoes(f.active) + ' 하나로 합칩니다. 끝나면 ' + seatName('pickle') + ' 차례입니다.' };
     return { ...(mine ? todo('내 차례입니다') : wait(seatName(f.active) + ' 차례입니다')), ...step };
   }
   if (!canPost()) {
@@ -1706,7 +1716,7 @@ function jobLine(j) {
   const doing = !f && !j.automatic && !DEMO ? '기다리는 중' : '하는 중'; // 아직 요청하지 않은 업무를 하는 중이라고 하지 않는다
   const items = crew.map((k) => {
     const state = f ? (!f.active || passed.includes(k) ? 'done' : f.active === k && !shut ? 'now' : '') : j.results[k] ? 'done' : j.final || shut ? '' : 'now';
-    return { role: k, title: names[k], state, note: state === 'done' ? '끝냄' : state === 'now' ? alert || doing : shut || j.final ? '결과 없음' : '차례 전' };
+    return { role: k, title: names[k], state, note: state === 'done' ? '끝냄' : state === 'now' ? alert || (f?.sharing ? '나눠 하는 중' : doing) : shut || j.final ? '결과 없음' : '차례 전' };
   });
   if (doc && !doc.missed) {
     const state = ['submitted', 'confirmed'].includes(doc.status) ? 'done' : waitDoc ? 'now' : '';
@@ -3210,13 +3220,13 @@ function flowDialog(type) {
     .reverse()
     .map((k) => '<option value="' + k + '">' + names[k] + '</option>')
     .join('');
-  const submit = { return: '돌려보내기', issue: '문제 알리기', retry: '다시 시도' }[type];
+  const submit = { return: '돌려보내기', issue: '문제 알리기', retry: f.sharing ? '지금까지로 마무리' : '다시 시도' }[type];
   const description = {
     return:
       '고른 비서부터 다시 합니다. 그 뒤의 비서는 차례가 올 때까지 이 업무를 볼 수 없습니다. 지금까지의 결과는 최근 12건까지 남습니다.',
     issue:
       '이 단계를 멈추고 까닭을 남깁니다. 처음 두 번은 5분, 15분 뒤에 저절로 다시 이어 갑니다. 세 번째부터는 관리자나 피클이 다시 열어야 합니다.',
-    retry:
+    retry: f.sharing ? '아직 끝나지 않은 몫은 기다리지 않고, 지금까지 모인 것으로 합치게 합니다. 빠진 몫은 합치는 비서가 채우거나 빠졌다고 적습니다.' :
       '멈춘 단계를 다시 엽니다. 그 비서가 다음에 이음을 확인할 때 이어 갑니다.',
   }[type];
   dialog(

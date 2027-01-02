@@ -569,7 +569,8 @@ async function create(db, user, data, reportBy = null, auto = null) {
   // 정리 맡기기: 업무마다 고른 결과 문서 담당과 형식. 배정 요청에서 온 것은 요청할 때 이미 확인했다.
   const ask = test ? null : delegated?.plan.report ? JSON.parse(delegated.plan.report) : await reportChoice(db, owner, data.report);
   // 콘텐츠 업무의 결과물은 발행안이라 결과보고 문서를 따로 만들지 않는다.
-  const made = test || delegated?.content ? planned : await reportAdd(db, owner, planned, selected, reportBy, ask);
+  // 여럿이 나눠 하면 이끄는 비서가 한 편으로 합쳐 내므로 결과 문서를 따로 기다리지 않는다(고르면 만든다)
+  const made = test || delegated?.content || (data.share && !ask) ? planned : await reportAdd(db, owner, planned, selected, reportBy, ask);
   if (test) ensure(user.role === 'owner' && user.channel === 'ChatGPT' &&
     data.workflow === 'parallel' && !data.auto_assign && assigned === '["duet","dots"]' &&
     title === '듀엣·닷츠 전달 시험' && source === '가상 자료 · 가온홀 정원 40명. 전달 확인 전용이며 제출과 외부 작업은 없습니다.');
@@ -584,8 +585,9 @@ async function create(db, user, data, reportBy = null, auto = null) {
   }
   // 담당표와 마감은 배정 요청에서 이음이 정한 것만 적는다. 밖에서 적어 보낸 값은 버린다.
   const { team, deadline, std, tail } = delegated?.data ?? {};
+  const share = shareAsk(data, selected, sequential);
   const flow = sequential
-    ? newFlow(data.order || selected, { ...data, ...(infer ? { auto_assign: true } : {}), team, deadline, std, tail }, auto ? 'system' : user.role, t)
+    ? newFlow(data.order || selected, { ...data, share, ...(infer ? { auto_assign: true } : {}), team, deadline, std, tail }, auto ? 'system' : user.role, t)
     : null;
   // 기획과 글을 한 비서가 맡으면 기획이 따로 나오지 않으므로 사진을 처음부터 부탁한다. 새 기준의 글은 글이 확정된 뒤에 부탁한다(contentLock).
   if (flow && team?.write && !std && team.plan === team.write && planned.some((d) => d.photo)) flow.photo_at = t;
@@ -1272,12 +1274,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.58.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.59.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.58.0',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.59.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1286,11 +1288,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 비서 연결 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.58.0',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.59.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.58.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.59.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},

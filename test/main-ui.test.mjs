@@ -33,7 +33,7 @@ function board(state, { role = 'owner' } = {}) {
     handoffRecipients: () => [], canRequestReport: (j) => !!j.askable, relatedJob: () => '', contentDraftOnly: () => false, contentGoal: () => null,
     complete: (j) => !!j.final,
   };
-  runInNewContext([...helpers, 'postingOf', 'whoDoes', 'ready', 'earlierRoles', 'threadLine', 'howItGoes', 'jobCue', 'flowNextStep', 'nextStep', 'jobLine', 'reportRequest'].map(cut).join('\n') +
+  runInNewContext([...helpers, 'postingOf', 'whoDoes', 'shareWords', 'shareList', 'ready', 'earlierRoles', 'threadLine', 'howItGoes', 'jobCue', 'flowNextStep', 'nextStep', 'jobLine', 'reportRequest'].map(cut).join('\n') +
     '\nthis.ui={mainRole,mainName,seatName,seatFace,seatDoes,byMain,howItGoes,jobCue,flowNextStep,nextStep,jobLine,reportRequest};', ctx);
   return ctx.ui;
 }
@@ -108,6 +108,12 @@ test('업무 자세히 · 다음에 할 일도 맡은 비서 이름으로 알린
   assert.deepEqual(step(now, flowJob('pickle')), ['듀엣(메인) 차례입니다', '모인 결과로 최종 보고를 씁니다.']);
   assert.deepEqual(step(now, flowJob('muse')), ['뮤즈 차례입니다', '끝나면 듀엣(메인) 차례입니다.']);
   assert.deepEqual(step(old, flowJob('muse')), ['뮤즈 차례입니다', '끝나면 피클 차례입니다.']);
+  // 여럿이 나눠 하는 업무: 하는 동안과 몫이 다 모인 뒤
+  const share = (state) => ({ at: 1, pieces: [{ title: '축제 이름', who: 'duet', state: 'done' }, { title: '예산', who: 'dots', state }] });
+  const going = old.nextStep(flowJob('duet', { sharing: true, share: share('held') }));
+  assert.equal(going.title, '일을 2개로 나눠 함께 하고 있습니다');
+  assert.match(text(going.more), /축제 이름.*듀엣 · 끝냄.*예산.*닷츠 · 하는 중/);
+  assert.deepEqual(step(now, flowJob('duet', { share: share('done') })), ['몫이 모두 모였습니다', '듀엣이 하나로 합칩니다. 끝나면 듀엣(메인) 차례입니다.']);
   assert.equal(now.nextStep(flowJob('pickle', { blocked: true })).title, '듀엣(메인) 단계에서 멈췄습니다');
   assert.equal(now.flowNextStep(flowJob('pickle', { blocked: true, retry_at: 900 })), 'T900부터 듀엣(메인)이 다시 이어 갑니다. 문제를 풀었다면 지금 다시 시도해도 됩니다.');
   const all = { id: 8, results: { muse: '끝' }, final: null, automatic: true };

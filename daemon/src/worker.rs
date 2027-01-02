@@ -1,7 +1,7 @@
 //! 역할 하나의 조회·실행 반복. 여섯 역할 모두 같은 방식이다.
 //! poll → (업무 있음) → 지시문 생성 → 에이전트 CLI 1회 실행 → 대기
 
-use crate::api::{decide, Client, Endpoint, PollError, Work};
+use crate::api::{plan, Client, Endpoint, PollError, Work};
 use crate::command::{
     build_argv, foreign_mcp_key_vars, resolve_program, run_child_limit, truncate_chars, ChildOutcome,
     ChildSpec, SecretEnv, Vars, OUTPUT_CAPTURE_BYTES, OUTPUT_LOG_CHARS,
@@ -20,8 +20,8 @@ use crate::secrets::{mcp_env_var, KeyKind, SecretStore};
 use crate::state::StateStore;
 use crate::timefmt::now_kst;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 /// 역할 작업자들이 함께 쓰는 환경
@@ -72,6 +72,31 @@ pub const ERROR_EXCERPT_CHARS: usize = 400;
 /// 그 사이 조회가 401을 받아도 새 키가 들어오면 이어서 실행한다.
 pub const KEY_GRACE: Duration = Duration::from_secs(20);
 
+/// 이 PC에서 모든 비서를 합쳐 함께 일하는 사람 수의 상한. 비서마다 첫 사람은 언제나 일할 수 있다.
+pub const CREW_MAX: usize = 6;
+/// 손이 빈 채 기다리는 동안 새 일을 다시 물어보는 간격
+pub const REFILL: Duration = Duration::from_secs(60);
+/// 받아 둔 할 일 목록을 믿는 시간
+const STALE: Duration = Duration::from_secs(300);
+static WORKING: AtomicUsize = AtomicUsize::new(0);
+/// MCP 등록과 설정 되돌리기는 여러 사람이 같은 파일을 고치므로 한 사람씩
+static PREP: Mutex<()> = Mutex::new(());
+
+/// 일하는 자리. 놓으면(끝나면) 돌려준다
+struct Seat;
+impl Seat {
+    fn take(extra: bool) -> Option<Seat> {
+        let (seat, before) = (Seat, WORKING.fetch_add(1, Ordering::SeqCst));
+        // 자리가 없으면 방금 잡은 것을 곧바로 놓는다
+        (!extra || before < CREW_MAX).then_some(seat)
+    }
+}
+impl Drop for Seat {
+    fn drop(&mut self) {
+        WORKING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// 키 비교용 지문 (메모리에만, 값 자체는 보관하지 않음)
 fn key_fingerprint(key: &str) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -106,6 +131,9 @@ pub struct RoleWorker {
     checked: std::cell::Cell<bool>,
     /// 실행 도구가 모두 막혔다는 안내 (같은 안내는 한 번만)
     blocked_logged: Option<String>,
+    /// 같은 비서의 몇 번째 사람인가 (0부터)
+    slot: usize,
+    refill: Duration,
 }
 
 impl RoleWorker {
@@ -121,6 +149,8 @@ impl RoleWorker {
             fail_streak: 0,
             checked: std::cell::Cell::new(false),
             blocked_logged: None,
+            slot: 0,
+            refill: REFILL,
             backoff: Backoff::new(),
             last_server_interval: None,
             room_interval: false,
@@ -140,6 +170,12 @@ impl RoleWorker {
     /// 시험용: 키 교체 유예 시간 바꾸기
     pub fn with_key_grace(mut self, d: Duration) -> Self {
         self.key_grace = d;
+        self
+    }
+
+    /// 시험용: 새 일을 다시 물어보는 간격 바꾸기
+    pub fn with_refill(mut self, d: Duration) -> Self {
+        self.refill = d;
         self
     }
 
@@ -303,8 +339,8 @@ impl RoleWorker {
         let summary = resp.summary();
         self.log(&format!("조회: {summary}"));
         self.env.state.record_poll(role, &summary);
-        let work = decide(&resp);
-        let Some(key) = work.dedupe_key() else {
+        let works = plan(&resp);
+        let Some((work, key)) = works.first().and_then(|w| Some((w.clone(), w.dedupe_key()?))) else {
             return Step::Idle(self.interval());
         };
         if self.checked.replace(false) {
@@ -328,26 +364,26 @@ impl RoleWorker {
             self.clear_hold();
         }
         let engines = self.engines();
-        let eng = match engine::pick(role, &engines) {
-            Ok(e) => e.clone(),
-            Err(why) => {
-                let msg = format!("실행 도구 모두 대기 · {why}");
-                if self.blocked_logged.as_deref() != Some(msg.as_str()) {
-                    self.log(&format!("보류: {} · {msg}", work.describe()));
-                    self.blocked_logged = Some(msg.clone());
-                    self.env.state.update(role, |s| {
-                        s.hold = Some(msg.clone());
-                        s.last_error = Some(msg.clone());
-                    });
-                }
-                return Step::Idle(self.interval());
+        if let Err(why) = engine::pick(role, &engines) {
+            let msg = format!("실행 도구 모두 대기 · {why}");
+            if self.blocked_logged.as_deref() != Some(msg.as_str()) {
+                self.log(&format!("보류: {} · {msg}", work.describe()));
+                self.blocked_logged = Some(msg.clone());
+                self.env.state.update(role, |s| {
+                    s.hold = Some(msg.clone());
+                    s.last_error = Some(msg.clone());
+                });
             }
-        };
+            return Step::Idle(self.interval());
+        }
         if self.blocked_logged.take().is_some() {
             self.env.state.update(role, |s| s.hold = None);
         }
         let now = Instant::now();
-        if let Some(left) = self.dedupe.remaining(&key, now) {
+        // 10분 안에 한 일은 건너뛰고 목록의 다음 일을 한다
+        let todo: Vec<Work> = works.into_iter().filter(|w| self.fresh(w, now)).collect();
+        if todo.is_empty() {
+            let left = self.dedupe.remaining(&key, now).unwrap_or_default();
             self.log(&format!(
                 "건너뜀: {} · 10분 안에 이미 실행함 ({}초 뒤 다시 확인 가능)",
                 work.describe(),
@@ -356,16 +392,116 @@ impl RoleWorker {
             self.control.record_run(RunSummary::now(role, RunOutcome::Skipped, 0));
             return Step::Deduped(self.interval());
         }
-        self.dedupe.try_claim(&key, now);
-        let outcome = self.execute(&work, &eng);
-        let (kind, secs) = match &outcome {
+        let crew = (resp.crew.unwrap_or(1) as usize).clamp(1, CREW_MAX);
+        // 혼자 하면 전처럼 한 번 조회에 하나만 한다
+        let keep = if crew == 1 { 1 } else { todo.len() };
+        let outcome = self.run_crew(todo.into_iter().take(keep).collect(), crew);
+        Step::Ran {
+            next: Duration::from_secs(AFTER_RUN_SECS).min(self.interval()),
+            outcome,
+        }
+    }
+
+    fn fresh(&self, w: &Work, now: Instant) -> bool {
+        w.dedupe_key().is_some_and(|k| self.dedupe.remaining(&k, now).is_none())
+    }
+
+    /// 할 일을 crew명까지 동시에 한다. 한 사람이 하나씩 집고, 끝나면 다음 것을 집는다. 첫 실행의 결과를 돌려준다.
+    /// 조회는 대표(이 스레드) 한 명만 한다. 손이 비었는데 아직 일하는 사람이 있으면, 그사이 새로 온 일을 한 번 더 물어본다.
+    fn run_crew(&mut self, mut todo: Vec<Work>, crew: usize) -> Option<ChildOutcome> {
+        let role = self.role;
+        let (tx, rx) = mpsc::channel();
+        let mut active: Vec<(usize, Work)> = Vec::new();
+        let (mut first, mut stop, mut asked) = (None, false, Instant::now());
+        loop {
+            while !stop && !todo.is_empty() && active.len() < crew {
+                // 멈추라는 말이 왔거나 쓸 수 있는 도구가 없으면 새로 시작하지 않고, 하던 것만 끝낸다
+                if self.env.shutdown.load(Ordering::SeqCst) || self.hold.is_some() || self.control.is_paused(role) || self.control.halted(role).is_some() {
+                    stop = true;
+                    break;
+                }
+                let Ok(eng) = engine::pick(role, &self.engines()).cloned() else {
+                    stop = true;
+                    break;
+                };
+                // 목록이 오래됐으면 그사이 끝났거나 다른 비서가 한 일이 있을 수 있어 다시 받는다
+                if asked.elapsed() >= STALE {
+                    asked = Instant::now();
+                    todo = self.more(&active);
+                    continue;
+                }
+                let Some(seat) = Seat::take(!active.is_empty()) else { break };
+                let work = todo.remove(0);
+                let Some(key) = work.dedupe_key() else { continue };
+                if !self.dedupe.try_claim(&key, Instant::now()) {
+                    continue;
+                }
+                let slot = (0..crew).find(|n| !active.iter().any(|a| a.0 == *n)).unwrap_or(0);
+                let (hand, tx, mine) = (self.hand(slot), tx.clone(), work.clone());
+                std::thread::spawn(move || {
+                    let _seat = seat;
+                    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hand.execute(&mine, &eng))).unwrap_or(None);
+                    let _ = tx.send((slot, key, eng, out));
+                });
+                active.push((slot, work));
+                if active.len() > 1 {
+                    let names: Vec<String> = active.iter().map(|a| a.1.describe()).collect();
+                    self.log(&format!("동시에 {}명 · {}", active.len(), names.join(", ")));
+                }
+            }
+            if active.is_empty() {
+                return first;
+            }
+            if let Ok((slot, key, eng, out)) = rx.recv_timeout(Duration::from_millis(250)) {
+                active.retain(|a| a.0 != slot);
+                self.settle(&key, &eng, out.as_ref());
+                first = first.or(out);
+            }
+            // 선이 붙어 있으면 새 일이 왔다는 신호를 받은 때만, 아니면 1분에 한 번
+            let idle_hand = crew > 1 && !stop && todo.is_empty() && !active.is_empty() && active.len() < crew;
+            if idle_hand && (asked.elapsed() >= self.refill || (self.control.line_on() && self.control.take_check(role))) {
+                asked = Instant::now();
+                todo = self.more(&active);
+            }
+        }
+    }
+
+    /// 일하는 사이 새로 온 일. 조회가 안 되면 빈 목록(다음 정기 조회에서 까닭을 기록한다)
+    fn more(&self, active: &[(usize, Work)]) -> Vec<Work> {
+        let Ok(Some(key)) = self.env.secrets.get(self.role) else { return Vec::new() };
+        let Ok(resp) = self.client.fetch_lined(self.role, Endpoint::Poll, &key, self.control.line_on()) else { return Vec::new() };
+        if resp.resting == Some(true) || resp.paused == Some(true) {
+            return Vec::new();
+        }
+        let now = Instant::now();
+        let list: Vec<Work> = plan(&resp)
+            .into_iter()
+            .filter(|w| matches!(w, Work::Item { .. }) && self.fresh(w, now) && !active.iter().any(|a| a.1.same_item(w)))
+            .collect();
+        if !list.is_empty() {
+            self.log(&format!("이어서 할 일 {}건", list.len()));
+        }
+        list
+    }
+
+    /// 같은 비서의 한 사람. 실행 폴더만 따로 쓴다(첫 사람은 전과 같은 폴더)
+    fn hand(&self, slot: usize) -> RoleWorker {
+        let mut w = RoleWorker::new(self.role, self.rc.clone(), self.env.clone()).with_control(self.control.clone());
+        w.slot = slot;
+        w
+    }
+
+    /// 한 사람의 실행이 끝난 뒤: 협업실에 알릴 기록을 남기고, 같은 일을 곧바로 다시 하지 않게 하고, 쉬어야 하는지 정한다
+    fn settle(&mut self, key: &str, eng: &Engine, outcome: Option<&ChildOutcome>) {
+        let role = self.role;
+        let (kind, secs) = match outcome {
             None => (RunOutcome::Error, 0),
             Some(o) if o.timed_out => (RunOutcome::Timeout, o.elapsed.as_secs()),
             Some(o) if o.success => (RunOutcome::Ok, o.elapsed.as_secs()),
             Some(o) => (RunOutcome::Error, o.elapsed.as_secs()),
         };
         // 실패 이유는 정한 낱말로만 보낸다 (오류 문장은 이 PC 기록에만)
-        let reason = match &outcome {
+        let reason = match outcome {
             None => Some("start"),
             Some(o) if o.success || o.timed_out => None,
             Some(o) if o.interrupted => Some("stopped"),
@@ -377,12 +513,8 @@ impl RoleWorker {
         self.control.record_run(RunSummary::now(role, kind, secs).because(reason));
         // 창은 실행이 끝난 시각부터 센다(실행이 창보다 길어도 끝나자마자 재실행하지 않음).
         // after_run보다 먼저 기록해야, 다른 도구가 이어받을 때 지운 기록이 되살아나지 않는다
-        self.dedupe.mark(&key, Instant::now());
-        self.after_run(outcome.as_ref(), &eng, &key);
-        Step::Ran {
-            next: Duration::from_secs(AFTER_RUN_SECS).min(self.interval()),
-            outcome,
-        }
+        self.dedupe.mark(key, Instant::now());
+        self.after_run(outcome, eng, key);
     }
 
     /// 실행 후보 (설정 명령 → 대신 실행 CLI). 설정 명령의 실행 파일이 없으면 그 도구는 1시간 건너뜀
@@ -418,7 +550,7 @@ impl RoleWorker {
             prompt.push_str(&crate::prompt::substitute_note(self.role, &eng.label()));
         }
         let (scope, id, action) = match work {
-            Work::Item { scope, id, action } => {
+            Work::Item { scope, id, action, .. } => {
                 (scope.clone(), id.to_string(), action.clone().unwrap_or_default())
             }
             Work::Guidance { .. } => ("guidance".into(), String::new(), String::new()),
@@ -445,7 +577,10 @@ impl RoleWorker {
             .rc
             .workdir
             .clone()
-            .unwrap_or_else(|| self.env.work_root.join(self.role.as_str()));
+            .unwrap_or_else(|| {
+                let name = self.role.as_str();
+                self.env.work_root.join(if self.slot == 0 { name.to_string() } else { format!("{name}-{}", self.slot + 1) })
+            });
         std::fs::create_dir_all(&cwd)
             .map_err(|e| format!("실행 폴더 생성 실패 {}: {e}", cwd.display()))?;
         // Antigravity: 실행 폴더 .agents/mcp_config.json에 이 역할 MCP 중계(ieum-connect mcp-stdio <역할>)
@@ -488,6 +623,7 @@ impl RoleWorker {
         // Antigravity·Grok·Muse는 원래 명령이어도 실행 때마다 MCP 등록을 확인
         if let Some(cli) = eng.cli.filter(|c| !eng.primary || c.registers_at_run()) {
             let config_dir = self.env.work_root.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+            let _one = PREP.lock();
             match engine::prepare(cli, role, &self.env.origin, &config_dir, &eng.command) {
                 Ok((command, added)) => {
                     eng.command = command;
@@ -550,6 +686,7 @@ impl RoleWorker {
         if is_gemini(&spec.program) {
             // Gemini가 설정을 다시 저장하며 헤더의 ${IEUM_…} 참조를 실제 키로 풀어 쓴 경우 되돌린다
             let injected: Vec<(Role, &str)> = spec.env_set.0.iter().map(|(_, v)| (role, v.as_str())).collect();
+            let _one = PREP.lock();
             match crate::mcpreg::scrub_gemini_settings(&crate::mcpreg::gemini_settings_path(), &injected) {
                 Ok(0) => {}
                 Ok(n) => self.log(&format!("Gemini 설정에 풀려 저장된 MCP 키 {n}개를 환경 변수 참조로 되돌림")),

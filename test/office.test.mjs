@@ -282,6 +282,7 @@ test('작업실 화면 · 작업 현황 판에 비서마다 하는 일과 오늘
 });
 
 async function screen(f, hash = '#office') {
+  let busy = 0; // 아직 답을 기다리는 요청 수. 시험을 끝내기 전에 idle()로 다 받는다
   const js = await (await worker.fetch(new Request(site + '/app.js'), {})).text();
   const nodes = new Map(), saved = new Map(), log = { toasts: [], replaced: [] }, heard = {};
   // 가짜 양식: fields에 적은 값을 읽는다. 예) { id: 'review', dataset: { id: '3', operation: 'confirm' }, fields: { keep: 'yes' } }
@@ -299,7 +300,7 @@ async function screen(f, hash = '#office') {
     localStorage: { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k) },
     navigator: { clipboard: { writeText: async () => {} }, userAgent: 'Windows NT 10.0' },
     window: { addEventListener() {}, scrollTo() {}, getSelection: () => null }, history: { replaceState: (a, b, to) => { log.replaced.push(to); location.hash = new URL(to, site).hash; } },
-    fetch: (url, o = {}) => worker.fetch(new Request(site + url, { ...o, headers: { ...o.headers, Origin: site, ...account(owner) } }), f.env),
+    fetch: async (url, o = {}) => { busy++; try { return await worker.fetch(new Request(site + url, { ...o, headers: { ...o.headers, Origin: site, ...account(owner) } }), f.env); } finally { busy--; } },
   };
   await runInNewContext('this.now=()=>({mode,off:state?.role_off,pick,life:(id)=>state.jobs.find((j)=>j.id===id)?.lifecycle});this.fill=(s)=>ask.fill(s);this.know=()=>results.load();this.visit=(hash)=>{location.hash=hash;results.show("shelf");switchBoard("office");};this.refresh=()=>office.refresh();this.reload=()=>load();this.seek=(value)=>results.input({id:"rs-find",value});this.choose=(id,on)=>results.choose(id,on);this.look=(id)=>{pick=id;mobileDetail=true;draw();};' + js, ctx);
   const say = ctx.toast;
@@ -309,7 +310,8 @@ async function screen(f, hash = '#office') {
   await settle(() => html().includes(hash === '#jobs' ? 'board-top' : hash === '#results' ? 'rs-page' : 'of-crew'));
   // 양식 내기: 화면이 듣고 있는 submit을 그대로 부른다
   const submit = (form) => heard.submit.find((fn) => String(fn).includes("f.id === 'review'"))({ preventDefault() {}, target: { querySelector: () => ({ disabled: false }), ...form } });
-  return { ctx, html, log, settle, submit, click: (value, id) => ctx.click({ dataset: { action: 'office-op', value, id } }), ask: (value, id) => ctx.click({ dataset: { action: 'ask-op', value, id } }),
+  const idle = async () => { for (let i = 0; i < 3000 && busy; i++) await new Promise((r) => setTimeout(r, 10)); };
+  return { ctx, html, log, settle, idle, submit, click: (value, id) => ctx.click({ dataset: { action: 'office-op', value, id } }), ask: (value, id) => ctx.click({ dataset: { action: 'ask-op', value, id } }),
     res: (value, id, more = {}) => ctx.click({ dataset: { action: 'results-op', value, id: id === undefined ? undefined : String(id), ...more } }) };
 }
 const part = (html, cls) => html.split('class="' + cls)[1]?.split('</section>')[0] || '';
@@ -442,6 +444,7 @@ test('메뉴 · 다섯 갈래다. 일감 아래에는 업무함·긴 일·의논
   assert.equal(links(head('#operations', 'operations')).length, 6, '협업 운영에 있으면 여섯 화면이 아랫줄이다');
   // 화면을 옮길 때 시작한 읽기가 끝난 뒤에 마친다(시험이 끝나면 저장소가 닫힌다)
   await new Promise((r) => setTimeout(r, 300));
+  await ui.idle();
 });
 
 test('작업실 화면 · 한마디로 맡기면 계획이 펼쳐지고, 시작하면 받은 일로 세고 그 일의 카드를 연다', async (t) => {

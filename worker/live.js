@@ -18,6 +18,8 @@ async function liveSources(db, owner, targetRole = null) {
       json_extract(j.flow,'$.updated_at') AS updated,json_extract(j.flow,'$.std.ed') AS ed,
       CASE WHEN json_extract(j.flow,'$.returns')>1 AND json_extract(j.flow,'$.team.write') IS NULL THEN
         (SELECT json_group_array(json(h.value)) FROM json_each(j.flow,'$.history') h WHERE json_extract(h.value,'$.action')='return') END AS backs,
+      CASE WHEN json_extract(j.flow,'$.blocked') THEN (SELECT json_group_array(json_object('n',json_extract(p.value,'$.n'),'role',json_extract(p.value,'$.role'),'tries',json_extract(p.value,'$.tries'),'at',json_extract(p.value,'$.at')))
+        FROM json_each(j.flow,'$.share.pieces') p WHERE json_extract(p.value,'$.state')='open') END AS parts,
       (${reportWaitSql('rd.id')}) AS report_id,(${reportWaitSql('rd.role')}) AS report_role
       FROM ieum_job j WHERE owner=? AND ${threadActiveJob}`,
       owner,
@@ -87,6 +89,8 @@ async function liveSources(db, owner, targetRole = null) {
       add(j.report_role, 'job', j.id, 'job', j.report_id, j.version || 0);
       continue;
     }
+    // 나눈 몫마다 한 비서만 부른다. 누가 집으면 목록에서 빠진다(worker/share.js)
+    for (const p of JSON.parse(j.parts || '[]')) add(p.role, 'piece', shareNo(j.id, p.n), 'job', null, 'piece' + p.tries, p.at);
     if (j.blocked && (!j.retry_at || j.retry_at > stamp())) continue;
     for (const role of todo)
       if (roles.includes(role) && (j.automatic || (role === 'pickle' && j.report_requested))) {
@@ -403,6 +407,7 @@ function liveMutation(name, a) {
     'projectcopy',
     'upload',
     'next',
+    'share',
   ].includes(op);
 }
 async function pumpLive(env, owner, sync) {

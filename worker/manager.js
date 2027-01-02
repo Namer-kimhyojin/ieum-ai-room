@@ -1041,11 +1041,13 @@ async function manageStep(env, owner) {
 // 요청 뒤: 한 협업실을 60초에 한 번만 본다. 5분 점검이 없는 설치본(ChatGPT Sites)은 이 길로만 챙긴다.
 async function manageTick(env, owner) {
   if (!env.DB || stamp() - (manageMark(env.DB).get(owner) ?? 0) < 60) return;
+  await shareSweep(env, owner).catch(() => console.warn('Shared pieces will be checked again'));
   await manageStep(env, owner).catch(() => console.warn('Late work will be checked again'));
 }
 // 5분 점검: 늦은 일이나 나누지 않은 배정 요청, 낮에는 대신 마감할 업무나 답 없는 물음이 있거나 기준 번호가 아직 없는 협업실 가운데 한 곳. 여러 곳이면 돌아가며 본다. 다시 부른 때만 요청을 새로 보낸다.
 async function manageCron(env) {
   const now = stamp();
+  await manageSafe(() => shareCron(env), null);
   const rooms = await manageSafe(() => all(env.DB, `SELECT x.owner FROM (${manageOpen('1')}) x WHERE (${manageOverdue('x', '?1')})${manageDay(now) ? ` OR ${manageAskRipe('x', '?1')}` : ''}
     UNION SELECT p.owner FROM ieum_plan_request p WHERE ${managePlans('p', '?1')}
     ${manageDay(now) ? `UNION SELECT j.owner FROM ieum_job j WHERE ${manageFinalDue('j', '?1')}` : ''}

@@ -228,7 +228,7 @@ let result =
   '\n' +
   read('worker/extract.js') +
   '\n' +
-  read('worker/drive.js') + '\n' + read('worker/social.js') + '\n' + read('worker/social-x.js') + '\n' + read('worker/content.js') + '\n' + read('worker/content-stages.js') + '\n' + read('worker/content-level.js') + '\n' + read('worker/content-flow.js') + '\nconst knowledgeRules=' + JSON.stringify(new Function(read('shared/vault-note.js') + ';return knowledgeDirective();')()) + ';\n' + read('shared/course-ways.js') + '\n' + read('shared/field.js') + '\n' + read('worker/course.js') + '\n' + read('worker/field.js') +
+  read('worker/drive.js') + '\n' + read('worker/social.js') + '\n' + read('worker/social-x.js') + '\n' + read('worker/content.js') + '\n' + read('worker/content-stages.js') + '\n' + read('worker/content-level.js') + '\n' + read('worker/content-flow.js') + '\n' + read('worker/share.js') + '\nconst knowledgeRules=' + JSON.stringify(new Function(read('shared/vault-note.js') + ';return knowledgeDirective();')()) + ';\n' + read('shared/course-ways.js') + '\n' + read('shared/field.js') + '\n' + read('worker/course.js') + '\n' + read('worker/field.js') +
   '\n' +
   read('worker/recovery.js')+'\n'+read('worker/storage.js')+'\n'+read('worker/guidance.js')+'\n'+read('worker/live.js')+'\n'+read('worker/thread.js')+'\n'+read('worker/mcp-events.js')+'\nconst NODE_INSTALL='+JSON.stringify(read('shared/node-install.ps1'))+';\n'+read('worker/rest-poll.js')+'\n'+read('worker/automation.js')+'\n'+read('worker/automation-queue.js')+'\n'+read('worker/debate.js')+'\n'+read('worker/debate-files.js')+'\n'+read('worker/debate-delivery.js')+'\n'+read('worker/duet-debate.js')+'\n'+read('worker/bridge.js') +
   '\nconst claudeDocument=' +

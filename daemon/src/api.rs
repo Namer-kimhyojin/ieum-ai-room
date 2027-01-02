@@ -40,6 +40,17 @@ pub struct NextItem {
     pub id: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct QueueItem {
+    pub scope: String,
+    pub id: u64,
+    #[serde(default)]
+    pub action: Option<String>,
+    /// 같은 번호라도 차례가 바뀌면 달라지는 값. 예) 나눈 비서에게 합치기로 다시 온 업무
+    #[serde(default)]
+    pub turn: Option<String>,
+}
+
 /// 서버 응답 (알 수 없는 필드는 무시)
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct PollResponse {
@@ -67,6 +78,12 @@ pub struct PollResponse {
     pub plans: Option<i64>,
     #[serde(default)]
     pub revision: Option<String>,
+    /// 겹치지 않는 할 일 목록. 첫 줄은 next와 같다 (1.59.0부터)
+    #[serde(default)]
+    pub queue: Vec<QueueItem>,
+    /// 이 비서를 동시에 몇 명까지 띄우나 (없으면 1)
+    #[serde(default)]
+    pub crew: Option<u64>,
     /// 협업실이 정한 실행 방식 (app | server | pc)
     #[serde(default)]
     pub runner: Option<String>,
@@ -230,6 +247,7 @@ pub enum Work {
         scope: String,
         id: u64,
         action: Option<String>,
+        turn: Option<String>,
     },
     /// next 없이 지침 갱신만
     Guidance { revision: String },
@@ -238,13 +256,14 @@ pub enum Work {
 }
 
 impl Work {
-    /// 중복 방지 키 (scope, id, action)
+    /// 중복 방지 키 (scope, id, action, 차례)
     pub fn dedupe_key(&self) -> Option<String> {
         match self {
             Work::Idle => None,
-            Work::Item { scope, id, action } => Some(format!(
-                "{scope}:{id}:{}",
-                action.as_deref().unwrap_or("")
+            Work::Item { scope, id, action, turn } => Some(format!(
+                "{scope}:{id}:{}{}",
+                action.as_deref().unwrap_or(""),
+                turn.as_ref().map(|t| format!(":{t}")).unwrap_or_default()
             )),
             Work::Guidance { revision } => Some(format!("guidance:0:{revision}")),
             Work::General { action } => {
@@ -253,10 +272,18 @@ impl Work {
         }
     }
 
+    /// 같은 대상인가 (action은 보지 않는다)
+    pub fn same_item(&self, other: &Work) -> bool {
+        match (self, other) {
+            (Work::Item { scope: a, id: x, .. }, Work::Item { scope: b, id: y, .. }) => a == b && x == y,
+            _ => self == other,
+        }
+    }
+
     pub fn describe(&self) -> String {
         match self {
             Work::Idle => "대기 없음".into(),
-            Work::Item { scope, id, action } => match action {
+            Work::Item { scope, id, action, .. } => match action {
                 Some(a) => format!("{scope} #{id} ({a})"),
                 None => format!("{scope} #{id}"),
             },
@@ -284,6 +311,7 @@ pub fn decide(r: &PollResponse) -> Work {
             scope: n.scope.clone(),
             id: n.id,
             action: r.action.clone(),
+            turn: r.queue.iter().find(|q| q.scope == n.scope && q.id == n.id).and_then(|q| q.turn.clone()),
         };
     }
     if r.guidance_update() && r.action.is_none() {
@@ -294,6 +322,23 @@ pub fn decide(r: &PollResponse) -> Work {
     Work::General {
         action: r.action.clone(),
     }
+}
+
+/// 이번 조회로 할 수 있는 일. 목록(queue)이 있으면 그 차례대로, 없으면(옛 협업실) decide의 한 건
+pub fn plan(r: &PollResponse) -> Vec<Work> {
+    let first = decide(r);
+    if !matches!(first, Work::Item { .. }) {
+        return if first == Work::Idle { Vec::new() } else { vec![first] };
+    }
+    let mut list: Vec<Work> = Vec::new();
+    let rest = r.queue.iter().filter(|q| valid_scope(&q.scope) && matches!(q.action.as_deref(), None | Some("assign") | Some("finalize")));
+    for w in std::iter::once(first).chain(rest.map(|q| Work::Item { scope: q.scope.clone(), id: q.id, action: q.action.clone(), turn: q.turn.clone() })) {
+        // 같은 번호는 한 번만 (action이 달라도 같은 일이다)
+        if !list.iter().any(|x| x.same_item(&w)) {
+            list.push(w);
+        }
+    }
+    list
 }
 
 /// 잠자는 연결을 건 채 조회할 때 붙이는 표시
@@ -392,7 +437,8 @@ mod tests {
             Work::Item {
                 scope: "job".into(),
                 id: 42,
-                action: None
+                action: None,
+                turn: None
             }
         );
         assert!(r.summary().contains("job #42"));

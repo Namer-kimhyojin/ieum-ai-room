@@ -61,6 +61,24 @@ test('계획 · 보고로 끝나는 일은 메인이 일을 나누고 비서마�
   assert.equal(ctx.plan('참가자 명단에 빠진 사람이 있는지 확인해 줘', room(ctx), { who: [] }).lead, true);
 });
 
+test('여럿이 나눠 하기 · 넓게 찾아야 하는 일은 한 비서가 이끌어 나누고, 아니면 전처럼 메인이 나눈다', () => {
+  const ctx = pure(), wide = '다른 지역 축제 사례를 조사해 줘', p = ctx.plan(wide, room(ctx));
+  assert.deepEqual([p.kind, p.share, p.shareable, p.leader], ['job', true, true, 'duet']);
+  assert.deepEqual(steps(p), ['듀엣 겹치지 않게 나누기', '알맞은 비서 하나씩 맡아 동시에 하기', '듀엣 하나로 합치기', '피클 보고']);
+  assert.deepEqual(plain(ctx.send(p, 's-1')), { path: 'jobs', body: { title: wide, source: wide, roles: ['duet'], workflow: 'sequential', share: true, request_id: 's-1' } });
+  assert.match(ctx.done(p), /듀엣이 일을 나누면/);
+  assert.ok(p.way.some(([k, v]) => k === '사용량' && /더 듭니다/.test(v)), '사용량이 더 든다고 미리 알린다');
+  // 바꿀 수 있다: 바로 나누기로 바꾸기, 좁은 일도 나눠 하기로 바꾸기, 함께할 비서 고르기
+  assert.equal(ctx.plan(wide, room(ctx), { share: false }).lead, true);
+  assert.equal(ctx.plan('참가자 명단 확인해 줘', room(ctx)).share, false);
+  const some = ctx.plan('참가자 명단 확인해 줘', room(ctx), { share: true, who: ['gemini', 'dots'] });
+  assert.deepEqual([some.leader, plain(ctx.send(some, 's-2')).body.share], ['dots', { crew: ['dots', 'gemini'] }]);
+  // 들어와 있는 비서가 없으면 나눌 사람이 없으므로 권하지 않는다
+  assert.equal(ctx.plan(wide, room(ctx, { here: [] })).shareable, false);
+  const pile = ctx.plan('지원사업 자료를 조사해 쌓아 줘', room(ctx), { share: true }), sent = plain(ctx.send(pile, 's-3'));
+  assert.deepEqual([sent.path, sent.body.roles, /^지식 노트 · /.test(sent.body.title), !!sent.body.directive], ['jobs', ['duet'], true, true]);
+});
+
 test('계획 · 자세한 내용을 덧붙이면 맡기는 글에 함께 간다', () => {
   const ctx = pure(), more = '대상은 지역 소상공인\n분량은 한 쪽';
   const job = ctx.plan('토요일 강연 안내문 써 줘', room(ctx), { more });
