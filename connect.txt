@@ -25,12 +25,12 @@
   }
   $dir = Join-Path $env:LOCALAPPDATA 'Programs\ieum-connect'
   $files = @(
-    @{ Name = 'ieum-connect.exe'; Sha256 = '35251f3faf01f33ec618af06fdffd96a7dd02aa5d3be4da5cb56ac45993cf135' },
-    @{ Name = 'ieum-connect-tray.exe'; Sha256 = '9e737307a9affdd13d8c2d534e63af7cca5343e9d0ca1c6d8ab53fee4ed1ab3c' }
+    @{ Name = 'ieum-connect.exe'; Sha256 = '91a83506572bf2602bf1c82b8494ca6a25bac9ef5bde59a21e9fb2b54bd40b00' },
+    @{ Name = 'ieum-connect-tray.exe'; Sha256 = 'ca87e1ebffdf48f94001e4b0a8ad0bef5a9557e82e98f6beb9ccb8a194125add' }
   )
   Write-Host ('이음 PC 연결 도구 설치 · ' + $origin)
   $tray = Join-Path $dir 'ieum-connect-tray.exe'
-  $want = [version]'0.13.1'
+  $want = [version]'0.14.0'
   $need = $false
   foreach ($f in $files) {
     $at = Join-Path $dir $f.Name
@@ -49,7 +49,7 @@
       foreach ($wait in 0, 2, 5) {
         if ($wait) { Start-Sleep -Seconds $wait }
         try {
-          Invoke-WebRequest -UseBasicParsing -Uri ('https://github.com/Namer-kimhyojin/ieum-ai-room/releases/download/pc-v0.13.1/' + $f.Name) -OutFile $temp
+          Invoke-WebRequest -UseBasicParsing -Uri ('https://github.com/Namer-kimhyojin/ieum-ai-room/releases/download/pc-v0.14.0/' + $f.Name) -OutFile $temp
           $got = $true
           break
         } catch { }

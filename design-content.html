@@ -8,7 +8,7 @@
 <body id="top"><a class="skip" href="#content">본문 바로가기</a>
 <header><div class="wrap bar"><a class="brand" href="index.html"><img src="icon.svg" width="32" height="32" alt="">이음</a>
 <nav aria-label="설명서"><a href="cloudflare.html">설치</a><a href="connections.html">연결</a><a href="user-guide.html">사용</a><a href="troubleshooting.html">문제 해결</a><a href="more.html" aria-current="page">자세한 문서</a></nav><a class="repo" href="https://github.com/Namer-kimhyojin/ieum-ai-room">GitHub</a></div></header>
-<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="목표" href="#목표">목표</a><a data-section="하지-않는-것" href="#하지-않는-것">하지 않는 것</a><a data-section="앞으로만-가는-흐름-1530부터" href="#앞으로만-가는-흐름-1530부터">앞으로만 가는 흐름 (1.53.0부터)</a><a data-section="x" href="#x">X</a><a data-section="순서-1521까지-시작한-글" href="#순서-1521까지-시작한-글">순서 (1.52.1까지 시작한 글)</a><a data-section="방법-비교" href="#방법-비교">방법 비교</a><a data-section="한-번만-올리기" href="#한-번만-올리기">한 번만 올리기</a><a data-section="계정과-토큰" href="#계정과-토큰">계정과 토큰</a><a data-section="사진" href="#사진">사진</a><a data-section="저장-표" href="#저장-표">저장 표</a><a data-section="확인하지-못한-것" href="#확인하지-못한-것">확인하지 못한 것</a></aside><article><h1 id="콘텐츠-발행-인스타그램쓰레드페이스북x">콘텐츠 발행: 인스타그램·쓰레드·페이스북·X</h1><section class="glance" aria-label="한눈에 보기"><h2>한눈에 보기</h2><p>피클이 나눠 맡기고, 비서들이 조사·기획하고, 뮤즈가 글을 올리면 이음이 게시하는 구조입니다.</p>
+<main class="wrap" id="content"><div class="reader"><aside><b>이 문서에서</b><a data-section="목표" href="#목표">목표</a><a data-section="하지-않는-것" href="#하지-않는-것">하지 않는 것</a><a data-section="세-단계-1580부터" href="#세-단계-1580부터">세 단계 (1.58.0부터)</a><a data-section="앞으로만-가는-흐름-15301570에-시작한-글" href="#앞으로만-가는-흐름-15301570에-시작한-글">앞으로만 가는 흐름 (1.53.0~1.57.0에 시작한 글)</a><a data-section="x" href="#x">X</a><a data-section="순서-1521까지-시작한-글" href="#순서-1521까지-시작한-글">순서 (1.52.1까지 시작한 글)</a><a data-section="방법-비교" href="#방법-비교">방법 비교</a><a data-section="한-번만-올리기" href="#한-번만-올리기">한 번만 올리기</a><a data-section="계정과-토큰" href="#계정과-토큰">계정과 토큰</a><a data-section="사진" href="#사진">사진</a><a data-section="저장-표" href="#저장-표">저장 표</a><a data-section="확인하지-못한-것" href="#확인하지-못한-것">확인하지 못한 것</a></aside><article><h1 id="콘텐츠-발행-인스타그램쓰레드페이스북x">콘텐츠 발행: 인스타그램·쓰레드·페이스북·X</h1><section class="glance" aria-label="한눈에 보기"><h2>한눈에 보기</h2><p>피클이 나눠 맡기고, 비서들이 조사·기획하고, 뮤즈가 글을 올리면 이음이 게시하는 구조입니다.</p>
 <ul class="facts">
  <li><b>승인한 글만</b>기본은 내가 승인한 글만 게시</li>
  <li><b>한 번만</b>답을 못 받으면 다시 보내지 않고 물어봄</li>
@@ -32,8 +32,19 @@
 <li>비서가 직접 게시하기. 비서에게는 메타의 토큰을 주지 않는다.</li>
 <li>메타 화면을 대신 눌러 주기. 메타 약관이 화면 자동 조작을 금지한다. 이음은 화면을 열어 주고 무엇을 누를지만 알려 준다.</li>
 </ul>
-</div></details><details class="sec"><summary><h2 id="앞으로만-가는-흐름-1530부터">앞으로만 가는 흐름 (1.53.0부터)</h2></summary><div class="body">
-<p><code>worker/content-flow.js</code>에 있다. 새로 만드는 콘텐츠에만 <code>flow.std.ed = 2</code>가 붙는다. 그 전에 시작한 글은 아래 ‘순서’의 옛 기준으로 끝난다.</p>
+</div></details><details class="sec"><summary><h2 id="세-단계-1580부터">세 단계 (1.58.0부터)</h2></summary><div class="body">
+<p><code>worker/content-flow.js</code>에 있다. 새로 만드는 콘텐츠에만 <code>flow.std.ed = 3</code>이 붙는다. 그 전에 시작한 글은 아래 두 방식으로 끝난다.</p>
+<ul>
+<li>까닭: 비서가 일한 시간은 7~27분인데 글 한 편이 몇 시간씩 걸렸다. 차례마다 기다렸고, 그림을 내지 못하는 비서에게 그림을 부탁했다.</li>
+<li>순서: 주제와 사실(한 명) → 글과 그림(한 명) → 올리기. 담당은 <code>contentTrioTeam</code>이 정한다. 만드는 순서: 닷츠 → 듀엣(PC 도구 0.14.0부터) → 제미나이 → 그록 → 뮤즈. 요즘 답이 없거나 못 그린다고 한 비서는 뒤로 간다.</li>
+<li>통일: 그림에 넣을 문구(사진 줄)를 먼저 정하고 같은 문구로 글을 쓴다. 1번 그림의 제목이 글의 첫 문장이다.</li>
+<li>검수 비서 대신 <code>contentTrioMiss</code>가 글과 사진 줄의 숫자를 사실 줄과 맞춘다. 한 번 돌려보내고, 그래도 다르면 <code>flow.miss</code>를 적고 사용자에게 묻는다. 맞바꿈: 숫자가 없는 틀린 말은 잡지 못한다.</li>
+<li>기다림: 안 열면 15분, 연 비서는 45분(<code>manageBrisk</code>), 그림만은 10분·30분(<code>contentDrawWait</code>·<code>contentDrawBusy</code>). 하루 안에 온 다른 비서가 있을 때만 짧게 기다린다.</li>
+<li>그림이 가는 길: 글을 제출한 답에 지시문이 붙는다 → 비서가 그림을 만든다 → 앱이면 비서가, PC면 연결 도구가 <code>POST /api/v1/files/upload</code>로 낸다. 도구는 <code>GET</code>으로 그 비서의 칸만 본다.</li>
+<li>이음 서버는 그림을 만들거나 보지 않는다.</li>
+</ul>
+</div></details><details class="sec"><summary><h2 id="앞으로만-가는-흐름-15301570에-시작한-글">앞으로만 가는 흐름 (1.53.0~1.57.0에 시작한 글)</h2></summary><div class="body">
+<p><code>worker/content-flow.js</code>에 있다. 1.53.0부터 1.57.0까지 만든 콘텐츠에 <code>flow.std.ed = 2</code>가 붙어 있다. 그 전에 시작한 글은 아래 ‘순서’의 옛 기준으로 끝난다.</p>
 <ul>
 <li>까닭: 12월 31일과 1월 1일 글이 검수의 작은 지적을 고치다 되돌릴 횟수를 다 써서, 그림도 못 그리고 내 승인에 멈췄다. 올라간 글의 그림에는 내용이 없었다.</li>
 <li>순서: 이음이 바로 배정 → 기획(원문에서 본 문장까지) → 글 → 검수(바로 고치기) → 그림 → 게시. 되돌리지 않고 피클을 부르지 않는다.</li>
@@ -322,5 +333,5 @@
 <li>쓰레드는 2027년 3월 22일부터 18세 이상의 공개 계정만 된다(2026-12-22 메타 공지). 이음은 나이와 공개 여부를 알 수 없어 안내만 한다.</li>
 </ul>
 </div></details></article></div></main>
-<footer><div class="wrap"><span>이음 1.57.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
+<footer><div class="wrap"><span>이음 1.58.0 기준 설명서</span><a href="more.html">자세한 문서</a><a href="#top">맨 위로</a></div></footer>
 </body></html>
