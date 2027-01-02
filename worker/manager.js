@@ -1042,12 +1042,14 @@ async function manageStep(env, owner) {
 async function manageTick(env, owner) {
   if (!env.DB || stamp() - (manageMark(env.DB).get(owner) ?? 0) < 60) return;
   await shareSweep(env, owner).catch(() => console.warn('Shared pieces will be checked again'));
+  await refineSweep(env, owner).catch(() => console.warn('Briefs will be checked again'));
   await manageStep(env, owner).catch(() => console.warn('Late work will be checked again'));
 }
 // 5분 점검: 늦은 일이나 나누지 않은 배정 요청, 낮에는 대신 마감할 업무나 답 없는 물음이 있거나 기준 번호가 아직 없는 협업실 가운데 한 곳. 여러 곳이면 돌아가며 본다. 다시 부른 때만 요청을 새로 보낸다.
 async function manageCron(env) {
   const now = stamp();
   await manageSafe(() => shareCron(env), null);
+  await manageSafe(() => refineCron(env), null);
   const rooms = await manageSafe(() => all(env.DB, `SELECT x.owner FROM (${manageOpen('1')}) x WHERE (${manageOverdue('x', '?1')})${manageDay(now) ? ` OR ${manageAskRipe('x', '?1')}` : ''}
     UNION SELECT p.owner FROM ieum_plan_request p WHERE ${managePlans('p', '?1')}
     ${manageDay(now) ? `UNION SELECT j.owner FROM ieum_job j WHERE ${manageFinalDue('j', '?1')}` : ''}
@@ -1147,11 +1149,13 @@ async function manageLateRows(db, owner) {
 // 예) 13:00에 내가 고른 닷츠가 맡음(120분) → { due: 15:00, hand: 16:30, ask: true }
 async function manageTerms(env, { owner }) {
   const db = env.DB, { policy } = await autoSettings(db, owner);
-  const rows = manageOn(policy) ? await manageSafe(() => all(db, `SELECT x.*,${manageTraces('x')} FROM (${manageOpen('j.owner=?')}) x ORDER BY x.id,x.role LIMIT 50`, owner), []) : [];
+  const rows = manageOn(policy) ? await manageSafe(() => all(db, `SELECT x.*,${manageTraces('x')},(SELECT json_extract(r.flow,'$.refine.until') FROM ieum_job r WHERE r.id=x.id) AS refining FROM (${manageOpen('j.owner=?')}) x ORDER BY x.id,x.role LIMIT 50`, owner), []) : [];
   if (!rows.length) return { ok: true, terms: [] };
   const now = stamp(), [view, facts] = await Promise.all([manageView(db, env, owner, policy), manageFacts(db, owner, rows.map((r) => r.id))]);
   view.linked = await deliverableReach(db, owner);
   return { ok: true, terms: rows.map((job) => {
+    // 지시를 다듬는 중이면 넘기지 않고, 그때까지 안 오면 적은 말 그대로 시작한다(worker/refine.js)
+    if (job.refining) return { id: job.id, role: job.role, since: job.since, due: job.refining, hand: 0, ask: false };
     const clock = manageClock(job, now, view), cloud = job.role === 'dots' && view.cloud;
     const alone = cloud ? manageAfter(job.since, job.staged ? Math.min(manageCloudWait, job.delay) : manageCloudWait, view.waits) : null;
     const known = facts.get(job.id), pick = known ? manageChoose(view, known, job.role) : null;

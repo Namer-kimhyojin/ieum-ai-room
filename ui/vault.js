@@ -470,7 +470,7 @@ async function knowledgeStart(topic, note) {
   if (!roles.length) throw Error('켜 둔 비서가 없습니다. 협업 운영 → 비서 연결에서 비서를 켜 주세요.');
   knowledgeReq ||= 'kn-' + (crypto.randomUUID?.() || String(Date.now()));
   const res = await api('pickleplan', { action: 'create', request_id: knowledgeReq, title: '지식 노트 · ' + topic, source: '주제: ' + topic + (note ? '\n\n꼭 다룰 것:\n' + note : ''),
-    directive: knowledgeDirective(), roles, roles_locked: false, workflow: 'parallel', dispatch: true });
+    directive: knowledgeDirective(), roles, roles_locked: false, workflow: 'parallel', dispatch: true, refine: true });
   if (!res) return;
   knowledgeDraft = { topic: '', note: '' };
   knowledgeReq = '';

@@ -78,8 +78,8 @@ async function courseBegin(env, c, { again = null, slot = null } = {}) {
       const able = (await courseAble(db, owner)).filter((r) => !b.roles?.length || b.roles.includes(r)), name = [...c.title].slice(0, 120).join('') + ' · ' + n + '회차', source = courseSource(c, n, past);
       ensure(able.length, 409, '맡길 수 있는 비서가 없습니다. 비서를 켜거나 연결하세요.');
       const seats = courseSeats(way, able);
-      if (!seats.length) await planAction(db, user, { action: 'create', request_id: request, title: (b.axis === 'pile' ? '지식 노트 · ' : '') + name, source, ...(b.axis === 'pile' ? { directive: knowledgeRules } : {}), roles: able, roles_locked: false, workflow: 'parallel', dispatch: true, report: { role: 'pickle' } });
-      else await create(db, user, { request_id: request, title: (b.axis === 'pile' ? '지식 · ' : '') + name, source, roles: seats.map((s) => s.role), tasks: Object.fromEntries(seats.map((s) => [s.role, s.task])),
+      if (!seats.length) await planAction(db, user, { action: 'create', request_id: request, title: (b.axis === 'pile' ? '지식 노트 · ' : '') + name, source, ...(b.axis === 'pile' ? { directive: knowledgeRules } : {}), roles: able, roles_locked: false, workflow: 'parallel', dispatch: true, refine: true, report: { role: 'pickle' } });
+      else await create(db, user, { request_id: request, title: (b.axis === 'pile' ? '지식 · ' : '') + name, source, refine: 'keep', roles: seats.map((s) => s.role), tasks: Object.fromEntries(seats.map((s) => [s.role, s.task])),
         ...(seats.length > 1 ? { workflow: 'sequential', order: seats.map((s) => s.role), delay_minutes: 120 } : { workflow: 'parallel', dispatch: true, delay_minutes: 120 }) }, 'pickle');
     }
   } catch (e) {

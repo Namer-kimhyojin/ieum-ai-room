@@ -120,6 +120,8 @@ function flowView(row, role) {
     ...(going ? { sharing: true } : {}),
     retry_at: f.retry_at,
     ...(f.share && canSee ? { share: shareView(f.share) } : {}),
+    // 지시를 다듬는 중(worker/refine.js). then: 지시서가 나오면 할 비서들. 아직 정하지 않았으면 빈 목록
+    ...(f.refine && canSee ? { refine: { until: f.refine.until, then: f.refine.next?.flow?.sequence.slice(0, -1) ?? f.refine.next?.roles ?? (f.refine.plan.locked ? f.refine.plan.roles : []) } } : {}),
     problem: canSee && !going ? f.problem : null,
     feedback: canSee ? f.feedback : null,
     // 콘텐츠의 검수에게는 올릴 글을 맨 앞에 둔다. 자료가 길어 뒤가 잘려도 글은 남는다(worker/content-stages.js).
@@ -300,7 +302,8 @@ async function takeStep(db, user, row, data, action, systemRetry = false, fileId
   if (f.last_receipt === receipt && f.std && sent?.action === 'return' && sent.role === 'system' && sent.target === actor)
     return { ok: true, id: row.id, version: f.version, active: f.active, action, again: true, message: contentAgainText(sent.reason) };
   if (f.last_receipt === receipt)
-    return { ok: true, id: row.id, version: f.version, active: f.active, action };
+    return { ok: true, id: row.id, version: f.version, active: f.active, action, ...(sent?.action === 'refined' ? { refined: true } : {}) };
+  if (f.refine && !row.final) return refineStep(db, user, row, f, data, action, receipt);
   // 콘텐츠: 제 차례가 끝난 뒤에 온 반대도 버리지 않는다. 저절로 한 예약을 풀고 나에게 알린다(worker/content-stages.js).
   const late = contentStaged(f) || row.final ? await contentObject(db, user, row, f, data, action) : null;
   if (late) return late;

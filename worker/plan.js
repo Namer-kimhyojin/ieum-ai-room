@@ -143,9 +143,14 @@ async function planAction(db, user, data) {
   const order = data.order ?? null;
   ensure(order === null || (data.workflow !== 'parallel' && Array.isArray(order) && order.length === roles.length &&
     new Set(order).size === order.length && order.every((r) => roles.includes(r))), 400, '처리 순서에 후보 담당을 한 번씩 넣어 주세요.');
+  ensure(data.refine === undefined || typeof data.refine === 'boolean', 400, '지시 다듬기(refine)는 true나 false로 정하세요.');
   const fixedJson = deliverables.length ? JSON.stringify(deliverables) : null;
   const report = await reportChoice(db, owner, data.report);
   ensure(!report || !deliverables.some((d) => d.kind === 'doc'), 400, '결과 문서와 보고서 결과물은 하나만 고르세요.');
+  // 지시 다듬기(worker/refine.js): 지금 부를 수 있는 비서가 있으면 메인이 나누기를 기다리지 않고, 그 비서가 지시서를 쓰며 담당까지 정한다
+  const refined = data.refine && !deliverables.length && !order && data.workflow !== 'sequential' && data.dispatch !== false
+    ? await refinePlan(db, user, { request_id: req, title, source, directive, roles: workers.filter((r) => roles.includes(r)), locked: !!data.roles_locked, report, delay, dispatch: true }) : null;
+  if (refined) return refined;
   await run(db, `INSERT INTO ieum_plan_request(owner,request_id,title,source,directive,roles,roles_locked,workflow,delay_minutes,dispatch,created_at,flow_order,deliverables,report)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,request_id) DO NOTHING`,
     owner, req, title, source, directive, JSON.stringify(workers.filter((r) => roles.includes(r))), data.roles_locked ? 1 : 0,

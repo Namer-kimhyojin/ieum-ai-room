@@ -14,7 +14,10 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
 const pure = () => {
   const ctx = { names, labels, workers };
   runInNewContext(read('shared/classify.js') + ';' + read('shared/vault-note.js') + ';' + read('shared/course-ways.js') + ';' + read('ui/office.js') + ';' + read('ui/ask.js') +
-    ';this.end=askEnd;this.hard=askHard;this.plan=askPlan;this.send=askSend;this.done=askDone;this.suggest=suggestRoles;', ctx);
+    ';this.end=askEnd;this.hard=askHard;this.plan=askPlan;this.send=askSend;this.done=askDone;this.facts=askFacts;this.suggest=suggestRoles;', ctx);
+  // 대부분의 시험은 ‘적은 말 그대로’ 보내는 길을 본다. 지시서를 쓰는 길은 아래 ‘지시서’ 시험에서 본다
+  ctx.full = ctx.plan;
+  ctx.plan = (t, r, pick = {}) => ctx.full(t, r, { refine: false, ...pick });
   return ctx;
 };
 // 방: 메인, 켜 둔 비서, 작업실에 들어와 있는 비서
@@ -61,6 +64,31 @@ test('계획 · 보고로 끝나는 일은 메인이 일을 나누고 비서마�
   assert.equal(ctx.plan('참가자 명단에 빠진 사람이 있는지 확인해 줘', room(ctx), { who: [] }).lead, true);
 });
 
+test('지시서 · 맡기면 비서 하나가 먼저 자세한 지시서를 쓰고, 담당을 고르지 않았으면 담당까지 정한다', () => {
+  const ctx = pure(), text = '참가자 명단에 빠진 사람이 있는지 확인해 줘', p = ctx.full(text, room(ctx));
+  assert.deepEqual(steps(p), ['알맞은 비서 지시서 쓰고 담당 정하기', '알맞은 비서 맡은 일 하기', '피클 모아서 보고']);
+  const sent = plain(ctx.send(p, 'r-1'));
+  assert.equal(sent.path, 'pickleplan');
+  assert.equal(sent.body.refine, true);
+  assert.equal(p.way[0][0], '지시서');
+  assert.ok(!p.way.some(([k]) => k === '메인'), '메인이 나누기를 기다리지 않는다');
+  assert.match(ctx.done(p), /지시서/);
+  assert.ok(plain(ctx.facts(p)).some(([k, v]) => k === '지시서' && v === '자세히 바꿔서'));
+  const mine = ctx.full(text, room(ctx), { who: ['dots'] });
+  assert.deepEqual(steps(mine), ['알맞은 비서 지시서 쓰기', '닷츠 맡은 일 하기', '피클 모아서 보고']);
+  assert.deepEqual([plain(ctx.send(mine, 'r-2')).path, plain(ctx.send(mine, 'r-2')).body.refine], ['jobs', true]);
+  const wide = ctx.full('다른 지역 축제 사례를 조사해 줘', room(ctx));
+  assert.deepEqual(steps(wide).slice(0, 2), ['알맞은 비서 지시서 쓰기', '듀엣 겹치지 않게 나누기']);
+  assert.equal(steps(ctx.full('3월 운영 보고서 만들어 줘', room(ctx)))[0], '알맞은 비서 지시서 쓰기');
+  assert.equal(steps(ctx.full('지원사업 자료를 조사해 쌓아 줘', room(ctx)))[0], '알맞은 비서 지시서 쓰고 담당 정하기');
+});
+test('지시서 · 의논과 게재, 들어와 있는 비서가 없을 때와 내가 끈 때는 쓰지 않는다', () => {
+  const ctx = pure();
+  for (const p of [ctx.full('봄 행사 날짜를 의논해 줘', room(ctx)), ctx.full('인스타에 올릴 글 써 줘', room(ctx)), ctx.full('명단 확인해 줘', room(ctx, { here: ['muse'] })), ctx.full('명단 확인해 줘', room(ctx), { refine: false })]) {
+    assert.equal(p.refine, false);
+    assert.equal(plain(ctx.send(p, 'r-3')).body.refine, undefined);
+  }
+});
 test('여럿이 나눠 하기 · 넓게 찾아야 하는 일은 한 비서가 이끌어 나누고, 아니면 전처럼 메인이 나눈다', () => {
   const ctx = pure(), wide = '다른 지역 축제 사례를 조사해 줘', p = ctx.plan(wide, room(ctx));
   assert.deepEqual([p.kind, p.share, p.shareable, p.leader], ['job', true, true, 'duet']);

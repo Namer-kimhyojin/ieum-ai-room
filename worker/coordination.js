@@ -40,8 +40,8 @@ function coordination(row, role, keys) {
   const made = deliverableItems(row);
   const own = (k) => made.filter((d) => d.role === k && !d.report);
   const staged = !!flow && contentStaged(flow), given = (k) => (tasks[k] && meceTaskText(tasks[k])) || '';
-  const sharing = flow?.share && role === flow.active ? flow : null;
-  const taskOf = (k) => (staged ? contentStageTask(flow, k, row.id, !!contentPhoto(row)) + (given(k) ? '\n피클의 지시: ' + given(k) : '') : tasks[k] && meceTaskText(tasks[k])) || (own(k).length ? deliverableTask(own(k)) : taskByRole[k]);
+  const sharing = flow?.share && role === flow.active ? flow : null, refined = tasks.refined, plain = refined && !staged ? (keys.length > 1 ? '작업 지시서에서 내가 잘하는 몫(' : '') : null;
+  const taskOf = (k) => (staged ? contentStageTask(flow, k, row.id, !!contentPhoto(row)) + (given(k) ? '\n피클의 지시: ' + given(k) : '') : tasks[k] && meceTaskText(tasks[k])) || (flow?.refine ? '짧은 지시를 상세한 작업 지시서로 다듬기' : own(k).length ? deliverableTask(own(k)) : plain === null ? taskByRole[k] : plain ? plain + taskByRole[k] + ')을 맡아 끝까지 해 주세요.' : '작업 지시서대로 끝까지 만들어 주세요.');
   // 앞 담당 대신 맡은 비서(worker/manager.js). 앞 담당의 지시를 받으므로 자기 관점만 다루라는 말은 빼고, 할 일을 먼저 알린다.
   const covers = tasks.covers?.[role] ?? null;
   // 질문표 항목(객체)이면 담당에게 질문·산출물·관점·금지와 선행 담당의 제출 결과만 함께 줍니다.
@@ -63,7 +63,7 @@ function coordination(row, role, keys) {
   const late = doc && !tidied && doc.role !== 'pickle' && deliverableOpen.includes(doc.status) ? doc : null;
   const shut = '사용자가 끝내지 않고 닫은 업무입니다. 다시 열기 전에는 처리하거나 보고하지 마세요.';
   let action = 'submit',
-    task = sharing ? shareTask(flow, row.id) : taskOf(role);
+    task = flow?.refine && role === flow.active ? refineTask(flow) : (sharing ? shareTask(flow, row.id) : taskOf(role)) + (refined && !primary ? refineHelp : '');
   if (primary) {
     action =
       lifecycle === 'closed'
@@ -92,7 +92,7 @@ function coordination(row, role, keys) {
         ? roleNames[waitDoc.role] + '의 결과보고 문서를 기다리세요. 문서가 제출되거나 기한이 지나면 최종 보고하세요.'
         : '미제출 담당의 결과를 기다리세요. 다른 담당의 결과를 대신 작성하지 마세요.',
     }[action];
-    if (action === 'finalize') task += heldTask;
+    if (action === 'finalize') task += heldTask + (refined ? ' 작업 지시서의 [잘됐는지]에 아직 아니오인 것이 있으면 남은 결정에 적으세요.' : '');
   } else if (duty && lifecycle !== 'closed' && flow.active !== role) {
     action = 'photo';
     task = contentHelperTask(duty.what, duty.cells);
@@ -115,7 +115,7 @@ function coordination(row, role, keys) {
   }
   if (covers && action === 'submit') task = '앞 담당 대신 맡았습니다. 할 일: ' + task;
   // 담당별 지시를 쓴 사람: 소유자가 직접 등록했으면 owner(사용자 요청과 같은 무게), 아니면 피클.
-  const taskBy = String(row.created_via || '').startsWith('관리자') ? 'owner' : 'pickle';
+  const taskBy = refined ? refined.by : String(row.created_via || '').startsWith('관리자') ? 'owner' : 'pickle';
   return {
     receipt: receiptFor(row, role),
     parent_id: row.parent_id ?? null,
@@ -136,7 +136,7 @@ function coordination(row, role, keys) {
       ...(before.length ? { returns: { left: Object.fromEntries(before.map((k) => [k, Math.max(0, flowBackMax - flowBacks(flow.history, role, k).length)])),
         rule: '되돌리기는 같은 담당에게 두 번까지입니다. 그 뒤에는 ' + flowBackRule(role) } } : {}),
       ...(row.directive ? { request: row.directive, priority: '사용자 요청 사항을 역할 지시보다 우선합니다.' } : {}),
-      ...(!primary && meceCharters[role] ? { charter: { ...meceCharters[role], ...(covers ? {} : { rule: '이 관점과 산출물만 다루고, 다른 질문은 맡은 담당에게 남기세요.' }) } } : {}),
+      ...(!primary && !flow?.refine && meceCharters[role] ? { charter: { ...meceCharters[role], ...(covers ? {} : { rule: '이 관점과 산출물만 다루고, 다른 질문은 맡은 담당에게 남기세요.' }) } } : {}),
       ...(mine
         ? {
             assignment: {

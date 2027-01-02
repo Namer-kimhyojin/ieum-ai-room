@@ -64,8 +64,9 @@ function resultsStore(notes, q = '') {
 // 예) resultsTalk({ source: '안내문 써 줘', brief: { assignments: [{ role: 'duet', task: '초안' }] }, results: { duet: '초안입니다' }, final: '보고' })
 //   → [{ who: 'owner', kind: '부탁', text: '안내문 써 줘' }, { who: 'main', kind: '나눠 맡김', tasks: [{ role: 'duet', task: '초안' }] }, { who: 'duet', kind: '결과', text: '초안입니다' }, { who: 'main', kind: '최종 보고', text: '보고' }]
 function resultsTalk(j) {
-  const out = [], asked = String(j?.source ?? '').trim(), roles = Object.keys(j?.results || {});
+  const out = [], split = briefSplit(j?.source), asked = split.said.trim(), by = Object.keys(briefRoles).find((k) => briefRoles[k] === split.by), roles = Object.keys(j?.results || {});
   if (asked) out.push({ who: 'owner', kind: '부탁', text: asked });
+  if (split.text && by) out.push({ who: by, kind: '작업 지시서', text: split.text });
   const tasks = (j?.brief?.assignments || []).filter((a) => roles.includes(a.role) && String(a.task || '').trim()).map((a) => ({ role: a.role, task: String(a.task).trim() }));
   if (tasks.length) out.push({ who: 'main', kind: '나눠 맡김', tasks });
   for (const k of roles) if (j.results[k]) out.push({ who: k, kind: '결과', text: j.results[k] });

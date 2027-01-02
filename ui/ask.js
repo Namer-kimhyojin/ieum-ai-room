@@ -71,6 +71,9 @@ function askPlan(raw, room, pick = {}) {
   const leader = ['job', 'pile'].includes(kind) ? askLeads.find((k) => on.includes(k) && (room.here || []).includes(k) && (!chosen?.length || chosen.includes(k))) : null;
   plan.shareable = !!leader;
   plan.share = !!leader && (typeof pick.share === 'boolean' ? pick.share : kind === 'job' && !chosen?.length && askWide(text));
+  // 지시 다듬기(worker/refine.js): 지금 들어와 있는 비서 하나가 짧은 지시를 작업 지시서로 바꾼다. 의논과 게재는 저마다 첫 단계가 그 일을 한다
+  plan.refinable = ['job', 'pile', 'doc', 'course'].includes(kind) && on.some((k) => k !== 'muse' && (room.here || []).includes(k));
+  plan.refine = plan.refinable && pick.refine !== false;
   if (kind === 'course') askCourse(plan, room, pick, chosen);
   else if (plan.share) {
     const L = names[leader], Li = L + askJosa(L, '이', '가');
@@ -145,6 +148,19 @@ function askPlan(raw, room, pick = {}) {
       ['올리는 이', plan.post ? '이음이 연결해 둔 내 계정으로 직접 올립니다. 비서는 글과 사진만 만듭니다' : '초안만 만듭니다. 올리지 않습니다'],
       ...(c ? [['정기 발행', rule?.repeat ? askRepeat(rule.repeat) + '에 저절로 한 건씩 만듭니다. 콘텐츠 화면의 설정에서 바꿉니다' : '꺼져 있습니다. 콘텐츠 화면의 설정에서 요일과 시각을 정합니다']] : [])];
   }
+  if (plan.refine) {
+    const picks = plan.lead && !plan.share && !plan.who.length;
+    if (kind !== 'course') {
+      // 담당을 정하지 않은 일은 지시서를 쓰는 비서가 담당까지 정한다. 메인은 마지막 보고만 한다
+      if (plan.lead && !plan.share) plan.steps.shift();
+      plan.steps.unshift({ k: null, does: picks ? '지시서 쓰고 담당 정하기' : '지시서 쓰기' });
+      if (plan.lead && !plan.share) {
+        plan.way = plan.way.filter(([k]) => k !== '메인').map(([k, v]) => (k === '역할' ? [k, picks ? '지시서를 쓰는 비서가 알맞은 비서를 1~3명 고르고 저마다 할 일을 적습니다' : '지시서를 쓰는 비서가 고른 비서(' + list(plan.who) + ')마다 할 일을 적습니다'] : [k, v]));
+        if (kind === 'job') plan.note = '적은 말을 자세한 지시서로 바꾼 뒤, 그 일에 맞는 비서에게 맡깁니다. 바로 정하려면 ‘함께할 비서’에서 고르세요';
+      }
+    }
+    plan.way.unshift(['지시서', '비서 하나가 적은 말을 목적·꼭 담을 것·결과 모양·기준까지 적은 지시서로 바꿔 넘깁니다. 내가 한 말은 그대로 함께 갑니다. 15분 안에 안 오면 적은 말 그대로 시작합니다']);
+  }
   return plan;
 }
 // 긴 일의 계획: 적은 말에서 협업 방식·요일·회차를 골라 제안하고, 사용자가 바꾼 것(pick.way·days·time·turns·first·approve)을 따른다
@@ -181,6 +197,10 @@ const askJosa = (word, a, b) => ((word.charCodeAt(word.length - 1) - 0xac00) % 2
 const askBase = (from, max = 4000) => (from ? '\n\n[이어 갈 글 · ' + from.label + '] ' + from.title + '\n' + ([...from.text].length > max ? [...from.text].slice(0, max).join('') + '\n(뒷부분은 줄였습니다)' : from.text) : '');
 // 서버에 보낼 것. 길마다 지금 있는 것을 그대로 쓴다. 예) 의논 → { path: 'debate', body: { action: 'create', … } }
 function askSend(plan, request) {
+  const sent = askRoute(plan, request);
+  return plan.refine && ['jobs', 'pickleplan'].includes(sent.path) ? { ...sent, body: { ...sent.body, refine: true } } : sent;
+}
+function askRoute(plan, request) {
   const { kind, text, who, more, from } = plan, told = text + (more ? '\n\n자세한 내용:\n' + more : ''), source = told + askBase(from);
   // 무엇에 이어서 하는 일인지 제목에 남긴다. 예) ‘표로 바꿔 줘 · ‘지원 조사’에 이어서’
   const title = from ? [...text].slice(0, 70).join('') + ' · ‘' + [...from.title].slice(0, 30).join('') + '’에 이어서' : plan.title;
@@ -207,6 +227,7 @@ function askSend(plan, request) {
 // 맡긴 뒤 알림. 예) 보고 → ‘맡겼습니다. 닷츠가 일을 시작합니다.’
 function askDone(plan) {
   const list = plan.who.map((k) => names[k]).join('·'), main = names[plan.steps[plan.steps.length - 1].k] || '피클';
+  if (plan.refine && plan.kind !== 'course') return '맡겼습니다. 비서 하나가 자세한 지시서로 바꾼 뒤 ' + (plan.share ? '비서들이 나눠 동시에 합니다.' : plan.who.length ? list + askJosa(list, '이', '가') + ' 시작합니다.' : '알맞은 비서에게 맡깁니다.');
   if (plan.kind === 'course') return '긴 일을 시작했습니다. ' + (plan.course.first === 'now' ? '1회차를 바로 맡겼고, ' : '') + courseEvery(plan.course.repeat) + '에 이어 갑니다.';
   if (plan.kind === 'talk') return '의논을 열었습니다. ' + list + askJosa(list, '이', '가') + ' 차례가 오면 의견을 냅니다.';
   if (plan.kind === 'content') return '맡겼습니다. ' + (plan.post ? '글이 준비되면 콘텐츠 화면에서 볼 수 있습니다.' : '다 되면 콘텐츠 화면의 초안에 남습니다.');
@@ -226,8 +247,8 @@ function askFacts(plan, timed = false) {
   }
   const start = ['시작 방법', plan.talk ? '의논부터' : plan.share ? '여럿이 나눠 하기' : '바로 나누기'], at = plan.at ? new Date(plan.at * 1000) : null;
   if (plan.kind === 'content') return [start, ['어디까지', plan.post ? '게시까지' : '초안만'], places(), ...(plan.post ? [['올릴 때', at ? `${at.getMonth() + 1}월 ${at.getDate()}일 ${two(at.getHours())}:${two(at.getMinutes())}` : timed ? '시각을 고르세요' : '다 되면 바로'], ...approve()] : [])];
-  return [start, ['함께할 비서', plan.who.length ? list(plan.who) : plan.share ? '일할 수 있는 모두' : names[plan.main] + askJosa(names[plan.main], '이', '가') + ' 고름'],
-    ...(plan.end === 'report' && !plan.talk ? [['결과 문서', plan.form ? askForms[plan.form] : '한 장 보고']] : []), ...(plan.wait ? [['기다리는 시간', askWaits.find(([m]) => m === plan.wait)[1]]] : [])];
+  return [start, ['함께할 비서', plan.who.length ? list(plan.who) : plan.share ? '일할 수 있는 모두' : plan.refine && !plan.long ? '지시서에서 고름' : names[plan.main] + askJosa(names[plan.main], '이', '가') + ' 고름'],
+    ...(plan.refinable ? [['지시서', plan.refine ? '자세히 바꿔서' : '적은 말 그대로']] : []), ...(plan.end === 'report' && !plan.talk ? [['결과 문서', plan.form ? askForms[plan.form] : '한 장 보고']] : []), ...(plan.wait ? [['기다리는 시간', askWaits.find(([m]) => m === plan.wait)[1]]] : [])];
 }
 // 지난번처럼: 내가 한마디로 적어 맡겼던 말 두 가지(새것부터). 비서가 나눈 일이나 저절로 만든 일은 원문이 제목으로 시작하지 않아 빠진다
 function askAgain(jobs) {
@@ -310,6 +331,7 @@ const ask = (() => {
     const way = `<dl class="ask-way" aria-label="진행 방식">${plan.way.map(([k, v]) => `<dt>${k}</dt><dd>${h(v)}</dd>`).join('')}</dl>`;
     const facts = `<ul class="ask-facts" aria-label="정해 둔 것">${askFacts(plan, timed).map(([k, v]) => `<li>${op(`<small>${k}</small><b>${h(v)}</b>`, 'open', k, 'ask-fact', ' aria-controls="ask-fold"')}</li>`).join('')}</ul>`;
     const talk = plan.long ? '' : line('시작 방법', chip('바로 나누기', 'talk', 'no', !plan.talk && !plan.share) + (plan.shareable ? chip('여럿이 나눠 하기', 'talk', 'share', plan.share) : '') + chip('의논부터', 'talk', 'yes', plan.talk));
+    const brief = plan.refinable && !plan.long ? line('지시서', chip('자세히 바꿔서', 'refine', 'yes', plan.refine) + chip('적은 말 그대로', 'refine', 'no', !plan.refine)) : '';
     const block = plan.block ? `<p class="ask-bad" role="alert">${h(plan.block)}. <a class="inline-link" href="#content-${content?.rule ? 'accounts' : 'rule'}">${content?.rule ? '계정 연결하기' : '콘텐츠 설정 열기'}</a></p>` : '';
     // 처음 펼칠 때만 떠오르게 한다. 고를 때마다 다시 그리므로 그대로 두면 누를 때마다 깜박인다
     const first = born ? ' data-new' : '';
@@ -320,7 +342,7 @@ const ask = (() => {
       line('일의 끝', Object.entries(askEnds).map(([k, name]) => chip(name, 'end', k, plan.end === k)).join('')) +
       long + (plan.long ? wayFields(line) : '') +
       `<ol class="ask-steps" aria-label="차례">${plan.steps.map(step).join('')}</ol>${facts}<button type="button" class="ask-open" data-action="ask-op" data-value="fold" aria-expanded="${fold}" aria-controls="ask-fold">${fold ? '접기' : '세부 바꾸기'}</button>` +
-      `<div class="ask-fold" id="ask-fold"${fold ? '' : ' hidden'}>${talk}${course}${who}${shape}${post}${where}${when}${approve}${plan.long ? '' : lead}${wait}${way}</div>` +
+      `<div class="ask-fold" id="ask-fold"${fold ? '' : ' hidden'}>${talk}${brief}${course}${who}${shape}${post}${where}${when}${approve}${plan.long ? '' : lead}${wait}${way}</div>` +
       `<label class="ask-more" for="ask-more"><span>자세한 내용 <small>선택</small></span><textarea id="ask-more" rows="2" maxlength="2000" placeholder="예: 대상은 지역 소상공인, 분량은 한 쪽, 꼭 넣을 날짜와 장소">${h(pick.more || '')}</textarea></label>` +
       (plan.note ? `<p class="ask-note">${plan.note}</p>` : '') + block +
       `<div class="ask-acts">${op('그만두기', 'drop')}${op(busy ? '맡기는 중' : '시작', 'start', '', 'primary', busy || plan.block ? ' disabled' : '')}</div></div>`;
@@ -441,6 +463,7 @@ const ask = (() => {
       else if (value === 'first') pick.first = id;
       else if (value === 'talk') { pick.talk = id === 'yes'; pick.share = id === 'share'; delete pick.who; }
       else if (value === 'doc') { pick.doc = id !== 'no'; if (Object.hasOwn(askForms, id)) pick.form = id; delete pick.who; }
+      else if (value === 'refine') pick.refine = id === 'yes';
       else if (value === 'wait') pick.wait = Number(id);
       else if (value === 'to') { const next = plan.to.includes(id) ? plan.to.filter((k) => k !== id) : [...plan.to, id]; if (next.length) pick.to = next; }
       else if (value === 'when') pick.when = id;

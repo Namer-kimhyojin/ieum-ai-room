@@ -509,7 +509,8 @@ async function state(db, user) {
   };
 }
 // auto: 피클이 오지 않아 이음이 대신 맡길 때 { plan 고른 비서를 넣은 배정 요청, log 함께 저장할 기록 }(worker/manager.js)
-async function create(db, user, data, reportBy = null, auto = null) {
+// given: 담당을 정하지 않은 일을 다듬기부터 시작할 때 { seat 쓰는 비서, plan 후보 }(worker/refine.js refinePlan)
+async function create(db, user, data, reportBy = null, auto = null, given = null) {
   if (!['owner', 'pickle'].includes(user.role)) throw permission();
   // 피클이 콘텐츠(초안만·게시까지)로 등록하면 콘텐츠의 순서와 기준으로 만든다(worker/content.js).
   // 맡긴 배정 요청(plan_id)이 아니면 번호·제목·원문이 꼭 있어야 한다. 도구 정의에서는 꼭 적을 칸을 풀어 두었으므로 여기서 같은 말로 알린다
@@ -531,6 +532,8 @@ async function create(db, user, data, reportBy = null, auto = null) {
       : data.roles;
   ensure(data.auto_assign === undefined || typeof data.auto_assign === 'boolean');
   ensure(data.workflow === undefined || ['parallel', 'sequential'].includes(data.workflow));
+  // 지시 다듬기: true 또는 'keep'(정해 둔 비서별 할 일을 그대로 둠)
+  ensure(data.refine === undefined || (user.role === 'owner' && [true, false, 'keep'].includes(data.refine)), 400, '지시 다듬기(refine)는 true나 false로 정하세요.');
   const sequential = data.workflow === 'sequential';
   // 기다리는 시간(분). 순차 업무는 단계마다(flow.delay_minutes), 병렬 업무는 비서마다 센다(worker/manager.js manageTerm). 적지 않으면 120분
   const wait = sequential || data.delay_minutes == null ? null : data.delay_minutes;
@@ -593,6 +596,11 @@ async function create(db, user, data, reportBy = null, auto = null) {
   if (flow && team?.write && !std && team.plan === team.write && planned.some((d) => d.photo)) flow.photo_at = t;
   // 업무 넣기와 배정 요청·콘텐츠에 잇기를 한 번에 저장한다. 그사이 담당을 껐거나 배정 요청을 취소했으면 넣지 않는다.
   const plan = delegated?.plan;
+  // 지시 다듬기(worker/refine.js): 먼저 한 비서가 지시서를 쓰고, 지시서가 오면 여기서 정한 모습으로 바뀐다
+  const seat = given?.seat ?? (data.refine && !test && !auto && !delegated ? await refineSeat(db, owner, selected, source) : null);
+  const now = { roles: assigned, flow, tasks, made, automatic: dispatch || sequential || user.role === 'pickle' ? 1 : 0, dispatch };
+  const put = !seat ? now : { roles: JSON.stringify([seat]), tasks: null, made: [], automatic: 1, dispatch: false,
+    flow: refineFlow(seat, given ? { plan: given.plan } : { next: { ...now, roles: selected, ...(data.refine === 'keep' ? { keep: true } : {}) } }, user.role, t) };
   const [added] = await db.batch([q(
     db,
     `INSERT INTO ieum_job (owner,request_id,title,source,created_at,roles,automatic,created_via,flow,test_until,auto_started,directive,tasks,deliverables)
@@ -604,21 +612,21 @@ async function create(db, user, data, reportBy = null, auto = null) {
     title,
     source,
     t,
-    assigned,
-    dispatch || sequential || user.role === 'pickle' ? 1 : 0,
-    auto ? manageBy : originLabel(user),
-    flow ? JSON.stringify(flow) : null,
+    put.roles,
+    put.automatic,
+    auto ? manageBy : given && !given.plan.locked ? '지시 다듬기' : originLabel(user),
+    put.flow ? JSON.stringify(put.flow) : null,
     test ? t + 300 : null,
-    dispatch ? t : null,
+    put.dispatch ? t : null,
     directive,
-    tasks ? JSON.stringify(tasks) : null,
-    made.length ? JSON.stringify(made) : null,
+    put.tasks ? JSON.stringify(put.tasks) : null,
+    put.made.length ? JSON.stringify(put.made) : null,
     owner,
-    assigned,
+    put.roles,
     ...(plan ? [owner, plan.id] : []),
     ...(delegated?.content ? [owner, req] : []),
   ),
-  ...(made.length ? [deliverableRows(db, owner, 'request_id', req)] : []),
+  ...(put.made.length ? [deliverableRows(db, owner, 'request_id', req)] : []),
   ...(plan ? [q(db, 'UPDATE ieum_plan_request SET job_id=(SELECT id FROM ieum_job WHERE owner=? AND request_id=?) WHERE owner=? AND id=? AND job_id IS NULL', owner, req, owner, plan.id)] : []),
   ...(delegated?.content ? [contentLink(db, owner, req)] : []), ...(auto ? [auto.log] : [])]);
   // 넣은 뒤 바로 담당을 꺼도(그 업무에서 빠진다) 넣은 것은 넣은 것이다. 방금 넣은 줄로 답한다.
@@ -631,14 +639,16 @@ async function create(db, user, data, reportBy = null, auto = null) {
   if (wait !== null && !test && added.results[0]) await manageTerm(db, owner, j.id, wait);
   // 피클이 읽고 넣는 사이 이음이 먼저 맡겼으면 그 번호로 답한다.
   if (plan && !auto && !added.results[0] && j.created_via === manageBy) return manageAssigned(db, user, plan, j);
+  // 다듬는 중이거나 다듬어서 시작한 업무는 담당과 모양이 달라져 있다. 제목과 내가 한 말만 견준다
+  const same = data.refine || given ? j?.title === title && briefSplit(j.source).said === source : null;
   ensure(
-    j &&
+    same ?? (j &&
       j.title === title &&
       j.source === source &&
       j.roles === assigned &&
       !!j.flow === sequential &&
       (!sequential || JSON.parse(j.flow).delay_minutes === flow.delay_minutes) &&
-      deliverableKey(j.deliverables && JSON.parse(j.deliverables)) === deliverableKey(made),
+      deliverableKey(j.deliverables && JSON.parse(j.deliverables)) === deliverableKey(made)),
     409,
     '같은 요청 번호에 다른 자료가 있습니다.',
   );
@@ -696,7 +706,7 @@ async function saveResult(db, user, data, final, fileId, tries = 3) {
     ensure(action === (final ? 'final' : 'submit'));
     const saved=await changeStep(db, user, row, data, action, false, fileId);
     if (!final && row.deliverables) await reportStart(db, user.owner, row.id);
-    if (!saved.again) await trackProgress(db,user.owner,'job',row.id,final?'pickle':user.role==='owner'?data.role:user.role,final?'reported':'submitted',user.role==='owner'?'owner':checkVia(user));
+    if (!saved.again && !saved.refined) await trackProgress(db,user.owner,'job',row.id,final?'pickle':user.role==='owner'?data.role:user.role,final?'reported':'submitted',user.role==='owner'?'owner':checkVia(user));
     return saved;
   }
   ensure(
@@ -1274,12 +1284,12 @@ async function invoke(db, req, name, a, env, as = null) {
       guide: new URL('/guide', req.url).href,
       agents: a.role ? prompts[a.role] : prompts,
       recommended_methods: Object.fromEntries(roles.map(k => [k,prompts[k].method])),
-      autonomy:{version:'1.59.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
+      autonomy:{version:'1.60.0',tool:'ieum_cycle',room:new URL('/room#operations',req.url).href,
         policy:(await autoSettings(db,user.owner)).policy,
         last_cycle:await first(db,'SELECT at,via,compiled,finalized,failed,recovered,ready FROM ieum_cycle WHERE owner=? ORDER BY id DESC LIMIT 1',user.owner),
         last_scheduled:await first(db,"SELECT at,failed FROM ieum_cycle WHERE owner=? AND via='scheduled' ORDER BY id DESC LIMIT 1",user.owner),
         formats:Object.keys(autoFormats), approval:'배정된 이음 내부 게시물은 자동 발행합니다. 최종 완료는 소유자가 결정합니다.'},
-      live: {version:'1.59.0',room:new URL('/room#operations-activity',req.url).href,
+      live: {version:'1.60.0',room:new URL('/room#operations-activity',req.url).href,
         account_tool:'ieum_thread_dots',role_tool:'ieum_thread',event:dotsEventsReady(env)?'ieum.attention':null,
         guidance:await guidanceOverview(db,user.owner),
         ...(a.role==='dots'?{subscriptions:await liveDotsStatus(env,user.owner)}:{})},
@@ -1288,11 +1298,11 @@ async function invoke(db, req, name, a, env, as = null) {
         check: restRoot(a.role)+'/check', poll: restRoot(a.role)+'/poll', suggested_seconds:300,
         scope:'조회 전용 · 설정 문구와 키 발급은 협업 운영 → 비서 연결 → REST API 폴링에서 확인하세요.',
       }} : {}),
-      automation: {version:'1.59.0',room:new URL('/room#operations',req.url).href,
+      automation: {version:'1.60.0',room:new URL('/room#operations',req.url).href,
         account_tool:'ieum_checkin_dots',role_tool:'ieum_checkin',automatic_wakeup:false,guidance_refresh:'on_request',
         scheduled_label:'self_reported',history_per_kind:24,
         ...(a.role?{health:await roleHealth(db,{owner:user.owner,role:a.role},stamp())}:{})},
-      debate: {version:'1.59.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
+      debate: {version:'1.60.0',parallel:true,duet_auto_review:true,duet_tools:duetDebateTools().map(t=>t.name),room:new URL('/room#debate',req.url).href,
         account_tool:'ieum_debate_dots',account_read_tool:'ieum_read_dots',role_tool:'ieum_debate',account_actions:debateTool('dots',true).inputSchema.properties.action.enum,modes:debateRules.modes,
         max_rounds:5,automatic_wakeup:false},
       production: {version:'1.6.0',render_max_bytes:projectRenderLimit(env),formats:Object.keys(composeTypes).filter(f=>env.IEUM_EXTENSIONS_DISABLED!=='1'||!projectExtension(f)),extensions:env.IEUM_EXTENSIONS_DISABLED!=='1',manual:true,automated:false,writable:env.IEUM_COMPOSE_DISABLED!=='1'},

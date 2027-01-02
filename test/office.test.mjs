@@ -16,7 +16,7 @@ const pure = () => {
 // 결과물 화면의 셈(ui/results.js)
 const pureResults = () => {
   const ctx = { names, document: { addEventListener() {} }, knowledgeJob: (j) => String(j?.brief?.request ?? '').startsWith('지식 노트 규칙 (ieum_knowledge)') };
-  runInNewContext(readFileSync('ui/results.js', 'utf8') + ';this.shelf=resultsShelf;this.marks=resultsMarks;this.store=resultsStore;this.talk=resultsTalk;', ctx);
+  runInNewContext(readFileSync('shared/brief.js', 'utf8') + readFileSync('ui/results.js', 'utf8') + ';this.shelf=resultsShelf;this.marks=resultsMarks;this.store=resultsStore;this.talk=resultsTalk;', ctx);
   return ctx;
 };
 // 끝난 의논: 실제 규칙(shared/debate.js)으로 피클의 최종 보고까지 간 방을 표에 넣는다. 예) finalTalk(f.sql, '봄 행사 날짜') → 의논 번호
@@ -527,6 +527,10 @@ test('지식 창고 목록 · 넘긴 업무와 옵시디언에서 읽어 온 글
   assert.deepEqual(store(notes, '#7').map((r) => r.id), [3]);
 });
 
+test('대화 · 지시서가 있으면 내가 한 말과 나눠, 쓴 비서의 말로 보인다', () => {
+  const { talk } = pureResults(), out = JSON.parse(JSON.stringify(talk({ source: '안내문 써 줘\n\n[작업 지시서 · 닷츠 씀]\n[목적]\n주민이 읽는다', results: { duet: '초안' } })));
+  assert.deepEqual(out.slice(0, 2), [{ who: 'owner', kind: '부탁', text: '안내문 써 줘' }, { who: 'dots', kind: '작업 지시서', text: '[목적]\n주민이 읽는다' }]);
+});
 test('대화 · 한 업무에서 오간 말을 부탁, 나눠 맡김, 비서의 결과, 최종 보고 차례로 놓는다', () => {
   const { talk } = pureResults();
   const job = { source: '안내문 써 줘', brief: { assignments: [{ role: 'duet', task: '초안 쓰기' }, { role: 'dots', task: '' }, { role: 'muse', task: '빠진 사람' }] },
@@ -825,11 +829,12 @@ test('작업실 · 아직 오지 않은 비서는 현황 판 아래에 한 줄�
 
 test('업무함 · 긴 일의 회차는 비서에게 보낸 지시문 대신 몇 회차에 무엇을 하는지 적는다', () => {
   const js = readFileSync('ui/app.js', 'utf8'), from = js.indexOf('// 콘텐츠 업무는 비서용 고정'), to = js.indexOf('\n}\n', js.indexOf('function askLine')) + 3;
-  const askLine = new Function('h', js.slice(from, to) + ';return askLine')((s) => s);
+  const askLine = new Function('h', readFileSync('shared/brief.js', 'utf8') + js.slice(from, to) + ';return askLine')((s) => s);
   const source = '[긴 일] 사업 안내서 · 3회차(모두 8회)\n[목표] 안내서\n[지킬 것] 다시 쓰지 않습니다.\n[이번에 할 일] 제출 서류 목록 만들기';
   assert.equal(askLine('', source), '긴 일 8회 가운데 3회차 · 제출 서류 목록 만들기');
   assert.equal(askLine('', '[긴 일] 안내서 · 8회차(모두 8회) · 마지막 회차\n[목표] 안내서'), '긴 일 8회 가운데 8회차');
   assert.equal(askLine('', '안내문 써 줘'), '안내문 써 줘');
+  assert.equal(askLine('', '안내문 써 줘\n\n[작업 지시서 · 듀엣 씀]\n[목적]\n주민이 읽는다'), '안내문 써 줘', '지시서는 한 줄에 섞지 않는다');
 });
 
 // ── 메뉴 사이를 잇는 길(1.58.0) ──

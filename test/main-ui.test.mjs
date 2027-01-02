@@ -114,6 +114,13 @@ test('업무 자세히 · 다음에 할 일도 맡은 비서 이름으로 알린
   assert.equal(going.title, '일을 2개로 나눠 함께 하고 있습니다');
   assert.match(text(going.more), /축제 이름.*듀엣 · 끝냄.*예산.*닷츠 · 하는 중/);
   assert.deepEqual(step(now, flowJob('duet', { share: share('done') })), ['몫이 모두 모였습니다', '듀엣이 하나로 합칩니다. 끝나면 듀엣(메인) 차례입니다.']);
+  // 지시를 다듬는 업무: 누가 쓰는지, 누구에게 갈지, 안 오면 어떻게 되는지
+  const fine = { id: 9, title: '안내문', results: { dots: null }, final: null, flow: { sequence: ['dots', 'pickle'], active: 'dots', refine: { until: 900, then: ['duet', 'gemini'] } } };
+  assert.equal(old.nextStep(fine).title, '지시를 다듬고 있습니다');
+  assert.match(old.flowNextStep(fine), /듀엣·제미나이에게 저절로 맡깁니다.*T900까지 안 오면 적은 말 그대로/);
+  assert.equal(old.jobCue(fine), '닷츠가 지시를 다듬는 중입니다');
+  assert.deepEqual(line(old.jobLine(fine)).slice(0, 3).map(([k]) => k), ['dots', 'duet', 'gemini']);
+  assert.match(old.flowNextStep({ ...fine, flow: { ...fine.flow, refine: { until: 900, then: [] } } }), /알맞은 비서에게 저절로/);
   assert.equal(now.nextStep(flowJob('pickle', { blocked: true })).title, '듀엣(메인) 단계에서 멈췄습니다');
   assert.equal(now.flowNextStep(flowJob('pickle', { blocked: true, retry_at: 900 })), 'T900부터 듀엣(메인)이 다시 이어 갑니다. 문제를 풀었다면 지금 다시 시도해도 됩니다.');
   const all = { id: 8, results: { muse: '끝' }, final: null, automatic: true };
