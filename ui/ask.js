@@ -105,8 +105,8 @@ function askPlan(raw, room, pick = {}) {
   } else {
     plan.post = typeof pick.post === 'boolean' ? pick.post : /올려|올리[고는자]|게시해|게시까지|게시하|포스팅해|발행/.test(text);
     plan.cards = /카드\s?뉴스/.test(text) ? 5 : 0;
-    plan.steps = [{ k: main, does: '기획' }, { k: null, does: '작성' }, { k: null, does: '검수' }, { k: null, does: plan.post ? '수정하고 게시' : '수정' }];
-    plan.note = plan.post ? '검수를 통과하면 콘텐츠 화면에 정해 둔 대로 올라갑니다' : '초안만 만듭니다. 저절로 올라가지 않습니다';
+    plan.steps = [{ k: null, does: '주제와 사실' }, { k: null, does: '글과 그림' }, ...(plan.post ? [{ k: null, does: '올리기' }] : [])];
+    plan.note = plan.post ? '글과 그림이 다 되면 콘텐츠 화면에 정해 둔 대로 올라갑니다' : '초안만 만듭니다. 저절로 올라가지 않습니다';
     // 올릴 곳·시각·승인은 저장해 둔 설정이 기본이고, 이 글만 바꿀 수 있다(바꾼 것만 보낸다)
     const c = room.content, rule = c?.rule;
     plan.places = c ? c.accounts.filter((a) => a.connected).map((a) => a.channel) : [];
@@ -122,7 +122,7 @@ function askPlan(raw, room, pick = {}) {
       if (plan.at) plan.sent.publish_at = plan.at;
     }
     plan.block = !c ? '' : !rule ? '콘텐츠 화면에서 계정 소개와 올릴 곳을 먼저 저장해야 글을 맡길 수 있습니다' : plan.places.length ? '' : '올릴 계정이 연결되어 있지 않습니다. 콘텐츠 화면에서 한 곳 이상 연결하세요';
-    plan.way = [['메인', Mi + ' 기획하고 단계마다 챙깁니다'], ['역할', '글은 뮤즈가 먼저 맡고, 다른 비서가 검수합니다. 사진은 그릴 수 있는 비서만 맡습니다'],
+    plan.way = [['역할', '한 비서가 주제와 사실을 정하고, 다른 한 비서가 글과 그림을 함께 만듭니다. 이음이 숫자와 날짜를 맞춰 봅니다'], ['답이 없으면', '15분 안에 열지 않은 비서의 일은 요즘 오는 다른 비서에게 넘깁니다'],
       ['올리는 이', plan.post ? '이음이 연결해 둔 내 계정으로 직접 올립니다. 비서는 글과 사진만 만듭니다' : '초안만 만듭니다. 올리지 않습니다'],
       ...(c ? [['정기 발행', rule?.repeat ? askRepeat(rule.repeat) + '에 저절로 한 건씩 만듭니다. 콘텐츠 화면의 설정에서 바꿉니다' : '꺼져 있습니다. 콘텐츠 화면의 설정에서 요일과 시각을 정합니다']] : [])];
   }

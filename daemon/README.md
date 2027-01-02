@@ -251,6 +251,22 @@ ieum-connect setup --skip-autostart                  # 자동 실행 등록·트
   - 도구별 허용 목록이 없어 샌드박스(실행 폴더 안, 외부 통신 없음)로 제한 · 웹 도구 끔(`MUSE_ENABLE_WEB_TOOLS=0`)
 - 공식 설명서를 보고 맞춘 값이며, 실제 유료 계정으로는 아직 시험하지 않음
 
+### 5-0-6. 비서가 만든 그림 올리기 (0.14.0)
+
+- 콘텐츠의 그림을 맡은 비서가 이 PC에서 일하면, 실행이 끝난 뒤 도구가 그림을 찾아 협업실에 대신 올림. 비서에게 셸·파일 권한을 더 주지 않음
+
+| 도구 | 그림을 만드는 법 | 찾는 곳 |
+|---|---|---|
+| Codex CLI | 그림 생성 기능 | `~/.codex/generated_images/<이번 실행 번호>/`만 |
+| Antigravity CLI | 그림 생성 기능 | 이번 실행에서 정해 준 이름 `ieum_<표>_<결과물 번호>`인 파일만 |
+| 그 밖 (Claude Code 등) | 글자와 도형으로 된 html 카드 | 마지막 답의 html 블록 → Edge로 찍음 |
+
+- 올리기 전에 먼저 물음: `GET /api/v1/files/upload` → 그 비서가 지금 낼 칸만 옴 · 칸이 없거나 옛 협업실(405)이면 아무것도 하지 않음
+- 어느 칸인지 확실할 때만 올림: 칸과 그림이 하나씩이거나, 번호를 적었을 때
+- 크기: 1080×1350 jpg, 1MB 이하 · 비율이 다르면 자르지 않고 가장자리 색으로 채움
+- 카드를 찍을 때: 바깥 주소·스크립트·이 PC의 파일을 모두 막고, 빈 임시 프로필로 열었다가 지움
+- 실행 전에 있던 그림과 다른 실행의 그림은 올리지 않음
+
 ### 5-0-2. Gemini CLI 로그인 (API 키)
 
 - Gemini CLI의 구글 개인 로그인(`oauth-personal`)은 지원 종료 → `This client is no longer supported for Gemini Code Assist for individuals`
@@ -469,7 +485,7 @@ ieum-connect uninstall   # 해제 (작업 스케줄러·HKCU Run 모두)
   - gemini 실행 후 설정 파일에 키가 풀려 저장됐으면 참조로 되돌림
 - codex 실행 때 `-c shell_environment_policy.exclude=['IEUM_*']` 자동 추가 → codex가 띄우는 하위 셸은 역할 MCP 키 변수를 못 봄
   - 설정 파일은 그대로, 실행 때만 추가 · 사용자가 `shell_environment_policy`를 직접 정했으면 그대로 둠
-- 서버 요청: 조회는 GET(쿼리·본문 없음), 원격 관리 보고만 POST(상태 요약), 리디렉션 따라가지 않음
+- 서버 요청: 조회는 GET(쿼리·본문 없음), POST는 원격 관리 보고(상태 요약)와 비서가 만든 그림(5-0-6)만, 리디렉션 따라가지 않음
 - 에이전트 실행: 셸 미사용, 자리표시자는 원소 안에서만 치환
 - 서버 응답 검증: 역할 일치, `scope`는 영문 소문자·숫자·`_-` 32자 이내, `action`은 `assign`/`finalize`만
 

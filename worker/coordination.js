@@ -232,8 +232,10 @@ async function reviewFinal(db, user, data, posting = false) {
   const sequential = !!content || data.workflow === 'sequential';
   // 콘텐츠는 앞 업무의 담당표를 그대로 잇는다(글 담당이 꺼져 있으면 이어 쓸 비서로 바꾼다).
   // 수준 기준과 화풍도 잇는다. 주제는 이미 정해졌으므로 소식을 다시 고르게 하지 않는다.
-  const { std, style } = content && team && prior.flow ? JSON.parse(prior.flow) : {};
-  const flow = sequential ? JSON.stringify(newFlow(selected, { team: team ?? null, ...(std ? { std: { ...std, given: true, more: true, ...(style && !std.style ? { style } : {}) } } : {}) }, user.role, now)) : null;
+  const before = content && team && prior.flow ? JSON.parse(prior.flow) : {}, { std, style } = before;
+  // 세 단계의 글은 앞에서 확인한 사실도 잇는다. 새로 쓴 글의 숫자를 그 사실과 견준다.
+  const facts = std?.ed === 3 ? before.plan ?? before.packets?.[before.team?.plan] : null;
+  const flow = sequential ? JSON.stringify({ ...newFlow(selected, { team: team ?? null, ...(std ? { std: { ...std, given: true, more: true, ...(style && !std.style ? { style } : {}) } } : {}) }, user.role, now), ...(facts ? { plan: facts } : {}) }) : null;
   const assigned = JSON.stringify(workers.filter((k) => selected.includes(k)));
   // 수정 요청 업무도 운영 설정의 담당이 결과보고 문서를 다시 만든다.
   // 업무에서 직접 고른 정리 담당과 형식은 그대로 잇는다.

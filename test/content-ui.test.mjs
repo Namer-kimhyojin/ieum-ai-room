@@ -320,7 +320,7 @@ test('콘텐츠 화면 · 끊긴 연결은 다시 로그인하고, 저장하지 
 test('콘텐츠 화면 · 승인할 글에서 검수 결과 전문을 접어 두고 보여 주며, 글자는 그대로 막는다', () => {
   const html = screen(view({ posts: [post({ proof_by: 'dots', proof: '합격\n<img src=x onerror=alert(1)> | 미확인 | 원문에 없음' })] })).page();
   assert.match(html, /닷츠의 검수 결과/);
-  assert.match(html, /기획·검수 보기/);
+  assert.match(html, /만든 과정 보기/);
   assert.ok(!html.includes('<img src=x'));
   assert.ok(!screen(view({ posts: [post()] })).page().includes('검수 결과</summary>'));
 });
@@ -1255,7 +1255,7 @@ test('콘텐츠 화면 · 할 일 → 만드는 중 → 맡기기 → 예약 →
   const broken = post({ id: 8, status: 'failed', targets: [target('threads', 'failed')] });
   before(screen(view({ posts: [broken, ...posts], contents: [making()] })).page(), '확인이 필요한 글', '승인 기다리는 글', '비서들이 만드는 중', '콘텐츠 자세히 맡기기');
   // 처음이면 누가 어떤 차례로 하는지 그림으로 보여 준다.
-  assert.match(screen(view()).page(), /이렇게 만들어집니다[\s\S]*<ol class="thread"[\s\S]*주제 적기[\s\S]*글 쓰기[\s\S]*그림[\s\S]*보고 승인하기/);
+  assert.match(screen(view()).page(), /이렇게 만들어집니다[\s\S]*<ol class="thread"[\s\S]*주제 적기[\s\S]*주제와 사실[\s\S]*글과 그림[\s\S]*보고 승인하기[\s\S]*올리기/);
   assert.doesNotMatch(screen(view({ contents: [making()] })).page(), /이렇게 만들어집니다/);
 });
 
@@ -1379,6 +1379,22 @@ test('콘텐츠 화면 · 기획·글·검수·확인 차례를 쉬운 말로 �
   assert.match(at('수정'), /듀엣이 글 고치는 중/);
   assert.match(at('기획·글'), /듀엣이 기획하고 글 쓰는 중/);
   assert.match(at('기획'), /듀엣이 기획하는 중/);
+});
+
+test('콘텐츠 화면 · 새 콘텐츠는 세 칸에 맡은 비서를 적고, 몇 시까지 답이 없으면 누구에게 넘기는지 알려 준다', () => {
+  const trio = (extra = {}) => staged({ trio: true, light: true, draws: true, stage: 'make', who: { plan: 'muse', make: 'dots', post: 'muse' }, turn: { role: 'dots', hand: now + 900, to: 'duet' },
+    steps: [{ role: 'pickle', state: 'done', label: '배정' }, { role: 'muse', state: 'done', label: '주제와 사실' }, { role: 'dots', state: 'now', label: '글과 그림' }, { role: 'pickle', state: 'next', label: '확인' }], ...extra });
+  const page = (extra) => screen(view({ contents: [trio(extra)] })).page(), html = page();
+  assert.match(html, /class="state is-now">글과 그림 · 닷츠가 만드는 중</);
+  assert.match(html, /<li class="is-done">[^]*주제와 사실<small>뮤즈[^]*<li class="is-now" aria-current="step">[^]*글과 그림<small>닷츠[^]*<li>[^]*올리기<small>뮤즈/);
+  assert.match(html, /닷츠가 \d\d:\d\d까지 열지 않으면 듀엣에게 넘길 예정입니다/);
+  assert.doesNotMatch(html, /class="thread"|검수/, '같은 차례를 두 번 그리지 않는다');
+  assert.match(page({ turn: { role: 'dots', hand: now - 60, to: 'duet' } }), /아직 열지 않아 곧 듀엣에게 넘깁니다/);
+  assert.match(page({ turn: { role: 'dots', hand: now - 60, open: true } }), /닷츠가 열어 보고 일하는 중입니다/);
+  assert.doesNotMatch(page({ turn: { role: 'dots', hand: now + 900 } }), /넘길 예정|일하는 중입니다/, '이을 비서가 없으면 넘긴다고 하지 않는다');
+  assert.match(page({ stage: 'post', turn: undefined, steps: [{ role: 'dots', state: 'done', label: '글과 그림' }, { role: 'pickle', state: 'now', label: '확인' }] }), /올릴 준비를 하는 중/);
+  assert.match(screen(view({ posts: [post({ team: { plan: 'muse', write: 'dots', check: null, trio: true, passed: true } })] })).page(), /뮤즈가 주제를 정하고 닷츠가 글과 그림을 만듦 · 글과 그림 문구의 숫자·날짜 맞음/);
+  assert.match(screen(view({ posts: [post({ team: { plan: 'dots', write: 'dots', check: null, trio: true, passed: false } })] })).page(), /닷츠가 주제와 글, 그림을 만듦 · 숫자나 날짜를 확인해 주세요/);
 });
 
 test('콘텐츠 화면 · 네 단계 가운데 어디인지와 실제 담당을 보여 주고, 맡지 않은 비서 이름은 나오지 않는다', () => {

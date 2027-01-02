@@ -611,7 +611,7 @@ async function deliverableWork(env, user, data) {
     // 콘텐츠 사진 칸은 글을 받지 않는다. 그림 설명이나 ‘못 만듭니다’가 오면 바로 다음 비서에게 맡긴다.
     if (deliverableFromRow(job, d).photo) {
       ensure(deliverableOpen.includes(d.status), 409, '이미 제출한 결과물입니다. 수정 요청을 기다리세요.');
-      const passed = await contentPass(db, user.owner, job.id, 'image', user.role, '사진 대신 글이 옴');
+      const passed = await contentPass(db, user.owner, job.id, 'image', user.role, contentCannot);
       ensure(passed, 409, sorryStale);
       env.liveOwner = user.owner;
       return { ok: true, passed: true, message: (passed.to ? '사진은 ' + roleNames[passed.to] + '에게 맡겼습니다.' : '사진은 사용자에게 부탁했습니다.') + ' 글이나 프롬프트는 보내지 않아도 됩니다.' };
@@ -700,8 +700,18 @@ async function deliverableBody(req, max) {
 // POST /api/v1/files/upload?deliverable=<번호>&name=<파일 이름>[&id=<업무 번호>]
 // 본문은 파일 그대로(바이너리). 인증은 Authorization: Bearer <연결 키> 또는 같은 출처의 소유자 로그인.
 // 예) curl -H "Authorization: Bearer ieum_…" --data-binary @podcast.mp3 "<협업실>/api/v1/files/upload?deliverable=3&name=podcast.mp3"
+// GET은 그 비서가 지금 낼 콘텐츠 그림 칸만 알려 준다. PC 연결 도구가 비서가 만든 그림을 어느 칸에 올릴지 이것으로 안다(daemon/src/pictures.rs).
+// 예) { role: 'dots', pictures: [{ id: 41, job: 30, cut: 1 }] }
+async function deliverablePictures(db, req, u) {
+  ensure(!u.search, 400, '이 주소에는 매개변수를 넣지 마세요.');
+  const user = await bridgeIdentity(db, req);
+  if (!user) return keyRefused(db, req, 'mcp');
+  ensure(workers.includes(user.role), 403);
+  return json({ role: user.role, pictures: (await deliverableQueue(db, user.owner, user.role)).filter((d) => d.photo && d.format === 'jpg').map((d) => ({ id: d.id, job: d.job_id, cut: d.cut })) });
+}
 async function deliverableUpload(env, req, u) {
   const db = env.DB;
+  if (req.method === 'GET' && (req.headers.has('authorization') || req.headers.has('x-ieum-key'))) return deliverablePictures(db, req, u);
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405, { Allow: 'POST' });
   const keys = [...u.searchParams.keys()];
   ensure(keys.every((k) => ['deliverable', 'name', 'id'].includes(k)) && new Set(keys).size === keys.length, 400,

@@ -359,5 +359,5 @@ async function everyStep(f, act, other, check, sql = /ieum_(job|content|post|pla
 const moved = '그사이 담당이나 차례가 바뀌었습니다. 다시 확인하세요.';
 
 export { everyStep, overlap, moved, fixture, account, owner, other, education, permission, checkPackage, sha, origin, worker, pickleMakes };
-// 새 판의 콘텐츠로 시험한다.
-export const newContent = (sql) => sql.exec('DROP TRIGGER IF EXISTS test_old_content');
+// 새 판의 콘텐츠로 시험한다. ed 2: 업데이트할 때 만들던 앞 판(기획 → 글 → 검수 → 그림) · 3: 지금 판(주제와 사실 → 글과 그림 → 올리기)
+export const newContent = (sql, ed = 3) => sql.exec('DROP TRIGGER IF EXISTS test_old_content' + (ed === 3 ? '' : `; CREATE TRIGGER test_old_content AFTER INSERT ON ieum_content BEGIN UPDATE ieum_content SET body=json_set(body,'$.std.ed',${ed}) WHERE id=new.id; END`));

@@ -396,15 +396,15 @@ async function takeStep(db, user, row, data, action, systemRetry = false, fileId
         '현재 담당자만 결과를 제출할 수 있습니다.',
       );
       const next = f.sequence[f.sequence.indexOf(key) + 1], writes = staged && key === f.team.write;
-      if (staged && f.std) again = (fresh ? contentFlowTake : contentLevelTake)(f, key, { text: writes ? await contentPacket(db, row, f, key, value) : value, handoff: data.handoff, photo: !!contentPhoto(row), told: !!check && !!JSON.parse((await contentOfJob(db, user.owner, row.id))?.body ?? '{}').told, now: t });
+      if (staged && f.std) again = (fresh ? contentFlowTake : contentLevelTake)(f, key, { text: writes ? await contentPacket(db, row, f, key, value) : value, handoff: data.handoff, photo: !!contentPhoto(row), source: [row.feedback, row.source].filter(Boolean).join('\n'), told: !!check && !!JSON.parse((await contentOfJob(db, user.owner, row.id))?.body ?? '{}').told, now: t });
       if (again) {
         // 처음 어긋난 제출은 저장하지 않고, 까닭을 알려 같은 비서가 한 번 다시 낸다. 소식을 다시 고르면 올린 글도 다시 쓴다.
         f.archive = [...f.archive, { role: key, text: value, at: t, version: f.version, via: originLabel(user) }].slice(-12);
-        redraft = writes && !!f.news?.why;
+        redraft = writes && (!!f.news?.why || (contentTrio(f) && !!f.miss));
         turnTo(f, key, t);
         Object.assign(event, { action: 'return', role: 'system', target: key, reason: again });
       } else {
-      if (staged && f.std && writes && f.team.plan === key && typeof data.handoff === 'string' && data.handoff.trim()) f.plan = [...data.handoff].slice(0, 8000).join('');
+      if (staged && f.std && !contentTrio(f) && writes && f.team.plan === key && typeof data.handoff === 'string' && data.handoff.trim()) f.plan = [...data.handoff].slice(0, 8000).join('');
       if (next !== 'pickle') {
         const packet = staged ? await contentPacket(db, row, f, key, value, data.handoff)
           : valid(data.handoff, 4000, '다음 담당(' + roleNames[next] + ')에게 넘길 내용(handoff)');
@@ -450,6 +450,9 @@ async function takeStep(db, user, row, data, action, systemRetry = false, fileId
   }
   // 검수가 끝나 글이 확정됐으면 그 글로 그림 지시문을 만들고, 그때부터 그릴 비서를 부른다.
   if(staged && f.std && f.active==='pickle')await contentSafe(()=>contentLock(db,row.owner,row.id),null);
+  // 세 단계에서는 글을 낸 비서가 쉬지 않고 이어서 그림까지 만든다. 그 비서의 그림 지시문을 답에 함께 준다.
+  const draw=contentTrio(f) && action==='submit' && actor===f.team.write && f.active==='pickle' ? await contentSafe(()=>contentDrawNext(db,row.owner,row.id,actor),null) : null;
+  if(draw)return {...saved,...draw};
   // 새 판에서 비서가 못 한다고 알리면 기다리지 않고 다른 비서에게 넘긴다. 맡을 비서가 없으면 그대로 두었다가 다시 해 본다.
   if(fresh && action==='issue' && workers.includes(actor) && f.active===actor){
     const went=await contentSafe(()=>manageAway(db,user.owner,row.id,actor,null,'비서가 못 한다고 알림'),null);

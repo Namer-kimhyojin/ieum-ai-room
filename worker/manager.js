@@ -68,11 +68,14 @@ const manageWaits = (j, role) => `${j}.automatic=1 AND ${j}.test_until IS NULL A
 // 기다리는 비서마다 한 줄: { owner, id, title, role, since, delay } — 순차 업무는 지금 차례, 병렬 업무는 아직 내지 않은 비서
 // 콘텐츠(staged)는 게시 시각에서 거꾸로 나눈 시간으로 센다(worker/content-stages.js contentSpan). left는 이 단계를 포함해 남은 비서 단계 수
 // delay 이 단계의 시간 · call 처음 다시 부르는 때 · hand 넘기는 때(모두 맡은 뒤 몇 초) · most 다시 부르는 횟수
-const manageOpen = (only) => `SELECT t.*,CASE WHEN t.staged IS NULL THEN t.delay WHEN t.delay>=10800 THEN t.delay-5400 ELSE t.delay/2 END AS call,
-    CASE WHEN t.staged IS NULL THEN t.delay+5400 ELSE t.delay END AS hand,CASE WHEN t.staged IS NULL OR t.delay>=10800 THEN ${manageNudgeMax} ELSE 1 END AS most
+// 세 단계의 콘텐츠(brisk): 15분 안에 열지 않으면 요즘 오는 다른 비서에게 넘긴다. 열고 일하는 비서는 45분까지 기다린다. 이을 비서가 없으면 여느 콘텐츠처럼 기다린다.
+const manageBrisk = { wait: 900, busy: 2700, most: 7200 };
+const manageSpare = (role, view) => workers.some((r) => r !== role && !view.off.includes(r) && !view.silent.includes(r) && manageDirect(r, view) && (view.seen[r] || 0) > stamp() - 86400 && manageServes(r, 'write', view));
+const manageOpen = (only) => `SELECT t.*,CASE WHEN t.staged IS NULL THEN t.delay WHEN t.brisk THEN ${manageBrisk.wait / 2} WHEN t.delay>=10800 THEN t.delay-5400 ELSE t.delay/2 END AS call,
+    CASE WHEN t.staged IS NULL THEN t.delay+5400 WHEN t.brisk THEN ${manageBrisk.wait} ELSE t.delay END AS hand,CASE WHEN t.staged IS NULL OR (t.delay>=10800 AND NOT t.brisk) THEN ${manageNudgeMax} ELSE 1 END AS most
   FROM (SELECT o.*,CASE WHEN o.staged IS NULL THEN 60*coalesce(o.minutes,120) ELSE ${contentSpanSql('o.since', 'o.deadline', 'o.left')} END AS delay FROM (
     SELECT j.owner,j.id,j.title,w.value AS role,${manageSince('j', 'w.value')} AS since,${manageMinutes('j')} AS minutes,
-      json_extract(j.flow,'$.team.write') AS staged,json_extract(j.flow,'$.deadline') AS deadline,
+      json_extract(j.flow,'$.team.write') AS staged,coalesce(json_extract(j.flow,'$.std.ed'),0)=3 AS brisk,json_extract(j.flow,'$.deadline') AS deadline,
       json_array_length(j.flow,'$.sequence')-1-coalesce((SELECT s.key FROM json_each(j.flow,'$.sequence') s WHERE s.value=w.value),0)+coalesce(json_extract(j.flow,'$.tail'),0) AS left
     FROM ieum_job j, json_each(CASE WHEN j.flow IS NULL THEN j.roles ELSE json_array(json_extract(j.flow,'$.active')) END) w
     WHERE ${only} AND ${manageWaits('j', 'w.value')} AND ${manageMine('j')}) o) t`;
@@ -195,6 +198,7 @@ function manageClock(job, now, view) {
   // 콘텐츠는 밤에도 센다. 게시 시각이 정해져 있기 때문이다. 결과물의 예상 시각으로 미루지 않고, 한 단계는 정한 시간의 1.5배까지만 기다린다.
   if (job.staged) {
     const after = (from, seconds) => manageAfter(from, seconds, view.waits), T = job.delay;
+    if (job.brisk && manageSpare(job.role, view)) return { nudges: [after(job.since, manageBrisk.wait / 2)], hand: after(job.since, manageBrisk.wait), cap: after(job.since, manageBrisk.most), after, gap: manageBrisk.wait / 4, guard: manageBrisk.wait / 4, busy: manageBrisk.busy };
     return { nudges: contentNudges(T).map((s) => after(job.since, s)), hand: after(job.since, T), cap: after(job.since, T * 1.5), after, gap: Math.min(manageGap, T / 4), guard: T / 4, busy: T / 2 };
   }
   const waits = manageGaps(job, now, view), after = (from, seconds) => manageAfter(from, seconds, waits);
@@ -283,7 +287,7 @@ function managePick(view, { job, from, stage, order, tried = [], kinds = [], lat
   const shut = (r) => Number(!!flow?.std?.news && stage === 'check' && r === 'dots' && !!view.cloud);
   // 만들기 좋은 순서: 역량표 순위에 든 비서 → 만들 수 있는 비서 → 대체 결과만 낼 수 있는 비서
   const hard = (r) => Math.max(0, ...kinds.map((k) => (!capabilityCan(r, k) ? 2 : Number(!CAPABILITIES.kinds[k].rank.includes(r)))));
-  const fit = (order ?? manageOrders[stage]).filter((r) => r !== from && !view.off.includes(r) && !tried.includes(r) && !late.includes(r) && manageServes(r, stage, view))
+  const fit = (order ?? (flow?.std?.ed === 3 && stage === 'write' ? contentMakeOrder : manageOrders[stage])).filter((r) => r !== from && !view.off.includes(r) && !tried.includes(r) && !late.includes(r) && manageServes(r, stage, view))
     .sort((a, b) => shut(a) - shut(b) || hard(a) - hard(b) || day(b) - day(a));
   // 순차 업무는 바로 다음 담당에게만 합친다. 콘텐츠의 글은 검수할 비서에게 합치지 않는다(글쓴이가 자기 글을 검수하게 된다).
   const next = flow ? flow.sequence[flow.sequence.indexOf(from) + 1] : null;
@@ -435,6 +439,7 @@ async function manageHand(db, { owner, job, from, to = null, mode, actor = 'syst
       flow.team = { ...team, ...Object.fromEntries(['plan', 'write', 'check'].filter((s) => team[s] === from).map((s) => [s, to])) };
       // 검수할 비서가 글까지 맡으면 자기 글을 검수하지 않게 그 자리를 비운다.
       if (flow.team.check === flow.team.write) flow.team.check = null;
+      if (contentTrio(flow) && team.write === from) delete flow.tries; // 새로 맡은 비서도 한 번은 고쳐 낼 수 있다
       if (flow.team.plan === null) flow.team.plan = flow.team.write;
       if (mode === 'again') flow.plan = [...((flow.std && flow.packets?.[to]) || job[to])].slice(0, flow.std ? 8000 : 4000).join('');
       else if (!flow.std && flow.team.plan === flow.team.write && !job[flow.team.plan] && contentPhoto(job)) flow.photo_at ??= now;
@@ -782,14 +787,15 @@ async function manageAskPlan(db, owner, p, team) {
 // 등록은 피클이 하던 길(create)과 같고 기록도 함께 저장한다. 그 순간 피클이 먼저 등록했으면 피클의 것이 남는다.
 async function manageAssign(env, owner, view = null) {
   const db = env.DB, now = stamp();
-  const rows = await all(db, `SELECT p.*,${contentPlanWaitSql('p')} AS wait,(SELECT json_extract(c.body,'$.v') FROM ieum_content c WHERE c.owner=p.owner AND c.request_id=p.request_id) AS v,(SELECT json_extract(c.body,'$.std.news') FROM ieum_content c WHERE c.owner=p.owner AND c.request_id=p.request_id) AS news FROM ieum_plan_request p WHERE p.owner=?1 AND ${managePlans('p', '?2')} ORDER BY p.id LIMIT ${manageJobs}`, owner, now);
+  const rows = await all(db, `SELECT p.*,${contentPlanWaitSql('p')} AS wait,(SELECT json_extract(c.body,'$.v') FROM ieum_content c WHERE c.owner=p.owner AND c.request_id=p.request_id) AS v,(SELECT json_extract(c.body,'$.std.news') FROM ieum_content c WHERE c.owner=p.owner AND c.request_id=p.request_id) AS news,(SELECT json_extract(c.body,'$.std.ed') FROM ieum_content c WHERE c.owner=p.owner AND c.request_id=p.request_id) AS ed FROM ieum_plan_request p WHERE p.owner=?1 AND ${managePlans('p', '?2')} ORDER BY p.id LIMIT ${manageJobs}`, owner, now);
   if (!rows.length) return null;
   view ??= await manageView(db, env, owner);
   view.linked ??= await deliverableReach(db, owner);
-  for (const { wait, v, news, ...p } of rows) {
+  for (const { wait, v, news, ed, ...p } of rows) {
+    if (ed === 3) await contentView(db, env, owner, view);
     if (manageAfter(p.created_at, wait, view.waits) > now) continue;
     for (let tries = 2; tries; tries--) {
-      const seats = v === 2 ? contentTeam({ ...view, web: !!news }) : null, team = !seats ? manageTeam(view, p) : seats.write ? { roles: workers.filter((r) => seats.order.includes(r)), order: seats.order, tasks: {}, out: [] } : { ask: 'none', gone: [] };
+      const seats = ed === 3 ? contentTrioTeam(view) : v === 2 ? contentTeam({ ...view, web: !!news }) : null, team = !seats ? manageTeam(view, p) : seats.write ? { roles: workers.filter((r) => seats.order.includes(r)), order: seats.order, tasks: {}, out: [] } : { ask: 'none', gone: [] };
       if (team.ask) {
         await manageAskPlan(db, owner, p, team);
         break;
@@ -1146,8 +1152,10 @@ async function manageTerms(env, { owner }) {
   return { ok: true, terms: rows.map((job) => {
     const clock = manageClock(job, now, view), cloud = job.role === 'dots' && view.cloud;
     const alone = cloud ? manageAfter(job.since, job.staged ? Math.min(manageCloudWait, job.delay) : manageCloudWait, view.waits) : null;
-    const known = facts.get(job.id);
-    return { id: job.id, role: job.role, since: job.since, due: alone ?? clock.nudges[0], hand: alone ?? clock.hand, ask: !!(known && manageChoose(view, known, job.role)?.ask) };
+    const known = facts.get(job.id), pick = known ? manageChoose(view, known, job.role) : null;
+    // 세 단계의 콘텐츠에만 적는다: open 맡은 비서가 업무를 열었음 · to 아직 안 열었고 이을 비서가 있으면 넘겨받을 비서
+    const open = job.brisk && manageMoved(job) > job.since, to = job.brisk && !open && !pick?.ask && manageSpare(job.role, view) ? pick?.to : null;
+    return { id: job.id, role: job.role, since: job.since, due: alone ?? clock.nudges[0], hand: alone ?? clock.hand, ask: !!pick?.ask, ...(to ? { to } : {}), ...(open ? { open } : {}) };
   }) };
 }
 // 목적격 조사. 예) 듀엣을 · 뮤즈를

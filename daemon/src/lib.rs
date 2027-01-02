@@ -25,6 +25,7 @@ pub mod mcpreg;
 pub mod mcpstdio;
 pub mod merge;
 pub mod pair;
+pub mod pictures;
 pub mod policy;
 pub mod prompt;
 pub mod remote;

@@ -220,7 +220,7 @@ async function contentStart(env, owner, input, by = null, note = null, seed = nu
   ensure(!by || !old?.cancelled_at, 409, '사용자가 그만둔 콘텐츠입니다.');
   if (old && planned) return { ok: true, id: old.id };
   // 글을 쓸 비서가 한 명이라도 있으면 시작한다. 없으면 아무것도 만들지 않고 까닭을 알린다.
-  const view = await contentView(db, env, owner), able = contentReach(view), team = contentTeam(view, able);
+  const view = await contentView(db, env, owner), able = contentReach(view), team = contentTrioTeam(view);
   ensure(team.write, 409, team.why);
   const name = by?.title ?? topic, title = '콘텐츠 · ' + (name ? [...name.replace(/\s+/g, ' ')].slice(0, 60).join('') : at ? contentKst(at) + ' 게시' : '주제 정하기부터');
   const recent = await contentRecent(db, owner);
@@ -240,7 +240,7 @@ async function contentStart(env, owner, input, by = null, note = null, seed = nu
   ].join('\n');
   // 기록을 먼저 남겨, 피클이 배정 요청을 읽는 순간부터 콘텐츠 업무로 알아본다.
   const row = old || await first(db, 'INSERT INTO ieum_content(owner,request_id,title,body,created_at) VALUES(?,?,?,?,?) RETURNING id',
-    owner, request, title, JSON.stringify({ v: 2, channels, mode, publish_at: at, topic, std: { ed: 2, news, given: !!topic, style: rule.style, ...(cards ? { cards } : {}), ...(mark?.ask ? { cite: 1 } : {}) }, ...(mark ? { field: mark } : {}), ...(draft ? { draft: 1 } : {}), ...(by ? { by: 'pickle', ask: by.ask } : {}) }), stamp());
+    owner, request, title, JSON.stringify({ v: 2, channels, mode, publish_at: at, topic, std: { ed: 3, news, given: !!topic, style: rule.style, ...(cards ? { cards } : {}), ...(mark?.ask ? { cite: 1 } : {}) }, ...(mark ? { field: mark } : {}), ...(draft ? { draft: 1 } : {}), ...(by ? { by: 'pickle', ask: by.ask } : {}) }), stamp());
   try {
     await planAction(db, { owner, role: 'owner' }, {
       action: 'create', request_id: request, title, source, directive: contentStageDirective(channels, mode, { draft, photo }),
@@ -320,7 +320,7 @@ const contentRequests = (db, owner, list) => list.length
   ? contentSafe(async () => new Map((await all(db, "SELECT request_id,json_extract(body,'$.v') AS v,json_extract(body,'$.publish_at') AS at,json_extract(body,'$.std') AS std FROM ieum_content WHERE owner=? AND cancelled_at IS NULL AND request_id IN (SELECT value FROM json_each(?))",
     owner, JSON.stringify(list))).map((r) => [r.request_id, r])), new Map())
   : new Map();
-const contentStageRule = '콘텐츠 업무입니다. 기획 → 글 → 검수 순서로 맡을 비서(roles)와 순서(order)를 고르세요. 예) duet(기획) → muse(글) → dots(검수). 검수가 글 뒤에 없으면 이음이 맞추고, 사진 담당은 이음이 정하니 적지 마세요.';
+const contentStageRule = '콘텐츠 업무입니다. 주제와 사실 → 글과 그림 순서로 맡을 비서(roles)와 순서(order)를 고르세요. 예) gemini(주제와 사실) → dots(글과 그림). 맡을 수 없는 비서는 이음이 바꿉니다.';
 const contentPlanRule = '콘텐츠 업무입니다. roles에 muse를 꼭 넣고, order의 마지막을 muse로 두세요. 예) dots(조사) → duet(기획) → muse(글 완성·업로드). 웹 검색이 필요하면 정해진 결과물 뒤에 {"kind":"research","format":"md","role":"dots"}를 더하세요.';
 // 뮤즈가 빠지거나 마지막이 아니면 등록하지 않는다. 순서를 안 적었으면 조사하는 비서들 → 듀엣(기획) → 뮤즈로 한다.
 function contentOrder(roles, order) {
@@ -641,7 +641,7 @@ async function contentToolWork(env, user, args) {
     ...(body.told && role === 'pickle' && !body.mine ? { told: '글 담당이 남긴 말: ' + body.told + ' 풀렸는지 확인하세요. 풀리지 않았으면 보고하지 말고 문제를 알리세요(issue). 사용자가 정합니다.' } : {}),
     ...(saved?.kept ? { photos_kept: '사용자가 직접 넣은 사진이 있어 사진은 그대로 두었습니다.' } : {}),
     ...(view?.images.some((x) => x.locked) ? { photos_locked: 'locked 사진은 나에게 공유되지 않았거나 1MB가 넘어 볼 수 없습니다. 글만 확인하세요. 사진은 사용자가 확인합니다.' } : {}),
-    publish: body.draft ? '초안입니다. 이음은 올리지 않습니다. 직접 게시하지 마세요.' : '이음 서버가 ' + (body.publish_at ? contentKst(body.publish_at) + '(한국 시간)에 ' : '') + (contentAuto(body) ? (body.std?.ed === 2 ? '저절로' : '피클 확인 뒤 저절로') : '사용자가 승인한 뒤') + ' 게시합니다. 직접 게시하지 마세요.',
+    publish: body.draft ? '초안입니다. 이음은 올리지 않습니다. 직접 게시하지 마세요.' : '이음 서버가 ' + (body.publish_at ? contentKst(body.publish_at) + '(한국 시간)에 ' : '') + (contentAuto(body) ? (body.std?.ed >= 2 ? '저절로' : '피클 확인 뒤 저절로') : '사용자가 승인한 뒤') + ' 게시합니다. 직접 게시하지 마세요.',
     ...(saved ? { next: role === writer ? '이제 ieum_submit으로 같은 글을 제출하세요.' : '이제 최종 보고를 저장하세요.' } : {}),
   };
 }
@@ -784,7 +784,7 @@ async function contentSchedule(db, owner, post, at, by, { flow = 0, body = null 
       AND status IN ('uploaded','review','scheduled') AND NOT EXISTS (${contentBusy})
       ${by === 'pickle' ? `AND EXISTS (SELECT 1 FROM ieum_content c WHERE c.id=content_id AND ${open})` : by === 'ieum' ? `AND author<>'draft' AND status<>'scheduled' AND EXISTS (SELECT 1 FROM ieum_content c
         JOIN ieum_job j ON j.owner=c.owner AND j.id=c.job_id WHERE c.id=content_id AND ${open} AND c.cancelled_at IS NULL AND j.closed_at IS NULL
-        AND (json_extract(j.flow,'$.active')='pickle' AND j.final IS NULL OR j.final IS NOT NULL AND json_extract(j.flow,'$.std.ed')=2) AND NOT coalesce(json_extract(j.flow,'$.blocked'),0) AND json_extract(j.flow,'$.version')=?)` : ''} RETURNING id`, at, by, now, now, owner, post.id, post.version, ...(by === 'owner' ? [] : [body]), ...(by === 'ieum' ? [flow] : [])),
+        AND (json_extract(j.flow,'$.active')='pickle' AND j.final IS NULL OR j.final IS NOT NULL AND json_extract(j.flow,'$.std.ed')>=2) AND NOT coalesce(json_extract(j.flow,'$.blocked'),0) AND json_extract(j.flow,'$.version')=?)` : ''} RETURNING id`, at, by, now, now, owner, post.id, post.version, ...(by === 'owner' ? [] : [body]), ...(by === 'ieum' ? [flow] : [])),
     // 예약했으면 기다리던 표시를 지운다. 내가 승인했으면 내 글이다.
     q(db, `UPDATE ieum_content SET body=json_remove(${by === 'owner' ? "CASE WHEN json_extract(body,'$.v')=2 THEN json_set(body,'$.mine',1) ELSE body END,'$.seal'" : "json_set(body,'$.seal',?)"},'$.sent','$.wait','$.stop') WHERE id=? AND ${contentFixed}`, ...(seal ? [seal] : []), post.content_id ?? 0, post.id, post.version),
     q(db, `DELETE FROM ieum_post_target WHERE post_id=? AND status IN ('wait','failed') AND ${contentFixed}`, post.id, post.id, post.version),
@@ -849,7 +849,7 @@ async function contentPublish(env, owner) {
       return true;
     }
     // 새 판의 글은 올릴 수 없는 곳만 까닭을 남기고 건너뛴다. 나머지 곳은 그대로 올린다.
-    const unfit = !socialSent(container) && post.approved_by === 'ieum' && post.content_id && (await first(db, "SELECT 1 AS y FROM ieum_content WHERE id=? AND json_extract(body,'$.std.ed')=2", post.content_id)) ? (await contentReadyEach(db, owner, post, images))[channel] : null;
+    const unfit = !socialSent(container) && post.approved_by === 'ieum' && post.content_id && (await first(db, "SELECT 1 AS y FROM ieum_content WHERE id=? AND json_extract(body,'$.std.ed')>=2", post.content_id)) ? (await contentReadyEach(db, owner, post, images))[channel] : null;
     if (unfit) {
       await stop('failed', unfit);
       await contentFinish(db, owner, post);
@@ -1068,6 +1068,11 @@ async function contentOverview(env, owner) {
     return { ...x, by: by ?? 'owner', ...(seen ? { seen: seen.t, seen_by: seen.by, ...(seen.r === 'fix' ? { fix: true } : {}) } : {}),
       ...(painter && open ? { redo: role } : mine && open ? { alone: true } : painter && here && revision < 2 ? { again: true } : {}) };
   });
+  // 세 단계의 콘텐츠: 지금 차례인 비서를 언제까지 기다리고 누구에게 넘기는지(worker/manager.js manageTerms)
+  const turns = contents.some((c) => !c.closed_at && c.flow && contentTrio(JSON.parse(c.flow))) ? (await manageTerms(env, { owner })).terms : [];
+  const turnOf = (c) => { const t = turns.find((x) => x.id === c.job_id); return t ? { turn: { role: t.role, hand: t.hand, ...(t.to ? { to: t.to } : {}), ...(t.open ? { open: true } : {}) } } : {}; };
+  const poster = reach.includes('muse') && !off.includes('muse') ? { post: 'muse' } : {};
+  const whoOf = (c) => { const flow = c.flow ? JSON.parse(c.flow) : null; return flow && contentTrio(flow) ? { who: { plan: flow.team.plan, make: flow.team.write, ...poster }, ...turnOf(c) } : {}; };
   const targets = await all(db, 'SELECT post_id,channel,status,url,error,done_at,next_at,reaction FROM ieum_post_target WHERE post_id IN (SELECT value FROM json_each(?))', ids);
   return {
     now: stamp(),
@@ -1079,8 +1084,8 @@ async function contentOverview(env, owner) {
     missing: workers.some((r) => reach.includes(r) && !off.includes(r)) ? [] : ['muse'],
     contents: contents.filter((c) => !c.closed_at && !['scheduled', 'done', 'failed', 'cancelled', 'review'].includes(c.post_status)).map((c) => {
       const body = JSON.parse(c.body);
-      return { id: c.id, title: c.title, job_id: c.job_id, channels: body.channels, mode: body.mode, publish_at: body.publish_at, created_at: c.created_at, ...(body.draft ? { draft: true } : {}), ...(body.std?.cards ? { cards: body.std.cards } : {}), ...(body.std?.ed === 2 ? { light: true } : {}),
-        stopped: !!c.plan_cancelled, steps: contentSteps(c), ...contentStageState(c), ...contentPhotoState(c),
+      return { id: c.id, title: c.title, job_id: c.job_id, channels: body.channels, mode: body.mode, publish_at: body.publish_at, created_at: c.created_at, ...(body.draft ? { draft: true } : {}), ...(body.std?.cards ? { cards: body.std.cards } : {}), ...(body.std?.ed >= 2 ? { light: true } : {}),
+        stopped: !!c.plan_cancelled, steps: contentSteps(c), ...contentStageState(c), ...whoOf(c), ...contentPhotoState(c),
         // 게시 1시간 전까지 글이 없으면 내가 직접 쓰거나 그만둘 수 있다.
         ...(body.wait === 'text' && (!c.post_id || c.post_author === 'draft') ? { late: true } : {}) };
     }),
@@ -1135,7 +1140,7 @@ async function contentAction(env, req, owner, data) {
     const made = await contentStart(env, owner, data);
     // 새 판의 글은 다음 점검을 기다리지 않고 바로 나눠 맡긴다. 못 나누면 5분 점검이 이어 한다.
     await contentSafe(async () => {
-      if (await first(db, "SELECT 1 AS y FROM ieum_content WHERE owner=? AND id=? AND job_id IS NULL AND json_extract(body,'$.std.ed')=2", owner, made.id) && await manageStep(env, owner)) await pumpLive(env, owner, true);
+      if (await first(db, "SELECT 1 AS y FROM ieum_content WHERE owner=? AND id=? AND job_id IS NULL AND json_extract(body,'$.std.ed')>=2", owner, made.id) && await manageStep(env, owner)) await pumpLive(env, owner, true);
     }, null);
     return made;
   }

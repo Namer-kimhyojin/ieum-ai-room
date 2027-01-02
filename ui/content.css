@@ -77,12 +77,13 @@ div.ct-warn > p { margin: 0; }
 .ct-making { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px 16px; align-items: start; }
 .ct-making + .ct-making { margin-top: 16px; }
 .ct-making > .ct-title > small { flex-basis: 100%; }
-.ct-making > :is(.thread, .ct-stages, .ct-need, .ct-prompts) { grid-column: 1 / -1; }
+.ct-making > :is(.thread, .ct-stages, .ct-turn, .ct-need, .ct-prompts) { grid-column: 1 / -1; }
 .ct-stages { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .ct-stages li { display: flex; flex: 1 1 150px; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; color: var(--muted); }
 .ct-stages i { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--soft); font-size: 0.8125rem; font-style: normal; font-weight: 700; }
 .ct-stages svg { width: 14px; height: 14px; }
 .ct-stages small { display: block; font-size: 0.8125rem; }
+.ct-turn { margin: 0; color: var(--muted); font-size: 0.9375rem; }
 .ct-stages .is-done { color: var(--text); }
 .ct-stages .is-done i { color: #14583f; }
 .ct-stages .is-now { border-color: var(--primary); background: var(--shade); color: var(--text); font-weight: 600; }
@@ -362,6 +363,8 @@ div.ct-warn > p { margin: 0; }
 @container (max-width: 480px) {
   .ct-cuts li { grid-template-columns: minmax(0, 1fr); }
   .ct-stages li { flex-basis: calc(50% - 4px); padding: 8px 10px; }
+  .ct-stages.is-trio { flex-wrap: nowrap; }
+  .ct-stages.is-trio li { flex: 1 1 0; flex-direction: column; align-items: flex-start; gap: 6px; }
   .ct-checks li { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 0 10px; }
   .ct-checks .ct-count { grid-column: 1; grid-row: 2; padding-left: 32px; }
   .ct-checks .is-off .ct-count { grid-column: 2; grid-row: 1; padding: 0; }

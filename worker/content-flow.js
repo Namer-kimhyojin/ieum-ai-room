@@ -1,4 +1,6 @@
-// 새 판(std.ed=2)의 콘텐츠: 끊기지 않고 올리는 흐름.
+// 새 판(std.ed 2·3)의 콘텐츠: 끊기지 않고 올리는 흐름.
+// 지금 판(3, 세 단계): 주제와 사실(한 비서) → 글과 그림(한 비서가 같은 문구로) → 올리기(뮤즈가 오면 마지막으로 보고, 안 와도 이음이 정한 시각에).
+//   검수 비서 대신 이음이 글과 그림의 숫자·날짜를 주제의 사실과 맞춰 본다(contentTrioMiss). 아래는 앞 판(2)의 순서이고, 만들던 글만 그대로 끝난다.
 // 기획(원문 발췌) → 글과 사진 줄 → 검수가 직접 고침 → 그림(글의 핵심을 담은 정보 그림) → 게시. 피클을 부르지 않고 이음이 이어 간다.
 // 예) 검수가 ‘바꾸기 | 9곳 | 8곳’을 냄 → 이음이 글과 사진 줄의 9곳을 8곳으로 바꿈 → 글 담당에게 돌아가지 않고 바로 그림으로
 // 판이 없는 글(1.53.0 전에 시작한 글)은 worker/content-stages.js와 content-level.js의 앞 순서 그대로 끝난다.
@@ -15,7 +17,7 @@ function contentCutsJoin(old, said, most) {
   return [...old.filter((c) => !said.some((x) => x.at === c.at)), ...said].sort((a, b) => a.at - b.at).slice(0, most).map((c, i) => ({ ...c, n: i + 1 }));
 }
 // 같은 비서에게 다시 맡길 까닭 한 줄, 없으면 null. 다시 맡기는 것은 꼭 필요한 것만 한 번씩이다(소식 줄, 검수할 비서가 없을 때의 사진 줄).
-function contentFlowTake(f, role, { text, handoff = '', photo, now }) {
+function contentFlowTake(f, role, { text, handoff = '', photo, now, source = '' }) {
   const { plan, write, check } = f.team, both = plan === write && role === write, { cards = 0 } = f.std, most = cards || contentCutMax, out = [];
   if (role === check && role !== write) return null; // 검수는 다시 묻지 않는다. 낸 답에서 쓸 수 있는 것만 쓴다
   const draft = role === plan || both ? String(text ?? '') + '\n' + String(handoff ?? '') : '';
@@ -35,8 +37,41 @@ function contentFlowTake(f, role, { text, handoff = '', photo, now }) {
     // 검수할 비서가 있으면 그 비서가 채우므로 돌려보내지 않는다.
     if (!check && !cuts) again('shots', '사진 줄이 없습니다. 제출할 때 handoff에 ‘사진 | 번호 | 들어갈 글 | 장면’을 적으세요');
   }
+  if (role === write && contentTrio(f)) {
+    // 혼자 다 맡은 비서가 적은 사실. 다시 낼 때 사진 줄만 적었으면 앞서 적은 사실을 그대로 둔다.
+    if (both && String(handoff ?? '').trim() && (!f.plan || contentTrioFact.test(handoff))) f.plan = [...String(handoff)].slice(0, 8000).join('');
+    const miss = contentTrioMiss(f, text, f.shots?.cuts ?? [], source, now);
+    if (miss.length) f.miss = miss.slice(0, 5);
+    else delete f.miss;
+    again('figures', miss.length && contentMissSay(f.miss) + ' 사실에 적힌 대로 고치거나 빼고, 글과 그림 문구를 똑같이 맞춰 다시 내세요');
+  }
   return out.length ? out.join('. ') + '.' : null;
 }
+
+// ── 이음이 숫자를 맞춰 본다(세 단계) ─────────────────────────────────
+// 글의 숫자·날짜는 주제의 사실이나 내가 준 원문에, 그림 문구의 숫자는 글에 있어야 한다. 어긋난 것들을 돌려준다. 예) 사실 ‘9곳’, 글 ‘8곳’ → ['8']
+// 사실이 아니라 글을 쓰며 나오는 수는 보지 않는다: 몇 가지인지 센 수, ‘두 회사’, ‘이틀 전’, 해 보라고 권하는 문장의 수(‘오늘 10분만 써 보세요’. 날짜는 본다).
+// 사실의 두 수를 견준 차이와 배수도 맞으면 보지 않는다. 예) 9곳과 5곳 → ‘4곳 차이’, ‘거의 두 배’
+const contentTrioFact = /^[\s>*\-•|]*\**(?:사실|소식)\**[\s\d]*[|:：]/m, contentTrioShot = /^[\s>*\-•|]*\**(?:사진|그림)\**[\s\d]*[|:：].*$/gm;
+function contentCounted(text, known) {
+  const firm = [], dates = [], own = [...new Set(contentFigures(known).filter((x) => x.key[0] === 'n').map((x) => +x.key.slice(1)))], pair = (ok) => own.some((a) => own.some((b) => a > b && b > 0 && ok(a, b)));
+  for (const x of String(text ?? '').split(/(?<=[.!?。])\s+|\n+|\s+\/\s+/)) (/세요|십시오|봅시다|볼까요|해 ?보기/.test(x) ? dates : firm).push(x);
+  return { dates: dates.join('\n'), firm: firm.join('\n').replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
+    .replace(/(?:\d{1,2}|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:가지|단계|번째|줄)/g, ' ')
+    .replace(/(?<![가-힣])(?:두|세|네)\s*(?:회사|비서|서비스|제품|도구|앱|기능|기업|업체|팀|사람|편|종)|(?<![가-힣])(?:이틀|사흘|나흘)\s*(?:전|뒤)/g, ' ')
+    .replace(/(\d+(?:\.\d+)?)(\s*[가-힣%]{0,4}\s*(?:차이|더 |많|적))/g, (all, n, rest) => (pair((a, b) => Math.abs(a - b - n) < 1e-9) ? rest : all))
+    .replace(/(?<![가-힣\d.])(\d+(?:\.\d+)?|두|세|네|다섯)(\s*배(?!송|포|경|치|우|워|달|터))/g, (all, n, rest) => (pair((a, b) => Math.abs(a / b - ({ 두: 2, 세: 3, 네: 4, 다섯: 5 }[n] ?? +n)) <= 0.25) ? ' ' : all)) };
+}
+const contentTrioGiven = (source) => String(source ?? '').split('[올릴 곳 규칙]')[0].replace(/^\[만들 것\].*$/m, '');
+function contentTrioMiss(f, text, cuts, source, now) {
+  // 아는 것: 내가 준 원문, 주제의 사실(글을 쓴 비서의 사진 줄은 사실이 아니다), 내가 고쳐 달라며 적은 말
+  const known = [contentTrioGiven(source), ...[f.plan, f.packets?.[f.team.plan]].map((x) => String(x ?? '').replace(contentTrioShot, '')), ...(f.history ?? []).filter((e) => e.role === 'owner' && e.reason).map((e) => e.reason)].join('\n');
+  // 사실에 연도가 없어도 요즘의 연도는 적을 수 있다
+  const near = [...contentYears(f, now), ...contentYears(null, now)], set = (x) => { const keys = contentFigureSet(x); for (const y of near) keys.add('y' + y); return keys; }, shots = cuts.map((c) => contentShotItems(c.line).map((x) => x.text).join(' / ')).join(' / ');
+  const miss = (said, keys) => { const { firm, dates } = contentCounted(said, known); return [...contentFigureMiss(firm, keys), ...contentFigureMiss(dates, keys).filter((x) => /월|^\d+\/\d+$/.test(x))]; };
+  return [...new Set([...miss(text, set(known)), ...miss(shots, set(text))])];
+}
+const contentMissSay = (miss) => '글이나 그림 문구의 ‘' + miss.join('’, ‘') + '’이(가) 주제에서 확인한 사실과 맞지 않습니다.';
 
 // ── 검수가 직접 고친다 ───────────────────────────────────────────
 // 검수 답을 읽는다: { swaps [{ from, to }], stop 올리면 안 되는 까닭, redo 옛 모양의 ‘고칠 것’(글 담당에게 한 번 돌려보냄), cuts 다시 적은 사진 줄, note 남긴 말 }
@@ -155,7 +190,7 @@ function contentFit(texts, channels) {
   return out;
 }
 // 새 판의 글에만 쓴다. row: 콘텐츠 줄(body)
-const contentFitted = (row, texts) => { const body = JSON.parse(row?.body ?? '{}'); return body.std?.ed === 2 ? contentFit(texts, body.channels) : texts; };
+const contentFitted = (row, texts) => { const body = JSON.parse(row?.body ?? '{}'); return body.std?.ed >= 2 ? contentFit(texts, body.channels) : texts; };
 
 // ── 할 일 ──────────────────────────────────────────────────────
 // 담당마다 꼭 필요한 것만 짧게 적는다. 읽고 쓰는 양이 줄고, 오가는 횟수도 줄어든다.
@@ -193,8 +228,25 @@ function contentFlowCheck(flow, photo) {
     '멈춤 | 까닭  ← 소식 자체가 지어낸 것이거나 누군가에게 해가 될 때만. 아쉬운 점은 멈춤이 아닙니다.',
     '예) 합격 (줄바꿈) 바꾸기 | 12월 17일 출시 | 12월 16일 출시 (줄바꿈) 빼기 | 세계 최초로'].join('\n');
 }
+// 세 단계의 첫 일: 주제 하나와 꼭 넣을 사실, 원문 주소. 글은 쓰지 않는다.
+function contentTrioPlan({ std }, photo, role) {
+  const lines = contentFlowPlan({ std }, photo, role).split('\n').filter((x) => !/^[③④]/.test(x));
+  lines.splice(2 + Number(!!std.news), 0, '③ 사실 줄 · ' + (std.cards ? '소식마다 2~3개' : '꼭 넣을 것 3~5개') + '를 한 줄에 하나씩 ‘사실 | 날짜·숫자·이름이 든 문장 | 원문 주소’. 직접 연 원문에 있는 것만 적으세요. 이음이 글과 그림의 숫자를 이 줄과 맞춰 봅니다.',
+    '④ 비교나 판단 하나와 읽는 사람이 바로 해 볼 것 하나. 글과 그림은 다음 비서가 만드니 쓰지 마세요.');
+  return lines.join('\n');
+}
+// 세 단계의 둘째 일: 그림에 넣을 문구를 먼저 정하고, 같은 문구로 글과 그림을 만든다.
+function contentTrioMake(flow, id, photo) {
+  const { std } = flow, fix = contentFixIn(flow);
+  return [(fix && fix + '반영해 ') + (photo ? '글과 그림을 함께 만드세요. 그림에 넣을 문구부터 정하고, 같은 문구로 글을 씁니다.' : '전문가가 쓴 글을 완성하세요.') + ' 말투는 설정대로, 숫자·날짜·이름은 사실 줄에 있는 것만 그대로 씁니다.',
+    ...(photo ? ['① ' + contentFlowShots(std)] : []),
+    (photo ? '② 글: 1번 그림의 제목이 첫 문장' : '글: 첫 문장에 새로운 점과 결론') + (std.cards ? ', 이어서 소식 ' + std.cards + '건을 번호 순서대로 두세 문장씩' : ', 이어서 ' + (photo ? '그림의 정보를 같은 숫자로 풀고' : '사실 3개쯤을 풀고')) + ', 비교나 판단 하나, 오늘 해 볼 것 하나' + (std.news || std.cite ? ', 끝에 ‘출처: 발표한 곳, 날짜’ 한 줄' : '') + '. 뻔한 말과 겪지 않은 경험담은 빼세요.',
+    (photo ? '③ ' : '') + '내기: ieum_post {"op":"upload","id":' + id + ',"text":"…"} → 같은 글을 ieum_submit으로 제출' + (photo ? '(handoff에 사진 줄). 제출하면 그림 지시문이 답으로 옵니다. 쉬지 말고 이어서 그림까지 만들어 내세요' : '') + '. 쓰레드는 500자, X는 한글 140자. 길면 이음이 앞부분만 씁니다.'].join('\n');
+}
 function contentFlowTask(flow, role, id, photo) {
   const stage = contentStageOf(flow, role), both = stage === 'write' && flow.team.plan === role && !flow.plan && !flow.std.more, redo = contentFixIn(flow);
+  if (contentTrio(flow)) return stage === 'plan' ? '주제와 사실을 맡았습니다. ' + (redo && redo + '먼저 보세요. ') + contentTrioPlan(flow, photo, role)
+    : both ? '주제부터 ' + (photo ? '글과 그림까지' : '글까지') + ' 모두 맡았습니다. 아래대로 주제와 사실을 정해 handoff에 적고(4,000자까지) 이어서 만드세요.\n' + contentTrioPlan(flow, photo, role) + '\n\n' + contentTrioMake(flow, id, photo) : (photo ? '글과 그림을 맡았습니다. ' : '글을 맡았습니다. ') + contentTrioMake(flow, id, photo);
   if (stage === 'plan') return '기획을 맡았습니다. ' + (redo && redo + '먼저 보세요. ') + contentFlowPlan(flow, photo, role);
   if (stage === 'write') return both ? '기획과 글을 함께 맡았습니다. 아래대로 기획해 handoff에 적고(4,000자까지), 이어서 글을 쓰세요.\n' + contentFlowPlan(flow, photo, role) + '\n\n' + contentFlowWrite(flow, id, photo) : '글을 맡았습니다. ' + contentFlowWrite(flow, id, photo);
   return '검수를 맡았습니다. ' + contentFlowCheck(flow, photo);
@@ -237,9 +289,15 @@ async function contentFlowJudge(env, owner, row, post) {
   const { post: fresh, later } = await contentRefresh(env, owner, post, row.job_id, flow.team.write);
   post = fresh || post;
   const images = await contentImages(db, post.id), cells = await contentFlowCells(db, owner, row.job_id), open = cells.filter((d) => d.open), mine = open.length > 0 && open.every((d) => d.role === 'pickle');
-  const end = at ?? flow.updated_at + contentPassive, last = end + (images.length || (mine && !later) ? 0 : contentFlowGrace), filled = Math.max(0, ...cells.filter((d) => d.uploaded_by === 'owner').map((d) => d.updated_at));
+  const end = at ?? flow.updated_at + contentPassive, last = end + (images.length || (mine && !later) ? 0 : contentTrio(flow) ? 1800 : contentFlowGrace), filled = Math.max(0, ...cells.filter((d) => d.uploaded_by === 'owner').map((d) => d.updated_at));
   if ((open.length || later) && now < last) return mine ? { do: 'wait', what: 'photo', post } : none;
   if (open.length && filled > now - 600) return none; // 내가 사진을 올리는 중이면 나머지를 기다린다
+  // 뮤즈가 남긴 고칠 점이 있으면 멈추고, 시각을 정하지 않은 글은 뮤즈가 볼 15분을 준다.
+  if (contentTrio(flow)) {
+    const bad = await contentPhotoAgainst(db, owner, row.job_id, body, images, 'ieum');
+    if (bad) return ask(bad);
+    if (!at && auto && contentCells(row).some((d) => d.look) && images.some((x) => x.file_id && !body.look?.['f' + x.file_id]) && now < Math.max(0, ...cells.map((d) => d.updated_at)) + 900) return none;
+  }
   const channels = JSON.parse(post.channels);
   if (!images.length && channels.every((c) => c === 'instagram')) return { do: 'wait', what: 'photo', post };
   if (!auto) return ask(body.draft ? '초안이 다 됐습니다. 글을 확인하세요.' : '글' + (images.length ? '과 사진이' : '이') + ' 다 됐습니다. 확인하고 승인하세요.');
@@ -252,7 +310,7 @@ async function contentFlowJudge(env, owner, row, post) {
 }
 // 결정할 것이 있을 수 있는 새 판의 글: 비서들의 일이 끝났거나, 게시 1시간 전이 지났거나, 막힌 글
 const contentFlowDueSql = () => `SELECT c.id,c.body,c.job_id,j.flow,j.final,j.deliverables,${workers.map((r) => 'j.' + r).join(',')},p.id AS post_id FROM ieum_content c JOIN ieum_job j ON j.owner=c.owner AND j.id=c.job_id LEFT JOIN ieum_post p ON p.content_id=c.id
-  WHERE c.owner=?1 AND c.cancelled_at IS NULL AND json_extract(c.body,'$.std.ed') IS 2 AND json_extract(c.body,'$.mine') IS NULL AND j.closed_at IS NULL AND json_extract(j.flow,'$.team.write') IS NOT NULL
+  WHERE c.owner=?1 AND c.cancelled_at IS NULL AND json_extract(c.body,'$.std.ed')>=2 AND json_extract(c.body,'$.mine') IS NULL AND j.closed_at IS NULL AND json_extract(j.flow,'$.team.write') IS NOT NULL
   AND (p.id IS NULL OR p.status IN ('uploaded','review')) AND (json_extract(j.flow,'$.active') IS NULL OR json_extract(j.flow,'$.active')='pickle' OR coalesce(json_extract(j.flow,'$.blocked'),0) OR json_extract(c.body,'$.publish_at')-${contentLead}<=?2)
   AND NOT (json_extract(c.body,'$.stop') IS NOT NULL AND p.status IS 'review') AND NOT (p.status IS 'review' AND coalesce(json_extract(c.body,'$.publish_at'),?2)<?2-${contentDay})
   AND NOT (json_extract(c.body,'$.wait') IS 'text' AND coalesce(p.author,'draft')='draft')

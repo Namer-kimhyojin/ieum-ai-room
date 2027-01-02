@@ -24,14 +24,14 @@ const level = '\n구체적인 사실 | 일치 | 가격이 있음\n비교나 판�
 // 글 담당이 글과 함께 내는 사진 줄 n장. 제목 1개와 정보 4개씩
 const shotLines = (n, from = 1) => ['하나', '둘', '셋', '넷', '다섯'].slice(0, n).map((x, i) => `사진 | ${i + from} | 소금빵 ${x} / 겉은 바삭 @ 왼쪽 쟁반 / 속은 촉촉 @ 오른쪽 접시 / 소금은 위에 / 가격은 4,500원 @ 계산대 | 창가의 빵집 ${x}`).join('\n');
 const pass = '합격\n가격 4,500원 | 일치 | 원문 둘째 줄\n올릴 글만 있음 | 일치 | 안내 문장 없음' + level;
-// ed: 2면 끊기지 않고 올리는 새 판(worker/content-flow.js) · old: 수준 기준이 생기기 전에 시작한 글(옛 순서 그대로 끝난다) · roles 연결할 비서 · at 게시까지 남은 분(없으면 게시 시각 없음) · mode 승인 방식. 시계는 13:00에서 시작한다.
+// ed: 2면 끊기지 않고 올리는 앞 판, 3이면 세 단계의 지금 판(worker/content-flow.js) · old: 수준 기준이 생기기 전에 시작한 글(옛 순서 그대로 끝난다) · roles 연결할 비서 · at 게시까지 남은 분(없으면 게시 시각 없음) · mode 승인 방식. 시계는 13:00에서 시작한다.
 async function stage(t, { roles = ['duet', 'muse', 'dots'], channels = ['threads'], mode = 'auto', start = ONE, old = false, ed = 1, rule = {} } = {}) {
   const f = room(t, { start }), meta = metaServer(), rest = globalThis.fetch;
   globalThis.fetch = async (url, init) => (/^https:\/\/(api|graph)\./.test(String(url)) ? meta.fetch(url, init) : rest(url, init));
   t.after(() => { globalThis.fetch = rest; });
   f.env.IEUM_EVENTS_KEY = 'ab'.repeat(32);
   await f.ready;
-  if (ed === 2) newContent(f.sql);
+  if (ed > 1) newContent(f.sql, ed);
   const s = { f, meta: meta.state, keys: {} };
   s.key = async (role) => (s.keys[role] ||= (await f.api('/api/key', { role })).key);
   const bearer = async (role) => ({ Authorization: 'Bearer ' + (await s.key(role)) });
@@ -69,6 +69,8 @@ async function stage(t, { roles = ['duet', 'muse', 'dots'], channels = ['threads
   s.cells = (id) => f.sql.prepare("SELECT * FROM ieum_deliverable WHERE job_id=? AND kind='image' ORDER BY position").all(id).map((r) => ({ ...r }));
   s.photoOf = (id) => ({ ...f.sql.prepare("SELECT * FROM ieum_deliverable WHERE job_id=? AND kind='image'").get(id) });
   s.sendPhoto = async (role, id, bytes = jpeg(), n = 1) => worker.fetch(new Request(origin + '/api/v1/files/upload?' + new URLSearchParams({ deliverable: s.cells(id)[n - 1].id, name: 'card.jpg' }), { method: 'POST', headers: await bearer(role), body: bytes }), f.env);
+  // PC 연결 도구가 그림을 나르기 전에 묻는 것: 그 비서가 지금 낼 그림 칸
+  s.pictures = async (role) => (await worker.fetch(new Request(origin + '/api/v1/files/upload', { headers: await bearer(role) }), f.env)).json();
   s.photo = async (role, id, bytes = jpeg(), n = 1) => {
     const r = await s.sendPhoto(role, id, bytes, n);
     assert.equal(r.status, 200, await r.clone().text());

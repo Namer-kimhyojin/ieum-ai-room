@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 /// 로그에 남길 출력 최대 글자 수
 pub const OUTPUT_LOG_CHARS: usize = 4000;
 /// 메모리에 모을 출력 최대 바이트 (나머지는 읽고 버림)
-const OUTPUT_CAPTURE_BYTES: usize = 256 * 1024;
+pub const OUTPUT_CAPTURE_BYTES: usize = 256 * 1024;
 /// 자식 종료 뒤 출력 수집 스레드를 기다리는 최대 시간.
 /// 손자 프로세스가 파이프를 물고 있어도 이 시간 뒤에는 모은 출력만 쓰고 넘어간다.
 pub const OUTPUT_GRACE: Duration = Duration::from_secs(5);

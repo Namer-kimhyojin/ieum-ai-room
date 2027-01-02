@@ -3,8 +3,8 @@
 
 use crate::api::{decide, Client, Endpoint, PollError, Work};
 use crate::command::{
-    build_argv, foreign_mcp_key_vars, resolve_program, run_child, ChildOutcome, ChildSpec,
-    SecretEnv, Vars,
+    build_argv, foreign_mcp_key_vars, resolve_program, run_child_limit, truncate_chars, ChildOutcome,
+    ChildSpec, SecretEnv, Vars, OUTPUT_CAPTURE_BYTES, OUTPUT_LOG_CHARS,
 };
 use crate::clis::{self, apply_codex_env_guard};
 use crate::config::{Role, RoleConfig};
@@ -12,6 +12,7 @@ use crate::logger::{error_excerpt, Logger};
 use crate::agentfail;
 use crate::clis::Cli;
 use crate::engine::{self, Engine};
+use crate::pictures;
 use crate::policy::{line_interval, poll_interval, Backoff, Dedupe, AFTER_RUN_SECS};
 use crate::prompt::build_prompt;
 use crate::remote::{Control, RunOutcome, RunSummary};
@@ -21,7 +22,7 @@ use crate::timefmt::now_kst;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// 역할 작업자들이 함께 쓰는 환경
 #[derive(Clone)]
@@ -400,8 +401,19 @@ impl RoleWorker {
         list
     }
 
-    fn child_spec(&self, work: &Work, eng: &Engine) -> Result<ChildSpec, String> {
+    /// 이 실행이 그림을 맡을 수 있는 업무인가 (맞으면 업무 번호)
+    fn picture_job(&self, work: &Work) -> Option<u64> {
+        match work {
+            Work::Item { scope, id, .. } if scope == "job" && self.role != Role::Pickle => u64::try_from(*id).ok(),
+            _ => None,
+        }
+    }
+
+    fn child_spec(&self, work: &Work, eng: &Engine, tag: &str) -> Result<ChildSpec, String> {
         let mut prompt = build_prompt(self.role, work);
+        if self.picture_job(work).is_some() {
+            prompt.push_str(&pictures::note(eng.cli, tag));
+        }
         if eng.substitute(self.role) {
             prompt.push_str(&crate::prompt::substitute_note(self.role, &eng.label()));
         }
@@ -495,7 +507,8 @@ impl RoleWorker {
         self.control.set_engine(role, eng.cli.map(|c| c.name()).unwrap_or("custom"));
         self.env.state.update(role, |s| s.engine = Some(shown.clone()));
         let eng = &eng;
-        let spec = match self.child_spec(work, eng) {
+        let (tag, since) = (pictures::tag(), SystemTime::now() - Duration::from_secs(2));
+        let spec = match self.child_spec(work, eng, &tag) {
             Ok(s) => s,
             Err(e) => {
                 let msg = format!("실행 준비 실패: {e}");
@@ -516,11 +529,23 @@ impl RoleWorker {
             if eng.substitute(role) && !eng.primary { format!(" · 대신 실행 {}", eng.label()) } else { String::new() }
         ));
         self.env.state.set_busy(role, true);
-        let res = run_child(
+        let res = run_child_limit(
             &spec,
             Duration::from_secs(self.rc.timeout_seconds),
             &self.env.shutdown,
-        );
+            OUTPUT_CAPTURE_BYTES,
+        )
+        .map(|mut out| {
+            // 비서가 만든 그림이 있으면 그 비서의 칸에 올린 뒤, 출력은 끝부분만 남긴다
+            if let (Some(job), Some((_, key))) = (self.picture_job(work), spec.env_set.0.iter().find(|(k, _)| *k == mcp_env_var(role))) {
+                for line in pictures::carry(&self.env.origin, role, job, key, eng.cli, &out, &tag, since) {
+                    self.log(&line);
+                }
+            }
+            out.stdout = truncate_chars(&out.stdout, OUTPUT_LOG_CHARS);
+            out.stderr = truncate_chars(&out.stderr, OUTPUT_LOG_CHARS);
+            out
+        });
         self.env.state.set_busy(role, false);
         if is_gemini(&spec.program) {
             // Gemini가 설정을 다시 저장하며 헤더의 ${IEUM_…} 참조를 실제 키로 풀어 쓴 경우 되돌린다

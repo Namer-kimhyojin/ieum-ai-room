@@ -1,4 +1,4 @@
-// 콘텐츠: 피클이 나눠 맡기고 → 비서들이 기획·글·검수를 하면 → 내가 승인한 글(승인 없이 올리기면 준비가 끝난 글)을 이음이 게시한다.
+// 콘텐츠: 이음이 나눠 맡기고 → 비서가 주제와 사실, 글과 그림을 만들면 → 내가 승인한 글(승인 없이 올리기면 준비가 끝난 글)을 이음이 게시한다.
 // 화면 셋  #content 올릴 글 · #content-rule 자동 설정 · #content-accounts 계정 연결
 // 단추는 data-ct 속성만 쓰고 app.js의 data-action 처리와 섞지 않는다(ui/care.js와 같은 방식).
 let contentView = null, contentTimer, contentPhotos = null, contentFocus = '', contentLetters = null;
@@ -107,8 +107,8 @@ function contentTodo(v) {
 }
 // 아직 만든 글이 없을 때만: 누가 어떤 차례로 하는지. 가운데 비서는 이음이 연결 상태를 보고 정하므로 예라고 적는다.
 const contentHow = (v) => (v.posts.length || v.contents.length ? '' : `<section class="ct-group"><h2 class="section-title">이렇게 만들어집니다</h2>${threadLine([
-  { role: 'owner', title: '나', note: '주제 적기' }, { role: 'duet', title: names.duet, note: '예: 기획' },
-  { role: 'muse', title: names.muse, note: '예: 글 쓰기' }, { role: 'dots', title: names.dots, note: '예: 틀린 곳 고치기' }, { role: 'gemini', title: names.gemini, note: '예: 그림' }, { role: 'owner', title: '나', note: v.rule?.mode === 'auto' ? '올라간 글 보기' : '보고 승인하기' }], '콘텐츠를 만드는 차례')}</section>`);
+  { role: 'owner', title: '나', note: '주제 적기' }, { role: 'gemini', title: names.gemini, note: '예: 주제와 사실' }, { role: 'dots', title: names.dots, note: '예: 글과 그림' },
+  ...(v.rule?.mode === 'auto' ? [] : [{ role: 'owner', title: '나', note: '보고 승인하기' }]), { role: 'muse', title: names.muse, note: '올리기' }], '콘텐츠를 만드는 차례')}</section>`);
 const contentPicks = (list, chosen, name) => `<div class="ct-picks" role="group" aria-label="올릴 곳">${list.map((a) =>
   `<label class="ct-pick"><input type="checkbox" name="${name}" value="${a.channel}" ${chosen.includes(a.channel) ? 'checked' : ''}><span>${contentShort[a.channel]}</span></label>`).join('')}</div>`;
 const contentChoose = (name, label, items, now) => `<div class="ct-picks" role="radiogroup" aria-label="${label}">${items.map(([value, text]) =>
@@ -141,13 +141,26 @@ function contentAsk(v) {
 }
 // 서버가 주는 차례 이름(worker/content.js contentSteps)을 쉬운 말로. [차례 이름, 하고 있을 때]
 const contentStepSay = { 배정: ['나눠 맡기기', '일을 나누는 중'], '조사·기획': ['조사·기획', '조사·기획 하는 중'], '글 업로드': ['글 쓰기', '글 쓰는 중'], 확인: ['마지막 확인', '확인하는 중'],
-  기획: ['기획', '기획하는 중'], '기획·글': ['기획·글 쓰기', '기획하고 글 쓰는 중'], 글: ['글 쓰기', '글 쓰는 중'], 수정: ['고치기', '글 고치는 중'], 검수: ['검수', '검수하는 중'] };
+  기획: ['기획', '기획하는 중'], '기획·글': ['기획·글 쓰기', '기획하고 글 쓰는 중'], 글: ['글 쓰기', '글 쓰는 중'], 수정: ['고치기', '글 고치는 중'], 검수: ['검수', '검수하는 중'],
+  '주제와 사실': ['주제와 사실', '정하는 중'], '글과 그림': ['글과 그림', '만드는 중'], '주제·글·그림': ['주제와 글, 그림', '만드는 중'] };
 // 콘텐츠의 단계(서버 worker/content-stages.js contentStageState). 글이 확정된 뒤 그림을 그리는 콘텐츠(draws)에만 그림 단계가 있고, 앞 버전에서 시작한 콘텐츠에는 줄이 없다.
 const contentStages = { plan: '기획/구성', write: '작성/검수', fix: '피드백/수정', photo: '그림', post: '게재' };
+const contentTrioStages = { plan: '주제와 사실', make: '글과 그림', post: '올리기' }; // 새 콘텐츠의 세 단계. 칸마다 맡은 비서를 적는다
 function contentStageBar(c) {
   if (!c.stage) return '';
+  if (c.trio) {
+    const list = Object.keys(contentTrioStages), now = list.indexOf(c.stage);
+    return `<ol class="ct-stages is-trio" aria-label="만드는 단계">${list.map((k, i) => `<li${i < now ? ' class="is-done"' : i === now ? ' class="is-now" aria-current="step"' : ''}><i aria-hidden="true">${i < now ? icon('check') : i + 1}</i><span>${contentTrioStages[k]}<small>${names[c.who?.[k]] ?? '이음'}</small></span></li>`).join('')}</ol>${contentTurnSay(c)}`;
+  }
   const keys = Object.keys(contentStages).filter((k) => k !== 'photo' || c.draws), at = keys.indexOf(c.stage);
   return `<ol class="ct-stages" aria-label="만드는 단계">${keys.map((k, i) => `<li${i < at ? ' class="is-done"' : i === at ? ' class="is-now" aria-current="step"' : ''}><i aria-hidden="true">${i < at ? icon('check') : i + 1}</i><span>${contentStages[k]}${k === 'fix' && i < at && !c.fixed ? '<small>고칠 것 없었음</small>' : ''}</span></li>`).join('')}</ol>`;
+}
+// 기다리는 시각 한 줄. 예) '닷츠가 14:15까지 열지 않으면 듀엣에게 넘길 예정입니다' · 이미 열었으면 '닷츠가 열어 보고 일하는 중입니다'
+function contentTurnSay(c) {
+  const t = c.turn;
+  if (!t || !names[t.role] || c.why) return '';
+  const who = contentDoes(names[t.role]), clock = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Seoul' }).format(new Date(t.hand * 1000));
+  return `<p class="ct-turn">${t.open ? who + ' 열어 보고 일하는 중입니다' : !t.to ? names[t.role] + '의 답을 기다립니다. 지금 이어받을 다른 비서는 없습니다' : t.hand <= now() ? who + ' 아직 열지 않아 곧 ' + names[t.to] + '에게 넘깁니다' : `${who} ${clock}까지 열지 않으면 ${names[t.to]}에게 넘길 예정입니다`}</p>`;
 }
 const contentStepState = { done: ' · 끝남', now: ' · 하는 중', blocked: ' · 멈춤', stopped: ' · 취소됨' };
 const contentDoes = (name) => name + ((name.charCodeAt(name.length - 1) - 0xac00) % 28 > 0 ? '이' : '가'); // 피클이 · 닷츠가
@@ -182,12 +195,12 @@ function contentMaking(c) {
   const asks = c.photos?.some((p) => p.ask), at = steps.find((s) => ['now', 'blocked', 'stopped'].includes(s.state)), say = (s) => contentStepSay[s.label] ?? [s.label, s.label + ' 하는 중'];
   // 새 판에서 피클 차례는 나누기와 게시를 기다리는 자리일 뿐이라 그리지 않는다. 그림은 그리는 비서를 보여 준다.
   const painter = (c.photos ?? []).find((p) => !p.ask && names[p.role])?.role, chain = !c.light ? steps : [...steps.filter((s) => s.role !== 'pickle'), ...(c.draws ? [{ role: painter ?? 'logo', label: '그림', state: c.stage === 'photo' ? 'now' : c.stage === 'post' ? 'done' : 'next' }] : [])];
-  const [tone, text] = !at ? ['', '마무리하는 중'] : c.light && at.role === 'pickle' && at.state === 'now' && c.stage !== 'photo' ? ['is-now', c.stage ? '올릴 준비를 하는 중' : '이음이 나눠 맡기는 중'] : at.state === 'now' ? ['is-now', (c.stage ? contentStages[c.stage] + ' · ' : '') + (c.stage === 'photo' ? contentDrawing(c) : contentDoes(names[at.role]) + ' ' + say(at)[1])] : ['is-bad', at.state === 'stopped' ? '취소됨' : names[at.role] + ' 차례에서 멈춤'];
+  const [tone, text] = !at ? ['', '마무리하는 중'] : c.light && at.role === 'pickle' && at.state === 'now' && c.stage !== 'photo' ? ['is-now', c.trio && c.stage === 'make' ? '글과 그림 · ' + contentDrawing(c) : c.stage ? '올릴 준비를 하는 중' : '이음이 나눠 맡기는 중'] : at.state === 'now' ? ['is-now', (c.stage ? (c.trio ? contentTrioStages : contentStages)[c.stage] + ' · ' : '') + (c.stage === 'photo' ? contentDrawing(c) : contentDoes(names[at.role]) + ' ' + say(at)[1])] : ['is-bad', at.state === 'stopped' ? '취소됨' : names[at.role] + ' 차례에서 멈춤'];
   return `<article class="pane ct-making"><div class="ct-title"><h3>${contentTitle(c.title)}</h3><span class="state ${tone}">${text}</span>
       <small>${contentNamesOf(c.channels)}${c.publish_at ? ' · ' + contentDay(c.publish_at) + '에 올릴 예정' : ''}${c.cards ? ' · 카드뉴스 ' + c.cards + '장' : ''}${c.draft ? ' · 초안만' : c.mode === 'auto' ? ' · 승인 없이 올림' : ''}${contentPainting(c)}</small></div>
     ${contentStageBar(c)}
     ${c.late || asks || c.why ? `<div class="ct-need">${c.why ? `<p class="ct-warn">멈춘 까닭: ${h(c.why)}</p>` : ''}${c.late ? '<p class="ct-warn">올릴 시각이 가까운데 글이 아직 없습니다. 직접 쓰거나 그만둘 수 있습니다.</p>' : ''}${asks ? contentPhotoAsk(c) : ''}</div>` : ''}${asks ? '' : contentPrompts(c.id, (c.photos ?? []).filter((p) => p.prompt))}
-    ${threadLine([...chain.map((s) => ({ role: s.role, title: names[s.role] ?? '그림', note: s.label === '그림' ? '그림' + (contentStepState[s.state] ?? '') : c.stage === 'photo' && s === at ? '그림을 기다리는 중' : h(say(s)[0]) + (contentStepState[s.state] ?? ''), state: s.state === 'next' ? '' : s.state })),
+    ${c.trio ? '' : threadLine([...chain.map((s) => ({ role: s.role, title: names[s.role] ?? '그림', note: s.label === '그림' ? '그림' + (contentStepState[s.state] ?? '') : c.stage === 'photo' && s === at ? '그림을 기다리는 중' : h(say(s)[0]) + (contentStepState[s.state] ?? ''), state: s.state === 'next' ? '' : s.state })),
       { role: 'owner', title: '나', note: c.draft ? '초안 보기' : c.mode === 'auto' ? '올라간 글 보기' : '보고 승인하기' }], '만드는 차례')}
     <div class="actions">${c.late ? contentButton('직접 쓰기', 'take', 'primary', `data-id="${c.id}"`) : ''}${c.job_id ? contentButton('자세히 보기', 'job', 'light', `data-id="${c.job_id}"`) : ''}${contentButton('그만두기', 'drop', 'flat', `data-id="${c.id}" data-sure="정말 그만두기"`)}</div></article>`;
 }
@@ -262,6 +275,7 @@ function contentMadeBy(p) {
   const t = p.team;
   if (!t || !names[t.write]) return '';
   const who = contentDoes(names[t.write]);
+  if (t.trio) return `<p class="ct-by-line">${t.plan && t.plan !== t.write && names[t.plan] ? contentDoes(names[t.plan]) + ' 주제를 정하고 ' + who + ' 글과 그림을 만듦' : who + ' 주제와 글, 그림을 만듦'} · ${t.passed ? '글과 그림 문구의 숫자·날짜 맞음' : '숫자나 날짜를 확인해 주세요'}</p>`;
   return `<p class="ct-by-line">${!t.check ? who + ' 씀 · 검수한 비서 없음' : t.passed ? who + ' 쓰고 ' + contentDoes(names[t.check]) + ' 검수함' : who + ' 씀 · ' + names[t.check] + (t.passed === null ? '의 검수가 아직 끝나지 않았습니다' : '의 검수에서 확인할 것이 남았습니다')}</p>`;
 }
 // 검수 결과 전문. 접어 두고, 누르면 어느 비서가 무엇을 확인했는지 보인다.
@@ -288,15 +302,15 @@ function contentLevel(p) {
 }
 // 그림이 아직 없으면 까닭을 적는다: 부탁하기 전(단추로 바로 부탁) · 그리는 중(누구에게 언제) · 그릴 비서가 없음
 const contentUndrawn = (p, off) => { const all = p.prompts?.length ?? 0, came = p.images.length;
-  return p.undrawn && !came ? `<div class="ct-undrawn"><p>아직 그림을 부탁하지 않았습니다. 검수가 끝나면 이음이 저절로 부탁합니다. 바로 그리게 하려면 누르세요.</p>${contentButton('이 글로 그림 그리기', 'save', 'light', off)}</div>`
-    : all <= came ? '' : `<p class="ct-undrawn">${p.draw?.role === 'pickle' ? `그림을 그릴 비서가 없습니다. 뮤즈·제미나이·그록·닷츠 가운데 하나를 연결하거나, 아래 지시문으로 직접 그려 넣어 주세요.`
+  return p.undrawn && !came ? `<div class="ct-undrawn"><p>아직 그림을 부탁하지 않았습니다. 글이 다 되면 이음이 저절로 부탁합니다. 바로 그리게 하려면 누르세요.</p>${contentButton('이 글로 그림 그리기', 'save', 'light', off)}</div>`
+    : all <= came ? '' : `<p class="ct-undrawn">${p.draw?.role === 'pickle' ? `그림을 그릴 비서가 없습니다. 닷츠·제미나이·그록·뮤즈 가운데 하나를 연결하거나, 아래 지시문으로 직접 그려 넣어 주세요.`
       : `${p.draw && !came ? `${h(names[p.draw.role] ?? '비서')}에게 ${contentDay(p.draw.at)}에 그림 ${all}장을 부탁했습니다. 아직 오지 않았습니다.` : `그림 ${all}장 가운데 ${came}장이 왔습니다.`} 오면 여기에 붙습니다. 아래 지시문으로 직접 그려 넣어도 됩니다.`}</p>`; };
 const contentGoLabel = (d) => (d.at ? '승인하고 ' + contentDay(contentStamp(d.at)) + '에 올리기' : '승인하고 지금 올리기');
 function contentEditor(p) {
   const d = contentDraft(p), still = p.images.flatMap((x, i) => (x.redo || x.alone ? [i + 1] : [])), off = contentSending.has(p.id) ? 'disabled' : '', lock = contentLocks.get(p.id), area = (c, label) => `<label class="ct-field"><span>${label}</span><textarea rows="${c === 'all' ? 7 : 5}" data-ct-field="text" data-channel="${c}">${h(c === 'all' ? d.texts.all ?? '' : contentTextFor(d, c))}</textarea></label>`;
   // 고치던 글, 빈 글, 너무 긴 글이면 고치는 칸을 펼쳐 둔다.
   const open = d.dirty || d.channels.some((c) => { const text = contentTextFor(d, c).trim(); return !text || contentLength(c, text) > contentView.limits[c].text; });
-  return `<article class="ct-post" data-post="${p.id}"${lock ? ' inert' : ''}><div class="ct-title"><h3>${contentTitle(p.title)}</h3>${p.job_id ? contentButton('기획·검수 보기', 'job', 'flat', `data-id="${p.job_id}"`) : ''}</div>
+  return `<article class="ct-post" data-post="${p.id}"${lock ? ' inert' : ''}><div class="ct-title"><h3>${contentTitle(p.title)}</h3>${p.job_id ? contentButton('만든 과정 보기', 'job', 'flat', `data-id="${p.job_id}"`) : ''}</div>
     ${d.moved ? `<p class="ct-warn">그사이 글이나 사진이 바뀌었습니다. 아래는 고치던 글이고, 저장하면 이 글로 바뀝니다. ${contentButton('바뀐 글 불러오기', 'reset', 'flat')}</p>` : ''}
     ${p.note ? contentBrief(p.note, 'note-' + p.id) : ''}
     <div class="ct-desk"><div class="ct-look">${contentLook(p, d)}</div>
@@ -1165,7 +1179,7 @@ function contentBody() {
   return { posts: contentPosts, rule: contentRulePage, accounts: contentAccounts }[contentSection()](v);
 }
 // 설정을 읽기 전에는 누가 승인하는지 말하지 않는다.
-const contentSay = (v) => '주제만 적으면 비서들이 글과 사진을 준비하고, ' + (v ? (v.rule?.mode === 'auto' ? '검수를 거쳐 ' : '내가 승인한 뒤 ') : '') + '이음이 인스타그램·쓰레드·페이스북·X에 올립니다.';
+const contentSay = (v) => '주제만 적으면 비서들이 글과 사진을 준비하고, ' + (v ? (v.rule?.mode === 'auto' ? '숫자와 날짜를 맞춰 본 뒤 ' : '내가 승인한 뒤 ') : '') + '이음이 인스타그램·쓰레드·페이스북·X에 올립니다.';
 function contentPage() {
   const here = contentSection(), tabs = { posts: ['', '올릴 글'], rule: ['-rule', '자동 설정'], accounts: ['-accounts', '계정 연결'] };
   return `<div class="ct">${pageHead('콘텐츠', `<span id="ct-say">${contentSay(contentView)}</span>`)}
@@ -1553,7 +1567,7 @@ async function contentSubmit(form) {
     if (!r) return;
     // 보내는 사이에 새로 적은 것은 남긴다.
     for (const [k, empty] of Object.entries({ topic: '', at: '', channels: null, request: null, goal: 'post', shape: 'one' })) if (contentNew[k] === sent[k]) contentNew[k] = empty;
-    toast(draft ? '피클에게 맡겼습니다. 다 되면 ‘초안’에 남습니다.' : contentView.rule?.mode === 'auto' ? '피클에게 맡겼습니다. 검수를 통과하면 승인 없이 올라갑니다.' : '피클에게 맡겼습니다. 글이 준비되면 여기에서 승인하세요.');
+    toast(draft ? '맡겼습니다. 다 되면 ‘초안’에 남습니다.' : contentView.rule?.mode === 'auto' ? '맡겼습니다. 글과 그림이 다 되면 승인 없이 올라갑니다.' : '맡겼습니다. 글이 준비되면 여기에서 승인하세요.');
   } else if (form.dataset.ctForm === 'rule') {
     const sent = contentRuleDraft, { rep, repeat, look, ...rule } = contentRuleOf(form);
     const r = await api('content', { action: 'rule', ...rule, ...(repeat ? { repeat } : {}) });

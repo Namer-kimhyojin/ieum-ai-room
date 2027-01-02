@@ -263,8 +263,9 @@ const contentRoom = (more = {}) => ({ rule: { channels: ['instagram', 'threads']
 test('진행 방식 · 게재는 누가 올리는지, 어디에 언제 올리는지, 승인을 받는지, 정기 발행이 켜져 있는지 적는다', () => {
   const ctx = pure(), text = '봄 축제 홍보 글 써서 올려 줘', r = room(ctx, { content: contentRoom() }), p = ctx.plan(text, r), w = way(p);
   assert.equal(p.post, true);
-  assert.match(w['메인'], /피클이 기획하고 단계마다 챙깁니다/);
-  assert.match(w['역할'], /글은 뮤즈가 먼저 맡고, 다른 비서가 검수합니다\. 사진은 그릴 수 있는 비서만 맡습니다/);
+  assert.deepEqual(plain(p.steps.map((x) => x.does)), ['주제와 사실', '글과 그림', '올리기']);
+  assert.match(w['역할'], /한 비서가 주제와 사실을 정하고, 다른 한 비서가 글과 그림을 함께 만듭니다/);
+  assert.match(w['답이 없으면'], /15분 안에 열지 않은/);
   assert.match(w['올리는 이'], /이음이 연결해 둔 내 계정으로 직접 올립니다\. 비서는 글과 사진만 만듭니다/);
   assert.match(w['정기 발행'], /매주 월·목 09:00에 저절로 한 건씩 만듭니다/);
   assert.deepEqual([[...p.places], [...p.to], p.approve, p.at], [['instagram', 'threads'], ['instagram', 'threads'], 'auto', null]);

@@ -128,7 +128,7 @@ test('자세한 안내 · 주제마다 질문, 한 줄 답, 그림, 바로 가�
 test('자세한 안내 · 글 올리기: 순서, 세 곳의 다른 점, 꼭 알 일을 그림과 짧은 글로 보여 준다', async () => {
   const f = await open('#content');
   const html = f.topic('content'), seen = visible(html);
-  const order = ['주제 적기', '기획', '글 쓰기', '고치기', '그림', '승인', '올리기'];
+  const order = ['주제 적기', '주제와 사실', '글과 그림', '승인', '올리기'];
   let at = html.indexOf('class="thread"');
   for (const t of order) { const next = html.indexOf(t, at); assert.ok(next > at, t + ' 순서'); at = next; }
   assert.equal((html.match(/class="hp-phone"/g) || []).length, 4, '휴대폰 그림 넷');
@@ -327,7 +327,7 @@ test('자세한 안내 · 그림을 만들고 검수하는 것은 비서이고, 
   const f = await open('#content'), topic = text(f.topic('content'));
   for (const name of ['ui/content.js', 'ui/care.js', 'ui/help.js', 'shared/guide.json', 'docs/user-guide.md'].filter((p) => existsSync(p)))
     assert.doesNotMatch(read(name), /이음 검수|이음이 (?:직접 )?(?:검수|사진을 (?:만들|그)|그림을 (?:만들|그))/, name);
-  assert.match(topic, /기획\/구성[^]*작성\/검수[^]*피드백\/수정[^]*게재/);
+  assert.match(topic, /주제와 사실 → 글과 그림 → 올리기/);
   assert.match(topic, /멈춘 글만 나에게 먼저 묻습니다/);
   assert.doesNotMatch(topic, /뮤즈에게 (?:다시 부탁|고쳐)|뮤즈가 글을 완성/);
 });

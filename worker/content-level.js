@@ -365,7 +365,13 @@ async function contentLock(db, owner, job = null) {
   return done;
 }
 // 처음 그림을 부탁할 때, 그동안 이 업무에서 답이 없어 넘겨졌거나 꺼졌거나 요즘 오지 않는 비서가 맡은 칸은 다른 비서에게 준다. 바꿀 비서가 없으면 그대로 둔다. 바꾼 칸을 돌려준다.
-async function contentRedraw(db, owner, job, team, spec) {
+async function contentRedraw(db, owner, job, team, spec, std = null) {
+  if (std?.ed === 3) {
+    // 세 단계에서는 글을 쓴 비서가 그림까지 맡는다. 그 비서가 못 그리면 그릴 수 있는 비서에게.
+    const view = await contentView(db, null, owner), able = contentPainters(view, view.drew), to = able.includes(team.write) ? team.write : able.find((r) => !view.silent.includes(r)) ?? able[0] ?? 'pickle', moved = [];
+    spec.forEach((d, position) => { if (!d.photo) return; if (d.role !== to) moved.push({ role: to, position }); Object.assign(d, { role: to, look: contentSeer(std, view, team, to) }); });
+    return moved;
+  }
   const past = await manageSafe(() => all(db, "SELECT role FROM ieum_manage WHERE owner=? AND scope='job' AND item_id=? AND kind='hand' AND undone_at IS NULL", owner, job), []), view = await contentView(db, null, owner);
   const away = workers.some((r) => contentComes(view, r)) ? workers.filter((r) => !contentComes(view, r)) : []; // 아무도 스스로 오지 않으면 가리지 않는다
   const gone = [...past.map((r) => r.role), ...view.off, ...view.silent, ...away], next = contentPainters(view, view.drew, gone)[0], out = [];
@@ -391,7 +397,7 @@ async function contentLockOne(db, owner, row) {
   const fit = contentCutsSpec(spec, cuts, await all(db, 'SELECT position,status,file_id FROM ieum_deliverable WHERE owner=? AND job_id=?', owner, home.id), flow.std.cards || contentCutMax);
   // 카드뉴스는 사진 k번이 알릴 것이 소식 k번이다.
   const told = flow.std.cards ? (flow.news ?? from.news)?.list ?? [] : [];
-  const moved = from.photo_at ? [] : await contentRedraw(db, owner, home.id, from.team, fit.spec), cells = fit.spec.filter((d) => d.photo), style = contentStyleOf(flow.std.style || flow.style || from.style), gist = contentGist(texts);
+  const moved = from.photo_at ? [] : await contentRedraw(db, owner, home.id, from.team, fit.spec, flow.std), cells = fit.spec.filter((d) => d.photo), style = contentStyleOf(flow.std.style || flow.style || from.style), gist = contentGist(texts);
   for (const d of cells) {
     const was = old.find((x) => (x.cut ?? 1) === (d.cut ?? 1));
     if (was && was.line === d.line && was.shot === d.shot) d.prompt = was.prompt;

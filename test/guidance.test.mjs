@@ -277,8 +277,8 @@ test('비서 지침 · 여섯 지침의 개정 때가 같고, 피클은 업무�
   for (const [role, body] of Object.entries(rest)) {
     const part = body.split(/^(?=## )/m).find((x) => x.startsWith('## 콘텐츠 업무'));
     assert.ok(part, role);
-    for (const word of ['기획', '글', '검수', '사진 만들기', '사진 보기', 'brief.task', '사진 | 1 |', '합격', 'op":"look"', '직접 게시하지 마세요']) assert.ok(part.includes(word), role + ' · ' + word);
-    assert.match(part, /기획과 검수를 맡았을 때만[^\n]*웹/, role);
+    for (const word of ['주제와 사실', '글과 그림', '사실 | ', '그림만', '검수(앞 버전', '사진 보기', 'brief.task', '사진 | 1 |', '합격', 'op":"look"', '직접 게시하지 마세요']) assert.ok(part.includes(word), role + ' · ' + word);
+    assert.match(part, /주제와 사실을 맡았을 때만[^\n]*웹/, role);
   }
   assert.doesNotMatch(rest.muse, /마지막 글 완성/);
 });

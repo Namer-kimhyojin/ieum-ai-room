@@ -113,7 +113,7 @@ test('콘텐츠 · 옛 방식 · 피클 배정 → 조사 → 기획 → 뮤즈 
   // 피클에게 가는 요청에는 계정 소개와 올릴 곳 규칙, 순서가 들어 있다.
   const plan = (await s.f.api('/api/pickleplan', { action: 'list' })).plans[0];
   assert.match(plan.source, /동네 빵집[\s\S]*다정하고 짧게[\s\S]*인스타그램: 사진 1~10장/);
-  assert.match(plan.directive, /기획 → 글 → 검수[\s\S]*사용자가 승인한 뒤/);
+  assert.match(plan.directive, /주제와 사실 → 글과 그림[\s\S]*사용자가 승인한 뒤/);
   const { id } = await s.assign({ old: true });
   const order = (await s.flowOf(id)).sequence;
   assert.deepEqual(order, ['dots', 'duet', 'muse', 'pickle'], '순서를 안 적으면 조사 → 기획 → 뮤즈');
